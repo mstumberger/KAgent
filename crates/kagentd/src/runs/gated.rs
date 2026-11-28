@@ -29,7 +29,7 @@ async fn plan_only_against_the_real_local_model() {
     store
         .update("ollama", |p| {
             if !p.models.iter().any(|m| m.id == "qwen2.5:7b-instruct") {
-                p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default() });
+                p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None });
             }
         })
         .unwrap();

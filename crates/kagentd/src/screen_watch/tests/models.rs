@@ -8,7 +8,7 @@ use crate::local_models::tests::{gpu, rig, MB};
 
 fn add_model(r: &crate::local_models::tests::Rig, provider: &str, id: &str) {
     r.providers
-        .update(provider, |p| p.models.push(ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default() }))
+        .update(provider, |p| p.models.push(ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None }))
         .unwrap();
 }
 

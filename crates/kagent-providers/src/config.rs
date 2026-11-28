@@ -112,6 +112,46 @@ pub struct ModelEntry {
     pub smart: bool,
     #[serde(default)]
     pub config: ModelConfigPatch,
+    /// This model's own API; absent: the provider's (models.md section 11).
+    #[serde(default, rename = "apiType", skip_serializing_if = "Option::is_none")]
+    pub api_type: Option<ApiType>,
+    /// What the provider's own list said about the model (models.md section 14); written by a fetch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<ModelDetails>,
+}
+
+/// What a provider's model list says about a model (models.md section 14). Prices are USD per million tokens,
+/// absent when the list gives none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDetails {
+    /// `chat`, `embedding`, or another type of the list (`decision`, `image`, `video`, `realtime`, `transcription`, `other`).
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_api: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    #[serde(default)]
+    pub image: bool,
+    #[serde(default)]
+    pub tools: bool,
+    #[serde(default)]
+    pub reasoning: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_price: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_price: Option<f64>,
+    /// Both prices are 0.
+    #[serde(default)]
+    pub free: bool,
+    /// A free model that answers only inside its vendor's own client (OpenCode): not selectable until `free_answered`.
+    #[serde(default)]
+    pub gated: bool,
+    /// The result of a "Test" with the owner's key on a gated model: `true` it answered 200, `false` it was refused (403).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_answered: Option<bool>,
 }
 
 fn default_roles() -> Vec<String> {
@@ -266,6 +306,17 @@ mod tests {
         assert!(e.roles.is_empty());
         assert!(!e.smart);
         assert_eq!(serde_json::to_string(&e).unwrap(), r#"{"id":"m","name":"","enabled":true,"roles":[],"smart":false,"config":{}}"#);
+    }
+
+    #[test]
+    fn a_row_of_a_v2_file_loads_unchanged_and_is_written_without_the_new_fields() {
+        let raw = r#"{"id":"m","name":"","enabled":true,"roles":["chat"],"smart":true,"config":{}}"#;
+        let e: ModelEntry = serde_json::from_str(raw).unwrap();
+        assert_eq!((e.api_type, e.details.is_none()), (None, true));
+        assert_eq!(serde_json::to_string(&e).unwrap(), raw);
+        let e: ModelEntry = serde_json::from_str(r#"{"id":"m","apiType":"openai-responses"}"#).unwrap();
+        assert_eq!(e.api_type, Some(ApiType::OpenaiResponses));
+        assert!(serde_json::to_string(&e).unwrap().contains(r#""apiType":"openai-responses""#));
     }
 
     #[test]

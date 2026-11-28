@@ -104,7 +104,7 @@ pub fn roles_from_id(id: &str) -> Vec<String> {
 
 fn new_row(id: String) -> ModelEntry {
     let roles = roles_from_id(&id);
-    ModelEntry { id, name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default() }
+    ModelEntry { id, name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default(), api_type: None, details: None }
 }
 
 /// Merge discovered ids into a provider's model list: a `models/` twin of a row is
@@ -146,7 +146,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn entry(id: &str) -> ModelEntry {
-        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default() }
+        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None }
     }
 
     fn provider(models: Vec<ModelEntry>) -> ProviderEntry {

@@ -45,7 +45,7 @@ pub async fn local_model(providers: &ProviderStore, settings: &std::sync::RwLock
     let named = settings.read().unwrap().extra.get("visionModel").and_then(Value::as_str).unwrap_or("").to_string();
     if let Ok(r) = providers.resolve(&named) {
         if r.provider.enabled && r.model.enabled && is_local_url(&r.provider.api.base_url) {
-            let api = if r.provider.api.api_type == ApiType::OllamaNative || r.provider.template_id == "ollama" { Api::Ollama } else { Api::OpenAi { key: r.provider.api_key.clone() } };
+            let api = if r.api_type() == ApiType::OllamaNative || r.provider.template_id == "ollama" { Api::Ollama } else { Api::OpenAi { key: r.provider.api_key.clone() } };
             let base = if api == Api::Ollama { ollama::clean_base(&r.provider.api.base_url) } else { r.provider.api.base_url.clone() };
             return Ok(LocalModel { id: r.model.id, base, api });
         }
