@@ -67,7 +67,7 @@ pub async fn at_daemon_start(st: Arc<AppState>) -> bool {
     let mode = if st.settings.read().unwrap().start_widget() { Mode::Compact } else { Mode::Full };
     let marker = st.listen_start.issue(plan, Instant::now());
     tracing::info!("listen on start: opening the window");
-    crate::tray::set_window_with(&st, mode, false, Some(&format!("listen={marker}"))).await;
+    crate::tray::set_window_with(&st, mode, Some(&format!("listen={marker}"))).await;
     true
 }
 

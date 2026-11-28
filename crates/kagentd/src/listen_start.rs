@@ -9,7 +9,7 @@ pub mod start;
 pub mod stop;
 
 pub use greeting::{greeting_now, spoken_turn};
-pub use http::listen_start as route;
+pub use http::{listen_marker as marker_route, listen_start as route};
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,7 +31,9 @@ pub struct Plan {
 struct Marker {
     value: String,
     until: Instant,
-    plan: Plan,
+    /// `None`: asked for by the owner's own click (the tray's Listen, the overlay script). Starts the
+    /// session once, but it is not a start at login: no greeting, no idle end, no tray note.
+    plan: Option<Plan>,
 }
 
 struct Armed {
@@ -68,7 +70,15 @@ impl ListenStart {
     /// A new marker (the previous one stops being valid): 64 hex characters from the system's randomness.
     pub fn issue(&self, plan: Plan, now: Instant) -> String {
         let value = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-        self.inner.lock().unwrap().marker = Some(Marker { value: value.clone(), until: now + MARKER_TTL, plan });
+        self.inner.lock().unwrap().marker = Some(Marker { value: value.clone(), until: now + MARKER_TTL, plan: Some(plan) });
+        value
+    }
+
+    /// A marker for the owner's own click (`POST /api/voice/listen-marker`, from the tray or `scripts/kagent-overlay.sh --talk`):
+    /// the same rules, and the session it starts is the owner's, not a start at login.
+    pub fn issue_manual(&self, now: Instant) -> String {
+        let value = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        self.inner.lock().unwrap().marker = Some(Marker { value: value.clone(), until: now + MARKER_TTL, plan: None });
         value
     }
 
@@ -83,8 +93,9 @@ impl ListenStart {
         if !matches {
             return false;
         }
-        let plan = inner.marker.take().map(|m| m.plan).unwrap_or(Plan { greeting: false, idle: Duration::from_secs(600) });
-        inner.armed = Some(Armed { until: now + CLAIM_WINDOW, plan });
+        if let Some(plan) = inner.marker.take().and_then(|m| m.plan) {
+            inner.armed = Some(Armed { until: now + CLAIM_WINDOW, plan });
+        }
         true
     }
 
@@ -124,6 +135,20 @@ mod tests {
         let m = l.issue(PLAN, t0);
         assert!(l.consume(&m, t0 + Duration::from_secs(3)));
         assert!(!l.consume(&m, t0 + Duration::from_secs(4)), "used once");
+    }
+
+    #[test]
+    fn a_marker_for_the_owners_click_starts_but_is_not_a_start_at_login() {
+        let l = Arc::new(ListenStart::default());
+        let t0 = Instant::now();
+        let m = l.issue_manual(t0);
+        assert_eq!(m.len(), 64);
+        assert!(!l.consume("autostart", t0), "a flag is not a marker");
+        assert!(l.consume(&m, t0 + Duration::from_secs(1)));
+        assert!(!l.consume(&m, t0 + Duration::from_secs(2)), "used once");
+        assert!(l.claim(t0 + Duration::from_secs(3)).is_none(), "no greeting, no idle end");
+        let m = l.issue_manual(t0);
+        assert!(!l.consume(&m, t0 + MARKER_TTL), "two minutes, as the other");
     }
 
     #[test]
