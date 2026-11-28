@@ -206,10 +206,12 @@ impl CoderLauncher for Coders {
         !projects.iter().any(|k| std::fs::canonicalize(k).ok().as_ref() == Some(&canonical))
     }
 
+    fn available(&self, profile: &CoderProfile) -> Result<(), String> {
+        self.tool_state(profile.tool, false).refusal().map_or(Ok(()), Err)
+    }
+
     fn admit(&self, profile: &CoderProfile) -> Result<(), String> {
-        if let Some(why) = self.tool_state(profile.tool, false).refusal() {
-            return Err(why);
-        }
+        self.available(profile)?;
         let cap = self.settings().launches_per_minute as usize;
         let mut starts = self.starts.lock().unwrap();
         while starts.front().is_some_and(|t| t.elapsed() > Duration::from_secs(60)) {
