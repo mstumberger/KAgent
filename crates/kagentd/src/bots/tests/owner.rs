@@ -247,3 +247,23 @@ async fn the_bot_token_and_secrets_never_leave_and_long_text_is_cut() {
     assert!(!everything.contains(TOKEN), "{everything}");
 }
 
+
+#[tokio::test]
+async fn an_error_that_names_the_token_is_scrubbed_before_it_is_kept_or_told() {
+    let r = rig().await;
+    let mut seen = r.events.subscribe();
+    ok(r.bots.set_token(TOKEN).await);
+    ok(r.bots.patch(json!({"enabled": true})));
+    r.start();
+    assert!(eventually(|| r.bots.known().status == PollState::Unpaired).await);
+    r.api.push(Err(ApiError::Transport(format!("error sending request for url (https://api.telegram.org/bot{TOKEN}/getUpdates)"))));
+    assert!(eventually(|| r.bots.known().status == PollState::Error).await);
+    let everything = format!("{} {:?}", r.view(), r.bots.known());
+    assert!(!everything.contains(TOKEN) && everything.contains("[redacted]"), "{everything}");
+    let mut told = String::new();
+    while let Ok(event) = seen.try_recv() {
+        told.push_str(&format!("{event:?}"));
+    }
+    assert!(told.contains("TelegramStatus"), "{told}");
+    assert!(!told.contains(TOKEN), "{told}");
+}

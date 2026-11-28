@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Telegram (bots.md section 7 and 10): Settings -> Telegram, in headless Chrome against the mocked API.
+
+The mock and the page driver are picker_web_lib.py; this suite adds the `/api/telegram` routes to it (its `ROUTES` hook), so no Telegram
+host is ever reached and no token is read. The window's event stream is its FAKE_WS: a check feeds the page a `telegramStatus` event
+(`window.__emit`). Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-telegram-shots/. Run from the repo root
+with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import asyncio, json, sys
+import picker_web_lib as lib
+from picker_web_lib import Env, calls, report
+
+HASH = "&view=settings&section=telegram"
+TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+STATE = {"paired": False, "strangers": 0, "last": None, "puts": [], "unpaired": 0, "token": False, "enabled": True}
+
+
+def view():
+    owner = {"firstName": "Marko", "userId": 42} if STATE["paired"] else None
+    return {"enabled": STATE["enabled"], "configured": STATE["token"], "status": "polling" if STATE["paired"] else "unpaired", "botUsername": "kagent_bot", "paired": STATE["paired"],
+            "chatId": 42 if STATE["paired"] else None, "owner": owner, "pairedAt": "2026-11-28T09:00:00+01:00" if STATE["paired"] else None, "strangers": {"count": STATE["strangers"], "lastAttempt": STATE["last"]},
+            "lastError": None, "pendingCode": None, "pairingLockedUntil": None}
+
+
+def route(method, path, body):
+    if path == "/api/telegram" and method == "GET":
+        return 200, view()
+    if path == "/api/telegram" and method == "PUT":
+        lib.CALLS.append(f"PUT /api/telegram {json.dumps(body, sort_keys=True)}")
+        lib.merge(lib.STUB["settings"].setdefault("telegram", {}), body)
+        return 200, view()
+    if path == "/api/telegram/token" and method == "POST":
+        lib.CALLS.append("POST /api/telegram/token")
+        STATE["token"] = True
+        return 200, {"botUsername": "kagent_bot"}
+    if path == "/api/telegram/pairing" and method == "DELETE":
+        lib.CALLS.append("DELETE /api/telegram/pairing")
+        STATE["paired"] = False
+        return 200, {}
+    if path == "/api/settings" and method == "PUT" and "calendar" in (body or {}):
+        lib.CALLS.append(f"PUT /api/settings {json.dumps(body, sort_keys=True)}")
+        lib.merge(lib.STUB["settings"], body)
+        return 200, lib.STUB["settings"]
+    return None
+
+
+lib.ROUTES.append(route)
+
+
+async def emit(page, ev):
+    await page.js(f"window.__emit({json.dumps(ev)})")
+    await asyncio.sleep(0.2)
+
+
+def toggle(label):
+    return f"document.querySelector('[role=switch][aria-label=\"{label}\"], input[type=checkbox][aria-label=\"{label}\"], [title=\"{label}\"]')"
+
+
+async def checks(env, results, theme):
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    STATE.update(paired=False, strangers=0, last=None, token=True, enabled=True)
+    lib.STUB["settings"]["telegram"] = {"enabled": True}
+    lib.STUB["settings"].pop("calendar", None)
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('.tg-status')", "the page")
+    text = await page.js("document.querySelector('.tg-status').innerText")
+    results[f"{t}: unpaired: waiting for pairing, no owner line, no stranger so far"] = "Waiting for pairing" in text and await page.js("!document.querySelector('[data-fact=owner]')") and "No messages from strangers so far." in text
+    results[f"{t}: unpaired: no Unpair button, the morning report cannot be switched"] = await page.js("![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Unpair')") and await page.js(f"{toggle('Morning report')}.disabled")
+    warning = await page.js("document.body.innerText")
+    results[f"{t}: the page says only the owner's own account is served, and to turn off groups and inline mode in BotFather"] = "Only your own Telegram account" in warning and "Allow Groups" in warning and "Inline Mode" in warning
+    await page.shot(f"unpaired-{theme}")
+
+    STATE.update(paired=True, strangers=3, last="2026-11-28T09:30:00+01:00")
+    await emit(page, {"type": "telegramStatus", "status": "polling", "detail": ""})
+    await page.until("!!document.querySelector('[data-fact=owner]')", "the owner line after the status event")
+    results[f"{t}: paired: the owner's name and id are shown"] = "Marko" in await page.js("document.querySelector('[data-fact=owner]').textContent") and "user id 42" in await page.js("document.querySelector('[data-fact=owner]').textContent")
+    s = await page.js("(() => { const e = document.querySelector('[data-fact=strangers]'); return [e.dataset.count, e.textContent]; })()")
+    results[f"{t}: the counter of refused strangers and the last attempt are shown"] = s[0] == "3" and s[1].startswith("3 messages from strangers ignored, last attempt")
+    STATE["strangers"] = 1
+    await emit(page, {"type": "telegramStatus", "status": "polling", "detail": ""})
+    results[f"{t}: one stranger is told in the singular"] = (await page.js("document.querySelector('[data-fact=strangers]').textContent")).startswith("1 message from strangers ignored")
+    await page.shot(f"paired-{theme}")
+
+    # the switches of what is sent
+    lib.CALLS.clear()
+    results[f"{t}: run progress is on by default"] = await page.js(f"{toggle('Run progress')}.getAttribute('aria-checked') === 'true' || {toggle('Run progress')}.checked === true")
+    await page.js(f"{toggle('Run progress')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: switching run progress off saves notifyRuns false"] = 'PUT /api/telegram {"notifyRuns": false}' in calls()
+    await page.js(f"{toggle('Push alerts')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: switching alerts off saves notifyAlerts false"] = 'PUT /api/telegram {"notifyAlerts": false}' in calls()
+    await page.js(f"{toggle('Morning report')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: the morning report switch saves the calendar's own setting"] = 'PUT /api/settings {"calendar": {"report": {"telegram": false}}}' in calls()
+
+    # Unpair, and the token field never shows a token
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Unpair').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Unpair calls the pairing route and the owner line goes"] = "DELETE /api/telegram/pairing" in calls() and await page.js("!document.querySelector('[data-fact=owner]')")
+    await page.js("(() => { const i = document.querySelector('input[type=password]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '" + TOKEN + "'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save token').click()")
+    await asyncio.sleep(0.5)
+    body = await page.js("document.body.innerText + document.body.innerHTML")
+    results[f"{t}: a saved token is not shown anywhere and the field is cleared"] = TOKEN not in body and await page.js("document.querySelector('input[type=password]').value === ''") and "POST /api/telegram/token" in calls()
+
+
+async def narrow(env, results, theme):
+    page = env.page
+    await env.size(700, 500)
+    STATE.update(paired=True, strangers=12, last="2026-11-28T09:30:00+01:00")
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('[data-fact=owner]')", "the page at 700x500")
+    results[f"700x500 {theme}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"narrow-{theme}")
+
+
+async def main():
+    results = {}
+    async with Env("kagent-telegram", "/tmp/kagent-v003-telegram-shots") as env:
+        for theme in ("dark", "light"):
+            await checks(env, results, theme)
+            await narrow(env, results, theme)
+        errors = list(env.page.errors)
+        results["no console errors"] = not errors
+        if errors:
+            print("ERRORS", errors[:5])
+    return report(results)
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

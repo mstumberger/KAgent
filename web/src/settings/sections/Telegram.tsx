@@ -14,7 +14,7 @@ import "../telegram/telegram.css";
 
 const DEFAULT_DELAY = 20;
 /** The line about remote control (bots.md section 7). */
-const WARNING = "Whoever can write in this Telegram chat can ask KAgent to do things. Approvals follow the permission mode.";
+const WARNING = "Only your own Telegram account, in its private chat with the bot, can talk to KAgent: a message from anyone else, a group or a channel gets no answer. What you write there can ask KAgent to do things; anything that always asks, or can destroy something, asks again in the chat. In @BotFather turn off Allow Groups and Inline Mode for this bot.";
 
 /** The badge of the status card for the state of the bot. */
 function stateOf(status: TelegramStatus | null): { tone: BadgeTone; text: string } {
@@ -50,7 +50,7 @@ const bot = (name: string | null | undefined) => (name ? `@${name}` : "the bot")
 
 export default function TelegramSection({ title, description }: SectionProps) {
   const settings = useStore().state?.settings;
-  const { report, busy } = useSettingPatch();
+  const { report, busy, save: saveSection } = useSettingPatch();
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [token, setToken] = useState("");
   const [working, setWorking] = useState(false);
@@ -63,6 +63,7 @@ export default function TelegramSection({ title, description }: SectionProps) {
   const paired = status?.paired === true;
   const name = status?.botUsername ?? null;
   const code = status?.pendingCode;
+  const strangers = status?.strangers?.count ?? 0;
 
   // The status when the page opens, and again after every telegramStatus event (bots.md
   // section 6): the event names the state, the answer adds the chat and the code.
@@ -156,6 +157,14 @@ export default function TelegramSection({ title, description }: SectionProps) {
             {name && <span className="tg-name">@{name}</span>}
             {paired && status.chatId !== null && <span className="hint">Chat {status.chatId}, paired since {when(status.pairedAt ?? "")}</span>}
           </div>
+          {paired && status.owner && (
+            <p className="hint" data-fact="owner">
+              The owner is {status.owner.firstName || "an account without a name"} (user id {status.owner.userId}). Only that account is served.
+            </p>
+          )}
+          <p className="hint" data-fact="strangers" data-count={strangers}>
+            {strangers === 0 ? "No messages from strangers so far." : `${strangers} message${strangers === 1 ? "" : "s"} from strangers ignored${status?.strangers?.lastAttempt ? `, last attempt ${when(status.strangers.lastAttempt)}` : ""}.`}
+          </p>
           {status?.status === "error" && <p className="hint tg-bad">{status.lastError ?? "The last poll failed."}</p>}
           {status?.status === "polling" && status.lastError && <p className="hint">Last error, since recovered: {status.lastError}</p>}
           {status?.status === "unpaired" && <p className="hint">Ask for a pairing code, then send it as /start &lt;code&gt; to {bot(name)} from the Telegram chat that should talk to KAgent.</p>}
@@ -205,11 +214,17 @@ export default function TelegramSection({ title, description }: SectionProps) {
           </div>
         </form>
       </GroupCard>
-      <GroupCard title="What goes to the chat" description="Alerts, approvals and the results of automations, each while the bot is on and a chat is paired.">
+      <GroupCard title="What goes to the chat" description="Run progress, alerts, the morning report, approvals and the results of automations, each while the bot is on and a chat is paired.">
+        <Row label="Run progress" hint="A run you start in the chat is always followed there. Turn this on to follow runs started on the board or by the Brain too.">
+          <Toggle title="Run progress" checked={telegram.notifyRuns !== false} disabled={!settings} onChange={(checked) => void save({ notifyRuns: checked })} />
+        </Row>
         <Row label="Push alerts" hint="New alerts of severity review and high. Review waits for the quiet hours to end; high always goes.">
           <Toggle title="Push alerts" checked={telegram.notifyAlerts !== false} disabled={!settings} onChange={(checked) => void save({ notifyAlerts: checked })} />
         </Row>
-        <Row label="Forward approvals" hint="A card nobody answers on the desktop for a while goes to the chat, with Allow once and Deny. Destructive calls and plans are never sent.">
+        <Row label="Morning report" hint={paired ? "The calendar's morning report goes to the chat at its time. The same switch is on the Calendar page." : "Pair the bot first."}>
+          <Toggle title="Morning report" checked={paired && settings?.calendar?.report?.telegram !== false} disabled={!settings || !paired} onChange={(checked) => void saveSection("calendar", { report: { telegram: checked } })} />
+        </Row>
+        <Row label="Forward approvals" hint="A card nobody answers on the desktop for a while goes to the chat, with Allow once and Deny. A call your own Telegram message caused is asked in the chat at once, destructive ones with Confirm. Other destructive calls and plans are never sent.">
           <Toggle title="Forward approvals" checked={telegram.forwardApprovals === true} disabled={!settings} onChange={(checked) => void save({ forwardApprovals: checked })} />
         </Row>
         <form className="ui-form" onSubmit={(e) => void (e.preventDefault(), saveDelay())}>
