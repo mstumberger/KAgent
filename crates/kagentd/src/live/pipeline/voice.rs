@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::speak::Chunker;
 use super::timing::Timing;
-use crate::live::brain;
+use crate::live::{brain, confirm};
 use crate::speech::SpeechError;
 use crate::voice_levels::Who;
 use crate::AppState;
@@ -158,6 +158,8 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
     let mut turn: Option<String> = None;
     // The answer being spoken was interrupted: the rest of it is dropped (it stays in the conversation).
     let mut muted = false;
+    // The cards this loop asked about: the owner's answer to one is what the turn was waiting for, so what it says next is spoken.
+    let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut seen_epoch = ctl.epoch();
     loop {
         let ev = tokio::select! {
@@ -188,6 +190,18 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 ctl.timing.lock().unwrap().first_token(Instant::now());
                 for piece in chunker.push(&text) {
                     ctl.say(piece);
+                }
+            }
+            // A card of this session is a question for the owner: said out loud as live voice says it (voice.md section 12), also after a barge-in.
+            AgentEvent::ApprovalRequested(request) if request.session_id == session => {
+                asked.insert(request.request_id.clone());
+                ctl.say(confirm::sentence(&request.summary, request.privileged || request.destructive, request.destructive));
+            }
+            // The owner answered the question (by voice, which interrupted the speech, or by a click): the answer to it is not "the rest".
+            AgentEvent::ApprovalResolved { request_id, .. } if asked.remove(&request_id) => {
+                if muted {
+                    muted = false;
+                    chunker.reset();
                 }
             }
             AgentEvent::TurnFinished { session_id, turn_id, status, error, .. } if session_id == session && turn.as_deref() == Some(turn_id.as_str()) => {

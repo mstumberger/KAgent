@@ -6,8 +6,10 @@ kagentd against both under a temporary KAGENT_HOME with `voice.engine` `pipeline
 is 16 kHz PCM16 frames (a loud square wave for speech, zeros for silence), the fake speaker is whatever the daemon sends back.
 
 Checks: the missing parts are named; an utterance becomes a Brain turn and a spoken answer (audio, its timing, turnComplete); the first
-sentence is spoken while the answer is still being written; barge-in stops playback and drops the rest of the answer; a stop phrase and the
-kill switch stop a turn; a low-confidence transcript starts no turn; the requests are counted as stt and tts.
+sentence is spoken while the answer is still being written; barge-in stops playback and drops the rest of the answer; a call that asks is
+spoken as a question and a spoken yes resolves its card; a noise fragment is asked about and a yes releases it; the same words twice are one
+turn; a stop phrase and the kill switch stop a turn; an utterance while the screen is locked costs no request; a low-confidence transcript
+starts no turn; the requests are counted as stt and tts.
 
 Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The daemon needs port 7878: when a kagentd process or a listener on it
 exists (the owner's daemon) the script SKIPS and says so; the same paths have Rust tests (`live/pipeline/`)."""
@@ -250,7 +252,37 @@ async def main():
         checks["barge-in: no audio of that answer after the interruption"] = "audio" not in types[first_int:]
         checks["barge-in: 'stop' said by voice was not a request to the Brain"] = "stop" not in chat_texts()
 
-        # 5. A low-confidence transcript and an empty one start no turn.
+        # 5. A call that asks: the question is spoken, a spoken yes resolves its card.
+        settle_state(); page.got.clear()
+        await page.say("show me a card please")
+        await until(lambda: api("GET", "/api/state")["pendingApprovals"], "the approval card of system_info", 15)
+        await until(lambda: any(t.startswith("I want to do this:") for t in S["tts"]), "the question spoken", 10)
+        checks["a call that asks is spoken as a question (the sentence of live voice)"] = any(t.startswith("I want to do this:") and t.endswith("Say yes to go ahead, or no.") for t in S["tts"])
+        await page.say("yes")
+        await until(lambda: not api("GET", "/api/state")["pendingApprovals"], "the card resolved by voice", 10)
+        await until(lambda: "The card was approved and it is done." in S["tts"], "the answer after the card", 15)
+        checks["a spoken yes resolves the card and the call runs"] = any(c["role"] == "tool" for c in S["chat"])
+        checks["the yes was not sent to the Brain as a request"] = "yes" not in chat_texts()
+
+        # 6. A noise fragment is asked about first.
+        settle_state(); page.got.clear()
+        await page.say("Ya es tarde.")
+        await until(lambda: any(t.startswith("I heard something that may not be you") for t in S["tts"]), "the question about the fragment", 10)
+        checks["a noise fragment does not reach the Brain before the owner says yes"] = chat_texts() == []
+        await page.say("yes")
+        await until(lambda: "Ya es tarde." in chat_texts(), "the held words released by a yes", 10)
+        checks["a yes releases the held fragment"] = True
+        await until(lambda: page.count("turnComplete") >= 1, "the answer", 15)
+
+        # 7. The same words twice are one turn.
+        settle_state(); page.got.clear()
+        await page.say("what time is it")
+        await until(lambda: page.count("turnComplete") >= 1, "the first answer", 15)
+        await page.say("What time is it?")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "repeated" for g in page.got), "the repeat ignored")
+        checks["the same words twice start one turn"] = chat_texts() == ["what time is it"]
+
+        # 8. A low-confidence transcript and an empty one start no turn.
         settle_state(); page.got.clear()
         await page.say("LOW:thank you for watching")
         await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "low confidence" for g in page.got), "the low-confidence transcript ignored")
@@ -258,7 +290,7 @@ async def main():
         await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "empty" for g in page.got), "the empty transcript ignored")
         checks["a low-confidence or empty transcript starts no turn"] = chat_texts() == []
 
-        # 6. The kill switch stops a turn that is being spoken.
+        # 9. The kill switch stops a turn that is being spoken.
         settle_state(); S["gate"].clear(); page.got.clear()
         await page.say("another slow one")
         await until(lambda: "The first part is ready now." in S["tts"], "speech under way")
@@ -268,7 +300,16 @@ async def main():
         await asyncio.sleep(1.0)
         checks["the kill switch stops the turn and what is spoken"] = "And the second part follows." not in S["tts"]
 
-        # 7. The requests are counted as stt and tts.
+        # 10. While the screen is locked an utterance costs no request.
+        settle_state(); page.got.clear()
+        open(lock, "w").close()
+        await asyncio.sleep(3.2)
+        await page.say("open the browser")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "the screen is locked" for g in page.got), "the utterance dropped on a locked screen")
+        checks["a locked screen: no speech-to-text request and no turn"] = S["stt"] == [] and chat_texts() == []
+        os.remove(lock)
+
+        # 11. The requests are counted as stt and tts.
         usage = api("GET", "/api/usage")
         local = next(r for r in usage["speech"] if r["id"] == "local")
         models = {m["model"] for m in local["models"]}

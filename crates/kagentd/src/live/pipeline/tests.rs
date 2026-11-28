@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use kagent_core::permission::{ApprovalKind, ApprovalRequest};
 use kagent_core::protocol::{AgentEvent, TurnStatus, Usage, Via};
+use kagent_core::tool::Risk;
 use kagent_providers::voice::{AudioFormat, SpeechAudio};
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
@@ -89,6 +91,13 @@ fn types(msgs: &[Value]) -> Vec<&str> {
     msgs.iter().filter_map(|m| m["type"].as_str()).collect()
 }
 
+fn card(summary: &str, destructive: bool) -> ApprovalRequest {
+    ApprovalRequest {
+        request_id: "r1".into(), session_id: "s1".into(), call_id: "c1".into(), tool: "system_power".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: summary.into(),
+        reason: String::new(), risk: Risk::High, privileged: destructive, destructive, can_remember: false, rule_key: String::new(), preview: None,
+    }
+}
+
 #[tokio::test]
 async fn the_first_sentence_is_spoken_before_the_answer_is_complete() {
     let mut r = rig(0);
@@ -152,6 +161,33 @@ async fn barge_in_stops_playback_at_once_and_drops_the_rest_of_that_answer() {
 }
 
 #[tokio::test]
+async fn a_card_is_spoken_as_live_voice_asks_it_also_after_a_barge_in() {
+    let r = rig(0);
+    r.start("t1", Via::Voice);
+    r.delta("t1", "Let me do that for you now. ");
+    r.until_said("the first words", |s| s.len() == 1).await;
+    r.ctl.interrupt();
+    r.send(AgentEvent::ApprovalRequested(card("reboot now", true)));
+    r.until_said("the question", |s| s.len() == 2).await;
+    assert_eq!(r.said()[1], "I want to do this: reboot now. This cannot be undone; unsaved work may be lost. Say confirm to go ahead, or no.", "the sentence of voice.md section 12");
+    // What the turn writes while the interruption stands stays dropped; after the owner's answer to the card it is spoken again.
+    r.delta("t1", "This text came before the answer to the card was known. ");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    r.send(AgentEvent::ApprovalResolved { request_id: "r1".into(), decision: "allow".into() });
+    r.delta("t1", "Rebooting now, see you in a minute. ");
+    r.until_said("the text after the answer", |s| s.iter().any(|x| x.starts_with("Rebooting now"))).await;
+    assert!(!r.said().iter().any(|x| x.contains("before the answer")), "{:?}", r.said());
+    // A card of another session is not ours to ask.
+    let mut other = card("send the message", false);
+    other.session_id = "other".into();
+    other.request_id = "r2".into();
+    r.send(AgentEvent::ApprovalRequested(other));
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(r.said().len(), 3, "{:?}", r.said());
+    r.cancel.cancel();
+}
+
+#[tokio::test]
 async fn a_cancelled_turn_stops_speaking_and_says_nothing_more() {
     let mut r = rig(100);
     r.start("t1", Via::Voice);
@@ -207,4 +243,10 @@ fn the_missing_parts_are_named_and_where_to_set_them() {
     assert!(super::cannot_start("", SET_TTS, true).unwrap().contains("text-to-speech") && !super::cannot_start("", SET_TTS, true).unwrap().contains("speech-to-text"));
     assert!(super::cannot_start("", "", false).unwrap().contains("needs a chat model"));
     assert!(both.contains("Settings -> Voice"), "it says where");
+}
+
+#[test]
+fn nothing_is_heard_while_the_screen_is_locked() {
+    assert_eq!(super::lock_gate(true), Some("the screen is locked"));
+    assert_eq!(super::lock_gate(false), None);
 }
