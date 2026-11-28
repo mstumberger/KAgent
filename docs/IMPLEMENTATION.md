@@ -3601,8 +3601,7 @@ Stages T1 and T3 of `plans/telegram.md` (local); T2 (voice through a provider) i
 - **Runs** go through `runs/http.rs` (`start`, `plan`, `decision`, `answer`) and the engine; `BotRuns` is the seam the tests fake. The live message is edited at most
   every 3 s through the injected clock; a burst is one edit. `telegram.notifyRuns` (default on) is the setting for runs started elsewhere.
 - **Not built**: voice notes through a provider (T2), "more" of a report as a file, pinning the live message, a parked-run message (W5).
-- **Open question (the owner's)**: the final answer of a Telegram turn may quote a file the owner did not ask for; the daemon cannot tell. A prompt line for
-  Telegram turns would need the gated Ollama run; it was not added.
+- **Open question, answered**: a Telegram turn gets one prompt line (`prompt::telegram_block`, as the turn's suffix): a file's content goes to Telegram only when the owner asked for that file in that message, else say where it is and summarise it. Guidance, row 23 of the rules table. `/stop` now also lists and stops the runs that are not over (by title, through `stop_run`), and says "Nothing is running." when nothing is.
 - **Not verified**: the real Telegram service was never contacted; everything ran against the fake. BotFather's Allow Groups and Inline Mode switches are the
   owner's to turn off (the page says so; the check does not depend on them).
 - **Changed on purpose**: S29's tests of wrong codes, the second chat and the `a:...` button data (now tokens); the `/stop` command asks first.
