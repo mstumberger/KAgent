@@ -155,6 +155,7 @@ impl Reducer {
             "message_start" => {
                 if let Some(u) = v.pointer("/message/usage") {
                     self.usage.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                    super::read_cost(u, &mut self.usage);
                 }
             }
             "content_block_start" => {
@@ -207,6 +208,7 @@ impl Reducer {
                 }
                 if let Some(u) = v.get("usage") {
                     self.usage.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(self.usage.output_tokens);
+                    super::read_cost(u, &mut self.usage);
                 }
             }
             _ => {}

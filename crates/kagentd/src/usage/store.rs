@@ -36,16 +36,24 @@ impl Window {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Totals {
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The sum of the costs the answers of the window reported, in US dollars; none when no answer of the window reported one
+    /// (never an estimate, usage.md section 9).
+    pub cost_usd: Option<f64>,
+}
+
+/// The dollars of `micro` millionths when `costed` answers reported a cost, else none.
+fn dollars(micro: i64, costed: i64) -> Option<f64> {
+    (costed > 0).then(|| micro as f64 / 1_000_000.0)
 }
 
 /// What one model used today and this month.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelTotals {
     pub model: String,
@@ -75,18 +83,26 @@ impl Counters {
                requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
                PRIMARY KEY(win, start, provider, model, source)) WITHOUT ROWID;",
         )?;
+        // The cost the answers reported (usage.md section 9): a file of before has none of the columns.
+        let has = |name: &str| conn.query_row("SELECT COUNT(*) FROM pragma_table_info('usage') WHERE name=?1", params![name], |r| r.get::<_, i64>(0)).map(|n| n > 0);
+        if !has("cost_micro")? {
+            conn.execute_batch("ALTER TABLE usage ADD COLUMN cost_micro INTEGER NOT NULL DEFAULT 0; ALTER TABLE usage ADD COLUMN costed INTEGER NOT NULL DEFAULT 0;")?;
+        }
         Ok(Self { conn: Mutex::new(conn) })
     }
 
     /// One answered request: added to the minute, the day and the month of `at`.
-    pub fn record(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, input: u64, output: u64) -> anyhow::Result<()> {
+    /// `cost`: what the answer said it cost in US dollars, if it said (kept in millionths of a dollar); `None` adds nothing.
+    pub fn record(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, input: u64, output: u64, cost: Option<f64>) -> anyhow::Result<()> {
         let mut c = self.conn.lock().unwrap();
         let tx = c.transaction()?;
+        let (micro, costed) = cost.filter(|c| c.is_finite() && *c >= 0.0).map_or((0i64, 0i64), |c| ((c * 1_000_000.0).round() as i64, 1));
         for w in [Window::Minute, Window::Day, Window::Month] {
             tx.execute(
-                "INSERT INTO usage(win,start,provider,model,source,requests,input_tokens,output_tokens) VALUES(?1,?2,?3,?4,?5,1,?6,?7)
-                 ON CONFLICT(win,start,provider,model,source) DO UPDATE SET requests=requests+1, input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens",
-                params![w.name(), w.key(at), provider, model, source, input as i64, output as i64],
+                "INSERT INTO usage(win,start,provider,model,source,requests,input_tokens,output_tokens,cost_micro,costed) VALUES(?1,?2,?3,?4,?5,1,?6,?7,?8,?9)
+                 ON CONFLICT(win,start,provider,model,source) DO UPDATE SET requests=requests+1, input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens,
+                   cost_micro=cost_micro+excluded.cost_micro, costed=costed+excluded.costed",
+                params![w.name(), w.key(at), provider, model, source, input as i64, output as i64, micro, costed],
             )?;
         }
         tx.commit()?;
@@ -97,9 +113,9 @@ impl Counters {
     pub fn totals(&self, provider: &str, window: Window, at: DateTime<Local>) -> Totals {
         let c = self.conn.lock().unwrap();
         c.query_row(
-            "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0) FROM usage WHERE win=?1 AND start=?2 AND provider=?3",
+            "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_micro),0), COALESCE(SUM(costed),0) FROM usage WHERE win=?1 AND start=?2 AND provider=?3",
             params![window.name(), window.key(at), provider],
-            |r| Ok(Totals { requests: r.get::<_, i64>(0)? as u64, input_tokens: r.get::<_, i64>(1)? as u64, output_tokens: r.get::<_, i64>(2)? as u64 }),
+            |r| Ok(Totals { requests: r.get::<_, i64>(0)? as u64, input_tokens: r.get::<_, i64>(1)? as u64, output_tokens: r.get::<_, i64>(2)? as u64, cost_usd: dollars(r.get(3)?, r.get(4)?) }),
         )
         .unwrap_or_default()
     }
@@ -111,7 +127,9 @@ impl Counters {
         let mut st = match c.prepare(
             "SELECT model,
                COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN requests END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN input_tokens END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN output_tokens END),0),
-               COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN requests END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN input_tokens END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN output_tokens END),0)
+               COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN requests END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN input_tokens END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN output_tokens END),0),
+               COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN cost_micro END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN costed END),0),
+               COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN cost_micro END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN costed END),0)
              FROM usage WHERE provider=?1 AND ((win='day' AND start=?2) OR (win='month' AND start=?3)) GROUP BY model",
         ) {
             Ok(st) => st,
@@ -121,8 +139,8 @@ impl Counters {
         let rows = st.query_map(params![provider, day, month], |r| {
             Ok(ModelTotals {
                 model: r.get(0)?,
-                today: Totals { requests: n(r, 1)?, input_tokens: n(r, 2)?, output_tokens: n(r, 3)? },
-                month: Totals { requests: n(r, 4)?, input_tokens: n(r, 5)?, output_tokens: n(r, 6)? },
+                today: Totals { requests: n(r, 1)?, input_tokens: n(r, 2)?, output_tokens: n(r, 3)?, cost_usd: dollars(r.get(7)?, r.get(8)?) },
+                month: Totals { requests: n(r, 4)?, input_tokens: n(r, 5)?, output_tokens: n(r, 6)?, cost_usd: dollars(r.get(9)?, r.get(10)?) },
             })
         });
         let mut out: Vec<ModelTotals> = rows.map(|rows| rows.flatten().collect()).unwrap_or_default();
