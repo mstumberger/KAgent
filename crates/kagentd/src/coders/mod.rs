@@ -4,6 +4,7 @@
 
 pub mod adapter;
 mod adapters;
+mod claude;
 pub mod env;
 mod feed;
 pub mod folder;
