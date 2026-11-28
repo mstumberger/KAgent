@@ -13,7 +13,7 @@ use super::*;
 use crate::tool::CallAssessment;
 
 /// Tools a subagent does not have: it cannot start or manage subagents (the depth limit).
-const ORCHESTRATION: [&str; 9] = ["agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer"];
+const ORCHESTRATION: [&str; 10] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer"];
 
 /// What a session may do beyond the enabled groups: a subagent's profile.
 #[derive(Debug, Clone, Default)]
@@ -57,6 +57,8 @@ pub(super) struct Child {
     pub(super) last_emit: Option<Instant>,
     /// The owner interrupted it: its cancelled turn is followed by one that holds the owner's message (steering.md section 4).
     pub(super) interrupted: bool,
+    /// A coder run waiting for its slot, or ready to start: what the launcher gets.
+    pub(super) coder: Option<CoderJob>,
 }
 
 /// The summary of a call without the name of the job `named` put in front of it.
@@ -83,13 +85,14 @@ pub(crate) struct Children {
     inner: Mutex<Inner>,
     model_window: Mutex<Option<ModelWindow>>,
     usable_models: Mutex<Option<UsableModels>>,
+    launcher: Mutex<Option<Arc<dyn CoderLauncher>>>,
 }
 
 impl Default for Children {
     /// Four slots, as `subagents.maxConcurrent` defaults (config.md section 11): the
     /// daemon sets what the owner chose.
     fn default() -> Self {
-        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None) }
+        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None) }
     }
 }
 
@@ -123,6 +126,14 @@ impl Children {
 
     pub(crate) fn usable_models(&self) -> Option<UsableModels> {
         self.usable_models.lock().unwrap().clone()
+    }
+
+    pub(super) fn set_launcher(&self, launcher: Arc<dyn CoderLauncher>) {
+        *self.launcher.lock().unwrap() = Some(launcher);
+    }
+
+    pub(super) fn launcher(&self) -> Option<Arc<dyn CoderLauncher>> {
+        self.launcher.lock().unwrap().clone()
     }
 
     pub(super) fn restrict(&self, session_id: &str, restriction: Restriction) {
@@ -204,6 +215,28 @@ impl Children {
         Ok(run_now)
     }
 
+    /// Whether `id` is a coder run.
+    pub(super) fn is_coder(&self, id: &str) -> bool {
+        self.lock().children.get(id).is_some_and(|c| c.view.tool.is_some())
+    }
+
+    /// The job of a coder run that has its slot (once).
+    pub(super) fn take_coder(&self, id: &str) -> Option<CoderJob> {
+        self.lock().children.get_mut(id)?.coder.take()
+    }
+
+    /// The coder runs that are running now.
+    pub(super) fn running_coders(&self) -> Vec<String> {
+        let inner = self.lock();
+        inner.order.iter().filter_map(|id| inner.children.get(id)).filter(|c| c.view.tool.is_some() && c.view.status == ChildStatus::Running).map(|c| c.view.id.clone()).collect()
+    }
+
+    /// The coder runs that wait or run, with their parents.
+    pub(super) fn coder_views(&self) -> Vec<(String, ChildView)> {
+        let inner = self.lock();
+        inner.order.iter().filter_map(|id| inner.children.get(id)).filter(|c| c.view.tool.is_some() && !c.view.status.ended()).map(|c| (c.parent.clone(), c.view.clone())).collect()
+    }
+
     pub(super) fn take_text(&self, id: &str) -> Option<String> {
         self.lock().children.get_mut(id)?.job.text.take()
     }
@@ -218,6 +251,10 @@ impl Children {
 
     /// Record how the child ended. `None` when it is unknown or had ended already.
     pub(super) fn finish(&self, id: &str, status: ChildStatus, error: Option<String>, output: String) -> Option<(String, ChildView, End)> {
+        self.finish_with(id, status, error, output, String::new())
+    }
+
+    pub(super) fn finish_with(&self, id: &str, status: ChildStatus, error: Option<String>, output: String, detail: String) -> Option<(String, ChildView, End)> {
         let mut inner = self.lock();
         let (was_running, parent, view, end) = {
             let child = inner.children.get_mut(id)?;
@@ -226,7 +263,7 @@ impl Children {
             }
             let was_running = child.view.status == ChildStatus::Running;
             let seconds = child.started.map_or(0, |started| started.elapsed().as_secs());
-            let end = End { status, seconds, output, error };
+            let end = End { status, seconds, output, error, detail };
             child.view.status = status;
             child.view.ended_at = Some(Utc::now());
             let _ = child.end.send_replace(Some(end.clone()));
@@ -360,6 +397,46 @@ impl Children {
             Some(a) if a.tool == name && a.status == live::ActionStatus::Running => a.status = now,
             _ => child.view.last_action = Some(live::LastAction { tool: name.into(), summary, status: now, at: Utc::now() }),
         }
+        child.last_emit = Some(Instant::now());
+        Some((child.parent.clone(), child.view.clone()))
+    }
+}
+
+/// What a coder's stream tells the card (`Agent::coder_call`, `coder_said`): the call it started or ended, and what it wrote.
+impl Children {
+    /// A call of the coder started (`status` `None`) or ended (`Some`): its last action and files. The child to announce, at
+    /// most every `PROGRESS_EVERY`, and always at the end of a call.
+    pub(crate) fn note_external(&self, id: &str, tool: &str, summary: &str, touched: Option<(String, bool)>, status: Option<live::ActionStatus>) -> Option<(String, ChildView)> {
+        let mut inner = self.lock();
+        let child = inner.children.get_mut(id)?;
+        if child.view.status != ChildStatus::Running {
+            return None;
+        }
+        child.view.last_action = Some(live::LastAction { tool: tool.into(), summary: summary.into(), status: status.unwrap_or(live::ActionStatus::Running), at: Utc::now() });
+        if let Some((path, changed)) = touched {
+            live::add_touch(&mut child.view.files, path, changed);
+        }
+        if status.is_none() && child.last_emit.is_some_and(|at| at.elapsed() < PROGRESS_EVERY) {
+            return None;
+        }
+        child.last_emit = Some(Instant::now());
+        Some((child.parent.clone(), child.view.clone()))
+    }
+
+    /// A line the coder wrote: the tail of its card.
+    pub(crate) fn push_tail(&self, id: &str, text: &str) -> Option<(String, ChildView)> {
+        let mut inner = self.lock();
+        let child = inner.children.get_mut(id)?;
+        if child.view.status != ChildStatus::Running {
+            return None;
+        }
+        let line = cut(text.trim(), live::MAX_TAIL_LINE).replace('\n', " ");
+        if line.is_empty() {
+            return None;
+        }
+        child.view.tail.push(line);
+        let extra = child.view.tail.len().saturating_sub(live::MAX_TAIL);
+        child.view.tail.drain(..extra);
         child.last_emit = Some(Instant::now());
         Some((child.parent.clone(), child.view.clone()))
     }

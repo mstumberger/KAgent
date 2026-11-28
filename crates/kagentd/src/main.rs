@@ -53,6 +53,7 @@ mod skills_sources;
 mod skills_sources_api;
 mod startup;
 mod runs;
+mod coders;
 mod subagents;
 mod voice_levels;
 mod watch;
@@ -119,6 +120,8 @@ pub struct AppState {
     pub web: Arc<web::Web>,
     /// The subagent profiles behind `/api/agents` (agents.md).
     pub subagents: Arc<subagents::Subagents>,
+    /// The coding agents (coders.md): the launcher of `coder_run` and the routes of Settings -> Coding agents.
+    pub coders: Arc<coders::Coders>,
     /// The owner's hooks (hooks.md): behind `/api/hooks`, and plugged into the agent and the alerts.
     pub hooks: Arc<hooks::HookHub>,
     /// The inline widgets of the chat (widgets.md): the `widget_show` tool and the route that serves a fragment.
@@ -408,6 +411,17 @@ async fn run() -> anyhow::Result<()> {
         events.clone(),
     )
     .await;
+    // Coding agents (coders.md): the launcher the agent starts runs through; runs that a daemon before this one left are settled.
+    let coders = {
+        let services = services.clone();
+        let redact: coders::Redact = Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {
+            Some(f) => f(text),
+            None => text.to_string(),
+        });
+        coders::Coders::new(settings_arc.clone(), paths.config.clone(), paths.data.clone(), redact)
+    };
+    coders.attach(&agent);
+    coders.recover().await;
     // Workflow runs (workflows.md): the engine over <data>/runs, the definitions of <config>/workflows.
     let project_check: kagent_core::tools::workflow::ProjectCheck = {
         let settings = settings_arc.clone();
@@ -498,6 +512,7 @@ async fn run() -> anyhow::Result<()> {
         browser,
         web,
         subagents,
+        coders,
         hooks,
         widgets,
         live_sessions: Default::default(),
@@ -552,11 +567,13 @@ async fn run() -> anyhow::Result<()> {
     }
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();
+    let coders_on_exit = state.coders.clone();
     let r = server::serve(state).await;
     // The reader's browser is closed with the daemon (web.md section 8).
     web_on_exit.shutdown().await;
     // Every background task gets TERM, and KILL if it is still there 2 s later (agents.md section 4).
     kagent_core::tools::background::Background::shared().shutdown().await;
+    coders_on_exit.shutdown().await;
     watch_cancel.cancel();
     let _ = audit_on_exit.append(kagent_core::audit::AuditKind::Stop, "daemon", serde_json::json!({"version": VERSION}));
     tracing::info!("kagentd stopped");
