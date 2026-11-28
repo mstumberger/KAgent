@@ -15,10 +15,11 @@ async fn alerts_and_the_telegram_channel_reach_the_paired_chat_only_while_the_bo
     assert_eq!(r.cards(), 1, "only the high alert: info is for the UI, review waits for the quiet hours to end");
     let pushed = r.api.sent().last().cloned().unwrap();
     assert_eq!((pushed.chat, pushed.text.as_str()), (42, "KAgent alert (high): t\n\nc\nSuggested: p"));
-    assert_eq!(forward::button_data(pushed.keyboard.as_ref().unwrap(), "Ack"), Some(format!("ack:{}", high.id)));
+    let ack = super::super::fakes::data(pushed.keyboard.as_ref().unwrap(), "Ack").unwrap();
+    assert!(ack.starts_with("t:") && !ack.contains(&high.id), "a token, not the alert");
 
     // Ack from the phone.
-    r.api.update(press(2, 42, r.api.last_id(), &cards::ack_data(&high.id)));
+    r.api.update(press(2, 42, r.api.last_id(), &ack));
     assert!(eventually(|| r.agent.acked.lock().unwrap().len() == 1).await);
     assert_eq!(*r.agent.acked.lock().unwrap(), [high.id.clone()]);
     assert!(r.api.until(|s| s.text.ends_with("Acknowledged from Telegram.")).await);

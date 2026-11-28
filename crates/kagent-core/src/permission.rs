@@ -176,10 +176,10 @@ impl PermissionEngine {
         if origin == Origin::Agent {
             return Decision::Ask { reason: "a call from an outside agent (MCP) always asks".into() };
         }
-        let voice_asks = origin == Origin::Voice && call.always_ask;
+        let voice_asks = origin.is_remote() && call.always_ask;
         // A call that asks the first time asks every time from voice, whatever was allowed in the chat.
-        if origin == Origin::Voice && call.ask_first && !call.always_ask {
-            return Decision::Ask { reason: "from voice this call always asks".into() };
+        if origin.is_remote() && call.ask_first && !call.always_ask {
+            return Decision::Ask { reason: if origin == Origin::Telegram { "from Telegram this call always asks" } else { "from voice this call always asks" }.into() };
         }
         if mode == PermissionMode::Full && !call.privileged && ovr != Some(ToolOverride::Ask) && !voice_asks {
             return Decision::Allow { reason: "full control".into() };
@@ -224,12 +224,16 @@ impl PermissionEngine {
 }
 
 /// Where a call comes from: the chat, voice (a live tool call, or a call inside a turn
-/// that was sent with `Via::Voice`), or an outside agent (the MCP server).
+/// that was sent with `Via::Voice`), Telegram (a turn started by the owner's message there), or an outside agent
+/// (the MCP server).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Origin {
     #[default]
     Chat,
     Voice,
+    /// The owner's words from a remote place (bots.md section 10): it is judged like `Voice`, a call that is
+    /// `always_ask` or destructive asks in every mode, and nothing it asks is remembered.
+    Telegram,
     /// A coding agent outside KAgent, through `kagentd mcp`: every call that is not read-only asks, in every
     /// mode, and no remembered rule satisfies it (tools.md, the per-call assessment).
     Agent,
@@ -244,12 +248,22 @@ impl Origin {
         match self {
             Self::Chat => "chat",
             Self::Voice => "voice",
+            Self::Telegram => "telegram",
             Self::Agent => "agent",
         }
     }
 
     pub fn of_via(via: crate::protocol::Via) -> Self {
-        if via == crate::protocol::Via::Voice { Self::Voice } else { Self::Chat }
+        match via {
+            crate::protocol::Via::Voice => Self::Voice,
+            crate::protocol::Via::Telegram => Self::Telegram,
+            _ => Self::Chat,
+        }
+    }
+
+    /// The owner speaks from a place that is not the desktop (voice, Telegram): what asks there asks every time.
+    pub fn is_remote(self) -> bool {
+        matches!(self, Self::Voice | Self::Telegram)
     }
 }
 

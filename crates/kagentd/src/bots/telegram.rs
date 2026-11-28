@@ -12,11 +12,12 @@ use kagent_core::audit::AuditLog;
 use kagent_core::protocol::AgentEvent;
 use tokio::sync::broadcast;
 
+use super::buttons::{Action, Buttons, CARD_TTL};
 use super::format;
 use super::outgoing::{Outgoing, Redact};
 use super::settings::{Pairing, PairingCode, CODE_TTL};
 use super::strangers::Strangers;
-use super::telegram_api::{Clock, Keyboard, Markup, RateLimiter, TelegramApi, Update};
+use super::telegram_api::{Clock, Markup, RateLimiter, TelegramApi, Update};
 use super::BotAgent;
 
 /// At most this many turns a minute in the paired chat.
@@ -109,6 +110,8 @@ struct Inner {
     locked_until: Option<SystemTime>,
     turns: RateLimiter,
     strangers: Option<Strangers>,
+    /// The buttons that may still be pressed.
+    buttons: Buttons,
     /// By session: the turn the chat is waiting for.
     working: HashMap<String, Working>,
     /// By key (a request id, or what `cards::ack_data` makes): the cards a press may still answer.
@@ -195,6 +198,7 @@ impl Bot {
         inner.pairing = None;
         inner.session = None;
         inner.cards.clear();
+        inner.buttons.forget_all();
         // What a turn of his was waiting for goes with him: its answer is not sent (the send layer has no chat to send to).
         inner.working.clear();
         Ok(())
@@ -243,16 +247,49 @@ impl Bot {
         self.inner.lock().unwrap().offset = Some(update.update_id + 1);
     }
 
-    /// Send a card (a forwarded approval, a pushed alert) with its buttons, and keep it for a press.
-    pub async fn card(&self, chat: i64, key: &str, text: &str, keyboard: Keyboard) -> Result<(), super::telegram_api::ApiError> {
+    /// Send a card (a forwarded approval, a pushed alert) with its buttons (a label and an action each), and keep it for a press.
+    pub async fn card(&self, chat: i64, key: &str, text: &str, rows: Vec<Vec<(String, Action)>>) -> Result<(), super::telegram_api::ApiError> {
         let text = format::cut(text, format::MAX_INPUT).to_string();
-        self.api().send_message(chat, &text, Markup::None, Some(keyboard)).await?;
+        let message = self.send_buttons(chat, &text, Markup::None, rows, CARD_TTL).await?;
         let mut inner = self.inner.lock().unwrap();
         if inner.cards.len() >= CARDS_KEPT {
             inner.cards.clear();
         }
         inner.cards.insert(key.to_string(), Card { text });
+        let _ = message;
         Ok(())
+    }
+
+    /// A new message with buttons: the keyboard is made first, and its token is told the message once it is sent.
+    pub async fn send_buttons(&self, chat: i64, text: &str, markup: Markup, rows: Vec<Vec<(String, Action)>>, ttl: Duration) -> Result<i64, super::telegram_api::ApiError> {
+        let (keyboard, group) = self.inner.lock().unwrap().buttons.mint(chat, ttl, self.clock.now(), rows);
+        match self.api().send_message(chat, text, markup, Some(keyboard)).await {
+            Ok(sent) => {
+                self.inner.lock().unwrap().buttons.attach(group, sent.message_id);
+                Ok(sent.message_id)
+            }
+            Err(e) => {
+                self.inner.lock().unwrap().buttons.forget(group);
+                Err(e)
+            }
+        }
+    }
+
+    /// The text of a message of the bot replaced, with new buttons (or none); the buttons it had are dead.
+    pub async fn edit_buttons(&self, chat: i64, message: i64, text: &str, markup: Markup, rows: Vec<Vec<(String, Action)>>, ttl: Duration) -> Result<(), super::telegram_api::ApiError> {
+        let (keyboard, group) = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.buttons.forget_message(chat, message);
+            let (keyboard, group) = inner.buttons.mint(chat, ttl, self.clock.now(), rows);
+            inner.buttons.attach(group, message);
+            (keyboard, group)
+        };
+        let keyboard = (!keyboard.0.is_empty()).then_some(keyboard);
+        let sent = self.api().edit_message_text(chat, message, text, markup, keyboard).await;
+        if sent.is_err() {
+            self.inner.lock().unwrap().buttons.forget(group);
+        }
+        sent.map(|_| ())
     }
 
     /// The card is over (answered, or its turn ended): a later press is "Already resolved".
@@ -277,3 +314,10 @@ mod turns;
 mod photo_tests;
 #[cfg(test)]
 mod tests;
+
+impl Bot {
+    /// Whether a turn the chat started still runs in `session`: a call it makes was caused by the owner's words here.
+    pub fn is_working(&self, session: &str) -> bool {
+        self.inner.lock().unwrap().working.contains_key(session)
+    }
+}

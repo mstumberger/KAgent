@@ -7,6 +7,7 @@
 //! and the forwarding of approval cards, and `http.rs` the routes.
 
 pub mod agent;
+pub mod buttons;
 pub mod cards;
 pub mod format;
 pub mod forward;
