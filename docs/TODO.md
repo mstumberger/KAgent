@@ -52,6 +52,7 @@ first three are done first.
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
   provider, and the answer as text and as a voice note.
+  Built: T1 and T3 (`docs/specs/bots.md` sections 10 to 12): owner-only checks on every update, the command menu, runs with a live message and their questions as buttons; not built: voice notes through a provider (T2), "more" as a file, pinning the live message.
 - [ ] Voice providers: live voice (one speech-to-speech model, as today) or pipeline
   voice (speech-to-text, the Brain, text-to-speech), switchable; a Settings page
   with the providers by kind, free and local ones first, with links; local speech
