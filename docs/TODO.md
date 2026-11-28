@@ -173,3 +173,9 @@ first three are done first.
   (default 10 minutes), and it does not start on the lock screen. These switches are
   changed on the screen only, never by the agent.
   Built on `v0.0.3` (`docs/specs/voice.md` section 14; the reader sweep of `web.md` section 8 came with it); see `docs/IMPLEMENTATION.md` section E.
+- [ ] Health check and cleanup: on request or weekly, KAgent finds what crashes and
+  what fills the disk and memory (core dumps, failed units, leaked temp folders,
+  caches, a container build cache, programs a saved session restores only to crash),
+  groups it by cause with the evidence, fixes what needs no root after approval with
+  a backup and an undo, and shows the exact commands for what needs root. It never
+  runs `sudo` and never deletes a folder a process still uses.
