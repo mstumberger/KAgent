@@ -45,13 +45,13 @@ function startedAgent(text: string): Pick<ChildView, "id" | "title" | "profile">
   }
 }
 
-/** The subagents the transcript tells of, in the order they were started: each result of an `agent_run` call, with the state its last report gives; one without a report is `running` while the daemon says so, else `cancelled` (stopped, or cut off). */
+/** The subagents the transcript tells of, in the order they were started: each result of an `agent_run` or `coder_run` call, with the state its last report gives; one without a report is `running` while the daemon says so, else `cancelled` (stopped, or cut off). */
 export function agentsIn(messages: Message[], running: Set<string>): ChildView[] {
   const out: ChildView[] = [];
   const latest = new Map<string, AgentNote>();
   for (const m of messages) {
     if (m.role === "assistant") continue;
-    if (m.toolName === "agent_run") {
+    if (m.toolName === "agent_run" || m.toolName === "coder_run") {
       const note = agentNotes(m.content)[0];
       const started = note ?? startedAgent(m.content);
       if (started && !out.some((c) => c.id === started.id)) {
@@ -84,7 +84,7 @@ export function anchorOf(messages: Message[], child: ChildView): number | undefi
   const reported = messages.findIndex((m) => m.role === "tool" && m.content.includes(child.id));
   if (reported >= 0) return reported;
   const pending = messages.findIndex(
-    (m) => m.role === "assistant" && (m.toolCalls ?? []).some((c) => c.name === "agent_run" && !messages.some((r) => r.role === "tool" && r.toolCallId === c.id) && String((c.input as { description?: unknown } | null)?.description ?? "") === child.title),
+    (m) => m.role === "assistant" && (m.toolCalls ?? []).some((c) => (c.name === "agent_run" || c.name === "coder_run") && !messages.some((r) => r.role === "tool" && r.toolCallId === c.id) && String((c.input as { description?: unknown } | null)?.description ?? "") === child.title),
   );
   return pending >= 0 ? pending : undefined;
 }

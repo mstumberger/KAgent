@@ -10,6 +10,8 @@ const RECEIPT = { queued: "queued", delivered: "delivered" } as const;
 /** Why the box is off, or "" when the worker can read a message. */
 function reason(child: ChildView | undefined): string {
   if (!child) return "";
+  // A coding agent takes one job on its stdin and no second message (coders.md section 13): only Stop works.
+  if (child.tool && (child.status === "queued" || child.status === "running")) return "A coding agent cannot be told something while it works: stop it and start again, or wait for its report.";
   if (child.status === "queued") return "The worker has not started: it is waiting for a free slot.";
   if (child.status !== "running") return `The worker ended (${child.status}): it cannot read a message.`;
   return "";

@@ -55,6 +55,10 @@ export interface ChildView {
   files?: { path: string; changed: boolean }[];
   /** The owner's messages to it, with receipts (steering.md section 3). */
   steering?: Steering[];
+  /** A coding agent (coders.md): its tool (`claude`, `agy`, `opencode`). A subagent has none. */
+  tool?: string;
+  /** The last lines a coding agent wrote, oldest first. */
+  tail?: string[];
 }
 
 export interface Steering {
@@ -83,7 +87,7 @@ export interface SubagentsSettings {
 export type SessionRow = SessionMeta & { origin?: string; parent?: string | null; agents?: number };
 
 /** The meta of one session: `origin` and `parent` tell the session of a subagent. */
-export type SessionInfo = SessionMeta & { origin?: string; parent?: string | null };
+export type SessionInfo = SessionMeta & { origin?: string; parent?: string | null; coder?: { tool: string; sessionId?: string | null; profile: string; project: string } };
 
 export const agentsApi = {
   list: () => api.get<AgentList>("/api/agents"),
