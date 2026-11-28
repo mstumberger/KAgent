@@ -61,7 +61,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Agent capabilities | `tasks` | Automations | The defaults of `settings.tasks`: approval policy, delivery, time limit (`timeoutMin`), runs at once (`maxConcurrent`) | v0.0.2 |
 | Agent capabilities | `hooks` | Hooks | `hooks.md` section 7 | S32 |
 | Agent capabilities | `calendar` | Calendar | `calendar.md` section 2: four cards (Connection, Calendars, Places and travel, Morning report), after Automations | S45 |
-| Channels | `telegram` | Telegram | `bots.md` section 7 | S29 |
+| Channels | `telegram` | Telegram | `bots.md` section 7: the owner and the refused strangers, the pairing, what is sent (run progress, alerts, the morning report, approvals) | S29, v0.0.3 |
 
 - The tasks themselves are in the Tasks tab (`automations.md`); the `tasks` section holds
   only the defaults of `settings.tasks` (decision of 2026-11-27).

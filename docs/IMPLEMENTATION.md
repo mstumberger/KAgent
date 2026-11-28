@@ -3577,6 +3577,36 @@ and a test starts a shell script, never a tool. Decisions:
   and `scripts/test-live.py` (port 7878 is the owner's daemon).
 - **Files:** `coders/` is 16 files; `tests.rs` has `tests_scope.rs`, `tests_claude.rs` and `tests_others.rs` beside it.
 
+### Session 2026-11-28 (v0.0.3: Telegram as a remote; `specs/bots.md` sections 10 to 13)
+
+Stages T1 and T3 of `plans/telegram.md` (local); T2 (voice through a provider) is not built. Seven commits on `v0.0.3`. Decisions:
+
+- **One check, first.** `Bot::handle` reads the sender and the chat of any update (`guard.rs`; unknown types are read from their JSON) and only the paired user in
+  the paired private chat gets further. Before this item S29 checked the chat id only: a group could be paired, another account in the paired chat was
+  served, strangers got replies ("That pairing code is not right"), a wrong `/start` hinted that a bot is here, `userId` could be 0, and a text that
+  started with `/` but was no command went to the agent. All fixed; a stranger now gets no call at all.
+- **Unpaired means everybody is a stranger**, so a wrong, expired or locked code gets no answer (the page shows the lock and the count). The price: the owner
+  who mistypes the code gets no hint on the phone.
+- **Buttons are tokens** (`buttons.rs`), `t:` and 20 random hex digits, minted per keyboard, valid for one message in one chat, used up by a press together with
+  its siblings, kept in memory (a restart forgets them). TTLs: 15 min menus, 30 min cards, 12 h plan, question and decision, 1 h the live message (made again at
+  each edit). A refused press says the same line for every reason.
+- **`Origin::Telegram`** is judged like voice (`Origin::is_remote`): `always_ask` asks in `full`, `ask_first` asks every time, nothing is remembered. A card of a
+  call that a running Telegram turn caused (the chat's `working` map) is sent at once, destructive ones with Confirm; the old rule (after the delay, never
+  destructive) stays for every other session. A root action with `allowPrivileged` off, and a plan, are announced in one line instead.
+- **What leaves** passes `Outgoing` (the daemon's redactor, the bot token, the cut at 4096, the paired chat only). Cards lost their preview (it may hold a file).
+  The model's own answer is not inspected: see the open question.
+- **Strangers**: `telegram-strangers.json` (count, last), audit records of `kind: telegram` with the id and never the text, one notice (toast and chat message)
+  at the fifth attempt of an hour. The file is a protected file of the hooks.
+- **Commands** are registered with `setMyCommands` for the owner's chat only. A forwarded message is content, never a command.
+- **Runs** go through `runs/http.rs` (`start`, `plan`, `decision`, `answer`) and the engine; `BotRuns` is the seam the tests fake. The live message is edited at most
+  every 3 s through the injected clock; a burst is one edit. `telegram.notifyRuns` (default on) is the setting for runs started elsewhere.
+- **Not built**: voice notes through a provider (T2), "more" of a report as a file, pinning the live message, a parked-run message (W5).
+- **Open question (the owner's)**: the final answer of a Telegram turn may quote a file the owner did not ask for; the daemon cannot tell. A prompt line for
+  Telegram turns would need the gated Ollama run; it was not added.
+- **Not verified**: the real Telegram service was never contacted; everything ran against the fake. BotFather's Allow Groups and Inline Mode switches are the
+  owner's to turn off (the page says so; the check does not depend on them).
+- **Changed on purpose**: S29's tests of wrong codes, the second chat and the `a:...` button data (now tokens); the `/stop` command asks first.
+
 ## F. Progress
 
 - [x] S0 compile drafts

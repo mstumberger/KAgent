@@ -212,8 +212,8 @@ for a plan, `preview` holds the plan text.
 | | GET `/api/tasks/templates` | | `{templates: [{id, title, what, kind, schedule, scheduleText}]}` |
 | | POST `/api/tasks/templates/:id` | | `{tasks: Task[]}` (201): the task of a template, paused |
 | | GET `/api/tasks/preview?schedule=` | | `{schedule, scheduleText, nextRun}`; 400 when the text does not parse |
-| telegram | GET `/api/telegram` | | `{enabled, configured, status, botUsername, paired, chatId, pairedAt, lastError, pendingCode, pairingLockedUntil}`; a missing optional field is `null` |
-| | PUT `/api/telegram` | `{enabled?, notifyAlerts?, forwardApprovals?, approvalForwardSec?, allowPrivileged?}` | same as GET; 400 for any other key |
+| telegram | GET `/api/telegram` | | `{enabled, configured, status, botUsername, paired, chatId, owner: {firstName, userId}, pairedAt, strangers: {count, lastAttempt}, lastError, pendingCode, pairingLockedUntil}`; a missing optional field is `null`; `strangers` counts the updates of other accounts that were refused (bots.md section 10); never the token |
+| | PUT `/api/telegram` | `{enabled?, notifyAlerts?, forwardApprovals?, approvalForwardSec?, allowPrivileged?, notifyRuns?}` | same as GET; 400 for any other key |
 | | POST `/api/telegram/token` | `{token}` | `{botUsername}`: calls `getMe`; stores the token in Secret Service only when Telegram knows it: 400 for a wrong shape or a refusal, 502 `telegram_unreachable` without an answer |
 | | DELETE `/api/telegram/token` | | 204; also unpairs |
 | | POST `/api/telegram/pairing-code` | | `{code, expiresAt}`; 400 with no token or while switched off, 409 when a chat is paired |
