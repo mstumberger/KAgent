@@ -6,18 +6,14 @@
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use kagent_core::permission::{ApprovalDecision, ApprovalRequest};
-use kagent_core::protocol::TurnStatus;
 use tokio::sync::{watch, Notify};
 
 use super::telegram_api::{ApiError, CallbackQuery, Chat, Clock, Keyboard, Markup, Message, RemoteFile, TelegramApi, Update, User};
-use super::voice::Transcriber;
-use super::{BotAgent, Status, TurnEnd};
 
 /// Never longer than this does a test wait for something the bot should have done.
 pub const PATIENCE: Duration = Duration::from_secs(5);
@@ -301,121 +297,5 @@ impl Clock for GateClock {
     }
 }
 
-/// The agent as the bot sees it: what it was asked is recorded, and it is scripted.
-#[derive(Default)]
-pub struct FakeAgent {
-    /// Every session it made: (id, title).
-    pub sessions: Mutex<Vec<(String, String)>>,
-    /// Every message of a turn: (session, text).
-    pub sends: Mutex<Vec<(String, String)>>,
-    /// Every message with pictures: (session, text, the size of each picture).
-    pub image_sends: Mutex<Vec<(String, String, Vec<usize>)>>,
-    pub resolved: Mutex<Vec<(String, ApprovalDecision)>>,
-    pub acked: Mutex<Vec<String>>,
-    pub stopped: AtomicUsize,
-    pub status: Mutex<Status>,
-    pub pending: Mutex<Vec<ApprovalRequest>>,
-    pub transcriber: Option<Arc<dyn Transcriber>>,
-    /// What `wait_idle` answers, turn by turn; `None`: the turn completed with that text.
-    pub ends: Mutex<VecDeque<(Option<TurnStatus>, String)>>,
-    /// While set, a turn runs and `wait_idle` does not return.
-    pub running: AtomicBool,
-    pub release: Notify,
-}
-
-impl FakeAgent {
-    /// How the next turn ends.
-    pub fn ends_with(&self, status: TurnStatus, text: &str) {
-        self.ends.lock().unwrap().push_back((Some(status), text.to_string()));
-    }
-
-    pub fn sends(&self) -> Vec<(String, String)> {
-        self.sends.lock().unwrap().clone()
-    }
-
-    pub fn resolved(&self) -> Vec<(String, ApprovalDecision)> {
-        self.resolved.lock().unwrap().clone()
-    }
-}
-
-#[async_trait]
-impl BotAgent for FakeAgent {
-    async fn new_session(&self, title: &str) -> anyhow::Result<String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let id = format!("s{}", sessions.len() + 1);
-        sessions.push((id.clone(), title.to_string()));
-        Ok(id)
-    }
-
-    async fn session_exists(&self, session: &str) -> bool {
-        self.sessions.lock().unwrap().iter().any(|(id, _)| id == session)
-    }
-
-    async fn send(&self, session: &str, text: &str) -> anyhow::Result<()> {
-        self.sends.lock().unwrap().push((session.to_string(), text.to_string()));
-        Ok(())
-    }
-
-    async fn send_images(&self, session: &str, text: &str, photos: Vec<Vec<u8>>) -> anyhow::Result<()> {
-        self.image_sends.lock().unwrap().push((session.to_string(), text.to_string(), photos.iter().map(Vec::len).collect()));
-        Ok(())
-    }
-
-    async fn wait_idle(&self, _session: &str) -> TurnEnd {
-        while self.running.load(Ordering::SeqCst) {
-            if tokio::time::timeout(Duration::from_millis(20), self.release.notified()).await.is_ok() {
-                break;
-            }
-        }
-        let (status, text) = self.ends.lock().unwrap().pop_front().unwrap_or((None, String::new()));
-        match status {
-            None => TurnEnd { status: TurnStatus::Completed, error: None, text },
-            Some(TurnStatus::Failed) => TurnEnd { status: TurnStatus::Failed, error: Some(text), text: String::new() },
-            Some(status) => TurnEnd { status, error: None, text },
-        }
-    }
-
-    async fn stop_all(&self) -> usize {
-        let stopped = self.stopped.load(Ordering::SeqCst);
-        self.running.store(false, Ordering::SeqCst);
-        self.release.notify_waiters();
-        stopped
-    }
-
-    fn resolve(&self, request: &str, decision: ApprovalDecision) -> bool {
-        let mut pending = self.pending.lock().unwrap();
-        if !pending.iter().any(|card| card.request_id == request) {
-            return false;
-        }
-        pending.retain(|card| card.request_id != request);
-        self.resolved.lock().unwrap().push((request.to_string(), decision));
-        true
-    }
-
-    fn pending(&self) -> Vec<ApprovalRequest> {
-        self.pending.lock().unwrap().clone()
-    }
-
-    async fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
-    }
-
-    fn ack_alert(&self, id: &str) -> bool {
-        self.acked.lock().unwrap().push(id.to_string());
-        true
-    }
-
-    fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {
-        self.transcriber.clone()
-    }
-}
-
-/// A transcriber with a fixed answer.
-pub struct FakeTranscriber(pub &'static str);
-
-#[async_trait]
-impl Transcriber for FakeTranscriber {
-    async fn transcribe(&self, _audio: Vec<u8>) -> anyhow::Result<String> {
-        Ok(self.0.to_string())
-    }
-}
+mod agent;
+pub use agent::*;

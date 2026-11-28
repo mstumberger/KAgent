@@ -9,6 +9,7 @@
 pub mod agent;
 pub mod buttons;
 pub mod cards;
+pub mod desk;
 pub mod format;
 pub mod forward;
 pub mod guard;
@@ -73,6 +74,13 @@ impl PollState {
             Self::Error => "error",
         }
     }
+}
+
+/// What the daemon hands `Bots::daemon` besides the agent: the audit log, the redactor and the tickets.
+pub struct Deps {
+    pub audit: Option<Arc<kagent_core::audit::AuditLog>>,
+    pub redact: Option<outgoing::Redact>,
+    pub tickets: Arc<crate::tickets::Tickets>,
 }
 
 /// What `Bots` is built from. The daemon fills it in `Bots::daemon`; a test with fakes.
@@ -215,11 +223,10 @@ impl Bots {
         settings: Arc<RwLock<Settings>>,
         paths: &crate::paths::Paths,
         events: broadcast::Sender<AgentEvent>,
-        audit: Option<Arc<kagent_core::audit::AuditLog>>,
-        redact: Option<outgoing::Redact>,
+        deps: Deps,
     ) -> Arc<Self> {
         Self::new(Parts {
-            agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone() }),
+            agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone(), tickets: deps.tickets }),
             maker: Arc::new(|token: &str| -> Result<Arc<dyn TelegramApi>, String> {
                 Ok(Arc::new(TelegramClient::new(API_BASE, token, Arc::new(TokioClock))?))
             }),
@@ -230,8 +237,8 @@ impl Bots {
             config_dir: paths.config.clone(),
             events,
             quiet: Arc::new(move || alerts.quiet_now()),
-            audit,
-            redact,
+            audit: deps.audit,
+            redact: deps.redact,
         })
         .await
     }

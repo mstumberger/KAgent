@@ -65,8 +65,8 @@ stays as it is.
 - Voice notes: when a Gemini chat model is enabled, the file is downloaded from
   api.telegram.org (a plain relative path only) and sent to `generateContent` as
   `inlineData` (`audio/ogg`) with "Transcribe this voice message in its language." The
-  transcript is handled as text. Without such a model the bot answers that voice notes
-  need a Gemini model.
+  transcript is handled as text. Without such a model the bot answers "Voice messages are not
+  supported yet. Please type your message."
 - Photos (vision.md section 2): the biggest size Telegram lets a bot download (20 MB) is
   fetched like a voice note's file and becomes an image of the message that starts the
   turn (or is steered into the running one); the caption is its text, and none is allowed.

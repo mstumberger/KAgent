@@ -89,7 +89,7 @@ fn commands_are_read_from_the_text() {
     assert_eq!(command("/help", "kagent_bot"), Command::Help);
     assert_eq!(command("/start", "kagent_bot"), Command::Start(None));
     assert_eq!(command("/status@another_bot", "kagent_bot"), Command::Other, "a command for another bot is left alone");
-    assert_eq!(command("/plan the day", "kagent_bot"), Command::Text("/plan the day".into()), "an unknown command is text for the agent");
+    assert_eq!(command("/plan the day", "kagent_bot"), Command::Unknown("plan".into()), "an unknown command gets the menu, not the agent");
     assert_eq!(command(" how is the disk? ", "kagent_bot"), Command::Text("how is the disk?".into()));
     assert_eq!(status_text(&Status { doctor: Some(91), open_alerts: 2, running: 1 }), "Health: 91/100\nOpen alerts: 2\nRunning turns: 1");
     assert_eq!(status_text(&Status::default()), "Health: not checked now\nOpen alerts: 0\nRunning turns: 0");
@@ -278,7 +278,7 @@ async fn a_long_answer_comes_in_several_messages_and_text_telegram_cannot_parse_
 async fn a_voice_note_needs_a_gemini_model_and_is_text_once_transcribed() {
     let r = paired();
     r.bot.handle(&voice(1, CHAT, "f1"), now(0)).await;
-    assert_eq!(r.api.texts(), ["Voice notes need a Gemini model. Enable one in Settings > Models, or type instead."]);
+    assert_eq!(r.api.texts(), ["Voice messages are not supported yet. Please type your message."]);
 
     let r = with(FakeAgent { transcriber: Some(Arc::new(FakeTranscriber("Switch the router off."))), ..Default::default() });
     r.bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: CHAT, user_id: 42, first_name: "Marko".into(), paired_at: String::new() }).unwrap();
@@ -314,10 +314,20 @@ async fn the_commands_of_the_chat_start_no_turn() {
     *r.agent.status.lock().unwrap() = Status { doctor: None, open_alerts: 0, running: 2 };
     r.agent.stopped.store(2, Ordering::SeqCst);
     r.bot.handle(&text(1, CHAT, "/status"), now(0)).await;
-    r.bot.handle(&text(2, CHAT, "/stop@kagent_bot"), now(0)).await;
-    r.bot.handle(&text(3, CHAT, "/help"), now(0)).await;
-    assert_eq!(r.api.texts(), ["Health: not checked now\nOpen alerts: 0\nRunning turns: 2", "Stopped 2 running turn(s).", HELP]);
+    r.bot.handle(&text(2, CHAT, "/help"), now(0)).await;
+    assert_eq!(r.api.texts(), ["Health: not checked now\nOpen alerts: 0\nRunning turns: 2", super::HELP]);
+    // /stop asks first; nothing is stopped until the button is pressed.
+    r.bot.handle(&text(3, CHAT, "/stop@kagent_bot"), now(0)).await;
+    assert_eq!(r.api.texts()[2], "Stop every running turn? 2 running now. Runs go on: stop one from its own message.");
+    assert_eq!(r.agent.running.load(Ordering::SeqCst), false);
+    let stop = last_data(&r.api, "Stop everything").unwrap();
+    assert!(last_data(&r.api, "Cancel").is_some());
+    r.bot.handle(&press(4, CHAT, r.api.last_id(), &stop), now(0)).await;
+    assert_eq!(r.api.texts()[3], "Stopped 2 running turn(s).");
     assert!(r.agent.sends().is_empty());
+    // Pressed twice: the token is used up.
+    r.bot.handle(&press(5, CHAT, r.api.last_id(), &stop), now(0)).await;
+    assert_eq!(r.api.answered.lock().unwrap().last().unwrap().1.as_deref(), Some("This button has expired."));
 }
 
 fn allow_deny(request: &str) -> Vec<Vec<(String, Action)>> {

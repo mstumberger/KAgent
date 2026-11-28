@@ -18,6 +18,7 @@ use super::{poll, Bots, Pairing, Parts, PollState, Settings, HttpError, TokenSto
 use crate::notify::{Channel, Notification, Notifier, Urgency};
 use crate::watch::{AlertManager, Hit, Severity};
 
+mod menu;
 mod owner;
 mod routes;
 

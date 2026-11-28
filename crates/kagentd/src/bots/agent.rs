@@ -12,6 +12,7 @@ use kagent_core::protocol::{Role, TurnStatus, Via};
 use kagent_core::session::SessionOrigin;
 use serde_json::Value;
 
+use super::desk::BotDesk;
 use super::voice::{GeminiTranscriber, Transcriber};
 use crate::settings::Settings;
 use crate::watch::AlertManager;
@@ -36,7 +37,7 @@ pub struct Status {
 /// The agent as the bot sees it. The daemon's answers come from `Agent` and the alerts;
 /// the tests script a fake.
 #[async_trait]
-pub trait BotAgent: Send + Sync {
+pub trait BotAgent: BotDesk + Send + Sync {
     /// A new session of the chat (origin `telegram`).
     async fn new_session(&self, title: &str) -> anyhow::Result<String>;
     async fn session_exists(&self, session: &str) -> bool;
@@ -65,6 +66,7 @@ pub struct DaemonAgent {
     pub alerts: Arc<AlertManager>,
     pub providers: Arc<kagent_providers::ProviderStore>,
     pub settings: Arc<std::sync::RwLock<Settings>>,
+    pub tickets: Arc<crate::tickets::Tickets>,
 }
 
 #[async_trait]
