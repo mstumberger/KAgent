@@ -9,7 +9,7 @@ use crate::bots::fakes::text;
 use crate::bots::telegram_api::{Message, Update};
 
 fn photo(update_id: i64, sizes: serde_json::Value, caption: Option<&str>) -> Update {
-    let mut message = json!({"message_id": update_id + 500, "chat": {"id": CHAT, "type": "private"}, "photo": sizes});
+    let mut message = json!({"message_id": update_id + 500, "from": {"id": CHAT, "is_bot": false, "first_name": "Marko"}, "chat": {"id": CHAT, "type": "private"}, "photo": sizes});
     if let Some(caption) = caption {
         message["caption"] = json!(caption);
     }

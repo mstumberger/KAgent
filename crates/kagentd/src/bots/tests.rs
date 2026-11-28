@@ -18,6 +18,7 @@ use super::{cards, forward, poll, Bots, Pairing, Parts, PollState, Settings, Htt
 use crate::notify::{Channel, Notification, Notifier, Urgency};
 use crate::watch::{AlertManager, Hit, Severity};
 
+mod owner;
 mod routes;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -66,6 +67,8 @@ async fn rig() -> Rig {
         config_dir: dir.path().to_path_buf(),
         events: events.clone(),
         quiet: Arc::new(move || *for_bots.lock().unwrap()),
+        audit: Some(Arc::new(kagent_core::audit::AuditLog::open(&dir.path().join("audit.jsonl")).unwrap())),
+        redact: Some(Arc::new(|text: &str| text.replace("hunter2", "<redacted>"))),
     })
     .await;
     let alerts = AlertManager::new(dir.path().join("alerts.json"), events.clone(), None, false);
@@ -179,7 +182,7 @@ async fn nothing_configured_is_off_and_a_token_keeps_the_bot_switched_off() {
     assert_eq!(r.bots.known().status, PollState::Off);
     assert_eq!(
         r.view(),
-        json!({"enabled": false, "configured": false, "status": "off", "botUsername": null, "paired": false, "chatId": null, "pairedAt": null, "lastError": null, "pendingCode": null, "pairingLockedUntil": null}),
+        json!({"enabled": false, "configured": false, "status": "off", "botUsername": null, "paired": false, "chatId": null, "owner": null, "pairedAt": null, "strangers": {"count": 0, "lastAttempt": null}, "lastError": null, "pendingCode": null, "pairingLockedUntil": null}),
         "off; the answer says whether there is a token, never the token"
     );
     assert_eq!(refusal(r.bots.pairing_code()).2, "no bot token: paste the token of your bot first");
