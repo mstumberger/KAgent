@@ -19,6 +19,7 @@
 | sentinel | `<data>/sentinel/{honeytokens.json, baseline.json}` | |
 | net | `<data>/net.sqlite` | |
 | usage | `<data>/usage.sqlite` | the counters of the providers (section 15) |
+| memory vectors | `<data>/memory-vectors.json` | the vectors of memory search by meaning, one per memory, each naming the model that made it (`memory.md` section 9) |
 | agent browser profile | `<data>/browser-profile/` | |
 | screenshots | `<data>/screenshots/` | |
 | logs | `<data>/logs/kagentd.log` (daily rotation, 7 files) | `RUST_LOG` |
@@ -153,12 +154,22 @@ them); every other NVIDIA model takes the catch-all rule.
 
 ## 4. providers.json (personal, editable)
 
-`schemaVersion` 2 since S40: a file below 2 has the roles of its old fetch corrected
-once at load (models.md section 3, item 4) and is saved as 2.
+`schemaVersion` 3 since v0.0.3 (2026-11-28). A file below 2 has the roles of its old fetch corrected
+once at load (models.md section 3, item 4). A file below 3 is migrated once at the daemon's start, after the keys are back from the
+keyring (`ProviderStore::migrate`): the file is first copied to `providers.json.v2.bak` (0600, never over an older copy), the providers
+made from the six templates `opencode-zen-chat`, `-messages`, `-responses`, `opencode-go-chat`, `-messages`, `-responses` become ONE
+provider `opencode` ("OpenCode", base `https://opencode.ai/inference`) and, if the owner had Go, one `opencode-go` ("OpenCode Go", base
+`https://opencode.ai/inference/go`), each only when the providers of its group hold the same key (providers with no key do not count;
+different keys leave the group as it is, and the log says so). Rows are merged with the `apiType` of the provider they came from (the
+first of a repeated id is kept), the keyring entries of the old ids are deleted, and the new provider stands where the first old one
+stood in `order`. The daemon then rewrites every string of the settings that is a reference `<oldId>::<model>` to `<newId>::<model>`
+(`chatModel`, `fastModel`, `fallbackModel`, `visionModel`, the compaction and screen watch models, all of them by walking the settings)
+and the `model:` line of the subagent profiles in `<config>/agents/`; a reference whose model has no row in the new provider is kept as
+it is and named in the log. Tasks hold no model. The migration is idempotent and deletes nothing it cannot map (`models.md` section 15.1).
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "order": ["ollama", "anthropic"],
   "providers": {
     "ollama": {
@@ -171,6 +182,11 @@ once at load (models.md section 3, item 4) and is saved as 2.
   }
 }
 ```
+- `api` also holds, when set: `auth` (`bearer`, `x-api-key` or `x-goog-api-key`: how the key travels; absent: by API type and address,
+  `models.md` section 12) and `routing` (`opencode`: one base with a family of paths under it, section 15). A model entry also holds, when
+  set: `apiType` (its own API, section 11) and `details` (what the provider's list said about it, section 14: `kind`, `recommendedApi`,
+  `contextWindow`, `maxOutputTokens`, `image`, `tools`, `reasoning`, `inputPrice`, `outputPrice` in USD per million tokens, `free`, `gated`,
+  `freeAnswered`). A file without them loads unchanged and is written without them.
 - Provider id: template id, or `<templateId>-2`... when added twice; `^[a-z0-9-]{1,40}$`.
 - After S9 `apiKey` is `""` and the key is in Secret Service (attributes
   `app=kagent, kind=provider, id=<providerId>`); `"apiKeyRef": "secret-service"` marks it.
@@ -280,7 +296,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 ```json
 {
   "skills": {"disabled": [], "indexBudgetChars": 3000},
-  "memory": {"enabled": true, "recallCount": 3, "recallChars": 1500},
+  "memory": {"enabled": true, "recallCount": 3, "recallChars": 1500, "embeddingModel": ""},
   "compaction": {"enabled": true, "thresholdPct": 80},
   "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10},
   "browser": {"port": 9333, "binary": "", "backend": "own", "attachProfile": "", "attachTrust": "strict"},
@@ -451,8 +467,11 @@ Spec: `usage.md`.
 
 ```sql
 usage(win TEXT, start TEXT, provider TEXT, model TEXT, source TEXT, requests INTEGER, input_tokens INTEGER, output_tokens INTEGER,
-      PRIMARY KEY(win, start, provider, model, source)) WITHOUT ROWID
+      cost_micro INTEGER DEFAULT 0, costed INTEGER DEFAULT 0, PRIMARY KEY(win, start, provider, model, source)) WITHOUT ROWID
 ```
+
+`cost_micro` is the cost the answers reported, in millionths of a dollar, and `costed` how many of the requests reported one (a file of before
+gets the two columns at open); both stay 0 for a provider that reports no cost (`usage.md` section 9).
 
 `win` is `minute`, `day` or `month`; `start` is the window in the machine's local time (`YYYY-MM-DDTHH:MM`, `YYYY-MM-DD`,
 `YYYY-MM`); `source` is `chat`, `voice`, `subagent`, `task` or `other`. Each answer that ended well adds one request and its

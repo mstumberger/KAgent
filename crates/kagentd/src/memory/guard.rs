@@ -90,7 +90,7 @@ mod tests {
         "Docs: https://documentation.mikrotik.com/ReferenceDocumentation/ApiGuide",
     ];
 
-    /// The table of memory.md section 9: 10 secret-like lines refused, 6 ordinary accepted.
+    /// The table of memory.md section 10: 10 secret-like lines refused, 6 ordinary accepted.
     #[test]
     fn the_guard_table() {
         for line in REFUSED_LINES {

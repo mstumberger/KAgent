@@ -45,13 +45,13 @@ type AuditRecord = /* config.md section 6 */;
 | PUT `/api/settings` | partial settings | full settings. Changing `permissionMode`/`rules` applies immediately to the engine |
 | GET `/api/providers/templates` | | `Template[]` |
 | GET `/api/providers` | | `ProviderView[]` in `order` |
-| POST `/api/providers` | `{templateId, name?, baseUrl?, apiKey?, headers?}` | `ProviderView` (201). Prefills models from the template |
+| POST `/api/providers` | `{templateId, name?, baseUrl?, apiKey?, headers?}` | `ProviderView` (201). Prefills models from the template; a provider whose models come from its own list (`opencode`, `opencode-go`, `openrouter`) is fetched at once, a failure left on the card |
 | PUT `/api/providers/:id` | `{name?, baseUrl?, apiKey? /*"" = keep, null = clear*/, headers?, enabled?, models?: [{id, enabled, config?}]}` | `ProviderView` |
 | DELETE `/api/providers/:id` | | 204; every model setting naming one of its models (`chatModel`, `fastModel`, `fallbackModel`, `visionModel`, `liveModel`) is set to "" |
 | POST `/api/providers/:id/fetch-models` | | `ProviderView` (merged into the entry as it is when the answer arrives; new models arrive disabled, models.md section 3) or 502 `provider_error` |
-| POST `/api/providers/:id/test` | `{modelId?}` | `{ok, latencyMs, error?}` (one short completion "Reply with OK") |
+| POST `/api/providers/:id/test` | `{modelId?}` | `{ok, latencyMs, error?, reply?, unlocked?}` (one short completion "Reply with OK"). On a free model of OpenCode (`details.gated`) a 200 answers `unlocked: true` and is remembered for the model (`details.freeAnswered`); a 403 answers `ok: false` with the text "free only inside OpenCode: ..." and is remembered as `false` (`models.md` section 15) |
 | PUT `/api/providers/order` | `{order: string[]}` | 204 |
-| GET `/api/models` | | `{chat: ModelView[], fast: ModelView[], live: ModelView[], vision: ModelView[]}` (enabled only) |
+| GET `/api/models` | | `{chat: ModelView[], fast: ModelView[], live: ModelView[], vision: ModelView[], embedding: [{ref, id, name, providerId, providerName, local}]}` (enabled only) |
 | GET `/api/tools` | | `ToolView[]` |
 | POST `/api/tools/:name/call` | `{input}` (v0.0.3: a `sessionId` in the body is ignored) | `{status: ToolCallStatus, output: string, durationMs}`: the MCP entry. Runs `Agent::execute_agent_call`: session `mcp`, origin `agent` (every call that is not read-only asks, in every mode; the card is not rememberable and its summary starts "Outside agent (MCP): "); 403 `not_allowed` when the tool's group is not in `settings.mcpToolGroups`, always |
 | POST `/api/ui/tools/:name/call` | `{input}` (v0.0.3) | the same answer: a tool the owner's window runs itself (Security report, "Open" of a skill file). Session `ui`, origin `chat`, no group filter |
@@ -466,8 +466,11 @@ Spec: `usage.md`. Same transport, auth and error shape as section 3.
 |---|---|---|
 | GET `/api/usage` | | `{providers: [{id, name, local, limits: [Limit], tightest: Limit \| null, today: Totals, month: Totals, models: [{model, today: Totals, month: Totals}], knownLimits: [{window, unit, total}], checkedAt: string \| null}]}` for every provider, in their order |
 
-`Limit` is `{id, name, used: number \| null, total: number \| null, unit: "requests"\|"tokens", resetsAt: string \| null, source:
-"provider"\|"kagent", level: "fine"\|"close"\|"nearlyOut"\|"out"}`; `Totals` is `{requests, inputTokens, outputTokens}`.
+`Limit` is `{id, name, used: number \| null, total: number \| null, unit: "requests"\|"tokens"\|"usd", resetsAt: string \| null, source:
+"provider"\|"kagent", level: "fine"\|"close"\|"nearlyOut"\|"out"}` (`usd`: `used` and `total` are whole cents: a key's credit or a plan's
+allowance); `Totals` is `{requests, inputTokens, outputTokens, costUsd: number \| null}` (`costUsd` is the sum of the costs the answers
+reported, null when none did; `usage.md` section 9). A provider row also has `billedFrom: string \| null` (where the latest answer that said
+so was billed).
 `checkedAt` is when the last answer that carried a limit was seen. A local provider has `limits: []`. No key, token or header value
 is in any answer.
 
@@ -475,8 +478,12 @@ Changes to earlier answers (additions only):
 
 - `GET /api/providers` rows gain `local` (the daemon's one rule for a local provider, `kagent_providers::is_local_url`) and
   `tightestLimit` (the tightest `Limit` or `null`).
-- `GET /api/models` rows (`chat`, `fast`, `vision`, `live`) gain `local` and `free` (the model id ends in `-free`), which the
-  model chooser (`chooser.md`) reads.
+- `GET /api/models` rows (`chat`, `fast`, `vision`, `live`) gain `local` and `free` (the model id ends in `-free`, or its provider's list
+  says both prices are 0), which the model chooser (`chooser.md`) reads; and `locked`, `lockedReason` (a free model of OpenCode that
+  has not answered this owner's key: listed, not selectable) and `price` (`{input, output}` in USD per million tokens, or null).
+- `GET /api/providers` rows' models gain `apiType` (null: the provider's), `effectiveApiType`, `details` (`models.md` section 14) and
+  `locked`; `PUT /api/providers/:id` `models[]` takes `apiType` (a format, or `null`; `models.md` section 11).
+- `GET /api/memory/embedding`: `{model, known, candidates, index: {total, indexed, stale}}` (`memory.md` section 9).
 - The known limits are saved with `PUT /api/settings {"usage": {"knownLimits": {"<provider>": [{"window": "minute"|"day"|"month",
   "unit": "requests"|"tokens", "total": 1500}]}}}` (`config.md` section 15).
 

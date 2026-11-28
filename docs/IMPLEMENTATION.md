@@ -3456,9 +3456,9 @@ Stages H1 to H4 of `plans/ui-shell.md` (local). Seven commits on `v0.0.3`. Decis
   `?app&listen=<marker>` and accepts them once, for 2 minutes, at `POST /api/voice/listen-start` (constant-time compare; a wrong marker does not use
   up the right one; a refusal is `{start: false}` with status 200, so a stale link leaves no console error). The page (`web/src/voice/listenStart.ts`)
   takes `listen` out of the address before it asks, so a reload presents nothing. Nothing else starts the microphone from an address.
-- **The older `?autostart` is still there** (tray "Listen" with no window, `scripts/kagent-overlay.sh --talk`, `test-work-web.py`): the owner's own click
-  starts it, and it is not the login path. It is a flag in an address that starts the microphone, which is what the marker was made to avoid;
-  moving the tray path to a marker too is an open question for the owner.
+- **The older `?autostart` is gone** (2026-11-28, later the same day): the tray's "Listen" with no window and `scripts/kagent-overlay.sh --talk` ask
+  `POST /api/voice/listen-marker` for a marker of the same kind (no greeting, no idle end, not "started at login": `issue_manual`) and open the window
+  with `listen=<marker>`; no address without a valid marker starts the microphone.
 - **After login** is "the daemon started within 5 minutes of the graphical session": `XDG_SESSION_ID`, else `loginctl show-user <uid> -p Display`, then
   `show-session -p Timestamp --value`, read as local time (`login.rs`, pure, tested with samples). When it cannot be told it does not start. Known
   edge: `Restart=on-failure` of the unit within those 5 minutes of a login starts a second time (the greeting is said again).
@@ -3483,6 +3483,46 @@ Stages H1 to H4 of `plans/ui-shell.md` (local). Seven commits on `v0.0.3`. Decis
   python3, one on the reader profile, one on another) and ends only the first.
 - **Not verified**: a real login, a real microphone, the lock screen and `loginctl` on this machine's session (only its text format is tested), and
   `scripts/test-live.py` (port 7878 is the owner's daemon). The greeting turn and the idle end are unit-tested at their pure parts.
+
+### Session 2026-11-28 (v0.0.3: every completions API, OpenCode as one provider, OpenRouter, cost; `specs/models.md` sections 11 to 16, `usage.md` sections 9 and 10)
+
+- **One API per model.** `ModelEntry.apiType` overrides the provider's; the client, the rules (`match.apiType`), the reasoning patch and the vision and
+  screen-watch callers all read `ResolvedModel::api_type()`. A file of before loads and is written without the field.
+- **The Gemini adapter** (`adapters/gemini.rs`): a call's `thoughtSignature` is kept in `provider_state` and sent back with the call (Gemini 3 needs it); a
+  call has a made id (`call_<n>`); a tool with no properties is sent without parameters and `$schema` and `additionalProperties` are dropped. Stream errors
+  are worded `provider error 429 RESOURCE_EXHAUSTED: ...` so `ErrorClass` and `is_capacity_error` find their words; context too long is `400
+  INVALID_ARGUMENT (context too long)` and is not a capacity error. Auth is `ApiConfig.auth` (bearer, `x-api-key`, `x-goog-api-key`), by address when unset.
+  The `gemini` template and the owner's provider stay on the OpenAI-compatible endpoint.
+- **Memory did not embed before this**: there was no Ollama embedding to leave as the default, so the default is no embedding model and no request.
+  `memory-vectors.json` keeps a model name on every vector, so two models cannot be mixed by construction; a change of the setting makes all stale and
+  they are made again in the background. Recall for the prompt stays words only (no latency); `memory_search` and the search route blend the meaning in.
+  `MemorySection` lost `Copy` for the new string.
+- **OpenCode**: `ApiConfig.routing = opencode` gives a family of paths under one base (`routing.rs`); the model's `apiType` picks the family. `interactions`
+  and `generate-content` both go through `generateContent`. The list parser (`listing/opencode.rs`) reads limits, images, tools, reasoning and prices; a
+  chat model with an API KAgent does not speak, and every other type (decision, image, video, realtime, transcription), has no role and sits under "Not used by
+  KAgent". The Go base `/inference/go` uses the same family paths: that is an assumption, not read anywhere.
+- **Free models are locked, not worked around.** `details.gated` (price 0 on OpenCode) with no `freeAnswered: true` makes the model unusable
+  (`usable`, `unusable`, `PUT /api/settings`, and listed with the reason in the chooser). "Test" sends one real request with the owner's key and remembers
+  the answer per model; a refetch keeps it. A 403 of a gated model says "free only inside OpenCode" and never the word key. No header or user agent of
+  another product is sent anywhere (a test checks the request).
+- **Schema 3** (`store/migrate.rs`, run after the keyring is read because keys are compared): the v2 migration made no backup, this one writes
+  `providers.json.v2.bak` (0600). Providers of a group with different keys are left alone and logged. The settings are rewritten by walking their JSON for
+  strings that are references of a moved provider (so compaction and screen-watch models follow too), the profile files by their `model:` line; tasks hold
+  no model. Rows migrated have no `details` (the rules for the old templates are gone from the catalog), so the daemon fetches the list of an
+  OpenCode provider with such rows at its start.
+- **OpenRouter** keeps `anthropic-messages` at `https://openrouter.ai/api` (its list names `/api/v1/messages` for every chat model); paths per type:
+  chat completions `/api/v1/chat/completions`, messages `/api/v1/messages`, responses `/api/v1/responses` (beta). The template gets `auth: bearer`; a provider
+  added before keeps `x-api-key`. A model that answers on no chat path, or writes more than text, is `other`. The credit (`GET /api/v1/key`) is a sticky
+  Limit in cents (unit `usd`, no reset), asked at most every 10 minutes, after a 402 or 429 (not within 30 s), at start and when the usage page is read;
+  a 402 of OpenRouter reads "OpenRouter is out of credit (HTTP 402)", which the loop classes as quota.
+- **Cost**: `Usage` gained `cost`, `billing_source` and `allowance`, read by every OpenAI-style, Responses and Anthropic reducer from `usage.cost` and
+  `usage.opencode.*`; stored in millionths of a dollar with a count of the requests that reported one, so a provider that reports nothing has `null`, not
+  0. Reasoning levels of the details layer are only `disabled` and `enabled` for Anthropic and Gemini (for chat completions `enabled` would be sent as an effort).
+- **Files**: `client.rs` was 473 lines and is split (`client/adapter.rs`, `client/tests.rs`); `store/tests_*` and `usage/tests_*` are new files.
+- **Fixtures**: recorded 2026-11-28 are `opencode_models.json` (12 of 110 models) and `openrouter_models.json` (5 of 476, one unauthenticated GET of its public list;
+  a second GET of its home page was made by mistake). From documentation, not recorded: every Gemini, embeddings, key-credit, cost and OpenRouter-endpoint sample.
+- **Not verified**: no call with a key was made; every adapter and route is untested against its real service, including the allowance object (its shape is a
+  guess: a total with what is left), OpenRouter's cost on the Anthropic-style path, and the paths of OpenCode Go.
 
 ## F. Progress
 
