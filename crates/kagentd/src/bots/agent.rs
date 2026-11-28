@@ -14,7 +14,9 @@ use serde_json::Value;
 
 use super::desk::BotDesk;
 use super::runs_api::BotRuns;
+use super::settings::VoiceReplies;
 use super::voice::{GeminiTranscriber, Transcriber};
+use super::voice_io::{DaemonVoice, VoiceIo};
 use crate::settings::Settings;
 use crate::watch::AlertManager;
 
@@ -61,6 +63,10 @@ pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     fn ack_alert(&self, id: &str) -> bool;
     /// What transcribes a voice note; `None` without a Gemini chat model.
     fn transcriber(&self) -> Option<Arc<dyn Transcriber>>;
+    /// The speech providers: voice notes in and out (bots.md section 3.1).
+    fn voice_io(&self) -> Arc<dyn VoiceIo>;
+    /// `telegram.voiceReplies`: when an answer also goes back as a voice note.
+    fn voice_replies(&self) -> VoiceReplies;
 }
 
 /// The agent of the daemon.
@@ -71,6 +77,7 @@ pub struct DaemonAgent {
     pub settings: Arc<std::sync::RwLock<Settings>>,
     pub tickets: Arc<crate::tickets::Tickets>,
     pub runs: Arc<crate::runs::Runs>,
+    pub speech: Arc<crate::speech::Speech>,
 }
 
 #[async_trait]
@@ -136,6 +143,14 @@ impl BotAgent for DaemonAgent {
 
     fn ack_alert(&self, id: &str) -> bool {
         self.alerts.ack(id, Some("acknowledged from Telegram".into())).is_some()
+    }
+
+    fn voice_io(&self) -> Arc<dyn VoiceIo> {
+        Arc::new(DaemonVoice { speech: self.speech.clone(), settings: self.settings.clone() })
+    }
+
+    fn voice_replies(&self) -> VoiceReplies {
+        self.settings.read().unwrap().telegram_config().voice_replies
     }
 
     fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {

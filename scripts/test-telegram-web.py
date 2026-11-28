@@ -88,6 +88,12 @@ async def checks(env, results, theme):
     await page.js(f"{toggle('Run progress')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: switching run progress off saves notifyRuns false"] = 'PUT /api/telegram {"notifyRuns": false}' in calls()
+    # T2 (bots.md section 3.1): when an answer is also a voice note.
+    voice = "[aria-label=\"Voice replies\"]"
+    results[f"{t}: voice replies are 'When I speak' by default and the row says which speech providers are set"] = await page.js(f"document.querySelector('{voice}').textContent.includes('When I speak') && document.body.textContent.includes('Speech to text: not set. Text to speech: not set.')")
+    await lib.dd_set(page, f"{voice}.dd-trigger", "always")
+    await asyncio.sleep(0.4)
+    results[f"{t}: choosing Always saves voiceReplies"] = 'PUT /api/telegram {"voiceReplies": "always"}' in calls()
     await page.js(f"{toggle('Push alerts')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: switching alerts off saves notifyAlerts false"] = 'PUT /api/telegram {"notifyAlerts": false}' in calls()

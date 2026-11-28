@@ -31,6 +31,9 @@ fn sent() -> Value {
 struct Asked {
     method: String,
     body: Value,
+    /// The body as it came, and its type: a form (`sendVoice`) is not JSON.
+    raw: Vec<u8>,
+    content_type: String,
 }
 
 /// The Bot API on loopback: every request is recorded, and answered from a script in
@@ -41,7 +44,7 @@ struct Fake {
     script: Mutex<VecDeque<(StatusCode, Vec<u8>)>>,
 }
 
-async fn handle(State(fake): State<Arc<Fake>>, uri: Uri, body: Bytes) -> Response {
+async fn handle(State(fake): State<Arc<Fake>>, uri: Uri, headers: axum::http::HeaderMap, body: Bytes) -> Response {
     let path = uri.path();
     let bot = format!("/bot{TOKEN}/");
     let file = format!("/file/bot{TOKEN}/");
@@ -49,7 +52,8 @@ async fn handle(State(fake): State<Arc<Fake>>, uri: Uri, body: Bytes) -> Respons
         Some(rest) => format!("file {rest}"),
         None => path.strip_prefix(&bot).unwrap_or(path).to_string(),
     };
-    fake.asked.lock().unwrap().push(Asked { method, body: serde_json::from_slice(&body).unwrap_or(Value::Null) });
+    let content_type = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    fake.asked.lock().unwrap().push(Asked { method, body: serde_json::from_slice(&body).unwrap_or(Value::Null), raw: body.to_vec(), content_type });
     let (status, answer) = fake.script.lock().unwrap().pop_front().unwrap_or((StatusCode::IM_A_TEAPOT, br#"{"ok":false,"error_code":418,"description":"nothing is scripted"}"#.to_vec()));
     (status, [(axum::http::header::CONTENT_TYPE, "application/json")], answer).into_response()
 }
@@ -291,4 +295,23 @@ async fn leaving_a_group_and_the_menu_of_one_chat_go_as_the_bot_api_wants_them()
         ],
         "the menu is set for the owner's chat only"
     );
+}
+
+/// bots.md section 3.1: a voice reply is `sendVoice` with a multipart body (a form written by hand, no new crate).
+#[tokio::test]
+async fn a_voice_note_goes_up_as_a_form_with_the_chat_and_the_file() {
+    let fake = Arc::new(Fake::default());
+    fake.script.lock().unwrap().extend([ok(sent()), ok(sent())]);
+    let (clock, client) = started(fake.clone()).await;
+    client.send_voice(42, vec![79, 103, 103, 83, 0, 1, 2], "audio/ogg").await.unwrap();
+    client.send_voice(42, vec![255, 251], "audio/mpeg").await.unwrap();
+    let asked = asked(&fake);
+    assert_eq!(asked.iter().map(|a| a.method.as_str()).collect::<Vec<_>>(), ["sendVoice", "sendVoice"]);
+    let boundary = asked[0].content_type.strip_prefix("multipart/form-data; boundary=").expect("a multipart form").to_string();
+    let text = String::from_utf8_lossy(&asked[0].raw).into_owned();
+    assert!(text.contains("name=\"chat_id\"\r\n\r\n42\r\n"), "{text}");
+    assert!(text.contains("name=\"voice\"; filename=\"voice.ogg\"\r\nContent-Type: audio/ogg\r\n\r\nOggS"), "{text}");
+    assert!(text.ends_with(&format!("--{boundary}--\r\n")));
+    assert!(String::from_utf8_lossy(&asked[1].raw).contains("filename=\"voice.mp3\"\r\nContent-Type: audio/mpeg"));
+    assert_eq!(clock.timeouts(), [UPLOAD_TIMEOUT, UPLOAD_TIMEOUT], "an upload may take longer than a call");
 }
