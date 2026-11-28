@@ -102,6 +102,10 @@ async def card_checks(env, results, theme, w, h):
     await env.size(w, h)
     lib.STUB["settings"].pop("voice", None)
     lib.STUB["settings"].get("startup", {}).get("greeting", {}).pop("spoken", None)
+    # With the real daemon (port 7878 free) the settings of the pass before are still stored: put the defaults back,
+    # or "off by default" fails on every pass but the first. The stand-in above forgets them by itself.
+    if not lib.STUB["on"]:
+        lib.daemon("PUT", "/api/settings", {"voice": {"listenOnStart": False, "listenOnStartIdleMinutes": 10}, "startup": {"greeting": {"spoken": False}}})
     await env.open(theme, ready=".ui-section-scroll", hash="&view=settings&section=voice")
     await page.until(f"!!{ROW('Listen on start')}", "the card At start")
     toggle = lambda label: f"{ROW(label)}.querySelector('input[type=checkbox]')"
