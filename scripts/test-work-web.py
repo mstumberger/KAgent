@@ -10,6 +10,17 @@ from picker_web_lib import FAKE_LIVE, Env, calls, configure, opened, reads, repo
 
 SESSIONS = {"s1": {"title": "Free the disk", "updatedAt": "2026-11-27T09:00:00Z"}, "s2": {"title": "Other chat", "updatedAt": "2026-11-27T08:00:00Z"}}
 CFG = dict(sessions=SESSIONS)
+MARKER = "ab12" * 16
+
+
+def marker_route(method, path, body):
+    """The daemon accepts the marker of the window it opened (voice.md section 14.3): the only way the voice session starts."""
+    if path == "/api/voice/listen-start" and method == "POST":
+        return 200, {"start": (body or {}).get("marker") == MARKER}
+    return None
+
+
+lib.ROUTES.append(marker_route)
 
 # The work panel: s1 is the open session, with a todo list (3 of 7 open), two subagents (c1 runs, c2 waits), four background
 # commands and a plan; c1 and c2 are the sessions of the subagents.
@@ -199,7 +210,7 @@ async def voice_check(env, results):
     """An error toast is said once per key by the status line of a live session (notices.md section 2)."""
     page = env.page
     await env.size(340, 460)
-    await env.open("dark", query="?overlay&autostart", init=FAKE_LIVE, **CFG)
+    await env.open("dark", query=f"?overlay&listen={MARKER}", init=FAKE_LIVE, **CFG)
     await page.until("!!document.querySelector('.widget-status.st-connecting, .widget-status.st-live, .widget-status.st-rolling')", "a live voice session")
     await emit(page, notice("Gemini is out of quota", "provider:gemini:quota"))
     said = await page.js(STATUS)

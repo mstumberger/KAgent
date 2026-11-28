@@ -139,7 +139,7 @@ pub mod http {
     pub async fn window(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Json<Value> {
         match body.get("mode").and_then(Value::as_str).and_then(crate::appwin::Mode::parse) {
             Some(m) => {
-                crate::tray::set_window(&st, m, false).await;
+                crate::tray::set_window(&st, m).await;
                 Json(json!({"ok": true}))
             }
             None => Json(json!({"ok": false, "error": "mode must be compact, full or hidden"})),

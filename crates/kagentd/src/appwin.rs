@@ -248,7 +248,7 @@ impl AppWindows {
             .unwrap_or((1920, 1080))
     }
 
-    /// Start the window. `query` e.g. `compact&autostart`.
+    /// Start the window. `query` e.g. `compact&listen=<marker>`.
     async fn launch(&self, query: &str, hash: &str) -> Result<(), String> {
         let Some(bin) = Self::browser() else {
             return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
@@ -291,22 +291,17 @@ impl AppWindows {
 
     /// Put the window into a mode, starting it when needed. The caller also tells the
     /// page to switch its layout (`uiCommand layout`).
-    pub async fn set_mode(&self, mode: Mode, autostart_voice: bool) -> Result<(), String> {
-        self.set_mode_with(mode, autostart_voice, None).await
+    pub async fn set_mode(&self, mode: Mode) -> Result<(), String> {
+        self.set_mode_with(mode, None).await
     }
 
     /// `set_mode`, with `extra` added to the address of a window that is started (`listen=<marker>`, voice.md section 14).
-    pub async fn set_mode_with(&self, mode: Mode, autostart_voice: bool, extra: Option<&str>) -> Result<(), String> {
+    pub async fn set_mode_with(&self, mode: Mode, extra: Option<&str>) -> Result<(), String> {
         if !self.running().await {
             if mode == Mode::Hidden {
                 return Ok(());
             }
-            let q = match (mode, autostart_voice) {
-                (Mode::Compact, true) => "compact&autostart",
-                (Mode::Compact, false) => "compact",
-                (_, true) => "autostart",
-                _ => "",
-            };
+            let q = if mode == Mode::Compact { "compact" } else { "" };
             let q = match extra {
                 Some(extra) if q.is_empty() => extra.to_string(),
                 Some(extra) => format!("{q}&{extra}"),
@@ -356,14 +351,14 @@ impl AppWindows {
     /// Show again in the last visible mode (tray left click on a hidden window).
     pub async fn show(&self) -> Result<Mode, String> {
         let m = *self.last_visible.lock().unwrap();
-        self.set_mode(m, false).await.map(|_| m)
+        self.set_mode(m).await.map(|_| m)
     }
 
     /// Tray left click: hide when visible, show when hidden or not running.
     pub async fn toggle(&self) -> Result<Mode, String> {
         let visible = *self.mode.lock().unwrap() != Mode::Hidden && self.running().await;
         if visible {
-            self.set_mode(Mode::Hidden, false).await.map(|_| Mode::Hidden)
+            self.set_mode(Mode::Hidden).await.map(|_| Mode::Hidden)
         } else {
             self.show().await
         }

@@ -359,8 +359,12 @@ parameter, `listen=<marker>`:
 - So an address that merely holds `listen=...` or any other flag cannot start the
   microphone: a link, a bookmark, a reload or a pasted address does nothing without a
   marker the daemon made a moment ago.
-- The older `?autostart` of the widget (tray "Listen") is a different path, started by the
-  owner's own click on the tray; it is not used here.
+- The older `?autostart` flag is gone (2026-11-28): the tray's "Listen" with no window open
+  and `scripts/kagent-overlay.sh --talk` ask the daemon for a marker (`POST /api/voice/listen-marker`,
+  authenticated like every `/api` route, answers `{marker}`) and open the window with
+  `listen=<marker>`. The rules are the same (in memory, 2 minutes, one use); the session it starts
+  is the owner's own: no greeting, no idle end, not "started at login". No address without a valid
+  marker starts the microphone, whatever flag it holds.
 
 ### 14.4 The session, and what shows it
 

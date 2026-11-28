@@ -2,7 +2,7 @@
 // widget") or `scripts/kagent-overlay.sh`. A dark card that scales with the window:
 // orb, status, the last exchange, and mic / volume / stop controls. Click the orb or
 // press Space to talk, M to mute, Esc to stop; approvals pop up over it.
-// ?autostart starts listening immediately.
+// Listening at the start comes only by a marker of the daemon (listenStart.ts), never from a flag.
 import { useEffect, useRef, useState } from "react";
 import Approvals from "../components/Approvals";
 import PermissionPicker from "../components/PermissionPicker";
@@ -69,7 +69,6 @@ export default function Overlay({ onExpand, onHide }: Props) {
   useEffect(() => {
     document.documentElement.classList.add("overlay-mode");
     document.title = "KAgent";
-    if (new URLSearchParams(location.search).has("autostart")) voice.start(getStore().activeSession, liveVoice());
     const key = (e: KeyboardEvent) => {
       // While a sheet is open the keys of the widget do nothing: the sheet has its own.
       if (getStore().sheet) return;
