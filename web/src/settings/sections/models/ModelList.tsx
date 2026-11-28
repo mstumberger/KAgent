@@ -7,9 +7,10 @@ import Icon from "../../../components/Icon";
 import { Badge, Confirm, Toggle } from "../../ui";
 import { useDragList } from "../../dragList";
 import ModelDialog from "./ModelDialog";
-import { bareId, contextLabel, rolesInUse, type Run } from "./present";
+import NotUsed from "./NotUsed";
+import { bareId, contextLabel, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
 
-type TestResult = { ok: boolean; latencyMs: number; error?: string; reply?: string };
+type TestResult = { ok: boolean; latencyMs: number; error?: string; reply?: string; unlocked?: boolean };
 
 export default function ModelList({
   p,
@@ -33,9 +34,12 @@ export default function ModelList({
   // The open dialog: a model's, or `null` for "Add model".
   const [dialog, setDialog] = useState<{ model?: ModelRow } | null>(null);
   const ids = p.models.map((m) => m.id);
-  const shown = p.models.filter((m) => (!onlyEnabled || m.enabled) && m.id.toLowerCase().includes(filter.toLowerCase()));
+  const matching = p.models.filter((m) => (!onlyEnabled || m.enabled) && m.id.toLowerCase().includes(filter.toLowerCase()));
+  // The rows the provider's list says no job uses are a group of their own, apart from the rows with a switch.
+  const shown = matching.filter((m) => !isNotUsed(m));
+  const notUsed = p.models.filter((m) => isNotUsed(m) && m.id.toLowerCase().includes(filter.toLowerCase()));
   // Rows are dragged only when every row is on the page.
-  const reorderable = filter === "" && shown.length === p.models.length;
+  const reorderable = filter === "" && matching.length === p.models.length && notUsed.length === 0;
   const drag = useDragList(
     () => ids,
     (order) => void run("Reorder models", async () => void (await api.put(`/api/providers/${p.id}`, { modelOrder: order }))),
@@ -56,7 +60,7 @@ export default function ModelList({
     <div className="pv-models">
       <div className="pv-models-head">
         <h4>
-          Models <span className="hint">{p.models.filter((m) => m.enabled).length} of {p.models.length} enabled</span>
+          Models <span className="hint">{p.models.filter((m) => m.enabled && !isNotUsed(m)).length} of {p.models.filter((m) => !isNotUsed(m)).length} enabled</span>
         </h4>
         <input className="pv-search small" placeholder="Filter models" aria-label="Filter models" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <label className="check-inline">
@@ -91,6 +95,20 @@ export default function ModelList({
                 {bareId(m.id)}
               </span>
               <Badge tone="neutral">{contextLabel(m.effective.contextWindow)}</Badge>
+              {m.details?.kind === "embedding" && <Badge tone="neutral">embedding</Badge>}
+              {m.details?.free && (
+                <Badge tone="ok">free</Badge>
+              )}
+              {m.locked && (
+                <span className="pv-locked" title="OpenCode's free models answer only inside OpenCode's own client. Test calls the model once with your key: if it answers, it can be used.">
+                  free only inside OpenCode
+                </span>
+              )}
+              {!m.details?.free && m.details?.inputPrice !== undefined && m.details?.outputPrice !== undefined && (
+                <span className="pv-price" title="USD per million tokens, input / output">
+                  {priceLabel({ input: m.details.inputPrice, output: m.details.outputPrice })}
+                </span>
+              )}
               {m.effective.supportsImage && (
                 <span className="pv-icon" title="Reads images">
                   <Icon name="image" size={14} />
@@ -102,7 +120,7 @@ export default function ModelList({
                 </Badge>
               ))}
               <span className="spacer" />
-              {!liveOnly && (
+              {!liveOnly && m.details?.kind !== "embedding" && (
                 <button
                   className="pv-mini"
                   disabled={busy}
@@ -110,7 +128,9 @@ export default function ModelList({
                     void run("Test", async () => {
                       const r = await api.post<TestResult>(`/api/providers/${p.id}/test`, { modelId: m.id });
                       if (!r.ok) throw new Error(r.error ?? "no reply");
-                      return `${bareId(m.id)}: ${r.latencyMs} ms, "${(r.reply ?? "").slice(0, 60)}"`;
+                      // A free model of OpenCode that answered can be used from now on (it is remembered for the model).
+                      if (r.unlocked) reload();
+                      return `${bareId(m.id)}: ${r.latencyMs} ms, "${(r.reply ?? "").slice(0, 60)}"${r.unlocked ? ". It answered: it can be used now." : ""}`;
                     })
                   }
                 >
@@ -135,8 +155,9 @@ export default function ModelList({
             </li>
           );
         })}
-        {shown.length === 0 && p.models.length > 0 && <li className="hint">No model matches.</li>}
+        {shown.length === 0 && notUsed.length === 0 && p.models.length > 0 && <li className="hint">No model matches.</li>}
       </ul>
+      <NotUsed models={notUsed} />
 
       {dialog && (
         <ModelDialog

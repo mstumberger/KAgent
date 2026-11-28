@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use crate::config::{ApiType, ModelConfigPatch, ModelEntry, ProviderEntry};
+use crate::listing::Fetched;
 
 #[derive(Deserialize)]
 struct OllamaTags {
@@ -22,50 +23,47 @@ fn anthropic_messages_base(base: &str) -> String {
     base.trim_end_matches('/').trim_end_matches("/v1").to_string()
 }
 
-/// Fetch the model ids a provider offers. No store mutation here.
-pub async fn fetch_models(provider: &ProviderEntry) -> anyhow::Result<Vec<String>> {
+/// Fetch the models a provider offers, with what its own list says about them (`listing`). No store mutation here.
+pub async fn fetch_models(provider: &ProviderEntry) -> anyhow::Result<Vec<Fetched>> {
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
     let base = provider.api.base_url.trim_end_matches('/');
-    let mut req = match provider.api.api_type {
-        ApiType::AnthropicMessages => {
-            let url = format!("{}/v1/models?limit=1000", anthropic_messages_base(base));
-            http.get(url)
-                .header("x-api-key", &provider.api_key)
-                .header("anthropic-version", "2023-06-01")
-        }
-        ApiType::GeminiGenerateContent => {
-            let root = base.strip_suffix("/openai").unwrap_or(base);
-            let get = http.get(format!("{root}/models?pageSize=1000"));
-            match crate::config::Auth::of(&provider.api, provider.api.api_type) {
-                crate::config::Auth::XGoogApiKey => get.header("x-goog-api-key", &provider.api_key),
-                crate::config::Auth::XApiKey => get.header("x-api-key", &provider.api_key),
-                crate::config::Auth::Bearer => get.bearer_auth(&provider.api_key),
+    let source = crate::listing::source_of(&provider.api);
+    let bearer = |r: reqwest::RequestBuilder| if provider.api_key.is_empty() { r } else { r.bearer_auth(&provider.api_key) };
+    let mut req = if let Some(url) = crate::routing::models_url(&provider.api) {
+        // OpenCode's list is public; the key is sent when there is one.
+        bearer(http.get(url))
+    } else if source == crate::listing::Source::Openrouter {
+        bearer(http.get(format!("{}/v1/models", base.trim_end_matches("/v1"))))
+    } else {
+        match provider.api.api_type {
+            ApiType::AnthropicMessages => {
+                let url = format!("{}/v1/models?limit=1000", anthropic_messages_base(base));
+                http.get(url).header("x-api-key", &provider.api_key).header("anthropic-version", "2023-06-01")
             }
-        }
-        ApiType::OpenaiChatCompletions | ApiType::OpenaiResponses | ApiType::OllamaNative => {
-            if base.ends_with(":11434/v1") || provider.api.api_type == ApiType::OllamaNative {
-                let url = format!("{}{}", base.trim_end_matches("/v1").trim_end_matches("/api"), "/api/tags");
-                return Ok(http
-                    .get(url)
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .json::<OllamaTags>()
-                    .await?
-                    .models
-                    .into_iter()
-                    .map(|m| m.name)
-                    .collect());
+            ApiType::GeminiGenerateContent => {
+                let root = base.strip_suffix("/openai").unwrap_or(base);
+                let get = http.get(format!("{root}/models?pageSize=1000"));
+                match crate::config::Auth::of(&provider.api, provider.api.api_type) {
+                    crate::config::Auth::XGoogApiKey => get.header("x-goog-api-key", &provider.api_key),
+                    crate::config::Auth::XApiKey => get.header("x-api-key", &provider.api_key),
+                    crate::config::Auth::Bearer => get.bearer_auth(&provider.api_key),
+                }
             }
-            http.get(format!("{base}/models")).bearer_auth(&provider.api_key)
+            ApiType::OpenaiChatCompletions | ApiType::OpenaiResponses | ApiType::OllamaNative => {
+                if base.ends_with(":11434/v1") || provider.api.api_type == ApiType::OllamaNative {
+                    let url = format!("{}{}", base.trim_end_matches("/v1").trim_end_matches("/api"), "/api/tags");
+                    let tags = http.get(url).send().await?.error_for_status()?.json::<OllamaTags>().await?;
+                    return Ok(tags.models.into_iter().map(|m| Fetched::id(m.name)).collect());
+                }
+                http.get(format!("{base}/models")).bearer_auth(&provider.api_key)
+            }
         }
     };
     for (k, v) in &provider.api.headers {
         req = req.header(k, v);
     }
     let body: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
-    let models = ids_of(&body);
-    Ok(models)
+    Ok(crate::listing::parse(source, &body))
 }
 
 /// The ids of a list answer: `data[].id` (OpenAI style) or `models[].name` (Gemini's own list, which also says
@@ -105,21 +103,30 @@ pub fn roles_from_id(id: &str) -> Vec<String> {
     }
 }
 
-fn new_row(id: String) -> ModelEntry {
-    let roles = roles_from_id(&id);
-    ModelEntry { id, name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default(), api_type: None, details: None }
+fn new_row(f: Fetched) -> ModelEntry {
+    let roles = f.roles().unwrap_or_else(|| roles_from_id(&f.id));
+    ModelEntry { id: f.id, name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details }
 }
 
-/// Merge discovered ids into a provider's model list: a `models/` twin of a row is
-/// that row; a new row arrives disabled, with the roles of its id; existing entries
-/// keep their flags and config.
-pub fn merge_models(provider: &ProviderEntry, discovered: Vec<String>) -> ProviderEntry {
+/// Merge discovered models into a provider's model list: a `models/` twin of a row is that row; a new row arrives disabled,
+/// with the roles its list gives (or its id), its own API when the list names one and what the list says about it; an existing
+/// row keeps its flags and config, takes the new details (the test result of a free model is kept) and takes the list's API when the
+/// row has none or the list's recommendation changed since.
+pub fn merge_models(provider: &ProviderEntry, discovered: Vec<Fetched>) -> ProviderEntry {
     let mut out = provider.clone();
-    for id in discovered.into_iter().filter(|id| !id.is_empty()) {
-        if out.models.iter().any(|m| same_model(&m.id, &id)) {
+    for f in discovered.into_iter().filter(|f| !f.id.is_empty()) {
+        let Some(row) = out.models.iter_mut().find(|m| same_model(&m.id, &f.id)) else {
+            out.models.push(new_row(f));
             continue;
+        };
+        let Some(mut details) = f.details else { continue };
+        let before = row.details.take();
+        details.free_answered = before.as_ref().and_then(|d| d.free_answered).filter(|_| details.gated);
+        let recommendation_changed = before.as_ref().is_none_or(|d| d.recommended_api != details.recommended_api);
+        if f.api_type.is_some() && (row.api_type.is_none() || recommendation_changed) {
+            row.api_type = f.api_type;
         }
-        out.models.push(new_row(id));
+        row.details = Some(details);
     }
     out
 }
@@ -158,7 +165,7 @@ mod tests {
             name: "P".into(),
             template_id: "t".into(),
             enabled: true,
-            api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:9999/v1".into(), headers: BTreeMap::new(), auth: None },
+            api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:9999/v1".into(), headers: BTreeMap::new(), auth: None, routing: None },
             api_key: String::new(),
             api_key_ref: None,
             models,

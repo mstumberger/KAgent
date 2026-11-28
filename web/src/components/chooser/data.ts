@@ -1,7 +1,9 @@
 // The data side of the model chooser (chooser.md section 3): the chips, the search, the grouping by provider and
 // the words a row shows. Pure functions, so the component files hold only the screen.
 import type { PickerModel } from "../../picker";
-import { bareId, contextLabel } from "../../settings/sections/models/present";
+import { bareId, contextLabel, priceLabel } from "../../settings/sections/models/present";
+
+export { priceLabel };
 
 export type ChooserModel = PickerModel;
 

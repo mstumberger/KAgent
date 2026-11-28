@@ -1,7 +1,7 @@
 // How a model is shown in the lists (models.md sections 7.4, 7.6 and 7.8): the label
 // of its context window, its id as the owner reads it, why one cannot be used, and the
 // options of a picker. A .ts file, so the component files export components only.
-import type { ProviderView, Settings } from "../../../api";
+import type { ModelRow, ProviderView, Settings } from "../../../api";
 import type { DropdownOption } from "../../Dropdown";
 import { API_FORMATS } from "./shared";
 
@@ -13,6 +13,15 @@ export const API_TYPE_ORDER = ["openai-chat-completions", "anthropic-messages", 
 
 export function apiFormatOptions(): DropdownOption[] {
   return API_TYPE_ORDER.map((type) => ({ value: type, label: API_FORMATS[type] ?? type }));
+}
+
+/** A row that belongs in the group "Not used by KAgent": its provider's list says it is not a chat or an embedding model (models.md section 14.1). */
+export const isNotUsed = (m: ModelRow): boolean => !!m.details && m.details.kind !== "chat" && m.details.kind !== "embedding";
+
+/** `$1.07 / $8.50`: USD per million tokens, input and output (below a cent: `<$0.01`). */
+export function priceLabel(price: { input: number; output: number }): string {
+  const one = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
+  return `${one(price.input)} / ${one(price.output)}`;
 }
 
 /** `1M`, `128k`, `4096`. */

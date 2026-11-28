@@ -4,6 +4,8 @@
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_opencode;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -109,8 +111,15 @@ pub fn model_lists(store: &ProviderStore) -> Value {
     let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| (id, (p.name, kagent_providers::is_local_url(&p.api.base_url)))).collect();
     for (pid, model, config) in store.enabled_models() {
         let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
-        let free = kagent_providers::local::is_free_id(&model.id);
-        let view = || json!({"id": model.id, "name": model.name, "ref": format!("{pid}::{}", model.id), "providerId": pid, "providerName": provider_name, "local": local, "free": free, "config": config});
+        let details = model.details.as_ref();
+        let free = kagent_providers::local::is_free_id(&model.id) || details.is_some_and(|d| d.free);
+        // A free model of OpenCode that has not answered this owner's key is listed and cannot be picked (models.md section 15).
+        let locked = details.is_some_and(|d| d.locked());
+        let price = details.and_then(|d| d.input_price.zip(d.output_price)).map(|(input, output)| json!({"input": input, "output": output}));
+        let view = || {
+            json!({"id": model.id, "name": model.name, "ref": format!("{pid}::{}", model.id), "providerId": pid, "providerName": provider_name, "local": local, "free": free,
+                   "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config})
+        };
         if model.roles.iter().any(|r| r == "chat") {
             for role in ["chat", "fast", "vision"] {
                 out.get_mut(role).expect("a list above").push(view());
@@ -158,6 +167,9 @@ pub fn check_model_roles(store: &ProviderStore, patch: &Value) -> Result<(), Htt
         let Some(r) = patch.get(key).and_then(Value::as_str).filter(|r| !r.is_empty()) else { continue };
         let Ok(m) = store.resolve(r) else { continue };
         let live = m.is_live();
+        if key != "liveModel" && m.locked() {
+            return Err(bad_request(format!("{r}: {}; pick another model, or Test it in Settings -> Models first", kagent_providers::store::FREE_LOCKED)));
+        }
         if key == "liveModel" {
             if !live {
                 return Err(bad_request(format!("{r} is not a live voice model; pick a Gemini *-live model")));
@@ -193,7 +205,15 @@ pub async fn list_providers(State(st): State<Arc<AppState>>) -> ApiResult<Respon
 }
 
 pub async fn add_provider(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let view = add(&st.providers, &body)?;
+    let mut view = add(&st.providers, &body)?;
+    // A provider whose models come from its own list (OpenCode, OpenRouter) is useful only with them: fetch at once. A failure is left on the
+    // card ("Fetch models" again), not refused: the provider is added.
+    let id = view["id"].as_str().unwrap_or_default().to_string();
+    if st.providers.provider(&id).is_some_and(|p| p.models.is_empty() && kagent_providers::listing::source_of(&p.api) != kagent_providers::listing::Source::Plain) {
+        if let Ok(p) = refresh_models(&st.providers, &id).await {
+            view = st.providers.view(&p);
+        }
+    }
     Ok((StatusCode::CREATED, Json(view)).into_response())
 }
 
@@ -261,9 +281,32 @@ pub async fn refresh_models(store: &ProviderStore, id: &str) -> ApiResult<kagent
     }
 }
 
+/// At the daemon's start: a provider whose list gives limits and APIs (OpenCode) and has rows with no details (the rows a migration
+/// brought, or a list never fetched) is fetched once, so its models are routed and sized at the first turn.
+pub async fn refresh_unlisted(store: &ProviderStore) {
+    for p in store.providers().providers.into_values() {
+        let listed = kagent_providers::listing::source_of(&p.api) == kagent_providers::listing::Source::Opencode;
+        if p.enabled && listed && p.models.iter().any(|m| m.details.is_none()) {
+            match refresh_models(store, &p.id).await {
+                Ok(p) => tracing::info!("{}: model list fetched ({} models)", p.id, p.models.len()),
+                Err(e) => tracing::warn!("{}: model list not fetched: {}", p.id, e.2),
+            }
+        }
+    }
+}
+
 pub async fn fetch_models(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     let p = refresh_models(&st.providers, &id).await?;
     Ok(super::ok_json(st.providers.view(&p)))
+}
+
+/// What a test with the owner's key said of a free model of OpenCode: 200 unlocks it, a refusal keeps it locked (models.md section 15).
+pub fn remember_free_answer(store: &ProviderStore, provider_id: &str, model_id: &str, answered: bool) {
+    let _ = store.update(provider_id, |p| {
+        if let Some(d) = p.models.iter_mut().find(|m| m.id == model_id).and_then(|m| m.details.as_mut()) {
+            d.free_answered = Some(answered);
+        }
+    });
 }
 
 pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
@@ -285,11 +328,25 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let result = tokio::time::timeout(std::time::Duration::from_secs(30), client.complete(request, tx, cancel)).await;
     let latency = start.elapsed().as_millis() as u64;
+    // A free model that answers only inside OpenCode's own client: the result of a test with the owner's key is remembered for it, so a
+    // 200 makes it selectable and a refusal keeps it locked (models.md section 15). Any other failure says nothing about it.
+    let gated = provider.models.iter().find(|m| m.id == mid).and_then(|m| m.details.as_ref()).is_some_and(|d| d.gated);
+    let remember = |answered: bool| remember_free_answer(&st.providers, &id, &mid, answered);
     let body = match result {
-        Ok(Ok(r)) => json!({"ok": true, "latencyMs": latency, "reply": r.text}),
+        Ok(Ok(r)) => {
+            if gated {
+                remember(true);
+            }
+            json!({"ok": true, "latencyMs": latency, "reply": r.text, "unlocked": gated})
+        }
         Ok(Err(e)) => {
-            st.providers.set_error(&id, &format!("{e:#}"));
-            json!({"ok": false, "latencyMs": latency, "error": format!("{e:#}")})
+            let text = format!("{e:#}");
+            if gated && text.starts_with(kagent_providers::store::FREE_LOCKED) {
+                remember(false);
+            } else {
+                st.providers.set_error(&id, &text);
+            }
+            json!({"ok": false, "latencyMs": latency, "error": text})
         }
         Err(_) => json!({"ok": false, "latencyMs": latency, "error": "timed out after 30 s"}),
     };
