@@ -61,3 +61,16 @@ and the title bar of S42 has no room for it.
 - Web, headless (dark and light, 1200x820 and 340x460): two errors of one key are one
   toast "x2"; a recovery replaces it and goes after 6 s; an error stays; close; "Dismiss
   all"; the fifth folds; Escape; the header has no notice line.
+
+## 4. A notice that changes state (v0.0.3, 2026-11-29; the model test, `models.md` section 17)
+
+Two additions to the notice, both optional, so every toast above looks and behaves as before.
+
+- `pending: true`: the toast shows a spinner instead of the level icon, has no timeout whatever its kind, is announced as `role="status"`, and
+  is not written to the Activity log (nothing happened yet).
+- `replace: true`: a notice with a `key` replaces the open toast of that key whatever its kind (the same slot, moved to the top), with count 1,
+  instead of merging by key and kind. This is how the pending toast of a test becomes its success or its failure.
+- `detail`: a second, smaller line under the text.
+- `ms` is also read for an `error` toast (which stays until closed when it has none): the failure of a model test goes after 8 s.
+
+A toast ends by its timer or its close button as before (`onEnd`). The page's own code may close a toast by key (`dismissKey`).
