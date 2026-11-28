@@ -13,7 +13,7 @@ use chrono::Utc;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::definition::{Definition, Role};
+use super::definition::{Definition, Kind, Role};
 use super::model::{title_of, Run, RunState, Task};
 use super::store::RunStore;
 use crate::agent::children::Profile;
@@ -217,7 +217,13 @@ impl Engine {
             step.model = (!model.trim().is_empty()).then(|| model.trim().to_string());
         }
         let profiles = self.profiles.clone();
-        def.check(&|p| profiles(p).is_some()).map_err(EngineError::Invalid)?;
+        let agent = self.agent.clone();
+        def.check(&|kind, p| match kind {
+            Kind::Subagent => profiles(p).is_some(),
+            Kind::Coder => agent.coder_profile(p).is_some(),
+        })
+        .map_err(EngineError::Invalid)?;
+        self.check_coders(&def)?;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
             return Err(EngineError::Invalid(format!("goal: 1 to {MAX_GOAL_CHARS} characters")));

@@ -145,6 +145,10 @@ pub trait CoderLauncher: Send + Sync {
     fn resolve_project(&self, wanted: &str, session: Option<&Path>) -> Result<PathBuf, String>;
     /// Whether `wanted` is a folder outside the owner's projects (the call then needs the explicit confirmation of its card).
     fn outside_projects(&self, wanted: &str) -> bool;
+    /// Whether the tool of this profile can run at all: installed and supported (the reason when not). Counts nothing.
+    fn available(&self, _profile: &CoderProfile) -> Result<(), String> {
+        Ok(())
+    }
     /// Whether a run of this profile may start now: the tool is installed and supported, and the rate cap is not reached. A
     /// call that is admitted counts against the cap.
     fn admit(&self, profile: &CoderProfile) -> Result<(), String>;

@@ -160,12 +160,20 @@ pub fn lookup_profile(name: &str) -> Option<Profile> {
     roles::profile(name).or_else(|| Profile::builtin(name))
 }
 
+/// A subagent profile the engine knows, or a coder profile of the fake launcher (`coder.rs`: `claude-plan` and `claude-edit`).
+pub fn known_profile(kind: kagent_core::workflow::Kind, name: &str) -> bool {
+    match kind {
+        kagent_core::workflow::Kind::Subagent => lookup_profile(name).is_some(),
+        kagent_core::workflow::Kind::Coder => matches!(name, "claude-plan" | "claude-edit"),
+    }
+}
+
 pub fn definitions(extra: Arc<Mutex<HashMap<String, String>>>) -> kagent_core::workflow::DefinitionLookup {
     Arc::new(move |name: &str| {
         if let Some(text) = extra.lock().unwrap().get(name) {
-            return Definition::parse(text, name, &|p| lookup_profile(p).is_some());
+            return Definition::parse(text, name, &known_profile);
         }
-        shipped::all(&|p| lookup_profile(p).is_some()).into_iter().find(|d| d.name == name).ok_or_else(|| format!("no workflow '{name}'"))
+        shipped::all(&known_profile).into_iter().find(|d| d.name == name).ok_or_else(|| format!("no workflow '{name}'"))
     })
 }
 
