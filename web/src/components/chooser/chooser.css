@@ -137,3 +137,18 @@
 .sheet .mc-models {
   max-height: 170px;
 }
+
+.mc-model.locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.mc-lock {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.mc-price {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}

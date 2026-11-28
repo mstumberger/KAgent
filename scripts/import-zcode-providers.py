@@ -22,6 +22,11 @@ import sys
 
 ZCODE_FILE = "/home/virus/SystemInterface/ZCode/config/provider/zcode-builtin.json"
 
+# ZCode's six OpenCode templates (one per API format of Zen and Go) are replaced by `opencode` and `opencode-go` below: one key,
+# models fetched from the list, each routed by its own API (models.md section 15). Their typed limits and enabled flags go with them.
+SKIP_TEMPLATE_PREFIX = "opencode-"
+SKIP_SITE = "opencode\\.ai/zen"
+
 EXTRA_TEMPLATES = [
     {
         "id": "gemini",
@@ -86,6 +91,26 @@ EXTRA_TEMPLATES = [
         "api": {"type": "openai-chat-completions", "baseUrl": "",
                 "headers": {}},
         "keyUrl": "",
+        "models": [],
+        "liveModels": [],
+        "voices": [],
+    },
+    {
+        "id": "opencode",
+        "name": "OpenCode",
+        "api": {"type": "openai-chat-completions", "baseUrl": "https://opencode.ai/inference",
+                "headers": {}, "routing": "opencode"},
+        "keyUrl": "https://opencode.ai/auth",
+        "models": [],
+        "liveModels": [],
+        "voices": [],
+    },
+    {
+        "id": "opencode-go",
+        "name": "OpenCode Go",
+        "api": {"type": "openai-chat-completions", "baseUrl": "https://opencode.ai/inference/go",
+                "headers": {}, "routing": "opencode"},
+        "keyUrl": "https://opencode.ai/auth",
         "models": [],
         "liveModels": [],
         "voices": [],
@@ -172,6 +197,8 @@ def main():
         if access.startswith("zhipu-"):
             # account/coding-plan style access KAgent does not implement
             continue
+        if t["templateId"].startswith(SKIP_TEMPLATE_PREFIX):
+            continue
         name = t.get("templateNameMap", {}).get("en-US") or t["templateId"]
         templates.append({
             "id": t["templateId"],
@@ -186,6 +213,10 @@ def main():
             "liveModels": [],
             "voices": [],
         })
+    for t in templates:
+        if t["id"] == "openrouter":
+            # OpenRouter's documentation uses a bearer token on its Anthropic-style path too (models.md section 16).
+            t["api"]["auth"] = "bearer"
     templates.extend(EXTRA_TEMPLATES)
 
     mcr = src["config"].get("modelConfigRules", {})
@@ -195,6 +226,8 @@ def main():
         for r in rules_list:
             flat = flatten_config(r.get("config", {}))
             if not flat:
+                continue
+            if r.get("templateId", "").startswith(SKIP_TEMPLATE_PREFIX) or SKIP_SITE in r.get("baseUrlMatch", ""):
                 continue
             if key == "template":
                 m = {"templateId": r["templateId"], "model": r["modelId"]}
