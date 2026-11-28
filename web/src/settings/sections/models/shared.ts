@@ -7,6 +7,7 @@ export const API_FORMATS: Record<string, string> = {
   "openai-chat-completions": "Chat completions (/v1/chat/completions)",
   "openai-responses": "Responses (/v1/responses)",
   "ollama-native": "Ollama native (/api/chat)",
+  "gemini-generate-content": "Gemini generateContent (/models/<model>:streamGenerateContent)",
 };
 
 export type Status = "ok" | "error" | "nokey" | "off";

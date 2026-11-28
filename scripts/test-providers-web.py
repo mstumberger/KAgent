@@ -70,7 +70,7 @@ async def dialog_checks(env, results, theme):
     trigger = ".md-block[aria-label='API type'] .dd-trigger"
     results[f"{t}: the API type of a model with none says the provider's default"] = "Provider's default" in await page.js(f"{api}.querySelector('button').textContent")
     values = await dd_values(page, trigger)
-    results[f"{t}: the options are the provider's default and the formats"] = values[0] == "" and "openai-responses" in values and "anthropic-messages" in values
+    results[f"{t}: the options are the provider's default and the formats"] = values[0] == "" and "openai-responses" in values and "anthropic-messages" in values and "gemini-generate-content" in values
     await dd_set(page, trigger, "openai-responses")
     await page.js("document.querySelector('button.primary[type=submit]').click()")
     await page.until("document.querySelector('.md-form') === null", "the dialog closed by Save")

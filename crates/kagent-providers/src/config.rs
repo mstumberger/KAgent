@@ -19,6 +19,9 @@ pub enum ApiType {
     /// Ollama /api/chat: honours num_ctx (the OpenAI endpoint silently does not).
     #[serde(rename = "ollama-native")]
     OllamaNative,
+    /// Gemini `generateContent` (models.md section 12).
+    #[serde(rename = "gemini-generate-content")]
+    GeminiGenerateContent,
 }
 
 impl ApiType {
@@ -28,6 +31,34 @@ impl ApiType {
             Self::OpenaiChatCompletions => "openai-chat-completions",
             Self::OllamaNative => "ollama-native",
             Self::OpenaiResponses => "openai-responses",
+            Self::GeminiGenerateContent => "gemini-generate-content",
+        }
+    }
+}
+
+/// How the key travels (models.md section 12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Auth {
+    #[serde(rename = "bearer")]
+    Bearer,
+    #[serde(rename = "x-api-key")]
+    XApiKey,
+    #[serde(rename = "x-goog-api-key")]
+    XGoogApiKey,
+}
+
+impl Auth {
+    /// The provider's setting, else by API type and address: Google's own host takes `x-goog-api-key`, the Anthropic format
+    /// `x-api-key`, everything else (a gateway included) a bearer token.
+    pub fn of(api: &ApiConfig, api_type: ApiType) -> Self {
+        if let Some(a) = api.auth {
+            return a;
+        }
+        let google = reqwest::Url::parse(&api.base_url).ok().and_then(|u| u.host_str().map(|h| h == "generativelanguage.googleapis.com")).unwrap_or(false);
+        match api_type {
+            ApiType::GeminiGenerateContent if google => Self::XGoogApiKey,
+            ApiType::AnthropicMessages => Self::XApiKey,
+            _ => Self::Bearer,
         }
     }
 }
@@ -41,6 +72,9 @@ pub struct ApiConfig {
     pub base_url: String,
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    /// How the key travels; absent: by API type and address (`Auth::of`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Auth>,
 }
 
 fn default_api_type() -> ApiType {
