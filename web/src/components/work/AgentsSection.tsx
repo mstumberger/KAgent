@@ -39,6 +39,13 @@ export default function AgentsSection({ sessionId, pane }: { sessionId: string; 
               <span className={`agent-status status-${c.status}`}>{c.status}</span>
               <span className="work-line-note work-time">{c.status === "queued" ? "waiting" : elapsedOf(c, now)}</span>
             </button>
+            {c.tool && live && (c.tail?.length ?? 0) > 0 && (
+              <ul className="coder-tail" aria-label={`What ${c.title} wrote last`}>
+                {c.tail?.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            )}
             {c.lastAction && (
               <div className="agent-doing" data-action-status={c.lastAction.status} title={c.lastAction.summary}>
                 <span>{c.lastAction.status === "running" ? "Doing" : "Last"}: {c.lastAction.summary}</span>

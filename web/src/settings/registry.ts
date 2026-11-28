@@ -14,6 +14,7 @@ import Skills from "./sections/Skills";
 import Memory from "./sections/Memory";
 import Tools from "./sections/Tools";
 import Subagents from "./sections/Subagents";
+import Coders from "./sections/Coders";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
@@ -158,6 +159,15 @@ export const SECTIONS: Section[] = [
     keywords: ["subagent", "agent", "profile", "background", "parallel", "explore", "task", "max concurrent"],
     icon: "talk",
     component: Subagents,
+  },
+  {
+    id: "coders",
+    title: "Coding agents",
+    group: "Agent capabilities",
+    description: "Claude Code, Antigravity and OpenCode as workers for a programming job: which are installed, what a run may do, and for how long.",
+    keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement"],
+    icon: "terminal",
+    component: Coders,
   },
   {
     id: "tasks",

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../../store";
 import type { ChildView } from "../../settings/subagents/api";
+import { CoderLive } from "../../components/AgentsCard";
 import type { ProgressStep, Run } from "./api";
 import { elapsed, firstLine, workersOf, type WorkerRow } from "./model";
 
@@ -73,13 +74,20 @@ export default function Side({ run, task, onOpenWorker }: Props) {
       <section>
         <h3>Agents <span className="rn-count">{running.length} running</span></h3>
         {running.length === 0 && <p className="rn-none">No worker is running.</p>}
-        {running.map((w) => (
-          <button key={w.session} type="button" className="rn-agent" data-session={w.session} onClick={() => onOpenWorker(w.session, w.task || w.title)}>
-            <span className="rn-dot" data-dot="run" aria-hidden="true" />
-            <span className="rn-agent-title">{w.title}</span>
-            <span className="rn-agent-note">Running for {elapsed(state(w)?.startedAt ?? w.startedAt, null, now)}</span>
-          </button>
-        ))}
+        {running.map((w) => {
+          const view = state(w);
+          return (
+            <div key={w.session} className="rn-worker" data-coder={view?.tool ?? undefined}>
+              <button type="button" className="rn-agent" data-session={w.session} onClick={() => onOpenWorker(w.session, w.task || w.title)}>
+                <span className="rn-dot" data-dot="run" aria-hidden="true" />
+                <span className="rn-agent-title">{w.title}</span>
+                {view?.tool && <span className="rn-agent-word" data-tool={view.tool}>{view.tool}</span>}
+                <span className="rn-agent-note">Running for {elapsed(view?.startedAt ?? w.startedAt, null, now)}</span>
+              </button>
+              {view?.tool && <CoderLive child={view} />}
+            </div>
+          );
+        })}
         <details className="rn-ended">
           <summary>Ended ({ended.length})</summary>
           {ended.map((w) => {
