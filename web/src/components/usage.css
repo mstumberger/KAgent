@@ -193,3 +193,12 @@
 .ub-known-row input {
   width: 110px;
 }
+.uc-spent {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.ub-cost {
+  color: var(--dim);
+}

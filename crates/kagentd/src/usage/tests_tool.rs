@@ -27,6 +27,24 @@ fn view() -> serde_json::Value {
 }
 
 #[test]
+fn what_was_spent_is_said_only_when_the_provider_reported_it() {
+    let provider = |today: serde_json::Value, month: serde_json::Value, billed: serde_json::Value| {
+        json!({"providers": [{"id": "opencode", "name": "OpenCode", "local": false, "limits": [], "billedFrom": billed,
+            "today": {"requests": 4, "inputTokens": 10, "outputTokens": 10, "costUsd": today}, "month": {"requests": 40, "inputTokens": 100, "outputTokens": 100, "costUsd": month}, "models": []}]})
+    };
+    let t = describe(&provider(json!(0.4213), json!(7.8), json!("allowance")), None, now()).content;
+    assert!(t.contains("Spent today $0.42, this month $7.80 (as the provider reports it)."), "{t}");
+    assert!(t.contains("Billed from: allowance (as the provider says)."), "{t}");
+    let t = describe(&provider(json!(0.001), json!(0.0), json!(null)), None, now()).content;
+    assert!(t.contains("Spent today <$0.01, this month $0.00"), "{t}");
+    assert!(!t.contains("Billed from"), "{t}");
+    let t = describe(&provider(json!(null), json!(null), json!(null)), None, now()).content;
+    assert!(!t.contains("Spent") && !t.contains('$'), "a provider that reports no cost shows none, not $0.00: {t}");
+    let t = describe(&provider(json!(null), json!(2.5), json!(null)), None, now()).content;
+    assert!(t.contains("Spent this month $2.50 (as the provider reports it)."), "{t}");
+}
+
+#[test]
 fn a_credit_is_said_in_dollars_and_does_not_reset() {
     let v = json!({"providers": [{"id": "openrouter", "name": "OpenRouter", "local": false,
         "limits": [{"id": "credit", "name": "Credit", "used": 940, "total": 1000, "unit": "usd", "resetsAt": null, "source": "provider", "level": "nearlyOut"}],

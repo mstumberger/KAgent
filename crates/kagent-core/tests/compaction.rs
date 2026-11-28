@@ -90,7 +90,7 @@ async fn rig(script: Vec<Reply>, config: AgentConfig, compaction: CompactionConf
     let reply = |r: Reply| match r {
         Reply::Text(t) => Ok(ModelResponse { text: t.into(), ..Default::default() }),
         Reply::Call(tool) => Ok(ModelResponse { tool_calls: vec![common::call("1", tool)], ..Default::default() }),
-        Reply::Reported(prompt, t) => Ok(ModelResponse { text: t.into(), usage: Usage { input_tokens: prompt, output_tokens: 5 }, ..Default::default() }),
+        Reply::Reported(prompt, t) => Ok(ModelResponse { text: t.into(), usage: Usage { input_tokens: prompt, output_tokens: 5, ..Default::default() }, ..Default::default() }),
         Reply::Fail(e) => Err(e.to_string()),
     };
     let dir = tempfile::tempdir().unwrap();

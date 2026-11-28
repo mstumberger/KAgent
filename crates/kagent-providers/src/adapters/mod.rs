@@ -74,6 +74,28 @@ pub fn image_payloads(m: &kagent_core::protocol::Message) -> Vec<(String, String
         .collect()
 }
 
+/// What an answer's `usage` object says it cost (usage.md section 9): `cost` in USD, and for OpenCode `opencode.billing_source` and
+/// `opencode.allowance`. Only what is there: a missing, negative or non-numeric cost is no cost, and nothing is ever estimated.
+pub fn read_cost(usage: &Value, into: &mut kagent_core::protocol::Usage) {
+    let number = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|n| n.is_finite() && *n >= 0.0);
+    if let Some(cost) = number(usage.get("cost")) {
+        into.cost = Some(cost);
+    }
+    let Some(oc) = usage.get("opencode") else { return };
+    if let Some(source) = oc.get("billing_source").and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 64) {
+        into.billing_source = Some(source.to_string());
+    }
+    // The shape is not documented in what was read: an object with a total and what is left (`remaining` or `left`).
+    if let Some(a) = oc.get("allowance").filter(|a| a.is_object()) {
+        let (total, left) = (number(a.get("total").or_else(|| a.get("limit"))), number(a.get("remaining").or_else(|| a.get("left"))));
+        if let (Some(total), Some(left)) = (total, left) {
+            if total > 0.0 && left <= total {
+                into.allowance = Some(kagent_core::protocol::Allowance { total, left });
+            }
+        }
+    }
+}
+
 /// Parse tool-call arguments that accumulated as a string; invalid JSON becomes
 /// `{"_raw": "..."}` so schema validation reports it back to the model.
 pub fn parse_tool_arguments(raw: &str) -> Value {
@@ -98,6 +120,26 @@ pub(crate) fn message_with_image(text: &str) -> kagent_core::protocol::Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cost_is_read_only_when_the_answer_says_it() {
+        // FIXTURES: from OpenCode's and OpenRouter's documentation of `usage.cost`, not recorded; the allowance object is a guess at its
+        // shape (not seen in what was read), so only a total with what is left is believed.
+        let read = |v: Value| {
+            let mut u = kagent_core::protocol::Usage::default();
+            read_cost(&v, &mut u);
+            u
+        };
+        let u = read(serde_json::json!({"prompt_tokens": 10, "cost": 0.0042, "opencode": {"billing_source": "allowance", "allowance": {"total": 10.0, "remaining": 7.5}}}));
+        assert_eq!((u.cost, u.billing_source.as_deref(), u.allowance), (Some(0.0042), Some("allowance"), Some(kagent_core::protocol::Allowance { total: 10.0, left: 7.5 })));
+        assert_eq!(read(serde_json::json!({"cost": 0})).cost, Some(0.0), "a free answer says 0: that is a cost of 0, shown as such");
+        for bad in [serde_json::json!({}), serde_json::json!({"cost": -1}), serde_json::json!({"cost": "0.5"}), serde_json::json!({"cost": null}), serde_json::json!({"cost": f64::NAN})] {
+            assert_eq!(read(bad.clone()).cost, None, "{bad}");
+        }
+        let u = read(serde_json::json!({"opencode": {"billing_source": "balance", "allowance": {"total": 10, "remaining": 12}}}));
+        assert_eq!((u.billing_source.as_deref(), u.allowance, u.cost), (Some("balance"), None, None), "more left than the total: not believed");
+        assert_eq!(read(serde_json::json!({"opencode": {"allowance": 5}})).allowance, None);
+    }
 
     #[test]
     fn deep_merge_objects() {

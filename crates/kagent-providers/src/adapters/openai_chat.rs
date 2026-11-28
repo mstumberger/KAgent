@@ -125,6 +125,7 @@ impl Reducer {
         if let Some(u) = v.get("usage").filter(|u| !u.is_null()) {
             self.usage.input_tokens = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
             self.usage.output_tokens = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            super::read_cost(u, &mut self.usage);
         }
         let Some(choice) = v.get("choices").and_then(|c| c.get(0)) else { return };
         let Some(delta) = choice.get("delta") else { return };

@@ -183,6 +183,23 @@ impl ToolCallStatus {
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// What the answer says it cost, in US dollars (`usage.cost` of OpenCode and OpenRouter); never an estimate (usage.md section 9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<f64>,
+    /// Where the provider billed it (`usage.opencode.billing_source`: an allowance, a balance), when the answer says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_source: Option<String>,
+    /// What a plan's allowance had in USD after this answer, when it says both the total and what is left (`usage.opencode.allowance`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance: Option<Allowance>,
+}
+
+/// A plan's allowance in US dollars.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Allowance {
+    pub total: f64,
+    pub left: f64,
 }
 
 /// The button of a notice: the window posts `body` to `path` (an `/api/...` route of the daemon).

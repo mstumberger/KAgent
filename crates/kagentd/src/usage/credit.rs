@@ -51,7 +51,7 @@ impl UsageHub {
         let Some(p) = self.providers.provider(provider).filter(|p| has_credit(p)) else { return };
         match fetch(&self.http, &p).await {
             Ok(limit) => {
-                if self.limits.set_credit(provider, limit, Utc::now()) {
+                if self.limits.set_sticky(provider, "credit", limit, Utc::now()) {
                     self.notify(provider, true, Utc::now());
                 }
             }
