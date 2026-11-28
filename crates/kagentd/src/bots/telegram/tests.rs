@@ -318,12 +318,12 @@ async fn the_commands_of_the_chat_start_no_turn() {
     assert_eq!(r.api.texts(), ["Health: not checked now\nOpen alerts: 0\nRunning turns: 2", super::HELP]);
     // /stop asks first; nothing is stopped until the button is pressed.
     r.bot.handle(&text(3, CHAT, "/stop@kagent_bot"), now(0)).await;
-    assert_eq!(r.api.texts()[2], "Stop every running turn? 2 running now. Runs go on: stop one from its own message.");
+    assert_eq!(r.api.texts()[2], "Stop everything that is running?\nTurns: 2 running.");
     assert_eq!(r.agent.running.load(Ordering::SeqCst), false);
     let stop = last_data(&r.api, "Stop everything").unwrap();
     assert!(last_data(&r.api, "Cancel").is_some());
     r.bot.handle(&press(4, CHAT, r.api.last_id(), &stop), now(0)).await;
-    assert_eq!(r.api.texts()[3], "Stopped 2 running turn(s).");
+    assert_eq!(r.api.texts()[3], "Stopped 2 running turn(s) and 0 run(s).");
     assert!(r.agent.sends().is_empty());
     // Pressed twice: the token is used up.
     r.bot.handle(&press(5, CHAT, r.api.last_id(), &stop), now(0)).await;

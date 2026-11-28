@@ -125,6 +125,10 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
 ## 8. Security
 
 - Only the owner is served (section 10). Telegram turns follow the permission mode with the rules of `Origin::Telegram`.
+- **A file's content only when asked.** A turn that came from Telegram carries one more line in its system prompt (`prompt::telegram_block`, sent as the
+  turn's `system_suffix` by `DaemonAgent::send` and `send_images`): the content of a file is sent to Telegram only when the owner asked for that file in that
+  message; otherwise say where the file is and summarise it. It is guidance (row in `prompt/rules.rs`, agent-loop.md A.1): code cannot tell what was asked.
+  The enforced part stays what `Outgoing` does: the redaction and the length cut.
 - The token never leaves the daemon; the API reports only `configured`, and no error
   text, log line or event holds the token (it is checked before it goes into a URL path, and the send layer
   replaces it in any text).
@@ -237,7 +241,7 @@ paired), so Telegram's "/" menu shows them to him and nobody else. `/menu` shows
 | `/doctor` | the doctor's lines (`bad` and `warn` first) |
 | `/tickets` | open tickets, newest first, paged; `/ticket <text>` adds one to the Inbox |
 | `/runs`, `/run` | section 12 |
-| `/stop` | asks first (Stop everything / Cancel): cancels every running turn; runs go on (stop a run from its message) |
+| `/stop` | lists what it would stop (the running turns as a count, the runs that are not over by title) and asks first (Stop everything / Cancel); on yes it cancels the turns and stops each run through the engine's `stop_run`, the function of the board's Stop (the list of runs is read again at the press); with nothing running: "Nothing is running."; a replayed button does nothing |
 | `/cancel` | leaves what the bot waits for (a goal, a reason, an answer) |
 | `/help` | the list |
 | `/start` | in the paired chat the status |

@@ -170,3 +170,82 @@ async fn a_menu_button_expires_and_is_no_use_to_another_chat() {
     assert!(eventually(|| r.api.answered.lock().unwrap().len() == before + 1).await);
     assert_eq!(r.api.answered.lock().unwrap().last().unwrap().1.as_deref(), Some("This button has expired."));
 }
+
+fn titled(id: &str, title: &str, state: kagent_core::workflow::RunState) -> crate::bots::runs_api::RunView {
+    let mut run = crate::bots::runs_tg::fixtures::run(id, state, Vec::new());
+    run.title = title.into();
+    run
+}
+
+async fn stop_rig(turns: usize, runs: Vec<crate::bots::runs_api::RunView>) -> Rig {
+    let r = rig().await.paired(json!({})).await;
+    *r.agent.status.lock().unwrap() = Status { doctor: None, open_alerts: 0, running: turns, runs: 0 };
+    r.agent.stopped.store(turns, std::sync::atomic::Ordering::SeqCst);
+    *r.agent.flows.runs.lock().unwrap() = runs;
+    r
+}
+
+#[tokio::test]
+async fn stop_with_turns_only_asks_and_stops_the_turns() {
+    use kagent_core::workflow::RunState::Done;
+    let r = stop_rig(2, vec![titled("run_1", "Old job", Done)]).await;
+    r.api.update(text(2, 42, "/stop"));
+    assert!(r.api.until(|s| s.text == "Stop everything that is running?\nTurns: 2 running.").await, "{:?}", r.api.sent());
+    assert!(r.agent.flows.calls().is_empty(), "nothing is stopped before the press");
+    let id = r.api.sent().last().unwrap().id;
+    r.api.update(press(3, 42, id, &last_data(&r.api, "Stop everything").unwrap()));
+    assert!(r.api.until(|s| s.text == "Stopped 2 running turn(s) and 0 run(s).").await, "{:?}", r.api.sent());
+    assert!(r.agent.flows.calls().is_empty());
+}
+
+#[tokio::test]
+async fn stop_with_runs_only_names_them_and_stops_them_through_the_engine() {
+    use kagent_core::workflow::RunState::{Done, Paused, Working};
+    let r = stop_rig(0, vec![titled("run_1", "Build it", Working), titled("run_2", "Old job", Done), titled("run_3", "Parked", Paused)]).await;
+    r.api.update(text(2, 42, "/stop"));
+    let ask = "Stop everything that is running?\nRun: Build it\nRun: Parked";
+    assert!(r.api.until(|s| s.text == ask).await, "{:?}", r.api.sent());
+    let id = r.api.sent().last().unwrap().id;
+    r.api.update(press(3, 42, id, &last_data(&r.api, "Stop everything").unwrap()));
+    assert!(r.api.until(|s| s.text == "Stopped 0 running turn(s) and 2 run(s).").await, "{:?}", r.api.sent());
+    assert_eq!(r.agent.flows.calls(), ["stop run_1", "stop run_3"]);
+}
+
+#[tokio::test]
+async fn stop_with_turns_and_runs_stops_both() {
+    use kagent_core::workflow::RunState::Working;
+    let r = stop_rig(1, vec![titled("run_1", "Build it", Working)]).await;
+    r.api.update(text(2, 42, "/stop"));
+    assert!(r.api.until(|s| s.text == "Stop everything that is running?\nTurns: 1 running.\nRun: Build it").await, "{:?}", r.api.sent());
+    let id = r.api.sent().last().unwrap().id;
+    r.api.update(press(3, 42, id, &last_data(&r.api, "Stop everything").unwrap()));
+    assert!(r.api.until(|s| s.text == "Stopped 1 running turn(s) and 1 run(s).").await, "{:?}", r.api.sent());
+    assert_eq!(r.agent.flows.calls(), ["stop run_1"]);
+}
+
+#[tokio::test]
+async fn stop_with_nothing_running_says_so_and_asks_nothing() {
+    let r = stop_rig(0, Vec::new()).await;
+    r.api.update(text(2, 42, "/stop"));
+    assert!(r.api.until(|s| s.text == "Nothing is running.").await, "{:?}", r.api.sent());
+    assert!(last_data(&r.api, "Stop everything").is_none());
+}
+
+#[tokio::test]
+async fn a_replayed_stop_button_does_nothing() {
+    use kagent_core::workflow::RunState::Working;
+    let r = stop_rig(0, vec![titled("run_1", "Build it", Working)]).await;
+    r.api.update(text(2, 42, "/stop"));
+    assert!(r.api.until(|s| s.text.starts_with("Stop everything that is running?")).await);
+    let id = r.api.sent().last().unwrap().id;
+    let button = last_data(&r.api, "Stop everything").unwrap();
+    r.api.update(press(3, 42, id, &button));
+    assert!(r.api.until(|s| s.text.starts_with("Stopped 0 running turn(s) and 1")).await);
+    r.api.update(press(4, 42, id, &button));
+    assert!(eventually(|| r.api.answered.lock().unwrap().iter().any(|a| a.1.as_deref() == Some("This button has expired."))).await, "{:?}", r.api.answered.lock().unwrap());
+    assert_eq!(r.agent.flows.calls(), ["stop run_1"], "stopped once");
+    // A button that was never minted does nothing either.
+    r.api.update(press(5, 42, id, "t:00000000000000000000"));
+    r.settle().await;
+    assert_eq!(r.agent.flows.calls().len(), 1);
+}

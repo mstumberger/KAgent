@@ -124,11 +124,27 @@ impl Bot {
         }
     }
 
-    /// `/stop` asks first.
+    /// The runs `/stop` would stop: every run that is not over (planning, waiting, working or paused).
+    fn open_runs(&self) -> Vec<(String, String)> {
+        self.agent.runs().into_iter().filter(|r| !r.state.is_final()).map(|r| (r.id, r.title)).collect()
+    }
+
+    /// `/stop` says what it would stop, by name, and asks first; with nothing running it says so.
     async fn ask_stop(&self, chat: i64) {
-        let running = self.agent.status().await.running;
+        let turns = self.agent.status().await.running;
+        let runs = self.open_runs();
+        if turns == 0 && runs.is_empty() {
+            self.say(chat, "Nothing is running.").await;
+            return;
+        }
+        let mut text = String::from("Stop everything that is running?");
+        if turns > 0 {
+            text.push_str(&format!("\nTurns: {turns} running."));
+        }
+        for (_, title) in &runs {
+            text.push_str(&format!("\nRun: {}", cut(title, 60)));
+        }
         let rows: Rows = vec![vec![menu("Stop everything", Menu::StopAll), menu("Cancel", Menu::Dismiss)]];
-        let text = format!("Stop every running turn? {running} running now. Runs go on: stop one from its own message.");
         if let Err(e) = self.send_buttons(chat, &text, Markup::None, rows, MENU_TTL).await {
             tracing::warn!("telegram: the question was not sent: {e}");
         }
@@ -310,7 +326,19 @@ impl Bot {
             }
             Menu::StopAll => {
                 let stopped = self.agent.stop_all().await;
-                self.finish(chat, message, &format!("Stopped {stopped} running turn(s).")).await;
+                // The runs go through the function the board's Stop uses; the list is read again now.
+                let (mut runs, mut failed) = (0, Vec::new());
+                for (id, title) in self.open_runs() {
+                    match self.agent.stop_run(&id).await {
+                        Ok(()) => runs += 1,
+                        Err(why) => failed.push(format!("{}: {why}", cut(&title, 40))),
+                    }
+                }
+                let mut line = format!("Stopped {stopped} running turn(s) and {runs} run(s).");
+                for f in failed {
+                    line.push_str(&format!("\nNot stopped: {f}"));
+                }
+                self.finish(chat, message, &line).await;
                 "Stopped".into()
             }
             Menu::Dismiss => {
