@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-3333-4444-555555555555","model":"claude-sonnet-4-5"}
+{"type":"result","subtype":"success","is_error":true,"duration_ms":900,"num_turns":1,"result":"Claude AI usage limit reached|1764500000","session_id":"11111111-2222-3333-4444-555555555555","total_cost_usd":0}
