@@ -145,6 +145,7 @@ fn the_vectors_survive_a_restart_and_a_deleted_memory_loses_its_vector() {
     let index = vectors::VectorIndex::new(Some(path.clone()));
     index.put("a", "p::a", "h", vec![1.0, 2.0]);
     index.put("b", "p::a", "h", vec![3.0, 4.0]);
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
     let again = vectors::VectorIndex::new(Some(path));
     assert_eq!(again.scores("p::a", &[1.0, 2.0]).len(), 2);
     again.keep_only(&["a".to_string()].into_iter().collect());
