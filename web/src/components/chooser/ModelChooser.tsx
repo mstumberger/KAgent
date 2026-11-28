@@ -76,6 +76,8 @@ export default function ModelChooser({ models, value, focusRef, onPick, none, ke
     setMi(i >= 0 ? i : 0);
   };
   const pick = (ref: string | null) => {
+    // A free model that answers only inside OpenCode is listed with its reason and cannot be picked (models.md section 15).
+    if (ref && groups.some((g) => g.models.some((m) => m.ref === ref && m.locked))) return;
     if (ref) pushRecent(ref);
     onPick(ref);
   };

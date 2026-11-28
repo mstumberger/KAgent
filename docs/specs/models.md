@@ -437,8 +437,10 @@ A fetch (3) may bring more than ids. `ModelEntry.details?` (written by the fetch
 `kind` is `chat`, `embedding` or another type of the provider's list (`decision`, `image`, `video`, `realtime`, `transcription`);
 prices are USD per million tokens, absent when the list gives none (never guessed). The fetch updates it on every refresh and
 keeps `freeAnswered`. In `smart` mode the details are a layer between the built-in rules and the owner's patch for the six editable
-fields (context window, output limit, images, tools, reasoning levels `["disabled","enabled"]` when the list says reasoning is
-supported and no rule says otherwise), so the owner's patch still wins and the dialog's "inherited" shows them. Manual models ignore them.
+fields (context window, output limit, images, tools; and reasoning levels `["disabled","enabled"]` when the list says reasoning is
+supported and the model's effective API is Anthropic messages or Gemini, where those two words mean something in the request: for
+chat completions and responses the levels stay what the rules say, because `enabled` would be sent as an effort), so the owner's patch
+still wins and the dialog's "inherited" shows them. Manual models ignore them.
 
 A row whose `kind` is not `chat` has no roles (`[]`); an `embedding` row is listed by `GET /api/models` under `embedding`; every other kind is
 listed under "not used by KAgent" in the card (14.1) and offered for no job.

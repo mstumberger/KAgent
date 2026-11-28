@@ -133,6 +133,19 @@ export interface ModelConfigPatch {
   reasoningPatches?: Record<string, unknown>;
 }
 
+/** What a provider's own list says about a model (models.md section 14). Prices are USD per million tokens. */
+export interface ModelDetails {
+  /** `chat`, `embedding`, or another type of the list (`decision`, `image`, `video`, `realtime`, `transcription`, `other`). */
+  kind: string;
+  recommendedApi?: string;
+  inputPrice?: number;
+  outputPrice?: number;
+  free: boolean;
+  /** A free model that answers only inside its vendor's own client, until a test with the owner's key answered. */
+  gated: boolean;
+  freeAnswered?: boolean | null;
+}
+
 /** One row of a provider in `GET /api/providers`. `inherited` is what the rules give it, `effective` what is sent. */
 export interface ModelRow {
   id: string;
@@ -145,6 +158,9 @@ export interface ModelRow {
   /** The model's own API format; null: the provider's (models.md section 11). */
   apiType?: string | null;
   effectiveApiType?: string;
+  details?: ModelDetails | null;
+  /** Free only inside OpenCode, and not yet answered: cannot be picked. */
+  locked?: boolean;
   config: ModelConfigPatch;
   inherited: ResolvedModelConfig;
   effective: ResolvedModelConfig;
