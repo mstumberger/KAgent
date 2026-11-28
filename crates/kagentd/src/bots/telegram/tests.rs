@@ -37,7 +37,7 @@ pub(super) struct Rig {
     dir: tempfile::TempDir,
 }
 
-fn with(agent: FakeAgent) -> Rig {
+pub(super) fn with(agent: FakeAgent) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let api = FakeApi::new();
     let agent = Arc::new(agent);
@@ -275,10 +275,10 @@ async fn a_long_answer_comes_in_several_messages_and_text_telegram_cannot_parse_
 }
 
 #[tokio::test]
-async fn a_voice_note_needs_a_gemini_model_and_is_text_once_transcribed() {
+async fn a_voice_note_needs_a_provider_or_a_gemini_model_and_is_text_once_transcribed() {
     let r = paired();
     r.bot.handle(&voice(1, CHAT, "f1"), now(0)).await;
-    assert_eq!(r.api.texts(), ["Voice messages are not supported yet. Please type your message."]);
+    assert_eq!(r.api.texts(), ["Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."]);
 
     let r = with(FakeAgent { transcriber: Some(Arc::new(FakeTranscriber("Switch the router off."))), ..Default::default() });
     r.bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: CHAT, user_id: 42, first_name: "Marko".into(), paired_at: String::new() }).unwrap();
@@ -291,7 +291,7 @@ async fn a_voice_note_needs_a_gemini_model_and_is_text_once_transcribed() {
     // A path that is not a plain relative one is never asked for.
     *r.api.file.lock().unwrap() = ("https://evil.example/x".into(), vec![]);
     r.bot.handle(&voice(3, CHAT, "f2"), now(1)).await;
-    assert_eq!(r.api.texts().last().unwrap(), "The voice note could not be transcribed. Try again, or type instead.");
+    assert_eq!(r.api.texts().last().unwrap(), "The voice note could not be downloaded. Try again, or type instead.", "a path that is not plain is a failed download");
     assert_eq!(r.api.downloads.lock().unwrap().len(), 1);
 }
 

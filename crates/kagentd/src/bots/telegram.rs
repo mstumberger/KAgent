@@ -58,6 +58,8 @@ struct Working {
     /// The message that says "Working on it...", when one could be sent.
     message: Option<i64>,
     queued: usize,
+    /// The turn was asked for by a voice note (bots.md section 3.1): its answer may go back as a voice note.
+    spoken: bool,
 }
 
 #[derive(Default)]
@@ -293,6 +295,8 @@ mod turns;
 
 #[cfg(test)]
 mod photo_tests;
+#[cfg(test)]
+mod voice_tests;
 #[cfg(test)]
 mod tests;
 

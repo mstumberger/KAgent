@@ -23,6 +23,7 @@ pub mod strangers;
 pub mod telegram;
 pub mod telegram_api;
 pub mod voice;
+pub mod voice_io;
 mod view;
 
 #[cfg(test)]
@@ -85,6 +86,8 @@ pub struct Deps {
     pub redact: Option<outgoing::Redact>,
     pub tickets: Arc<crate::tickets::Tickets>,
     pub runs: Arc<crate::runs::Runs>,
+    /// The voice providers: voice notes in and out (bots.md section 3.1).
+    pub speech: Arc<crate::speech::Speech>,
 }
 
 /// What `Bots` is built from. The daemon fills it in `Bots::daemon`; a test with fakes.
@@ -207,7 +210,7 @@ impl Bots {
         deps: Deps,
     ) -> Arc<Self> {
         Self::new(Parts {
-            agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone(), tickets: deps.tickets, runs: deps.runs }),
+            agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone(), tickets: deps.tickets, runs: deps.runs, speech: deps.speech }),
             maker: Arc::new(|token: &str| -> Result<Arc<dyn TelegramApi>, String> {
                 Ok(Arc::new(TelegramClient::new(API_BASE, token, Arc::new(TokioClock))?))
             }),
