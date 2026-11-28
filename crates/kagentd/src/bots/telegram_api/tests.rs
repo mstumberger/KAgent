@@ -90,10 +90,10 @@ async fn get_me_and_one_long_poll() {
     assert!(client.get_updates(Some(41), POLL_SEC).await.unwrap().is_empty());
     let asked = asked(&fake);
     assert_eq!(asked.iter().map(|a| a.method.as_str()).collect::<Vec<_>>(), ["getMe", "getUpdates"], "the method is the last part of the URL");
-    assert_eq!(asked[1].body, json!({"offset": 41, "timeout": 30, "allowed_updates": ["message", "callback_query"]}), "the long poll of bots.md section 3");
+    assert_eq!(asked[1].body, json!({"offset": 41, "timeout": 30, "allowed_updates": ["message", "callback_query", "my_chat_member"]}), "the long poll of bots.md section 3");
     assert!(client.get_updates(None, POLL_SEC).await.unwrap().is_empty());
     let later = self::asked(&fake);
-    assert_eq!(later[2].body, json!({"timeout": 30, "allowed_updates": ["message", "callback_query"]}), "no offset yet: none is named, not even as null");
+    assert_eq!(later[2].body, json!({"timeout": 30, "allowed_updates": ["message", "callback_query", "my_chat_member"]}), "no offset yet: none is named, not even as null");
     assert_eq!(clock.timeouts(), [CALL_TIMEOUT, POLL_HTTP_TIMEOUT, POLL_HTTP_TIMEOUT], "the long poll may take 10 s more than its 30 s; nothing else waits that long");
     assert_eq!((CALL_TIMEOUT, POLL_HTTP_TIMEOUT), (Duration::from_secs(30), Duration::from_secs(40)));
 }
@@ -273,4 +273,22 @@ async fn updates_of_every_kind_are_read_and_the_rest_is_left() {
     for update in [&unsupported, &my_chat] {
         assert!(update.message.is_none() && update.callback_query.is_none(), "a kind the bot drops: {}", update.update_id);
     }
+}
+
+#[tokio::test]
+async fn leaving_a_group_and_the_menu_of_one_chat_go_as_the_bot_api_wants_them() {
+    let fake = Arc::new(Fake::default());
+    fake.script.lock().unwrap().extend([ok(json!(true)), ok(json!(true))]);
+    let (_clock, client) = started(fake.clone()).await;
+    assert!(client.leave_chat(-100).await.unwrap());
+    assert!(client.set_my_commands(42, &[("menu", "The menu"), ("runs", "Runs")]).await.unwrap());
+    let bodies = asked(&fake).into_iter().map(|a| (a.method, a.body)).collect::<Vec<_>>();
+    assert_eq!(
+        bodies,
+        vec![
+            ("leaveChat".into(), json!({"chat_id": -100})),
+            ("setMyCommands".into(), json!({"commands": [{"command": "menu", "description": "The menu"}, {"command": "runs", "description": "Runs"}], "scope": {"type": "chat", "chat_id": 42}})),
+        ],
+        "the menu is set for the owner's chat only"
+    );
 }

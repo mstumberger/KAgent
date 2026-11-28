@@ -10,9 +10,12 @@ pub mod agent;
 pub mod cards;
 pub mod format;
 pub mod forward;
+pub mod guard;
 pub mod http;
+pub mod outgoing;
 mod poll;
 pub mod settings;
+pub mod strangers;
 pub mod telegram;
 pub mod telegram_api;
 pub mod voice;
@@ -86,6 +89,10 @@ pub struct Parts {
     pub events: broadcast::Sender<AgentEvent>,
     /// Whether the watchers hold notifications back now (`watchers.quietHours`).
     pub quiet: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// The audit log: strangers, pairings (bots.md section 10).
+    pub audit: Option<Arc<kagent_core::audit::AuditLog>>,
+    /// The daemon's redactor: every text sent to Telegram passes it.
+    pub redact: Option<outgoing::Redact>,
 }
 
 /// What is known of the bot: the state of the poll task and the last error.
@@ -109,7 +116,11 @@ struct View {
     bot_username: Option<String>,
     paired: bool,
     chat_id: Option<i64>,
+    /// The owner: the account that paired, by id and the name Telegram knows it by.
+    owner: Option<Value>,
     paired_at: Option<String>,
+    /// How many updates of strangers were refused, and when the last one came.
+    strangers: Value,
     last_error: Option<String>,
     /// The pairing code still waiting: `{code, expiresAt}`.
     pending_code: Option<Value>,
@@ -144,7 +155,7 @@ pub struct Bots {
     events: broadcast::Sender<AgentEvent>,
     quiet: Arc<dyn Fn() -> bool + Send + Sync>,
     /// The token, in memory only: it never leaves the daemon.
-    token: Mutex<Option<String>>,
+    token: Arc<Mutex<Option<String>>>,
     /// The token the bot's client was made for.
     api_for: Mutex<Option<String>>,
     known: Mutex<Known>,
@@ -163,6 +174,20 @@ impl Bots {
                 None
             }
         };
+        // The text of every message passes the daemon's redactor, and then loses the bot token if it is in it.
+        let token = Arc::new(Mutex::new(token));
+        let (outer, secret) = (parts.redact.clone(), token.clone());
+        bot.wire(
+            parts.audit.clone(),
+            parts.events.clone(),
+            Arc::new(move |text: &str| {
+                let text = outer.as_ref().map_or_else(|| text.to_string(), |redact| redact(text));
+                match secret.lock().unwrap().as_deref() {
+                    Some(token) if !token.is_empty() => text.replace(token, "[redacted]"),
+                    _ => text,
+                }
+            }),
+        );
         Arc::new(Self {
             bot,
             agent: parts.agent,
@@ -173,7 +198,7 @@ impl Bots {
             settings_path: parts.settings_path,
             events: parts.events,
             quiet: parts.quiet,
-            token: Mutex::new(token),
+            token,
             api_for: Mutex::new(None),
             known: Mutex::new(Known { status: PollState::Off, detail: String::new(), last_error: None }),
             wake: watch::channel(()).0,
@@ -189,6 +214,8 @@ impl Bots {
         settings: Arc<RwLock<Settings>>,
         paths: &crate::paths::Paths,
         events: broadcast::Sender<AgentEvent>,
+        audit: Option<Arc<kagent_core::audit::AuditLog>>,
+        redact: Option<outgoing::Redact>,
     ) -> Arc<Self> {
         Self::new(Parts {
             agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone() }),
@@ -202,6 +229,8 @@ impl Bots {
             config_dir: paths.config.clone(),
             events,
             quiet: Arc::new(move || alerts.quiet_now()),
+            audit,
+            redact,
         })
         .await
     }
@@ -261,7 +290,12 @@ impl Bots {
             bot_username: (!username.is_empty()).then_some(username),
             paired: pairing.is_some(),
             chat_id: pairing.as_ref().map(|p| p.chat_id),
+            owner: pairing.as_ref().map(|p| json!({"firstName": p.first_name, "userId": p.user_id})),
             paired_at: pairing.map(|p| p.paired_at),
+            strangers: {
+                let (count, last) = self.bot.strangers();
+                json!({"count": count, "lastAttempt": last})
+            },
             last_error: known.last_error,
             pending_code: self.bot.code(SystemTime::now()).map(|code| code.view()),
             pairing_locked_until: self.bot.pairing_locked_until(SystemTime::now()).map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()),

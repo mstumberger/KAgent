@@ -48,6 +48,10 @@ pub struct FakeApi {
     /// The paths `download` was asked for.
     pub downloads: Mutex<Vec<String>>,
     pub answered: Mutex<Vec<(String, Option<String>)>>,
+    /// The chats the bot was told to leave.
+    pub left: Mutex<Vec<i64>>,
+    /// What `setMyCommands` was given: (chat, command names).
+    pub commands: Mutex<Vec<(i64, Vec<String>)>>,
     /// The offset of every `getUpdates` call.
     pub offsets: Mutex<Vec<Option<i64>>>,
     /// The next message in HTML is refused as Telegram refuses text it cannot parse.
@@ -161,11 +165,21 @@ impl TelegramApi for FakeApi {
         self.downloads.lock().unwrap().push(path.to_string());
         Ok(self.file.lock().unwrap().1.clone())
     }
+
+    async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError> {
+        self.left.lock().unwrap().push(chat_id);
+        Ok(true)
+    }
+
+    async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {
+        self.commands.lock().unwrap().push((chat_id, commands.iter().map(|(c, _)| c.to_string()).collect()));
+        Ok(true)
+    }
 }
 
-/// Who sends in the fixtures: the owner, through the bot.
-pub fn me() -> User {
-    User { id: 7, is_bot: false, first_name: "Marko".into(), username: Some("marko".into()) }
+/// The account of the private chat `id` (in a private chat the chat's id is the user's id); the owner's is 42.
+pub fn user(id: i64) -> User {
+    User { id, is_bot: false, first_name: "Marko".into(), username: Some(format!("user{id}")) }
 }
 
 /// The bot itself, as `getMe` answers when nothing is scripted.
@@ -177,7 +191,7 @@ pub fn bot() -> User {
 pub fn text(update_id: i64, chat: i64, text: &str) -> Update {
     Update {
         update_id,
-        message: Some(Message { message_id: update_id + 500, from: Some(me()), chat: Chat { id: chat, kind: "private".into(), ..Default::default() }, date: 1700000000, text: Some(text.into()), ..Default::default() }),
+        message: Some(Message { message_id: update_id + 500, from: Some(user(chat)), chat: Chat { id: chat, kind: "private".into(), ..Default::default() }, date: 1700000000, text: Some(text.into()), ..Default::default() }),
         ..Default::default()
     }
 }
@@ -197,7 +211,7 @@ pub fn press(update_id: i64, chat: i64, message: i64, data: &str) -> Update {
         update_id,
         callback_query: Some(CallbackQuery {
             id: format!("cb{update_id}"),
-            from: Some(me()),
+            from: Some(user(chat)),
             message: Some(Message { message_id: message, chat: Chat { id: chat, kind: "private".into(), ..Default::default() }, date: 1700000000, ..Default::default() }),
             data: Some(data.into()),
         }),

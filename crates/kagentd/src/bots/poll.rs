@@ -55,6 +55,14 @@ impl TelegramApi for NoToken {
     async fn download(&self, _path: &str) -> Result<Vec<u8>, ApiError> {
         Err(no_token())
     }
+
+    async fn leave_chat(&self, _chat_id: i64) -> Result<bool, ApiError> {
+        Err(no_token())
+    }
+
+    async fn set_my_commands(&self, _chat_id: i64, _commands: &[(&str, &str)]) -> Result<bool, ApiError> {
+        Err(no_token())
+    }
 }
 
 impl Bots {
