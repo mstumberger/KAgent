@@ -11,6 +11,7 @@ pub mod approve;
 pub mod brain;
 mod confirm;
 mod noise;
+mod pipeline;
 pub mod context;
 pub(crate) mod instruction;
 pub mod protocol;
@@ -33,12 +34,12 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as UpMsg;
 use tokio_util::sync::CancellationToken;
 
-use crate::sections::VoiceBrain;
+use crate::sections::{VoiceBrain, VoiceEngine};
 use crate::server::token_eq;
 use crate::voice_levels::Who;
 use crate::AppState;
 use protocol::{ServerEvent, SetupParams};
-use session::{flush_transcripts, send_up, status, BusyGuard};
+use session::{flush_transcripts, resolve_target, send_up, status, BusyGuard};
 
 const MAX_ROLLS: u32 = 30;
 
@@ -56,26 +57,6 @@ pub async fn ws_live(
             tracing::warn!("live session ended with error: {e:#}");
         }
     })
-}
-
-struct Target {
-    url: String,
-    model: String,
-}
-
-fn resolve_target(st: &AppState) -> Result<Target, String> {
-    let model_ref = st.settings.read().unwrap().live_model.clone();
-    if model_ref.trim().is_empty() {
-        return Err("no live model: pick one in Settings -> Voice (a Gemini *-live model)".into());
-    }
-    let r = st.providers.resolve(&model_ref).map_err(|e| format!("live model {model_ref}: {e}"))?;
-    if r.provider.api_key.is_empty() {
-        return Err(format!("provider {} has no API key", r.provider.id));
-    }
-    // Tests point this at a fake server.
-    let base = std::env::var("KAGENT_GEMINI_WS").unwrap_or_else(|_| protocol::GEMINI_WS.into());
-    let sep = if base.contains('?') { '&' } else { '?' };
-    Ok(Target { url: format!("{base}{sep}key={}", r.provider.api_key), model: r.model.id.clone() })
 }
 
 async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> anyhow::Result<()> {
@@ -111,6 +92,15 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     // What the owner said last, kept only to hear "stop listening" in the session started at login.
     let mut said_tail = String::new();
     let _ = out.send(json!({"type": "session", "sessionId": session}));
+    // Which engine runs is read when the session connects (voice.md section 15.1).
+    if st.settings.read().unwrap().voice_config().engine == VoiceEngine::Pipeline {
+        let detail = pipeline::run(st.clone(), session.clone(), b_rx, out.clone(), login_idle.map(|idle| pipeline::Login { idle }), greeting.take()).await;
+        status(&out, &st, &session, "idle", &detail);
+        drop(out);
+        let _ = writer.await;
+        return Ok(());
+    }
+    let _ = out.send(json!({"type": "engine", "engine": "live"}));
 
     let (tool_tx, mut tool_rx) = mpsc::unbounded_channel::<Value>();
     // A hit of the screen watch is spoken into this session while it is open (screen-watch.md section 3).

@@ -1,0 +1,210 @@
+//! The spoken side of pipeline voice through the real tasks (`voice::events` and `voice::synth`) with a scripted text-to-speech and the
+//! Brain's events fed by hand: what is said, when, and what a barge-in, a card and a stop do. The utterance side is `vad.rs`, `gate.rs`
+//! (pure, with tests of their own) and `scripts/test-pipeline.py` (the whole loop in a daemon).
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use kagent_core::protocol::{AgentEvent, TurnStatus, Usage, Via};
+use kagent_providers::voice::{AudioFormat, SpeechAudio};
+use serde_json::Value;
+use tokio::sync::{broadcast, mpsc};
+use tokio_util::sync::CancellationToken;
+
+use super::voice::{self, Ctl, Mouth};
+use crate::speech::{SpeechError, SET_STT, SET_TTS};
+
+struct Script {
+    said: Mutex<Vec<String>>,
+    /// Each piece takes this long to make.
+    delay: Duration,
+}
+
+#[async_trait]
+impl Mouth for Script {
+    async fn speak(&self, text: &str) -> Result<SpeechAudio, SpeechError> {
+        tokio::time::sleep(self.delay).await;
+        self.said.lock().unwrap().push(text.to_string());
+        Ok(SpeechAudio { bytes: [1u8, 0].repeat(2400), format: AudioFormat::Pcm, rate: 24_000 })
+    }
+}
+
+struct Rig {
+    ctl: Arc<Ctl>,
+    mouth: Arc<Script>,
+    events: broadcast::Sender<AgentEvent>,
+    out: mpsc::UnboundedReceiver<Value>,
+    cancel: CancellationToken,
+}
+
+fn rig(delay_ms: u64) -> Rig {
+    let (out_tx, out) = mpsc::unbounded_channel();
+    let (ctl, pieces) = Ctl::new(out_tx);
+    let mouth = Arc::new(Script { said: Mutex::new(Vec::new()), delay: Duration::from_millis(delay_ms) });
+    let cancel = CancellationToken::new();
+    let (events, _) = broadcast::channel(64);
+    tokio::spawn(voice::synth(mouth.clone(), ctl.clone(), pieces, cancel.clone()));
+    tokio::spawn(voice::events("s1".into(), ctl.clone(), events.subscribe(), cancel.clone()));
+    Rig { ctl, mouth, events, out, cancel }
+}
+
+impl Rig {
+    fn send(&self, e: AgentEvent) {
+        self.events.send(e).unwrap();
+    }
+    fn start(&self, turn: &str, via: Via) {
+        self.send(AgentEvent::TurnStarted { session_id: "s1".into(), turn_id: turn.into(), input: "hi".into(), via });
+    }
+    fn delta(&self, turn: &str, text: &str) {
+        self.send(AgentEvent::TextDelta { session_id: "s1".into(), turn_id: turn.into(), text: text.into() });
+    }
+    fn finish(&self, turn: &str, status: TurnStatus, error: Option<&str>) {
+        self.send(AgentEvent::TurnFinished { session_id: "s1".into(), turn_id: turn.into(), status, error: error.map(String::from), usage: Usage::default() });
+    }
+    fn said(&self) -> Vec<String> {
+        self.mouth.said.lock().unwrap().clone()
+    }
+    /// Wait (bounded) until `said` satisfies `ok`.
+    async fn until_said(&self, what: &str, ok: impl Fn(&[String]) -> bool) {
+        for _ in 0..200 {
+            if ok(&self.said()) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{what}: said {:?}", self.said());
+    }
+    /// The messages sent to the page so far, by type.
+    fn page(&mut self) -> Vec<Value> {
+        let mut all = Vec::new();
+        while let Ok(v) = self.out.try_recv() {
+            all.push(v);
+        }
+        all
+    }
+}
+
+fn types(msgs: &[Value]) -> Vec<&str> {
+    msgs.iter().filter_map(|m| m["type"].as_str()).collect()
+}
+
+#[tokio::test]
+async fn the_first_sentence_is_spoken_before_the_answer_is_complete() {
+    let mut r = rig(0);
+    {
+        let mut t = r.ctl.timing.lock().unwrap();
+        t.utterance_ended(std::time::Instant::now());
+        t.stt_done(std::time::Instant::now());
+    }
+    r.start("t1", Via::Voice);
+    r.delta("t1", "The CPU is at 45 degrees and the fans are quiet. Memory is");
+    r.until_said("the first sentence", |s| s == ["The CPU is at 45 degrees and the fans are quiet."]).await;
+    let early = r.page();
+    assert!(types(&early).contains(&"audio") && types(&early).contains(&"timing"), "audio and its timing before the turn ends: {early:?}");
+    assert!(!types(&early).contains(&"turnComplete"), "the answer is not complete");
+    r.delta("t1", " fine.");
+    r.finish("t1", TurnStatus::Completed, None);
+    r.until_said("the rest", |s| s.len() == 2).await;
+    assert_eq!(r.said()[1], "Memory is fine.");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let late = r.page();
+    assert_eq!(types(&late).iter().filter(|t| **t == "turnComplete").count(), 1);
+    assert!(!types(&late).contains(&"timing"), "one report per answer");
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_turn_of_another_origin_is_not_spoken() {
+    let r = rig(0);
+    r.start("t1", Via::Text);
+    r.delta("t1", "This was typed in the chat and is not read out loud. ");
+    r.finish("t1", TurnStatus::Completed, None);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(r.said().is_empty());
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn barge_in_stops_playback_at_once_and_drops_the_rest_of_that_answer() {
+    let mut r = rig(120);
+    r.start("t1", Via::Voice);
+    r.delta("t1", "First sentence of the answer. Second sentence of the answer. Third sentence of the answer. ");
+    r.until_said("the first piece", |s| !s.is_empty()).await;
+    assert!(r.ctl.speaking(), "the owner can interrupt while KAgent speaks");
+    r.ctl.interrupt();
+    // The rest of the same answer arrives after the interruption and is not spoken.
+    r.delta("t1", "Fourth sentence of the answer. ");
+    r.finish("t1", TurnStatus::Completed, None);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let said = r.said();
+    assert!(said.len() <= 2, "at most the piece in flight finished, never the rest: {said:?}");
+    assert!(!said.iter().any(|s| s.contains("Fourth") || s.contains("Third")), "{said:?}");
+    let sent = r.page();
+    let at = types(&sent).iter().position(|t| *t == "interrupted").expect("the page is told to flush its playback");
+    assert!(types(&sent)[at..].iter().all(|t| *t != "audio"), "no audio of that answer after the interruption: {:?}", types(&sent));
+    assert!(!types(&sent).contains(&"turnComplete"), "an interrupted answer is not announced as complete");
+    // The next answer is spoken again.
+    r.start("t2", Via::Voice);
+    r.delta("t2", "A new answer after the interruption. ");
+    r.until_said("the new answer", |s| s.iter().any(|x| x.starts_with("A new answer"))).await;
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_cancelled_turn_stops_speaking_and_says_nothing_more() {
+    let mut r = rig(100);
+    r.start("t1", Via::Voice);
+    r.delta("t1", "Working on that now, this takes a moment. ");
+    r.until_said("the first piece", |s| !s.is_empty()).await;
+    r.delta("t1", "And here is a second sentence that must not be heard. ");
+    r.finish("t1", TurnStatus::Cancelled, None);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(r.said().len(), 1, "{:?}", r.said());
+    assert!(types(&r.page()).contains(&"interrupted"), "what plays is stopped (the kill switch, a stop phrase)");
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_failed_turn_and_a_turn_with_no_text_are_not_left_in_silence() {
+    let r = rig(0);
+    r.start("t1", Via::Voice);
+    r.finish("t1", TurnStatus::Failed, Some("provider error 401"));
+    r.until_said("the failure", |s| s == ["Sorry, I could not think: provider error 401"]).await;
+    r.start("t2", Via::Voice);
+    r.finish("t2", TurnStatus::Completed, None);
+    r.until_said("no answer", |s| s.len() == 2).await;
+    assert_eq!(r.said()[1], "Sorry, I could not think: the brain gave no answer");
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_failed_speech_request_is_a_notice_with_the_providers_sentence_and_the_session_goes_on() {
+    struct Down;
+    #[async_trait]
+    impl Mouth for Down {
+        async fn speak(&self, _: &str) -> Result<SpeechAudio, SpeechError> {
+            Err(SpeechError::Failed("OpenAI".into(), kagent_providers::voice::VoiceError::Quota))
+        }
+    }
+    let (out_tx, mut out) = mpsc::unbounded_channel();
+    let (ctl, pieces) = Ctl::new(out_tx);
+    let cancel = CancellationToken::new();
+    tokio::spawn(voice::synth(Arc::new(Down), ctl.clone(), pieces, cancel.clone()));
+    ctl.say("Hello there, this is a test.".into());
+    let msg = tokio::time::timeout(Duration::from_secs(2), out.recv()).await.unwrap().unwrap();
+    assert_eq!(msg["type"], "notice");
+    assert!(msg["text"].as_str().unwrap().starts_with("OpenAI: the free quota or the balance is used up"));
+    assert!(!ctl.speaking(), "nothing is left pending");
+    cancel.cancel();
+}
+
+#[test]
+fn the_missing_parts_are_named_and_where_to_set_them() {
+    assert_eq!(super::cannot_start("", "", true), None);
+    let both = super::cannot_start(SET_STT, SET_TTS, true).unwrap();
+    assert_eq!(both, format!("Pipeline voice cannot start. {SET_STT} {SET_TTS}"));
+    assert!(super::cannot_start("", SET_TTS, true).unwrap().contains("text-to-speech") && !super::cannot_start("", SET_TTS, true).unwrap().contains("speech-to-text"));
+    assert!(super::cannot_start("", "", false).unwrap().contains("needs a chat model"));
+    assert!(both.contains("Settings -> Voice"), "it says where");
+}

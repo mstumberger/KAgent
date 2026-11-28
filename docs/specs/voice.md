@@ -430,10 +430,13 @@ The microphone and the speaker stay in the page, as for live voice. Protocol add
   sound is sent; `{"type": "ignored", "text", "why"}` for an utterance that started no turn. Everything else is as for live voice:
   `status`, `transcript` (`who: user`, the words as stt heard them), `audio`, `interrupted`, `tool` (`think`), `turnComplete`.
 - Client: unchanged (`audio`, `text`, `start`, `stop`). A typed `text` is a turn without speech to text.
-- With `pipeline` chosen and a part missing, the session ends at once with `status: error` and the detail "Pipeline voice needs a
-  speech-to-text provider and a text-to-speech provider: <what is missing> (Settings -> Voice, Speech)." naming each missing part with
-  `SET_STT` or `SET_TTS` of `speech/mod.rs`. No usable chat model: "Pipeline voice needs a chat model." Live voice is not affected: set
-  `voice.engine` back to `live`, or add the parts.
+- With `pipeline` chosen and a part missing, the session ends at once with `status: error` and the detail "Pipeline voice cannot start."
+  followed by the sentence of each missing part (`SET_STT`, `SET_TTS` of `speech/mod.rs`: "No speech-to-text provider is set: pick one
+  in Settings -> Voice (Speech)."; a provider with no key or no address says that instead) and, when there is none, "Pipeline voice also
+  needs a chat model: pick one in Settings -> Models." Live voice is not affected: set `voice.engine` back to `live`, or add the parts.
+- `{"type": "notice", "text": "..."}` carries the plain sentence of a provider that failed (speech to text or text to speech) to the
+  status line for a few seconds; the session goes on. Screen-watch hits (`screen-watch.md` section 3) reach a pipeline session as
+  notifications, not as speech: the spoken frame of a live session does not exist here (not built).
 
 ### 15.2 The loop (`kagentd/src/live/pipeline/`)
 

@@ -159,7 +159,8 @@ Server -> client:
 {"type": "turnComplete"}
 {"type": "engine", "engine": "live|pipeline", "stt": "<provider / model>", "tts": "..."}   // after `session`; voice.md section 15
 {"type": "timing", "sttMs": 640, "brainMs": 1300, "ttsMs": 520, "totalMs": 2500}        // pipeline: once per answer, at its first sound
-{"type": "ignored", "text": "...", "why": "low confidence|empty|repeated|the screen is locked"}   // pipeline: an utterance that started no turn
+{"type": "ignored", "text": "...", "why": "low confidence|empty|nothing heard|repeated|dropped|the screen is locked"}   // pipeline: an utterance that started no turn
+{"type": "notice", "text": "..."}                                                      // pipeline: a speech provider failed, in its plain sentence
 ```
 With `voice.engine` `pipeline` the daemon runs pipeline voice on this same socket (`voice.md` section 15); the client sends the same
 messages. A typed `text` there is a turn without speech to text.
