@@ -10,7 +10,7 @@ import ModelDialog from "./ModelDialog";
 import NotUsed from "./NotUsed";
 import { bareId, contextLabel, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
 
-type TestResult = { ok: boolean; latencyMs: number; error?: string; reply?: string; unlocked?: boolean };
+type TestResult = { ok: boolean; latencyMs: number; error?: { code: string; message: string }; reply?: string; unlocked?: boolean };
 
 export default function ModelList({
   p,
@@ -127,7 +127,7 @@ export default function ModelList({
                   onClick={() =>
                     void run("Test", async () => {
                       const r = await api.post<TestResult>(`/api/providers/${p.id}/test`, { modelId: m.id });
-                      if (!r.ok) throw new Error(r.error ?? "no reply");
+                      if (!r.ok) throw new Error(r.error?.message || r.error?.code || "no reply");
                       // A free model of OpenCode that answered can be used from now on (it is remembered for the model).
                       if (r.unlocked) reload();
                       return `${bareId(m.id)}: ${r.latencyMs} ms, "${(r.reply ?? "").slice(0, 60)}"${r.unlocked ? ". It answered: it can be used now." : ""}`;

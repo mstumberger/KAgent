@@ -71,7 +71,7 @@ def test_route(method, path, body):
             m["locked"] = False
             m["details"]["freeAnswered"] = True
             return 200, {"ok": True, "latencyMs": 80, "reply": "OK", "unlocked": True}
-        return 200, {"ok": False, "latencyMs": 50, "error": "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403"}
+        return 200, {"ok": False, "latencyMs": 50, "error": {"code": "model_unavailable", "message": "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403"}}
     return None
 
 
