@@ -85,8 +85,8 @@ fn the_routes_validate_what_they_are_sent() {
     assert_eq!(refused(erase(&hub, "nope")).0, StatusCode::NOT_FOUND);
 }
 
-#[test]
-fn the_overview_and_the_search_answer_the_shape_of_the_spec() {
+#[tokio::test]
+async fn the_overview_and_the_search_answer_the_shape_of_the_spec() {
     let (hub, _dir, _events) = hub();
     let empty = overview(&hub);
     assert!(empty.enabled && empty.memories.is_empty());
@@ -111,21 +111,21 @@ fn the_overview_and_the_search_answer_the_shape_of_the_spec() {
     assert_eq!(refused(query_of(&Default::default())).1, "invalid_input", "q is required");
     assert_eq!(refused(query_of(&[("q".to_string(), "  ".to_string())].into_iter().collect())).2, "q is required: the words to look for");
     assert_eq!(answered(query_of(&[("q".to_string(), " router ".to_string())].into_iter().collect())).unwrap(), "router");
-    assert!(find(&hub, "printer").is_empty(), "a forgotten memory is not found by a search");
-    let found = find(&hub, "router");
+    assert!(find(&hub, "printer").await.is_empty(), "a forgotten memory is not found by a search");
+    let found = find(&hub, "router").await;
     assert_eq!((found.len(), found[0].name.as_str(), found[0].content.is_none()), (1, "router", true), "a search sends no content");
 }
 
 /// memory.md section 2: with memory off the files stay editable in the UI.
-#[test]
-fn with_memory_off_the_files_stay_editable() {
+#[tokio::test]
+async fn with_memory_off_the_files_stay_editable() {
     let hub = hub_off();
     let o = overview(&hub);
     assert!(!o.enabled, "the UI shows the switch off");
     let m = answered(insert(&hub, &json!({"name": "printer", "type": "machine", "content": "The printer is in the hallway."}))).unwrap();
     assert_eq!(m.name, "printer");
     assert_eq!(answered(edit(&hub, "printer", &json!({"reviewed": true}))).unwrap().name, "printer");
-    assert_eq!(find(&hub, "printer").len(), 1);
+    assert_eq!(find(&hub, "printer").await.len(), 1);
     answered(mark_forgotten(&hub, "printer")).unwrap();
     answered(erase(&hub, "printer")).unwrap();
 }

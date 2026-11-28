@@ -4,6 +4,7 @@ pub mod adapters;
 pub mod client;
 pub mod config;
 pub mod discovery;
+pub mod embeddings;
 pub mod local;
 pub mod rules;
 pub mod sse;

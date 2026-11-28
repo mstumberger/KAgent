@@ -67,8 +67,8 @@ pub fn query_of(params: &HashMap<String, String>) -> Result<&str, HttpError> {
 }
 
 /// The current memories that match, without their content.
-pub fn find(hub: &MemoryHub, query: &str) -> Vec<MemoryView> {
-    hub.search(query, MAX_RESULTS).iter().map(|m| MemoryView::of(m, &hub.store().path(&m.name), false)).collect()
+pub async fn find(hub: &MemoryHub, query: &str) -> Vec<MemoryView> {
+    hub.search_semantic(query, MAX_RESULTS).await.iter().map(|m| MemoryView::of(m, &hub.store().path(&m.name), false)).collect()
 }
 
 impl From<MemoryError> for HttpError {
@@ -204,7 +204,18 @@ pub async fn list(State(st): State<Arc<AppState>>) -> Json<MemoryOverview> {
 }
 
 pub async fn search(State(st): State<Arc<AppState>>, Query(params): Query<HashMap<String, String>>) -> ApiResult<Json<Vec<MemoryView>>> {
-    Ok(Json(find(&st.memory, query_of(&params)?)))
+    Ok(Json(find(&st.memory, query_of(&params)?).await))
+}
+
+/// `GET /api/memory/embedding`: the model in use, the models that can be chosen and how many memories have a vector of it.
+pub async fn embedding(State(st): State<Arc<AppState>>) -> Json<Value> {
+    Json(embedding_view(&st.memory, &st.providers))
+}
+
+pub fn embedding_view(hub: &MemoryHub, providers: &kagent_providers::ProviderStore) -> Value {
+    let model = hub.embedding_model();
+    let candidates = crate::api::embedding_models(providers);
+    serde_json::json!({"model": model, "known": model.is_empty() || candidates.iter().any(|c| c["ref"] == model.as_str()), "candidates": candidates, "index": hub.index_status()})
 }
 
 pub async fn create(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {

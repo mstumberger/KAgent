@@ -282,7 +282,11 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(widgets::WidgetShow::new(widgets.clone())));
     // Memory (memory.md): one store for the prompt, the tools and the API. The tools read the
     // settings from the cell the screen tool uses, set once the settings are loaded.
-    let memory = Arc::new(memory::MemoryHub::new(memory::MemoryStore::new(paths.config.join("memory")), paths.sessions(), settings_cell.clone(), events.clone()));
+    let memory = Arc::new(
+        memory::MemoryHub::new(memory::MemoryStore::new(paths.config.join("memory")), paths.sessions(), settings_cell.clone(), events.clone())
+            .with_vectors(memory::vectors::VectorIndex::new(Some(paths.data.join("memory-vectors.json")))),
+    );
+    memory.set_embedder(Arc::new(memory::ProviderEmbedder::new(providers.clone())));
     memory.register(&mut registry);
     // (name, group) of every registered tool, for the per-turn prompt.
     let tool_index: Vec<(String, &'static str)> = registry
@@ -316,6 +320,8 @@ async fn run() -> anyhow::Result<()> {
     engine.set_overrides(settings::parse_overrides(&settings.tool_overrides));
     let settings_arc = Arc::new(std::sync::RwLock::new(settings));
     let _ = settings_cell.set(settings_arc.clone());
+    // The vectors of the memories are made again when the embedding model in the settings is not the one that made them.
+    memory.sync_in_background();
     // Usage and limits (usage.md): the providers client reports every answer to the hub.
     let usage = usage::UsageHub::open(&paths.data, providers.clone(), settings_arc.clone(), events.clone());
     let _ = usage_cell.set(usage.clone());

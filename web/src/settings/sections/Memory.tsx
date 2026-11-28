@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { events } from "../../events";
 import CoreEditor from "../memory/CoreEditor";
-import { memoryApi, type MemoryDraft, type MemoryOverview, type MemoryView } from "../memory/client";
+import { memoryApi, type EmbeddingView, type MemoryDraft, type MemoryOverview, type MemoryView } from "../memory/client";
 import MemoryDetail from "../memory/MemoryDetail";
 import MemoryEditor from "../memory/MemoryEditor";
 import "../memory/memory.css";
@@ -14,6 +14,7 @@ import type { SectionProps } from "../registry";
 import { Badge, EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import Select from "../Select";
+import Dropdown from "../Dropdown";
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -64,6 +65,33 @@ export default function Memory({ title, description }: SectionProps) {
       off();
     };
   }, []);
+
+  // The embedding model of memory search and how many memories have a vector of it; read again while some wait to be made.
+  const [embedding, setEmbedding] = useState<EmbeddingView | null>(null);
+  const [embedRound, setEmbedRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    memoryApi
+      .embedding()
+      .then((e) => {
+        if (live) setEmbedding(e);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [round, embedRound]);
+  const waiting = !!embedding && embedding.model !== "" && embedding.index.stale > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setEmbedRound((n) => n + 1), 3000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [waiting, embedding]);
+  const chooseEmbedding = async (model: string) => {
+    if (await save("memory", { embeddingModel: model })) setEmbedRound((n) => n + 1);
+  };
 
   const reload = () => setRound((n) => n + 1);
   /** A write answered with the memory: its row shows the answer before the list is read again. */
@@ -152,6 +180,32 @@ export default function Memory({ title, description }: SectionProps) {
         <Row label="Remember across sessions" hint="Off: nothing is recalled, and the agent's memory tools answer 'memory is off'. The files stay editable.">
           <Toggle checked={overview?.enabled ?? true} title="Remember across sessions" onChange={(v) => void switchMemory(v)} />
         </Row>
+        {embedding && (
+          <Row
+            label="Search by meaning"
+            hint={
+              embedding.model === ""
+                ? "Off: memory search uses the words of the query. Choose an embedding model (Ollama's nomic-embed-text, or one of a provider) to also find memories by meaning."
+                : !embedding.known
+                  ? "This model is gone or switched off: search uses words only. Choose another."
+                  : embedding.index.stale > 0
+                    ? `${embedding.index.indexed} of ${embedding.index.total} memories indexed; ${embedding.index.stale} are being made again with this model.`
+                    : `${embedding.index.indexed} of ${embedding.index.total} memories indexed. Changing the model makes every vector again; vectors of two models are never mixed.`
+            }
+          >
+            <Dropdown
+              id="memory-embedding"
+              ariaLabel="Embedding model"
+              value={embedding.model}
+              options={[
+                { value: "", label: "None (words only)" },
+                ...(embedding.model && !embedding.known ? [{ value: embedding.model, label: embedding.model, hint: "not available" }] : []),
+                ...embedding.candidates.map((c) => ({ value: c.ref, label: c.id, hint: c.providerName })),
+              ]}
+              onChange={(v) => void chooseEmbedding(v)}
+            />
+          </Row>
+        )}
         {overview && (
           <p className="hint mem-stats" data-testid="memory-stats">
             {stats}
