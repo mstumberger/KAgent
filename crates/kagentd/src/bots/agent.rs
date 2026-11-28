@@ -13,6 +13,7 @@ use kagent_core::session::SessionOrigin;
 use serde_json::Value;
 
 use super::desk::BotDesk;
+use super::runs_api::BotRuns;
 use super::voice::{GeminiTranscriber, Transcriber};
 use crate::settings::Settings;
 use crate::watch::AlertManager;
@@ -32,12 +33,14 @@ pub struct Status {
     pub doctor: Option<u64>,
     pub open_alerts: usize,
     pub running: usize,
+    /// Runs that are planning, waiting for the owner or working.
+    pub runs: usize,
 }
 
 /// The agent as the bot sees it. The daemon's answers come from `Agent` and the alerts;
 /// the tests script a fake.
 #[async_trait]
-pub trait BotAgent: BotDesk + Send + Sync {
+pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     /// A new session of the chat (origin `telegram`).
     async fn new_session(&self, title: &str) -> anyhow::Result<String>;
     async fn session_exists(&self, session: &str) -> bool;
@@ -67,6 +70,7 @@ pub struct DaemonAgent {
     pub providers: Arc<kagent_providers::ProviderStore>,
     pub settings: Arc<std::sync::RwLock<Settings>>,
     pub tickets: Arc<crate::tickets::Tickets>,
+    pub runs: Arc<crate::runs::Runs>,
 }
 
 #[async_trait]
@@ -126,7 +130,7 @@ impl BotAgent for DaemonAgent {
                 }
             }
         }
-        Status { doctor, open_alerts: self.alerts.open_count(), running }
+        Status { doctor, open_alerts: self.alerts.open_count(), running, runs: self.runs.engine.list(None).iter().filter(|r| r.state.is_active()).count() }
     }
 
     fn ack_alert(&self, id: &str) -> bool {

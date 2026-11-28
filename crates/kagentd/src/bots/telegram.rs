@@ -14,6 +14,7 @@ use tokio::sync::broadcast;
 
 use super::buttons::{Action, Buttons, CARD_TTL};
 pub use commands::{command, Command, COMMANDS, HELP};
+pub use runs::Follow;
 use super::format;
 use super::outgoing::{Outgoing, Redact};
 use super::settings::{Pairing, PairingCode, CODE_TTL};
@@ -41,7 +42,8 @@ pub fn status_text(status: &super::Status) -> String {
         Some(score) => format!("Health: {score}/100"),
         None => "Health: not checked now".to_string(),
     };
-    format!("{doctor}\nOpen alerts: {}\nRunning turns: {}", status.open_alerts, status.running)
+    let runs = if status.runs > 0 { format!("\nActive runs: {}", status.runs) } else { String::new() };
+    format!("{doctor}\nOpen alerts: {}\nRunning turns: {}{runs}", status.open_alerts, status.running)
 }
 
 
@@ -76,6 +78,12 @@ struct Inner {
     buttons: Buttons,
     /// The chat the "/" menu was set for.
     commands_for: Option<i64>,
+    /// The runs this chat follows (bots.md section 12).
+    runs: HashMap<String, runs::RunChat>,
+    /// What the next message of the owner is for.
+    waiting: Option<runs::Waiting>,
+    /// The questions of workers by the message that asks them: a reply to it is the answer.
+    answers: HashMap<i64, (String, String)>,
     /// By session: the turn the chat is waiting for.
     working: HashMap<String, Working>,
     /// By key (a request id, or what `cards::ack_data` makes): the cards a press may still answer.
@@ -165,6 +173,9 @@ impl Bot {
         inner.cards.clear();
         inner.buttons.forget_all();
         inner.commands_for = None;
+        inner.runs.clear();
+        inner.waiting = None;
+        inner.answers.clear();
         // What a turn of his was waiting for goes with him: its answer is not sent (the send layer has no chat to send to).
         inner.working.clear();
         Ok(())
@@ -276,6 +287,8 @@ mod menu;
 mod owner;
 mod pairing;
 mod press;
+mod run_press;
+mod runs;
 mod turns;
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ use tokio::sync::broadcast;
 
 use super::cards;
 use super::buttons::Action;
+use super::telegram::Follow;
 use super::Bots;
 use crate::notify::{Notification, TelegramSink};
 use crate::watch::{Alert, AlertPush};
@@ -59,6 +60,12 @@ impl ToChat {
                     tokio::spawn(async move { me.approval(card).await });
                 }
                 Ok(AgentEvent::ApprovalResolved { request_id, .. }) => self.bots.bot.card_gone(&request_id),
+                Ok(AgentEvent::RunUpdated { run_id, .. }) => {
+                    if self.bots.served().is_some() {
+                        let (bot, follow) = (self.bots.bot.clone(), Follow::IfSettingSays(self.bots.section().notify_runs));
+                        tokio::spawn(async move { bot.run_changed(&run_id, follow).await });
+                    }
+                }
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,

@@ -15,12 +15,15 @@ pub mod forward;
 pub mod guard;
 pub mod http;
 pub mod outgoing;
+pub mod runs_api;
+pub mod runs_tg;
 mod poll;
 pub mod settings;
 pub mod strangers;
 pub mod telegram;
 pub mod telegram_api;
 pub mod voice;
+mod view;
 
 #[cfg(test)]
 mod fakes;
@@ -81,6 +84,7 @@ pub struct Deps {
     pub audit: Option<Arc<kagent_core::audit::AuditLog>>,
     pub redact: Option<outgoing::Redact>,
     pub tickets: Arc<crate::tickets::Tickets>,
+    pub runs: Arc<crate::runs::Runs>,
 }
 
 /// What `Bots` is built from. The daemon fills it in `Bots::daemon`; a test with fakes.
@@ -114,31 +118,8 @@ pub struct Known {
     pub last_error: Option<String>,
 }
 
-/// What `GET /api/telegram` answers (api.md section 6) and `status`, the state of the event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct View {
-    enabled: bool,
-    configured: bool,
-    status: PollState,
-    /// The bot the token belongs to; `None` until Telegram was asked.
-    bot_username: Option<String>,
-    paired: bool,
-    chat_id: Option<i64>,
-    /// The owner: the account that paired, by id and the name Telegram knows it by.
-    owner: Option<Value>,
-    paired_at: Option<String>,
-    /// How many updates of strangers were refused, and when the last one came.
-    strangers: Value,
-    last_error: Option<String>,
-    /// The pairing code still waiting: `{code, expiresAt}`.
-    pending_code: Option<Value>,
-    /// Until when no pairing code is checked, after too many wrong ones.
-    pairing_locked_until: Option<String>,
-}
-
 /// The keys `PUT /api/telegram` takes (config.md section 11).
-const FIELDS: [&str; 5] = ["enabled", "notifyAlerts", "forwardApprovals", "approvalForwardSec", "allowPrivileged"];
+const FIELDS: [&str; 6] = ["enabled", "notifyAlerts", "forwardApprovals", "approvalForwardSec", "allowPrivileged", "notifyRuns"];
 
 fn internal(e: anyhow::Error) -> HttpError {
     HttpError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("{e:#}"))
@@ -226,7 +207,7 @@ impl Bots {
         deps: Deps,
     ) -> Arc<Self> {
         Self::new(Parts {
-            agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone(), tickets: deps.tickets }),
+            agent: Arc::new(DaemonAgent { agent, alerts: alerts.clone(), providers, settings: settings.clone(), tickets: deps.tickets, runs: deps.runs }),
             maker: Arc::new(|token: &str| -> Result<Arc<dyn TelegramApi>, String> {
                 Ok(Arc::new(TelegramClient::new(API_BASE, token, Arc::new(TokioClock))?))
             }),
@@ -291,7 +272,7 @@ impl Bots {
         let pairing = self.bot.paired();
         let known = self.known();
         let username = self.bot.username();
-        serde_json::to_value(View {
+        serde_json::to_value(view::View {
             enabled: section.enabled,
             configured: self.has_token(),
             status: known.status,

@@ -21,6 +21,8 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 /// One message the bot sent, or one edit of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
+    /// The id of the message that was sent, or of the one that was edited.
+    pub id: i64,
     pub chat: i64,
     /// The message that was edited; `None` for a new message.
     pub edit: Option<i64>,
@@ -66,10 +68,12 @@ impl FakeApi {
         Message { message_id: self.ids.fetch_add(1, Ordering::SeqCst), chat: Chat { id: 0, ..Default::default() }, ..Default::default() }
     }
 
-    fn record(&self, sent: Sent) -> Message {
+    fn record(&self, mut sent: Sent) -> Message {
+        let message = self.next();
+        sent.id = sent.edit.unwrap_or(message.message_id);
         self.sent.lock().unwrap().push(sent);
         self.count.send_modify(|n| *n += 1);
-        self.next()
+        message
     }
 
     pub fn sent(&self) -> Vec<Sent> {
@@ -135,7 +139,7 @@ impl TelegramApi for FakeApi {
         if markup == Markup::Html && self.refuse_html_once.swap(false, Ordering::SeqCst) {
             return Err(ApiError::Api { status: 400, description: "Bad Request: can't parse entities: Unsupported start tag".into() });
         }
-        let mut message = self.record(Sent { chat: chat_id, edit: None, text: text.to_string(), markup, keyboard });
+        let mut message = self.record(Sent { id: 0, chat: chat_id, edit: None, text: text.to_string(), markup, keyboard });
         message.chat.id = chat_id;
         Ok(message)
     }
@@ -144,7 +148,7 @@ impl TelegramApi for FakeApi {
         if markup == Markup::Html && self.refuse_html_once.swap(false, Ordering::SeqCst) {
             return Err(ApiError::Api { status: 400, description: "Bad Request: can't parse entities: Unsupported start tag".into() });
         }
-        self.record(Sent { chat: chat_id, edit: Some(message_id), text: text.to_string(), markup, keyboard });
+        self.record(Sent { id: 0, chat: chat_id, edit: Some(message_id), text: text.to_string(), markup, keyboard });
         Ok(Message { message_id, chat: Chat { id: chat_id, ..Default::default() }, ..Default::default() })
     }
 

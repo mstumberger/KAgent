@@ -91,7 +91,7 @@ fn commands_are_read_from_the_text() {
     assert_eq!(command("/status@another_bot", "kagent_bot"), Command::Other, "a command for another bot is left alone");
     assert_eq!(command("/plan the day", "kagent_bot"), Command::Unknown("plan".into()), "an unknown command gets the menu, not the agent");
     assert_eq!(command(" how is the disk? ", "kagent_bot"), Command::Text("how is the disk?".into()));
-    assert_eq!(status_text(&Status { doctor: Some(91), open_alerts: 2, running: 1 }), "Health: 91/100\nOpen alerts: 2\nRunning turns: 1");
+    assert_eq!(status_text(&Status { doctor: Some(91), open_alerts: 2, running: 1, runs: 0 }), "Health: 91/100\nOpen alerts: 2\nRunning turns: 1");
     assert_eq!(status_text(&Status::default()), "Health: not checked now\nOpen alerts: 0\nRunning turns: 0");
 }
 
@@ -141,7 +141,7 @@ async fn a_wrong_an_expired_or_a_used_code_does_not_pair_and_nobody_but_the_owne
     assert_eq!(Bot::new(r.api.clone(), r.agent.clone(), GateClock::new(), r.dir.path()).restore().map(|p| p.chat_id), Some(77));
 
     // Paired: another chat is dropped before anything else, even with the code.
-    *r.agent.status.lock().unwrap() = Status { doctor: Some(91), open_alerts: 2, running: 1 };
+    *r.agent.status.lock().unwrap() = Status { doctor: Some(91), open_alerts: 2, running: 1, runs: 0 };
     r.bot.handle(&text(7, 78, &format!("/start {}", code.code)), now(706)).await;
     assert_eq!(r.api.sent().len(), 1, "a second chat gets no answer");
     // `/start` in the paired chat answers with the status.
@@ -311,7 +311,7 @@ async fn attachments_and_updates_of_other_kinds_get_nothing_from_the_agent() {
 #[tokio::test]
 async fn the_commands_of_the_chat_start_no_turn() {
     let r = paired();
-    *r.agent.status.lock().unwrap() = Status { doctor: None, open_alerts: 0, running: 2 };
+    *r.agent.status.lock().unwrap() = Status { doctor: None, open_alerts: 0, running: 2, runs: 0 };
     r.agent.stopped.store(2, Ordering::SeqCst);
     r.bot.handle(&text(1, CHAT, "/status"), now(0)).await;
     r.bot.handle(&text(2, CHAT, "/help"), now(0)).await;

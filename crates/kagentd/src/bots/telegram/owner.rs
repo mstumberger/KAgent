@@ -33,7 +33,7 @@ impl Bot {
             Vet::Owner => {}
         }
         if let Some(m) = &update.message {
-            self.message(&owner, m, now).await;
+            self.message(&owner, m).await;
         } else if let Some(query) = &update.callback_query {
             self.press(query).await;
         } else {
@@ -103,7 +103,7 @@ impl Bot {
     }
 
     /// A message of the owner in his private chat.
-    async fn message(self: &Arc<Self>, owner: &Pairing, m: &Message, now: SystemTime) {
+    async fn message(self: &Arc<Self>, owner: &Pairing, m: &Message) {
         let chat = owner.chat_id;
         if m.via_bot.is_some() {
             return tracing::info!("telegram: a message sent through another bot is dropped");
@@ -112,7 +112,7 @@ impl Bot {
             return self.forwarded(chat, m).await;
         }
         if let Some(text) = m.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            return self.command(chat, command(text, &self.username()), now).await;
+            return self.command(chat, command(text, &self.username()), m.reply_to_message.as_ref().map(|r| r.message_id)).await;
         }
         if let Some(voice) = &m.voice {
             return self.voice(chat, voice).await;
