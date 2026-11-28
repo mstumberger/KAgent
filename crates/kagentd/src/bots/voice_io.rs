@@ -39,9 +39,11 @@ pub trait VoiceIo: Send + Sync {
     async fn say(&self, text: &str) -> Result<VoiceFile, String>;
 }
 
-/// No speech at all: the tests of a bot with no provider, and the default of a fake agent.
+/// No speech at all: the default of the fake agent of the tests.
+#[cfg(test)]
 pub struct NoVoice;
 
+#[cfg(test)]
 #[async_trait]
 impl VoiceIo for NoVoice {
     fn stt_set(&self) -> bool {
