@@ -4,7 +4,9 @@
 
 pub mod adapter;
 mod adapters;
+mod agy;
 mod claude;
+mod opencode;
 pub mod env;
 mod feed;
 pub mod folder;
@@ -69,8 +71,10 @@ impl Coders {
     /// Add the adapter of a tool (the daemon's `adapters.rs`; a test registers a fake one).
     pub fn register(&self, adapter: Arc<dyn adapter::Adapter>) {
         let mut all = self.adapters.write().unwrap();
-        all.retain(|a| a.tool() != adapter.tool());
-        all.push(adapter);
+        match all.iter().position(|a| a.tool() == adapter.tool()) {
+            Some(i) => all[i] = adapter,
+            None => all.push(adapter),
+        }
     }
 
     pub(crate) fn adapter(&self, tool: CoderTool) -> Option<Arc<dyn adapter::Adapter>> {

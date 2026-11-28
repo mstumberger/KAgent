@@ -25,6 +25,8 @@ use crate::settings::Settings;
 mod scope;
 #[path = "tests_claude.rs"]
 mod claude_run;
+#[path = "tests_others.rs"]
+mod other_tools;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;
@@ -127,7 +129,8 @@ pub async fn rig() -> Rig {
         on_rules_changed: None,
     });
     let mut settings = Settings::defaults();
-    settings.patch(serde_json::json!({"coders": {"claudeBinary": dir.path().join("fake-coder").display().to_string()}})).unwrap();
+    // The other tools are "not installed" here, whatever this machine has on its PATH.
+    settings.patch(serde_json::json!({"coders": {"claudeBinary": dir.path().join("fake-coder").display().to_string(), "agyBinary": dir.path().join("no-agy").display().to_string(), "opencodeBinary": dir.path().join("no-opencode").display().to_string()}})).unwrap();
     let settings = Arc::new(RwLock::new(settings));
     let redact: super::Redact = Arc::new(|t: &str| t.replace("SECRET123", "[redacted]"));
     let coders = Coders::new(settings.clone(), dir.path().join("config"), dir.path().join("data"), redact);

@@ -1,0 +1,6 @@
+{"type":"step_start","timestamp":1764500000000,"sessionID":"ses_123","part":{"id":"prt_1","sessionID":"ses_123","type":"step-start"}}
+{"type":"tool_use","timestamp":1764500001000,"sessionID":"ses_123","part":{"id":"prt_2","type":"tool","callID":"call_1","tool":"bash","state":{"status":"completed","input":{"command":"cargo test -q"},"output":"test result: ok. 2 passed","title":"cargo test -q"}}}
+{"type":"tool_use","timestamp":1764500002000,"sessionID":"ses_123","part":{"id":"prt_3","type":"tool","callID":"call_2","tool":"bash","state":{"status":"error","input":{"command":"rm -rf /"},"error":"The user has specified a rule which prevents you from using this specific tool call."}}}
+{"type":"text","timestamp":1764500003000,"sessionID":"ses_123","part":{"id":"prt_4","type":"text","text":"Added the test."}}
+{"type":"step_finish","timestamp":1764500004000,"sessionID":"ses_123","part":{"id":"prt_5","type":"step-finish","reason":"stop","cost":0.003,"tokens":{"input":900,"output":120}}}
+{"type":"error","timestamp":1764500005000,"sessionID":"ses_123","error":{"name":"APIError","data":{"message":"Rate limit reached for requests"}}}
