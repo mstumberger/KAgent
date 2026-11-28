@@ -300,10 +300,10 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
   "skills": {"disabled": [], "indexBudgetChars": 3000},
   "memory": {"enabled": true, "recallCount": 3, "recallChars": 1500, "embeddingModel": ""},
   "compaction": {"enabled": true, "thresholdPct": 80},
-  "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10},
+  "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10, "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""},
   "browser": {"port": 9333, "binary": "", "backend": "own", "attachProfile": "", "attachTrust": "strict"},
   "tasks": {"onApproval": "deny", "deliver": ["desktop", "session"], "timeoutMin": 30, "maxConcurrent": 2},
-  "telegram": {"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true},
+  "telegram": {"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true, "voiceReplies": "whenSpoken"},
   "calendar": {"enabled": false, "clientId": "", "calendars": ["primary"], "defaultCalendar": "primary", "defaultDurationMin": 60, "home": "", "travelMarginMin": 10,
                "report": {"enabled": true, "weekdays": "07:45", "weekends": "09:00", "spoken": true, "telegram": true, "tomorrow": true, "tasks": true, "leaveBy": true}},
   "subagents": {"maxConcurrent": 4},
@@ -324,7 +324,8 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 | `browser.backend` | `own` \| `attach`; `browser.attachProfile` = user data dir of the browser to attach to, empty = first found (`browser.md`); it must be an absolute path or start with `~/` (else 400, and refused on load); `browser.attachTrust` `strict` \| `normal` |
 | `tasks.onApproval` | `deny` \| `wait`: default policy for unattended runs (`automations.md`) |
 | `tasks.timeoutMin` | 1..1440; `tasks.maxConcurrent` 1..8; `tasks.deliver` only `desktop`, `session`, `telegram` (outside these: 400, and refused on load) |
-| `telegram.*` | `bots.md`; `approvalForwardSec` 5..600; `notifyRuns`: runs started elsewhere are followed in the chat (bots.md section 12); the whole section is protected from the `settings` tool |
+| `voice.engine`, `voice.sttProvider`, `voice.sttModel`, `voice.sttUrl`, `voice.ttsProvider`, `voice.ttsModel`, `voice.ttsVoice`, `voice.ttsUrl` | `voice-providers.md` section 4: the engine (`live`, `pipeline`) and the speech providers. The engine, the providers and the two addresses are protected keys of the `settings` tool; a provider that does not do its kind, or an address that is not http(s) with a host, is 400 and invalid on load. The keys of the providers are not settings: the keyring, kind `voice`, or `<config>/voice-<id>.secret` (0600) |
+| `telegram.*` | `bots.md`; `approvalForwardSec` 5..600; `voiceReplies` (`whenSpoken` default, `always`, `never`): the answer also as a voice note (bots.md section 3.1); `notifyRuns`: runs started elsewhere are followed in the chat (bots.md section 12); the whole section is protected from the `settings` tool |
 | `calendar.*` | `calendar.md` section 2. `defaultDurationMin` 5..1440; `travelMarginMin` 0..120; `report.weekdays` and `report.weekends` are `HH:MM` or `""`; `defaultCalendar` must be one of `calendars`; an unknown key is refused (`deny_unknown_fields`, also in `report`). `calendar.enabled` and `calendar.clientId` are protected keys of the `settings` tool; `calendars`, `defaultCalendar`, `defaultDurationMin`, `home`, `travelMarginMin` and `report.*` are free. A read-only default is refused when an event is added, not on save. The first successful connection sets `enabled` and adds the group `calendar` to `toolGroups` and `voice.toolGroups` |
 | `subagents.maxConcurrent` | 1..8 |
 | `search.engines` | the ordered chain `web_search` tries: a list of `duckduckgo`, `brave`, `searxng`, `reader`, each at most once (`web.md` section 3.1). Absent (`null`): derived from `search.engine`, that engine and then `duckduckgo` and `reader`; `[]` is search off; a repeat or `none` is 400. Protected for the `settings` tool |
