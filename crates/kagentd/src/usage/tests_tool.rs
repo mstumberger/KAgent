@@ -27,6 +27,15 @@ fn view() -> serde_json::Value {
 }
 
 #[test]
+fn a_credit_is_said_in_dollars_and_does_not_reset() {
+    let v = json!({"providers": [{"id": "openrouter", "name": "OpenRouter", "local": false,
+        "limits": [{"id": "credit", "name": "Credit", "used": 940, "total": 1000, "unit": "usd", "resetsAt": null, "source": "provider", "level": "nearlyOut"}],
+        "today": {"requests": 1, "inputTokens": 1, "outputTokens": 1}, "month": {"requests": 1, "inputTokens": 1, "outputTokens": 1}, "models": []}]});
+    let t = describe(&v, Some("openrouter"), now()).content;
+    assert!(t.contains("Credit $9.40 of $10.00 (94 %, nearly out), a balance that does not reset."), "{t}");
+}
+
+#[test]
 fn all_providers_in_words() {
     let out = describe(&view(), None, now());
     assert!(!out.is_error && out.kind == kagent_core::tool::ResultKind::Ok);

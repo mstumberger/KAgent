@@ -23,7 +23,7 @@ impl ErrorClass {
     pub fn of(error: &str) -> Self {
         let e = error.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| e.contains(w));
-        if has(&["429", "quota", "rate limit", "resource_exhausted", "resource exhausted"]) {
+        if has(&["429", "quota", "rate limit", "resource_exhausted", "resource exhausted", "out of credit"]) {
             Self::Quota
         } else if has(&["key", "unauthenticated", "permission_denied", "401 unauthorized", "403 forbidden"]) {
             Self::Key

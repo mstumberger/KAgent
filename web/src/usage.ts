@@ -11,7 +11,8 @@ export interface Limit {
   name: string;
   used: number | null;
   total: number | null;
-  unit: "requests" | "tokens";
+  /** `usd`: `used` and `total` are whole cents (usage.md section 10). */
+  unit: "requests" | "tokens" | "usd";
   resetsAt: string | null;
   /** `provider`: the provider said it. `kagent`: KAgent's own count against a limit the owner typed. */
   source: "provider" | "kagent";
@@ -102,9 +103,15 @@ export function percent(l: Limit): string {
   return `${Math.round(fraction(l) * 100)} %`;
 }
 
-/** `47 / 50`, or nothing when the size is not known. */
+/** `$9.40`: whole cents as dollars. */
+export function money(cents: number): string {
+  return `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+/** `47 / 50`, or nothing when the size is not known. A credit is in dollars: `$0.37 / $10.00`. */
 export function amount(l: Limit): string {
-  return l.used === null || l.total === null ? "" : `${count(l.used)} / ${count(l.total)}`;
+  if (l.used === null || l.total === null) return "";
+  return l.unit === "usd" ? `${money(l.used)} / ${money(l.total)}` : `${count(l.used)} / ${count(l.total)}`;
 }
 
 /** `09:00`, or `Nov 29, 09:00` when it is not today. */

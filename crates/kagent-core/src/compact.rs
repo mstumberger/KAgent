@@ -257,7 +257,7 @@ pub(crate) enum Step {
 pub fn is_capacity_error(e: &str) -> bool {
     let e = e.to_lowercase();
     [
-        "503", "429", "overloaded", "high demand", "unavailable", "quota", "rate limit", "resource_exhausted",
+        "503", "429", "overloaded", "high demand", "unavailable", "quota", "rate limit", "resource_exhausted", "out of credit",
         "api key not valid", "valid api key", "invalid api key", "invalid_api_key", "unauthenticated", "permission_denied", "401 unauthorized", "403 forbidden",
     ]
     .iter()
