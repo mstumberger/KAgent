@@ -33,7 +33,7 @@ async fn the_menu_and_an_unknown_command_show_buttons_and_start_no_turn() {
     for label in ["Status", "Conversations", "Model", "Alerts", "Doctor", "Tickets", "New conversation", "Help"] {
         assert!(last_data(&r.api, label).is_some(), "{label}");
     }
-    *r.agent.status.lock().unwrap() = Status { doctor: Some(90), open_alerts: 1, running: 0 };
+    *r.agent.status.lock().unwrap() = Status { doctor: Some(90), open_alerts: 1, running: 0, runs: 0 };
     let id = r.api.last_id();
     r.api.update(press(3, 42, id, &last_data(&r.api, "Status").unwrap()));
     assert!(r.api.until(|s| s.text == "Health: 90/100\nOpen alerts: 1\nRunning turns: 0").await);

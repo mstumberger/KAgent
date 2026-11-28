@@ -1,8 +1,6 @@
 //! The commands of the chat and the lists behind the menu (bots.md section 11). Part of `Bot`.
 
 use std::sync::Arc;
-use std::time::SystemTime;
-
 use super::{command, Bot, Command, COMMANDS, HELP};
 use crate::bots::buttons::{Action, Menu, MENU_TTL};
 use crate::bots::format;
@@ -50,7 +48,7 @@ fn paged(items: Vec<(String, Action)>, list: &str, page: usize) -> (Rows, usize,
 
 impl Bot {
     /// What a message of the owner's chat asks for.
-    pub(super) async fn command(self: &Arc<Self>, chat: i64, command: Command, _now: SystemTime) {
+    pub(super) async fn command(self: &Arc<Self>, chat: i64, command: Command, reply_to: Option<i64>) {
         match command {
             Command::Other => tracing::info!(chat, "telegram: a command for another bot is dropped"),
             Command::Start(_) => {
@@ -58,7 +56,14 @@ impl Bot {
                     self.status_message(chat, Some(&p)).await;
                 }
             }
-            Command::Text(text) => self.turn(chat, &text).await,
+            Command::Text(text) => {
+                if !self.take_waiting(chat, &text, reply_to).await {
+                    self.turn(chat, &text).await;
+                }
+            }
+            Command::Runs => self.show_runs(chat, 0, None).await,
+            Command::Run => self.show_workflows(chat, None).await,
+            Command::Cancel => self.cancel_waiting(chat).await,
             Command::New => {
                 self.inner.lock().unwrap().session = None;
                 self.say(chat, "New session. The next message starts a fresh conversation.").await;
@@ -257,7 +262,7 @@ impl Bot {
     pub(super) async fn menu_press(self: &Arc<Self>, chat: i64, message: i64, what: Menu) -> String {
         match what {
             Menu::Command(name) => {
-                self.command(chat, command(&format!("/{name}"), &self.username()), SystemTime::now()).await;
+                self.command(chat, command(&format!("/{name}"), &self.username()), None).await;
                 String::new()
             }
             Menu::Page { list, page } => {

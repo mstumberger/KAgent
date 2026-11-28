@@ -21,6 +21,7 @@ use crate::watch::{AlertManager, Hit, Severity};
 mod menu;
 mod owner;
 mod routes;
+mod runs;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const OTHER: &str = "987654321:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";

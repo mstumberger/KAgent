@@ -88,17 +88,17 @@ async fn the_state_is_told_on_every_change_and_deleting_the_token_forgets_the_ch
 }
 
 #[tokio::test]
-async fn the_settings_route_takes_the_five_keys_and_nothing_else() {
+async fn the_settings_route_takes_the_six_keys_and_nothing_else() {
     let r = rig().await;
     let mut seen = r.events.subscribe();
     let err = refusal(r.bots.patch(json!({"enabled": true, "other": 1})));
-    assert_eq!((err.0, err.1, err.2.as_str()), (StatusCode::BAD_REQUEST, "invalid_input", "unknown key 'other': one of enabled, notifyAlerts, forwardApprovals, approvalForwardSec, allowPrivileged"));
+    assert_eq!((err.0, err.1, err.2.as_str()), (StatusCode::BAD_REQUEST, "invalid_input", "unknown key 'other': one of enabled, notifyAlerts, forwardApprovals, approvalForwardSec, allowPrivileged, notifyRuns"));
     assert!(r.bots.patch(json!("yes")).is_err(), "the patch must be an object");
     assert_eq!(refusal(r.bots.patch(json!({"approvalForwardSec": 601}))).2, "invalid settings.telegram: approvalForwardSec must be between 5 and 600, not 601");
     assert!(!r.bots.section().enabled, "a refused patch changes nothing");
-    ok(r.bots.patch(json!({"enabled": true, "notifyAlerts": false, "forwardApprovals": true, "approvalForwardSec": 45, "allowPrivileged": true})));
+    ok(r.bots.patch(json!({"enabled": true, "notifyAlerts": false, "forwardApprovals": true, "approvalForwardSec": 45, "allowPrivileged": true, "notifyRuns": false})));
     let section = r.bots.section();
-    assert_eq!((section.enabled, section.notify_alerts, section.forward_approvals, section.approval_forward_sec, section.allow_privileged), (true, false, true, 45, true));
+    assert_eq!((section.enabled, section.notify_alerts, section.forward_approvals, section.approval_forward_sec, section.allow_privileged, section.notify_runs), (true, false, true, 45, true, false));
     // Saved as PUT /api/settings saves, and told to every UI.
     assert_eq!(Settings::load(&r.dir.path().join("settings.json")).unwrap().telegram_config(), section);
     assert!(matches!(seen.try_recv(), Ok(AgentEvent::SettingsChanged { .. })));

@@ -485,7 +485,7 @@ async fn run() -> anyhow::Result<()> {
             None => text.to_string(),
         })
     };
-    let bots = bots::Bots::daemon(agent.clone(), alerts.clone(), providers.clone(), settings_arc.clone(), &paths, events.clone(), bots::Deps { audit: Some(audit.clone()), redact: Some(bots_redact), tickets: tickets.clone() }).await;
+    let bots = bots::Bots::daemon(agent.clone(), alerts.clone(), providers.clone(), settings_arc.clone(), &paths, events.clone(), bots::Deps { audit: Some(audit.clone()), redact: Some(bots_redact), tickets: tickets.clone(), runs: runs.clone() }).await;
     let calendar = calendar::Calendar::daemon(settings_arc.clone(), &paths, events.clone(), web.clone(), notifier.clone(), bots.clone(), task_store.clone()).await;
     let _ = calendar_cell.set(calendar.clone());
     calendar::change::register_undo(&calendar, &services);

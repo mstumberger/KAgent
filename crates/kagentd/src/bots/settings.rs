@@ -24,11 +24,13 @@ pub struct TelegramSection {
     pub approval_forward_sec: u32,
     /// Root (privileged) cards may be forwarded too.
     pub allow_privileged: bool,
+    /// Runs started elsewhere (the board, the Brain) are followed in the chat too (bots.md section 12).
+    pub notify_runs: bool,
 }
 
 impl Default for TelegramSection {
     fn default() -> Self {
-        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false }
+        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false, notify_runs: true }
     }
 }
 
@@ -159,7 +161,7 @@ mod tests {
         assert_eq!(s.telegram_config(), TelegramSection::default(), "a missing section has the defaults: off");
         assert_eq!(
             serde_json::to_value(TelegramSection::default()).unwrap(),
-            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false}),
+            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true}),
             "config.md section 11"
         );
         s.patch(json!({"telegram": {"enabled": true, "approvalForwardSec": 600}})).unwrap();

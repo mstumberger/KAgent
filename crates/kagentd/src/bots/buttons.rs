@@ -16,6 +16,8 @@ pub enum Action {
     Ack { alert: String },
     /// A button of the menu (bots.md section 11).
     Menu(Menu),
+    /// A button of a run (bots.md section 12).
+    Run(super::runs_tg::RunAction),
 }
 
 /// What the buttons of the menu ask.
@@ -157,6 +159,11 @@ impl Buttons {
     pub fn forget_all(&mut self) {
         self.tokens.clear();
         self.groups.clear();
+    }
+
+    /// Whether the keyboard of `group` still works.
+    pub fn live(&self, group: u64, now: Instant) -> bool {
+        self.groups.get(&group).is_some_and(|g| g.expires > now)
     }
 
     fn expire(&mut self, now: Instant) {

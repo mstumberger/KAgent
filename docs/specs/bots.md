@@ -190,7 +190,7 @@ him:" followed by the text. A forwarded photo or voice note is not read ("I do n
 
 **Buttons that cannot be replayed.** The `callback_data` of a button is `t:<20 random hex digits>`, minted when the
 keyboard is made and kept in memory with the action, the chat, the id of the message that carries it (known once it is
-sent) and an expiry (15 minutes for menus, 30 minutes for cards, questions and plans). A press is honoured only when
+sent) and an expiry (15 minutes for menus and lists, 30 minutes for approval cards, 12 hours for the plan, a question and a decision of a run, one hour for the live message of a run, made again at every edit). A press is honoured only when
 the token is known, not expired, from the owner's chat, under the message it was made for, and the thing it is about is
 still open (a card still pending, a question still waiting, a run still in the state the button expects). A press
 uses up every button of its message (single use); an unknown, replayed, expired or invented token answers "This button
@@ -232,7 +232,7 @@ paired), so Telegram's "/" menu shows them to him and nobody else. `/menu` shows
 | `/sessions` | the last 8 conversations as buttons, with paging; a press makes it the conversation messages go to |
 | `/new` | a fresh conversation for the next message |
 | `/model` | providers with enabled models, then their models; the current one is marked; a press sets the model of the current conversation with the checks of `PUT /api/sessions/:id/model` |
-| `/status` | health score, open alerts, running turns and runs |
+| `/status` | health score, open alerts, running turns, and the active runs when there are some |
 | `/alerts` | open alerts (6 a page) with Ack and Investigate (a new conversation seeded like the page's, which becomes the current one) |
 | `/doctor` | the doctor's lines (`bad` and `warn` first) |
 | `/tickets` | open tickets, newest first, paged; `/ticket <text>` adds one to the Inbox |
