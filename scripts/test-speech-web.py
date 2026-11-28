@@ -41,6 +41,13 @@ def pick(kind, v):
 
 
 def route(method, path, body):
+    if path == "/api/state" and method == "GET":
+        # The mock gives every window a live model; the voice view of the pipeline is checked with none.
+        status, data, _ = lib.daemon("GET", "/api/state")
+        state = json.loads(data)
+        state["settings"]["liveModel"] = ""
+        state["chatModelValid"] = True
+        return status, state
     if not path.startswith("/api/voice/") or path in ("/api/voice/listen-start", "/api/voice/listen-marker", "/api/voice/levels", "/api/voice/demo"):
         return None
     v = voice_settings()
@@ -79,6 +86,16 @@ def saved():
     return voice_settings()
 
 
+async def pick_radio(page, expr, what):
+    """Click a radio until it is checked: the card is drawn again when the providers are read, and a click on the old element is lost."""
+    for _ in range(8):
+        await page.js(f"{expr}.click()")
+        await asyncio.sleep(0.3)
+        if await page.js(f"{expr}.getAttribute('aria-checked') === 'true'"):
+            return
+    raise RuntimeError(f"not picked: {what}")
+
+
 async def card(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
@@ -109,7 +126,7 @@ async def card(env, results, theme, w, h):
     results[f"{t}: Pipeline voice is saved and the warning names what is missing"] = saved().get("engine") == "pipeline" and await page.js("document.body.textContent.includes('No speech-to-text provider is set') && document.body.textContent.includes('slower')")
 
     # Groq for speech to text: the key.
-    await page.js(f"{RADIO('stt', 'groq')}.click()")
+    await pick_radio(page, RADIO('stt', 'groq'), "Groq")
     await page.until(f"{RADIO('stt', 'groq')}.getAttribute('aria-checked') === 'true' && !!{PROV('stt', 'groq')}.querySelector('input[type=password]')", "Groq picked, its key form open")
     results[f"{t}: the pick is saved"] = saved().get("sttProvider") == "groq"
     results[f"{t}: the key form is a password field and the block says a key is needed"] = await page.js(f"{PROV('stt', 'groq')}.querySelector('input[type=password]').autocomplete === 'off' && {BLOCK('stt')}.textContent.includes('Groq needs an API key')")
@@ -150,8 +167,7 @@ async def card(env, results, theme, w, h):
     STATE["fail"] = None
 
     # Local server for text to speech: its address and its free-text model and voice.
-    await page.js(f"{RADIO('tts', 'local')}.click()")
-    await page.until(f"{RADIO('tts', 'local')}.getAttribute('aria-checked') === 'true'", "the local server picked for tts")
+    await pick_radio(page, RADIO('tts', 'local'), "the local server for tts")
     results[f"{t}: a local server with no address says it needs one"] = await page.js(f"{BLOCK('tts')}.textContent.includes('needs its address')")
     addr = f"{PROV('tts', 'local')}.querySelector('input[aria-label=\"Text to speech address\"]')"
     await page.js(f"(() => {{ const i = {addr}; i.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'http://127.0.0.1:8880/v1'); i.dispatchEvent(new Event('input', {{bubbles: true}})); i.blur(); }})()")
@@ -169,6 +185,56 @@ async def card(env, results, theme, w, h):
     await page.shot(f"tts-test-{theme}-{w}")
 
 
+# The voice socket the page opens (`/live`), driven by the test: `window.__emit_live(event)` is what the daemon would send; what the page sends is in `window.__sent`.
+FAKE_LIVE_DRIVEN = """(() => { const Prev = window.WebSocket; window.__livesocks = []; window.__sent = []; window.WebSocket = function (url, ...rest) { if (String(url).includes('/live?')) { const fake = { readyState: 1, send(m) { window.__sent.push(m); }, close() { fake.onclose && fake.onclose(); }, onopen: null, onmessage: null, onclose: null }; window.__livesocks.push(fake); setTimeout(() => fake.onopen && fake.onopen(), 10); return fake; } return new Prev(url, ...rest); }; window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0; window.WebSocket.CLOSED = 3; window.WebSocket.CLOSING = 2; window.__emit_live = (ev) => window.__livesocks.forEach((s) => s.onmessage && s.onmessage({ data: JSON.stringify(ev) })); })();"""
+TALK = "[...document.querySelectorAll('.voice-stage button')].find(b => b.textContent === 'Talk' || b.textContent === 'Stop talking')"
+STATUS = "document.querySelector('.voice-status').textContent"
+
+
+async def voice_view(env, results, theme):
+    """The Voice view says which engine runs, lets Talk start without a live model for the pipeline, and shows the waits (voice.md section 15.5)."""
+    page = env.page
+    t = f"{theme} voice view"
+    await env.size(1200, 820)
+    for engine in ("live", "pipeline"):
+        lib.daemon("PUT", "/api/settings", {"voice": {"engine": engine}, "liveModel": ""})
+        await env.open(theme, ready=".voice-stage", hash="&view=voice", init=FAKE_LIVE_DRIVEN)
+        label = await page.js("document.querySelector('.voice-engine').textContent")
+        results[f"{t}: with the engine {engine} the view says {'Live' if engine == 'live' else 'Pipeline'} voice"] = label == ("Live voice" if engine == "live" else "Pipeline voice")
+        talk_disabled = await page.js(f"{TALK}.disabled")
+        results[f"{t}: {engine}, no live model: Talk is {'disabled' if engine == 'live' else 'enabled'}"] = talk_disabled == (engine == "live")
+        results[f"{t}: {engine}: the live-model hint is {'there' if engine == 'live' else 'not there'}"] = await page.js("document.body.textContent.includes('Pick a live model')") == (engine == "live")
+        results[f"{t}: {engine}: the details are {'not ' if engine == 'live' else ''}there"] = await page.js("!!document.querySelector('.voice-details')") == (engine == "pipeline")
+    # A pipeline session: the engine message, the waits, an ignored utterance, a notice, an interruption and a refusal to start.
+    await page.js(f"{TALK}.click()")
+    await page.until("window.__livesocks.length === 1", "the voice socket opened by Talk")
+    await page.js("window.__emit_live({type: 'session', sessionId: 's1'})")
+    await page.js("window.__emit_live({type: 'status', status: 'live', detail: ''})")
+    await page.js("window.__emit_live({type: 'engine', engine: 'pipeline', stt: 'Groq / whisper-large-v3-turbo', tts: 'OpenAI / tts-1'})")
+    await page.until("document.querySelector('.voice-details') && document.querySelector('.voice-details').textContent.includes('Groq / whisper-large-v3-turbo')", "the engine message in the details")
+    results[f"{t}: the details name both providers and say no answer yet"] = await page.js("(() => { const d = document.querySelector('.voice-details').textContent; return d.includes('Text to speech: OpenAI / tts-1') && d.includes('No answer yet.'); })()")
+    await page.js("window.__emit_live({type: 'timing', sttMs: 640, brainMs: 1300, ttsMs: 520, totalMs: 2460})")
+    await page.until("document.querySelector('.voice-details').textContent.includes('Last answer')", "the timing in the details")
+    results[f"{t}: the waits of the last answer are shown"] = await page.js("document.querySelector('.voice-details').textContent.includes('Last answer: stt 640 ms, Brain 1300 ms, tts 520 ms, 2.5 s to the first sound.')")
+    await page.js("window.__emit_live({type: 'transcript', who: 'user', text: 'what is my cpu temperature', final: true})")
+    await page.js("window.__emit_live({type: 'ignored', text: 'thank you for watching', why: 'low confidence'})")
+    await page.until("document.body.textContent.includes('ignored (low confidence): thank you for watching')", "the ignored utterance shown")
+    await page.js("window.__emit_live({type: 'notice', text: 'OpenAI: the free quota or the balance is used up for now.'})")
+    await page.until(f"{STATUS}.includes('used up for now')", "the notice on the status line")
+    results[f"{t}: a transcript is shown as heard, an ignored utterance says why, a notice reaches the status line"] = await page.js("document.body.textContent.includes('what is my cpu temperature')")
+    await page.js("window.__emit_live({type: 'interrupted'})")
+    results[f"{t}: an interruption keeps the session open"] = await page.js(f"{TALK}.textContent === 'Stop talking'")
+    await page.shot(f"voice-pipeline-{theme}")
+    await page.js("window.__emit_live({type: 'status', status: 'idle', detail: ''})")
+    await page.until(f"{TALK}.textContent === 'Talk'", "the session over")
+    await page.js(f"{TALK}.click()")
+    await page.until("window.__livesocks.length === 2", "the second socket")
+    await page.js("window.__emit_live({type: 'status', status: 'error', detail: 'Pipeline voice cannot start. No speech-to-text provider is set: pick one in Settings -> Voice (Speech).'})")
+    await page.until(f"{STATUS}.includes('Pipeline voice cannot start. No speech-to-text provider is set')", "the refusal on the status line")
+    results[f"{t}: a pipeline that cannot start says what is missing on the status line"] = True
+    lib.daemon("PUT", "/api/settings", {"voice": {"engine": "live"}})
+
+
 async def lib_values(page, scope_expr, aria):
     sel = f"section[aria-label='Speech to text'] [data-provider=groq] .dd-trigger"
     return await lib.dd_values(page, sel)
@@ -180,6 +246,8 @@ async def main():
         for theme in ("dark", "light"):
             await card(env, results, theme, 1200, 820)
         await card(env, results, "dark", 700, 500)
+        for theme in ("dark", "light"):
+            await voice_view(env, results, theme)
         # The one failing Test of the suite is a deliberate 502, which the browser logs.
         errors = [e for e in env.page.errors if not ("502" in e and "/api/voice/test/stt" in e)]
         results["no console errors"] = not errors

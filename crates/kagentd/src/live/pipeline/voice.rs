@@ -1,0 +1,226 @@
+//! KAgent's voice in pipeline voice (voice.md section 15.2): what the Brain writes becomes pieces, each piece a text-to-speech request,
+//! each answer's audio sent to the page as it comes. `Ctl` is what the loop holds: say something, stop at once (barge-in), ask whether
+//! KAgent is speaking. Two tasks serve it: `events` turns the Brain's events into pieces, `synth` makes and sends the audio.
+
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use base64::Engine;
+use kagent_core::protocol::{AgentEvent, TurnStatus, Via};
+use kagent_providers::voice::{AudioFormat, SpeechAudio};
+use serde_json::{json, Value};
+use tokio::sync::{broadcast, mpsc};
+use tokio_util::sync::CancellationToken;
+
+use super::speak::Chunker;
+use super::timing::Timing;
+use crate::live::brain;
+use crate::speech::SpeechError;
+use crate::voice_levels::Who;
+use crate::AppState;
+
+/// Half a second of 24 kHz PCM16: audio is sent in blocks of this size, so a barge-in stops within half a second of audio even
+/// for a long piece, and the orb follows the voice.
+const BLOCK_BYTES: usize = 24_000;
+
+/// What makes the audio of a piece: the daemon's text-to-speech provider, or a script in a test.
+#[async_trait]
+pub(super) trait Mouth: Send + Sync {
+    async fn speak(&self, text: &str) -> Result<SpeechAudio, SpeechError>;
+    /// The loudness of audio that goes out (the orb follows it).
+    fn level(&self, _samples: &[i16]) {}
+}
+
+pub(super) struct RealMouth(pub Arc<AppState>);
+
+#[async_trait]
+impl Mouth for RealMouth {
+    async fn speak(&self, text: &str) -> Result<SpeechAudio, SpeechError> {
+        self.0.speech.speak(text, AudioFormat::Pcm).await
+    }
+    fn level(&self, samples: &[i16]) {
+        self.0.levels.feed_pcm16(Who::Assistant, samples);
+    }
+}
+
+pub(super) enum Piece {
+    Say { epoch: u64, text: String },
+    /// The answer is over: tell the page, unless it was interrupted since.
+    Done { epoch: u64 },
+}
+
+/// What the loop holds of KAgent's voice.
+pub struct Ctl {
+    /// Raised by every barge-in and every cancelled answer: a piece made under an older epoch is dropped.
+    epoch: AtomicU64,
+    /// Pieces handed to `synth` and not finished yet.
+    pending: AtomicUsize,
+    /// When the audio sent so far has been played, as far as the page can tell.
+    playing_until: Mutex<Instant>,
+    turns_started: AtomicU64,
+    tx: mpsc::UnboundedSender<Piece>,
+    out: mpsc::UnboundedSender<Value>,
+    pub timing: Mutex<Timing>,
+}
+
+impl Ctl {
+    pub(super) fn new(out: mpsc::UnboundedSender<Value>) -> (Arc<Self>, mpsc::UnboundedReceiver<Piece>) {
+        let (tx, rx) = mpsc::unbounded_channel::<Piece>();
+        (Arc::new(Self { epoch: AtomicU64::new(0), pending: AtomicUsize::new(0), playing_until: Mutex::new(Instant::now()), turns_started: AtomicU64::new(0), tx, out, timing: Mutex::new(Timing::default()) }), rx)
+    }
+
+    /// Say `text` as one piece (a question, a greeting, a failure).
+    pub fn say(&self, text: String) {
+        self.pending.fetch_add(1, Ordering::SeqCst);
+        let _ = self.tx.send(Piece::Say { epoch: self.epoch.load(Ordering::SeqCst), text });
+    }
+
+    fn done(&self) {
+        let _ = self.tx.send(Piece::Done { epoch: self.epoch.load(Ordering::SeqCst) });
+    }
+
+    /// Stop at once: the pieces in flight are dropped, the page flushes what it holds, and the rest of the answer in progress is not spoken.
+    pub fn interrupt(&self) {
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        *self.playing_until.lock().unwrap() = Instant::now();
+        let _ = self.out.send(json!({"type": "interrupted"}));
+    }
+
+    /// KAgent speaks or is about to: a piece is being made, or audio is still playing.
+    pub fn speaking(&self) -> bool {
+        self.pending.load(Ordering::SeqCst) > 0 || Instant::now() < *self.playing_until.lock().unwrap()
+    }
+
+    pub fn turns_started(&self) -> u64 {
+        self.turns_started.load(Ordering::SeqCst)
+    }
+
+    fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
+    }
+}
+
+/// Make the audio of each piece, in order, and send it to the page.
+pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::UnboundedReceiver<Piece>, cancel: CancellationToken) {
+    loop {
+        let piece = tokio::select! {
+            p = rx.recv() => match p { Some(p) => p, None => return },
+            _ = cancel.cancelled() => return,
+        };
+        match piece {
+            Piece::Done { epoch } => {
+                if epoch == ctl.epoch() {
+                    let _ = ctl.out.send(json!({"type": "turnComplete"}));
+                }
+            }
+            Piece::Say { epoch, text } => {
+                if epoch == ctl.epoch() {
+                    ctl.timing.lock().unwrap().tts_requested(Instant::now());
+                    match mouth.speak(&text).await {
+                        Ok(audio) if epoch == ctl.epoch() => send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch),
+                        Ok(_) => {}
+                        Err(e) => {
+                            tracing::warn!("pipeline voice: text to speech failed: {e}");
+                            let _ = ctl.out.send(json!({"type": "notice", "text": e.plain()}));
+                        }
+                    }
+                }
+                ctl.pending.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+fn send_audio(mouth: &dyn Mouth, ctl: &Ctl, pcm: &[u8], rate: u32, epoch: u64) {
+    let report = ctl.timing.lock().unwrap().first_audio(Instant::now());
+    if let Some(r) = report {
+        tracing::info!("pipeline voice: stt {} ms, brain {} ms, tts {} ms, {} ms to the first sound", r.stt_ms, r.brain_ms, r.tts_ms, r.total_ms);
+        let _ = ctl.out.send(json!({"type": "timing", "sttMs": r.stt_ms, "brainMs": r.brain_ms, "ttsMs": r.tts_ms, "totalMs": r.total_ms}));
+    }
+    for block in pcm.chunks(BLOCK_BYTES) {
+        if epoch != ctl.epoch() {
+            return;
+        }
+        let samples: Vec<i16> = block.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        mouth.level(&samples);
+        let _ = ctl.out.send(json!({"type": "audio", "data": base64::engine::general_purpose::STANDARD.encode(block), "rate": rate}));
+        let mut until = ctl.playing_until.lock().unwrap();
+        let from = (*until).max(Instant::now());
+        *until = from + Duration::from_millis(block.len() as u64 * 1000 / (2 * u64::from(rate.max(1))));
+    }
+}
+
+/// The Brain's events of this session become spoken pieces (voice.md section 15.2).
+pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Receiver<AgentEvent>, cancel: CancellationToken) {
+    let mut chunker = Chunker::default();
+    let mut turn: Option<String> = None;
+    // The answer being spoken was interrupted: the rest of it is dropped (it stays in the conversation).
+    let mut muted = false;
+    let mut seen_epoch = ctl.epoch();
+    loop {
+        let ev = tokio::select! {
+            e = rx.recv() => match e {
+                Ok(e) => e,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => return,
+            },
+            _ = cancel.cancelled() => return,
+        };
+        if ctl.epoch() != seen_epoch {
+            seen_epoch = ctl.epoch();
+            muted = true;
+            chunker.reset();
+        }
+        match ev {
+            AgentEvent::TurnStarted { session_id, turn_id, via, .. } if session_id == session => {
+                ctl.turns_started.fetch_add(1, Ordering::SeqCst);
+                if via == Via::Voice {
+                    turn = Some(turn_id);
+                    muted = false;
+                    chunker.reset();
+                } else {
+                    turn = None;
+                }
+            }
+            AgentEvent::TextDelta { session_id, turn_id, text } if session_id == session && turn.as_deref() == Some(turn_id.as_str()) && !muted => {
+                ctl.timing.lock().unwrap().first_token(Instant::now());
+                for piece in chunker.push(&text) {
+                    ctl.say(piece);
+                }
+            }
+            AgentEvent::TurnFinished { session_id, turn_id, status, error, .. } if session_id == session && turn.as_deref() == Some(turn_id.as_str()) => {
+                turn = None;
+                match status {
+                    // The kill switch, a stop phrase: nothing more is said, and what plays stops.
+                    TurnStatus::Cancelled => {
+                        ctl.interrupt();
+                        chunker.reset();
+                        seen_epoch = ctl.epoch();
+                    }
+                    TurnStatus::Failed if !muted => {
+                        let why = error.as_deref().filter(|e| !e.is_empty()).unwrap_or("the turn failed");
+                        ctl.say(brain::sorry(why));
+                        ctl.done();
+                    }
+                    _ if muted => {}
+                    _ => {
+                        let rest = chunker.finish();
+                        let nothing = rest.is_empty() && chunker.spoken() == 0;
+                        for piece in rest {
+                            ctl.say(piece);
+                        }
+                        // A turn that ends with no text would leave the owner in silence (voice.md section 2).
+                        if nothing {
+                            ctl.say(brain::sorry("the brain gave no answer"));
+                        }
+                        ctl.done();
+                    }
+                }
+                chunker.reset();
+            }
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""End-to-end test of pipeline voice (voice.md section 15), without a microphone, a speaker, a speech provider or a chat model of anyone's.
+
+Starts a fake OpenAI-compatible speech server (speech to text and text to speech, on loopback) and a fake OpenAI-compatible chat model, runs
+kagentd against both under a temporary KAGENT_HOME with `voice.engine` `pipeline`, and drives /live like the page does: the fake microphone
+is 16 kHz PCM16 frames (a loud square wave for speech, zeros for silence), the fake speaker is whatever the daemon sends back.
+
+Checks: the missing parts are named; an utterance becomes a Brain turn and a spoken answer (audio, its timing, turnComplete); the first
+sentence is spoken while the answer is still being written; barge-in stops playback and drops the rest of the answer; a stop phrase and the
+kill switch stop a turn; a low-confidence transcript starts no turn; the requests are counted as stt and tts.
+
+Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The daemon needs port 7878: when a kagentd process or a listener on it
+exists (the owner's daemon) the script SKIPS and says so; the same paths have Rust tests (`live/pipeline/`)."""
+import asyncio, base64, json, os, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import websockets
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DAEMON_PORT, CHAT_PORT, SPEECH_PORT = 7878, 18766, 18767
+FIXED = "Your CPU is at 42 degrees. Everything else looks fine."
+S = {"base": "", "token": "", "chat": [], "stt": [], "tts": [], "queue": [], "gate": threading.Event(), "tts_delay": 0.0}
+
+
+def frame(amp):
+    return base64.b64encode(struct.pack("<640h", *[(amp if i % 20 < 10 else -amp) if amp else 0 for i in range(640)])).decode()
+
+
+def chunk(delta, finish=None):
+    return "data: " + json.dumps({"id": "c", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
+
+
+class Chat(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        last = (body.get("messages") or [{}])[-1]
+        text = last.get("content") if isinstance(last.get("content"), str) else ""
+        S["chat"].append({"role": last.get("role"), "text": text})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            if last.get("role") == "user" and "slow" in text:
+                self.wfile.write((chunk({"role": "assistant", "content": "The first part is ready now. "})).encode())
+                self.wfile.flush()
+                S["gate"].wait(20)  # the answer is not finished until the test says so
+                self.wfile.write((chunk({"content": "And the second part follows."}) + chunk({}, "stop")).encode())
+            elif last.get("role") == "user" and "long" in text:
+                self.wfile.write((chunk({"role": "assistant", "content": " ".join(f"This is sentence number {i} of a long answer." for i in range(1, 7))}) + chunk({}, "stop")).encode())
+            elif last.get("role") == "user" and "card" in text:
+                call = {"index": 0, "id": "chatcall1", "type": "function", "function": {"name": "system_info", "arguments": "{}"}}
+                self.wfile.write((chunk({"role": "assistant", "content": None, "tool_calls": [call]}) + chunk({}, "tool_calls")).encode())
+            elif last.get("role") == "tool":
+                self.wfile.write((chunk({"role": "assistant", "content": "The card was approved and it is done."}) + chunk({}, "stop")).encode())
+            else:
+                self.wfile.write((chunk({"role": "assistant", "content": FIXED}) + chunk({}, "stop")).encode())
+            self.wfile.write(b'data: {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 9}}\n\ndata: [DONE]\n\n')
+            self.wfile.flush()
+        except OSError:
+            pass
+        self.close_connection = True
+
+
+class Speech(BaseHTTPRequestHandler):
+    """The OpenAI-compatible speech endpoints (from documentation, not recorded)."""
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, status, ctype, body):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/v1/audio/transcriptions":
+            S["stt"].append(len(raw))
+            what = S["queue"].pop(0) if S["queue"] else "silence"
+            seg = {"avg_logprob": -0.2, "no_speech_prob": 0.01}
+            if what.startswith("LOW:"):
+                what, seg = what[4:], {"avg_logprob": -1.5, "no_speech_prob": 0.9}
+            self.reply(200, "application/json", json.dumps({"language": "english", "duration": 1.0, "text": what, "segments": [seg]}).encode())
+        elif self.path == "/v1/audio/speech":
+            text = json.loads(raw)["input"]
+            S["tts"].append(text)
+            time.sleep(S["tts_delay"])
+            self.reply(200, "application/octet-stream", b"".join(struct.pack("<h", 6000 if i % 30 < 15 else -6000) for i in range(4800)))
+        else:
+            self.reply(404, "text/plain", b"no")
+
+
+def api(method, path, body=None):
+    req = urllib.request.Request(S["base"] + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {S['token']}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        raw = r.read()
+        return json.loads(raw) if raw else None
+
+
+async def until(pred, what, seconds=10):
+    try:
+        async with asyncio.timeout(seconds):
+            while not pred():
+                await asyncio.sleep(0.05)
+    except TimeoutError:
+        raise TimeoutError(f"not ready: {what}") from None
+
+
+class Page:
+    """The page's side of /live: the microphone frames out, what the daemon sends in."""
+
+    def __init__(self, ws):
+        self.ws, self.got = ws, []
+        self.reader = asyncio.create_task(self.read())
+
+    async def read(self):
+        async for raw in self.ws:
+            self.got.append(json.loads(raw))
+
+    def count(self, kind):
+        return sum(1 for g in self.got if g.get("type") == kind)
+
+    async def say(self, transcript, loud_frames=16, silence_frames=25):
+        """An utterance the fake microphone makes; the fake speech-to-text hears `transcript`."""
+        S["queue"].append(transcript)
+        for _ in range(loud_frames):
+            await self.ws.send(json.dumps({"type": "audio", "data": frame(8000)}))
+            await asyncio.sleep(0.005)
+        for _ in range(silence_frames):
+            await self.ws.send(json.dumps({"type": "audio", "data": frame(0)}))
+            await asyncio.sleep(0.005)
+
+    async def close(self):
+        await self.ws.send(json.dumps({"type": "stop"}))
+        await until(lambda: any(g.get("status") == "idle" for g in self.got), "the idle status", 5)
+        self.reader.cancel()
+
+
+async def open_session(session):
+    ws = await websockets.connect(f"ws://127.0.0.1:{DAEMON_PORT}/live?token={S['token']}&session={session}")
+    return Page(ws)
+
+
+def settle_state():
+    time.sleep(0.7)  # what the daemon sent last has been played, as far as it can tell: the owner speaking now is not a barge-in
+    S["chat"].clear(); S["stt"].clear(); S["tts"].clear(); S["queue"].clear(); S["gate"].set(); S["tts_delay"] = 0.0
+
+
+def chat_texts():
+    return [c["text"] for c in S["chat"] if c["role"] == "user"]
+
+
+async def main():
+    subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], cwd=ROOT, check=True)
+    busy = subprocess.run(["pgrep", "-x", "kagentd"], capture_output=True, text=True).stdout.strip()
+    listening = subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
+    taken = [p for p in (DAEMON_PORT, CHAT_PORT, SPEECH_PORT) if f":{p} " in listening]
+    if busy or taken:
+        print(f"SKIPPED: kagentd is running (pid {busy}), or ports are in use {taken}: the owner's daemon holds port {DAEMON_PORT}. The same paths have Rust tests (live/pipeline/).")
+        return 0
+    home = tempfile.mkdtemp(prefix="kagent-pipeline-")
+    lock = f"{home}/locked"
+    env = dict(os.environ, KAGENT_HOME=home, KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1", KAGENT_FAKE_LOCKED=lock)
+    log = open(f"{home}/kagentd.log", "wb")
+    chat = ThreadingHTTPServer(("127.0.0.1", CHAT_PORT), Chat)
+    speech = ThreadingHTTPServer(("127.0.0.1", SPEECH_PORT), Speech)
+    for s in (chat, speech):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    daemon, checks = None, {}
+    try:
+        daemon = subprocess.Popen([os.path.join(ROOT, "target/debug/kagentd"), "serve"], env=env, stdout=subprocess.DEVNULL, stderr=log)
+        S["base"] = f"http://127.0.0.1:{DAEMON_PORT}"
+        await until(lambda: os.path.exists(f"{home}/config/token"), "the token", 20)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(S["base"] + "/api/health", timeout=2)
+                break
+            except urllib.error.HTTPError:
+                break
+            except OSError:
+                await asyncio.sleep(0.2)
+        S["token"] = open(f"{home}/config/token").read().strip()
+        api("POST", "/api/providers", {"templateId": "gemini", "apiKey": "fake-gemini-key-123456", "baseUrl": f"http://127.0.0.1:{CHAT_PORT}/v1"})
+        api("PUT", "/api/settings", {"chatModel": "gemini::gemini-3.8-flash", "persona": {"name": "KAgent", "address": "Ana", "language": "auto"}, "toolOverrides": {"system_info": "ask"},
+                                     "voice": {"engine": "pipeline", "pauseMedia": False}})
+        session = api("POST", "/api/sessions", {"title": "pipeline test"})["id"]
+
+        # 1. The missing parts are named, and the session does not start.
+        page = await open_session(session)
+        await until(lambda: any(g.get("status") == "error" for g in page.got), "the error status of a pipeline with no providers")
+        detail = next(g for g in page.got if g.get("status") == "error")["detail"]
+        checks["no providers: the session says what is missing and where to set it"] = detail.startswith("Pipeline voice cannot start.") and "speech-to-text" in detail and "text-to-speech" in detail and "Settings -> Voice" in detail
+        checks["no providers: no audio and no engine message"] = page.count("audio") == 0 and page.count("engine") == 0
+        page.reader.cancel()
+        await page.ws.close()
+        await until(lambda: True, "settle")
+        api("PUT", "/api/settings", {"voice": {"sttProvider": "local", "sttUrl": f"http://127.0.0.1:{SPEECH_PORT}/v1", "ttsProvider": "local", "ttsUrl": f"http://127.0.0.1:{SPEECH_PORT}/v1", "ttsVoice": "alloy"}})
+        await asyncio.sleep(0.5)
+
+        # 2. An utterance becomes a turn and a spoken answer.
+        settle_state()
+        page = await open_session(session)
+        await until(lambda: any(g.get("status") == "live" for g in page.got), "the live status of the pipeline")
+        checks["the engine message says pipeline with the providers"] = any(g.get("type") == "engine" and g.get("engine") == "pipeline" and "A local server" in g.get("stt", "") for g in page.got)
+        await page.say("what is my cpu temperature")
+        await until(lambda: "what is my cpu temperature" in chat_texts(), "the Brain's request")
+        await until(lambda: page.count("turnComplete") >= 1, "turnComplete", 15)
+        checks["the transcript is shown as it was heard"] = any(g.get("type") == "transcript" and g.get("who") == "user" and g.get("text") == "what is my cpu temperature" for g in page.got)
+        checks["the Brain got the words"] = chat_texts() == ["what is my cpu temperature"]
+        checks["the answer is spoken in two sentence pieces"] = S["tts"] == ["Your CPU is at 42 degrees.", "Everything else looks fine."]
+        checks["audio went to the page at 24 kHz"] = page.count("audio") >= 2 and all(g.get("rate") == 24000 for g in page.got if g.get("type") == "audio")
+        t = next((g for g in page.got if g.get("type") == "timing"), None)
+        checks["the three waits and the whole are reported once"] = bool(t) and page.count("timing") == 1 and all(isinstance(t.get(k), int) for k in ("sttMs", "brainMs", "ttsMs", "totalMs")) and t["totalMs"] >= t["sttMs"]
+        msgs = api("GET", f"/api/sessions/{session}")
+        checks["the turn is in the session as a voice turn"] = any(m.get("role") == "user" and m.get("via") == "voice" and "cpu temperature" in m.get("content", "") for m in msgs.get("messages", []))
+
+        # 3. The first sentence is spoken while the answer is still being written.
+        settle_state(); S["gate"].clear(); page.got.clear()
+        await page.say("tell me a slow story")
+        await until(lambda: "The first part is ready now." in S["tts"], "the first sentence spoken while the Brain writes", 15)
+        checks["the first sentence is spoken before the answer is complete"] = page.count("turnComplete") == 0 and "And the second part follows." not in S["tts"]
+        S["gate"].set()
+        await until(lambda: page.count("turnComplete") >= 1, "the rest of the answer", 15)
+        checks["the rest follows when it is written"] = S["tts"][-1] == "And the second part follows."
+
+        # 4. Barge-in: the owner speaks while KAgent does; a stop phrase.
+        settle_state(); S["tts_delay"] = 0.5; page.got.clear()
+        await page.say("give me a long answer", silence_frames=25)
+        await until(lambda: page.count("audio") >= 1, "the first audio of the long answer", 15)
+        await page.say("stop", loud_frames=12, silence_frames=25)
+        await until(lambda: page.count("interrupted") >= 1, "the interruption")
+        n = len(S["tts"])
+        before = len([g for g in page.got if g.get("type") == "audio"])
+        await asyncio.sleep(2.0)
+        checks["barge-in: the page is told to stop at once"] = page.count("interrupted") >= 1
+        checks["barge-in: the rest of the answer is not spoken"] = len(S["tts"]) <= n + 1 and len(S["tts"]) < 6
+        types = [g["type"] for g in page.got if g["type"] in ("audio", "interrupted")]
+        first_audio = types.index("audio")
+        first_int = types.index("interrupted", first_audio)
+        checks["barge-in: no audio of that answer after the interruption"] = "audio" not in types[first_int:]
+        checks["barge-in: 'stop' said by voice was not a request to the Brain"] = "stop" not in chat_texts()
+
+        # 5. A low-confidence transcript and an empty one start no turn.
+        settle_state(); page.got.clear()
+        await page.say("LOW:thank you for watching")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "low confidence" for g in page.got), "the low-confidence transcript ignored")
+        await page.say("")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "empty" for g in page.got), "the empty transcript ignored")
+        checks["a low-confidence or empty transcript starts no turn"] = chat_texts() == []
+
+        # 6. The kill switch stops a turn that is being spoken.
+        settle_state(); S["gate"].clear(); page.got.clear()
+        await page.say("another slow one")
+        await until(lambda: "The first part is ready now." in S["tts"], "speech under way")
+        api("POST", "/api/stop-all")
+        await until(lambda: page.count("interrupted") >= 1, "the kill switch stops what plays")
+        S["gate"].set()
+        await asyncio.sleep(1.0)
+        checks["the kill switch stops the turn and what is spoken"] = "And the second part follows." not in S["tts"]
+
+        # 7. The requests are counted as stt and tts.
+        usage = api("GET", "/api/usage")
+        local = next(r for r in usage["speech"] if r["id"] == "local")
+        models = {m["model"] for m in local["models"]}
+        checks["requests are counted as stt and tts"] = local["today"] >= 10 and any(m.startswith("stt:") for m in models) and any(m.startswith("tts:") for m in models)
+        await page.close()
+    except Exception as e:
+        print("FAILED:", repr(e))
+        print("chat:", [(c["role"], c["text"][:40]) for c in S["chat"]][-6:], "tts:", S["tts"][-6:], "stt:", len(S["stt"]))
+        try:
+            print("page:", [(g.get("type"), g.get("status") or g.get("state") or g.get("name") or g.get("why") or "") for g in page.got][-25:])
+        except NameError:
+            pass
+        print("log tail:\n" + "\n".join(open(f"{home}/kagentd.log", errors="replace").read().splitlines()[-15:]))
+        checks["the script ran to its end"] = False
+    finally:
+        if daemon is not None:
+            daemon.terminate()
+            try:
+                daemon.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait(timeout=5)
+        chat.shutdown(); chat.server_close(); speech.shutdown(); speech.server_close()
+        log.close()
+        shutil.rmtree(home, ignore_errors=True)
+    bad = [k for k, v in checks.items() if not v]
+    for k, v in checks.items():
+        print("PASS" if v else "FAIL", k)
+    left = subprocess.run(["pgrep", "-a", "-x", "kagentd"], capture_output=True, text=True).stdout.strip()
+    listening = f":{DAEMON_PORT} " in subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
+    print(f"PIPELINE {'OK' if not bad else 'FAILED'}: {len(checks) - len(bad)}/{len(checks)} checks; cleanup {'OK' if not left and not listening else 'FAILED'}")
+    return 0 if not bad and not left and not listening else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

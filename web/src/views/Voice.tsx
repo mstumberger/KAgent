@@ -63,6 +63,10 @@ export default function Voice() {
 
   const liveModel = (s.state?.settings.liveModel as string) || "";
   const active = status !== "idle" && status !== "error";
+  // Which engine runs (the session says), else which one the next session will run (voice.md section 15.5).
+  const configured = s.state?.settings.voice?.engine ?? "live";
+  const engine = v.engine || configured;
+  const t = v.timing;
 
   return (
     <div className="voice">
@@ -72,7 +76,7 @@ export default function Voice() {
           {v.said || (status === "live" && v.thinking ? "Thinking" : ({ idle: "Ready", connecting: "Connecting", live: v.muted ? "Mic muted" : "Listening", rolling: "Reconnecting", error: "Voice error" } as Record<string, string>)[status] ?? status)}
           {!v.said && detail && `: ${detail}`}
         </div>
-        <button className={active ? "danger big" : "primary big"} onClick={toggle} disabled={!liveModel && !active}>
+        <button className={active ? "danger big" : "primary big"} onClick={toggle} disabled={engine === "live" && !liveModel && !active}>
           {active ? "Stop talking" : "Talk"}
         </button>
         {active && (
@@ -86,7 +90,17 @@ export default function Voice() {
             </label>
           </div>
         )}
-        {!liveModel && <div className="hint">Pick a live model in Voice settings (Gemini *-live; add a Gemini provider first).</div>}
+        <div className="voice-engine" data-engine={engine}>
+          {engine === "pipeline" ? "Pipeline voice" : "Live voice"}
+        </div>
+        {engine === "live" && !liveModel && <div className="hint">Pick a live model in Voice settings (Gemini *-live; add a Gemini provider first).</div>}
+        {engine === "pipeline" && (
+          <details className="voice-details">
+            <summary>Details</summary>
+            <div>{v.providers.stt || v.providers.tts ? `Speech to text: ${v.providers.stt}. Text to speech: ${v.providers.tts}.` : "Speech to text and text to speech: set in Voice settings."}</div>
+            <div>{t ? `Last answer: stt ${t.sttMs} ms, Brain ${t.brainMs} ms, tts ${t.ttsMs} ms, ${(t.totalMs / 1000).toFixed(1)} s to the first sound.` : "No answer yet."}</div>
+          </details>
+        )}
         <div className="voice-settings">
           <button className="link-btn" onClick={() => showView("settings", "voice")}>
             Voice settings
