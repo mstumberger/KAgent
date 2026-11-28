@@ -23,6 +23,8 @@ export interface ModelDraft {
   supportsImage: boolean;
   supportsToolCall: boolean;
   roles: string[];
+  /** The model's own API format; empty: the provider's (models.md section 11). */
+  apiType: string;
   levels: string[];
   /** JSON text; empty: inherit. */
   mapping: string;
@@ -33,7 +35,7 @@ export interface ModelDraft {
 export interface SaveBody {
   addModels?: { id: string }[];
   removeModels?: string[];
-  models: { id: string; enabled?: boolean; smart: boolean; roles: string[]; config: ModelConfigPatch }[];
+  models: { id: string; enabled?: boolean; smart: boolean; roles: string[]; apiType: string | null; config: ModelConfigPatch }[];
 }
 
 export interface SavePlan {
@@ -64,7 +66,7 @@ const mappingText = (config: ResolvedModelConfig) => (Object.keys(config.reasoni
 
 /** The empty form of "Add model". */
 export function emptyDraft(id = ""): ModelDraft {
-  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], levels: [], mapping: "", held: [] };
+  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], apiType: "", levels: [], mapping: "", held: [] };
 }
 
 /** The stored values. Smart: the fields hold what the patch holds, the rest shows what is effective. */
@@ -79,6 +81,7 @@ export function draftOf(model: ModelRow): ModelDraft {
     supportsImage: model.effective.supportsImage,
     supportsToolCall: model.effective.supportsToolCall,
     roles: [...model.roles],
+    apiType: model.apiType ?? "",
     levels: [...model.effective.reasoningLevels],
     mapping: p.reasoningPatches ? JSON.stringify(p.reasoningPatches, null, 2) : "",
     held: HELD.filter((field) => manual || p[field] !== undefined),
@@ -190,7 +193,7 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
   return {
     body: {
       ...(replace && opts.model ? { addModels: [{ id }], removeModels: [opts.model.id] } : !opts.model ? { addModels: [{ id }] } : {}),
-      models: [{ id, ...(replace && opts.model ? { enabled: opts.model.enabled } : {}), smart: draft.smart, roles: draft.roles, config }],
+      models: [{ id, ...(replace && opts.model ? { enabled: opts.model.enabled } : {}), smart: draft.smart, roles: draft.roles, apiType: draft.apiType || null, config }],
     },
   };
 }

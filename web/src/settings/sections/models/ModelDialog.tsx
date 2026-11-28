@@ -9,7 +9,9 @@ import Dialog from "../../dialog";
 import { Toggle } from "../../ui";
 import LevelsEditor from "./LevelsEditor";
 import { draftOf, emptyDraft, levelsOf, planSave, setSmart, toggleOf, type DraftError, type Field, type ModelDraft } from "./modelDraft";
-import { rolesFromId } from "./present";
+import Dropdown from "../../Dropdown";
+import { apiFormatOptions, rolesFromId } from "./present";
+import { API_FORMATS } from "./shared";
 
 // The fields under the block that opens by itself when one of them is wrong.
 const ADVANCED: Field[] = ["reasoningLevels", "reasoningPatches"];
@@ -177,6 +179,18 @@ export default function ModelDialog({
                   <Toggle label="Supports tool calls" checked={draft.supportsToolCall} onChange={() => update(toggleOf(draft, "supportsToolCall", inherited))} />
                   {override(draft.held.includes("supportsToolCall"))}
                 </div>
+              </div>
+
+              <div className="md-block" role="group" aria-label="API type">
+                <span className="md-label" id={`${formId}-api`}>API type</span>
+                <Dropdown
+                  id={`${formId}-api-value`}
+                  ariaLabel="API type"
+                  value={draft.apiType}
+                  options={[{ value: "", label: `Provider's default (${API_FORMATS[provider.api.type] ?? provider.api.type})` }, ...apiFormatOptions()]}
+                  onChange={(apiType) => update({ ...draft, apiType })}
+                />
+                <span className="hint">The API this model is called through. Leave it at the provider's default unless the provider serves this model on another one.</span>
               </div>
 
               <div className="md-block" role="group" aria-label="Roles">

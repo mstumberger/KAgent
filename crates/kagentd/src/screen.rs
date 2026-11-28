@@ -134,8 +134,8 @@ impl Screen {
 pub fn cloud_vision_model(providers: &kagent_providers::ProviderStore, s: &crate::settings::Settings) -> Option<kagent_providers::store::ResolvedModel> {
     let explicit = s.extra.get("visionModel").and_then(Value::as_str).unwrap_or("").to_string();
     let ok = |r: &kagent_providers::store::ResolvedModel| {
-        let good = r.provider.api.api_type == ApiType::OpenaiChatCompletions && !r.provider.api_key.is_empty() && !r.config.supports_live;
-        tracing::debug!("vision candidate {}::{}: api {:?}, key {}, live {} -> {}", r.provider.id, r.model.id, r.provider.api.api_type, !r.provider.api_key.is_empty(), r.config.supports_live, good);
+        let good = r.api_type() == ApiType::OpenaiChatCompletions && !r.provider.api_key.is_empty() && !r.config.supports_live;
+        tracing::debug!("vision candidate {}::{}: api {:?}, key {}, live {} -> {}", r.provider.id, r.model.id, r.api_type(), !r.provider.api_key.is_empty(), r.config.supports_live, good);
         good
     };
     for cand in [explicit, s.chat_model.clone(), s.fallback_model.clone()] {
