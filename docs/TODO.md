@@ -144,6 +144,7 @@ first three are done first.
   OpenCode's own client and are shown as such, not worked around.
   OpenRouter (already in the catalog) gets the same treatment: models, prices and
   free models from its own list, and its key's credit and limit on the Usage card.
+  Built: a model may name its API (`apiType`); the Gemini `generateContent` adapter; the embeddings client and memory search by meaning (off until a model is chosen); the `opencode` provider with fetched, routed models, the free ones locked until a test with the owner's key answers 200, and `providers.json` schema 3 folding the six old entries; OpenRouter's list and its key's credit as a Limit in dollars; the cost an answer reports counted per provider and model (v0.0.3, `specs/models.md` sections 11 to 16, `specs/usage.md` sections 9 and 10). Not verified against the real services: no call with a key was made.
 - [ ] A browser extension (Brave, Chrome): right click on a selection, a link, an
   image or the page, or pick a block of the page, and send it to KAgent as a ticket
   with its URL, as the start of a conversation, or as a memory to review. It pairs

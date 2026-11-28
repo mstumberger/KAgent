@@ -141,7 +141,32 @@ earlier session, from the answer that followed it.
 - Secrets are refused by the guard.
 - The folder is 0700 (one of 0600 could not be entered) and its files are 0600.
 
-## 9. Tests (no root, no network)
+## 9. Search by meaning (v0.0.3, 2026-11-28)
+
+Plan: `models.md` section 13 (the embeddings client). Memory recall for the prompt stays words only: a turn pays no latency for it.
+`memory_search`, `GET /api/memory/search` and Settings -> Memory can also find a memory by meaning.
+
+- `settings.memory.embeddingModel`: a model reference `<providerId>::<modelId>` of an embedding model (`GET /api/models` lists them under
+  `embedding`: OpenCode's embedding models, and Ollama's `nomic-embed-text` or `bge-m3` when an Ollama provider has them). Empty is the
+  default and the state before this: **nothing is embedded and no request goes out**, search is by words. (Memory did not embed at all before
+  v0.0.3: there was no Ollama embedding to keep, so "default unchanged" means off.)
+- Vectors are kept in `<data>/memory-vectors.json` (0600; derived data, never read as instructions): one per
+  memory (not the two core files, not a superseded one), `{model, hash, vector}` where `model` is the reference that made it and `hash`
+  covers the text it was made from (name, description and the first 6000 characters of the body).
+- **A change of the model makes every vector stale.** A vector is used only when its `model` is the one in the settings and its `hash` is
+  that of the present text; the query is embedded with the model in the settings, and only vectors of that model and of the same size are
+  compared. Vectors of two models are never mixed: until a memory has a vector of the new model it is found by words only. The stale ones
+  are made again in the background after a change of the setting, after a memory is saved or changed, and at the daemon's start (chunks of
+  32 inputs; a failure is logged and leaves them stale). A memory that is gone loses its vector.
+- Search: the keyword hits first (as before), then, while the limit allows, the memories whose cosine with the query is at least 0.45,
+  best first. An embedding that fails is logged and the keyword hits stand.
+- `GET /api/memory/embedding` answers `{model, known, candidates: [{ref, id, name, providerId, providerName, local}], index: {total, indexed, stale}}`.
+  Settings -> Memory has the row "Search by meaning": a dropdown of "None" and the candidates, and the count of indexed and stale memories
+  (read again every 3 seconds while some are stale).
+- Tests: the vectors of model A are not compared with model B's query and are stale for it (`semantic_tests.rs`); the default makes no call;
+  a failing embedder leaves the keyword hits; a file of vectors survives a restart.
+
+## 10. Tests (no root, no network)
 
 - Parser: round trip; a file without `source` and `reviewed` loads as the owner's;
   superseded detection; an invalid name is skipped.

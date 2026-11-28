@@ -23,6 +23,11 @@ job offers only models that accept images (the daemon already refused the others
 config}`. It gains `local` (the provider is local) and `free` (the model id ends in `-free`, or the provider reports a price
 of 0: no provider reports one yet, so the id is the rule today). The provider rows of `GET /api/providers` gain `local`.
 
+Since 2026-11-28 a row also has `locked` and `lockedReason` (a free model of OpenCode that has not answered this owner's key: listed
+dim with "free only inside OpenCode", `aria-disabled`, and a click or Enter does nothing; `models.md` section 15) and `price`
+(`{input, output}` in USD per million tokens, shown as `$1.07 / $8.50` on a row that is not free, `<$0.01` below a cent). `free` is also
+true when the provider's own list says both prices are 0.
+
 **Local** is decided by one function, `kagent_providers::is_local_url(base_url)`: a loopback, private or link-local IP
 literal, or `localhost`. It moved out of the screen watch (which re-exports it) so the vision refusal, the provider view and
 the chooser share the one rule. The page never decides it from an address.

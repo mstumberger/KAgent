@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(names([&router], "router", 3), ["router"]);
     }
 
-    /// memory.md section 9: the core and related blocks respect their caps and the small-window caps.
+    /// memory.md section 10: the core and related blocks respect their caps and the small-window caps.
     #[test]
     fn the_core_and_related_blocks_keep_their_caps() {
         let (user, machine) = ("u".repeat(3000), "m".repeat(3000));
