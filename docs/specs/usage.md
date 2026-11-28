@@ -118,3 +118,38 @@ known" and why (local, or the provider reports none). Counts are marked "through
 
 The header and error samples in the tests are written from the providers' documentation, not recorded from real answers; each
 fixture is marked so. They must be checked against real responses.
+
+## 9. Cost (v0.0.3, 2026-11-28)
+
+An answer may say what it cost. KAgent counts only what an answer reports: a provider that reports no cost shows none
+(never an estimate presented as a charge, and never a price from a list multiplied by tokens).
+
+- Where it is read: `usage.cost` of an OpenAI-style answer (OpenCode, OpenRouter; USD, a number; OpenRouter sends it when the request
+  asks for usage accounting, which is on for its models), and for OpenCode `usage.opencode.billing_source` (for example `allowance` or
+  `balance`) and `allowance` (what the plan has left, when it says). A missing, negative or non-numeric `cost` is no cost.
+  `kagent_core::protocol::Usage` gains `cost: Option<f64>`, `billing_source: Option<String>` (adapters that cannot report it leave `None`).
+- Stored: `usage.sqlite` gets a column `cost_micro` (USD times one million, whole numbers) and `costed` (requests that reported a cost) in
+  each row; an old file gets the columns at open (default 0). A request with no cost adds nothing to `cost_micro`.
+- `Totals` gains `costUsd: number | null`: the sum of the costs reported in the window, `null` when no request of the window
+  reported one. `GET /api/usage` rows and their models carry it; today and month as before. A provider whose `costed` is 0 for the
+  window has `null`, so a card shows nothing, not "$0.00".
+- The card and the block (7): "Spent today $0.42, this month $7.80" under the limits when `costUsd` is not null for today or the
+  month; the amounts are the provider's report ("reported by the provider"), shown with two decimals (below a cent: `<$0.01`).
+  The Settings block shows it per model too.
+- The `usage` tool (6): after a provider's counts, "Spent today $0.42, this month $7.80 (as the provider reports it)."; nothing when null.
+- The billing source is not stored per request; the latest one seen per provider is kept in memory and shown on the card as "billed from:
+  <source>" when it is known. For OpenCode `allowance` is shown as a Limit (unit `usd`, id `allowance`, source `provider`) when the
+  answer gives both a total and what is left; otherwise it is not shown.
+
+## 10. A key's credit as a Limit (OpenRouter)
+
+`GET https://openrouter.ai/api/v1/key` with the key (bearer) answers `{data: {limit, limit_remaining, usage, is_free_tier, ...}}`
+(USD; `limit` is null for a key with no cap). When `limit` is a number above 0 and `limit_remaining` a number between 0 and `limit`:
+a Limit `{id: "credit", name: "Credit", unit: "usd", used: limit - limit_remaining, total: limit, resetsAt: null, source: "provider"}`
+(level as in 3). A key with no limit gives no Limit, never an invented one.
+
+- Fetched at most every 10 minutes per provider, and at once after an answer with status 402 or 429 from that provider (still not more often
+  than every 30 seconds). Only for a provider whose template is `openrouter`; the request carries the key and nothing else of the
+  owner's. A failed fetch leaves the Limit as it was and is logged without the key.
+- A 402 at a turn is shown as "OpenRouter: out of credit" in the error text the model and the owner see.
+- Fixtures are from the documentation, not recorded (the endpoint needs a key and none was used).
