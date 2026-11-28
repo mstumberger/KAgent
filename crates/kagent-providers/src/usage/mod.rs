@@ -1,6 +1,7 @@
 //! What a provider says about usage (usage.md section 3): the limit type, its levels, and the seam the daemon plugs into.
 //! `headers.rs` reads the rate-limit headers, `errors.rs` the body of a 429.
 
+pub mod credit;
 pub mod errors;
 pub mod headers;
 
@@ -29,6 +30,8 @@ pub enum Level {
 pub enum Unit {
     Requests,
     Tokens,
+    /// US dollars: `used` and `total` of the limit are whole cents (usage.md section 10).
+    Usd,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

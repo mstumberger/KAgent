@@ -1,6 +1,7 @@
 //! Usage and limits (usage.md): the counters of every answer, in `store.rs`; the hub that the providers client
 //! reports to, and the view behind `GET /api/usage`, here; the routes in `http.rs`.
 
+mod credit;
 pub mod http;
 pub mod limits;
 pub mod settings;
@@ -10,6 +11,8 @@ mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_credit;
 #[cfg(test)]
 mod tests_limits;
 #[cfg(test)]
@@ -39,12 +42,22 @@ pub struct UsageHub {
     providers: Arc<ProviderStore>,
     events: broadcast::Sender<AgentEvent>,
     last_emit: Mutex<HashMap<String, DateTime<Utc>>>,
+    /// When each provider's credit was last asked for (`credit.rs`).
+    last_credit: Mutex<HashMap<String, DateTime<Utc>>>,
+    http: reqwest::Client,
+    me: std::sync::Weak<UsageHub>,
 }
 
 impl UsageHub {
     pub fn new(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
+        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
+        Self::with_http(counters, providers, settings, events, http)
+    }
+
+    /// `new` with the client that asks for the credit of a key (a test points it at a server of its own).
+    pub fn with_http(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, http: reqwest::Client) -> Arc<Self> {
         counters.prune(Local::now());
-        Arc::new(Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()) })
+        Arc::new_cyclic(|me| Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), http, me: me.clone() })
     }
 
     /// The counters in `<data>/usage.sqlite`; in memory (and a warning) when the file cannot be opened.
@@ -68,6 +81,7 @@ impl UsageHub {
     /// What one response said. A local provider has no limits (usage.md section 3); the others keep them, and a change of
     /// level is told at once.
     pub fn observe(&self, provider: &str, observation: Observation) {
+        self.credit_after_failure(provider, observation.status, observation.seen);
         let local = self.providers.providers().providers.get(provider).is_some_and(|p| kagent_providers::is_local_url(&p.api.base_url));
         if local || observation.limits.is_empty() {
             return;

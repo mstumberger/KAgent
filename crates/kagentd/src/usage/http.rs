@@ -17,5 +17,7 @@ fn ok_json(v: Value) -> Response {
 
 /// `GET /api/usage`: every provider, with its counters (and, from the limits, its limits).
 pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    // A key's credit (OpenRouter) is asked for when it is time; the answer comes with the next read.
+    st.usage.refresh_credits_in_background();
     Ok(ok_json(st.usage.view()))
 }

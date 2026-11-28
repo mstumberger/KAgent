@@ -18,7 +18,7 @@ export function LimitBar({ limit }: { limit: Limit }) {
         <i style={{ width: `${Math.round(f * 100)}%` }} />
       </div>
       <div className="uc-meta">
-        {reset ? `resets at ${reset}` : "no reset time known"} · {sourceText(limit)}
+        {reset ? `resets at ${reset}` : limit.unit === "usd" ? "a balance: it does not reset" : "no reset time known"} · {sourceText(limit)}
       </div>
     </div>
   );

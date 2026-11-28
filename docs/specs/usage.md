@@ -33,7 +33,7 @@ Limit {id, name, used, total, unit, resetsAt, source, level}
 ```
 
 `used` and `total` are numbers, or `null` for a limit that is known to be out but whose size is not (a bare `retry-after`).
-`unit` is `requests`, `tokens` or `usd` (reserved). `resetsAt` is an RFC 3339 time or `null`. `source` is `provider` (a header
+`unit` is `requests`, `tokens` or `usd` (`used` and `total` are whole cents: the credit of a key, section 10). `resetsAt` is an RFC 3339 time or `null`. `source` is `provider` (a header
 or an error body) or `kagent` (KAgent's own count against a known limit). `level` is `fine` (under 70 %), `close` (70 to 90 %
 inclusive), `nearlyOut` (over 90 %) or `out` (100 %, or a 429 that names a limit). `used / total` is capped at 1.
 
@@ -145,7 +145,7 @@ An answer may say what it cost. KAgent counts only what an answer reports: a pro
 
 `GET https://openrouter.ai/api/v1/key` with the key (bearer) answers `{data: {limit, limit_remaining, usage, is_free_tier, ...}}`
 (USD; `limit` is null for a key with no cap). When `limit` is a number above 0 and `limit_remaining` a number between 0 and `limit`:
-a Limit `{id: "credit", name: "Credit", unit: "usd", used: limit - limit_remaining, total: limit, resetsAt: null, source: "provider"}`
+a Limit `{id: "credit", name: "Credit", unit: "usd", used: limit - limit_remaining, total: limit, resetsAt: null, source: "provider"}` (`used` and `total` in whole cents, so $9.40 of $10 is 940 of 1000; the card shows dollars)
 (level as in 3). A key with no limit gives no Limit, never an invented one.
 
 - Fetched at most every 10 minutes per provider, and at once after an answer with status 402 or 429 from that provider (still not more often
