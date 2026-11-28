@@ -3,6 +3,7 @@
 //! `vad` cuts utterances, `gate` decides what an utterance becomes, `speak` makes pieces of the Brain's text, `voice` makes and
 //! sends the audio, `timing` measures the waits.
 
+mod gate;
 mod speak;
 mod timing;
 mod vad;
@@ -21,15 +22,19 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use self::gate::{Decision, Gate};
 use self::vad::{Event, Segmenter};
 use self::voice::Ctl;
-use super::approve::VoiceCards;
+use super::approve::{self, Card, VoiceCards};
 use super::brain::{self, Calls, FAILED, OK};
 use super::protocol::{self, FunctionCall};
 use super::session::status;
 use crate::speech::SpeechError;
 use crate::voice_levels::Who;
 use crate::AppState;
+
+/// The lock of the screen is read at most this often.
+const LOCK_EVERY: Duration = Duration::from_secs(3);
 
 /// What the session started at login adds to a pipeline session (voice.md section 14).
 pub(super) struct Login {
@@ -40,6 +45,11 @@ pub(super) struct Login {
 struct Heard {
     result: Result<kagent_providers::voice::Transcript, SpeechError>,
     stt_ms: u64,
+}
+
+/// `Some(why)` while the screen is locked: an utterance heard then is dropped and costs no request (voice.md section 15.3).
+pub fn lock_gate(locked: bool) -> Option<&'static str> {
+    locked.then_some("the screen is locked")
 }
 
 /// Why the session cannot start, in words that say where to set it; `None` when it can.
@@ -73,9 +83,11 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
     }
 
     let (heard_tx, mut heard_rx) = mpsc::unbounded_channel::<Heard>();
+    let gate = Gate::default();
     let cards = Arc::new(VoiceCards::new());
     let calls = Arc::new(Calls::default());
     let mut seg = Segmenter::default();
+    let mut lock: (Instant, bool) = (Instant::now() - LOCK_EVERY, false);
     let mut last_speech = Instant::now();
     let mut said_tail = String::new();
     let mut end_detail = String::new();
@@ -108,6 +120,13 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                     Event::SpeechStart if ctl.speaking() => ctl.interrupt(),
                                     Event::SpeechStart | Event::Dropped => {}
                                     Event::Utterance(samples) => {
+                                        if lock.0.elapsed() >= LOCK_EVERY {
+                                            lock = (Instant::now(), crate::screen::live::is_locked().await);
+                                        }
+                                        if let Some(why) = lock_gate(lock.1) {
+                                            let _ = out.send(json!({"type": "ignored", "text": "", "why": why}));
+                                            continue;
+                                        }
                                         ctl.timing.lock().unwrap().utterance_ended(Instant::now());
                                         transcribe(st.clone(), samples, heard_tx.clone());
                                     }
@@ -122,7 +141,7 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                 end_detail = "stopped by voice".into();
                                 break;
                             }
-                            handle(&st, &session, &text, &cards, &calls, &ctl, &out);
+                            handle(&st, &session, &text, &gate, &cards, &calls, &ctl, &out);
                         }
                         Some("stop") => break,
                         _ => {}
@@ -152,7 +171,7 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                 end_detail = "stopped by voice".into();
                                 break;
                             }
-                            handle(&st, &session, &text, &cards, &calls, &ctl, &out);
+                            handle(&st, &session, &text, &gate, &cards, &calls, &ctl, &out);
                         }
                     }
                 }
@@ -190,30 +209,39 @@ fn transcribe(st: Arc<AppState>, samples: Vec<i16>, tx: mpsc::UnboundedSender<He
     });
 }
 
-/// The words are the owner's: a turn of the Brain (`brain::think` answers a waiting card, stops on a stop phrase, or sends the turn).
-fn handle(st: &Arc<AppState>, session: &str, text: &str, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
-    let words = text.trim().to_string();
-    if !words.chars().any(char::is_alphanumeric) {
-        let _ = out.send(json!({"type": "ignored", "text": text, "why": "nothing heard"}));
-        return;
-    }
-    let (st, session, out, cards, calls, ctl) = (st.clone(), session.to_string(), out.clone(), cards.clone(), calls.clone(), ctl.clone());
-    tokio::spawn(async move {
-        let id = format!("pipe_{}", uuid::Uuid::new_v4().simple());
-        let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
-        let before = ctl.turns_started();
-        let call = FunctionCall { id: id.clone(), name: "think".into(), args: json!({"text": words}) };
-        let (reply, status) = brain::think(&st, &session, &id, &call, &out, &cards, &calls).await;
-        calls.finish(&id);
-        let shown = match status {
-            FAILED => "error",
-            OK | brain::HANDLED => "ok",
-            _ => "cancelled",
-        };
-        let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": shown}));
-        // A turn that never started has no event to speak its failure.
-        if status == FAILED && ctl.turns_started() == before {
-            ctl.say(reply);
+/// The words are the owner's: what they become (voice.md section 15.3).
+#[allow(clippy::too_many_arguments)]
+fn handle(st: &Arc<AppState>, session: &str, text: &str, gate: &Gate, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
+    let pending: Vec<Card> = approve::pending(st, session).iter().map(Card::of).collect();
+    let answered = cards.answered(Duration::from_secs(8));
+    match gate.decide(text, &pending, &answered, Instant::now()) {
+        Decision::Ignore(why) => {
+            let _ = out.send(json!({"type": "ignored", "text": text, "why": why}));
         }
-    });
+        Decision::Ask(question) => ctl.say(question),
+        Decision::Run(words) => {
+            if approve::is_stop(&words) {
+                ctl.interrupt();
+            }
+            let (st, session, out, cards, calls, ctl) = (st.clone(), session.to_string(), out.clone(), cards.clone(), calls.clone(), ctl.clone());
+            tokio::spawn(async move {
+                let id = format!("pipe_{}", uuid::Uuid::new_v4().simple());
+                let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
+                let before = ctl.turns_started();
+                let call = FunctionCall { id: id.clone(), name: "think".into(), args: json!({"text": words}) };
+                let (reply, status) = brain::think(&st, &session, &id, &call, &out, &cards, &calls).await;
+                calls.finish(&id);
+                let shown = match status {
+                    FAILED => "error",
+                    OK | brain::HANDLED => "ok",
+                    _ => "cancelled",
+                };
+                let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": shown}));
+                // A turn that never started has no event to speak its failure.
+                if status == FAILED && ctl.turns_started() == before {
+                    ctl.say(reply);
+                }
+            });
+        }
+    }
 }
