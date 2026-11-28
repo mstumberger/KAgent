@@ -24,9 +24,9 @@ use crate::settings::Settings;
 #[test]
 fn the_memory_settings_section_has_defaults_ranges_and_a_typo_check() {
     let mut s = Settings::defaults();
-    assert_eq!(s.memory_config(), MemorySection { enabled: true, recall_count: 3, recall_chars: 1500 }, "a missing section has the defaults");
+    assert_eq!(s.memory_config(), MemorySection { enabled: true, recall_count: 3, recall_chars: 1500, embedding_model: String::new() }, "a missing section has the defaults");
     s.patch(json!({"memory": {"recallCount": 0, "recallChars": 8000}})).unwrap();
-    assert_eq!(s.memory_config(), MemorySection { enabled: true, recall_count: 0, recall_chars: 8000 }, "a missing field takes the default; the ends of the ranges are taken");
+    assert_eq!(s.memory_config(), MemorySection { enabled: true, recall_count: 0, recall_chars: 8000, embedding_model: String::new() }, "a missing field takes the default; the ends of the ranges are taken");
     for bad in [json!({"memory": {"recallCount": 9}}), json!({"memory": {"recallChars": 8001}}), json!({"memory": {"recallCount": "three"}}), json!({"memory": {"enabel": false}}), json!({"memory": true})] {
         assert!(s.patch(bad.clone()).is_err(), "{bad} must be rejected");
     }
