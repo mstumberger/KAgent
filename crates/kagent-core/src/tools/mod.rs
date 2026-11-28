@@ -5,6 +5,7 @@ pub mod agents;
 pub mod apps;
 pub mod background;
 pub mod change;
+pub mod coders;
 pub mod desktop;
 pub mod display;
 pub mod editor;
@@ -65,6 +66,7 @@ pub fn group_of(name: &str) -> &'static str {
         // The agent's own tools (tools.md sections 19 and 21): its lists and plans, and
         // the subagents and background tasks it starts.
         "todo_write" | "todo_read" | "plan_enter" | "plan_exit" => "agent",
+        "coder_run" => "coders",
         "agent_run" | "agent_wait" | "agent_stop" | "agent_list" | "agent_tell" | "task_output" | "task_stop" => "agent",
         // Settings by chat or voice (tools.md section 19a, voice-control.md).
         "settings" | "local_models" | "usage" | "tickets" => "agent",
@@ -156,6 +158,12 @@ mod group_tests {
 
     /// The daemon registers these with the agent's handle (`kagentd/src/main.rs`), so
     /// the loop over `builtin_registry` above does not see them.
+    #[test]
+    fn coder_run_has_a_group_of_its_own_that_is_kept_when_the_window_is_small() {
+        assert_eq!(super::group_of("coder_run"), "coders");
+        assert!(crate::context::GROUP_PRIORITY.contains(&"coders"));
+    }
+
     #[test]
     fn the_agent_tools_belong_to_the_agent_group() {
         for name in ["todo_write", "todo_read", "plan_enter", "plan_exit", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "settings", "local_models", "usage", "tickets", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "report_progress", "ask"] {

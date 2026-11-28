@@ -119,6 +119,10 @@ pub struct CallAssessment {
     /// never covered by a remembered rule; by voice it needs an explicit confirmation.
     #[serde(default)]
     pub destructive: bool,
+    /// Asks the first time in each conversation, in every mode but full control in chat, and always from voice and from an
+    /// outside agent; a conversation's allowance (`allowSession`) covers the later calls (`coder_run`: the tool sees the folder).
+    #[serde(default)]
+    pub ask_first: bool,
 }
 
 impl CallAssessment {
@@ -133,6 +137,7 @@ impl CallAssessment {
             summary,
             rule_key,
             destructive: contract.destructive,
+            ask_first: false,
         }
     }
 
@@ -153,6 +158,7 @@ impl CallAssessment {
         self.concurrency_safe = true;
         self.risk = Risk::Low;
         self.destructive = false;
+        self.ask_first = false;
         self
     }
 }

@@ -13,6 +13,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         summary: String::new(),
         rule_key: "systemctl restart nginx".into(),
         destructive: false,
+        ask_first: false,
     }
 }
 
@@ -166,4 +167,44 @@ fn full_control_allows_everything_but_root() {
     ovr.insert("shell".to_string(), ToolOverride::Deny);
     e.set_overrides(ovr);
     assert!(matches!(e.evaluate("s", "shell", &call(false, true, false)), Decision::Deny { .. }), "deny overrides win");
+}
+
+// ------------------------------------------------------------------ `ask_first` (coder_run: the tool sees the folder)
+
+fn first(rule_key: &str) -> CallAssessment {
+    CallAssessment { ask_first: true, rule_key: rule_key.into(), ..call(false, true, false) }
+}
+
+#[test]
+fn a_call_that_asks_first_asks_once_per_conversation_in_every_mode_but_full_control() {
+    let key = "coder_run claude-plan app";
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted] {
+        let e = PermissionEngine::new(mode, vec![]);
+        assert!(matches!(e.evaluate("s1", "coder_run", &first(key)), Decision::Ask { .. }), "{mode:?}: the first call asks");
+        e.add_session_rule("s1", AllowRule { tool: "coder_run".into(), prefix: key.into() });
+        assert!(matches!(e.evaluate("s1", "coder_run", &first(key)), Decision::Allow { .. }), "{mode:?}: the conversation's allowance covers the later calls");
+        assert!(matches!(e.evaluate("s2", "coder_run", &first(key)), Decision::Ask { .. }), "{mode:?}: another conversation asks again");
+        assert!(matches!(e.evaluate("s1", "coder_run", &first("coder_run claude-edit app")), Decision::Ask { .. }), "{mode:?}: another profile asks again");
+    }
+    let full = PermissionEngine::new(PermissionMode::Full, vec![]);
+    assert!(matches!(full.evaluate("s1", "coder_run", &first(key)), Decision::Allow { .. }), "full control in the chat lets it through");
+    assert!(matches!(PermissionEngine::new(PermissionMode::ReadOnly, vec![]).evaluate("s1", "coder_run", &first(key)), Decision::Deny { .. }));
+}
+
+#[test]
+fn a_call_that_asks_first_always_asks_from_voice_and_from_an_outside_agent() {
+    let key = "coder_run claude-plan app";
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+        let e = PermissionEngine::new(mode, vec![AllowRule { tool: "coder_run".into(), prefix: "coder_run".into() }]);
+        e.add_session_rule("s1", AllowRule { tool: "coder_run".into(), prefix: key.into() });
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &first(key), Origin::Voice), Decision::Ask { .. }), "{mode:?}: voice asks, whatever was allowed");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &first(key), Origin::Agent), Decision::Ask { .. }), "{mode:?}: an outside agent asks");
+    }
+}
+
+#[test]
+fn a_folder_the_owner_approves_in_the_card_asks_in_every_mode_even_with_a_rule() {
+    let outside = first("coder_run claude-edit /srv/x").destructive();
+    let e = PermissionEngine::new(PermissionMode::Full, vec![AllowRule { tool: "coder_run".into(), prefix: "coder_run".into() }]);
+    assert!(matches!(e.evaluate("s", "coder_run", &outside), Decision::Ask { .. }));
 }
