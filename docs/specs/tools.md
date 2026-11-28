@@ -544,22 +544,22 @@ the call shows as the tool `think` (voice.md section 2).
 
 ## 25. Coding agents (group `coders`; S35, S37)
 
-KAgent starts Claude Code or Codex as a child process for one job in one project
-folder. The run is a child of the session like a subagent (section 21): the same queue,
+KAgent starts Claude Code, Antigravity or OpenCode (Codex from S36) as a child process for one
+job in one project folder. The run is a child of the session like a subagent (section 21): the same queue,
 states, events, card and report. Runs, profiles, the report and what a coder may do:
 `coders.md`.
 
 | Tool | Assess | Input | What |
 |---|---|---|---|
-| `coder_run` | by the profile's mode: `plan` MUT, risk low, no approval (as `agent_run`); `edit` MUT, risk medium, rule key `coder_run <profile> <project>`; `full` always asks (risk high), never rememberable. An unknown profile assesses as `full`. A prompt that `looks_destructive` is destructive | `{description: string (<= 80), prompt: string or an array of lines (the schema says `anyOf`; <= 16000 chars), project: string (a project name, as the `projects` tool lists it), profile?: string (default `settings.coders.defaultProfile`), background?: boolean (default true); S37 adds `resume?: string`; S38 adds `worktree?: boolean}` | starts a coder run (a child session with origin `subagent`, parent = this session) with the job on the tool's stdin. Returns `agentId` and `running` or `queued`; with `background: false` it waits up to 120 s for the report, then answers as `agent_run` does. The report arrives later as a message that starts with `[Agent ...]` (`coders.md` section 2). Read-only mode and plan mode refuse the call; a subagent does not have it |
+| `coder_run` | MUT, needs approval, `ask_first`: asks the first time in each conversation (every mode but full control), covered by an allowance of that conversation, and every time from voice and from an outside agent; rule key `coder_run <profile> <project>`; risk low for `plan`, medium for `edit`. A profile that skips the tool's checks or is not known: `always_ask`, risk high, never rememberable. A prompt that `looks_destructive`, or a `project` that is a folder outside the projects, is destructive (asks in every mode) | `{description: string (<= 80), prompt: string or an array of lines (the schema says `anyOf`; <= 16000 chars), project?: string (a project name, as the `projects` tool lists it; left out: the folder of the conversation when it is a project; an absolute path only for a folder the owner approves in the card), profile?: string (default `settings.coders.defaultProfile`), background?: boolean (default true); S37 adds `resume?: string`; S38 adds `worktree?: boolean}` | starts a coder run (a child session with origin `subagent`, parent = this session) with the job on the tool's stdin. Returns `agentId` and `running` or `queued`; with `background: false` it waits up to 120 s for the report, then answers as `agent_run` does. The report arrives later as a message that starts with `[Agent ...]` (`coders.md` section 2). Read-only mode and plan mode refuse the call; a subagent does not have it |
 | `coder_sessions` (S37) | RO | `{action: list\|read\|worktrees, project?, tool?, session?, limit?: 1..50 (default 20)}` | the conversations Claude Code and Codex kept for a project on this machine, the last messages of one, and the linked worktrees of a project (`coders.md` sections 7 and 8). The text of a conversation is labelled untrusted |
 
 The description of `coder_run` tells the model: it is for code in a project folder
 (implementing, fixing, refactoring, tests, review), not for this machine's files,
 settings or apps, and not for research (the agent's own tools, `agent_run`); `prompt`
 holds the whole job; `profile` says what the coder may do (`claude-plan` reads and
-analyses, `claude-edit` edits and runs tests, `claude-full` anything with the user's
-approval; S36 adds the `codex-*` names); for N jobs it makes N calls in one answer. The
+analyses, `claude-edit` edits and runs tests; `agy-*` for Antigravity and `opencode-*` for OpenCode;
+S36 adds the `codex-*` names; there is no profile that skips the tool's own checks unless the owner made one); for N jobs it makes N calls in one answer. The
 wording is settled with raw replays of the local model (`coders.md` section 4).
 
 ## 26. Calendar (group `calendar`; S45)

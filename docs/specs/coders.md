@@ -1,7 +1,7 @@
 # Spec: coding agents (S35-S39)
 
-KAgent's chat model is often a small local one; Claude Code and Codex are built for
-programming. A **coder run** hands one job, in one project folder, to one of those tools:
+KAgent's chat model is often a small local one; Claude Code, Antigravity, OpenCode and Codex
+are built for programming. A **coder run** hands one job, in one project folder, to one of those tools:
 KAgent starts it as a child process in the tool's non-interactive mode, follows what it
 does, and brings its report back to the agent that started it.
 
@@ -17,10 +17,12 @@ copied from Omnius (it has no license); the code here is written fresh.
 
 ## 0. Terms
 
-- **Tool**: the program KAgent starts, `claude` (Claude Code) or `codex` (Codex CLI).
-  Section 1 holds what differs between them.
+- **Tool**: the program KAgent starts: `claude` (Claude Code), `agy` (Antigravity), `opencode`
+  (OpenCode) from S35, `codex` (Codex CLI) from S36. Section 1 holds what differs between them.
 - **Profile**: what a run may do and with which options (section 3). The built-ins are
-  `<tool>-plan`, `<tool>-edit` and `<tool>-full`; files of the owner come with S36.
+  `<tool>-plan` and `<tool>-edit`; there is no built-in that skips a tool's own permission
+  checks (section 3). Files of the owner come with S36.
+- **Adapter**: the table of one tool inside the one runner (section 1.1).
 - **Run**: one started process. It is a child of the S31 registry (`agents.md`): a
   session with origin `subagent`, the same queue, limit, states, `subagentUpdated`
   events and Agents card, the same `agent_wait`, `agent_stop` and `agent_list`, and the
@@ -38,7 +40,7 @@ copied from Omnius (it has no license); the code here is written fresh.
 | Its own session id | the run id KAgent passes | `thread.started.thread_id` |
 | Lines it prints | JSON: `system`, `assistant`, `user`, `result` | JSON: `thread.started`, `turn.*`, `item.*`, `error` |
 
-- The `claude` column was read from `claude --help` of 2.1.332 and from the headless-mode
+- `agy` and `opencode` are in section 1.1. The `claude` column was read from `claude --help` of 2.1.332 and from the headless-mode
   documentation on 2026-11-27; no run was made. S35 checks each row with the real
   program (section 11) and corrects this table where a check differs. The `codex` column
   follows the non-interactive documentation of 2026-11-27 (`codex exec` runs in a
@@ -54,6 +56,59 @@ copied from Omnius (it has no license); the code here is written fresh.
   owner's terminal.
 - A binary that is not there: `coder_run` answers an error with an install hint and
   starts nothing; the page says "not installed". KAgent never installs a tool.
+
+### 1.1 One runner, one adapter per tool (S35)
+
+The process, the limits, the records, the transcript and the report are the same for every tool
+(`kagentd/src/coders/runner.rs`, `feed.rs`). A tool is a thin `Adapter` (`adapter.rs`; one file
+each) that says: its command and where it is found, its install link, the options its help must
+print (`probe_args`, `required_options`), the command of a run (`launch`: the arguments and the
+variables besides the allow list of section 1.2, never the job), how a line of its stdout becomes
+the common events (`Session`, `Model`, `Text`, `Call`, `Result`, `Turn`, `Final`, `Error`), whether
+its stream has a line that says how the run ended, what a plain-text run means, and what its words
+for a usage limit are. A tool is "installed" only when it is found, answers `--version` and its
+help prints every required option; a version that does not is "not supported" and is never started
+(never a guess run). The page and `GET /api/coders` show one of: installed (path and version),
+not installed (with the install link), not supported (and which option is missing), or, for Codex
+until S36, "comes with S36".
+
+| | `claude` | `agy` | `opencode` |
+|---|---|---|---|
+| Install link | docs.claude.com/en/docs/claude-code/setup | antigravity.google | opencode.ai |
+| A run | `claude -p --output-format stream-json --verbose --session-id <run id> --permission-mode <plan\|acceptEdits> --permission-prompts none --settings <json> [--allowedTools <list>] [--model m]` | `agy --print --output-format stream-json --mode <plan\|accept-edits> --settings <json> [--model m]` | `opencode run --format json --agent <plan\|build> [--model m]`, the permissions in `OPENCODE_PERMISSION` |
+| The job | stdin | stdin (to verify, below) | stdin (documentation: piped input is added to the message) |
+| Probe | `--help` must print `--output-format --permission-mode --permission-prompts --session-id --settings --allowedTools` | `--help` must print `--print --output-format --mode --model --settings` | `run --help` must print `--format --model --agent` |
+| Confirmed | every option, with `claude --help` 2.1.332 on this machine | every option, with `agy --help` 1.5.18 on this machine; NOT the stream or the stdin | nothing: documentation only, the command is not installed here |
+| Stream | `system`, `assistant`, `user`, `result` lines (documentation) | the same envelope is assumed (its flags mirror Claude Code's); a run that prints no such line and exits 0 reports its plain output | `step_start`, `text`, `tool_use` (once the call is finished), `step_finish`, `error`; no result line: the last text of a run that exited 0 without an error is the answer |
+| Model, effort | `--model` | `--model` | `--model provider/model` |
+
+Antigravity is run through its official command and nothing else: no private API of its service is
+used (`plans/providers-and-quota.md` section 2). OpenCode is a coding agent here, as its own
+section of that plan says; it is not a provider of KAgent's models. The fixtures under
+`kagentd/src/coders/fixtures/` are written from the documentation and the `--help` above, each marked
+"not recorded"; a recording from a real run replaces one as soon as the owner has made it (the
+Test of the page), and a test says which kind its fixture is.
+
+### 1.2 What a coder process gets (S35)
+
+- **Environment: a short allow list** (`coders/env.rs`): `PATH`, `HOME`, `USER`, `LOGNAME`,
+  `SHELL`, the locale, `TMPDIR`, the XDG folders and `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`
+  (the keyring of a tool's own login), the proxy and certificate variables, `TZ`; and a plain
+  `TERM=dumb`. Nothing else of the daemon's environment: not `KAGENT*`, not a provider's key, not
+  `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`. A name that holds `KEY`, `TOKEN`, `SECRET`,
+  `PASSWORD` or `CREDENTIAL`, or starts with `KAGENT`, never passes, even if it were added to the
+  list. A tool logs in its own way (its own files, the keyring); a login that needs a variable is
+  made with `coders.loginShell`, which is the owner's terminal environment and so the owner's own.
+  The token guard (`token-guard.md`) applies: a test greps the child's environment.
+- **A systemd scope of its own** per run (`systemd-run --user --scope`, when the daemon runs under
+  systemd), as the app window's browser has one; the process leads its own process group.
+- **Ended with its process group** on Stop, on the kill switch, on the delete of the parent, at the
+  time limit and at daemon exit (TERM, KILL after 2 s).
+- **Flags that skip the tool's own permission checks** (`--dangerously-skip-permissions`, `--mode
+  auto`, an OpenCode `allow` for everything) are never passed for a built-in profile. They come
+  only from a profile file the owner made and marked `skipPermissions` on the screen (S36). No
+  setting, no tool and no agent can set it: every key of `coders.*` is protected in the `settings`
+  tool, and `<config>/coders` is protected like `<config>/agents`.
 
 ## 2. Runs (`kagent-core/src/agent/children/external.rs`, `kagentd/src/coders/runner.rs`)
 
@@ -135,9 +190,13 @@ A profile has a `tool` and a `mode`; the built-in of a tool and a mode is named
 
 | Mode | The coder may | Claude Code | Codex (`exec`) | The card |
 |---|---|---|---|---|
-| `plan` | read the project and answer; change nothing | `--permission-mode plan` | the default read-only sandbox | none (as `agent_run`) |
-| `edit` | edit files in the project folder; run the commands of the allowlist | `--permission-mode acceptEdits`, and `--allowedTools` with the allowlist | `--sandbox workspace-write` | in `ask`; none in `trusted` |
-| `full` | anything the owner can | `--dangerously-skip-permissions` | the sandbox of full access and the flag that bypasses approval (S36 names both) | in every mode but full control; never rememberable |
+| `plan` | read the project and answer; change nothing | `--permission-mode plan` | the default read-only sandbox | the first call of each conversation (section 4) |
+| `edit` | edit files in the project folder; run the commands of the allowlist | `--permission-mode acceptEdits`, and `--allowedTools` with the allowlist | `--sandbox workspace-write` | the first call of each conversation, and every call from voice |
+| owner's, `skipPermissions` (S36) | anything the owner can | `--dangerously-skip-permissions` | the sandbox of full access and the flag that bypasses approval (S36 names both) | every call, in every mode but full control; never rememberable |
+
+There is no built-in `full` profile: a coder that skips its own checks is a profile the owner makes and
+marks on the screen. S35 builds the flag's path (`CoderProfile.skip_permissions`, false for every built-in, and
+tests that no argv of a built-in holds such a flag) and nothing that sets it.
 
 - `plan` and `edit` also pass `--permission-prompts none` (as `claude --help` spells it
   on the machine): what would prompt is denied instead of waited for, a question to the
@@ -160,9 +219,12 @@ A profile has a `tool` and a `mode`; the built-in of a tool and a mode is named
   `full` too; what Codex asks for in a folder it has not seen, and in a folder that is
   not a git repository. A row that does not hold is changed here, in the same session.
 - **The project** is a name from the `projects` list (`xdg::find_project` over the
-  roots of `settings.desktop.projectRoots`), never a path: the coder works in a folder
-  the owner declared. An unknown name is an error with the known names. A folder that
-  is `<config>`, `<data>` or inside them is refused with the reason above.
+  roots of `settings.desktop.projectRoots`): the coder works in a folder the owner declared. An
+  unknown name is an error with the known names. A **folder that is not a project** may be given as an
+  absolute path; the call is then marked destructive, so its card asks in every mode (full control
+  included) and by voice needs the explicit phrase: the owner approves that folder in the card.
+  Never allowed, however it is written (links are resolved first): `/`, the home folder itself,
+  `<config>`, `<data>`, anything inside them, and a folder that holds them (`~/.config`).
 - **The job** is the digest of the parent (2000 characters), then `Your job:` and the
   prompt (as `job_text` of `agents.md` section 2), then one fixed last paragraph: the
   coder was started by KAgent, the owner's agent; it never runs `git commit`, `git push`
@@ -204,11 +266,15 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
 - Input: `{description, prompt, project, profile?, background?}` (S37 adds `resume`,
   S38 `worktree`). `prompt` is one text or its lines (the S20 trap: the schema says
   `anyOf`), at most 16 000 characters.
-- Assessment by the profile's mode: `plan`: MUT, risk low, no approval, parallel-safe (as
-  `agent_run`: the call changes nothing by itself). `edit`: MUT, risk medium, rule key
-  `coder_run <profile> <project>`. `full`: `always_ask`, risk high. A profile that is
-  not known assesses as `full`, so a wrong name never lowers the bar; the call then is
-  an error. The job text goes through the destructive gate (`safety::looks_destructive`
+- Assessment (S35 decision: a run needs approval like a mutating tool, because the tool sees the
+  folder and its own files, even when it is read-only): every call is MUT, needs approval, rule key
+  `coder_run <profile> <project>`, and carries `ask_first` (`CallAssessment`): it asks the first time
+  in each conversation, in every mode but full control (a plain `trusted` mode does not skip it); an
+  "allow for this conversation" on the card covers the later calls of that conversation; from voice
+  and from an outside agent (MCP) it asks every time, whatever was allowed. Risk: low for `plan`,
+  medium for `edit`. A profile that skips the tool's checks, or that is not known, assesses
+  `always_ask` with risk high and is never rememberable, so a wrong name never lowers the bar; the call
+  then is an error. The job text goes through the destructive gate (`safety::looks_destructive`
   on the prompt): a job that reads like a destructive command asks in every mode, and by
   voice needs the explicit phrase. Read-only mode refuses every profile, and plan mode
   refuses the call (it is not research; the open question of `agents.md` section 2
@@ -217,9 +283,10 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
   up to 120 seconds and then answers the report, or the same object with a `note` (as
   `agent_run` answers).
 - Errors the model can fix (no child is made): the description or the prompt is missing
-  or too long; `project` is unknown; `profile` is unknown; the binary is not installed;
-  the rate cap; the folder is KAgent's own; the launcher is missing ("coding agents are
-  not available in this process"). Read-only mode is the engine's denial.
+  or too long; `project` is unknown; `profile` is unknown; the tool is not installed (the message has
+  the install link) or not supported (it names the option its help lacks); the rate cap; the folder is
+  one of section 3's never-allowed; the launcher is missing ("coding agents are not available in this
+  process"). Read-only mode is the engine's denial.
 - On the MCP server the tool answers what `agent_run` answers there (S35 reads
   `kagentd/src/mcp.rs` and follows it).
 - The description of the tool is tuned with raw replays of the local model, as S31
@@ -235,14 +302,17 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
 
 A typed section (config.md section 11): `defaultProfile` (default `claude-edit`),
 `timeoutMin` (1..1440, default 60), `launchesPerMinute` (1..30, default 6),
-`loginShell` (default false), `claudeBinary` (default empty; else an absolute path).
-S36 adds `codexBinary`; S38 the three notification keys.
+`loginShell` (default false), `claudeBinary`, `agyBinary`, `opencodeBinary` (default empty; else an
+absolute path). S36 adds `codexBinary`; S38 the three notification keys. All of `coders.*` is protected
+in the `settings` tool (it decides which program runs and for how long).
 
 Settings -> **Coding agents** (`coders`, group "Agent capabilities", after Subagents):
 
-- S35: one row per tool: found with its path and version, or "not installed"; **Test**
-  (section 6); then the rows of the section (default profile, timeout, starts per
-  minute, login shell, the binary).
+- S35: one row per tool with its state: installed (path and version), "not installed" with
+  the install link, "not supported" with the missing option, and Codex as "comes with S36";
+  **Test** (section 6) on a tool that is installed; the shipped profiles (name, tool, mode, what
+  it may do); then the rows of the section (default profile, time limit, starts per minute, login
+  shell, the binary of each tool). The page has no switch that skips a tool's checks.
 - S36: the profiles (the built-ins marked) and their editor (name, description, tool,
   mode, model, effort, allowlist, extra words, environment, prompt), Delete; an invalid
   file with its reason.
@@ -390,10 +460,19 @@ one exists; a test says which kind its fixture is.
   gets its group killed and both sessions their line; `loginShell` runs through the
   shell; the redactor runs over the report and the transcript.
 - S35, tool and settings (`tools/coders.rs`, `coders/settings.rs`): the assessment of
-  each mode in each permission mode; an unknown profile assesses as `full`; an unknown
-  project, a folder of KAgent, a missing binary and the rate cap are errors and start
-  nothing; the job carries the digest and the last paragraph; the section's defaults,
-  ranges, typo suggestion and refusal on load.
+  each mode in each permission mode (first call asks, the conversation's allowance covers the later
+  ones, voice and MCP always ask, a folder outside the projects is destructive); an unknown profile
+  assesses `always_ask`, risk high; an unknown project, a folder of KAgent, `/`, the home folder, a
+  missing or unsupported tool and the rate cap are errors and start nothing; the job carries the
+  digest and the last paragraph; the section's defaults, ranges, typo suggestion and refusal on load;
+  no argv of a built-in profile holds a flag that skips a tool's checks; no `coders.*` key is free in
+  the `settings` tool.
+- S35, the other adapters (`coders/agy.rs`, `coders/opencode.rs`, fixtures marked "not recorded"):
+  the command uses only options the probe requires; the stream becomes events; the plain-output way
+  out of `agy`; OpenCode's permission JSON per mode; a version whose help lacks an option is "not
+  supported" and starts nothing.
+- S35, the child's environment (`coders/tests.rs`): a run's environment holds no `KAGENT*` name, no
+  provider key and no token value of the daemon's environment, only the allow list.
 - S36: the Codex adapter on recorded lines (each item type, `turn.failed`, `error`);
   the profile files (every field, each refusal of `args` and `env`, an invalid file
   listed); the routes' status codes; `<config>/coders` is protected.
@@ -405,3 +484,37 @@ one exists; a test says which kind its fixture is.
   notification by each rule.
 - S39: a `coder` task starts a run and records its report; the approval policy `deny`
   and `wait` under `edit`; delivery; the timeout.
+
+## 12. A coder as a worker of a workflow (W4; `workflows.md` section 2)
+
+A step may be `worker: {kind: coder, profile: <coder profile>}`. The engine starts the step's
+worker through `Agent::start_coder` as a child of the run's session, exactly as a subagent worker
+is started, so the queue, the limit, Stop, the kill switch, the board's worker card and the
+`subagentUpdated` events are the same. What differs:
+
+- The profile is a coder profile (`claude-plan`, `agy-edit`, ...). A planner or reviewer step
+  must name a `plan` profile (it cannot change anything, as for subagents); an implementer step
+  may name `edit`. A profile that skips the tool's checks is refused in a workflow.
+- The tool must be installed and supported when the run starts: otherwise `POST /api/runs`
+  refuses it with the message of section 4 ("Claude Code is not installed: install it (<link>)
+  and log in..."), and a run that is already going ends that task `failed` with the same words.
+- The folder is the run's project (already one of the owner's projects).
+- The approval: starting a run of workflows is the owner's card already (`workflow_run`, with the
+  workers named), so a coder worker of it asks nothing more; it stays inside the profile's mode.
+- The coder's progress on the board comes from its stream (`ChildView.lastAction`, `files`, `tail`):
+  the current action, the files it touched and the last lines it wrote; not from a screen.
+- A round 2 (findings sent back) cannot continue the coder's conversation (resume is S37): a new run
+  of the same profile starts with the first job and the findings. The reviewer sees the diff as before.
+- A coder that ends on its tool's usage limit ends the task `failed` with "usage limit reached: ...".
+  Parking until the limit resets is W5.
+
+## 13. What works on a coder run: see, tell, interrupt (`steering.md`)
+
+| | Works on a coder run? |
+|---|---|
+| See (`subagentUpdated`, the Agents card, the worker pane) | Yes: the last action, the files touched, the tail of its messages, the transcript of its session. |
+| Stop (`agent_stop`, the card's Stop, the kill switch) | Yes: the process group is killed. |
+| Tell, as steering at the next model request (`agent_tell`, `POST /api/agents/:id/message`) | No. The tool has one job on its stdin and no channel for a second message; the route answers 409 "a coding agent cannot be told something while it works: stop it and start again, or wait for its report". |
+| Interrupt (`interrupt: true`) | No, for the same reason: the same 409. Stop is the way. |
+
+The worker pane shows these two as disabled with that reason.

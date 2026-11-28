@@ -56,6 +56,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Agent capabilities | `skills` | Skills | `skills.md` section 9 | S20 |
 | Agent capabilities | `memory` | Memory | `memory.md` section 7 | S25 |
 | Agent capabilities | `agents` | Subagents | Profiles and concurrency (`agents.md`) | S31 |
+| Agent capabilities | `coders` | Coding agents | Each tool with its state, the shipped profiles, the time limit (`coders.md` section 5) | S35 |
 | Agent capabilities | `tools` | Tools and permissions | Permission mode, always-allow rules, per-tool overrides, tool groups for chat and for MCP, the contracts table (today's Tools view) | S19 |
 | Agent capabilities | `tasks` | Automations | The defaults of `settings.tasks`: approval policy, delivery, time limit (`timeoutMin`), runs at once (`maxConcurrent`) | v0.0.2 |
 | Agent capabilities | `hooks` | Hooks | `hooks.md` section 7 | S32 |
