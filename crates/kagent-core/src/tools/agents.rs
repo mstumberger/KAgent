@@ -81,6 +81,7 @@ impl AgentAccess {
         registry.register(Arc::new(AgentStop::new(self.clone())));
         registry.register(Arc::new(AgentList::new(self.clone())));
         registry.register(Arc::new(super::agent_tell::AgentTell::new(self.clone())));
+        registry.register(Arc::new(super::coders::CoderRun::new(self.clone())));
     }
 
     fn run_wait(&self) -> Duration {
@@ -107,7 +108,7 @@ impl AgentAccess {
 
 /// One text, or its lines (as `skill_save.body`, tools.md section 17): Ollama drops a tool
 /// call whose long argument it cannot parse (S20).
-fn text_or_lines<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+pub(super) fn text_or_lines<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     use serde::de::Error;
     match Value::deserialize(d)? {
         Value::String(text) => Ok(text),
@@ -121,7 +122,7 @@ fn text_or_lines<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Er
 }
 
 /// Wait until the child ended, the time is up, or the calling turn is cancelled.
-async fn wait_for(agent: &Arc<Agent>, parent: &str, id: &str, limit: Duration, cancel: &CancellationToken) -> Option<(ChildView, End)> {
+pub(super) async fn wait_for(agent: &Arc<Agent>, parent: &str, id: &str, limit: Duration, cancel: &CancellationToken) -> Option<(ChildView, End)> {
     let end = Instant::now() + limit;
     loop {
         let (view, ended, _) = agent.child_of(parent, id)?;
