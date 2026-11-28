@@ -182,6 +182,27 @@ async def chooser_checks(env, results, theme):
     results[f"{t}: a locked model cannot be picked: the chooser stays open and nothing is saved"] = await page.js("!!document.querySelector('.mc')") and len([c for c in calls() if "/model" in c]) == before
 
 
+TOTALS = {"requests": 12, "inputTokens": 30000, "outputTokens": 4000}
+
+
+def usage_of(pid, name, limits=(), **kw):
+    ls = list(limits)
+    return dict({"id": pid, "name": name, "local": False, "limits": ls, "tightest": ls[0] if ls else None, "today": TOTALS, "month": {"requests": 340, "inputTokens": 900000, "outputTokens": 120000},
+                 "models": [], "knownLimits": [], "checkedAt": None}, **kw)
+
+
+async def credit_checks(env, results, theme):
+    """The credit of an OpenRouter key is a limit in dollars from the provider (usage.md section 10)."""
+    page = env.page
+    t = theme
+    credit = {"id": "credit", "name": "Credit", "used": 940, "total": 1000, "unit": "usd", "resetsAt": None, "source": "provider", "level": "nearlyOut"}
+    await open_models(env, theme, [provider("openrouter", "OpenRouter", [row("a/b")], api="anthropic-messages", base="https://openrouter.ai/api")], usage={"providers": [usage_of("openrouter", "OpenRouter", [credit])]})
+    await page.until("!!document.querySelector('.ub')", "the Usage block")
+    results[f"{t}: a key's credit is a bar in dollars: $9.40 / $10.00, 94 %"] = await page.js("(() => { const l = document.querySelector('.ub .uc-limit[data-limit=credit]'); return !!l && l.querySelector('.uc-amount').textContent === '$9.40 / $10.00' && l.querySelector('.uc-pct').textContent === '94 %'; })()")
+    results[f"{t}: it says it is a balance that does not reset, and that the provider said it"] = await page.js("(() => { const m = document.querySelector('.ub .uc-limit[data-limit=credit] .uc-meta').textContent; return m.includes('a balance: it does not reset') && m.includes('from the provider'); })()")
+    await page.shot(f"credit-{theme}")
+
+
 async def memory_checks(env, results, theme):
     page = env.page
     t = theme
@@ -209,6 +230,7 @@ async def main():
             await memory_checks(env, results, theme)
             await opencode_checks(env, results, theme)
             await chooser_checks(env, results, theme)
+            await credit_checks(env, results, theme)
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

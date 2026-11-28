@@ -340,6 +340,7 @@ async fn run() -> anyhow::Result<()> {
     }
     // Usage and limits (usage.md): the providers client reports every answer to the hub.
     let usage = usage::UsageHub::open(&paths.data, providers.clone(), settings_arc.clone(), events.clone());
+    usage.refresh_credits_in_background();
     let _ = usage_cell.set(usage.clone());
     let tickets = tickets::Tickets::new(paths.data.join("tickets"), events.clone());
     let _ = tickets_cell.set(tickets.clone());

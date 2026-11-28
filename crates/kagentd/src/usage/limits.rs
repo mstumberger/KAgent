@@ -13,10 +13,15 @@ const NO_RESET_TTL_MIN: i64 = 10;
 struct Entry {
     limit: Limit,
     seen: DateTime<Utc>,
+    /// Stays until it is replaced (a key's credit, which is asked for on its own schedule).
+    sticky: bool,
 }
 
 impl Entry {
     fn alive(&self, now: DateTime<Utc>) -> bool {
+        if self.sticky {
+            return true;
+        }
         match self.limit.resets() {
             Some(reset) => reset > now,
             None => now - self.seen < Duration::minutes(NO_RESET_TTL_MIN),
@@ -53,7 +58,20 @@ impl LimitStore {
             state.checked = Some(seen);
         }
         for limit in limits {
-            state.entries.insert(limit.id.clone(), Entry { limit, seen });
+            state.entries.insert(limit.id.clone(), Entry { limit, seen, sticky: false });
+        }
+        before != state.levels(seen)
+    }
+
+    /// The credit of a key at `seen` (`None`: the key has no cap now). It stays until the next answer of the credit endpoint, whatever
+    /// the answers of the chat requests say. `true` when its level changed.
+    pub fn set_credit(&self, provider: &str, limit: Option<Limit>, seen: DateTime<Utc>) -> bool {
+        let mut all = self.inner.lock().unwrap();
+        let state = all.entry(provider.to_string()).or_default();
+        let before = state.levels(seen);
+        state.entries.remove("credit");
+        if let Some(limit) = limit {
+            state.entries.insert(limit.id.clone(), Entry { limit, seen, sticky: true });
         }
         before != state.levels(seen)
     }
