@@ -376,15 +376,20 @@ Settings section `coders`, typed like the others:
 | `coders.timeoutMin` | 1..1440 |
 | `coders.launchesPerMinute` | 1..30 |
 | `coders.loginShell` | boolean: the tool runs through a login shell (`coders.md` section 1) |
-| `coders.claudeBinary`, `coders.codexBinary` | empty (the name on `PATH`) or an absolute path (else 400, and refused on load); `codexBinary` from S36 |
+| `coders.claudeBinary`, `coders.agyBinary`, `coders.opencodeBinary`, `coders.codexBinary` | empty (the name on `PATH`) or an absolute path (else 400, and refused on load); `codexBinary` from S36 |
+
+Every `coders.*` key is protected in the `settings` tool (`settings_tool/keys.rs`). There is no key
+that skips a tool's own permission checks; that flag belongs to a profile file the owner makes (S36).
 | `coders.notifyDesktop`, `coders.notifyTelegram` | boolean (S38; default true and false) |
 | `coders.notifyAfterMin` | 0..120 (S38; default 2) |
 
-Paths: a run record `<data>/coders/<childId>.json` for each running coder run, removed
-when it ended (`coders.md` section 2); the profiles of the owner
+Paths: a run record `<data>/coders/<childId>.json` for each running coder run (`id`, `pid`, `startedAt`,
+`daemonPid`, `parent`, `title`, `profile`, `project`, `command`), removed when it ended (`coders.md`
+section 2); the profiles of the owner
 `<config>/coders/<name>.md` (S36), a folder protected like `<config>/agents`.
 
-Session meta: the session of a coder run carries `coder`; every other session has none:
+Session meta: the session of a coder run carries `coder`; every other session has none (`tool` is
+`claude`, `agy` or `opencode`; `sessionId` is the tool's own conversation id, set when its stream says it):
 
 ```json
 "coder": {"tool": "claude", "sessionId": "<the tool's own conversation id>",
@@ -508,7 +513,7 @@ that `write_file` or `edit_file` wrote (the text before is the backup of the und
 Spec: `workflows.md`.
 
 - `<config>/workflows/<name>.yaml`: a definition (`workflows.md` section 2), read when a workflow is listed or started, so a file
-  edited by hand counts at once. The name is the file's. A file with a shipped name, a `kind: coder` worker, a profile that does not
+  edited by hand counts at once. The name is the file's. A file with a shipped name, a profile that does not
   exist or any other error is not used and is listed with its reason by `GET /api/workflows`. The agent has no tool that writes here.
   The shipped definitions are built into the daemon (`workflows/*.yaml` in the source tree).
 - `<data>/runs/<runId>/`: `run.json` (mode 0600, atomic write, the whole run with a copy of its definition), `plan.json`, `plan.md`,

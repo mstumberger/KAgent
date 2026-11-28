@@ -1,13 +1,12 @@
 # Workers and workflows: runs, the loop and the board
 
-Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication) and W3 (the board). Not built here: coding agents as
-workers (`kind: coder`, W4), park and continue after a usage limit and a worktree per task (W5), the Settings page for
-workflows and schedules (W6). A definition with `kind: coder` is refused on load with "coding agents as workers are not
-built yet (kind: coder); use kind: subagent".
+Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
+`coders.md` section 12). Not built here: park and continue after a usage limit and a worktree per task (W5), the Settings page
+for workflows and schedules (W6).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
-yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: here always a
-subagent of KAgent (`agents.md`), with any provider's model. The words are in `GLOSSARY.md`.
+yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
+subagent of KAgent (`agents.md`), with any provider's model, or from W4 a coding agent (`coders.md`). The words are in `GLOSSARY.md`.
 
 ## 1. Names
 
@@ -54,7 +53,8 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
 
 - `name` (`^[a-z0-9][a-z0-9-]{0,63}$`, equal to the file name), `description` (1..300), `steps` (1..8).
 - A step: `id` (same pattern as a name, unique), `role` (`planner`, `implementer`, `reviewer`, `orchestrator`), `worker`
-  (`{kind: subagent, profile: <name>}`; required for the three worker roles, absent for `orchestrator`), `model` (a ref
+  (`{kind: subagent, profile: <name>}` or `{kind: coder, profile: <coder profile>}`; required for the three worker roles, absent
+  for `orchestrator`), `model` (a ref
   `<providerId>::<modelId>`), `gate` (`owner`; planner only), `for_each` (`task`; implementer and reviewer only), `parallel`
   (1..8, implementer only, default 1), `on_changes` (reviewer only: `back_to` an earlier implementer step, `max_rounds` 1..5,
   `then: owner`), `do` (`summary`; orchestrator only). `output` and `isolation` are accepted for the plan's sake as `plan` and
@@ -63,9 +63,14 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
   reviewer needs `on_changes` when an implementer exists; a reviewer without an implementer reviews the working tree once
   (`review-only`). An implementer without `for_each` is refused. A planner without an implementer is `plan-only`.
 - A reviewer equal to the implementer (same profile and same model) is refused: "a review by the same model is not a review".
-- Profiles are those of `agents.md` plus the three role profiles (section 3.1). An unknown profile is refused on load.
+- Profiles are those of `agents.md` plus the three role profiles (section 3.1) for `kind: subagent`, and the coder profiles
+  (`coders.md` section 3: `claude-plan`, `claude-edit`, `agy-*`, `opencode-*`) for `kind: coder`. An unknown profile is refused on
+  load. A coder profile that skips the tool's checks is refused in a workflow, and a planner or reviewer step needs a `plan` profile.
+  Whether the tool is installed is not a property of the file: a run whose coder tool is not installed or not supported is refused
+  when it starts, with the install link (`coders.md` section 12).
 - Shipped: `plan-implement-review`, `implement-review` (no planner: the job is the one task), `plan-only` (ends at the approved
-  plan), `review-only` (a reviewer reads the working tree against the last commit and reports).
+  plan), `review-only` (a reviewer reads the working tree against the last commit and reports), and from W4
+  `implement-review-coder` (Claude Code is the implementer with `claude-edit`, a subagent reviews it).
 
 ## 3. The run
 
@@ -238,6 +243,9 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
   name, state, first line of the report, age).
 - **New run**: pick a workflow (its description and workers shown), a project (the open conversation's by default), type the
   goal, optional ticket key; Start posts `POST /api/runs`.
+- The worker card of a **coder** (right panel and worker tab) shows its tool, its current action, the files it touched (changed ones
+  marked) and the tail of its messages, read from its stream (`ChildView.lastAction`, `files`, `tail`); Stop works; the message
+  box is disabled with the reason of `coders.md` section 13 (see and Stop work on a coder, tell and interrupt do not).
 - A click on a task opens its worker tab (the steering pane of `steering.md`: transcript, what it is doing, the message box); the
   worker list on the right opens them too. The plan approval is a card on the Plan tab and the run opens on that tab while it waits.
 - Keyboard: every list item is a button or a link in tab order, arrow keys move in the tree, Enter opens, Escape closes a
@@ -246,7 +254,7 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 ## 9. Files
 
 `crates/kagent-core/src/workflow/{mod, yaml, definition, shipped, model, plan, verdict, prompts, roles, store, git, report,
-engine, control, drive, task, worker, mailbox}.rs`, `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
+engine, control, drive, task, worker, mailbox}.rs` (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
 `crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`.
 
 ## 10. Tests

@@ -1,7 +1,7 @@
 # Steering: see, correct and interrupt a running subagent
 
-Status: v0.0.3, stage I3 (plan `plans/tickets-and-steering.md` section 4, local), for today's subagents only
-(`agents.md`). Not built: workflow workers, "went off" signals, related-work detection, reprioritising (I5).
+Status: v0.0.3, stage I3 (plan `plans/tickets-and-steering.md` section 4, local), for today's subagents
+(`agents.md`). A coding agent (`coders.md`) is a child too: see and Stop work on it, tell and interrupt do not (section 2a). Not built: workflow workers, "went off" signals, related-work detection, reprioritising (I5).
 
 ## 1. The three verbs
 
@@ -49,6 +49,15 @@ optional and absent when empty:
 tool call as its name and summary; a result as its status and the first 300 characters), a steering message as `kind: steer`.
 The tool output goes through the daemon's redactor (`token-guard.md`). `todo` is the child's own list (`plan-todo.md`
 section 1).
+
+## 2a. A coding agent as a worker (`coders.md` sections 2 and 13)
+
+The card of a coder run is fed from its stream, not from KAgent's tool calls: `last_action` is the tool's current call ("Edit:
+src/lib.rs"), `files` are the paths its edit and read calls named, and `tail` holds the last six lines it wrote (each cut at 300
+characters, after the redactor). **See** and **Stop** work. **Tell** and **Interrupt** do not: the tool has one job on its stdin and
+no channel for a second message, so `POST /api/agents/:id/message` and `agent_tell` answer 409 and an error "a coding agent
+cannot be told something while it works: stop it and start again, or wait for its report", and the pane's box is disabled with
+that reason.
 
 ## 3. Correct: `POST /api/agents/:id/message {text, interrupt: bool}`
 
