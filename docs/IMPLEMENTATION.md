@@ -3524,6 +3524,59 @@ Stages H1 to H4 of `plans/ui-shell.md` (local). Seven commits on `v0.0.3`. Decis
 - **Not verified**: no call with a key was made; every adapter and route is untested against its real service, including the allowance object (its shape is a
   guess: a total with what is left), OpenRouter's cost on the Anthropic-style path, and the paths of OpenCode Go.
 
+### Session 2026-11-28 (v0.0.3: coding agents, S35 with Antigravity and OpenCode, and W4; `specs/coders.md`)
+
+Seven commits on `v0.0.3` (the spec first). No real run of any coding tool was made: every fixture is written from documentation and `--help`,
+and a test starts a shell script, never a tool. Decisions:
+
+- **One runner, one adapter per tool.** `coders/runner.rs` (process, limits, record, transcript) is the same for `claude`, `agy` and `opencode`; an
+  `Adapter` (`coders/adapter.rs`) is a thin table: command, install link, the options its help must print, the arguments of a run, a line of stdout as
+  `Event`s, a plain-text way out, the words of a usage limit. The adapters are registered in `coders/adapters.rs` (the daemon's table); a test registers
+  a `Fake`. `CoderTool` is in the core with three tools; Codex is listed by the page as `comes_with_s36` and has no adapter.
+- **A tool is "installed" only when its help prints what the adapter passes.** `probe.rs` runs `--version` and the help (never a job). A version that does
+  not is "not supported" and `admit` refuses it with the missing option and the install link: never a guess run. This is the guard of the OpenCode adapter,
+  which was written from documentation only (the command is not installed on this machine).
+- **Confirmed and not.** `claude`: every option of the run was read in `claude --help` 2.1.332 (`-p`, `--output-format`, `--verbose`, `--session-id`,
+  `--permission-mode`, `--permission-prompts none`, `--settings`, `--allowedTools`, `--model`); the stream is the documented one. `agy`: `--print`,
+  `--output-format stream-json`, `--mode plan|accept-edits`, `--model`, `--settings` are in `agy --help` 1.5.18; its stream format and whether the job may come
+  on stdin are NOT in the help: the adapter assumes the envelope of Claude Code's (its flags mirror it) and a run that prints no such line and exits 0 reports
+  its plain output, so the worst case is no progress, not a lost answer. `opencode`: `run --format json --agent plan|build --model`, the job on stdin and
+  `OPENCODE_PERMISSION` are from documentation only; the stream has no result line, so the last text of a run that exited 0 without an `error` line is the
+  answer. Antigravity is run through its official command only; no private API (`plans/providers-and-quota.md` section 2).
+- **Safety, in code.** No shipped profile has a flag that skips a tool's checks (`skip_permissions` is false for every built-in; each adapter test and
+  `the_built_in_profiles_of_every_tool_never_skip_a_tools_checks` look at the argv and the environment); the flag path exists only for a profile the owner makes
+  (S36). All of `coders.*` is protected in the `settings` tool. This replaces the built-in `full` profile of the first spec text.
+- **Approval.** `CallAssessment.ask_first` (new): a run asks the first time in each conversation in every mode but full control in chat, an allowance of
+  that conversation (`allowSession`) covers the later calls, and from voice and from an outside agent it asks every time. This is stricter than the first spec
+  text (a `plan` run needed no card; `trusted` skipped the card of `edit`). A profile that skips the checks or is unknown is `always_ask`, risk high. A folder
+  that is not a project, or a job that looks destructive, makes the call destructive (asks in every mode, voice needs the phrase): that is "the folder the
+  owner approved in the card". MCP does not list the `coders` group unless `mcpToolGroups` names it, and a call from an outside agent asks anyway.
+- **Folder rule** (`coders/folder.rs`): never `/`, the home folder itself, `<config>`, `<data>`, anything inside them, or a folder that holds them; links are
+  resolved first. `project` is a name, or an absolute path (outside the projects: the card above).
+- **Environment** (`coders/env.rs`): a short allow list (PATH, HOME, locale, XDG folders, the session bus, proxy and certificates), nothing of `KAGENT*` and no name with
+  `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`. The Test passes `claude` its login by its own files; `loginShell` is the way for the rest. A systemd scope per
+  run (`systemd-run --user --scope`, when under systemd), its own process group, a time limit (`coders.timeoutMin`), TERM then KILL on Stop, the kill switch,
+  the delete of the parent and daemon exit; the record `<data>/coders/<id>.json` is settled at the next start (the pid is checked to still be that tool).
+- **A coder child runs no KAgent turn**, so `Job.text` is unused for it and the child holds its `CoderJob`; its card is fed by `Agent::coder_call`, `coder_said`
+  and `coder_session_id`, and `ChildView` gained `tool` and `tail`. See and Stop work; tell and interrupt answer 409 (`TellError::Coder`).
+- **Output is data.** Every text passes the redactor before it is stored or reported; text that looks like an instruction is stored as the tool's own and
+  starts nothing (`text_that_looks_like_an_instruction_...`).
+- **W4.** `Definition::parse` takes a profile check per kind. A coder step: the profile must be a coder profile, a planner or reviewer needs a `plan` profile, no
+  `model` on the step, never a profile that skips the checks; the engine refuses a run whose tool is not installed or not supported when it starts, with the
+  install link (`CoderLauncher::available`, new, counts nothing; `admit` is `available` plus the cap). A round 2 starts a new coder run (resume is S37) with the
+  findings in its first message; the mailbox never sends to a coder. A usage limit fails the task with "usage limit reached: ..." (parking is W5). The shipped
+  `implement-review-coder` uses `claude-edit` for the implementer and the `reviewer` subagent.
+- **Tool wording.** The raw replays of `coder_run` with `qwen2.5:7b-instruct` (7 tools, English): "Use Claude Code to add a unit test ..." and 4 more prompts
+  that name a tool call it 6 of 6 times each (30 of 30); research prompts still call `agent_run` 6 of 6 (two calls each). A prompt in Slovenian made no call
+  at all (as the other tools). The first wording called it 3 of 6 for "opencode" and 0 of 6 for "Antigravity"; the sentence "Call it whenever the request names ..." fixed both.
+- **Changed on purpose** in existing checks: `hinted_groups("Write to the Claude Code console ...")` now also hints `coders`; the shipped workflows are five
+  (`implement-review-coder`); the workflow rig and the catalog test use a kind-aware profile check and the old "not built yet" refusal is "no coding agent profile".
+  `test-picker-web.py` waits for the reason of a gone model (a race with `GET /api/providers` that showed at 105 of 106 on this build).
+- **Not verified (the owner's):** every real run (Claude Code's `edit` and `plan` behaviour with the deny paths and `--permission-prompts none`, that `claude`
+  can log in from the daemon, `agy` reading the job from stdin and printing the assumed stream, OpenCode once installed), the install links, the Test of the page,
+  and `scripts/test-live.py` (port 7878 is the owner's daemon).
+- **Files:** `coders/` is 16 files; `tests.rs` has `tests_scope.rs`, `tests_claude.rs` and `tests_others.rs` beside it.
+
 ## F. Progress
 
 - [x] S0 compile drafts
@@ -3567,8 +3620,8 @@ Follow-up after phase 4
 
 - [x] S34 token guard (items 1 to 3 automatic; item 4 is seen at the first start under systemd; section E)
 
-Phase 5 (planned 2026-11-27, not started; the order is the dependency order)
-- [ ] S35 coding agents: runs and Claude Code
+Phase 5 (planned 2026-11-27; S35 built on v0.0.3 with Antigravity and OpenCode and the coder step W4; the order is the dependency order)
+- [x] S35 coding agents: runs and Claude Code, with Antigravity and OpenCode on the same runner (`specs/coders.md` sections 0 to 6, 10 to 13; items 0 to 4 and 8 checked, items 5, 6 and 9 are the owner's, with the real tools; section E, 2026-11-28)
 - [ ] S36 Codex and the profiles of the owner
 - [ ] S37 history, resume and the terminal
 - [ ] S38 worktree, review and notifications
