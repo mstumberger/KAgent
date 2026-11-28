@@ -17,7 +17,7 @@ use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContr
 /// How long `coder_run` with `background: false` waits (as `agent_run`).
 const RUN_WAIT: Duration = children::RUN_WAIT;
 
-const DESCRIPTION: &str = "Hand a programming job in one project folder to a coding agent (Claude Code, Antigravity, OpenCode): implement, fix a bug, refactor, add a test, review code. Not for this machine's settings or apps (use the other tools), and not for plain research (agent_run). `prompt` holds the whole job; `profile` says which tool and what it may do (claude-plan reads and answers, claude-edit edits and runs tests; agy-* for Antigravity, opencode-* for OpenCode). For N jobs make N calls in one answer. The report arrives later as a message that starts with [Agent ...]. The owner approves each run.";
+const DESCRIPTION: &str = "Hand a programming job in one project folder to a coding agent (Claude Code, Antigravity, OpenCode): implement, fix a bug, refactor, add a test, review code. Call it whenever the request names Claude Code, Antigravity (agy) or OpenCode, or asks to write or change code in a project. Not for this machine's settings or apps (use the other tools), and not for plain research (agent_run). `prompt` holds the whole job; `profile` says which tool and what it may do (claude-plan reads and answers, claude-edit edits and runs tests; agy-* for Antigravity, opencode-* for OpenCode). For N jobs make N calls in one answer. The report arrives later as a message that starts with [Agent ...]. The owner approves each run.";
 
 pub struct CoderRun {
     contract: ToolContract,

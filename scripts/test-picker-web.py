@@ -245,6 +245,8 @@ async def main():
             results["gone: the trigger is in the signal colour with the reason in its title"] = await page.js("(() => { const b = document.querySelector('.mm-trigger'); return b.classList.contains('gone') && b.title.includes('switched off'); })()")
             await page.js("document.querySelector('.mm-trigger').click()")
             await page.until("!!document.querySelector('.mm-pop')", "open gone")
+            # The reason is read from /api/providers after the menu opens ("not available" until then): wait for it.
+            await page.until("(document.querySelector('.mc-kept .pop-hint') || {}).textContent === 'model switched off'", "the reason of the gone model")
             results["gone: its row is above Default, disabled, with the reason and a check"] = await page.js("(() => { const k = document.querySelector('.mc-kept'); return k.classList.contains('off') && k.querySelector('.pop-text').textContent === 'gone-model' && k.querySelector('.pop-hint').textContent === 'model switched off' && !!k.querySelector('.pop-check') && !document.querySelector('.mc-none .pop-check') && k.compareDocumentPosition(document.querySelector('.mc-none')) & Node.DOCUMENT_POSITION_FOLLOWING; })()")
             before = len(calls())
             await page.js("document.querySelector('.mc-kept').click()")

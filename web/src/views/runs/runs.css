@@ -110,3 +110,5 @@
   .rn-table { display: block; overflow-x: auto; }
   .rn-panel:has(.pane-subagent) { height: 60vh; }
 }
+/* A coding agent as a worker (coders.md section 12): its action, files and the tail of its messages under its line. */
+.rn-worker .coder-live { margin: -2px 4px 6px 12px; color: var(--dim); }
