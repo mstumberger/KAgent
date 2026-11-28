@@ -12,9 +12,9 @@ use serde_json::json;
 use super::*;
 use crate::bots::settings::CODE_TTL;
 use crate::bots::cards;
-use crate::bots::fakes::{eventually, press, text, voice, FakeAgent, FakeApi, FakeTranscriber, GateClock};
+use crate::bots::buttons::Action;
+use crate::bots::fakes::{eventually, last_data, press, text, voice, FakeAgent, FakeApi, FakeTranscriber, GateClock};
 use crate::bots::telegram::turns::final_text;
-use crate::bots::telegram_api::Button;
 use crate::bots::{Status, TurnEnd};
 
 pub(super) const CHAT: i64 = 42;
@@ -320,50 +320,83 @@ async fn the_commands_of_the_chat_start_no_turn() {
     assert!(r.agent.sends().is_empty());
 }
 
-/// Scenario S29 item 4: Allow once resolves the card; "Already" for one that is gone.
+fn allow_deny(request: &str) -> Vec<Vec<(String, Action)>> {
+    vec![vec![
+        ("Allow once".to_string(), Action::Approval { request: request.into(), allow: true }),
+        ("Deny".to_string(), Action::Approval { request: request.into(), allow: false }),
+    ]]
+}
+
+/// Scenario S29 item 4: Allow once resolves the card; a press that stands for nothing does nothing.
 #[tokio::test]
 async fn allow_once_and_deny_answer_a_card_the_bot_sent_and_nothing_else() {
     let r = paired();
     let request = "6f1c2a0e-9b7d-4c3e-8a2f-0d1e2f3a4b5c";
-    // A press that names a card the bot never sent: nobody waits for it.
+    let answered = |n: usize| r.api.answered.lock().unwrap()[n].1.clone();
+    // A press of a button the bot never made: nothing happens.
     r.bot.handle(&press(1, CHAT, 500, &format!("a:{request}:allow")), now(0)).await;
-    assert_eq!(*r.api.answered.lock().unwrap(), [("cb1".to_string(), Some("Already resolved".to_string()))]);
+    r.bot.handle(&press(2, CHAT, 500, "t:00000000000000000000"), now(0)).await;
+    assert_eq!((answered(0).as_deref(), answered(1).as_deref()), (Some("This button has expired."), Some("This button has expired.")));
     assert!(r.agent.resolved().is_empty() && r.api.sent().is_empty());
 
     // A card the bot sent: Allow once resolves it and the message shows it.
     r.agent.pending.lock().unwrap().push(card(request, false, false));
-    r.bot.card(CHAT, request, "KAgent needs your approval\n\nTool: shell", Keyboard::row([Button { text: "Allow once".into(), callback_data: cards::approval_data(request, true) }])).await.unwrap();
+    r.bot.card(CHAT, request, "KAgent needs your approval\n\nTool: shell", allow_deny(request)).await.unwrap();
     let message = r.api.last_id();
-    r.bot.handle(&press(2, CHAT, message, &cards::approval_data(request, true)), now(0)).await;
+    let (allow, deny) = (last_data(&r.api, "Allow once").unwrap(), last_data(&r.api, "Deny").unwrap());
+    // Another message's id, another chat: the token is for this message in this chat.
+    r.bot.handle(&press(3, CHAT, message + 5, &allow), now(0)).await;
+    assert_eq!(answered(2).as_deref(), Some("This button has expired."));
+    assert!(r.agent.resolved().is_empty(), "a button under another message does nothing");
+    r.bot.handle(&press(4, CHAT, message, &allow), now(0)).await;
     assert_eq!(r.agent.resolved(), [(request.to_string(), ApprovalDecision::AllowOnce)]);
-    assert_eq!(r.api.texts(), ["KAgent needs your approval\n\nTool: shell", "KAgent needs your approval\n\nTool: shell\n\nAllowed once from Telegram."]);
-    assert_eq!(r.api.answered.lock().unwrap()[1], ("cb2".to_string(), Some("Allowed once".to_string())));
-    // Pressed again: already resolved, and nothing more is edited.
-    r.bot.handle(&press(3, CHAT, message, &cards::approval_data(request, true)), now(0)).await;
-    assert_eq!((r.api.answered.lock().unwrap()[2].1.as_deref(), r.api.sent().len()), (Some("Already resolved"), 2));
+    assert_eq!(r.api.texts()[1..], ["KAgent needs your approval\n\nTool: shell\n\nAllowed once from Telegram."]);
+    assert_eq!(answered(3).as_deref(), Some("Allowed once"));
+    // Replayed, either button: the token was used up, nothing is resolved twice, nothing is edited.
+    for (id, data) in [(5, &allow), (6, &deny)] {
+        r.bot.handle(&press(id, CHAT, message, data), now(0)).await;
+    }
+    assert_eq!((answered(4).as_deref(), answered(5).as_deref(), r.api.sent().len(), r.agent.resolved().len()), (Some("This button has expired."), Some("This button has expired."), 2, 1));
 
     // Deny.
     r.agent.pending.lock().unwrap().push(card("r2", false, false));
-    r.bot.card(CHAT, "r2", "card two", Keyboard::row([])).await.unwrap();
-    r.bot.handle(&press(4, CHAT, r.api.last_id(), "a:r2:deny"), now(0)).await;
+    r.bot.card(CHAT, "r2", "card two", allow_deny("r2")).await.unwrap();
+    r.bot.handle(&press(7, CHAT, r.api.last_id(), &last_data(&r.api, "Deny").unwrap()), now(0)).await;
     assert_eq!(r.agent.resolved()[1], ("r2".to_string(), ApprovalDecision::Deny { reason: Some("denied from Telegram".into()) }));
     assert_eq!(r.api.texts()[3], "card two\n\nDenied from Telegram.");
 
     // Acknowledge an alert the bot pushed.
-    r.bot.card(CHAT, &cards::ack_data("alr_1"), "KAgent alert (high): hot", Keyboard::row([])).await.unwrap();
-    r.bot.handle(&press(5, CHAT, r.api.last_id(), "ack:alr_1"), now(0)).await;
+    r.bot.card(CHAT, &cards::ack_key("alr_1"), "KAgent alert (high): hot", vec![vec![("Ack".to_string(), Action::Ack { alert: "alr_1".into() })]]).await.unwrap();
+    r.bot.handle(&press(8, CHAT, r.api.last_id(), &last_data(&r.api, "Ack").unwrap()), now(0)).await;
     assert_eq!(*r.agent.acked.lock().unwrap(), ["alr_1".to_string()]);
     assert_eq!(r.api.texts()[5], "KAgent alert (high): hot\n\nAcknowledged from Telegram.");
 
-    // A press from another chat is dropped before anything else.
-    r.bot.handle(&press(6, 43, message, "a:r3:allow"), now(0)).await;
-    assert_eq!(r.api.answered.lock().unwrap().len(), 5);
-    // "Always" is no button of this bot.
-    r.bot.handle(&press(7, CHAT, message, "a:r3:always"), now(0)).await;
-    assert_eq!(r.api.answered.lock().unwrap()[5], ("cb7".to_string(), Some("This button is not one of mine.".to_string())));
+    // A press from another chat is dropped before anything else, and so is one of a token made for this chat.
+    let n = r.api.answered.lock().unwrap().len();
+    r.bot.card(CHAT, "r5", "card five", allow_deny("r5")).await.unwrap();
+    r.agent.pending.lock().unwrap().push(card("r5", false, false));
+    let stolen = last_data(&r.api, "Allow once").unwrap();
+    r.bot.handle(&press(9, 43, r.api.last_id(), &stolen), now(0)).await;
+    assert_eq!((r.api.answered.lock().unwrap().len(), r.agent.resolved().len()), (n, 2), "a stranger's press gets nothing, not even an answer");
 
-    // A card answered on the desktop a moment ago.
-    r.bot.card(CHAT, "r4", "card four", Keyboard::row([])).await.unwrap();
-    r.bot.handle(&press(8, CHAT, r.api.last_id(), "a:r4:allow"), now(0)).await;
-    assert_eq!((r.api.texts()[7].as_str(), r.api.answered.lock().unwrap()[6].1.as_deref()), ("card four\n\nAlready resolved.", Some("Already resolved")));
+    // A card answered on the desktop a moment ago: its message keeps the buttons, and a press says so.
+    r.bot.card(CHAT, "r4", "card four", allow_deny("r4")).await.unwrap();
+    let allow4 = last_data(&r.api, "Allow once").unwrap();
+    r.bot.card_gone("r4");
+    r.bot.handle(&press(10, CHAT, r.api.last_id(), &allow4), now(0)).await;
+    assert_eq!(r.api.answered.lock().unwrap()[n].1.as_deref(), Some("Already resolved"));
+    assert_eq!(r.api.texts().last().unwrap(), "card four", "nothing is edited");
+}
+
+/// A token is good for its time only: the bot's clock decides.
+#[tokio::test]
+async fn a_button_expires() {
+    let r = paired();
+    r.agent.pending.lock().unwrap().push(card("r1", false, false));
+    r.bot.card(CHAT, "r1", "card", allow_deny("r1")).await.unwrap();
+    let allow = last_data(&r.api, "Allow once").unwrap();
+    r._clock.advance(crate::bots::buttons::CARD_TTL + Duration::from_secs(1));
+    r.bot.handle(&press(1, CHAT, r.api.last_id(), &allow), now(0)).await;
+    assert_eq!(r.api.answered.lock().unwrap()[0].1.as_deref(), Some("This button has expired."));
+    assert!(r.agent.resolved().is_empty());
 }

@@ -219,6 +219,16 @@ pub fn press(update_id: i64, chat: i64, message: i64, data: &str) -> Update {
     }
 }
 
+/// The `callback_data` of the button labelled `label` in `keyboard`.
+pub fn data(keyboard: &Keyboard, label: &str) -> Option<String> {
+    keyboard.0.iter().flatten().find(|button| button.text == label).map(|button| button.callback_data.clone())
+}
+
+/// The `callback_data` of the button `label` of the last message or edit that has a keyboard.
+pub fn last_data(api: &FakeApi, label: &str) -> Option<String> {
+    api.sent().iter().rev().find_map(|s| s.keyboard.as_ref().and_then(|k| data(k, label)))
+}
+
 /// Wait until `what` holds; false when it does not for 5 s. For what is not a message
 /// (the offset of the poller, a call on the agent).
 pub async fn eventually(mut what: impl FnMut() -> bool) -> bool {

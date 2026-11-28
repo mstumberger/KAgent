@@ -276,7 +276,7 @@ impl Agent {
             privileged: assessment.privileged,
             destructive: assessment.destructive,
             // A hook that asks is asked every time, and so is an outside agent's call: there is nothing to remember.
-            can_remember: !assessment.always_ask && !assessment.privileged && !assessment.destructive && hook_ask.is_none() && origin != Origin::Agent,
+            can_remember: !assessment.always_ask && !assessment.privileged && !assessment.destructive && hook_ask.is_none() && origin != Origin::Agent && origin != Origin::Telegram,
             rule_key: assessment.rule_key.clone(),
             preview,
         };
