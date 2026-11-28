@@ -120,6 +120,23 @@ pub fn touched(name: &str, input: &Value) -> Option<(String, bool)> {
 }
 
 
+/// A tool result's content as text: a string, or an array of `{type: text, text}`.
+pub fn content_text(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items.iter().filter_map(|i| i.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n"),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// The allowlist of the `edit` profiles (coders.md section 3), as the commands a tool may run without asking: program and
+/// the arguments that start the allowed call.
+pub const EDIT_COMMANDS: [&str; 17] = [
+    "cargo build", "cargo check", "cargo clippy", "cargo test", "go build", "go vet", "go test", "npm run build", "npm run lint", "npm test", "pnpm build", "pnpm lint", "pnpm test", "pytest", "git diff",
+    "git log", "git show",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
