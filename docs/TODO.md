@@ -181,3 +181,14 @@ first three are done first.
   groups it by cause with the evidence, fixes what needs no root after approval with
   a backup and an undo, and shows the exact commands for what needs root. It never
   runs `sudo` and never deletes a folder a process still uses.
+- [ ] A model library: every graphics card counted (one, several, or with part of a
+  model in RAM), a list of models that fit this machine plus the owner's own list,
+  search of Hugging Face with a dialog of the model's details and files, download
+  with resume and checksum into a folder the owner chooses (default `~/models`), and
+  registration with the local runtime so the model can be used at once.
+- [ ] Training (a new Settings tab): distill a skill into a local model. The owner
+  picks a teacher (any model KAgent can call), a student that this machine can train,
+  the sources of tasks and a name; KAgent generates samples within a budget, keeps
+  only those that compile and pass their tests in a sandbox, trains an adapter when
+  the graphics card is free, measures the new model against its base on held-out
+  tasks, and offers it for a job only when it is better.
