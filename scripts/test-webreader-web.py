@@ -66,6 +66,9 @@ async def checks(env, results, theme, w, h, full=True):
     # The stand-in keeps the settings the page saved for the life of the process: each run starts from none.
     for key in ("search", "web"):
         lib.STUB["settings"].pop(key, None)
+    # The real daemon (port 7878 free) keeps what the pass before saved: put the defaults back.
+    if not lib.STUB["on"]:
+        lib.daemon("PUT", "/api/settings", {"search": {"engines": ["duckduckgo", "reader"], "engine": "duckduckgo", "searxUrl": ""}, "web": {"reader": True, "readerSites": []}})
     await env.open(theme, ready=".web-engine", hash=HASH, open_error=None)
     await page.until("!document.querySelector('.web-engine input').disabled", "the settings loaded")
     results[f"{t}: the page is the Web section"] = await page.js("document.querySelector('.ui-section-head h2').textContent") == "Web"
