@@ -72,7 +72,7 @@ stays as it is.
 
 ### 3.1 Voice notes, in and out (T2, `voice-providers.md`)
 
-In. A voice note (or an audio file) is a message of the owner like any other: it passes the owner-only check of section 10 first, then
+In. A voice note is a message of the owner like any other: it passes the owner-only check of section 10 first, then
 the caps: at most 20 MB (Telegram's own download limit) and 300 seconds (`voice.duration`); over either, one line says so and nothing is
 downloaded. The file is downloaded from api.telegram.org (a plain relative path only) and sent as `audio/ogg` to the speech-to-text
 provider of `voice.sttProvider` (`Speech::transcribe`, the same provider as pipeline voice). Slovenian and English are the languages of
@@ -312,5 +312,5 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
 
 ## 13. Not built
 
-A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut. "more" for
+A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut; an audio file (not a voice note) is still "I cannot read attachments here yet." "more" for
 a long report as a file, and pinning the live message, are not built.

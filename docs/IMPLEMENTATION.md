@@ -3606,6 +3606,43 @@ Stages T1 and T3 of `plans/telegram.md` (local); T2 (voice through a provider) i
   owner's to turn off (the page says so; the check does not depend on them).
 - **Changed on purpose**: S29's tests of wrong codes, the second chat and the `a:...` button data (now tokens); the `/stop` command asks first.
 
+### Session 2026-11-29 (v0.0.3: voice providers, pipeline voice, Telegram voice notes; `specs/voice-providers.md`, `voice.md` section 15, `bots.md` section 3.1)
+
+Stages V1 and V3 of `plans/voice-providers.md` and T2 of `plans/telegram.md` (both local). Eight commits on `v0.0.3`. Decisions:
+
+- **No new crate, no new dependency.** The layer is `kagent-providers/src/voice/` (traits, catalog, the OpenAI-compatible adapter). A multipart body and 16-bit
+  WAV are written by hand (`multipart.rs`, `wav.rs`); Telegram's `sendVoice` uses the same multipart. Streaming speech to text and a streamed speech answer are not
+  built: an utterance goes whole, an answer goes as sentence pieces, each a short request.
+- **One adapter, three entries.** OpenAI, Groq and "a local server" are `OpenAiSpeech` at another base address; `catalog.json` has them (Groq speech to text
+  only). Every "Slovenian" cell is `unknown` and Groq's free tier is the plan's claim: none was checked against the provider's page. Loopback and private
+  addresses are allowed for the local entry only; the hosted bases are fixed and a redirect is never followed.
+- **Keys** are `kind=voice` items of the keyring (a 0600 file under `<config>` without one, or with `KAGENT_HOME`), loaded into memory at start, shown only as
+  `hasKey`, and cut out of a provider's message should it echo them. The provider, the address and the engine are protected keys; the model and voice are free.
+- **Counters**: one request of the provider `voice:<id>` and the model `stt:<model>` or `tts:<model>`, source `voice`, no tokens, only when answered; `GET /api/usage`
+  has `speech`. No limits and no ring for them.
+- **Pipeline voice shares the `/live` socket.** The daemon reads `voice.engine` when a session connects (`live/mod.rs` hands the socket to `live/pipeline/`); the
+  page changed only to show the engine, the waits and the new events. `brain::think` is the Brain's entry for both routed live voice and pipeline voice, so a
+  card answer, a stop phrase and the turn itself are one piece of code.
+- **Safety through the same functions**: `classify_think`, `classify_for`, `confirm::sentence`, `noise::not_sl_en`, `confirm::Repeats`, `approve::is_stop`. Two rules
+  are stricter than live voice on purpose: a noise fragment is held before the turn (the Brain's calls cannot be inspected before they raise a card), and the
+  repeat guard compares the words of utterances (the loop of a stuck microphone or an echo), not calls. An utterance heard while the screen is locked costs no
+  request. A barge-in mutes the rest of that answer, but the owner's answer to a card unmutes what the turn writes next (found by the scenario of a spoken yes).
+- **Timing** (stt, the Brain's first text, text to speech, the whole) is sent once per answer and logged; on the fake servers the whole is about 70 ms.
+- **Telegram**: the provider first; with none set the Gemini path of S29 still reads a note (an owner who has it keeps it), and with neither one line says where to
+  set a provider. 20 MB and 300 s caps before the download; another language than Slovenian or English is "I did not catch that."; the transcript is echoed as
+  `heard: ...` before the answer. A voice reply is `opus` (Ogg, which `sendVoice` takes) with `mp3` as the second try, made from the speakable form after the
+  daemon's redactor; the text always goes first and in full. Nothing is converted: a server that can make neither gives the text and one line. `telegram.voiceReplies`
+  is `whenSpoken` (default), `always`, `never`. Audio files (not voice notes) are still "I cannot read attachments".
+- **Not built**: V2 (engines KAgent downloads and runs), V4 (more providers, a second live voice), the spoken frame of a screen-watch hit in a pipeline session
+  (it is a notification), a spoken "stop" before the segmenter has heard the whole word (a barge-in needs 120 ms of voice).
+- **Changed on purpose**: `brain::think` and `chat_model_usable` are `pub(super)`; `resolve_target` moved to `live/session.rs` (mod.rs stays near 400 lines); S29's test of
+  a path that is not plain says "could not be downloaded"; the stand-in of `picker_web_lib.py` answers `/api/voice/providers` and `speech` of `/api/usage`;
+  `HELP` names the provider.
+- **Not verified** (the owner's): any real provider's answer (the fixtures are from documentation, not recorded), a real microphone and speaker, the echo of the speaker
+  into the microphone, Slovenian by voice, the latency of a real chain, Telegram's real `sendVoice`. `scripts/test-pipeline.py` ran against fakes on port 7878 when it was free.
+- **Files**: `live/pipeline/` is `mod`, `vad`, `speak`, `gate`, `voice`, `timing`, `tests`; `speech/` is `mod`, `keys`, `http`, `fake`, `tests`; `bots/voice_io.rs`;
+  `web/src/settings/speech/` and `web/src/settings/sections/Speech.tsx`; `scripts/test-speech-web.py`, `scripts/test-pipeline.py`.
+
 ## F. Progress
 
 - [x] S0 compile drafts
