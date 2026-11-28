@@ -24,7 +24,7 @@ use crate::settings::Settings;
 use crate::AppState;
 
 /// The four message formats, as `apiType` takes them.
-const API_TYPES: [&str; 4] = ["anthropic-messages", "openai-chat-completions", "openai-responses", "ollama-native"];
+const API_TYPES: [&str; 5] = ["anthropic-messages", "openai-chat-completions", "openai-responses", "ollama-native", "gemini-generate-content"];
 
 /// The fields of a model's `config` the API takes; another key is a typo.
 const CONFIG_FIELDS: [&str; 11] = [
