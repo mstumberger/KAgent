@@ -132,7 +132,9 @@ no tokens. A failed request is not counted. `GET /api/usage` has `speech: [{id, 
   becomes the plain sentence naming the provider; a server that is down; a server with no raw PCM is asked for WAV; every answered
   request is counted as `stt` or `tts` and a failed one is not; the key is in no answer of the API and cut out of a provider's message.
 - `settings_tool`: the provider, the address and the engine are protected; the model and voice are free.
-- Web (`scripts/test-speech-web.py`, headless Chrome with a fake microphone and the fake server of `scripts/fake_speech.py`): the card
-  in each state, the key never shown, a Test of each kind, the engine switch.
+- Web (`scripts/test-speech-web.py`, headless Chrome with a fake microphone; the routes of the card are mocked from the real `catalog.json`): the
+  card in each state, the key never shown, a Test of each kind, a failing Test, the engine switch and the Voice view of the pipeline (its engine
+  line, its details, an ignored utterance, a notice, a session that cannot start).
+- `scripts/test-pipeline.py`: the whole pipeline in a test daemon against a fake speech server and a fake chat model (`voice.md` section 15.6).
 - Not verified without the owner: a real provider's answer (the fixtures are from documentation), a real microphone and speaker,
   Slovenian quality.
