@@ -12,6 +12,7 @@ pub mod rules;
 pub mod sse;
 pub mod store;
 pub mod usage;
+pub mod voice;
 
 pub use client::ProvidersClient;
 pub use config::{ApiType, ProviderEntry, Template};

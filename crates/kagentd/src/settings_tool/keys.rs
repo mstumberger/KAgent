@@ -43,6 +43,12 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "voice.listenOnStart",
     "voice.listenOnStartIdleMinutes",
     "startup.greeting.spoken",
+    // voice-providers.md section 4: where what is said goes (a provider, its address) and which engine takes the microphone.
+    "voice.engine",
+    "voice.sttProvider",
+    "voice.sttUrl",
+    "voice.ttsProvider",
+    "voice.ttsUrl",
     "watchers.enabled",
     "watchers.disabled",
     // workflows.md section 3.4: how many runs of agents that change files go on unattended.

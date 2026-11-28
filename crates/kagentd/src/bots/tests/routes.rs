@@ -92,7 +92,7 @@ async fn the_settings_route_takes_the_six_keys_and_nothing_else() {
     let r = rig().await;
     let mut seen = r.events.subscribe();
     let err = refusal(r.bots.patch(json!({"enabled": true, "other": 1})));
-    assert_eq!((err.0, err.1, err.2.as_str()), (StatusCode::BAD_REQUEST, "invalid_input", "unknown key 'other': one of enabled, notifyAlerts, forwardApprovals, approvalForwardSec, allowPrivileged, notifyRuns"));
+    assert_eq!((err.0, err.1, err.2.as_str()), (StatusCode::BAD_REQUEST, "invalid_input", "unknown key 'other': one of enabled, notifyAlerts, forwardApprovals, approvalForwardSec, allowPrivileged, notifyRuns, voiceReplies"));
     assert!(r.bots.patch(json!("yes")).is_err(), "the patch must be an object");
     assert_eq!(refusal(r.bots.patch(json!({"approvalForwardSec": 601}))).2, "invalid settings.telegram: approvalForwardSec must be between 5 and 600, not 601");
     assert!(!r.bots.section().enabled, "a refused patch changes nothing");

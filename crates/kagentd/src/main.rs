@@ -7,6 +7,7 @@ mod bots;
 mod calendar;
 mod local_models;
 mod usage;
+mod speech;
 mod diff;
 mod gitref;
 mod tickets;
@@ -103,6 +104,8 @@ pub struct AppState {
     pub local_models: Arc<local_models::LocalModels>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
+    /// The voice providers (voice-providers.md): speech to text and text to speech, their keys and counters.
+    pub speech: Arc<speech::Speech>,
     /// Workflow runs (workflows.md): the engine, the definitions, behind `/api/runs` and the `workflow_*` tools.
     pub runs: Arc<runs::Runs>,
     /// The tickets of the projects (tickets.md): behind `/api/tickets` and the `tickets` tool.
@@ -345,6 +348,9 @@ async fn run() -> anyhow::Result<()> {
     let usage = usage::UsageHub::open(&paths.data, providers.clone(), settings_arc.clone(), events.clone());
     usage.refresh_credits_in_background();
     let _ = usage_cell.set(usage.clone());
+    // The voice providers (voice-providers.md): their keys are read into memory now.
+    let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
+    speech.load_keys().await;
     let tickets = tickets::Tickets::new(paths.data.join("tickets"), events.clone());
     let _ = tickets_cell.set(tickets.clone());
     // Hooks (hooks.md): the owner's own commands at the points of the agent's life. The agent
@@ -510,6 +516,7 @@ async fn run() -> anyhow::Result<()> {
         calendar,
         local_models,
         usage,
+        speech,
         tickets,
         runs,
         screen_watch,

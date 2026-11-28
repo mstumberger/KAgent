@@ -119,7 +119,7 @@ pub struct Known {
 }
 
 /// The keys `PUT /api/telegram` takes (config.md section 11).
-const FIELDS: [&str; 6] = ["enabled", "notifyAlerts", "forwardApprovals", "approvalForwardSec", "allowPrivileged", "notifyRuns"];
+const FIELDS: [&str; 7] = ["enabled", "notifyAlerts", "forwardApprovals", "approvalForwardSec", "allowPrivileged", "notifyRuns", "voiceReplies"];
 
 fn internal(e: anyhow::Error) -> HttpError {
     HttpError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("{e:#}"))
