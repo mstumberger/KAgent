@@ -890,7 +890,7 @@ class Env:
         server = Quiet(("127.0.0.1", PORT), Mock)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         profile = self.profile = tempfile.mkdtemp(prefix=f"{self.prefix}-chrome-")
-        self.chrome = subprocess.Popen(["google-chrome", "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
+        self.chrome = subprocess.Popen(["google-chrome", "--headless=new", "--mute-audio", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
                                         "--use-fake-ui-for-media-stream", "--no-first-run", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,820", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         tabs = []
         for _ in range(100):
