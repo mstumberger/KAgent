@@ -41,9 +41,9 @@ fn the_job_is_preceded_by_the_parents_digest_when_there_is_one() {
 fn render_says_how_a_child_is_and_what_it_answered() {
     // agents.md section 3: `[Agent "<description>" <done|failed|cancelled> in 42 s]`.
     let child = view(ChildStatus::Done);
-    let done = End { status: ChildStatus::Done, seconds: 42, output: "  The answer.  ".into(), error: None };
+    let done = End { status: ChildStatus::Done, seconds: 42, output: "  The answer.  ".into(), error: None, detail: String::new() };
     assert_eq!(render(&child, Some(&done), 100), "[Agent \"disk usage\" done in 42 s]\nagent c1, profile disk-audit\nThe answer.\n");
-    let failed = End { status: ChildStatus::Failed, seconds: 3, output: String::new(), error: Some("no chat model selected".into()) };
+    let failed = End { status: ChildStatus::Failed, seconds: 3, output: String::new(), error: Some("no chat model selected".into()), detail: String::new() };
     assert_eq!(render(&child, Some(&failed), 100), "[Agent \"disk usage\" failed in 3 s]\nagent c1, profile disk-audit\nerror: no chat model selected\n");
     assert!(render(&child, Some(&End { output: String::new(), ..done.clone() }), 100).contains("(it gave no answer)"), "a child that ended without an answer says so");
     // The output is cut at the limit, in characters, and says where to get more.
@@ -95,7 +95,7 @@ fn the_turns_a_parent_ran_on_its_own_are_counted_from_the_end() {
     assert_eq!(auto_turns(&with_owner), 0);
     assert_eq!(auto_turns(&[]), 0);
     // A task's result is delivered by the runner: its session is not woken.
-    let mut task = SessionMeta { id: "t".into(), title: String::new(), created_at: Utc::now(), updated_at: Utc::now(), message_count: 0, origin: SessionOrigin::Task, parent: None, summary: None, summary_upto: None, todo: Vec::new(), planning: false, approved_plan: None, model: None, reasoning_level: None, project: None, pinned: false, images_notice_shown: false, archived: false, renamed: false };
+    let mut task = SessionMeta { id: "t".into(), title: String::new(), created_at: Utc::now(), updated_at: Utc::now(), message_count: 0, origin: SessionOrigin::Task, parent: None, summary: None, summary_upto: None, todo: Vec::new(), planning: false, approved_plan: None, model: None, reasoning_level: None, project: None, pinned: false, images_notice_shown: false, archived: false, renamed: false, coder: None };
     assert!(!interactive(&task));
     task.origin = SessionOrigin::Chat;
     assert!(interactive(&task));

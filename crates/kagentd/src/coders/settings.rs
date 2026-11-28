@@ -1,0 +1,109 @@
+//! `settings.coders` (config.md section 11): the default profile, the time limit of a run, the start cap, the login shell and
+//! the binary of each tool. There is no key that skips a tool's own permission checks: that is a flag of a profile the owner made
+//! on the screen (S36), and the `settings` tool cannot reach it (`settings_tool/keys.rs` classifies every key here).
+
+use serde::{Deserialize, Serialize};
+
+use crate::sections::SectionError;
+use crate::settings::Settings;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CodersSection {
+    pub default_profile: String,
+    pub timeout_min: u32,
+    pub launches_per_minute: u32,
+    pub login_shell: bool,
+    pub claude_binary: String,
+    pub agy_binary: String,
+    pub opencode_binary: String,
+}
+
+impl Default for CodersSection {
+    fn default() -> Self {
+        Self { default_profile: "claude-edit".into(), timeout_min: 60, launches_per_minute: 6, login_shell: false, claude_binary: String::new(), agy_binary: String::new(), opencode_binary: String::new() }
+    }
+}
+
+fn bad(message: String) -> SectionError {
+    SectionError::Invalid { key: "coders".into(), message }
+}
+
+impl CodersSection {
+    pub fn validate(&self) -> Result<(), SectionError> {
+        if !(1..=1440).contains(&self.timeout_min) {
+            return Err(bad(format!("timeoutMin must be between 1 and 1440, not {}", self.timeout_min)));
+        }
+        if !(1..=30).contains(&self.launches_per_minute) {
+            return Err(bad(format!("launchesPerMinute must be between 1 and 30, not {}", self.launches_per_minute)));
+        }
+        if !valid_profile_name(&self.default_profile) {
+            return Err(bad(format!("defaultProfile '{}' is not a profile name (lower case letters, digits and hyphens)", self.default_profile)));
+        }
+        for (key, path) in [("claudeBinary", &self.claude_binary), ("agyBinary", &self.agy_binary), ("opencodeBinary", &self.opencode_binary)] {
+            if !path.is_empty() && !path.starts_with('/') {
+                return Err(bad(format!("{key} must be empty (the command on PATH) or an absolute path, not '{path}'")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The binary the owner chose for a tool; empty: the command on `PATH`.
+    pub fn binary(&self, tool: kagent_core::agent::children::CoderTool) -> &str {
+        use kagent_core::agent::children::CoderTool::*;
+        match tool {
+            Claude => &self.claude_binary,
+            Agy => &self.agy_binary,
+            Opencode => &self.opencode_binary,
+        }
+    }
+}
+
+/// `^[a-z0-9][a-z0-9-]{0,63}$`
+pub fn valid_profile_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 64 && chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+impl Settings {
+    pub fn coders_config(&self) -> CodersSection {
+        self.section::<CodersSection>("coders").unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_section_has_its_defaults_ranges_and_typo_suggestion() {
+        let mut s = Settings::defaults();
+        assert_eq!(s.coders_config(), CodersSection::default(), "a missing section has the defaults");
+        s.patch(json!({"coders": {"timeoutMin": 90, "claudeBinary": "/opt/claude"}})).unwrap();
+        assert_eq!((s.coders_config().timeout_min, s.coders_config().claude_binary.as_str()), (90, "/opt/claude"));
+        for (patch, why) in [
+            (json!({"timeoutMin": 0}), "timeoutMin must be between 1 and 1440, not 0"),
+            (json!({"timeoutMin": 1441}), "timeoutMin must be between 1 and 1440, not 1441"),
+            (json!({"launchesPerMinute": 31}), "launchesPerMinute must be between 1 and 30, not 31"),
+            (json!({"defaultProfile": "Claude Edit"}), "is not a profile name"),
+            (json!({"agyBinary": "agy"}), "agyBinary must be empty"),
+        ] {
+            let err = s.patch(json!({ "coders": patch })).unwrap_err().to_string();
+            assert!(err.contains(why), "{err}");
+        }
+        assert_eq!(s.coders_config().timeout_min, 90, "a rejected patch changes nothing");
+        assert!(s.patch(json!({"coders": {"timeoutMins": 5}})).unwrap_err().contains("did you mean \"timeoutMin\"?"));
+        let keys = serde_json::to_value(CodersSection::default()).unwrap();
+        assert!(keys.as_object().unwrap().keys().all(|k| !k.to_lowercase().contains("skip") && !k.to_lowercase().contains("danger")), "no key skips the tool's checks: {keys}");
+        assert!(s.patch(json!({"coders": 4})).unwrap_err().contains("settings.coders must be an object"));
+    }
+
+    #[test]
+    fn a_value_out_of_range_is_refused_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, json!({"coders": {"launchesPerMinute": 99}}).to_string()).unwrap();
+        assert!(Settings::load(&path).unwrap_err().to_string().ends_with("invalid settings.coders: launchesPerMinute must be between 1 and 30, not 99"));
+    }
+}

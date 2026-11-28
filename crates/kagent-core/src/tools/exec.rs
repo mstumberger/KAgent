@@ -172,7 +172,7 @@ pub fn running_process_groups() -> usize {
 
 /// Best-effort process-group kill: TERM first, KILL after 2 s (kill switch, S6). Also the
 /// path a background task is stopped on (tools/background.rs).
-pub(super) fn kill_group(pid: u32, signal: &str) {
+pub fn kill_group(pid: u32, signal: &str) {
     let pgid = format!("-{pid}");
     let _ = std::process::Command::new("kill")
         .args([format!("-{signal}").as_str(), pgid.as_str()])
@@ -235,4 +235,17 @@ mod tests {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0))
             .unwrap_or(0)
     }
+}
+
+/// Whether process group `pgid` has a member that still runs (a zombie is gone, it only waits to be reaped). Read from `/proc`:
+/// `kill -0` on a group answers "failed" on systems where the same `kill` delivers to it (seen with procps `kill`).
+pub fn group_alive(pgid: u32) -> bool {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return false };
+    entries.flatten().any(|entry| {
+        let Some(stat) = std::fs::read_to_string(entry.path().join("stat")).ok() else { return false };
+        // After the command name in brackets: state, parent pid, process group, ...
+        let mut fields = stat.rsplit_once(')').map(|(_, rest)| rest).unwrap_or_default().split_whitespace();
+        let state = fields.next().unwrap_or_default();
+        fields.nth(1) == Some(pgid.to_string().as_str()) && state != "Z"
+    })
 }

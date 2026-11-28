@@ -25,6 +25,8 @@ pub enum TellError {
     NotStarted,
     /// It ended.
     Ended(ChildStatus),
+    /// A coding agent takes one job on its stdin and no second message (coders.md section 13): stop it, or wait for its report.
+    Coder,
 }
 
 impl fmt::Display for TellError {
@@ -34,6 +36,7 @@ impl fmt::Display for TellError {
             Self::Invalid(why) => f.write_str(why),
             Self::NotStarted => f.write_str("the worker is still queued: it has not started, so it cannot read a message (stop it, or wait for it)"),
             Self::Ended(status) => write!(f, "the worker already ended ({})", status.label()),
+            Self::Coder => f.write_str("a coding agent cannot be told something while it works: stop it and start again, or wait for its report"),
         }
     }
 }
@@ -50,6 +53,9 @@ impl Agent {
         let (owner, view, _, _) = self.children.get(id).ok_or_else(|| TellError::Unknown(id.into()))?;
         if parent.is_some_and(|p| p != owner) {
             return Err(TellError::Unknown(id.into()));
+        }
+        if view.tool.is_some() && !view.status.ended() {
+            return Err(TellError::Coder);
         }
         match view.status {
             ChildStatus::Queued => return Err(TellError::NotStarted),

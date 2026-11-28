@@ -1,0 +1,163 @@
+//! Coder runs on `Agent` (coders.md section 2): start one as a child under the same queue and limit, show what the tool does on
+//! its card, end it (the adapter's verdict) and stop it. The process is the launcher's; tested in `tests/subagents/coder.rs` with
+//! a fake launcher.
+
+use std::sync::Arc;
+
+use tokio::sync::watch;
+
+use super::super::Agent;
+use super::registry::{Child, Job};
+use super::*;
+use crate::protocol::AgentEvent;
+use crate::session::SessionOrigin;
+
+/// A coder run says why it cannot start in plan mode: it is not research.
+pub const PLAN_CODER_DENIED: &str = "plan mode researches only: a coder run is not research (it reads and may edit a project folder). Leave plan mode first, or use agent_run with explore";
+
+impl Agent {
+    /// The daemon's launcher of coder runs; the first call wins nothing, the last one is kept (tests replace it).
+    pub fn set_coder_launcher(&self, launcher: Arc<dyn CoderLauncher>) {
+        self.children.set_launcher(launcher);
+    }
+
+    pub fn coder_launcher(&self) -> Option<Arc<dyn CoderLauncher>> {
+        self.children.launcher()
+    }
+
+    /// A coder profile by name, from the launcher.
+    pub fn coder_profile(&self, name: &str) -> Option<CoderProfile> {
+        self.coder_launcher()?.profiles().into_iter().find(|p| p.name == name)
+    }
+
+    /// Start a coder run of `req.parent` (coders.md section 2): a child session whose "turn" is a process of the launcher.
+    pub async fn start_coder(self: &Arc<Self>, req: CoderRequest) -> anyhow::Result<ChildView> {
+        let description = req.description.trim();
+        let prompt = req.prompt.trim();
+        if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
+            anyhow::bail!("the description of the job is needed: at most {MAX_DESCRIPTION_CHARS} characters");
+        }
+        if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
+            anyhow::bail!("the prompt of the job is needed: at most {MAX_PROMPT_CHARS} characters");
+        }
+        let launcher = self.coder_launcher().ok_or_else(|| anyhow::anyhow!("coding agents are not available in this process"))?;
+        let parent = self.store.meta(&req.parent).await.map_err(|_| anyhow::anyhow!("there is no session '{}' to start a coder run of", req.parent))?;
+        // The depth limit (coders.md section 2): a subagent cannot start a coder either.
+        if parent.origin == SessionOrigin::Subagent {
+            anyhow::bail!("a subagent cannot start a coder run: do the work with your own tools and end with a complete answer");
+        }
+        if parent.planning {
+            anyhow::bail!(PLAN_CODER_DENIED);
+        }
+        // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
+        launcher.admit(&req.profile).map_err(anyhow::Error::msg)?;
+        let state = self.state(&req.parent).await?;
+        let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
+        let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
+        // The run works in this folder (sidebar.md section 4.2: the card shows it), before anything is written.
+        meta.project = Some(req.project.to_string_lossy().to_string());
+        meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: None, profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: None });
+        self.store.save_meta(&meta).await?;
+        let id = meta.id;
+        self.state(&id).await?;
+        let mut view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
+        view.tool = Some(req.profile.tool.id().to_string());
+        let text = coder_job_text(&digest, prompt);
+        let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()) };
+        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job) };
+        let (run_now, view) = self.children.insert(child);
+        if run_now {
+            self.launch_coder(&id).await;
+        } else {
+            self.child_event(&req.parent, &view);
+        }
+        // A start that failed ended the child already.
+        Ok(self.children.get(&id).map_or(view, |(_, view, _, _)| view))
+    }
+
+    /// The process of a child that has its slot starts; one that cannot start ends as failed (the queue goes on where the
+    /// caller loops).
+    pub(super) async fn launch_coder(self: &Arc<Self>, id: &str) {
+        let Some(job) = self.children.take_coder(id) else { return };
+        if let Some(view) = self.children.started(id) {
+            if let Some((parent, _, _, _)) = self.children.get(id) {
+                self.child_event(&parent, &view);
+            }
+        }
+        let outcome = match self.coder_launcher() {
+            Some(launcher) => launcher.start(job),
+            None => Err("coding agents are not available in this process".into()),
+        };
+        if let Err(error) = outcome {
+            tracing::warn!(child = id, "coder run could not start: {error}");
+            // As a subagent whose turn cannot start: no `pump_children` here, the caller loops.
+            if let Some((parent, view, end)) = self.children.finish(id, ChildStatus::Failed, Some(error), String::new()) {
+                self.child_event(&parent, &view);
+                let _ = self.notify(&parent, &render(&view, Some(&end), MAX_OUTPUT_CHARS)).await;
+            }
+        }
+    }
+
+    /// The run ended as `end` says (coders.md section 2): the registry, the next of the queue, the parent, the event. A run
+    /// that is unknown, or ended already (stopped, then its last output arrived), changes nothing.
+    pub async fn coder_ended(self: &Arc<Self>, id: &str, end: CoderEnd) {
+        let status = if end.status == ChildStatus::Done { ChildStatus::Done } else { ChildStatus::Failed };
+        let Some((parent, view, report)) = self.children.finish_with(id, status, end.error, end.text.trim().to_string(), end.detail) else { return };
+        self.pump_children().await;
+        let _ = self.notify(&parent, &render(&view, Some(&report), MAX_OUTPUT_CHARS)).await;
+        self.child_event(&parent, &view);
+    }
+
+    /// Stop a running coder run: it ends as cancelled at once (the slot is free, the event goes), reports nothing, and the
+    /// launcher kills the process group.
+    pub(super) async fn stop_coder(self: &Arc<Self>, id: &str) {
+        let Some((parent, view, _)) = self.children.finish(id, ChildStatus::Cancelled, None, String::new()) else { return };
+        if let Some(launcher) = self.coder_launcher() {
+            launcher.stop(id);
+        }
+        self.pump_children().await;
+        self.child_event(&parent, &view);
+    }
+
+    /// The kill switch: every running coder run ends as cancelled and is killed. How many.
+    pub(crate) async fn cancel_running_coders(self: &Arc<Self>) -> usize {
+        let running = self.children.running_coders();
+        for id in &running {
+            self.stop_coder(id).await;
+        }
+        running.len()
+    }
+
+    /// The coder started a call (`ended` is `None`) or finished one: the card's last action and files. `touched` is the file
+    /// the call names, with whether it changes it.
+    pub fn coder_call(&self, id: &str, tool: &str, summary: &str, touched: Option<(String, bool)>, ended: Option<live::ActionStatus>) {
+        if let Some((parent, view)) = self.children.note_external(id, tool, summary, touched, ended) {
+            self.child_event(&parent, &view);
+        }
+    }
+
+    /// A line the coder wrote: the tail of its card.
+    pub fn coder_said(&self, id: &str, text: &str) {
+        if let Some((parent, view)) = self.children.push_tail(id, text) {
+            self.child_event(&parent, &view);
+        }
+    }
+
+    /// The tool's own conversation id, once it said it (`CoderMeta.session_id`).
+    pub async fn coder_session_id(&self, id: &str, tool_session: &str) {
+        let Ok(state) = self.state(id).await else { return };
+        let mut meta = state.meta.lock().await;
+        if let Some(coder) = meta.coder.as_mut() {
+            if coder.session_id.as_deref() != Some(tool_session) {
+                coder.session_id = Some(tool_session.to_string());
+                let _ = self.store.save_meta(&meta).await;
+                let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: meta.clone() });
+            }
+        }
+    }
+
+    /// The coder runs that wait or run, for `GET /api/coders`: the child's view and its parent.
+    pub fn coder_runs(&self) -> Vec<(String, ChildView)> {
+        self.children.coder_views()
+    }
+}

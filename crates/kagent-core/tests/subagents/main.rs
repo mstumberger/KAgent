@@ -8,6 +8,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod coder;
 mod rig;
 mod rules;
 mod steer;
