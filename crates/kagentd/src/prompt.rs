@@ -184,6 +184,12 @@ Available tools: {tools}.\n",
     out
 }
 
+/// The block of a turn that came from Telegram (bots.md section 10): a chat is read in a place
+/// other people may see over the owner's shoulder, so a file's content goes there only on request.
+pub fn telegram_block() -> &'static str {
+    "\nThis message came from Telegram: send the content of a file there only when the owner asked for that file in this message; otherwise say where the file is and summarise it.\n"
+}
+
 /// The block a turn gets when the user names a skill with `/<name>` (skills.md section
 /// 6): the skill's body, in every model request of that turn and in no other.
 pub fn skill_block(name: &str, body: &str) -> String {
