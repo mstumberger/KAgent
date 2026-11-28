@@ -397,7 +397,10 @@ lists under "Tests".
 4. Started with stdout that is not a terminal, `kagentd` prints no token (the journal of
    its first start under systemd shows the new line).
 
-## S35 coding agents: runs and Claude Code
+## S35 coding agents: runs and Claude Code (and Antigravity, OpenCode on the same runner)
+0. **[auto]** The adapters of `agy` and `opencode` on stream samples marked "not recorded"; the probe: a tool that
+   is not installed, installed, or whose help lacks an option (not supported, never started); Codex is listed as
+   "comes with S36". No run of any real tool is made by a test.
 1. **[auto]** `tests/subagents/coder.rs` and `children/external.rs`: the scenarios of
    `coders.md` section 11 (a run is a child; the report reaches an idle and a busy
    parent; stop, the kill switch and the delete of the parent; the depth limit).
@@ -405,8 +408,10 @@ lists under "Tests".
    subtype, a refused call, a stream without a result.
 3. **[auto]** The runner with a fake `claude`: process group, stdin, the timeout, stop,
    the run record, the recovery at start, the redactor.
-4. **[auto]** The assessment of each profile in each permission mode; an unknown
-   profile, project or binary, the folder of KAgent and the rate cap start nothing.
+4. **[auto]** The assessment of each profile in each permission mode (the first call of a conversation asks,
+   its allowance covers the later ones, voice and MCP always ask); an unknown profile, project or binary,
+   `/`, the home folder, the folder of KAgent and the rate cap start nothing; no built-in profile has a flag
+   that skips a tool's own checks; the environment of the child holds no token and no provider key.
 5. The owner: Settings -> Coding agents finds `claude` with its version; Test answers
    OK (it uses a little of the subscription). With the daemon's environment and, if
    that fails, with the login shell on.
@@ -417,8 +422,12 @@ lists under "Tests".
 7. "Use Claude Code to add a unit test for X in <project>": one card `claude-edit`; the
    child session shows its steps; the report arrives without a new message. (With the
    local qwen2.5:7b-instruct: to measure; a cloud model otherwise.)
-8. Headless Chrome: the card (queued, running, done), the read-only header of the coder
-   session, the Settings page at 1200x820 and 700x500.
+8. Headless Chrome (`scripts/test-coders-web.py`): the card (queued, running, done), the read-only header of
+   the coder session, the Settings page with each tool's state (installed, not installed with its link, not
+   supported, Codex as "comes with S36") at 1200x820 and 700x500.
+9. The owner (not verified by the stage agent): Antigravity: `agy` reads the job from stdin and prints the
+   stream assumed in `coders.md` section 1.1 (else its adapter changes); OpenCode, once installed: the page
+   shows it installed, and the Test answers.
 
 ## S36 Codex and profiles
 1. **[auto]** The Codex adapter on recorded lines: each item type, `turn.failed`,
@@ -876,7 +885,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 
 ## S-workflows Workers and workflows (workflows.md)
 1. **[auto]** Definitions: the YAML subset (maps, lists, flow, quotes, comments, errors with a line number); every rule names its field; `kind:
-   coder` and `isolation: worktree` are refused with a clear message; a reviewer equal to the implementer is refused; the four shipped
+   coder` with a profile that does not exist and `isolation: worktree` are refused with a clear message; a reviewer equal to the implementer is refused; the four shipped
    workflows are valid; a file with a shipped name is not used.
 2. **[auto]** The plan parser: valid, the last block wins, no block, bad JSON, a cycle, a duplicate id, an unknown dependency, 30 and 31 tasks. A
    malformed plan is sent back once to the same planner with what is wrong; a second one fails the run with the first problem.
@@ -906,3 +915,12 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
     in a temporary folder; the run ends `done`, or fails with a reason (a small model may not return a valid plan).
 13. The owner: say "run plan-implement-review on a small change in this project", approve the plan on the board, force one round of changes,
     and see the tickets of the tasks move.
+14. **[auto]** W4, a coder as a worker (`tests/workflow/coder.rs` with a fake launcher): `kind: coder` loads with a known coder profile and is
+    refused for an unknown one; a planner or reviewer coder step needs a `plan` profile; a run whose coder tool is not installed is refused at
+    start with the message and the link; the implementer step runs through `start_coder`, its report is the task's report, the files it touched
+    are the task's changed files; Stop ends the coder and the run; a round 2 starts a new coder run with the findings; a coder that ends on a
+    usage limit fails the task with "usage limit reached: ..."; the shipped `implement-review-coder` is valid.
+15. **[auto]** `scripts/test-coders-web.py` also: the worker card of a coder on the board shows its current action, the files it touched and the
+    tail of its messages, and Stop.
+16. The owner (not verified by the stage agent): `implement-review-coder` on a small change in a test repository, with Claude Code as the
+    implementer and a local reviewer.

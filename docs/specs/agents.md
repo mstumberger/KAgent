@@ -144,6 +144,12 @@ tool group, `maxIterations` outside 1..80 or a model the providers do not know),
   and not an approval, to be acknowledged in one sentence. The message never reaches the approval broker.
 - `agent_tell` is among the tools a subagent lacks (the depth rule) and it finds only the children of the calling session.
 
+## 6c. Coder runs (v0.0.3, `coders.md`)
+
+A run of a coding tool (Claude Code, Antigravity, OpenCode) is a child of this registry too: the same queue, limit, states,
+`subagentUpdated` events, Agents card, `agent_wait`, `agent_stop` and `agent_list`, the same report to the parent. Its "turn" is a
+process of the daemon (`CoderLauncher`), so its session runs no KAgent turn and takes no message.
+
 ## 6b. Workers of a workflow run (v0.0.3, `workflows.md`)
 
 A run's workers are subagents: `ChildRequest.worker` marks one (it is offered `report_progress` and `ask`), the parent is the run's own
