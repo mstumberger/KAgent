@@ -238,6 +238,14 @@ impl Bots {
         self.settings.read().unwrap().telegram_config()
     }
 
+    /// `text` without the bot token, whatever it is.
+    pub(crate) fn scrub(&self, text: &str) -> String {
+        match self.token.lock().unwrap().as_deref() {
+            Some(token) if !token.is_empty() => text.replace(token, "[redacted]"),
+            _ => text.to_string(),
+        }
+    }
+
     pub fn has_token(&self) -> bool {
         self.token.lock().unwrap().is_some()
     }

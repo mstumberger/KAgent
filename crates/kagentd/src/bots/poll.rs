@@ -157,7 +157,8 @@ impl Bots {
     /// The state every UI is told of (`telegramStatus`), when it changed. The detail of
     /// an error is kept as the last one.
     pub(crate) fn set_state(&self, status: PollState, detail: impl Into<String>) {
-        let detail = detail.into();
+        // Whatever Telegram or the network said, the token is not in it (bots.md section 10).
+        let detail = self.scrub(&detail.into());
         let changed = {
             let mut known = self.known.lock().unwrap();
             let changed = known.status != status || known.detail != detail;

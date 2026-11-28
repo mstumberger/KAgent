@@ -23,8 +23,12 @@ export interface TelegramStatus {
   botUsername: string | null;
   paired: boolean;
   chatId: number | null;
+  /** The owner: the account that paired. Null while nothing is paired; absent from an older daemon. */
+  owner?: { firstName: string; userId: number } | null;
   /** RFC 3339. */
   pairedAt: string | null;
+  /** Updates of strangers that were refused (bots.md section 10), and when the last one came (RFC 3339). Absent from an older daemon. */
+  strangers?: { count: number; lastAttempt: string | null };
   /** The last error of the poll, kept after the bot recovered; null when there was none. */
   lastError: string | null;
   pendingCode: PairingCode | null;
@@ -34,7 +38,7 @@ export interface TelegramStatus {
 
 export const telegramApi = {
   status: () => api.get<TelegramStatus>("/api/telegram"),
-  /** The five settings; the answer is the status after the change. */
+  /** The settings of the bot; the answer is the status after the change. */
   save: (patch: TelegramSettings) => api.put<TelegramStatus>("/api/telegram", patch),
   /** Kept only when Telegram knows the token; answers with the bot's username. */
   setToken: (token: string) => api.post<{ botUsername: string }>("/api/telegram/token", { token }),
