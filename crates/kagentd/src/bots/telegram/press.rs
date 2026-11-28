@@ -25,12 +25,13 @@ impl Bot {
         let answer = match taken {
             Ok(Action::Approval { request, allow }) => self.approve(chat, message.message_id, &request, allow).await,
             Ok(Action::Ack { alert }) => self.ack(chat, message.message_id, &alert).await,
+            Ok(Action::Menu(what)) => self.menu_press(chat, message.message_id, what).await,
             Err(why) => {
                 tracing::info!(?why, "telegram: a button press that stands for nothing is dropped");
                 EXPIRED.to_string()
             }
         };
-        if let Err(e) = self.api().answer_callback(&query.id, Some(&answer)).await {
+        if let Err(e) = self.api().answer_callback(&query.id, Some(answer.as_str()).filter(|a| !a.is_empty())).await {
             tracing::warn!("telegram: a button press could not be answered: {e}");
         }
     }

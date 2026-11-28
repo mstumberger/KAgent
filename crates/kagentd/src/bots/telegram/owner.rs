@@ -112,7 +112,7 @@ impl Bot {
             return self.forwarded(chat, m).await;
         }
         if let Some(text) = m.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-            return self.command(chat, m, command(text, &self.username()), now).await;
+            return self.command(chat, command(text, &self.username()), now).await;
         }
         if let Some(voice) = &m.voice {
             return self.voice(chat, voice).await;
@@ -128,35 +128,6 @@ impl Bot {
         match m.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             Some(text) => self.turn(chat, &format!("{FORWARDED}\n{text}")).await,
             None => self.say(chat, "I do not read forwarded files. Send the text, or the file itself.").await,
-        }
-    }
-
-    async fn command(self: &Arc<Self>, chat: i64, m: &Message, command: Command, now: SystemTime) {
-        let _ = m;
-        let _ = now;
-        match command {
-            Command::Other => tracing::info!(chat, "telegram: a command for another bot is dropped"),
-            Command::Start(_) => {
-                let p = self.paired();
-                let status = self.agent.status().await;
-                if let Some(p) = p {
-                    self.say(chat, &format!("Paired with @{} since {}.\n{}", self.username(), p.paired_at, super::status_text(&status))).await;
-                }
-            }
-            Command::Text(text) => self.turn(chat, &text).await,
-            Command::New => {
-                self.inner.lock().unwrap().session = None;
-                self.say(chat, "New session. The next message starts a fresh conversation.").await;
-            }
-            Command::Status => {
-                let status = self.agent.status().await;
-                self.say(chat, &super::status_text(&status)).await;
-            }
-            Command::Stop => {
-                let stopped = self.agent.stop_all().await;
-                self.say(chat, &format!("Stopped {stopped} running turn(s).")).await;
-            }
-            Command::Help => self.say(chat, super::HELP).await,
         }
     }
 }

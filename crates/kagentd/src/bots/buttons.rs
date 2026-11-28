@@ -14,9 +14,35 @@ pub enum Action {
     Approval { request: String, allow: bool },
     /// Acknowledge the alert.
     Ack { alert: String },
+    /// A button of the menu (bots.md section 11).
+    Menu(Menu),
+}
+
+/// What the buttons of the menu ask.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Menu {
+    /// A command by name, as if it was typed.
+    Command(&'static str),
+    /// A page of a list: `sessions`, `alerts`, `tickets`, `providers`, `models:<providerId>`.
+    Page { list: String, page: usize },
+    /// Make this conversation the one messages go to.
+    PickSession(String),
+    /// Set this model on the current conversation.
+    SetModel(String),
+    /// Open this alert in a new conversation.
+    Investigate(String),
+    /// Acknowledge this alert from the list.
+    AckAlert(String),
+    /// Stop every running turn (asked first).
+    StopAll,
+    /// Leave a question: nothing is done.
+    Dismiss,
 }
 
 /// How long a token is good.
+/// How long the buttons of a list or a question are good.
+pub const MENU_TTL: Duration = Duration::from_secs(15 * 60);
+/// And those of a card, a plan or a question of a worker.
 pub const CARD_TTL: Duration = Duration::from_secs(30 * 60);
 /// Tokens kept at most; the oldest groups go first.
 const MAX_GROUPS: usize = 512;

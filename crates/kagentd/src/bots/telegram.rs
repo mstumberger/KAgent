@@ -13,6 +13,7 @@ use kagent_core::protocol::AgentEvent;
 use tokio::sync::broadcast;
 
 use super::buttons::{Action, Buttons, CARD_TTL};
+pub use commands::{command, Command, COMMANDS, HELP};
 use super::format;
 use super::outgoing::{Outgoing, Redact};
 use super::settings::{Pairing, PairingCode, CODE_TTL};
@@ -34,45 +35,6 @@ pub const PAIRING_LOCK: Duration = Duration::from_secs(600);
 
 const WORKING: &str = "Working on it...";
 const NO_ANSWER: &str = "The agent gave no answer.";
-const HELP: &str = "Commands:\n/new - a new session\n/status - health, open alerts, running turns\n/stop - stop every running turn\n/help - this list\n\nAnything else goes to KAgent as a message. Voice notes are transcribed when a Gemini model is enabled.";
-
-/// What a message of the chat asks for. A command may name the bot (`/status@my_bot`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
-    Start(Option<String>),
-    New,
-    Status,
-    Stop,
-    Help,
-    /// Free text: a turn.
-    Text(String),
-    /// A command that names another bot.
-    Other,
-}
-
-/// `command(text, bot_username)`: the command of a message.
-pub fn command(text: &str, bot_username: &str) -> Command {
-    let text = text.trim();
-    let Some(after_slash) = text.strip_prefix('/') else {
-        return Command::Text(text.to_string());
-    };
-    let word = after_slash.split_whitespace().next().unwrap_or("");
-    let (name, bot) = word.split_once('@').unwrap_or((word, ""));
-    if !bot.is_empty() && !bot_username.is_empty() && !bot.eq_ignore_ascii_case(bot_username) {
-        return Command::Other;
-    }
-    let rest = &text[word.len() + 1..];
-    let arg = rest.split_whitespace().next();
-    match name {
-        "start" => Command::Start(arg.map(str::to_string)),
-        "new" => Command::New,
-        "status" => Command::Status,
-        "stop" => Command::Stop,
-        "help" => Command::Help,
-        _ => Command::Text(text.to_string()),
-    }
-}
-
 /// `/status`: the doctor score, the open alerts and the running turns.
 pub fn status_text(status: &super::Status) -> String {
     let doctor = match status.doctor {
@@ -112,6 +74,8 @@ struct Inner {
     strangers: Option<Strangers>,
     /// The buttons that may still be pressed.
     buttons: Buttons,
+    /// The chat the "/" menu was set for.
+    commands_for: Option<i64>,
     /// By session: the turn the chat is waiting for.
     working: HashMap<String, Working>,
     /// By key (a request id, or what `cards::ack_data` makes): the cards a press may still answer.
@@ -167,6 +131,7 @@ impl Bot {
     /// A new token: the bot talks to Telegram through this from now on.
     pub fn set_api(&self, api: Arc<dyn TelegramApi>) {
         *self.api.write().unwrap() = api;
+        self.inner.lock().unwrap().commands_for = None;
     }
 
     pub fn paired(&self) -> Option<Pairing> {
@@ -199,6 +164,7 @@ impl Bot {
         inner.session = None;
         inner.cards.clear();
         inner.buttons.forget_all();
+        inner.commands_for = None;
         // What a turn of his was waiting for goes with him: its answer is not sent (the send layer has no chat to send to).
         inner.working.clear();
         Ok(())
@@ -305,6 +271,8 @@ impl Bot {
     }
 }
 
+mod commands;
+mod menu;
 mod owner;
 mod pairing;
 mod press;

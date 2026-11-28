@@ -2,6 +2,7 @@
 //! thresholds, dedupe and cooldown, stores alerts, notifies, and feeds the UI/audit.
 
 mod investigate;
+pub use investigate::prompt as investigation_prompt;
 pub mod rules;
 pub mod sources;
 
