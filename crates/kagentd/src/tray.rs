@@ -266,13 +266,13 @@ fn layout(mode: Mode) -> Value {
 }
 
 /// Switch the app window and tell the page which layout to show.
-pub async fn set_window(st: &AppState, mode: Mode, autostart_voice: bool) {
-    set_window_with(st, mode, autostart_voice, None).await;
+pub async fn set_window(st: &AppState, mode: Mode) {
+    set_window_with(st, mode, None).await;
 }
 
 /// `set_window` with more in the address of a window that is started (`appwin::set_mode_with`).
-pub async fn set_window_with(st: &AppState, mode: Mode, autostart_voice: bool, extra: Option<&str>) {
-    if let Err(e) = st.windows.set_mode_with(mode, autostart_voice, extra).await {
+pub async fn set_window_with(st: &AppState, mode: Mode, extra: Option<&str>) {
+    if let Err(e) = st.windows.set_mode_with(mode, extra).await {
         tracing::warn!("window: {e}");
         return;
     }
@@ -291,17 +291,19 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             Ok(_) => {}
             Err(e) => tracing::warn!("tray: {e}"),
         },
-        Action::Window(m) => set_window(st, m, false).await,
+        Action::Window(m) => set_window(st, m).await,
         Action::OpenAlerts => {
-            set_window(st, Mode::Full, false).await;
+            set_window(st, Mode::Full).await;
             st.ui.command("show", json!({"view": "alerts"}));
         }
         Action::Listen => {
             if st.windows.running().await {
                 st.ui.command("voice_start", json!({"target": "app"}));
             } else {
-                // Not running: start as the widget and listen right away.
-                set_window(st, Mode::Compact, true).await;
+                // Not running: start as the widget and listen right away, by a marker of the daemon's own
+                // (voice.md section 14.3): the address holds no flag that could start the microphone.
+                let marker = st.listen_start.issue_manual(std::time::Instant::now());
+                set_window_with(st, Mode::Compact, Some(&format!("listen={marker}"))).await;
             }
         }
         Action::StopListening => {

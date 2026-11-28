@@ -198,6 +198,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/voice/levels", get(crate::voice_levels::http::levels))
         .route("/voice/demo", post(crate::voice_levels::http::demo))
         .route("/voice/listen-start", post(crate::listen_start::route))
+        .route("/voice/listen-marker", post(crate::listen_start::marker_route))
         .route("/browser/status", get(crate::browser::http::status))
         .route("/browser/attach/connect", post(crate::browser::http::connect))
         .route("/browser/attach/disconnect", post(crate::browser::http::disconnect))

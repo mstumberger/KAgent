@@ -56,7 +56,6 @@ function initialCompact(): boolean {
 function setCompactInUrl(compact: boolean) {
   const q = new URLSearchParams(location.search);
   q.delete("overlay");
-  q.delete("autostart");
   if (compact) q.set("compact", "");
   else q.delete("compact");
   const qs = q.toString().replace(/=(&|$)/g, "$1");
