@@ -282,7 +282,7 @@ Retention: delete `flows_5m` older than 14 days hourly. `bucket` = unix time / 3
 | plans | `<data>/plans/<sessionId>-<n>.md` |
 | widgets | `<data>/widgets/<sessionId>/<n>.html` |
 | background output | `<data>/task-out/<taskId>.log` |
-| Telegram pairing | `<config>/telegram.json` (0600): `{botUsername, chatId, userId, pairedAt}`; token in Secret Service (`app=kagent, kind=telegram, id=bot`), file fallback `<config>/telegram.secret` (0600) when `KAGENT_HOME` is set |
+| Telegram pairing | `<config>/telegram.json` (0600): `{botUsername, chatId, userId, firstName, pairedAt}` (the owner's private chat and user id), `<config>/telegram-strangers.json` (0600, `{count, last}`); token in Secret Service (`app=kagent, kind=telegram, id=bot`), file fallback `<config>/telegram.secret` (0600) when `KAGENT_HOME` is set |
 | Brave Search key | Secret Service (`app=kagent, kind=search, id=brave`), same file fallback `<config>/search.secret` |
 | Google Calendar connection (S45) | Secret Service (`app=kagent, kind=calendar, id=oauth`), file fallback `<config>/calendar.json` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{"clientSecret", "refreshToken", "account"}`. The access token is never stored. `calendar.md` section 1 |
 | Google Maps key (S45) | Secret Service (`app=kagent, kind=maps, id=places`), file fallback `<config>/maps.secret` (0600) |
