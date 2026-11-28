@@ -47,6 +47,9 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "watchers.disabled",
     // workflows.md section 3.4: how many runs of agents that change files go on unattended.
     "workflows",
+    // coders.md section 5: which program runs as a coding agent (the binary), for how long and with which profile; the permission
+    // checks of a tool are never skipped by a setting, and none of these keys can make that so.
+    "coders",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -96,6 +99,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("calendar", section::<crate::calendar::settings::CalendarSection>(s, "calendar")),
         ("screenWatch", section::<crate::screen_watch::ScreenWatchSection>(s, "screenWatch")),
         ("subagents", section::<crate::subagents::SubagentsSection>(s, "subagents")),
+        ("coders", section::<crate::coders::CodersSection>(s, "coders")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),

@@ -1,0 +1,164 @@
+//! What a run's lines become (coders.md section 2): messages in the child session, the card's last action, files and tail, and at
+//! the end the verdict. Every text passes the redactor before it is stored or reported. The tool's output is data: text in it that
+//! looks like an instruction is stored and shown, and nothing here acts on it.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use kagent_core::agent::children::live::ActionStatus;
+use kagent_core::agent::children::{cut, report_line, ChildStatus, CoderEnd, CoderTool};
+use kagent_core::agent::Agent;
+use kagent_core::protocol::{Message, ToolCall, Via};
+
+use super::adapter::{summary, touched, Adapter, Event, Verdict};
+
+pub type Redact = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+/// A tool result is stored cut at this many characters.
+pub const RESULT_CHARS: usize = 8_000;
+
+pub struct Feed {
+    agent: Arc<Agent>,
+    id: String,
+    redact: Redact,
+    adapter: Arc<dyn Adapter>,
+    pending: HashMap<String, ToolCall>,
+    final_verdict: Option<Verdict>,
+    last_text: String,
+    errors: Vec<String>,
+    turns: u64,
+    cost: Option<f64>,
+    model: String,
+    /// Lines of the stream that were understood, and the rest of stdout (plain text).
+    pub recognised: usize,
+    plain: String,
+    /// Events that were counted and not stored (reasoning, usage, unknown lines).
+    pub ignored: usize,
+}
+
+impl Feed {
+    pub fn new(agent: Arc<Agent>, id: String, redact: Redact, adapter: Arc<dyn Adapter>, model: String) -> Self {
+        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, model, recognised: 0, plain: String::new(), ignored: 0 }
+    }
+
+    /// One line of stdout.
+    pub async fn line(&mut self, line: &str) {
+        match self.adapter.parse_line(line) {
+            Some(events) => {
+                self.recognised += 1;
+                for event in events {
+                    self.event(event).await;
+                }
+            }
+            None => {
+                if self.plain.len() < 200_000 {
+                    self.plain.push_str(line);
+                    self.plain.push('\n');
+                }
+            }
+        }
+    }
+
+    async fn event(&mut self, event: Event) {
+        match event {
+            Event::Session(id) => self.agent.coder_session_id(&self.id, &id).await,
+            Event::Model(model) => self.model = model,
+            Event::Text(text) => {
+                let text = (self.redact)(text.trim());
+                if text.is_empty() {
+                    return;
+                }
+                self.last_text = text.clone();
+                self.agent.coder_said(&self.id, &text);
+                self.store(Message::assistant(text, vec![])).await;
+            }
+            Event::Call { id, name, input } => {
+                let line = (self.redact)(&summary(&name, &input));
+                self.agent.coder_call(&self.id, &name, &line, touched(&name, &input), None);
+                let call = ToolCall { id: id.clone(), name, input };
+                self.store(Message::assistant("", vec![call.clone()])).await;
+                self.pending.insert(id, call);
+            }
+            Event::Result { id, text, is_error } => {
+                let Some(call) = self.pending.remove(&id) else {
+                    self.ignored += 1;
+                    return;
+                };
+                let text = (self.redact)(cut(text.trim(), RESULT_CHARS));
+                let line = (self.redact)(&summary(&call.name, &call.input));
+                self.agent.coder_call(&self.id, &call.name, &line, None, Some(if is_error { ActionStatus::Error } else { ActionStatus::Done }));
+                self.store(Message::tool_result(&call, text, is_error)).await;
+            }
+            Event::Turn(cost) => {
+                self.turns += 1;
+                if let Some(c) = cost {
+                    *self.cost.get_or_insert(0.0) += c;
+                }
+            }
+            Event::Final(v) => self.final_verdict = Some(v),
+            Event::Error(message) => self.errors.push((self.redact)(&message)),
+            Event::Ignored => self.ignored += 1,
+        }
+    }
+
+    async fn store(&self, message: Message) {
+        if let Err(e) = self.agent.append_external(&self.id, vec![message]).await {
+            tracing::warn!(run = %self.id, "a coder run's message was not stored: {e:#}");
+        }
+    }
+
+    /// The job, as the first message of the session.
+    pub async fn job(&self, text: &str) {
+        self.store(Message::user(text).with_via(Via::Agent)).await;
+    }
+
+    /// The end of the run: the calls left without a result are closed in the transcript, and the verdict is made from what the
+    /// tool said, how the process ended and what it wrote to stderr.
+    pub async fn conclude(mut self, exit: Option<i32>, stderr: &str, tool: CoderTool, folder: &Path) -> CoderEnd {
+        let mut left: Vec<ToolCall> = self.pending.drain().map(|(_, c)| c).collect();
+        left.sort_by(|a, b| a.id.cmp(&b.id));
+        for call in &left {
+            self.store(Message::tool_result(call, "(the run ended before this call had a result)", true)).await;
+        }
+        let stderr_tail = (self.redact)(&tail(stderr, 2000));
+        let verdict = self.final_verdict.take().or_else(|| if self.recognised == 0 && exit == Some(0) { self.adapter.plain_verdict(&(self.redact)(&self.plain)) } else { None });
+        let mut v = match verdict {
+            Some(v) => v,
+            // A tool without a result line (OpenCode): the last text is the answer when it exited 0 and reported no error.
+            None if !self.adapter.has_result_line() && exit == Some(0) && self.errors.is_empty() && !self.last_text.is_empty() => Verdict { ok: true, text: self.last_text.clone(), ..Default::default() },
+            None => {
+                let why = if let Some(e) = self.errors.first() {
+                    e.clone()
+                } else if self.recognised == 0 && stderr_tail.is_empty() {
+                    "the tool printed nothing".to_string()
+                } else if exit == Some(0) {
+                    "the tool ended without a result".to_string()
+                } else {
+                    format!("the tool exited with {}{}", exit.map_or("a signal".to_string(), |c| format!("code {c}")), if stderr_tail.is_empty() { String::new() } else { format!(": {stderr_tail}") })
+                };
+                let limit = self.adapter.usage_limit(&why).or_else(|| self.adapter.usage_limit(&stderr_tail));
+                Verdict { ok: false, text: self.last_text.clone(), error: Some(why), limit, ..Default::default() }
+            }
+        };
+        if v.turns.is_none() && self.turns > 0 {
+            v.turns = Some(self.turns);
+        }
+        if v.cost.is_none() {
+            v.cost = self.cost;
+        }
+        v.text = (self.redact)(&v.text);
+        let detail = report_line(tool, &self.model, folder, v.turns, v.cost, &v.denied);
+        let error = match (&v.limit, &v.error) {
+            (Some(said), _) => Some(format!("usage limit reached: {said}")),
+            (None, e) => e.clone(),
+        };
+        CoderEnd { status: if v.ok { ChildStatus::Done } else { ChildStatus::Failed }, text: v.text, detail, error }
+    }
+}
+
+fn tail(text: &str, chars: usize) -> String {
+    let t = text.trim();
+    let n = t.chars().count();
+    if n <= chars { t.to_string() } else { t.chars().skip(n - chars).collect() }
+}

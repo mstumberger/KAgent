@@ -12,6 +12,9 @@ use crate::protocol::ToolCallStatus;
 pub const MAX_FILES: usize = 50;
 /// The owner's messages kept per worker (the newest).
 pub const MAX_STEERING: usize = 20;
+/// Lines of a coder's own messages kept on its card, and the longest of them (characters).
+pub const MAX_TAIL: usize = 6;
+pub const MAX_TAIL_LINE: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
