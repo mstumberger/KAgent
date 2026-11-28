@@ -142,6 +142,9 @@ export interface ModelRow {
   roles: string[];
   /** On: `config` holds only the overrides. Off: its six fields are the model's settings. */
   smart: boolean;
+  /** The model's own API format; null: the provider's (models.md section 11). */
+  apiType?: string | null;
+  effectiveApiType?: string;
   config: ModelConfigPatch;
   inherited: ResolvedModelConfig;
   effective: ResolvedModelConfig;

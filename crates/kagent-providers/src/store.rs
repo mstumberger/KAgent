@@ -3,6 +3,8 @@
 mod patch;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_api;
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -52,6 +54,11 @@ pub struct ResolvedModel {
 }
 
 impl ResolvedModel {
+    /// The API this model is called through: its own `apiType`, else the provider's (models.md section 11).
+    pub fn api_type(&self) -> ApiType {
+        self.model.api_type.unwrap_or(self.provider.api.api_type)
+    }
+
     /// A live (speech-to-speech) model by nature: it cannot answer text turns. The one
     /// place that decides it: the resolved config says so, every role the rules give is
     /// `live`, or the id reads as one (`discovery::roles_from_id`). The row's own roles
@@ -260,6 +267,8 @@ impl ProviderStore {
                 roles: if tpl.live_models.contains(m) { vec!["live".into()] } else { vec!["chat".into()] },
                 smart: true,
                 config: ModelConfigPatch::default(),
+                api_type: None,
+                details: None,
             })
             .collect();
         let entry = ProviderEntry {
@@ -315,7 +324,7 @@ impl ProviderStore {
     /// section 2).
     pub fn configs(&self, provider: &ProviderEntry, model: &ModelEntry) -> (ModelConfig, ModelConfig) {
         let at = |personal: &ModelConfigPatch, smart| {
-            resolve(&self.catalog, &model.id, provider.api.api_type.as_str(), &provider.api.base_url, &provider.template_id, personal, smart)
+            resolve(&self.catalog, &model.id, model.api_type.unwrap_or(provider.api.api_type).as_str(), &provider.api.base_url, &provider.template_id, personal, smart)
         };
         (at(&ModelConfigPatch::default(), true), at(&model.config, model.smart))
     }
@@ -395,6 +404,8 @@ impl ProviderStore {
                     "enabled": m.enabled,
                     "roles": m.roles,
                     "smart": m.smart,
+                    "apiType": m.api_type,
+                    "effectiveApiType": m.api_type.unwrap_or(p.api.api_type),
                     "config": m.config,
                     "inherited": inherited,
                     "effective": effective,

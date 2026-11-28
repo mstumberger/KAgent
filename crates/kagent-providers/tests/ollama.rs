@@ -38,6 +38,8 @@ async fn ollama_tool_round_trip() {
                         roles: vec!["chat".into()],
                         smart: true,
                         config: ModelConfigPatch::default(),
+                        api_type: None,
+                        details: None,
                     },
                 );
             }
