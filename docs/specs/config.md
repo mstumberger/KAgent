@@ -215,8 +215,10 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop`.
-- A `toolCall` record's `data` carries `origin` (v0.0.3): `chat`, `voice` or `agent` (a call
+- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram`.
+- A `telegram` record (v0.0.3, bots.md section 10) is `{event: stranger | paired | pairing refused | approval, ...}` with the sender's id, the chat
+  and the type of the update; never the text of a message.
+- A `toolCall` record's `data` carries `origin` (v0.0.3): `chat`, `voice`, `telegram` (a turn started by the owner's message there) or `agent` (a call
   of an outside agent through MCP, session `mcp`). The `approval` record's `via` is as
   before; the card of an `agent` call has a summary that starts "Outside agent (MCP): ".
 - An `approval` record's `data`: `{requestId, tool, summary, decision, via}`; `via` says
@@ -282,7 +284,7 @@ Retention: delete `flows_5m` older than 14 days hourly. `bucket` = unix time / 3
 | plans | `<data>/plans/<sessionId>-<n>.md` |
 | widgets | `<data>/widgets/<sessionId>/<n>.html` |
 | background output | `<data>/task-out/<taskId>.log` |
-| Telegram pairing | `<config>/telegram.json` (0600): `{botUsername, chatId, userId, pairedAt}`; token in Secret Service (`app=kagent, kind=telegram, id=bot`), file fallback `<config>/telegram.secret` (0600) when `KAGENT_HOME` is set |
+| Telegram pairing | `<config>/telegram.json` (0600): `{botUsername, chatId, userId, firstName, pairedAt}` (the owner's private chat and user id), `<config>/telegram-strangers.json` (0600, `{count, last}`); token in Secret Service (`app=kagent, kind=telegram, id=bot`), file fallback `<config>/telegram.secret` (0600) when `KAGENT_HOME` is set |
 | Brave Search key | Secret Service (`app=kagent, kind=search, id=brave`), same file fallback `<config>/search.secret` |
 | Google Calendar connection (S45) | Secret Service (`app=kagent, kind=calendar, id=oauth`), file fallback `<config>/calendar.json` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{"clientSecret", "refreshToken", "account"}`. The access token is never stored. `calendar.md` section 1 |
 | Google Maps key (S45) | Secret Service (`app=kagent, kind=maps, id=places`), file fallback `<config>/maps.secret` (0600) |
@@ -301,7 +303,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
   "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10},
   "browser": {"port": 9333, "binary": "", "backend": "own", "attachProfile": "", "attachTrust": "strict"},
   "tasks": {"onApproval": "deny", "deliver": ["desktop", "session"], "timeoutMin": 30, "maxConcurrent": 2},
-  "telegram": {"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false},
+  "telegram": {"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true},
   "calendar": {"enabled": false, "clientId": "", "calendars": ["primary"], "defaultCalendar": "primary", "defaultDurationMin": 60, "home": "", "travelMarginMin": 10,
                "report": {"enabled": true, "weekdays": "07:45", "weekends": "09:00", "spoken": true, "telegram": true, "tomorrow": true, "tasks": true, "leaveBy": true}},
   "subagents": {"maxConcurrent": 4},
@@ -322,7 +324,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 | `browser.backend` | `own` \| `attach`; `browser.attachProfile` = user data dir of the browser to attach to, empty = first found (`browser.md`); it must be an absolute path or start with `~/` (else 400, and refused on load); `browser.attachTrust` `strict` \| `normal` |
 | `tasks.onApproval` | `deny` \| `wait`: default policy for unattended runs (`automations.md`) |
 | `tasks.timeoutMin` | 1..1440; `tasks.maxConcurrent` 1..8; `tasks.deliver` only `desktop`, `session`, `telegram` (outside these: 400, and refused on load) |
-| `telegram.*` | `bots.md`; `approvalForwardSec` 5..600 |
+| `telegram.*` | `bots.md`; `approvalForwardSec` 5..600; `notifyRuns`: runs started elsewhere are followed in the chat (bots.md section 12); the whole section is protected from the `settings` tool |
 | `calendar.*` | `calendar.md` section 2. `defaultDurationMin` 5..1440; `travelMarginMin` 0..120; `report.weekdays` and `report.weekends` are `HH:MM` or `""`; `defaultCalendar` must be one of `calendars`; an unknown key is refused (`deny_unknown_fields`, also in `report`). `calendar.enabled` and `calendar.clientId` are protected keys of the `settings` tool; `calendars`, `defaultCalendar`, `defaultDurationMin`, `home`, `travelMarginMin` and `report.*` are free. A read-only default is refused when an event is added, not on save. The first successful connection sets `enabled` and adds the group `calendar` to `toolGroups` and `voice.toolGroups` |
 | `subagents.maxConcurrent` | 1..8 |
 | `search.engines` | the ordered chain `web_search` tries: a list of `duckduckgo`, `brave`, `searxng`, `reader`, each at most once (`web.md` section 3.1). Absent (`null`): derived from `search.engine`, that engine and then `duckduckgo` and `reader`; `[]` is search off; a repeat or `none` is 400. Protected for the `settings` tool |

@@ -22,12 +22,15 @@ pub enum AuditKind {
     Stop,
     /// A hook command ran (hooks.md section 2).
     Hook,
+    /// Telegram: a stranger refused, a pairing, an unpairing (bots.md section 10). Never a message's text.
+    Telegram,
 }
 
 impl AuditKind {
     fn as_str(&self) -> &'static str {
         match self {
             Self::Hook => "hook",
+            Self::Telegram => "telegram",
             Self::ToolCall => "toolCall",
             Self::Approval => "approval",
             Self::Change => "change",

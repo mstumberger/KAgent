@@ -72,7 +72,7 @@ fn shell_commands_that_read_a_credential_or_call_the_api() {
 fn the_file_tools_see_a_protected_file_in_every_written_form() {
     let f = files();
     let agents = format!("{}/agents", f.config);
-    for path in [f.settings.clone(), format!("{}/telegram.json", f.config), format!("{}/audit.jsonl", f.data), format!("{}/tasks.json", f.data), agents.clone(), format!("{agents}/general.md")] {
+    for path in [f.settings.clone(), format!("{}/telegram.json", f.config), format!("{}/telegram-strangers.json", f.config), format!("{}/audit.jsonl", f.data), format!("{}/tasks.json", f.data), agents.clone(), format!("{agents}/general.md")] {
         assert!(is_protected(&path), "{path}");
     }
     assert!(is_protected(&format!("{}/agents/../settings.json", f.config)), "`..` is resolved");

@@ -2,7 +2,6 @@
 //! forwarded, what a card says, and what its buttons answer. Pure.
 
 use kagent_core::permission::{ApprovalKind, ApprovalRequest};
-use kagent_core::util::truncate_str;
 
 use crate::watch::{Alert, Severity};
 
@@ -21,18 +20,32 @@ pub fn forward_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<()
     Ok(())
 }
 
+/// Whether the card of a call that the owner's Telegram message caused goes to the chat, at once (bots.md section 4):
+/// a destructive call is asked here, with Confirm; a plan and a root action (while `allowPrivileged` is off) are not.
+pub fn ask_here_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<(), &'static str> {
+    if card.kind == ApprovalKind::Plan {
+        return Err("a plan is approved on the desktop only");
+    }
+    if card.privileged && !allow_privileged {
+        return Err("a root action is not forwarded while allowPrivileged is off");
+    }
+    Ok(())
+}
+
+/// The labels of the two buttons of a card: a destructive call is confirmed, the others allowed once.
+pub fn labels(card: &ApprovalRequest) -> (&'static str, &'static str) {
+    if card.destructive { ("Confirm", "Cancel") } else { ("Allow once", "Deny") }
+}
+
 /// What the message of an approval card says: the tool, the summary and the risk.
 pub fn approval_text(card: &ApprovalRequest) -> String {
-    let mut text = format!("KAgent needs your approval\n\nTool: {}\n{}\nRisk: {}", card.tool, card.summary, word(format!("{:?}", card.risk)));
+    let head = if card.destructive { "KAgent needs your confirmation: this can destroy something" } else { "KAgent needs your approval" };
+    let mut text = format!("{head}\n\nTool: {}\n{}\nRisk: {}", card.tool, card.summary, word(format!("{:?}", card.risk)));
     if !card.reason.trim().is_empty() {
         text.push_str("\nWhy: ");
         text.push_str(card.reason.trim());
     }
-    if let Some(preview) = card.preview.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-        // What the desktop card shows of the call, cut to leave room for the buttons' message.
-        text.push_str("\n\n");
-        text.push_str(truncate_str(preview, 800));
-    }
+    // No preview: it may hold the content of a file, and a card leaves the machine (bots.md section 10).
     if card.privileged {
         text.push_str("\n\nThis is a root action.");
     }
@@ -59,34 +72,9 @@ fn word(name: String) -> String {
     name.to_lowercase()
 }
 
-/// What a button of the bot answers. Telegram allows 64 bytes for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Press {
-    /// A card of `request`: Allow once (`allow`) or Deny.
-    Approval { request: String, allow: bool },
-    /// Acknowledge the alert.
-    Ack { alert: String },
-}
-
-/// `callback_data` of the Allow once and Deny buttons of a forwarded card.
-pub fn approval_data(request: &str, allow: bool) -> String {
-    format!("a:{request}:{}", if allow { "allow" } else { "deny" })
-}
-
-/// `callback_data` of the Ack button of a pushed alert.
-pub fn ack_data(alert: &str) -> String {
+/// The key a pushed alert's card is kept under (the text of its message, for the edit after an Ack).
+pub fn ack_key(alert: &str) -> String {
     format!("ack:{alert}")
-}
-
-/// The press a button's `callback_data` names; `None` for anything the bot did not send.
-pub fn press(data: &str) -> Option<Press> {
-    let parts: Vec<&str> = data.splitn(3, ':').collect();
-    match parts.as_slice() {
-        ["a", request, "allow"] if !request.is_empty() => Some(Press::Approval { request: request.to_string(), allow: true }),
-        ["a", request, "deny"] if !request.is_empty() => Some(Press::Approval { request: request.to_string(), allow: false }),
-        ["ack", alert] if !alert.is_empty() => Some(Press::Ack { alert: alert.to_string() }),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -135,10 +123,12 @@ mod tests {
     fn a_card_shows_the_tool_the_summary_and_the_risk() {
         let mut plain = card(ApprovalKind::Tool, false, false);
         assert_eq!(approval_text(&plain), "KAgent needs your approval\n\nTool: shell\nrestart the kagent service\nRisk: medium\nWhy: changes system state");
-        plain.preview = Some(format!("simulated\n{}", "x".repeat(1000)));
-        assert!(approval_text(&plain).ends_with(&format!("\n\nsimulated\n{}", "x".repeat(790))), "a preview is cut to 800 characters");
+        plain.preview = Some("the content of a file".into());
+        assert!(!approval_text(&plain).contains("content of a file"), "a preview may be a file's content: it is not sent");
         plain.privileged = true;
         assert!(approval_text(&plain).ends_with("\n\nThis is a root action."));
+        plain.destructive = true;
+        assert!(approval_text(&plain).starts_with("KAgent needs your confirmation: this can destroy something\n\nTool: shell"));
         plain.reason = "  ".into();
         plain.preview = Some("  ".into());
         assert!(!approval_text(&plain).contains("Why:"), "an empty reason says nothing");
@@ -162,19 +152,5 @@ mod tests {
             "evidence": [], "proposal": "block the address", "dedupeKey": "k"
         })).unwrap();
         assert_eq!(alert_text(&alert), "KAgent alert (review): 12 failed SSH logins\n\nrepeated password failures\nSuggested: block the address");
-    }
-
-    #[test]
-    fn a_button_answers_only_what_the_bot_sent() {
-        for allow in [true, false] {
-            let data = approval_data(REQUEST, allow);
-            assert!(data.len() <= 64, "Telegram takes 64 bytes: {}", data.len());
-            assert_eq!(press(&data), Some(Press::Approval { request: REQUEST.into(), allow }));
-        }
-        assert!(ack_data("alr_20261123_100000_ab12").len() <= 64);
-        assert_eq!(press("ack:alr_20261123_100000_ab12"), Some(Press::Ack { alert: "alr_20261123_100000_ab12".into() }));
-        for other in ["", "allow", "a:1:always", "a:1", "ack", "a::allow", "allowOnce", "a:1:Allow"] {
-            assert_eq!(press(other), None, "{other:?} is no button of this bot: Always is never offered");
-        }
     }
 }

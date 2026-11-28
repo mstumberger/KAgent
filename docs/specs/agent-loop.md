@@ -66,6 +66,8 @@ card sentence and the destructive one); their rows say so.
 
 Row 22 (R1, web.md section 3.1): chat prompt, "never send several web searches at once", a burst of searches, enforced `web::chain::Chain::allow_search` (the table in `prompt/rules.rs` has it; `rules_counts` is now 6 enforced).
 
+Row 23 (bots.md section 8): a turn from Telegram, "only when the owner asked for that file", a file's content sent to Telegram unasked, guidance (what was asked cannot be checked by code; `Outgoing`'s redaction and cut stay enforced); `rules_counts` is now 6, 2, 17.
+
 21 rows: 5 enforced, 2 new checks (the noise check and the `message` check, each in one row or two prompts), 14 guidance. `rules_counts` asserts it.
 
 ### A.2 Voice: an action after a noise fragment

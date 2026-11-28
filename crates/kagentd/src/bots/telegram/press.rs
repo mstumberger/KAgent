@@ -1,33 +1,43 @@
-//! The buttons of the cards the bot sent (bots.md sections 4 and 5): Allow once, Deny
-//! and Ack. Part of `Bot`.
+//! The buttons of the cards the bot sent (bots.md sections 4 and 5, 10): Allow once, Deny, Confirm and Ack. A press is
+//! honoured only through a token the bot minted for that message (`buttons.rs`). Part of `Bot`.
 
 use std::sync::Arc;
 
 use kagent_core::permission::ApprovalDecision;
 
 use super::Bot;
-use crate::bots::cards::{self, Press};
+use crate::bots::buttons::Action;
+use crate::bots::cards;
 use crate::bots::telegram_api::{CallbackQuery, Markup};
 
+/// What a refused press is told: the same for every reason, so that nothing is learned from it.
+const EXPIRED: &str = "This button has expired.";
+
 impl Bot {
-    /// A button of the bot was pressed.
+    /// A button of the bot was pressed by the owner (the owner check ran before).
     pub(super) async fn press(self: &Arc<Self>, query: &CallbackQuery) {
         let Some(message) = &query.message else { return };
         let chat = message.chat.id;
-        if self.paired().is_none_or(|p| p.chat_id != chat) {
-            return tracing::info!(chat, "telegram: a button press from a chat that is not the paired one is dropped");
-        }
-        let answer = match query.data.as_deref().and_then(cards::press) {
-            Some(Press::Approval { request, allow }) => self.approve(chat, message.message_id, &request, allow).await,
-            Some(Press::Ack { alert }) => self.ack(chat, message.message_id, &alert).await,
-            None => "This button is not one of mine.".to_string(),
+        let taken = match query.data.as_deref() {
+            Some(data) => self.inner.lock().unwrap().buttons.take(data, chat, message.message_id, self.clock.now()),
+            None => Err(crate::bots::buttons::Refusal::Unknown),
         };
-        if let Err(e) = self.api().answer_callback(&query.id, Some(&answer)).await {
+        let answer = match taken {
+            Ok(Action::Approval { request, allow }) => self.approve(chat, message.message_id, &request, allow).await,
+            Ok(Action::Ack { alert }) => self.ack(chat, message.message_id, &alert).await,
+            Ok(Action::Menu(what)) => self.menu_press(chat, message.message_id, what).await,
+            Ok(Action::Run(what)) => self.run_press(chat, message.message_id, what).await,
+            Err(why) => {
+                tracing::info!(?why, "telegram: a button press that stands for nothing is dropped");
+                EXPIRED.to_string()
+            }
+        };
+        if let Err(e) = self.api().answer_callback(&query.id, Some(answer.as_str()).filter(|a| !a.is_empty())).await {
             tracing::warn!("telegram: a button press could not be answered: {e}");
         }
     }
 
-    /// Allow once, or Deny, on a card this bot forwarded: only those can be answered from here.
+    /// Allow once (Confirm), or Deny (Cancel), on a card this bot forwarded: only those can be answered from here.
     async fn approve(&self, chat: i64, message: i64, request: &str, allow: bool) -> String {
         let Some(card) = self.inner.lock().unwrap().cards.remove(request) else {
             // Answered before, on the desktop or by an earlier press.
@@ -43,12 +53,13 @@ impl Bot {
         if let Err(e) = self.api().edit_message_text(chat, message, &format!("{}{outcome}", card.text), Markup::None, None).await {
             tracing::warn!("telegram: the card could not show its outcome: {e}");
         }
+        self.audit(serde_json::json!({"event": "approval", "request": request, "answer": answer}));
         tracing::info!(message, "telegram: a card was {answer} from the phone");
         answer.to_string()
     }
 
     async fn ack(&self, chat: i64, message: i64, alert: &str) -> String {
-        let key = cards::ack_data(alert);
+        let key = cards::ack_key(alert);
         let Some(card) = self.inner.lock().unwrap().cards.remove(&key) else {
             return "That alert is gone.".to_string();
         };
