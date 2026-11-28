@@ -54,7 +54,7 @@ async fn plan_only_against_the_real_local_model() {
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
-    let known = |p: &str| roles::profile(p).is_some();
+    let known = |kind: kagent_core::workflow::Kind, p: &str| kind == kagent_core::workflow::Kind::Subagent && roles::profile(p).is_some();
     let engine = Engine::new(
         agent,
         dir.path().join("runs"),

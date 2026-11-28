@@ -16,7 +16,8 @@ use std::sync::Arc;
 use kagent_core::agent::children::Profile;
 use kagent_core::agent::Agent;
 use kagent_core::tools::workflow::WorkflowAccess;
-use kagent_core::workflow::{roles, shipped, Definition, Engine, EngineConfig};
+use kagent_core::agent::children::CoderLauncher;
+use kagent_core::workflow::{roles, shipped, Definition, Engine, EngineConfig, Kind};
 use serde::Serialize;
 
 use crate::subagents::ProfileHub;
@@ -35,6 +36,15 @@ pub struct Runs {
     pub engine: Arc<Engine>,
     dir: PathBuf,
     profiles: Arc<ProfileHub>,
+    coders: Arc<crate::coders::Coders>,
+}
+
+/// Whether a name is a profile of the kind: the owner's subagent profiles and the three roles, or a coding agent's.
+pub fn known_profile(hub: &ProfileHub, coders: &crate::coders::Coders, kind: Kind, name: &str) -> bool {
+    match kind {
+        Kind::Subagent => profile_of(hub, name).is_some(),
+        Kind::Coder => coders.profiles().iter().any(|p| p.name == name),
+    }
 }
 
 /// The profile a name stands for: the owner's files and the built-ins of `agents.md`, then the three roles.
@@ -43,7 +53,7 @@ pub fn profile_of(hub: &ProfileHub, name: &str) -> Option<Profile> {
 }
 
 /// The shipped definitions and the valid files of `dir`; the others with their reasons. A file cannot take a shipped name.
-pub fn catalog(dir: &Path, known: &dyn Fn(&str) -> bool) -> (Vec<(Definition, bool)>, Vec<InvalidWorkflow>) {
+pub fn catalog(dir: &Path, known: &dyn Fn(Kind, &str) -> bool) -> (Vec<(Definition, bool)>, Vec<InvalidWorkflow>) {
     let mut out: Vec<(Definition, bool)> = shipped::all(known).into_iter().map(|d| (d, true)).collect();
     let mut invalid = Vec::new();
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("yaml" | "yml"))).collect()).unwrap_or_default();
@@ -68,15 +78,15 @@ pub fn catalog(dir: &Path, known: &dyn Fn(&str) -> bool) -> (Vec<(Definition, bo
 
 impl Runs {
     /// Once the agent exists: the engine over `<data>/runs`, the runs on disk read back, the tools attached.
-    pub fn start(agent: Arc<Agent>, access: WorkflowAccess, profiles: Arc<ProfileHub>, data_runs: PathBuf, dir: PathBuf, max_runs: u32, project_check: kagent_core::tools::workflow::ProjectCheck) -> Arc<Self> {
-        let (lookup_hub, def_hub, def_dir) = (profiles.clone(), profiles.clone(), dir.clone());
+    pub fn start(agent: Arc<Agent>, access: WorkflowAccess, profiles: Arc<ProfileHub>, coders: Arc<crate::coders::Coders>, data_runs: PathBuf, dir: PathBuf, max_runs: u32, project_check: kagent_core::tools::workflow::ProjectCheck) -> Arc<Self> {
+        let (lookup_hub, def_hub, def_dir, def_coders) = (profiles.clone(), profiles.clone(), dir.clone(), coders.clone());
         let engine = Engine::new(
             agent,
             data_runs,
             Arc::new(move |name: &str| profile_of(&lookup_hub, name)),
             Arc::new(move |name: &str| {
-                let hub = def_hub.clone();
-                let (defs, _) = catalog(&def_dir, &move |p| profile_of(&hub, p).is_some());
+                let (hub, coders) = (def_hub.clone(), def_coders.clone());
+                let (defs, _) = catalog(&def_dir, &move |kind, p| known_profile(&hub, &coders, kind, p));
                 defs.into_iter().map(|(d, _)| d).find(|d| d.name == name).ok_or_else(|| format!("no workflow '{name}': call GET /api/workflows for the list"))
             }),
         );
@@ -87,7 +97,7 @@ impl Runs {
         }
         access.attach(&engine);
         access.set_project_check(project_check);
-        Arc::new(Self { engine, dir, profiles })
+        Arc::new(Self { engine, dir, profiles, coders })
     }
 
     pub fn set_max_runs(&self, max: u32) {
@@ -98,7 +108,7 @@ impl Runs {
 
     /// The definitions now, and the files that are not valid.
     pub fn workflows(&self) -> (Vec<(Definition, bool)>, Vec<InvalidWorkflow>) {
-        let hub = self.profiles.clone();
-        catalog(&self.dir, &move |p| profile_of(&hub, p).is_some())
+        let (hub, coders) = (self.profiles.clone(), self.coders.clone());
+        catalog(&self.dir, &move |kind, p| known_profile(&hub, &coders, kind, p))
     }
 }

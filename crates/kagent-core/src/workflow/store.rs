@@ -82,7 +82,7 @@ mod tests {
     fn a_run_round_trips_and_a_damaged_file_is_skipped_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let store = RunStore::new(dir.path().join("runs"));
-        let def = super::super::Definition::parse(include_str!("../../../../workflows/plan-only.yaml"), "plan-only", &|_| true).unwrap();
+        let def = super::super::Definition::parse(include_str!("../../../../workflows/plan-only.yaml"), "plan-only", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
         let run = Run {
             id: "run_aaaa1111".into(),

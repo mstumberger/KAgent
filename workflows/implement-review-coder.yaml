@@ -1,0 +1,15 @@
+name: implement-review-coder
+description: No planner: the job is the one task. Claude Code implements it in the project folder and a subagent reviews it, back and forth up to three rounds. Needs Claude Code installed.
+steps:
+  - id: build
+    role: implementer
+    for_each: task
+    worker: {kind: coder, profile: claude-edit}
+  - id: review
+    role: reviewer
+    for_each: task
+    worker: {kind: subagent, profile: reviewer}
+    on_changes: {back_to: build, max_rounds: 3, then: owner}
+  - id: wrap
+    role: orchestrator
+    do: summary

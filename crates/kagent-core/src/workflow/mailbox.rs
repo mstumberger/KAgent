@@ -219,7 +219,7 @@ impl Engine {
         let Some(run) = self.get(run_id) else { return };
         let expiry = chrono::Duration::from_std(self.config().ask_wait).unwrap_or_else(|_| chrono::Duration::minutes(30));
         let now = Utc::now();
-        let running = self.workers.lock().unwrap().iter().filter(|(_, (r, t))| r == run_id && t == task).map(|(s, _)| s.clone()).find(|s| self.agent.child_of(&run.run_session, s).is_some_and(|(v, _, _)| v.status == crate::agent::children::ChildStatus::Running));
+        let running = self.workers.lock().unwrap().iter().filter(|(_, (r, t))| r == run_id && t == task).map(|(s, _)| s.clone()).find(|s| self.agent.child_of(&run.run_session, s).is_some_and(|(v, _, _)| v.status == crate::agent::children::ChildStatus::Running && v.tool.is_none()));
         let mut delivered: Vec<String> = Vec::new();
         let mut expired: Vec<String> = Vec::new();
         for m in run.messages.iter().filter(|m| m.task == task && m.state == Delivery::Queued) {

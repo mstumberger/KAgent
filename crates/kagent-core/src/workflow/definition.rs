@@ -129,7 +129,7 @@ pub fn valid_model_ref(model: &str) -> bool {
 
 impl Definition {
     /// Read a file: the YAML, the types, then `check`. `stem` is the file name without `.yaml`.
-    pub fn parse(text: &str, stem: &str, known_profile: &dyn Fn(&str) -> bool) -> Result<Self, String> {
+    pub fn parse(text: &str, stem: &str, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<Self, String> {
         let value = super::yaml::parse(text)?;
         let raw: Raw = serde_json::from_value(value).map_err(|e| e.to_string())?;
         let mut steps = Vec::new();
@@ -145,7 +145,7 @@ impl Definition {
     }
 
     /// The rules of workflows.md section 2.
-    pub fn check(&self, known_profile: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    pub fn check(&self, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<(), String> {
         if !valid_name(&self.name) {
             return Err("name: lower case letters, digits and hyphens, at most 64, starting with a letter or digit".into());
         }
@@ -177,7 +177,7 @@ impl Definition {
         let (build, review) = (find(Role::Implementer), find(Role::Reviewer));
         if let (Some(b), Some(r)) = (build, review) {
             let (bw, rw) = (b.worker.as_ref().unwrap(), r.worker.as_ref().unwrap());
-            if bw.profile == rw.profile && b.model == r.model {
+            if bw.kind == rw.kind && bw.profile == rw.profile && b.model == r.model {
                 return Err(format!("steps[{}].worker: the reviewer is the same as the implementer (profile {}, same model): a review by the same model is not a review", self.index(&r.id), rw.profile));
             }
             if r.on_changes.is_none() {
@@ -191,17 +191,20 @@ impl Definition {
         self.steps.iter().position(|s| s.id == id).unwrap_or(0)
     }
 
-    fn check_step(&self, s: &Step, at: &str, known_profile: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    fn check_step(&self, s: &Step, at: &str, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<(), String> {
         let worker_role = s.role != Role::Orchestrator;
         match (&s.worker, worker_role) {
             (None, true) => return Err(format!("{at}.worker: a {} step needs {{kind: subagent, profile: <name>}}", s.role.word())),
             (Some(_), false) => return Err(format!("{at}.worker: the orchestrator step has no worker")),
             (Some(w), true) => {
-                if w.kind == Kind::Coder {
-                    return Err(format!("{at}.worker.kind: coding agents as workers are not built yet (kind: coder); use kind: subagent"));
+                if !known_profile(w.kind, &w.profile) {
+                    return Err(match w.kind {
+                        Kind::Subagent => format!("{at}.worker.profile: no profile '{}' (Settings -> Subagents, or planner, implementer, reviewer, general, explore)", w.profile),
+                        Kind::Coder => format!("{at}.worker.profile: no coding agent profile '{}' (Settings -> Coding agents: claude-plan, claude-edit, agy-plan, agy-edit, opencode-plan, opencode-edit)", w.profile),
+                    });
                 }
-                if !known_profile(&w.profile) {
-                    return Err(format!("{at}.worker.profile: no profile '{}' (Settings -> Subagents, or planner, implementer, reviewer, general, explore)", w.profile));
+                if w.kind == Kind::Coder && s.model.is_some() {
+                    return Err(format!("{at}.model: a coding agent uses the model of its profile; leave `model` out of a `kind: coder` step"));
                 }
             }
             _ => {}
@@ -296,8 +299,11 @@ fn rank(role: Role) -> u8 {
 mod tests {
     use super::*;
 
-    fn known(name: &str) -> bool {
-        matches!(name, "planner" | "implementer" | "reviewer" | "general")
+    fn known(kind: Kind, name: &str) -> bool {
+        match kind {
+            Kind::Subagent => matches!(name, "planner" | "implementer" | "reviewer" | "general"),
+            Kind::Coder => matches!(name, "claude-plan" | "claude-edit"),
+        }
     }
 
     const FULL: &str = "name: full\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {kind: subagent, profile: planner}\n    gate: owner\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: subagent, profile: implementer}\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
@@ -335,8 +341,18 @@ mod tests {
     }
 
     #[test]
-    fn a_coding_agent_and_a_worktree_are_refused_clearly() {
-        assert!(err(&FULL.replace("kind: subagent, profile: implementer", "kind: coder, profile: implementer")).contains("coding agents as workers are not built yet (kind: coder)"));
+    fn a_coding_agent_is_a_worker_with_a_coder_profile_and_a_worktree_is_refused_clearly() {
+        let coder = FULL.replace("kind: subagent, profile: implementer", "kind: coder, profile: claude-edit");
+        let d = Definition::parse(&coder, "full", &known).unwrap();
+        assert_eq!(d.step(Role::Implementer).unwrap().worker, Some(WorkerRef { kind: Kind::Coder, profile: "claude-edit".into() }));
+        // A profile of the subagents is no coder profile, and the other way round.
+        let wrong = err(&FULL.replace("kind: subagent, profile: implementer", "kind: coder, profile: implementer"));
+        assert!(wrong.starts_with("steps[1].worker.profile: no coding agent profile 'implementer'") && wrong.contains("claude-edit"), "{wrong}");
+        assert!(err(&FULL.replace("kind: subagent, profile: reviewer", "kind: subagent, profile: claude-edit")).starts_with("steps[2].worker.profile: no profile 'claude-edit'"));
+        // The model is the profile's own.
+        assert!(err(&coder.replace("kind: coder, profile: claude-edit}", "kind: coder, profile: claude-edit}\n    model: \"a::b\"")).starts_with("steps[1].model: a coding agent uses the model of its profile"));
+        // Planner and reviewer steps may be coders too (the engine checks their mode when the run starts).
+        assert!(Definition::parse(&FULL.replace("kind: subagent, profile: planner", "kind: coder, profile: claude-plan"), "full", &known).is_ok());
         assert!(err(&FULL.replace("    for_each: task\n    worker: {kind: subagent, profile: implementer}", "    for_each: task\n    isolation: worktree\n    worker: {kind: subagent, profile: implementer}")).contains("worktrees are not built yet"));
     }
 
