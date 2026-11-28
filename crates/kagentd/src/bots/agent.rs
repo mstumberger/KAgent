@@ -84,7 +84,8 @@ impl BotAgent for DaemonAgent {
     }
 
     async fn send(&self, session: &str, text: &str) -> anyhow::Result<()> {
-        self.agent.send(session, text.to_string(), Via::Telegram).await.map(|_| ())
+        let opts = kagent_core::agent::TurnOpts { system_suffix: Some(crate::prompt::telegram_block().to_string()), ..Default::default() };
+        self.agent.send_with(session, text.to_string(), Via::Telegram, opts).await.map(|_| ())
     }
 
     async fn send_images(&self, session: &str, text: &str, photos: Vec<Vec<u8>>) -> anyhow::Result<()> {
@@ -92,7 +93,7 @@ impl BotAgent for DaemonAgent {
         for bytes in photos {
             images.push(self.agent.store().put_image(session, bytes).await?);
         }
-        let opts = kagent_core::agent::TurnOpts { images, ..Default::default() };
+        let opts = kagent_core::agent::TurnOpts { images, system_suffix: Some(crate::prompt::telegram_block().to_string()), ..Default::default() };
         self.agent.send_with(session, text.to_string(), Via::Telegram, opts).await.map(|_| ())
     }
 
