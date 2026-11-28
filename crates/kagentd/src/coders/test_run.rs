@@ -14,6 +14,27 @@ use super::{profiles, runner, Coders};
 const PROMPT: &str = "Reply with the single word OK.";
 const LIMIT: Duration = Duration::from_secs(60);
 
+/// A new, empty folder for the one test job, removed when the test ends (also on an early return).
+struct TempFolder(std::path::PathBuf);
+
+impl TempFolder {
+    fn new() -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("kagent-coder-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TestResult {
@@ -45,7 +66,7 @@ impl Coders {
 
     async fn test_run(&self, tool: CoderTool, out: &mut TestResult) {
         let Some(profile) = profiles::builtin(&[tool]).into_iter().find(|p| p.tool == tool && p.mode == kagent_core::agent::children::CoderMode::Plan) else { return };
-        let dir = match tempfile::tempdir() {
+        let dir = match TempFolder::new() {
             Ok(d) => d,
             Err(e) => return out.error = Some(format!("no temporary folder: {e}")),
         };
