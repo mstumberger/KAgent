@@ -12,11 +12,11 @@ use tokio_util::sync::CancellationToken;
 
 use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
 
-use crate::adapters::{anthropic, ollama, openai_chat, openai_responses};
+use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
 
 mod adapter;
 use adapter::Adapter;
-use crate::config::ApiType;
+use crate::config::{ApiType, Auth};
 use crate::sse::SseParser;
 use crate::store::{ResolvedModel, ProviderStore};
 use crate::usage::UsageSink;
@@ -54,6 +54,7 @@ impl ProvidersClient {
             ApiType::OpenaiChatCompletions => format!("{base}/chat/completions"),
             ApiType::OpenaiResponses => format!("{base}/responses"),
             ApiType::OllamaNative => ollama::chat_url(base),
+            ApiType::GeminiGenerateContent => gemini::stream_url(base, &resolved.model.id),
         }
     }
 
@@ -103,24 +104,34 @@ impl ProvidersClient {
                 });
                 (body, Adapter::Ollama(ollama::Reducer::new()))
             }
+            ApiType::GeminiGenerateContent => {
+                let body = gemini::build_body(&gemini::BodyParams {
+                    model_id: &resolved.model.id,
+                    system: &req.system,
+                    messages: &req.messages,
+                    tools: &req.tools,
+                    options: &req.options,
+                    config: &resolved.config,
+                });
+                (body, Adapter::Gemini(gemini::Reducer::new()))
+            }
         }
     }
 
     fn request(&self, resolved: &ResolvedModel, body: &serde_json::Value) -> reqwest::RequestBuilder {
         let url = Self::endpoint(resolved);
         let mut r = self.http.post(url);
-        r = match resolved.api_type() {
-            ApiType::AnthropicMessages => r
-                .header("x-api-key", &resolved.provider.api_key)
-                .header("anthropic-version", "2023-06-01"),
-            _ => {
-                if resolved.provider.api_key.is_empty() {
-                    r
-                } else {
-                    r.bearer_auth(&resolved.provider.api_key)
-                }
-            }
-        };
+        let key = &resolved.provider.api_key;
+        if resolved.api_type() == ApiType::AnthropicMessages {
+            r = r.header("anthropic-version", "2023-06-01");
+        }
+        if !key.is_empty() || resolved.api_type() == ApiType::AnthropicMessages {
+            r = match Auth::of(&resolved.provider.api, resolved.api_type()) {
+                Auth::XApiKey => r.header("x-api-key", key),
+                Auth::XGoogApiKey => r.header("x-goog-api-key", key),
+                Auth::Bearer => r.bearer_auth(key),
+            };
+        }
         for (k, v) in &resolved.provider.api.headers {
             r = r.header(k, v);
         }

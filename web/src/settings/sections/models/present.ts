@@ -9,7 +9,7 @@ import { API_FORMATS } from "./shared";
 export type Run = (label: string, fn: () => Promise<string | void>) => Promise<void>;
 
 /** The message formats, in the order of the picker: OpenAI chat completions first. */
-export const API_TYPE_ORDER = ["openai-chat-completions", "anthropic-messages", "openai-responses", "ollama-native"] as const;
+export const API_TYPE_ORDER = ["openai-chat-completions", "anthropic-messages", "openai-responses", "ollama-native", "gemini-generate-content"] as const;
 
 export function apiFormatOptions(): DropdownOption[] {
   return API_TYPE_ORDER.map((type) => ({ value: type, label: API_FORMATS[type] ?? type }));

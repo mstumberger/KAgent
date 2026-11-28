@@ -4,13 +4,14 @@ use tokio::sync::mpsc;
 
 use kagent_core::model::{ModelDelta, ModelResponse};
 
-use crate::adapters::{anthropic, ollama, openai_chat, openai_responses};
+use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
 
 pub(super) enum Adapter {
     Chat(openai_chat::Reducer),
     Anthropic(anthropic::Reducer),
     Responses(openai_responses::Reducer),
     Ollama(ollama::Reducer),
+    Gemini(gemini::Reducer),
 }
 
 impl Adapter {
@@ -20,6 +21,7 @@ impl Adapter {
             Self::Anthropic(r) => r.feed(ev, deltas),
             Self::Responses(r) => r.feed(ev, deltas),
             Self::Ollama(r) => r.feed(ev, deltas),
+            Self::Gemini(r) => r.feed(ev, deltas),
         }
     }
     pub(super) fn finish(self) -> anyhow::Result<ModelResponse> {
@@ -28,6 +30,7 @@ impl Adapter {
             Self::Anthropic(r) => r.finish(),
             Self::Responses(r) => r.finish(),
             Self::Ollama(r) => r.finish()?,
+            Self::Gemini(r) => r.finish()?,
         })
     }
 }

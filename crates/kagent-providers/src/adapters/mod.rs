@@ -2,6 +2,7 @@
 //! against SSE fixtures) and a small streaming entry used by `client.rs`.
 
 pub mod anthropic;
+pub mod gemini;
 pub mod ollama;
 pub mod openai_chat;
 pub mod openai_responses;
@@ -53,6 +54,11 @@ pub fn reasoning_patch(config: &ModelConfig, api: crate::config::ApiType, option
             ),
         },
         crate::config::ApiType::OpenaiResponses => Some(serde_json::json!({"reasoning": {"effort": level}})),
+        crate::config::ApiType::GeminiGenerateContent => Some(match level {
+            "disabled" => serde_json::json!({"generationConfig": {"thinkingConfig": {"thinkingBudget": 0}}}),
+            "enabled" => serde_json::json!({"generationConfig": {"thinkingConfig": {"includeThoughts": true}}}),
+            other => serde_json::json!({"generationConfig": {"thinkingConfig": {"thinkingLevel": other, "includeThoughts": true}}}),
+        }),
         // ollama::build_body maps the level to `think` itself.
         crate::config::ApiType::OllamaNative => None,
     }

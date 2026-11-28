@@ -6,17 +6,6 @@ use serde::Deserialize;
 use crate::config::{ApiType, ModelConfigPatch, ModelEntry, ProviderEntry};
 
 #[derive(Deserialize)]
-struct ModelsResponse {
-    #[serde(default)]
-    data: Vec<ModelId>,
-}
-
-#[derive(Deserialize)]
-struct ModelId {
-    id: String,
-}
-
-#[derive(Deserialize)]
 struct OllamaTags {
     #[serde(default)]
     models: Vec<OllamaModel>,
@@ -44,6 +33,15 @@ pub async fn fetch_models(provider: &ProviderEntry) -> anyhow::Result<Vec<String
                 .header("x-api-key", &provider.api_key)
                 .header("anthropic-version", "2023-06-01")
         }
+        ApiType::GeminiGenerateContent => {
+            let root = base.strip_suffix("/openai").unwrap_or(base);
+            let get = http.get(format!("{root}/models?pageSize=1000"));
+            match crate::config::Auth::of(&provider.api, provider.api.api_type) {
+                crate::config::Auth::XGoogApiKey => get.header("x-goog-api-key", &provider.api_key),
+                crate::config::Auth::XApiKey => get.header("x-api-key", &provider.api_key),
+                crate::config::Auth::Bearer => get.bearer_auth(&provider.api_key),
+            }
+        }
         ApiType::OpenaiChatCompletions | ApiType::OpenaiResponses | ApiType::OllamaNative => {
             if base.ends_with(":11434/v1") || provider.api.api_type == ApiType::OllamaNative {
                 let url = format!("{}{}", base.trim_end_matches("/v1").trim_end_matches("/api"), "/api/tags");
@@ -65,17 +63,22 @@ pub async fn fetch_models(provider: &ProviderEntry) -> anyhow::Result<Vec<String
     for (k, v) in &provider.api.headers {
         req = req.header(k, v);
     }
-    let models = req
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<ModelsResponse>()
-        .await?
-        .data
-        .into_iter()
-        .map(|m| m.id)
-        .collect();
+    let body: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
+    let models = ids_of(&body);
     Ok(models)
+}
+
+/// The ids of a list answer: `data[].id` (OpenAI style) or `models[].name` (Gemini's own list, which also says
+/// which methods a model has: one that cannot `generateContent` is no chat model and is left out).
+pub fn ids_of(body: &serde_json::Value) -> Vec<String> {
+    let mut out: Vec<String> = body.get("data").and_then(|d| d.as_array()).into_iter().flatten().filter_map(|m| m.get("id")?.as_str().map(str::to_string)).collect();
+    for m in body.get("models").and_then(|d| d.as_array()).into_iter().flatten() {
+        let can = m.get("supportedGenerationMethods").and_then(|x| x.as_array()).is_none_or(|a| a.iter().any(|x| x == "generateContent" || x == "streamGenerateContent"));
+        if let (true, Some(name)) = (can, m.get("name").and_then(|n| n.as_str())) {
+            out.push(name.to_string());
+        }
+    }
+    out
 }
 
 /// `true` when two ids name one model: they differ only by a leading `models/`.
@@ -155,11 +158,7 @@ mod tests {
             name: "P".into(),
             template_id: "t".into(),
             enabled: true,
-            api: crate::config::ApiConfig {
-                api_type: ApiType::OpenaiChatCompletions,
-                base_url: "http://127.0.0.1:9999/v1".into(),
-                headers: BTreeMap::new(),
-            },
+            api: crate::config::ApiConfig { api_type: ApiType::OpenaiChatCompletions, base_url: "http://127.0.0.1:9999/v1".into(), headers: BTreeMap::new(), auth: None },
             api_key: String::new(),
             api_key_ref: None,
             models,
@@ -255,5 +254,17 @@ mod tests {
         assert_eq!(anthropic_messages_base("https://api.anthropic.com/v1"), "https://api.anthropic.com");
         assert_eq!(anthropic_messages_base("https://api.anthropic.com"), "https://api.anthropic.com");
         assert_eq!(anthropic_messages_base("https://api.anthropic.com/"), "https://api.anthropic.com");
+    }
+
+    #[test]
+    fn the_ids_of_an_openai_list_and_of_geminis_own() {
+        // FIXTURE: from documentation, not recorded (GET /v1beta/models of the Gemini API).
+        let gemini = serde_json::json!({"models": [
+            {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+            {"name": "models/text-embedding-9", "supportedGenerationMethods": ["embedContent"]},
+            {"name": "models/no-methods-listed"}]});
+        assert_eq!(ids_of(&gemini), vec!["models/gemini-3.5-flash", "models/no-methods-listed"]);
+        assert_eq!(ids_of(&serde_json::json!({"object": "list", "data": [{"id": "a"}, {"id": "b"}]})), vec!["a", "b"]);
+        assert!(ids_of(&serde_json::json!({})).is_empty());
     }
 }
