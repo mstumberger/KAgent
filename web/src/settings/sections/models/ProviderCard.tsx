@@ -144,7 +144,7 @@ export default function ProviderCard({
             onClick={() =>
               void run("Test connection", async () => {
                 const r = await api.post<TestResult>(`/api/providers/${p.id}/test`, {});
-                if (!r.ok) throw new Error(r.error ?? "no reply");
+                if (!r.ok) throw new Error(r.error?.message || r.error?.code || "no reply");
                 return `Connected in ${r.latencyMs} ms`;
               })
             }
@@ -187,4 +187,4 @@ export default function ProviderCard({
   );
 }
 
-type TestResult = { ok: boolean; latencyMs: number; error?: string };
+type TestResult = { ok: boolean; latencyMs: number; error?: { code: string; message: string } };
