@@ -86,7 +86,13 @@ impl VectorIndex {
     fn save(&self, stored: &Stored) {
         let Some(path) = &self.path else { return };
         let tmp = path.with_extension("tmp");
-        let written = serde_json::to_vec(stored).map_err(std::io::Error::other).and_then(|b| std::fs::write(&tmp, b)).and_then(|()| std::fs::rename(&tmp, path));
+        use std::os::unix::fs::PermissionsExt;
+        // Vectors of what the owner wrote about himself: 0600 like the memory files.
+        let written = serde_json::to_vec(stored)
+            .map_err(std::io::Error::other)
+            .and_then(|b| std::fs::write(&tmp, b))
+            .and_then(|()| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)))
+            .and_then(|()| std::fs::rename(&tmp, path));
         if let Err(e) = written {
             tracing::warn!("memory vectors: {e}");
         }
