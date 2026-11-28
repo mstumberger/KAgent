@@ -105,7 +105,7 @@ pub fn update(store: &ProviderStore, settings: &Settings, id: &str, body: &Value
 /// models with role `chat`, `live` those with role `live`. Enabled models only. Each row says whether its
 /// provider is `local` and whether the model is `free` (chooser.md section 2).
 pub fn model_lists(store: &ProviderStore) -> Value {
-    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new())].into_iter().collect();
+    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
     let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| (id, (p.name, kagent_providers::is_local_url(&p.api.base_url)))).collect();
     for (pid, model, config) in store.enabled_models() {
         let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
@@ -121,6 +121,25 @@ pub fn model_lists(store: &ProviderStore) -> Value {
         }
     }
     Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect())
+}
+
+/// The models that can make vectors (models.md section 13): enabled models of enabled providers whose list says `embedding`, or, with
+/// no list, whose id reads as one (Ollama's `nomic-embed-text`). Each `{ref, id, name, providerId, providerName, local}`.
+pub fn embedding_models(store: &ProviderStore) -> Vec<Value> {
+    let mut out = Vec::new();
+    for pid in store.providers().order {
+        let Some(p) = store.provider(&pid).filter(|p| p.enabled) else { continue };
+        for m in p.models.iter().filter(|m| m.enabled) {
+            let is = match &m.details {
+                Some(d) => d.kind == "embedding",
+                None => m.roles.is_empty() && m.id.to_lowercase().contains("embed"),
+            };
+            if is {
+                out.push(json!({"ref": format!("{pid}::{}", m.id), "id": m.id, "name": m.name, "providerId": pid, "providerName": p.name, "local": kagent_providers::is_local_url(&p.api.base_url)}));
+            }
+        }
+    }
+    out
 }
 
 /// `chatModelValid` of `GET /api/state`: true only when the chat model can be used

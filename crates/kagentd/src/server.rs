@@ -189,6 +189,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/skills/sources/{id}/sync", post(crate::skills_sources_api::sync_source))
         .route("/memory", get(crate::memory::http::list).post(crate::memory::http::create))
         .route("/memory/search", get(crate::memory::http::search))
+        .route("/memory/embedding", get(crate::memory::http::embedding))
         .route("/memory/{name}", put(crate::memory::http::update).delete(crate::memory::http::delete))
         .route("/memory/{name}/forget", post(crate::memory::http::forget))
         .route("/ui/report", post(crate::ui::http::report))

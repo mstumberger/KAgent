@@ -11,7 +11,7 @@ from picker_web_lib import Env, calls, dd_set, dd_values, report
 
 SHOTS = "/tmp/kagent-providers-shots"
 HASH = "&view=settings&section=models"
-STATE = {"providers": [], "puts": []}
+STATE = {"providers": [], "puts": [], "embedding": {}, "settings_puts": []}
 
 
 def config(**kw):
@@ -33,7 +33,19 @@ def provider(pid, name, models, api="openai-chat-completions", base="https://x.e
             "api": {"type": api, "baseUrl": base, "headers": {}}, "apiKeyMasked": "sk-...abcd", "hasKey": True, "models": models, "modelsFetchedAt": None, "lastError": ""}
 
 
+MEMORY = {"enabled": True, "core": [], "memories": [], "stats": {"files": 2, "bytes": 100, "unreviewed": 0}}
+
+
 def route(method, path, body):
+    if path == "/api/memory" and method == "GET":
+        return 200, MEMORY
+    if path == "/api/memory/embedding" and method == "GET":
+        return 200, STATE["embedding"]
+    if path == "/api/settings" and method == "PUT" and "memory" in (body or {}):
+        STATE["settings_puts"].append(body["memory"])
+        model = body["memory"].get("embeddingModel", STATE["embedding"]["model"])
+        STATE["embedding"] = {**STATE["embedding"], "model": model, "index": {"total": 3, "indexed": 0, "stale": 3}}
+        return 200, json.loads(lib.daemon("GET", "/api/state")[1])["settings"]
     if path == "/api/providers" and method == "GET":
         return 200, {"providers": STATE["providers"]}
     if path.startswith("/api/providers/") and method == "PUT":
@@ -87,11 +99,31 @@ async def dialog_checks(env, results, theme):
     await page.shot(f"dialog-{theme}")
 
 
+async def memory_checks(env, results, theme):
+    page = env.page
+    t = theme
+    cand = [{"ref": "ollama::nomic-embed-text", "id": "nomic-embed-text", "name": "", "providerId": "ollama", "providerName": "Ollama", "local": True},
+            {"ref": "opencode::text-embedding-3-small", "id": "text-embedding-3-small", "name": "", "providerId": "opencode", "providerName": "OpenCode", "local": False}]
+    STATE["embedding"] = {"model": "", "known": True, "candidates": cand, "index": {"total": 3, "indexed": 0, "stale": 0}}
+    STATE["settings_puts"] = []
+    await env.open(theme, hash="&view=settings&section=memory", ready=".ui-row")
+    await page.until("!![...document.querySelectorAll('.ui-row-label')].find(l => l.textContent === 'Search by meaning')", "the embedding row")
+    results[f"{t}: the default is no embedding model, said in words"] = "Off:" in await page.js("[...document.querySelectorAll('.ui-row')].find(r => r.querySelector('.ui-row-label').textContent === 'Search by meaning').textContent")
+    trigger = "#memory-embedding"
+    values = await dd_values(page, trigger)
+    results[f"{t}: the options are none and the embedding models of the providers"] = values == ["", "ollama::nomic-embed-text", "opencode::text-embedding-3-small"]
+    await dd_set(page, trigger, "opencode::text-embedding-3-small")
+    await page.until("[...document.querySelectorAll('.ui-row .hint')].some(h => h.textContent.includes('are being made again with this model'))", "the stale count after a change of model")
+    results[f"{t}: choosing a model saves memory.embeddingModel"] = STATE["settings_puts"] == [{"embeddingModel": "opencode::text-embedding-3-small"}]
+    await page.shot(f"memory-{theme}")
+
+
 async def main():
     results = {}
     async with Env("providers", SHOTS) as env:
         for theme in ("dark", "light"):
             await dialog_checks(env, results, theme)
+            await memory_checks(env, results, theme)
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

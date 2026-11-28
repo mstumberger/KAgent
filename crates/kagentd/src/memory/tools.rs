@@ -256,7 +256,7 @@ impl Tool for MemorySearch {
         if !self.hub.enabled() {
             return Ok(ToolOutput::error(OFF));
         }
-        Ok(ToolOutput::ok(render_search(&self.hub.search(&query, limit_of(&input)), &query)))
+        Ok(ToolOutput::ok(render_search(&self.hub.search_semantic(&query, limit_of(&input)).await, &query)))
     }
 }
 

@@ -23,6 +23,17 @@ export interface MemoryView {
   content?: string;
 }
 
+/** `GET /api/memory/embedding` (memory.md section 9): the model that makes the vectors of memory search, and what can be chosen. */
+export interface EmbeddingView {
+  /** `<providerId>::<modelId>`; empty: none, search by words only. */
+  model: string;
+  /** False when the model in the settings is not one of the candidates (its provider or model is gone or switched off). */
+  known: boolean;
+  candidates: { ref: string; id: string; name: string; providerId: string; providerName: string; local: boolean }[];
+  /** Memories with a vector of the model, and those waiting to be made again (a change of the model makes all of them stale). */
+  index: { total: number; indexed: number; stale: number };
+}
+
 /** `GET /api/memory`. */
 export interface MemoryOverview {
   /** settings.memory.enabled. */
@@ -46,6 +57,7 @@ export type MemoryPatch = Partial<Pick<MemoryDraft, "description" | "type" | "co
 
 export const memoryApi = {
   overview: () => api.get<MemoryOverview>("/api/memory"),
+  embedding: () => api.get<EmbeddingView>("/api/memory/embedding"),
   /** A memory of the owner's: reviewed from the start. A name the owner has already: 409. */
   create: (draft: MemoryDraft) => api.post<MemoryView>("/api/memory", draft),
   /** An edit makes the memory the owner's; `reviewed` alone only marks it seen. */

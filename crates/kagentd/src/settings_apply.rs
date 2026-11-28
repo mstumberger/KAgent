@@ -77,6 +77,8 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     let max_children = st.settings.read().unwrap().subagents_config().max_concurrent;
     st.agent.set_max_concurrent_children(max_children as usize).await;
     // At most `workflows.maxRuns` runs are active at once (workflows.md section 3.4).
+    // A change of the memory's embedding model makes every vector stale: they are made again (memory.md section 9).
+    st.memory.sync_in_background();
     let max_runs = st.settings.read().unwrap().workflows_config().max_runs;
     st.runs.set_max_runs(max_runs);
     // Apply the systemd user unit change outside the settings lock (spawns
