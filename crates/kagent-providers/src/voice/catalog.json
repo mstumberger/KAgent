@@ -1,0 +1,55 @@
+{
+  "providers": [
+    {
+      "id": "local",
+      "name": "A local server (OpenAI-compatible)",
+      "kinds": ["stt", "tts"],
+      "free": true,
+      "freeNote": "Free: it runs on this machine or on a server of yours.",
+      "local": true,
+      "slovenian": "unknown",
+      "pricingUrl": "",
+      "keyUrl": "https://github.com/speaches-ai/speaches",
+      "base": null,
+      "keyOptional": true,
+      "sttModels": ["whisper-1", "Systran/faster-whisper-small", "Systran/faster-whisper-large-v3"],
+      "ttsModels": ["tts-1", "kokoro"],
+      "voices": ["alloy", "af_heart"],
+      "note": "Any server with /v1/audio/transcriptions and /v1/audio/speech (speaches, whisper.cpp server, Kokoro-FastAPI, LocalAI). Type its address; a key only if it asks for one. The link is an example server, not a recommendation."
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "kinds": ["stt"],
+      "free": true,
+      "freeNote": "A free tier with rate limits (from the plan of 2026-11-27, not checked against Groq's page).",
+      "local": false,
+      "slovenian": "unknown",
+      "pricingUrl": "https://groq.com/pricing",
+      "keyUrl": "https://console.groq.com/keys",
+      "base": "https://api.groq.com/openai/v1",
+      "keyOptional": false,
+      "sttModels": ["whisper-large-v3-turbo", "whisper-large-v3"],
+      "ttsModels": [],
+      "voices": [],
+      "note": "Whisper, very fast."
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "kinds": ["stt", "tts"],
+      "free": false,
+      "freeNote": "Paid per use.",
+      "local": false,
+      "slovenian": "unknown",
+      "pricingUrl": "https://openai.com/api/pricing/",
+      "keyUrl": "https://platform.openai.com/api-keys",
+      "base": "https://api.openai.com/v1",
+      "keyOptional": false,
+      "sttModels": ["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe"],
+      "ttsModels": ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"],
+      "voices": ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"],
+      "note": "The gpt-4o transcribe models give no language and no confidence; whisper-1 does."
+    }
+  ]
+}

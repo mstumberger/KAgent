@@ -83,6 +83,11 @@ impl TelegramApi for Outgoing {
         self.inner.leave_chat(chat_id).await
     }
 
+    async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError> {
+        self.allowed(chat_id)?;
+        self.inner.send_voice(chat_id, audio, mime).await
+    }
+
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {
         self.allowed(chat_id)?;
         self.inner.set_my_commands(chat_id, commands).await

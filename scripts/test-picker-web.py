@@ -47,7 +47,7 @@ async def main():
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Mock)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         profile = tempfile.mkdtemp(prefix="kagent-s41-chrome-")
-        chrome = subprocess.Popen(["google-chrome", "--headless=new", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
+        chrome = subprocess.Popen(["google-chrome", "--headless=new", "--mute-audio", f"--remote-debugging-port={CDP}", f"--user-data-dir={profile}", "--use-fake-device-for-media-stream",
                                    "--use-fake-ui-for-media-stream", "--no-first-run", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,820", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             try:

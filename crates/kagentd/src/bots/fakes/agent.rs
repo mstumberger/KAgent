@@ -12,7 +12,9 @@ use tokio::sync::Notify;
 
 use crate::bots::desk::{AlertRow, BotDesk, DoctorLine, ModelRow, SessionRow, TicketRow};
 use crate::bots::runs_api::{BotRuns, RunView};
+use crate::bots::settings::VoiceReplies;
 use crate::bots::voice::Transcriber;
+use crate::bots::voice_io::{Heard, NoVoice, VoiceFile, VoiceIo};
 use kagent_core::workflow::model::QuestionState;
 use kagent_core::workflow::{Decision, RunState, TaskState};
 use crate::bots::{BotAgent, Status, TurnEnd};
@@ -32,6 +34,9 @@ pub struct FakeAgent {
     pub status: Mutex<Status>,
     pub pending: Mutex<Vec<ApprovalRequest>>,
     pub transcriber: Option<Arc<dyn Transcriber>>,
+    /// The speech providers (bots.md section 3.1); `None`: none is set.
+    pub voice_io: Option<Arc<dyn VoiceIo>>,
+    pub voice_replies: Mutex<VoiceReplies>,
     /// What `wait_idle` answers, turn by turn; `None`: the turn completed with that text.
     pub ends: Mutex<VecDeque<(Option<TurnStatus>, String)>>,
     /// While set, a turn runs and `wait_idle` does not return.
@@ -222,6 +227,57 @@ impl BotAgent for FakeAgent {
 
     fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {
         self.transcriber.clone()
+    }
+
+    fn voice_io(&self) -> Arc<dyn VoiceIo> {
+        self.voice_io.clone().unwrap_or_else(|| Arc::new(NoVoice))
+    }
+
+    fn voice_replies(&self) -> VoiceReplies {
+        *self.voice_replies.lock().unwrap()
+    }
+}
+
+/// Speech scripted by a test: what a voice note says, what a reply sounds like, and what each was asked.
+pub struct FakeVoice {
+    pub heard: Mutex<Result<Heard, String>>,
+    pub said: Mutex<Result<VoiceFile, String>>,
+    /// The texts `say` was given, in order.
+    pub spoken: Mutex<Vec<String>>,
+    /// The (size, seconds) of every voice note `hear` was given.
+    pub notes: Mutex<Vec<(usize, f64)>>,
+    pub stt: bool,
+    pub tts: bool,
+}
+
+impl FakeVoice {
+    pub fn new(text: &str) -> Arc<Self> {
+        Arc::new(Self {
+            heard: Mutex::new(Ok(Heard { text: text.into(), language: Some("en".into()), low_confidence: false })),
+            said: Mutex::new(Ok(VoiceFile { bytes: vec![79, 103, 103, 83, 1, 2, 3], mime: "audio/ogg" })),
+            spoken: Mutex::new(Vec::new()),
+            notes: Mutex::new(Vec::new()),
+            stt: true,
+            tts: true,
+        })
+    }
+}
+
+#[async_trait]
+impl VoiceIo for FakeVoice {
+    fn stt_set(&self) -> bool {
+        self.stt
+    }
+    fn tts_set(&self) -> bool {
+        self.tts
+    }
+    async fn hear(&self, ogg: Vec<u8>, seconds: f64) -> Result<Heard, String> {
+        self.notes.lock().unwrap().push((ogg.len(), seconds));
+        self.heard.lock().unwrap().clone()
+    }
+    async fn say(&self, text: &str) -> Result<VoiceFile, String> {
+        self.spoken.lock().unwrap().push(text.to_string());
+        self.said.lock().unwrap().clone()
     }
 }
 

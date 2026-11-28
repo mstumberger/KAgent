@@ -26,11 +26,23 @@ pub struct TelegramSection {
     pub allow_privileged: bool,
     /// Runs started elsewhere (the board, the Brain) are followed in the chat too (bots.md section 12).
     pub notify_runs: bool,
+    /// Whether an answer also goes back as a voice note (bots.md section 3.1): after a voice note of the owner (default), always, never.
+    pub voice_replies: VoiceReplies,
+}
+
+/// When a Telegram answer is also sent as a voice note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum VoiceReplies {
+    #[default]
+    WhenSpoken,
+    Always,
+    Never,
 }
 
 impl Default for TelegramSection {
     fn default() -> Self {
-        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false, notify_runs: true }
+        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false, notify_runs: true, voice_replies: VoiceReplies::WhenSpoken }
     }
 }
 
@@ -161,7 +173,7 @@ mod tests {
         assert_eq!(s.telegram_config(), TelegramSection::default(), "a missing section has the defaults: off");
         assert_eq!(
             serde_json::to_value(TelegramSection::default()).unwrap(),
-            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true}),
+            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true, "voiceReplies": "whenSpoken"}),
             "config.md section 11"
         );
         s.patch(json!({"telegram": {"enabled": true, "approvalForwardSec": 600}})).unwrap();

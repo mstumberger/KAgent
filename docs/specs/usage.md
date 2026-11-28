@@ -21,7 +21,7 @@ Source is the small enum `chat`, `voice`, `subagent`, `task`, `other`. The loop 
 (`kagent_core::model::CALL_SOURCE`): text, Telegram, the screen watch and notes are `chat`, voice is `voice`, a subagent is
 `subagent`, a scheduled task is `task`; a call outside a turn (the provider test, a title, a summary made outside a turn) is
 `other`. The live voice socket does not go through the providers client, so a live model is not counted (stated in the UI as
-"live voice is not counted").
+"live voice is not counted"). Voice providers (`voice-providers.md` section 7) are counted too, apart from the models: every answered speech-to-text or text-to-speech request is one request of the provider `voice:<id>` and the model `stt:<model>` or `tts:<model>`, source `voice`, no tokens; `GET /api/usage` carries them as `speech`, and they have no limits.
 
 `kagent_providers::usage::UsageSink` is the seam: the client calls `counted(provider, model, usage)` after a response and
 `observed(provider, observation)` for every response, success or failure; the daemon's `usage` module implements it.

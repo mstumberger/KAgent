@@ -76,6 +76,11 @@ type AuditRecord = /* config.md section 6 */;
 | POST `/api/voice/demo` | | 202; plays ~6 s of synthetic speech levels (test visualizers without voice) |
 | POST `/api/voice/listen-start` | `{marker}` | `{start: bool}`: `true` once, for the marker the daemon made when it opened the window at login (valid 2 minutes); `false` for a wrong, used or old one (`voice.md` section 14.3) |
 | POST `/api/voice/listen-marker` | none | `{marker}`: a marker for the owner's own click (the tray's Listen with no window, `scripts/kagent-overlay.sh --talk`); the caller opens the window with `listen=<marker>`; same rules as above, but the session it starts is not "started at login" (`voice.md` section 14.3) |
+| GET `/api/voice/providers` | | `{providers: [catalog entry + hasKey], stt: {provider, model, url, missing}, tts: {provider, model, voice, url, missing}, engine, usage}` (`voice-providers.md` section 6); a key is never in it |
+| PUT `/api/voice/providers/:id/key` | `{key}` | `{id, hasKey: true}`; 404 outside the catalog; 400 for a key that is not one printable token |
+| DELETE `/api/voice/providers/:id/key` | | `{id, hasKey: false}` |
+| POST `/api/voice/test/stt` | `{audio: base64 PCM16 mono, rate?: 16000}` | `{text, language, seconds, lowConfidence, tookMs, provider, model}`; one request to the provider, on the owner's click; at most 15 s; 400 when nothing is set, 502 with the provider's plain sentence |
+| POST `/api/voice/test/tts` | | `{audio: base64 PCM16, rate, sentence, tookMs, provider, model, voice}`; one request |
 | GET `/api/audit?limit=100&before=seq` | | `AuditRecord[]` |
 | GET `/api/audit/verify` | | `{ok: true, count}` or `{ok: false, brokenAt: seq, reason}` |
 | GET `/api/changes?limit=50` | | `Change[]` |
@@ -152,7 +157,13 @@ Server -> client:
 {"type": "interrupted"}
 {"type": "tool", "callId": "...", "name": "...", "state": "started|waitingApproval|done|error|denied"}
 {"type": "turnComplete"}
+{"type": "engine", "engine": "live|pipeline", "stt": "<provider / model>", "tts": "..."}   // after `session`; voice.md section 15
+{"type": "timing", "sttMs": 640, "brainMs": 1300, "ttsMs": 520, "totalMs": 2500}        // pipeline: once per answer, at its first sound
+{"type": "ignored", "text": "...", "why": "low confidence|empty|nothing heard|repeated|dropped|the screen is locked"}   // pipeline: an utterance that started no turn
+{"type": "notice", "text": "..."}                                                      // pipeline: a speech provider failed, in its plain sentence
 ```
+With `voice.engine` `pipeline` the daemon runs pipeline voice on this same socket (`voice.md` section 15); the client sends the same
+messages. A typed `text` there is a turn without speech to text.
 - One live socket per session; a second one gets `status:error detail:"busy"`.
 - No live model configured -> `status:error detail:"no live model"` then close.
 - The `tool` event also names `think` (states `started`, `ok`, `error`, `cancelled`),

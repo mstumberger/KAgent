@@ -52,6 +52,10 @@ pub struct FakeApi {
     pub commands: Mutex<Vec<(i64, Vec<String>)>>,
     /// The offset of every `getUpdates` call.
     pub offsets: Mutex<Vec<Option<i64>>>,
+    /// The voice notes the bot sent: (chat, the size of the file, its type).
+    pub voices: Mutex<Vec<(i64, usize, String)>>,
+    /// The next voice note is refused as Telegram refuses a file it cannot take.
+    pub refuse_voice: AtomicBool,
     /// The next message in HTML is refused as Telegram refuses text it cannot parse.
     pub refuse_html_once: AtomicBool,
     ids: AtomicI64,
@@ -169,6 +173,14 @@ impl TelegramApi for FakeApi {
     async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError> {
         self.left.lock().unwrap().push(chat_id);
         Ok(true)
+    }
+
+    async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError> {
+        if self.refuse_voice.swap(false, Ordering::SeqCst) {
+            return Err(ApiError::Api { status: 400, description: "Bad Request: wrong file type".into() });
+        }
+        self.voices.lock().unwrap().push((chat_id, audio.len(), mime.to_string()));
+        Ok(self.next())
     }
 
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {

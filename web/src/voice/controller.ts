@@ -36,6 +36,10 @@ export const voice = {
   thinking: false,
   /** A notice said by the status line for a few seconds (notices.md section 2); empty when none. */
   said: "",
+  /** The engine of the session that runs (voice.md section 15.1), its speech providers, and the waits of the last answer (pipeline voice). */
+  engine: "" as "" | "live" | "pipeline",
+  providers: { stt: "", tts: "" },
+  timing: null as null | { sttMs: number; brainMs: number; ttsMs: number; totalMs: number },
 
   get active(): boolean {
     return client?.active ?? false;
@@ -64,6 +68,8 @@ export const voice = {
     voice.sessionId = sessionId;
     voice.pending = [];
     voice.thinking = false;
+    voice.engine = "";
+    voice.timing = null;
     client = new LiveClient(handle);
     client.setVolume(voice.volume);
     client.setSettingsVolume(voice.settingsVolume);
@@ -119,6 +125,7 @@ function handle(e: LiveEvent) {
     case "status":
       voice.status = e.status;
       voice.detail = e.detail ?? "";
+      if (e.status === "idle") voice.engine = "";
       // A roll or a barge-in does not end the thinking; the end of the session does.
       if (e.status === "idle" || e.status === "error" || e.status === "connecting") voice.thinking = false;
       break;
@@ -139,6 +146,23 @@ function handle(e: LiveEvent) {
         lastP && lastP.who === e.who ? [...voice.pending.slice(0, -1), { who: e.who, text: lastP.text + e.text }] : [...voice.pending, { who: e.who, text: e.text }];
       break;
     }
+    case "engine":
+      voice.engine = e.engine;
+      voice.providers = { stt: e.stt ?? "", tts: e.tts ?? "" };
+      break;
+    case "timing":
+      voice.timing = { sttMs: e.sttMs, brainMs: e.brainMs, ttsMs: e.ttsMs, totalMs: e.totalMs };
+      break;
+    case "ignored": {
+      // Shown in the conversation like a tool line: what was heard and why it started nothing.
+      const line: Line = { who: "tool", text: `ignored (${e.why})${e.text ? `: ${e.text}` : ""}` };
+      voice.lines = [...voice.lines, line];
+      voice.pending = [...voice.pending, line];
+      break;
+    }
+    case "notice":
+      voice.say(e.text);
+      break;
     case "tool":
       if (e.name === "think") {
         // From the moment the brain is asked until it has answered.

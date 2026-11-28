@@ -12,7 +12,15 @@ export type LiveEvent =
   | { type: "transcript"; who: "user" | "assistant"; text: string }
   | { type: "tool"; callId: string; name: string; state: string }
   | { type: "turnComplete" }
-  | { type: "interrupted" };
+  | { type: "interrupted" }
+  /** Which engine runs this session, and for pipeline voice its providers (voice.md section 15.1). */
+  | { type: "engine"; engine: "live" | "pipeline"; stt?: string; tts?: string }
+  /** Pipeline voice: the waits of one answer, in ms. */
+  | { type: "timing"; sttMs: number; brainMs: number; ttsMs: number; totalMs: number }
+  /** Pipeline voice: an utterance that started no turn. */
+  | { type: "ignored"; text: string; why: string }
+  /** A notice for the status line (a speech provider failed). */
+  | { type: "notice"; text: string };
 
 const TOKEN_KEY = "kagent.token";
 

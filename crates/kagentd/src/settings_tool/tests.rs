@@ -148,7 +148,7 @@ async fn every_protected_key_is_refused_with_the_reason() {
 /// in `PROTECTED_KEYS` or here, so a new safety setting is never open by accident.
 const FREE_KEYS: &[&str] = &[
     "chatModel", "fastModel", "fallbackModel", "visionModel", "liveModel", "liveVoice", "maxIterations", "options", "persona", "startWidget", "startup.greeting.enabled", "startup.greeting.text",
-    "voice.brain", "voice.toolGroups", "voice.context", "voice.vocabulary", "voice.pauseMedia", "voice.volume",
+    "voice.brain", "voice.toolGroups", "voice.context", "voice.vocabulary", "voice.pauseMedia", "voice.volume", "voice.sttModel", "voice.ttsModel", "voice.ttsVoice",
     "desktop", "watchers.quietHours", "watchers.spoken", "tasks.deliver", "tasks.timeoutMin", "tasks.maxConcurrent", "skills", "compaction", "memory", "search.engine", "subagents",
     "calendar.calendars", "calendar.defaultCalendar", "calendar.defaultDurationMin", "calendar.home", "calendar.travelMarginMin", "calendar.report",
     "screenWatch.enabled", "screenWatch.defaultMinutes", "screenWatch.everySec",
@@ -270,4 +270,20 @@ fn the_summary_is_built_from_the_stored_values() {
     assert!(t.assess(&json!({"action": "get"})).read_only && t.assess(&json!({"action": "models"})).read_only);
     // Never rememberable: the contract asks every time.
     assert!(t.contract().always_ask);
+}
+
+/// voice-providers.md section 4: where what is said goes is changed on the screen only; the model and the voice are free.
+#[tokio::test]
+async fn a_speech_provider_and_its_address_are_changed_on_the_screen_only() {
+    let h = host();
+    let t = tool(&h);
+    for (key, value) in [("voice.sttProvider", json!("groq")), ("voice.ttsProvider", json!("openai")), ("voice.sttUrl", json!("http://127.0.0.1:8000/v1")), ("voice.ttsUrl", json!("http://127.0.0.1:8880/v1")), ("voice.engine", json!("pipeline"))] {
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+    }
+    let v = h.settings().voice_config();
+    assert_eq!((v.stt_provider.as_str(), v.tts_provider.as_str(), v.stt_url.as_str(), v.engine), ("", "", "", crate::sections::VoiceEngine::Live));
+    for key in ["voice.sttModel", "voice.ttsModel", "voice.ttsVoice"] {
+        assert!(!keys::is_protected(key), "{key}");
+    }
 }

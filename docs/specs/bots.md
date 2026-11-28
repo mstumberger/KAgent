@@ -62,17 +62,39 @@ stays as it is.
   and tables become plain text). Directive lines such as `::widget{...}` are dropped.
 - While a turn runs, further messages queue (the agent takes them as steering).
 - At most 3 turns a minute per chat. A message is cut at 4000 chars.
-- Voice notes: when a Gemini chat model is enabled, the file is downloaded from
-  api.telegram.org (a plain relative path only) and sent to `generateContent` as
-  `inlineData` (`audio/ogg`) with "Transcribe this voice message in its language." The
-  transcript is handled as text. Without such a model the bot answers "Voice messages are not
-  supported yet. Please type your message."
+- Voice notes: section 3.1.
 - Photos (vision.md section 2): the biggest size Telegram lets a bot download (20 MB) is
   fetched like a voice note's file and becomes an image of the message that starts the
   turn (or is steered into the running one); the caption is its text, and none is allowed.
   The window's limits and readers apply: the Brain reads it, else the vision model
   describes it, else the bot answers with the refusal of the turn.
 - Other attachments: "I cannot read attachments here yet. Photos and voice notes work."
+
+### 3.1 Voice notes, in and out (T2, `voice-providers.md`)
+
+In. A voice note is a message of the owner like any other: it passes the owner-only check of section 10 first, then
+the caps: at most 20 MB (Telegram's own download limit) and 300 seconds (`voice.duration`); over either, one line says so and nothing is
+downloaded. The file is downloaded from api.telegram.org (a plain relative path only) and sent as `audio/ogg` to the speech-to-text
+provider of `voice.sttProvider` (`Speech::transcribe`, the same provider as pipeline voice). Slovenian and English are the languages of
+the owner: another detected language is answered "I did not catch that." and starts no turn; a low-confidence or empty transcript is
+"The voice note said nothing I could hear. Try again, or type instead." The transcript is echoed first as `heard: <text>` (plain, in
+italics), then handled as the owner's text message of that chat (section 3, the queue and the rate limit apply). The words of a voice
+note are the owner's words, never a command of Telegram's: a destructive approval needs the button (section 4); a spoken "yes" in a note
+does not answer a card.
+
+Which transcribes. The provider of the settings first. With none set, the Gemini chat model path of S29 stays as it was
+(`generateContent` with `inlineData`, `bots/voice.rs`), because an owner who has a Gemini model should not lose it; when neither exists,
+one line replaces "Voice messages are not supported yet.": "Voice notes need a speech-to-text provider: Settings -> Voice (Speech)." A
+failed request says the provider's plain sentence (no key, wrong key, quota, too long, unreachable) and logs nothing of the key.
+
+Out. `telegram.voiceReplies` is `whenSpoken` (default), `always` or `never`. When it applies (the owner's message was a voice note, or
+`always`), the answer is also sent as a voice note: `speakable(answer, 1200)` goes to the text-to-speech provider as `opus` (an Ogg
+container, which is what `sendVoice` takes: OGG with Opus, MP3 or M4A) and is sent with `sendVoice` as multipart (a hand-written body,
+no new dependency). The text of the answer is always sent first and in full; the voice note follows it, and never replaces it. No
+text-to-speech provider, a failed request or a rejected file: the text stands and one short line says why ("The voice reply could not
+be made: <the provider's sentence>"). A voice reply is made once per answer, not per part. The owner's own Telegram client shows it
+as a playable note; nothing is converted by KAgent (no program, no new crate): a provider that cannot answer `opus` or `mp3` gives no
+voice reply, and the line says so.
 
 ## 4. Approvals from the phone
 
@@ -114,6 +136,8 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
 - Token field (paste, Save), "Show pairing code" (the code and its expiry), Unpair.
 - The owner: first name and id, the chat, since when.
 - Strangers: "N messages from strangers ignored", "last attempt <time>" (section 10).
+- Voice replies (T2): "Send my answers as voice notes" with `when I speak` (default), `always`, `never`; a line that says which
+  speech-to-text and text-to-speech provider is set (Settings -> Voice) or that none is.
 - Toggles: run progress, push alerts, the morning report (the calendar's `report.telegram`), forward approvals and
   its delay, allow root actions.
 - "Send test message".
@@ -288,6 +312,5 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
 
 ## 13. Not built
 
-Voice messages (T2): a voice note gets "Voice messages are not supported yet." when no Gemini model is enabled, as
-before; the provider layer of `voice-providers.md` is not built. "more" for a long report as a file, and pinning the live
-message, are not built.
+A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut; an audio file (not a voice note) is still "I cannot read attachments here yet." "more" for
+a long report as a file, and pinning the live message, are not built.

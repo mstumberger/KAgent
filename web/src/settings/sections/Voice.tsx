@@ -10,6 +10,7 @@ import { GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import { groupAbout, groupLabel } from "../groups";
 import Select from "../Select";
+import SpeechCard from "./Speech";
 
 const ORB = "kagent.orb";
 /** The live model that thinks longer before it speaks (voice.md section 8). */
@@ -165,6 +166,7 @@ export default function VoiceSection({ title, description }: SectionProps) {
           <Toggle label="Pause media" checked={voice?.pauseMedia ?? true} onChange={(v) => void save("voice", { pauseMedia: v })} />
         </Row>
       </GroupCard>
+      <SpeechCard />
       <GroupCard title="At start" description="Done by itself after login.">
         <Row label="Listen on start" hint="Opens KAgent's window and starts a voice session after login.">
           <Toggle label="Listen on start" checked={listenOnStart} onChange={(v) => void save("voice", { listenOnStart: v })} />

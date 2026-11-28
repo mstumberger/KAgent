@@ -1,0 +1,89 @@
+//! The catalog of voice providers (voice-providers.md section 2): `catalog.json`, shipped inside the binary. Names, kinds, where a key
+//! is made, default models and voices. No price is kept, only the pricing page.
+
+use serde::{Deserialize, Serialize};
+
+use super::Kind;
+
+const FILE: &str = include_str!("catalog.json");
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub kinds: Vec<Kind>,
+    pub free: bool,
+    pub free_note: String,
+    pub local: bool,
+    /// `yes`, `partly`, `no` or `unknown`: never guessed.
+    pub slovenian: String,
+    pub pricing_url: String,
+    pub key_url: String,
+    /// The fixed address of the endpoints; `None` for the entry whose address the owner types.
+    pub base: Option<String>,
+    /// The provider works without a key.
+    pub key_optional: bool,
+    pub stt_models: Vec<String>,
+    pub tts_models: Vec<String>,
+    pub voices: Vec<String>,
+    pub note: String,
+}
+
+#[derive(Deserialize)]
+struct File {
+    providers: Vec<Entry>,
+}
+
+impl Entry {
+    pub fn does(&self, kind: Kind) -> bool {
+        self.kinds.contains(&kind)
+    }
+
+    pub fn models(&self, kind: Kind) -> &[String] {
+        match kind {
+            Kind::Stt => &self.stt_models,
+            Kind::Tts => &self.tts_models,
+        }
+    }
+}
+
+/// Every provider, in the order of the page: local first, then free, then the paid ones.
+pub fn all() -> Vec<Entry> {
+    let mut list = serde_json::from_str::<File>(FILE).expect("catalog.json is valid").providers;
+    list.sort_by_key(|e| (!e.local, !e.free));
+    list
+}
+
+pub fn find(id: &str) -> Option<Entry> {
+    all().into_iter().find(|e| e.id == id)
+}
+
+/// The providers that do `kind`, in the order of the page.
+pub fn of_kind(kind: Kind) -> Vec<Entry> {
+    all().into_iter().filter(|e| e.does(kind)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_catalog_is_valid_and_ordered_free_and_local_first() {
+        let list = all();
+        let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["local", "groq", "openai"]);
+        for e in &list {
+            assert!(!e.kinds.is_empty() && !e.name.is_empty() && e.key_url.starts_with("https://"), "{}", e.id);
+            assert!(["yes", "partly", "no", "unknown"].contains(&e.slovenian.as_str()), "{}", e.id);
+            assert_eq!(e.base.is_none(), e.local, "only the local entry has no fixed address: {}", e.id);
+            assert!(e.base.as_deref().is_none_or(|b| b.starts_with("https://")), "a hosted provider is reached over https: {}", e.id);
+            for kind in [Kind::Stt, Kind::Tts] {
+                assert_eq!(e.does(kind), !e.models(kind).is_empty(), "{} lists models for the kinds it does: {kind:?}", e.id);
+            }
+        }
+        assert_eq!(of_kind(Kind::Stt).len(), 3);
+        assert_eq!(of_kind(Kind::Tts).iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["local", "openai"], "Groq is speech to text only here");
+        assert!(find("groq").is_some_and(|g| g.base.as_deref() == Some("https://api.groq.com/openai/v1")));
+    }
+}
