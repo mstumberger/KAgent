@@ -15,17 +15,17 @@ pub(super) fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> chrono::DateTime<L
 }
 
 pub(super) fn usage(i: u64, o: u64) -> Usage {
-    Usage { input_tokens: i, output_tokens: o }
+    Usage { input_tokens: i, output_tokens: o, ..Default::default() }
 }
 
 #[test]
 fn an_answer_is_added_to_the_minute_the_day_and_the_month() {
     let c = Counters::memory().unwrap();
     let t = at(2026, 11, 28, 9, 30);
-    c.record(t, "gemini", "flash", "chat", 100, 20).unwrap();
-    c.record(t, "gemini", "flash", "chat", 50, 5).unwrap();
-    c.record(t, "gemini", "pro", "chat", 10, 1).unwrap();
-    c.record(t, "nvidia", "x", "chat", 999, 999).unwrap();
+    c.record(t, "gemini", "flash", "chat", 100, 20, None).unwrap();
+    c.record(t, "gemini", "flash", "chat", 50, 5, None).unwrap();
+    c.record(t, "gemini", "pro", "chat", 10, 1, None).unwrap();
+    c.record(t, "nvidia", "x", "chat", 999, 999, None).unwrap();
     for w in [Window::Minute, Window::Day, Window::Month] {
         let totals = c.totals("gemini", w, t);
         assert_eq!((totals.requests, totals.input_tokens, totals.output_tokens), (3, 160, 26), "{w:?}");
@@ -39,7 +39,7 @@ fn who_used_it_is_kept_apart() {
     let c = Counters::memory().unwrap();
     let t = at(2026, 11, 28, 9, 30);
     for source in ["chat", "chat", "task", "subagent", "voice", "other"] {
-        c.record(t, "gemini", "flash", source, 1, 1).unwrap();
+        c.record(t, "gemini", "flash", source, 1, 1, None).unwrap();
     }
     assert_eq!(c.by_source("gemini", t), [("chat".to_string(), 2), ("other".to_string(), 1), ("subagent".to_string(), 1), ("task".to_string(), 1), ("voice".to_string(), 1)]);
     assert_eq!(c.totals("gemini", Window::Day, t).requests, 6, "the total is all of them");
@@ -48,7 +48,7 @@ fn who_used_it_is_kept_apart() {
 #[test]
 fn the_next_minute_day_and_month_start_new_rows() {
     let c = Counters::memory().unwrap();
-    c.record(at(2026, 11, 30, 23, 59), "gemini", "flash", "chat", 10, 1).unwrap();
+    c.record(at(2026, 11, 30, 23, 59), "gemini", "flash", "chat", 10, 1, None).unwrap();
     // The next minute, the same day.
     assert_eq!(c.totals("gemini", Window::Minute, at(2026, 11, 30, 23, 59)).requests, 1);
     // Across midnight: a new day and a new month (November ends on the 30th).
@@ -56,21 +56,21 @@ fn the_next_minute_day_and_month_start_new_rows() {
     assert_eq!(c.totals("gemini", Window::Minute, next).requests, 0);
     assert_eq!(c.totals("gemini", Window::Day, next).requests, 0, "today is empty after midnight");
     assert_eq!(c.totals("gemini", Window::Month, next).requests, 0, "and the month is a new one");
-    c.record(next, "gemini", "flash", "chat", 5, 1).unwrap();
+    c.record(next, "gemini", "flash", "chat", 5, 1, None).unwrap();
     assert_eq!(c.totals("gemini", Window::Day, next).input_tokens, 5);
     assert_eq!(c.totals("gemini", Window::Day, at(2026, 11, 30, 12, 0)).input_tokens, 10, "yesterday is kept");
     assert_eq!(c.totals("gemini", Window::Month, at(2026, 11, 2, 12, 0)).requests, 1);
     // A year ends: December to January.
-    c.record(at(2026, 12, 31, 23, 59), "gemini", "flash", "chat", 1, 1).unwrap();
+    c.record(at(2026, 12, 31, 23, 59), "gemini", "flash", "chat", 1, 1, None).unwrap();
     assert_eq!(c.totals("gemini", Window::Month, at(2027, 1, 1, 0, 0)).requests, 0);
 }
 
 #[test]
 fn rows_older_than_13_months_are_pruned() {
     let c = Counters::memory().unwrap();
-    c.record(at(2025, 9, 15, 10, 0), "gemini", "flash", "chat", 1, 1).unwrap();
-    c.record(at(2025, 10, 15, 10, 0), "gemini", "flash", "chat", 1, 1).unwrap();
-    c.record(at(2026, 11, 28, 10, 0), "gemini", "flash", "chat", 1, 1).unwrap();
+    c.record(at(2025, 9, 15, 10, 0), "gemini", "flash", "chat", 1, 1, None).unwrap();
+    c.record(at(2025, 10, 15, 10, 0), "gemini", "flash", "chat", 1, 1, None).unwrap();
+    c.record(at(2026, 11, 28, 10, 0), "gemini", "flash", "chat", 1, 1, None).unwrap();
     // 13 months before 2026-11-28 is 2025-10-28: September's rows go, October 15th's day and minute go, its month (2025-10) stays.
     let gone = c.prune(at(2026, 11, 28, 12, 0));
     assert!(gone >= 3, "{gone}");
@@ -144,4 +144,73 @@ fn the_sink_counts_under_the_source_of_the_turn() {
     hub.counted("gemini", "m", CallSource::Task, &usage(7, 3));
     let now = Local::now();
     assert_eq!(hub.counters.by_source("gemini", now), [("task".to_string(), 1)]);
+}
+
+#[test]
+fn the_cost_an_answer_reports_is_counted_per_model_and_none_is_never_invented() {
+    let c = Counters::memory().unwrap();
+    let t = at(2026, 11, 28, 9, 30);
+    c.record(t, "opencode", "gpt-5", "chat", 100, 20, Some(0.0125)).unwrap();
+    c.record(t, "opencode", "gpt-5", "chat", 50, 5, Some(0.0075)).unwrap();
+    c.record(t, "opencode", "gpt-5", "chat", 50, 5, None).unwrap();
+    c.record(t, "opencode", "free-one", "chat", 10, 1, Some(0.0)).unwrap();
+    c.record(t, "gemini", "flash", "chat", 10, 1, None).unwrap();
+    c.record(at(2026, 11, 2, 9, 30), "opencode", "gpt-5", "chat", 1, 1, Some(1.0)).unwrap();
+    let today = c.totals("opencode", Window::Day, t);
+    assert_eq!((today.requests, today.cost_usd), (4, Some(0.02)), "three reported, one did not: the sum of what was reported");
+    assert!((c.totals("opencode", Window::Month, t).cost_usd.unwrap() - 1.02).abs() < 1e-9, "this month, the other day included");
+    assert_eq!(c.totals("gemini", Window::Day, t).cost_usd, None, "a provider that reports no cost has none: not 0");
+    assert_eq!(c.totals("gemini", Window::Month, at(2026, 10, 5, 9, 0)).cost_usd, None, "an empty window has none either");
+    let models = c.per_model("opencode", t);
+    let by = |m: &str| models.iter().find(|x| x.model == m).unwrap().clone();
+    assert!((by("gpt-5").today.cost_usd.unwrap() - 0.02).abs() < 1e-9 && (by("gpt-5").month.cost_usd.unwrap() - 1.02).abs() < 1e-9);
+    assert_eq!(by("free-one").today.cost_usd, Some(0.0), "a free model that said 0 spent $0.00");
+    assert_eq!(serde_json::to_value(today).unwrap()["costUsd"], 0.02);
+    assert!(serde_json::to_value(c.totals("gemini", Window::Day, t)).unwrap()["costUsd"].is_null());
+    // A negative or non-finite cost is no cost.
+    c.record(t, "x", "m", "chat", 1, 1, Some(-3.0)).unwrap();
+    c.record(t, "x", "m", "chat", 1, 1, Some(f64::NAN)).unwrap();
+    assert_eq!(c.totals("x", Window::Day, t).cost_usd, None);
+}
+
+#[test]
+fn a_counters_file_of_before_gets_the_cost_columns_and_keeps_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE usage(win TEXT NOT NULL, start TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, source TEXT NOT NULL,
+               requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, PRIMARY KEY(win, start, provider, model, source)) WITHOUT ROWID;
+             INSERT INTO usage VALUES('day','2026-11-28','gemini','flash','chat',7,70,7);",
+        )
+        .unwrap();
+    }
+    let c = Counters::open(&path).unwrap();
+    let t = at(2026, 11, 28, 9, 30);
+    let old = c.totals("gemini", Window::Day, t);
+    assert_eq!((old.requests, old.input_tokens, old.cost_usd), (7, 70, None), "old rows have no cost");
+    c.record(t, "gemini", "flash", "chat", 1, 1, Some(0.5)).unwrap();
+    assert_eq!(c.totals("gemini", Window::Day, t).cost_usd, Some(0.5));
+    assert_eq!(Counters::open(&path).unwrap().totals("gemini", Window::Day, t).requests, 8, "opened again: nothing is added twice");
+}
+
+#[test]
+fn an_answer_that_reports_its_cost_and_billing_shows_on_the_view() {
+    use kagent_core::protocol::Allowance;
+    let (_d, hub, _rx) = hub();
+    let t = at(2026, 11, 28, 9, 30);
+    let said = Usage { input_tokens: 10, output_tokens: 2, cost: Some(0.25), billing_source: Some("allowance".into()), allowance: Some(Allowance { total: 10.0, left: 7.5 }) };
+    hub.count_at(t, "gemini", "flash", CallSource::Chat, &said);
+    hub.count_at(t, "gemini", "flash", CallSource::Chat, &usage(5, 1));
+    let v = hub.view_at(t);
+    let row = |id: &str| v["providers"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+    let g = row("gemini");
+    assert_eq!((g["today"]["requests"].as_u64(), g["today"]["costUsd"].as_f64(), g["month"]["costUsd"].as_f64()), (Some(2), Some(0.25), Some(0.25)), "the answer that said nothing adds nothing");
+    assert_eq!(g["models"][0]["today"]["costUsd"], 0.25);
+    assert_eq!(g["billedFrom"], "allowance");
+    let allowance = g["limits"].as_array().unwrap().iter().find(|l| l["id"] == "allowance").expect("the allowance is a limit");
+    assert_eq!((allowance["unit"].as_str(), allowance["used"].as_u64(), allowance["total"].as_u64(), allowance["source"].as_str()), (Some("usd"), Some(250), Some(1000), Some("provider")));
+    let o = row("ollama");
+    assert!(o["today"]["costUsd"].is_null() && o["billedFrom"].is_null() && o["limits"].as_array().unwrap().is_empty(), "a provider that reports nothing shows nothing");
 }

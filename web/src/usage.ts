@@ -23,6 +23,8 @@ export interface Totals {
   requests: number;
   inputTokens: number;
   outputTokens: number;
+  /** What the provider's answers said they cost, in dollars; null when none of the window said (never an estimate, usage.md section 9). */
+  costUsd?: number | null;
 }
 
 export interface KnownLimit {
@@ -42,6 +44,8 @@ export interface UsageProvider {
   models: { model: string; today: Totals; month: Totals }[];
   knownLimits: KnownLimit[];
   checkedAt: string | null;
+  /** Where the latest answer that said so was billed (an allowance, a balance). */
+  billedFrom?: string | null;
 }
 
 export interface UsageView {
@@ -106,6 +110,18 @@ export function percent(l: Limit): string {
 /** `$9.40`: whole cents as dollars. */
 export function money(cents: number): string {
   return `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+/** Dollars as the provider reported them: `$0.42`, `<$0.01` below a cent, `$0.00` for a cost of nothing. */
+export function dollars(n: number): string {
+  if (n === 0) return "$0.00";
+  return n < 0.005 ? "<$0.01" : `$${n.toFixed(2)}`;
+}
+
+/** `Spent today $0.42, this month $7.80`, or nothing when no answer of either window reported a cost. */
+export function spentText(today: Totals, month: Totals): string {
+  const parts = [today.costUsd == null ? "" : `today ${dollars(today.costUsd)}`, month.costUsd == null ? "" : `this month ${dollars(month.costUsd)}`].filter(Boolean);
+  return parts.length ? `Spent ${parts.join(", ")}` : "";
 }
 
 /** `47 / 50`, or nothing when the size is not known. A credit is in dollars: `$0.37 / $10.00`. */
