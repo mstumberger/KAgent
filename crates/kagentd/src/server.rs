@@ -250,6 +250,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tracker/resume", post(crate::tracker::http::resume))
         .route("/tracker/today", get(crate::tracker::http::today))
         .route("/tracker/current", put(crate::tracker::http::put_current))
+        .route("/tracker/reminder", post(crate::tracker::http::reminder))
         .route("/tracker/answer", post(crate::tracker::http::answer))
         .route("/tracker/ticket/{key}", get(crate::tracker::http::ticket))
         .route("/tracker/record-now", post(crate::tracker::http::record_now))

@@ -1,6 +1,7 @@
 //! The tracker on a fake desktop: a script of windows, idle times and locks, and a clock the tests move.
 
 mod attend;
+mod breaks;
 mod engine;
 mod scope;
 
@@ -77,6 +78,7 @@ pub struct FakeEnv {
     pub progress: Mutex<Vec<(String, String)>>,
     pub notes: Mutex<Vec<(String, String)>>,
     pub said: Mutex<Vec<String>>,
+    pub urgencies: Mutex<Vec<crate::notify::Urgency>>,
     /// Whether something can speak (a live session or a text-to-speech provider).
     pub voice: std::sync::atomic::AtomicBool,
 }
@@ -86,7 +88,8 @@ impl super::env::Env for FakeEnv {
     fn in_progress(&self, folder: &str) -> Option<String> {
         self.progress.lock().unwrap().iter().find(|(f, _)| std::path::Path::new(folder).starts_with(f)).map(|(_, k)| k.clone())
     }
-    async fn notify(&self, title: &str, body: &str, _urgency: crate::notify::Urgency) {
+    async fn notify(&self, title: &str, body: &str, urgency: crate::notify::Urgency) {
+        self.urgencies.lock().unwrap().push(urgency);
         self.notes.lock().unwrap().push((title.into(), body.into()));
     }
     async fn say(&self, text: &str) -> bool {

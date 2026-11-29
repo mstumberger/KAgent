@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
+use chrono::NaiveDateTime;
+
 use super::attribution::{key_in, project_of};
+use super::breaks::{Breaks, Reminder};
 use super::engine::Tick;
 use super::env::Env;
 use super::settings::TrackerSection;
@@ -16,6 +19,7 @@ const CACHE_SECS: i64 = 60;
 #[derive(Default)]
 pub struct Attend {
     pub asker: Asker,
+    pub breaks: Breaks,
     cache: HashMap<String, (i64, Option<String>)>,
 }
 
@@ -23,6 +27,15 @@ pub struct Attend {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Out {
     Ask(Question),
+    Remind(Reminder),
+}
+
+/// The seconds of work recorded on the local day that `now` is in.
+pub fn worked_secs(store: &Store, now: i64) -> i64 {
+    use chrono::TimeZone;
+    let Some(at) = chrono::Local.timestamp_opt(now, 0).single() else { return 0 };
+    let Some(start) = at.date_naive().and_hms_opt(0, 0, 0).and_then(|d| chrono::Local.from_local_datetime(&d).earliest()) else { return 0 };
+    store.between(start.timestamp(), start.timestamp() + 86_400).map(|a| a.iter().filter(|x| x.kind == super::Kind::Work).map(|x| (x.end - x.start).max(0)).sum()).unwrap_or(0)
 }
 
 impl Attend {
@@ -37,7 +50,7 @@ impl Attend {
         found
     }
 
-    pub fn after_tick(&mut self, tick: &Tick, now: i64, cfg: &TrackerSection, store: &Store, env: &dyn Env, current: Option<&str>) -> Vec<Out> {
+    pub fn after_tick(&mut self, tick: &Tick, now: i64, local: NaiveDateTime, cfg: &TrackerSection, store: &Store, env: &dyn Env, current: Option<&str>) -> Vec<Out> {
         if !cfg.enabled {
             self.asker = Asker::default();
             return Vec::new();
@@ -47,6 +60,9 @@ impl Attend {
             (found, project_of(&s.folder, &s.project))
         });
         let decided = |project: &str, ticket: &str, since: i64| store.decided(project, ticket, since);
-        self.asker.observe(now, latest, current, &cfg.switch, tick.call, &decided).into_iter().map(Out::Ask).collect()
+        let mut outs: Vec<Out> = self.asker.observe(now, latest, current, &cfg.switch, tick.call, &decided).into_iter().map(Out::Ask).collect();
+        let worked = || worked_secs(store, now);
+        outs.extend(self.breaks.tick(now, local, tick.active, cfg, &worked).into_iter().map(Out::Remind));
+        outs
     }
 }

@@ -79,6 +79,9 @@ def route(method, path, body):
     if path == "/api/tracker/answer" and method == "POST":
         lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
         return 200, {"answered": body["id"]}
+    if path == "/api/tracker/reminder" and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+        return 200, {"rule": body["rule"], "answered": body["answer"]}
     if path.startswith("/api/tracker/ticket/") and method == "GET":
         return 200, {"key": path.rsplit("/", 1)[1], "date": "2026-11-30", "seconds": 3900, "blocks": []}
     if path == "/api/settings" and method == "PUT" and "tracker" in (body or {}):
@@ -328,6 +331,39 @@ async def k2_checks(env, results, theme):
     results[f"{t}: with the tracker off the pane has no time line and asks nothing"] = not await page.js("!!document.querySelector('[data-testid=time-today]')") and not any("/api/tracker/ticket" in c for c in calls())
 
 
+def reminder_event():
+    body = lambda a: {"rule": "stretch", "answer": a}
+    return {"type": "notice", "level": "info", "text": "You have been at it for 50 minutes. Time to stretch.", "key": "tracker:break:stretch", "kind": "info", "ms": 120000,
+            "actions": [{"label": "Done", "path": "/api/tracker/reminder", "body": body("done")}, {"label": "Snooze 10 min", "path": "/api/tracker/reminder", "body": body("snooze")},
+                        {"label": "Not now", "path": "/api/tracker/reminder", "body": body("notnow")}]}
+
+
+async def breaks_checks(env, results, theme):
+    page = env.page
+    t = f"{theme}/1200x820 breaks"
+    await open_page(env, theme, 1200, 820, settings={"enabled": True})
+    await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
+    for label, answer in (("Done", "done"), ("Snooze 10 min", "snooze"), ("Not now", "notnow")):
+        await emit(page, reminder_event())
+        await page.until("!!document.querySelector('.toast')", "the reminder")
+        if label == "Done":
+            results[f"{t}: a break reminder is a notice with Done, Snooze 10 min and Not now"] = await page.js("[...document.querySelectorAll('.toast .toast-action')].map(b => b.textContent.trim())") == ["Done", "Snooze 10 min", "Not now"]
+            await page.shot(f"reminder-{theme}")
+        await page.js(f"[...document.querySelectorAll('.toast .toast-action')].find(b => b.textContent.trim() === {json.dumps(label)}).click()")
+        await page.until("!document.querySelector('.toast')", f"closed after {label}")
+        results[f"{t}: {label} posts the answer {answer} for the rule"] = f'POST /api/tracker/reminder {{"answer": "{answer}", "rule": "stretch"}}' in calls()
+    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True})
+    await page.until("!!document.querySelector('input[aria-label=\"Stretch reminder\"]')", "the breaks card")
+    results[f"{t}: the breaks card shows the defaults: stretch 50, eyes 20, lunch from 12:00"] = await page.js("(() => { const q = (l) => document.querySelector(`[aria-label=\"${l}\"]`); return q('Stretch reminder').checked && q('Eyes reminder').checked && q('Lunch reminder').checked && q('Lunch from').value === '12:00' && !q('Speak the reminders').checked; })()")
+    await page.js("document.querySelector('input[aria-label=\"Stretch reminder\"]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: switching stretch off saves it with its minutes"] = any('"stretch": {"min": 50, "on": false}' in c for c in calls())
+    await page.js("document.querySelector('input[aria-label=\"Speak the reminders\"]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: speaking them is an opt-in that is saved"] = any('"spoken": true' in c and '"breaks"' in c for c in calls())
+    await page.shot(f"breaks-{theme}")
+
+
 async def narrow(env, results, theme):
     page = env.page
     await open_page(env, theme, 700, 500, hash=HASH, settings={"enabled": True})
@@ -344,6 +380,7 @@ async def main():
             await chip_checks(env, results, theme)
             await page_checks(env, results, theme)
             await k2_checks(env, results, theme)
+            await breaks_checks(env, results, theme)
             await narrow(env, results, theme)
         # The refusal of a bad ticket key (a 400 the check asks for) is logged by the browser.
         errors = [e for e in env.page.errors if "/api/tracker/current" not in str(e)]

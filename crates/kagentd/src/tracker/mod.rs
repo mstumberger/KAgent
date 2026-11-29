@@ -5,6 +5,7 @@
 pub mod attend;
 pub mod attribution;
 pub mod blocks;
+pub mod breaks;
 pub mod context;
 pub mod engine;
 pub mod env;
@@ -102,12 +103,14 @@ pub struct Tracker {
     redact: Redact,
     env: Arc<dyn Env>,
     attend: Mutex<Attend>,
+    /// The quiet hint of the eyes reminder, for the tray, until the time.
+    hint: Mutex<Option<(String, i64)>>,
 }
 
 impl Tracker {
     pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact, env: Arc<dyn Env>) -> Arc<Self> {
         let engine = Engine::new(store.clone());
-        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()) })
+        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None) })
     }
 
     /// `<data>/tracker.sqlite`; in memory (and a warning) when it cannot be opened.
@@ -146,7 +149,7 @@ impl Tracker {
         }
         let outs = {
             let current = self.current().map(|(k, _)| k);
-            self.attend.lock().unwrap().after_tick(&tick, now, &cfg, &self.store, self.env.as_ref(), current.as_deref())
+            self.attend.lock().unwrap().after_tick(&tick, now, local, &cfg, &self.store, self.env.as_ref(), current.as_deref())
         };
         let state = tick.state.clone();
         self.deliver(outs, &tick).await;

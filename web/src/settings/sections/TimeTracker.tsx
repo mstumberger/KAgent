@@ -8,6 +8,7 @@ import { Confirm, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import { Hours, Scope } from "../tracker/Scope";
+import Breaks from "../tracker/Breaks";
 import { Current, Switching } from "../tracker/Tickets";
 import Today from "../tracker/Today";
 import "../tracker/tracker.css";
@@ -133,6 +134,7 @@ export default function TimeTracker({ title, description }: SectionProps) {
       <Scope />
       <Current />
       <Switching />
+      <Breaks />
       <Data />
       <Today />
     </SectionPage>
