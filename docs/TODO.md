@@ -80,6 +80,7 @@ first three are done first.
   - A4: packaging: release binaries, an install script without sudo, a minimal
     install, then .deb and AUR; an `apiVersion` the skill checks.
   - A5: publish the skill.
+  Built: A1 to A3 (v0.0.3): agent tokens and `/api/agent/*`, the `kagent` command, proposals only the owner approves, `agents.allow`, Settings -> Agents, the MCP server on an agent token, the skill file in `skills/kagent-for-agents/`; not built: A4, A5, a lock after a flood, a desktop notification with buttons; no real outside agent has used it.
 - [ ] Usage and limits of the model in use: a limit is a bar with its percentage and its
   reset time (requests per minute, tokens a day, a plan's window, premium requests).
   Shown in chat (a ring on the model picker, a card with every limit of that

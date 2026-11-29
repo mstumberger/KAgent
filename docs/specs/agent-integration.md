@@ -130,7 +130,7 @@ root action), so a casual "yes" meant for something else does not approve it.
 
 A second binary of the `kagentd` crate (`src/bin/kagent.rs`; no new crate, no new dependency: it shares `agent_cli/` with the MCP
 server through `#[path]`). Commands: `status`, `diagnose [--area A]`, `tools`, `call <tool> --json '<input>'`, `changes`, `propose
-<tool> --json '<input>' --reason '<why>'` (several `--call`), `apply <id> [--wait 120]`, `undo <change-id> [--wait 120]`. `--json`
+<tool> --json '<input>' --reason '<why>'` (several `--call`), `apply <id> [--wait 120]`, `undo <change-id> [--wait 120]`. `--json` followed by a JSON object is the input of a call (`--input` is the same); a bare `--json`
 prints the envelope exactly; without it (a terminal) a short text. The token comes from `KAGENT_AGENT_TOKEN`, else from the file named by
 `KAGENT_AGENT_TOKEN_FILE`, else `~/.config/kagent-agent/token`; a file that is readable by group or others (mode and 0o077) is refused;
 the token is never an argument. The address is `127.0.0.1:7878` (`KAGENT_PORT` under `KAGENT_HOME`, as the daemon).
