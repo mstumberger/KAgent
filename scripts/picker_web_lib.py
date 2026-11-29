@@ -391,7 +391,7 @@ def stub(method, path, body):
 def routes_route(method, path, body):
     """The routes, credentials and usage-report routes of the mock (routes.md, usage.md section 13): None when the path is not one.
     `reset(routes={name: {"job", "entries"}}, route_states={"<model>|<credential>": {"state", "why", "until"}}, credentials={provider: [{"name", "hasKey"}]},
-    report=[rows of GET /api/usage/report], credential_refusal="message")` fill them; the page's changes are in CALLS."""
+    report=[rows of GET /api/usage/report], report_delay=seconds, report_fail_first=n answers that fail, report_error="message", credential_refusal="message")` fill them; the page's changes are in CALLS."""
     err = lambda status, code, message: (status, {"error": {"code": code, "message": message}})
     routes = CFG.setdefault("routes", {})
     if path == "/api/routes" and method == "GET":
@@ -429,6 +429,10 @@ def routes_route(method, path, body):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(PATHQ["v"]).query)
         lo, hi = q.get("from", [""])[0], q.get("to", [""])[0]
         CALLS.append(f"GET /api/usage/report {lo} {hi}")
+        time.sleep(CFG.get("report_delay", 0))
+        if CFG.get("report_fail_first", 0) > 0:
+            CFG["report_fail_first"] -= 1
+            return err(500, "internal", "the usage counters are busy")
         if CFG.get("report_error"):
             return err(500, "internal", CFG["report_error"])
         return 200, {"from": lo, "to": hi, "rows": [r for r in CFG.get("report", []) if lo <= r["day"] <= hi]}

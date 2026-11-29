@@ -4,6 +4,7 @@
 mod credit;
 mod gate;
 pub mod http;
+pub mod report;
 pub mod limits;
 pub mod settings;
 pub mod store;

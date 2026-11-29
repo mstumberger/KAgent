@@ -61,6 +61,19 @@ pub struct ModelTotals {
     pub month: Totals,
 }
 
+/// One day of one account, model and source (`Counters::days`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DayRow {
+    pub day: String,
+    pub provider: String,
+    pub model: String,
+    pub source: String,
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_usd: Option<f64>,
+}
+
 pub struct Counters {
     conn: Mutex<Connection>,
 }
@@ -146,6 +159,31 @@ impl Counters {
         let mut out: Vec<ModelTotals> = rows.map(|rows| rows.flatten().collect()).unwrap_or_default();
         out.sort_by(|a, b| b.month.requests.cmp(&a.month.requests).then(a.model.cmp(&b.model)));
         out
+    }
+
+    /// The day rows from `from` to `to` (both `YYYY-MM-DD`, inclusive), oldest first: one for each day, provider (account), model and source.
+    /// Speech (`voice:<id>` providers) is not a model's and stays out.
+    pub fn days(&self, from: &str, to: &str) -> Vec<DayRow> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare(
+            "SELECT start, provider, model, source, requests, input_tokens, output_tokens, cost_micro, costed FROM usage
+             WHERE win='day' AND start>=?1 AND start<=?2 AND provider NOT LIKE 'voice:%' ORDER BY start, provider, model, source",
+        ) else {
+            return Vec::new();
+        };
+        let rows = st.query_map(params![from, to], |r| {
+            Ok(DayRow {
+                day: r.get(0)?,
+                provider: r.get(1)?,
+                model: r.get(2)?,
+                source: r.get(3)?,
+                requests: r.get::<_, i64>(4)? as u64,
+                input_tokens: r.get::<_, i64>(5)? as u64,
+                output_tokens: r.get::<_, i64>(6)? as u64,
+                cost_usd: dollars(r.get(7)?, r.get(8)?),
+            })
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
     /// Rows older than 13 months. Returns how many went.

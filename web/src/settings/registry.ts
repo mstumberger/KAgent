@@ -22,6 +22,7 @@ import CalendarSection from "./sections/Calendar";
 import LocalModels from "./sections/LocalModels";
 import Mcp from "./sections/Mcp";
 import ImportGuide from "./sections/Import";
+import UsageSection from "./sections/Usage";
 
 export type SectionGroup = "Basics" | "Agent capabilities" | "Channels";
 
@@ -80,6 +81,15 @@ export const SECTIONS: Section[] = [
     keywords: ["ollama", "gpu", "vram", "download", "gemma", "qwen", "llama", "vision", "embedding", "offline", "local"],
     icon: "bot",
     component: LocalModels,
+  },
+  {
+    id: "usage",
+    title: "Usage",
+    group: "Basics",
+    description: "What your models were asked for, by provider and model and by who used it, the limits now, and the table as CSV or JSON.",
+    keywords: ["usage", "tokens", "requests", "cost", "limits", "quota", "report", "export", "csv", "reserve"],
+    icon: "list",
+    component: UsageSection,
   },
   {
     id: "voice",
