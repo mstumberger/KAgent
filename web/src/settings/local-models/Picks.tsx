@@ -37,7 +37,7 @@ function Speed({ f }: { f: PickFileRow }) {
   if (!f.measured) return <span className="hint">speed: not measured yet</span>;
   return (
     <span className="hint">
-      {f.measured.tokensPerSecond.toFixed(1)} tokens/s, {size(f.measured.memoryMb)} in memory (measured {f.measured.at.slice(0, 10)})
+      {f.measured.tokensPerSecond.toFixed(1)} tokens/s{f.measured.memoryMb ? `, ${size(f.measured.memoryMb)} in memory` : ""} (measured {f.measured.at.slice(0, 10)})
     </span>
   );
 }

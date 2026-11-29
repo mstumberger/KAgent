@@ -25,6 +25,22 @@ export interface GgufHeader {
   partial: boolean;
 }
 
+export interface Measured {
+  tokensPerSecond: number;
+  memoryMb: number | null;
+  at: string;
+}
+
+export interface ServerState {
+  path: string;
+  alias: string;
+  port: number;
+  state: "starting" | "running" | "failed";
+  error: string | null;
+  skipped: string[];
+  pid: number;
+}
+
 export interface LibraryFile {
   path: string;
   name: string;
@@ -37,6 +53,11 @@ export interface LibraryFile {
   hasProjector: boolean;
   sparse: boolean;
   placement: Placement;
+  ollama?: { registered: boolean; name: string | null };
+  /** Needs llama-server: split across cards, or part in RAM. */
+  needsLlama?: boolean;
+  serving?: ServerState | null;
+  measured?: Measured | null;
 }
 
 export interface LibraryView {
@@ -73,5 +94,10 @@ export const libraryApi = {
   add: (path: string) => api.post<{ path: string; found: number }>("/api/local-models/library/add", { path }),
   forget: (path: string) => api.del<void>("/api/local-models/library/add", { path }),
   /** Deletes the file; `sizeMb` is the size the owner was shown. */
+  register: (path: string) => api.post<{ name: string }>("/api/local-models/library/ollama", { path }),
+  unregister: (path: string) => api.del<void>("/api/local-models/library/ollama", { path }),
+  serve: (path: string, offload = false) => api.post<ServerState>("/api/local-models/library/serve", { path, offload }),
+  stop: () => api.del<void>("/api/local-models/library/serve"),
+  measure: (path: string) => api.post<Measured>("/api/local-models/library/measure", { path }),
   remove: (path: string, sizeMb: number) => api.del<void>("/api/local-models/library/file", { path, sizeMb }),
 };

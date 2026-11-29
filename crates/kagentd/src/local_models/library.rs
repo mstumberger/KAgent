@@ -238,10 +238,13 @@ impl LocalModels {
         })
         .await
         .unwrap_or_default();
+        let server = Some(self.server_view()).filter(|v| !v.is_null());
         let rows: Vec<Value> = files
             .into_iter()
             .map(|(f, size, header)| {
                 let size_mb = size / MB;
+                let path_text = f.path.to_string_lossy().into_owned();
+                let ollama_name = self.ollama_name_of(&path_text);
                 let name = f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let h = header.as_ref().ok();
                 let sparse = placement::is_sparse(h.and_then(|h| h.name.as_deref()).unwrap_or(&name), h.and_then(|h| h.expert_count));
@@ -251,6 +254,10 @@ impl LocalModels {
                     "header": h, "headerError": header.as_ref().err(), "sizeLabel": h.and_then(gguf::size_text),
                     "roles": guess_roles(h, f.has_projector), "hasProjector": f.has_projector,
                     "sparse": sparse, "placement": place,
+                    "ollama": {"registered": ollama_name.is_some(), "name": ollama_name},
+                    "needsLlama": matches!(place.class, placement::Class::AllCards | placement::Class::Offload),
+                    "serving": server.as_ref().filter(|s| s["path"] == path_text.as_str()),
+                    "measured": self.measured_of(&path_text),
                 })
             })
             .collect();
@@ -259,7 +266,7 @@ impl LocalModels {
 
     /// `DELETE /api/local-models/library/file {path, sizeMb}`: a file under the models folder, after the
     /// owner saw its size. A file added from disk is only forgotten, never deleted.
-    pub fn delete_file(&self, raw: &str, size_mb: u64) -> Result<(), super::pull::Refusal> {
+    pub async fn delete_file(&self, raw: &str, size_mb: u64) -> Result<(), super::pull::Refusal> {
         use super::pull::Refusal;
         let path = PathBuf::from(raw);
         let dir = self.models_dir();
@@ -273,6 +280,13 @@ impl LocalModels {
         let real_mb = meta.len() / MB;
         if real_mb != size_mb {
             return Err(Refusal::Conflict(format!("the file is {real_mb} MB, not {size_mb} MB: look at the library again before deleting")));
+        }
+        // A model registered with Ollama is unregistered first, and a server that runs on it stopped.
+        if self.ollama_name_of(raw).is_some() {
+            self.unregister_ollama(raw).await?;
+        }
+        if self.server.lock().unwrap().as_ref().is_some_and(|s| s.path == raw) {
+            let _ = self.stop_server().await;
         }
         std::fs::remove_file(&path).map_err(|e| Refusal::Upstream(format!("{} could not be deleted ({e})", path.display())))?;
         // The folders the download made go with the last file in them; the models folder stays.

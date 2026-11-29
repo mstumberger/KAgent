@@ -53,6 +53,17 @@ export default function Machine({ view, offload, onOffload }: { view: LocalModel
       <Row label="Ollama" hint={ollama.baseUrl}>
         <Badge tone="ok">Running{ollama.version ? ` ${ollama.version}` : ""}</Badge>
       </Row>
+      {view.runtimes && (
+        <Row label="llama-server (llama.cpp)" hint={view.runtimes.llamaServer.installed ? (view.runtimes.llamaServer.path ?? undefined) : undefined} stacked={!view.runtimes.llamaServer.installed}>
+          {view.runtimes.llamaServer.installed ? (
+            <Badge tone="ok">Installed{view.runtimes.llamaServer.missing.length > 0 ? `, ${view.runtimes.llamaServer.missing.length} options missing` : ""}</Badge>
+          ) : (
+            <p className="hint lm-llama-missing" data-runtime="llama-server">
+              {view.runtimes.llamaServer.hint}
+            </p>
+          )}
+        </Row>
+      )}
     </GroupCard>
   );
 }

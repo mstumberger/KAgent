@@ -11,16 +11,27 @@ use crate::settings::Settings;
 /// The folder when the setting is empty.
 pub const DEFAULT_DIR: &str = "~/models";
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelsSection {
     /// The folder of downloaded models: absolute or `~/...`; empty means `~/models`.
     pub dir: String,
+    /// Minutes a llama-server KAgent started may sit idle before it is stopped (1 to 240).
+    pub idle_minutes: u32,
+}
+
+impl Default for ModelsSection {
+    fn default() -> Self {
+        Self { dir: String::new(), idle_minutes: 10 }
+    }
 }
 
 impl ModelsSection {
     pub fn validate(&self) -> Result<(), SectionError> {
         let bad = |message: String| SectionError::Invalid { key: "models".into(), message };
+        if !(1..=240).contains(&self.idle_minutes) {
+            return Err(bad(format!("idleMinutes is 1 to 240, not {}", self.idle_minutes)));
+        }
         let d = self.dir.trim();
         if d.is_empty() {
             return Ok(());
@@ -68,19 +79,27 @@ mod tests {
     fn the_default_is_models_in_the_home_folder() {
         let s = ModelsSection::default();
         assert_eq!(s.resolve(Some("/home/a")), PathBuf::from("/home/a/models"));
-        assert_eq!(ModelsSection { dir: "/data/m".into() }.resolve(Some("/home/a")), PathBuf::from("/data/m"));
-        assert_eq!(ModelsSection { dir: "~/ai".into() }.resolve(Some("/home/a")), PathBuf::from("/home/a/ai"));
+        assert_eq!(ModelsSection { dir: "/data/m".into(), ..Default::default() }.resolve(Some("/home/a")), PathBuf::from("/data/m"));
+        assert_eq!(ModelsSection { dir: "~/ai".into(), ..Default::default() }.resolve(Some("/home/a")), PathBuf::from("/home/a/ai"));
         assert_eq!(expand("~", Some("/home/a")), PathBuf::from("/home/a"));
     }
 
     #[test]
     fn a_folder_must_be_absolute_and_plain() {
         for ok in ["", "/data/models", "~/models", "~"] {
-            assert!(ModelsSection { dir: ok.into() }.validate().is_ok(), "{ok}");
+            assert!(ModelsSection { dir: ok.into(), ..Default::default() }.validate().is_ok(), "{ok}");
         }
         for bad in ["models", "../x", "/a/../b", "~user/x", "/a\0b"] {
-            assert!(ModelsSection { dir: bad.into() }.validate().is_err(), "{bad}");
+            assert!(ModelsSection { dir: bad.into(), ..Default::default() }.validate().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_idle_time_is_a_number_of_minutes_in_range() {
+        assert_eq!(ModelsSection::default().idle_minutes, 10);
+        assert!(ModelsSection { idle_minutes: 0, ..Default::default() }.validate().is_err());
+        assert!(ModelsSection { idle_minutes: 241, ..Default::default() }.validate().is_err());
+        assert!(ModelsSection { idle_minutes: 240, ..Default::default() }.validate().is_ok());
     }
 
     #[test]

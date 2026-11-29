@@ -52,6 +52,8 @@ pub struct UsageHub {
     billed: Mutex<HashMap<String, String>>,
     http: reqwest::Client,
     me: std::sync::Weak<UsageHub>,
+    /// Told of every answer that was counted: `(provider, model)` (the model library measures a model once).
+    answered: std::sync::OnceLock<Box<dyn Fn(&str, &str) + Send + Sync>>,
 }
 
 impl UsageHub {
@@ -63,7 +65,7 @@ impl UsageHub {
     /// `new` with the client that asks for the credit of a key (a test points it at a server of its own).
     pub fn with_http(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, http: reqwest::Client) -> Arc<Self> {
         counters.prune(Local::now());
-        Arc::new_cyclic(|me| Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone() })
+        Arc::new_cyclic(|me| Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone(), answered: std::sync::OnceLock::new() })
     }
 
     /// The counters in `<data>/usage.sqlite`; in memory (and a warning) when the file cannot be opened.
@@ -83,6 +85,14 @@ impl UsageHub {
         }
         self.keep_billing(provider, usage, at.with_timezone(&Utc));
         self.notify(provider, false, at.with_timezone(&Utc));
+        if let Some(f) = self.answered.get() {
+            f(provider, model);
+        }
+    }
+
+    /// Who is told of each counted answer (once; a second call is ignored).
+    pub fn on_answer(&self, f: impl Fn(&str, &str) + Send + Sync + 'static) {
+        let _ = self.answered.set(Box::new(f));
     }
 
     /// What an answer said of its billing: where it was billed (kept for the card) and, when it gave a total with what is left, the

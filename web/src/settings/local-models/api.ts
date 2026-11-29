@@ -61,6 +61,17 @@ export interface Recommended {
   sparse?: boolean;
 }
 
+/** `llama-server` as this machine has it (local-models.md section 13). */
+export interface LlamaServer {
+  installed: boolean;
+  path: string | null;
+  options: string[];
+  /** Options this version lacks. */
+  missing: string[];
+  /** What to install, when it is not. */
+  hint: string | null;
+}
+
 export interface Installed {
   id: string;
   sizeMb: number;
@@ -73,6 +84,8 @@ export interface Installed {
 /** `GET /api/local-models`. */
 export interface LocalModelsView {
   ollama: { reachable: boolean; version: string | null; baseUrl: string };
+  /** Absent in an older daemon's answer. */
+  runtimes?: { llamaServer: LlamaServer };
   gpu: Gpu | null;
   /** Every card, in order (absent in an older daemon's answer: then `gpu` is the one). */
   gpus?: Gpu[];

@@ -45,6 +45,6 @@ pub async fn forget(State(st): State<Arc<AppState>>, Json(body): Json<Value>) ->
 pub async fn delete_file(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let path = path_of(&body)?;
     let size = body.get("sizeMb").and_then(Value::as_u64).ok_or_else(|| bad_request("sizeMb required: the size the owner was shown"))?;
-    st.local_models.delete_file(path, size).map_err(super::http::http_error)?;
+    st.local_models.delete_file(path, size).await.map_err(super::http::http_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

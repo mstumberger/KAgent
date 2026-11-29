@@ -88,6 +88,8 @@ export default function LocalModels({ title, description }: SectionProps) {
         return;
       }
       if (ev.type !== "localModelsChanged" || !open) return;
+      // A server started, stopped or measured while no pull runs: the library and the machine again.
+      if (ev.pulls.length === 0 && known.current.length === 0) void load();
       const ids = ev.pulls.map((p) => p.id);
       const ended = known.current.some((id) => !ids.includes(id));
       known.current = ids;
@@ -184,6 +186,11 @@ export default function LocalModels({ title, description }: SectionProps) {
     add: (path) => void act("Add from disk", () => libraryApi.add(path), "Added from disk"),
     forget: (path) => void act("Forget", () => libraryApi.forget(path), "Taken off the list"),
     remove: (f) => setDeleting(f),
+    register: (path) => void act("Register with Ollama", async () => void (await libraryApi.register(path)), "Registered with Ollama"),
+    unregister: (path) => void act("Unregister", () => libraryApi.unregister(path), "Removed from Ollama"),
+    serve: (path) => void act("Start llama-server", () => libraryApi.serve(path, offload), "llama-server is starting"),
+    stop: () => void act("Stop", () => libraryApi.stop(), "llama-server stopped"),
+    measure: (path) => void act("Measure speed", () => libraryApi.measure(path), "Speed measured"),
   };
 
   const downloadActions: DownloadActions = {
@@ -220,7 +227,7 @@ export default function LocalModels({ title, description }: SectionProps) {
           <Picks picks={picks} actions={picksActions} />
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
-          {lib && <Library lib={lib} actions={libraryActions} />}
+          {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
           {JOBS.map((j) => (
             <Group key={j.job} {...j} view={view} actions={actions} />
           ))}
