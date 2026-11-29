@@ -100,6 +100,13 @@ pub async fn loaded_mb(base: &str, name: &str) -> Option<u64> {
     v["models"].as_array()?.iter().find(|m| m["name"].as_str().is_some_and(|n| same_id(name, n)) || m["model"].as_str().is_some_and(|n| same_id(name, n)))?["size"].as_u64().map(|b| b / (1024 * 1024))
 }
 
+/// `GET /api/ps`: the names of the models loaded now (none when Ollama does not answer).
+pub async fn loaded_names(base: &str) -> Vec<String> {
+    let Ok(r) = client(Duration::from_secs(4)).get(format!("{base}/api/ps")).send().await else { return Vec::new() };
+    let v: serde_json::Value = r.json().await.unwrap_or_default();
+    v["models"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str().or(m["model"].as_str()).map(String::from)).collect()
+}
+
 /// A listed id and an installed name are one model: equal, or the listed id has no tag and
 /// Ollama's is `:latest` (`nomic-embed-text` is installed as `nomic-embed-text:latest`).
 pub fn same_id(listed: &str, installed: &str) -> bool {

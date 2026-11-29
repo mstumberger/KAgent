@@ -15,6 +15,51 @@ pub(crate) struct Rig {
     pub dir: tempfile::TempDir,
     pub t: Arc<Training>,
     pub teacher: Arc<Scripted>,
+    pub host: Arc<FakeHost>,
+}
+
+/// The local runtime of a test: what is loaded, the card, the clock, and what was registered.
+pub(crate) struct FakeHost {
+    pub loaded: Mutex<Vec<String>>,
+    pub vram: Mutex<Option<(u64, u64)>>,
+    pub now: Mutex<chrono::DateTime<chrono::Local>>,
+    pub models: std::path::PathBuf,
+    pub registered: Mutex<Vec<(std::path::PathBuf, String)>>,
+    pub refs: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait::async_trait]
+impl super::host::Host for FakeHost {
+    async fn loaded(&self) -> Vec<String> {
+        self.loaded.lock().unwrap().clone()
+    }
+    async fn vram(&self) -> Option<(u64, u64)> {
+        *self.vram.lock().unwrap()
+    }
+    fn now(&self) -> chrono::DateTime<chrono::Local> {
+        *self.now.lock().unwrap()
+    }
+    fn models_dir(&self) -> std::path::PathBuf {
+        self.models.clone()
+    }
+    async fn register(&self, path: &std::path::Path, name: &str) -> Result<super::host::Registered, String> {
+        self.registered.lock().unwrap().push((path.to_path_buf(), name.to_string()));
+        Ok(super::host::Registered { name: name.to_string(), model_ref: format!("ollama::{name}") })
+    }
+    async fn unregister(&self, path: &std::path::Path) -> Result<(), String> {
+        self.registered.lock().unwrap().retain(|(p, _)| p != path);
+        Ok(())
+    }
+    fn ref_of(&self, runtime_id: &str) -> Option<String> {
+        self.refs.lock().unwrap().iter().find(|(id, _)| id == runtime_id).map(|(_, r)| r.clone())
+    }
+}
+
+impl FakeHost {
+    pub fn new(models: std::path::PathBuf) -> Arc<Self> {
+        use chrono::TimeZone;
+        Arc::new(Self { loaded: Mutex::new(Vec::new()), vram: Mutex::new(Some((12288, 11500))), now: Mutex::new(chrono::Local.with_ymd_and_hms(2026, 11, 29, 23, 30, 0).unwrap()), models, registered: Mutex::new(Vec::new()), refs: Mutex::new(Vec::new()) })
+    }
 }
 
 /// A teacher whose answers a test writes: `f(call number from 1, request)`.
@@ -58,8 +103,9 @@ pub(crate) fn rig_with(teacher: Arc<Scripted>, info: teacher::TeacherInfo) -> Ri
     let dir = tempfile::tempdir().unwrap();
     let providers = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
     let (events, _) = broadcast::channel(64);
-    let t = Training::build(dir.path(), Arc::new(RwLock::new(Settings::defaults())), providers, events, teacher.clone(), Arc::new(move |_| Ok(info.clone())));
-    Rig { dir, t, teacher }
+    let host = FakeHost::new(dir.path().join("models"));
+    let t = Training::build(dir.path(), Arc::new(RwLock::new(Settings::defaults())), providers, events, teacher.clone(), Arc::new(move |_| Ok(info.clone())), host.clone());
+    Rig { dir, t, teacher, host }
 }
 
 pub(crate) fn rig() -> Rig {
@@ -83,7 +129,7 @@ async fn a_run_that_was_going_comes_back_paused_and_waits_for_a_click() {
         s.state = RunState::Training;
         s.stage = Some(Stage::Training);
     });
-    let again = Training::build(r.dir.path(), r.t.settings.clone(), r.t.providers.clone(), r.t.events.clone(), r.teacher.clone(), r.t.teachers.clone());
+    let again = Training::build(r.dir.path(), r.t.settings.clone(), r.t.providers.clone(), r.t.events.clone(), r.teacher.clone(), r.t.teachers.clone(), r.host.clone());
     again.restore();
     let back = again.state(&s.id).unwrap();
     assert_eq!(back.state, RunState::Paused);

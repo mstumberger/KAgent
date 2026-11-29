@@ -621,7 +621,7 @@ async fn run() -> anyhow::Result<()> {
     ocr.connect(local_models.clone(), events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
     let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())? });
-    let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())));
+    let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())), Arc::new(training::host::RealHost { models: local_models.clone() }));
     training.restore();
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
