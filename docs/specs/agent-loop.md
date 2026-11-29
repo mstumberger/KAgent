@@ -467,6 +467,12 @@ at once, and the server drops a call to a tool that is not declared, which ends 
 never or always, so the rules table needs no row. In `all` the prompt is as before. (The loop still runs a call to an
 undeclared tool by its exact name, D.3: that is for a model that knows a name from earlier in the conversation.)
 
+### D.5a Workers
+
+Declaring is by role too: a worker of a run is declared only what it can use. The planner has no `report_progress` (hidden
+and refused at execution, like every restricted tool). A worker's answer has an output limit (2048 tokens read-only roles,
+8192 the implementer) and a request limit of 300 s; both come from the worker's restriction, not from the profile's model.
+
 ### D.6 The gated run
 
 `KAGENT_IT=1 cargo test -p kagentd tool_declare_gated -- --nocapture` runs nine requests on the local model

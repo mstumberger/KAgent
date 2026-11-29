@@ -61,7 +61,7 @@ fn render_says_how_a_child_is_and_what_it_answered() {
 #[test]
 fn a_subagent_has_its_groups_read_only_and_no_tools_over_subagents() {
     // A profile with groups keeps its tools and loses the tools over subagents.
-    let groups = Restriction { groups: Some(vec!["system".into(), "agent".into()]), read_only: false, child: true, worker: false };
+    let groups = Restriction { groups: Some(vec!["system".into(), "agent".into()]), read_only: false, child: true, worker: false, planner: false };
     for tool in ["system_info", "todo_write", "plan_exit", "task_output"] {
         assert!(groups.allows(tool), "{tool} is in its groups");
     }
@@ -79,6 +79,19 @@ fn a_subagent_has_its_groups_read_only_and_no_tools_over_subagents() {
     assert_eq!(Profile::builtin("explore"), Some(Profile::explore()), "explore is read-only");
     assert_ne!(Profile::builtin("general"), None);
     assert_eq!(Profile::builtin("disk-audit"), None);
+}
+
+#[test]
+fn a_planner_has_ask_but_neither_is_offered_nor_may_call_report_progress() {
+    let planner = Restriction { groups: None, read_only: true, child: true, worker: true, planner: true };
+    let implementer = Restriction { planner: false, ..planner.clone() };
+    assert!(planner.allows("ask") && !planner.allows("report_progress"), "the planner has no task to report on");
+    assert!(implementer.allows("ask") && implementer.allows("report_progress"));
+    let children = Children::default();
+    children.restrict("p", planner);
+    let call = crate::tool::CallAssessment::from_contract(&crate::tool::ToolContract::read_only("x", "x", json!({})), String::new(), String::new());
+    assert!(children.refusal("p", "report_progress", &call).is_some_and(|r| r.contains("write the plan")), "hidden and refused");
+    assert_eq!(children.refusal("p", "ask", &call), None);
 }
 
 #[test]
