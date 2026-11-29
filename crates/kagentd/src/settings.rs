@@ -347,6 +347,7 @@ impl Settings {
         self.section::<crate::runs::WorkflowsSection>("workflows")?.validate()?;
         self.section::<crate::capture::settings::ExtensionSection>("extension")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
+        self.section::<crate::agent_api::settings::AgentsSection>("agents")?.validate()
         self.section::<crate::tracker::settings::TrackerSection>("tracker")?.validate()?;
         self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;

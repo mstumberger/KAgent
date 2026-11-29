@@ -143,6 +143,9 @@ impl Agent {
     pub fn permissions(&self) -> &Arc<PermissionEngine> {
         &self.permissions
     }
+    pub fn audit(&self) -> Option<&Arc<crate::audit::AuditLog>> {
+        self.audit.as_ref()
+    }
     pub fn services(&self) -> Option<&Arc<crate::tool::ToolServices>> {
         self.services.as_ref()
     }

@@ -351,6 +351,8 @@ pub enum AgentEvent {
     RunUpdated { run_id: String, project: String, state: String, done: usize, total: usize },
     /// A browser extension was paired or revoked, or its switch changed (extension.md section 5); a window reads `GET /api/extension` again.
     ExtensionChanged,
+    /// An agent token was made, changed or revoked, or a proposal of an outside agent changed (agent-integration.md): a window reads `GET /api/agent-tokens` again.
+    AgentsChanged,
     /// The time tracker started, stopped, paused or lost its session, or its current ticket or question changed (time-tracker.md): a window reads `GET /api/tracker` again.
     TrackerChanged,
 }
