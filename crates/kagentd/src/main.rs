@@ -55,6 +55,7 @@ mod prompt;
 mod seams;
 mod secrets;
 mod sections;
+mod disk_api;
 mod footprint_api;
 mod health_api;
 mod sentinel;

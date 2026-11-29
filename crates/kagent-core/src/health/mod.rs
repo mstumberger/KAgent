@@ -16,6 +16,8 @@ pub mod render;
 pub mod rootcmds;
 pub mod session;
 pub mod trash;
+pub mod usage;
+pub mod usage_state;
 pub mod walk;
 
 #[cfg(test)]

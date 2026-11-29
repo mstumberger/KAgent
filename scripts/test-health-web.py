@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Health check (health.md section 5): the tab of System, the states, the cause cards, Copy, Fix and Scan again.
 
-The mock and the page driver are picker_web_lib.py (its health routes). Dark and light at 1200x820, and 700x500; screenshots go to
+The mock and the page driver are picker_web_lib.py (its health routes). The Disk tab and the footprint card of Overview (health.md section 7, footprint.md) are in the same file. Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-health-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import asyncio, json, sys
 from picker_web_lib import Env, calls, report
@@ -80,11 +80,105 @@ async def checks(env, results, theme):
     results[f"{t}: after the fix the report is read again: the cause that is gone has no card"] = await page.js("[...document.querySelectorAll('.hc-card')].map(c => c.dataset.id).join()") == "ram:leftovers,disk:pkgcache"
     # --- nothing to fix
     await open_tab(env, theme, health=EMPTY)
+    await page.until("!!document.querySelector('.hc-clean')", "the clean state")
     results[f"{t}: a clean scan says Nothing to fix"] = await page.js("document.querySelector('.hc-clean').textContent.includes('Nothing to fix')") and await page.js("document.querySelectorAll('.hc-card').length") == 0
     # --- the Overview tab comes back
     await page.js("document.querySelector('.sys-tabs [data-tab=overview]').click()")
     await page.until("!!document.querySelector('.doctor') && !document.querySelector('.hc')", "Overview again")
     results[f"{t}: Overview shows the Doctor card again and the tab is not kept in the page"] = True
+
+
+def node(name, path, bytes_, children=(), dir_=True, files=1):
+    return {"name": name, "path": path, "bytes": bytes_, "files": files, "dir": dir_, "children": list(children)}
+
+
+H = "/home/me"
+USAGE = {"root": H, "entries": 123456, "unreadable": 2, "skipped": [{"path": H + "/mnt", "reason": "another file system"}], "skippedCount": 1, "partial": False, "tookMs": 8400,
+         "tree": node("me", H, 9_000_000_000, [
+             node("Videos", H + "/Videos", 6_000_000_000, [node("2024", H + "/Videos/2024", 4_000_000_000, [node("a.mkv", H + "/Videos/2024/a.mkv", 4_000_000_000, dir_=False)]), node("b.mkv", H + "/Videos/b.mkv", 2_000_000_000, dir_=False)]),
+             node(".cache", H + "/.cache", 2_000_000_000, [node("pip", H + "/.cache/pip", 1_500_000_000)]),
+             node("Documents", H + "/Documents", 1_000_000_000)]),
+         "topDirs": [{"path": H + "/Videos", "bytes": 6_000_000_000}, {"path": H + "/Videos/2024", "bytes": 4_000_000_000}, {"path": H + "/.cache", "bytes": 2_000_000_000}],
+         "topFiles": [{"path": H + "/Videos/2024/a.mkv", "bytes": 4_000_000_000}, {"path": H + "/Videos/b.mkv", "bytes": 2_000_000_000}]}
+FS = [{"source": "/dev/nvme0n1p2", "fstype": "ext4", "mount": "/", "size": 983_198_846_976, "used": 796_482_134_016, "avail": 144_144_580_608, "usedPct": 85},
+      {"source": "/dev/nvme0n1p1", "fstype": "vfat", "mount": "/boot/efi", "size": 535_805_952, "used": 6_434_816, "avail": 529_371_136, "usedPct": 2},
+      {"source": "/dev/sdb1", "fstype": "ext4", "mount": "/data", "size": 1_000_000_000_000, "used": 970_000_000_000, "avail": 30_000_000_000, "usedPct": 97}]
+DISK = {"home": H, "filesystems": FS, "usage": USAGE}
+DISK_REPORT = {**REPORT, "causes": [CRASH, RAM, PKG, {**PKG, "id": "disk:trash", "title": "Trash 3.0 GB", "bytes": 3_000_000_000, "actions": [{"kind": "owner_command", "commands": [{"text": "gio trash --empty", "root": False, "why": "empties the trash"}]}]}]}
+
+
+async def open_disk(env, theme, **cfg):
+    await env.open(theme, hash=HASH, **cfg)
+    await env.page.until("!!document.querySelector('.sys-tabs')", "the System tabs")
+    await env.page.js("document.querySelector('.sys-tabs [data-tab=disk]').click()")
+    await env.page.until("!!document.querySelector('.dk-fs')", "the Disk tab")
+
+
+async def disk_checks(env, results, theme):
+    page = env.page
+    t = f"{theme} 1200x820 disk"
+    await env.size(1200, 820)
+    # --- never scanned: the file systems, the explanation, the button
+    await open_disk(env, theme, disk=DISK, health=DISK_REPORT)
+    await page.until("document.querySelectorAll('.dk-fs-row').length === 3", "the file systems")
+    results[f"{t}: the tabs are Overview, Health check and Disk (no new sidebar entry)"] = await page.js("[...document.querySelectorAll('.sys-tabs button')].map(b => b.dataset.tab).join()") == "overview,health,disk"
+    results[f"{t}: a bar per file system with its mount, used of size, free and percent; a nearly full one is marked"] = await page.js("""(() => { const r = document.querySelector('.dk-fs-row[data-mount="/"]'); const full = document.querySelector('.dk-fs-row[data-mount="/data"] .dk-bar'); return r.textContent.includes('796.5 GB of 983.2 GB') && r.textContent.includes('(85%)') && r.querySelector('.dk-bar > i').style.width === '85%' && full.classList.contains('dk-full') && document.querySelector('.dk-fs-row[data-mount="/boot/efi"]') !== null; })()""")
+    results[f"{t}: never scanned: an explanation that the scan only reads, and the button"] = await page.js("document.querySelector('.dk-never').textContent.includes('only reads')") and await page.js("document.querySelector('.dk-scan').textContent") == "Scan the home folder"
+    # --- scan: progress, then the result
+    await page.js("document.querySelector('.dk-scan').click()")
+    await page.until("!!document.querySelector('.dk-prog')", "the progress")
+    results[f"{t}: the scan is one POST; progress shows entries and size, and Cancel replaces the button"] = calls().count('POST /api/disk/scan {}') == 1 and await page.js("document.querySelector('.dk-prog').textContent.includes('entries') && !!document.querySelector('.dk-cancel') && !document.querySelector('.dk-scan')")
+    await page.until("document.querySelectorAll('.dk-rect').length === 3", "the treemap")
+    results[f"{t}: the result is a treemap with a rectangle per child, in plain SVG, larger folders larger"] = await page.js("""(() => { const r = [...document.querySelectorAll('.dk-rect')].map(g => ({p: g.dataset.path, w: +g.querySelector('rect').getAttribute('width') * +g.querySelector('rect').getAttribute('height')})); const v = r.find(x => x.p.endsWith('/Videos')), c = r.find(x => x.p.endsWith('/.cache')); return v.w > c.w && !document.querySelector('canvas'); })()""")
+    results[f"{t}: the largest folders and files are listed with sizes relative to the scanned folder"] = await page.js("""[document.querySelector('.dk-dirs li').textContent.includes('Videos'), document.querySelector('.dk-dirs li b').textContent === '6.0 GB', document.querySelector('.dk-files li code').textContent === 'Videos/2024/a.mkv'].every(Boolean)""")
+    results[f"{t}: the note names what was skipped and says nothing is deleted from this view"] = await page.js("""(() => { const n = document.querySelector('.dk-note').textContent; return n.includes('2 folders could not be read') && n.includes('Skipped: 1') && n.includes('Nothing is deleted from this view'); })()""")
+    await page.shot(f"disk-{theme}")
+    # --- zoom in and out
+    await page.js("document.querySelector('.dk-rect[data-path$=\"/Videos\"]').dispatchEvent(new MouseEvent('click', {bubbles: true}))")
+    await page.until("document.querySelectorAll('.dk-crumb').length === 2", "the zoom")
+    results[f"{t}: a click on a folder zooms in: a breadcrumb, and the rectangles are its children"] = await page.js("[...document.querySelectorAll('.dk-rect')].map(g => g.dataset.path.split('/').pop()).sort().join()") == "2024,b.mkv" and await page.js("document.querySelector('.dk-total').textContent.includes('6.0 GB')")
+    await page.js("document.querySelectorAll('.dk-crumb')[0].click()")
+    await page.until("document.querySelectorAll('.dk-rect').length === 3", "zoomed out")
+    results[f"{t}: the first breadcrumb zooms out"] = True
+    # --- Open in the file manager and Copy path; no delete anywhere in the usage view
+    await page.js("window.__copied = []; Object.defineProperty(navigator, 'clipboard', {value: {writeText: (t) => { window.__copied.push(t); return Promise.resolve(); }}, configurable: true})")
+    await page.js("document.querySelector('.dk-dirs li .dk-open').click()")
+    await page.js("document.querySelector('.dk-dirs li .dk-copy').click()")
+    await page.until("document.querySelector('.dk-dirs li .dk-copy').textContent === 'Copied'", "Copied")
+    results[f"{t}: Open in the file manager posts the folder; Copy path copies it"] = 'POST /api/disk/open {"path": "/home/me/Videos"}' in calls() and await page.js("window.__copied") == [H + "/Videos"]
+    results[f"{t}: the usage view has no delete, remove or trash button; cleanup is only the groups below"] = await page.js("""[...document.querySelectorAll('.dk > :not(.dk-free) button, .dk-lists button, .dk-sel button')].every(b => !/delete|remove|trash|clean/i.test(b.textContent))""")
+    # --- what can be freed: the disk groups only, each with the health card
+    await page.until("document.querySelectorAll('.dk-free .hc-card').length === 3", "the groups that free space")
+    results[f"{t}: what can be freed lists the groups of the health report that free space (disk, RAM leftovers; not the crash group) with their total"] = await page.js("[...document.querySelectorAll('.dk-free .hc-card')].map(c => c.dataset.id).join()") == "ram:leftovers,disk:pkgcache,disk:trash" and await page.js("document.querySelector('.dk-free-total').textContent.includes('5.1 GB in 3 groups') && document.querySelector('.dk-free-total').textContent.includes('asks before')")
+    results[f"{t}: a group's commands are the health card's (Copy), and there is no clean-all button"] = await page.js("!!document.querySelector('.dk-free .hc-copy') && ![...document.querySelectorAll('.dk-free button')].some(b => /all/i.test(b.textContent))")
+    await page.shot(f"disk-free-{theme}")
+    # --- Scan again, and Cancel
+    await open_disk(env, theme, disk=DISK, disk_polls=50)
+    await page.js("document.querySelector('.dk-scan').click()")
+    await page.until("!!document.querySelector('.dk-cancel')", "Cancel")
+    await page.js("document.querySelector('.dk-cancel').click()")
+    await page.until("!!document.querySelector('.dk-rect')", "the partial result")
+    results[f"{t}: Cancel is one DELETE and keeps what was read"] = calls().count("DELETE /api/disk/scan") == 1
+    # --- nothing found yet to free, a failed scan, a machine where df is missing
+    await open_disk(env, theme, disk={**DISK, "fail": "cannot read /home/me: permission denied"}, health=None)
+    await page.until("!!document.querySelector('.dk-free-never')", "the free section before a health scan")
+    await page.js("document.querySelector('.dk-scan').click()")
+    await page.until("!!document.querySelector('.dk-error')", "the failure")
+    results[f"{t}: a failed scan says why; the free section offers the health scan"] = await page.js("document.querySelector('.dk-error').textContent.includes('permission denied')") and await page.js("document.querySelector('.dk-find').textContent") == "Find what can be freed"
+    await page.js("document.querySelector('.dk-find').click()")
+    results[f"{t}: Find what can be freed runs the health scan (one POST)"] = calls().count("POST /api/health/scan") == 1
+    await open_disk(env, theme, disk={"home": H, "filesystems": None, "unavailable": "df is not installed"}, health=EMPTY)
+    await page.until("!!document.querySelector('.dk-fs')", "the card")
+    results[f"{t}: df missing: not available here, with the reason; the scan still offered"] = await page.js("document.querySelector('.dk-fs').textContent.includes('Not available here: df is not installed') && !!document.querySelector('.dk-scan')")
+    await page.until("!!document.querySelector('.dk-free-none')", "nothing to free")
+    # --- the footprint card of Overview and the unit update
+    await env.open(theme, hash=HASH, disk=DISK)
+    await page.until("!!document.querySelector('.footprint .fp-row')", "the footprint card")
+    results[f"{t}: Overview shows what KAgent costs against the budgets, and the unit that can be updated with the lines it would add"] = await page.js("""(() => { const f = document.querySelector('.footprint'); return document.querySelectorAll('.fp-row').length === 3 && f.textContent.includes('43 MB') && f.querySelector('.fp-lines').textContent.includes('MemoryHigh=1G') && f.querySelector('.fp-update').textContent === 'Update the unit'; })()""")
+    await page.shot(f"footprint-{theme}")
+    await page.js("document.querySelector('.fp-update').click()")
+    await page.until("!!document.querySelector('.fp-done')", "the unit update")
+    results[f"{t}: Update the unit is one POST (the owner's click), says the limits apply at the next start, and the button is gone"] = calls().count("POST /api/footprint/unit") == 1 and await page.js("document.querySelector('.fp-done').textContent.includes('next start') && !document.querySelector('.fp-update')")
 
 
 async def narrow(env, results, theme):
@@ -95,6 +189,11 @@ async def narrow(env, results, theme):
     await page.until("document.querySelectorAll('.hc-card').length === 3", "the cards at 700x500")
     results[f"{t}: no horizontal scroll, the long commands wrap"] = await page.js("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.hc-cmd pre')].every(p => p.scrollWidth <= p.clientWidth + 1)")
     await page.shot(f"narrow-{theme}")
+    await open_disk(env, theme, disk=DISK, health=DISK_REPORT)
+    await page.js("document.querySelector('.dk-scan').click()")
+    await page.until("document.querySelectorAll('.dk-rect').length === 3", "the treemap at 700x500")
+    results[f"{t}: the Disk tab has no horizontal scroll with a result and the groups"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"narrow-disk-{theme}")
     await env.size(1200, 820)
 
 
@@ -104,6 +203,7 @@ async def main():
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)
+            await disk_checks(env, results, theme)
         errors = env.page.errors
         results["no console errors"] = not errors
         if errors:

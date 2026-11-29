@@ -2,6 +2,10 @@
 
 use serde::Serialize;
 
+use super::collect::{Ran, Runner};
+use super::model::Probe;
+use super::parse::human;
+
 /// A disk file system: not tmpfs, not a loop mount of a snap, not a virtual one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +57,39 @@ pub fn parse_df(text: &str) -> Vec<FileSystem> {
     out
 }
 
+/// The file systems of this machine, through the health runner (niced, a timeout). A missing `df` is "not available here".
+pub async fn collect_filesystems(r: &dyn Runner) -> Probe<Vec<FileSystem>> {
+    let cmd = DF_ARGV.join(" ");
+    match r.run(&DF_ARGV).await {
+        Ran::Out(o) => Probe::ok(cmd, parse_df(&o)),
+        Ran::Missing(p) => Probe::na(cmd, format!("{p} is not installed")),
+        Ran::Failed { text, .. } => Probe::na(cmd, format!("the command failed: {}", text.lines().next().unwrap_or("no output"))),
+    }
+}
+
+/// The answer of `health {action: "disk"}`: the file systems and the largest folders, names and sizes only.
+pub fn render_disk(fs: &Probe<Vec<FileSystem>>, dirs: &[(String, u64)], note: &str) -> String {
+    let mut out = String::from("File systems:\n");
+    match (&fs.value, &fs.unavailable) {
+        (Some(v), _) if !v.is_empty() => {
+            for f in v {
+                out.push_str(&format!("- {} ({}, {}): {} used of {}, {} free, {}% full\n", f.mount, f.fstype, f.source, human(f.used), human(f.size), human(f.avail), f.used_pct));
+            }
+        }
+        (Some(_), _) => out.push_str("- none of the mounted file systems is a disk\n"),
+        (_, why) => out.push_str(&format!("- not available here: {}\n", why.as_deref().unwrap_or("unknown"))),
+    }
+    out.push_str(&format!("\nLargest folders ({note}):\n"));
+    if dirs.is_empty() {
+        out.push_str("- none found\n");
+    }
+    for (p, b) in dirs {
+        out.push_str(&format!("- {p}: {}\n", human(*b)));
+    }
+    out.push_str("\nThis only reads sizes. To free space: health scan, then health fix <id> (the owner approves each).\n");
+    out
+}
+
 /// The rows the disk-space alert reads: (mount point, percent used).
 pub fn usage_rows(fs: &[FileSystem]) -> Vec<(String, u32)> {
     fs.iter().map(|f| (f.mount.clone(), f.used_pct)).collect()
@@ -101,6 +138,15 @@ efivarfs           efivarfs                       131072         28052        97
         // The old reading (`df -P --output=target,pcent,fstype`) was refused by df; its parser took (mount, percent) of disk types.
         let rows = usage_rows(&parse_df(UBUNTU));
         assert_eq!(rows, [("/".to_string(), 85), ("/boot/efi".to_string(), 2)]);
+    }
+
+    #[test]
+    fn the_agents_answer_names_and_sizes_only() {
+        let fs = Probe::ok("df", parse_df(UBUNTU));
+        let text = render_disk(&fs, &[("/home/me/.cache".into(), 12_000_000_000), ("/home/me/Videos".into(), 4_000_000_000)], "the home folder, 2 levels");
+        assert!(text.contains("- / (ext4, /dev/nvme0n1p2): 796.5 GB used of 983.2 GB, 144.1 GB free, 85% full"), "{text}");
+        assert!(text.contains("- /home/me/.cache: 12.0 GB") && text.contains("health fix <id>"));
+        assert!(render_disk(&Probe::na("df", "df is not installed"), &[], "none").contains("not available here: df is not installed"));
     }
 
     #[test]
