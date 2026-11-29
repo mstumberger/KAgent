@@ -28,6 +28,9 @@ pub(crate) struct Restriction {
     pub worker: bool,
     /// The planner of a run: a worker with no task, so `report_progress` has nothing to record for it (it has `ask`).
     pub planner: bool,
+    /// The next answer must follow this JSON schema (workflows.md section 3.2): the request declares no tools, as a provider
+    /// that is held to a schema cannot also call them.
+    pub answer_schema: Option<serde_json::Value>,
 }
 
 impl Restriction {
@@ -139,6 +142,17 @@ impl Children {
 
     pub(super) fn launcher(&self) -> Option<Arc<dyn CoderLauncher>> {
         self.launcher.lock().unwrap().clone()
+    }
+
+    /// Hold the next answers of `session_id` to `schema` (`None`: free again). `false` when it has no restriction.
+    pub(super) fn set_answer_schema(&self, session_id: &str, schema: Option<serde_json::Value>) -> bool {
+        match self.lock().restrictions.get_mut(session_id) {
+            Some(r) => {
+                r.answer_schema = schema;
+                true
+            }
+            None => false,
+        }
     }
 
     pub(super) fn restrict(&self, session_id: &str, restriction: Restriction) {
@@ -460,7 +474,7 @@ mod mcp_tests {
 
     #[test]
     fn a_subagent_has_the_tools_of_an_mcp_server_only_when_its_groups_name_the_server() {
-        let free = Restriction { groups: None, read_only: false, child: true, worker: false, planner: false };
+        let free = Restriction { groups: None, read_only: false, child: true, worker: false, planner: false, answer_schema: None };
         assert!(free.allows("system_info") && !free.allows("mcp__files__read"), "no group list: every enabled built-in group, no server");
         let named = Restriction { groups: Some(vec!["mcp__files".into()]), ..free };
         assert!(named.allows("mcp__files__read") && !named.allows("mcp__other__read") && !named.allows("system_info"));

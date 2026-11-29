@@ -19,6 +19,7 @@ pub struct ModelConfig {
     pub reasoning_levels: Vec<String>,
     pub reasoning_patches: BTreeMap<String, Value>,
     pub supports_live: bool,
+    pub supports_json_schema: bool,
     pub live_protocol: Option<String>,
     pub request_patch: Value,
     pub roles: Vec<String>,
@@ -35,6 +36,7 @@ impl Default for ModelConfig {
             reasoning_levels: Vec::new(),
             reasoning_patches: BTreeMap::new(),
             supports_live: false,
+            supports_json_schema: false,
             live_protocol: None,
             request_patch: Value::Object(Default::default()),
             roles: vec!["chat".into()],
@@ -79,6 +81,9 @@ impl ModelConfig {
         }
         if let Some(v) = patch.supports_live {
             self.supports_live = v;
+        }
+        if let Some(v) = patch.supports_json_schema {
+            self.supports_json_schema = v;
         }
         if let Some(v) = &patch.live_protocol {
             self.live_protocol = Some(v.clone());

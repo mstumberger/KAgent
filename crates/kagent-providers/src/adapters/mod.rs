@@ -6,6 +6,8 @@ pub mod gemini;
 pub mod ollama;
 pub mod openai_chat;
 pub mod openai_responses;
+#[cfg(test)]
+mod schema_tests;
 
 use serde_json::Value;
 

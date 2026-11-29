@@ -65,6 +65,10 @@ pub struct ModelOptions {
     pub max_output_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
+    /// A JSON schema the answer must follow (workflows.md section 3.2): sent as Ollama's `format`, or as `response_format` to a model whose
+    /// config says `supportsJsonSchema`, and to no other provider. Never read from or written to a file.
+    #[serde(skip)]
+    pub response_schema: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
