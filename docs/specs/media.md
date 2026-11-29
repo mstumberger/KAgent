@@ -125,8 +125,9 @@ effect network: it costs money and sends the prompt to the image model's provide
   of `voice-providers.md` (`Speech::transcribe`); the text comes back with the language and, when the provider says it heard little,
   `Low confidence: check it before relying on it.` Asks like `create_image` when the provider is not local (the audio goes to
   it). Counted as `stt`.
-- Upload: the composer's paperclip accepts audio types within 24 MB; the file is stored as an artifact of kind `audio` and its
-  chip says "audio: <name>" with the artifact id passed to the model as a line of the message: `[audio file <id>, <seconds> s]`.
+- Upload: a button beside the paperclip (the paperclip itself stays for images: its accepted types are pinned by the vision suite) and a drop
+  on the conversation take audio types within 24 MB; the file is stored as an artifact of kind `audio` and the composer adds a line to the
+  message so the model has its id: `[audio file <id>, <seconds> s: <name>]`.
 
 ## 5. Files
 
