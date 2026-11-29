@@ -26,6 +26,8 @@ export interface Toast {
   at: number;
   sessionId: string | null;
   action: NoticeAction | null;
+  /** More buttons after `action` (a question with three answers). */
+  actions: NoticeAction[];
   /** A button the page itself answers (the Undo of a delete, shell.md section 5): pressing it runs `run` and closes the toast without `onEnd`. */
   local: LocalAction | null;
   /** How long the toast stays, in ms, instead of the 6 s of an info toast. */
@@ -52,6 +54,7 @@ export interface Notice {
   sessionId?: string | null;
   kind?: NoticeKind | string | null;
   action?: NoticeAction | null;
+  actions?: NoticeAction[] | null;
   local?: LocalAction | null;
   ms?: number | null;
   onEnd?: (() => void) | null;
@@ -133,12 +136,12 @@ export function pushNotice(n: Notice) {
   let list = kind === "recovery" && key ? toasts.filter((t) => !(t.key === key && t.kind === "error")) : toasts;
   const same = key ? list.find((t) => t.key === key && (n.replace || t.kind === kind)) : undefined;
   if (same && n.replace) {
-    list = [{ ...same, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null, pending: !!n.pending, detail: n.detail ?? null }, ...list.filter((t) => t !== same)];
+    list = [{ ...same, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, actions: n.actions ?? [], local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null, pending: !!n.pending, detail: n.detail ?? null }, ...list.filter((t) => t !== same)];
   } else if (same) {
-    const merged = { ...same, count: same.count + 1, text: n.text, at, sessionId: n.sessionId ?? same.sessionId, action: n.action ?? same.action, local: n.local ?? same.local, ms: n.ms ?? same.ms, onEnd: n.onEnd ?? same.onEnd };
+    const merged = { ...same, count: same.count + 1, text: n.text, at, sessionId: n.sessionId ?? same.sessionId, action: n.action ?? same.action, actions: n.actions ?? same.actions, local: n.local ?? same.local, ms: n.ms ?? same.ms, onEnd: n.onEnd ?? same.onEnd };
     list = [merged, ...list.filter((t) => t !== same)];
   } else {
-    list = [{ id: next++, key, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null, pending: !!n.pending, detail: n.detail ?? null }, ...list];
+    list = [{ id: next++, key, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, actions: n.actions ?? [], local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null, pending: !!n.pending, detail: n.detail ?? null }, ...list];
   }
   set(list);
   // An error is said once per key in a live session, by the status line of the voice.

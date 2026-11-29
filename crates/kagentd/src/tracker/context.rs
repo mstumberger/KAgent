@@ -68,6 +68,14 @@ pub fn ide_project(class: &str, title: &str) -> Option<String> {
     }
 }
 
+/// A window that looks like a call: a meeting window of a call application, or a call tab. The platform cannot tell more (not whether the
+/// screen is shared either), so this is a hint and the switching question is a notice only by default.
+pub fn is_call(class: &str, title: &str) -> bool {
+    let t = title.to_lowercase();
+    let c = class.to_lowercase();
+    ["zoom meeting", "meet - ", "meet.google.com", "huddle", "webex", "teams meeting", "microsoft teams call", "jitsi", "skype call"].iter().any(|k| t.contains(k)) || (c.contains("zoom") && t.contains("meeting"))
+}
+
 fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }

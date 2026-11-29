@@ -2,14 +2,19 @@
 //! `<data>/tracker.sqlite`. `engine.rs` is one tick of it (the rules, over a `Source` that the tests script), `store.rs` the file,
 //! `source.rs` the desktop, `http.rs` the routes. Off by default; the agent can neither start nor read it.
 
+pub mod attend;
+pub mod attribution;
 pub mod blocks;
 pub mod context;
 pub mod engine;
+pub mod env;
 pub mod http;
 pub mod scope;
 pub mod settings;
 pub mod source;
+pub mod switch;
 pub mod store;
+pub mod ticket;
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +27,9 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
+use self::attend::Attend;
 use self::engine::{Engine, State};
+use self::env::Env;
 use self::source::Source;
 use self::store::Store;
 use crate::settings::Settings;
@@ -93,21 +100,23 @@ pub struct Tracker {
     events: broadcast::Sender<AgentEvent>,
     source: Arc<dyn Source>,
     redact: Redact,
+    env: Arc<dyn Env>,
+    attend: Mutex<Attend>,
 }
 
 impl Tracker {
-    pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact) -> Arc<Self> {
+    pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact, env: Arc<dyn Env>) -> Arc<Self> {
         let engine = Engine::new(store.clone());
-        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact })
+        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()) })
     }
 
     /// `<data>/tracker.sqlite`; in memory (and a warning) when it cannot be opened.
-    pub fn open(data: &std::path::Path, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, redact: Redact) -> Arc<Self> {
+    pub fn open(data: &std::path::Path, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, redact: Redact, env: Arc<dyn Env>) -> Arc<Self> {
         let store = Store::open(&data.join("tracker.sqlite")).unwrap_or_else(|e| {
             tracing::warn!("the time tracker keeps its activities in memory only: {e:#}");
             Store::memory().expect("an in-memory database")
         });
-        Self::new(Arc::new(store), settings, events, Arc::new(source::Desktop), redact)
+        Self::new(Arc::new(store), settings, events, Arc::new(source::Desktop), redact, env)
     }
 
     pub fn config(&self) -> settings::TrackerSection {
@@ -118,7 +127,7 @@ impl Tracker {
         self.state.lock().unwrap().clone()
     }
 
-    fn changed(&self) {
+    pub(super) fn changed(&self) {
         let _ = self.events.send(AgentEvent::TrackerChanged);
     }
 
@@ -135,7 +144,13 @@ impl Tracker {
         if moved {
             self.changed();
         }
-        tick.state
+        let outs = {
+            let current = self.current().map(|(k, _)| k);
+            self.attend.lock().unwrap().after_tick(&tick, now, &cfg, &self.store, self.env.as_ref(), current.as_deref())
+        };
+        let state = tick.state.clone();
+        self.deliver(outs, &tick).await;
+        state
     }
 
     /// The sampler: one tick every `sampleSec` seconds while the daemon runs. While it is off a tick costs nothing but this wake-up.
@@ -203,10 +218,8 @@ impl Tracker {
     /// The activities of a local day (`YYYY-MM-DD`, none: today), titles included: for the owner's own screen.
     pub fn day(&self, date: Option<&str>) -> Result<Value, String> {
         let (date, from, to) = day_bounds(date)?;
-        let activities = self.store.between(from, to).map_err(|e| e.to_string())?;
-        let cfg = self.config();
-        let blocks = blocks::blocks(&activities, i64::from(cfg.block_gap_min) * 60, i64::from(cfg.min_block_min) * 60);
-        let work: i64 = blocks.iter().filter(|b| b.kind == Kind::Work).map(|b| b.seconds).sum();
+        let blocks = self.day_blocks(from, to)?;
+        let work: i64 = blocks.iter().filter(|b| b["kind"] == "work").filter_map(|b| b["seconds"].as_i64()).sum();
         Ok(json!({"date": date, "blocks": blocks, "workSeconds": work}))
     }
 
@@ -222,6 +235,8 @@ impl Tracker {
             "state": state.word(),
             "reason": state.reason(),
             "byHand": self.engine.lock().await.by_hand(now),
+            "currentTicket": self.current().map(|(key, since)| json!({"key": key, "since": since})),
+            "question": self.question().map(|q| json!({"id": q.id, "ticket": q.ticket, "text": q.text})),
             "pausedUntil": paused.map(|p| if p == i64::MAX { Value::String("resumed".into()) } else { json!(p) }),
             "support": {
                 "reader": match reader { kagent_core::platform::active::Reader::X11 => "x11", kagent_core::platform::active::Reader::GnomeWayland => "gnomeWayland", kagent_core::platform::active::Reader::None => "none" },

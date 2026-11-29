@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection};
 
+use super::attribution::Decision;
 use super::{Activity, Kind};
 
 pub struct Store {
@@ -32,7 +33,9 @@ impl Store {
                folder TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '',
                url TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT '');
              CREATE INDEX IF NOT EXISTS activities_start ON activities(start);
-             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;",
+             CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS decisions(
+               id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, project TEXT NOT NULL, evidence TEXT NOT NULL, ticket TEXT NOT NULL);",
         )?;
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -83,9 +86,30 @@ impl Store {
         Ok((deleted, cut))
     }
 
-    /// Deletes what ended before `before`.
+    /// Deletes what ended before `before`, and the decisions about it.
     pub fn prune(&self, before: i64) -> anyhow::Result<usize> {
-        Ok(self.conn.lock().unwrap().execute("DELETE FROM activities WHERE end < ?1", params![before])?)
+        let c = self.conn.lock().unwrap();
+        c.execute("DELETE FROM decisions WHERE at < ?1", params![before])?;
+        Ok(c.execute("DELETE FROM activities WHERE end < ?1", params![before])?)
+    }
+
+    /// The owner's answer to a question.
+    pub fn add_decision(&self, d: &Decision) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("INSERT INTO decisions(at, project, evidence, ticket) VALUES (?1,?2,?3,?4)", params![d.at, d.project, d.evidence, d.ticket])?;
+        Ok(())
+    }
+
+    /// The decisions made about evidence that began at or after `from`.
+    pub fn decisions(&self, from: i64) -> Vec<Decision> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut q) = c.prepare("SELECT at, project, evidence, ticket FROM decisions WHERE at >= ?1 ORDER BY at, id") else { return Vec::new() };
+        let rows = q.query_map(params![from], |r| Ok(Decision { at: r.get(0)?, project: r.get(1)?, evidence: r.get(2)?, ticket: r.get(3)? }));
+        rows.map(|r| r.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The owner already answered for this evidence (a decision about it that began at or after `since`).
+    pub fn decided(&self, project: &str, evidence: &str, since: i64) -> bool {
+        self.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM decisions WHERE project=?1 AND evidence=?2 AND at>=?3", params![project, evidence, since], |r| r.get::<_, i64>(0)).is_ok_and(|n| n > 0)
     }
 
     /// Deletes one activity; whether there was one.
@@ -96,6 +120,7 @@ impl Store {
     /// Empties the store.
     pub fn clear(&self) -> anyhow::Result<usize> {
         let c = self.conn.lock().unwrap();
+        c.execute("DELETE FROM decisions", [])?;
         let n = c.execute("DELETE FROM activities", [])?;
         let _ = c.execute_batch("VACUUM");
         Ok(n)

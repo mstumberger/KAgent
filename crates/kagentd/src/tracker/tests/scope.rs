@@ -187,7 +187,7 @@ async fn delete_everything_needs_a_confirmation_and_one_activity_goes_alone() {
     let mut r = Rig::new();
     r.tick(5, at("code", "a")).await;
     r.tick(5, at("brave", "b")).await;
-    let t = Tracker::new(r.store.clone(), Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults())), tokio::sync::broadcast::channel(8).0, Arc::new(Fake::default()), Arc::new(|t: &str| t.to_string()));
+    let t = Tracker::new(r.store.clone(), Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults())), tokio::sync::broadcast::channel(8).0, Arc::new(Fake::default()), Arc::new(|t: &str| t.to_string()), Arc::new(FakeEnv::default()));
     assert!(t.delete_all(false).await.is_err());
     assert_eq!(r.all().len(), 2, "nothing went without the confirmation");
     let first = r.all()[0].id;
