@@ -121,7 +121,7 @@ impl LocalModels {
             Disk::Probe => {
                 let home = std::env::var("HOME").ok();
                 let dir = models_dir(std::env::var("OLLAMA_MODELS").ok().as_deref(), home.as_deref(), |p| std::path::Path::new(p).exists());
-                let out = tokio::process::Command::new("df").arg("-Pk").arg(&dir).output().await.ok()?;
+                let out = kagent_core::footprint::tokio_command("df").arg("-Pk").arg(&dir).output().await.ok()?;
                 parse_df_free_mb(&String::from_utf8_lossy(&out.stdout))
             }
         }

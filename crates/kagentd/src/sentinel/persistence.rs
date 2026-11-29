@@ -57,7 +57,7 @@ pub fn take(home: &Path, with_suid: bool) -> Snapshot {
     }
     files_in(Path::new("/etc/sudoers.d"), "sudoers", false, &mut s);
     files_in(Path::new("/etc/pam.d"), "pam", false, &mut s);
-    if let Ok(out) = std::process::Command::new("crontab").arg("-l").output() {
+    if let Ok(out) = kagent_core::footprint::std_command("crontab").arg("-l").output() {
         if out.status.success() && !out.stdout.is_empty() {
             s.insert("crontab:user".into(), sha(&out.stdout));
         }
@@ -85,10 +85,10 @@ pub fn take(home: &Path, with_suid: bool) -> Snapshot {
 const SUID_FIND: [&str; 11] = ["find", "/usr", "/opt", "/home", "-xdev", "-user", "root", "-perm", "-4000", "-type", "f"];
 
 fn suid_scan() -> Vec<String> {
-    let gentle = std::process::Command::new("nice").args(["-n", "19", "ionice", "-c", "3"]).args(SUID_FIND).output();
+    let gentle = kagent_core::footprint::std_command("nice").args(["-n", "19", "ionice", "-c", "3"]).args(SUID_FIND).output();
     let out = match gentle {
         Ok(o) if o.status.success() || !o.stdout.is_empty() => o,
-        _ => match std::process::Command::new(SUID_FIND[0]).args(&SUID_FIND[1..]).output() {
+        _ => match kagent_core::footprint::std_command(SUID_FIND[0]).args(&SUID_FIND[1..]).output() {
             Ok(o) => o,
             Err(_) => return Vec::new(),
         },

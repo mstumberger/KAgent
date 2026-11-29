@@ -97,6 +97,7 @@ impl Exec<'_> {
             full.append(&mut argv);
             argv = full;
         }
+        crate::footprint::note_argv(&argv);
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])
             .stdin(if self.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -174,13 +175,13 @@ pub fn running_process_groups() -> usize {
 /// path a background task is stopped on (tools/background.rs).
 pub fn kill_group(pid: u32, signal: &str) {
     let pgid = format!("-{pid}");
-    let _ = std::process::Command::new("kill")
+    let _ = crate::footprint::std_command("kill")
         .args([format!("-{signal}").as_str(), pgid.as_str()])
         .status();
     if signal == "TERM" {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
-            let _ = std::process::Command::new("kill").args(["-KILL", pgid.as_str()]).status();
+            let _ = crate::footprint::std_command("kill").args(["-KILL", pgid.as_str()]).status();
         });
     }
 }

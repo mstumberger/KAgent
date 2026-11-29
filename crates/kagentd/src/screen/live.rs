@@ -67,7 +67,7 @@ pub async fn is_locked() -> bool {
         return std::path::Path::new(&file).exists();
     }
     let session = std::env::var("XDG_SESSION_ID").unwrap_or_else(|_| "self".into());
-    let out = tokio::process::Command::new("loginctl").args(["show-session", &session, "-p", "LockedHint", "--value"]).output().await;
+    let out = kagent_core::footprint::tokio_command("loginctl").args(["show-session", &session, "-p", "LockedHint", "--value"]).output().await;
     matches!(out, Ok(o) if String::from_utf8_lossy(&o.stdout).trim() == "yes")
 }
 

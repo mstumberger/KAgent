@@ -63,7 +63,7 @@ fn running_exe() -> Option<PathBuf> {
 }
 
 fn run(argv: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(argv[0]).args(&argv[1..]).output().ok()?;
+    let out = kagent_core::footprint::std_command(argv[0]).args(&argv[1..]).output().ok()?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if out.status.success() {
         Some(text)
@@ -224,7 +224,7 @@ pub fn greet(greeting: &Greeting, persona: &Persona) {
     let title = persona.name.clone();
     tracing::info!("greeting: {text}");
     // Fire and forget: a missing notification daemon must never block startup.
-    let _ = std::process::Command::new("notify-send")
+    let _ = kagent_core::footprint::std_command("notify-send")
         .args(["-a", "KAgent", "-i", "kagent", "-u", "normal", &title, &text])
         .spawn();
 }

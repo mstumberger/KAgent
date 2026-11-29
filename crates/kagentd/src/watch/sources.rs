@@ -12,7 +12,7 @@ use super::rules::{self, Entry, Hit, Severity};
 use super::AlertManager;
 
 async fn sh(argv: &[&str]) -> Option<String> {
-    let out = tokio::process::Command::new(argv[0]).args(&argv[1..]).env("LC_ALL", "C.UTF-8").output().await.ok()?;
+    let out = kagent_core::footprint::tokio_command(argv[0]).args(&argv[1..]).env("LC_ALL", "C.UTF-8").output().await.ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -51,7 +51,7 @@ where
 }
 
 async fn journal(alerts: Arc<AlertManager>, cancel: CancellationToken) -> anyhow::Result<()> {
-    let mut child = tokio::process::Command::new("journalctl")
+    let mut child = kagent_core::footprint::tokio_command("journalctl")
         .args(["-f", "-o", "json", "--since", "now", "--no-pager"])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())

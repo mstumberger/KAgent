@@ -299,6 +299,7 @@ async fn spawn(dir: &Path, session: &str, command: &str, cwd: Option<String>) ->
     let file = dir.join(format!("{id}.log"));
     let out = tokio::fs::OpenOptions::new().create(true).append(true).open(&file).await?;
     // As `exec` starts a tool's command: own process group, reaped with the daemon.
+    crate::footprint::note_spawn("bash");
     let mut cmd = Command::new("bash");
     cmd.arg("-c")
         .arg(command)

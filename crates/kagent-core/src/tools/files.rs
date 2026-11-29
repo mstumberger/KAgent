@@ -108,7 +108,7 @@ impl Tool for ReadFile {
 }
 
 async fn file_type(path: &str) -> String {
-    let out = tokio::process::Command::new("file")
+    let out = crate::footprint::tokio_command("file")
         .arg("-b")
         .arg(path)
         .output()
