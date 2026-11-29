@@ -31,6 +31,7 @@ mod provider_migration;
 mod live;
 mod machine;
 mod mcp;
+mod mcp_client;
 mod memory;
 mod net;
 mod notify;
