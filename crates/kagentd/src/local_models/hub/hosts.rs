@@ -22,6 +22,7 @@ pub fn host_in(host: &str, domains: &[&str]) -> bool {
 }
 
 /// Whether `host` is the Hub or one of its file hosts.
+#[cfg(test)]
 pub fn host_allowed(host: &str) -> bool {
     host_in(host, HUB_DOMAINS)
 }
