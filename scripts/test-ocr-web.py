@@ -30,6 +30,9 @@ def view(**over):
     return v
 
 
+LICENCE_TEXT = "OCRia-nano-1 Model License\n<b>bold</b> **not markdown** <script>window.__licence_ran = true</script>\nAttachment A"
+
+
 def route(method, path, body):
     if path == "/api/settings" and method == "PUT" and any(k in (body or {}) for k in ("vision", "ocr")):
         lib.CALLS.append(f"PUT /api/settings {json.dumps(body)}")
@@ -41,6 +44,11 @@ def route(method, path, body):
         if body.get("what") == "ocria" and body.get("licenceAccepted") is not True:
             return 400, {"error": {"code": "invalid_input", "message": "licence"}}
         return 202, {"what": body.get("what")}
+    if path == "/api/ocr/licence" and method == "GET":
+        lib.CALLS.append("GET /api/ocr/licence")
+        if STATE.get("licence_fails"):
+            return 502, {"error": {"code": "ocr_failed", "message": "the licence could not be fetched (the Hub could not be reached): read it on the model page"}}
+        return 200, {"text": LICENCE_TEXT, "source": "huggingface"}
     if path.startswith("/api/ocr/") and method == "DELETE":
         lib.CALLS.append(f"DELETE {path}")
         return 204, b""
@@ -85,6 +93,18 @@ async def main():
             results[f"{t}: the licence summary and the link to the model page are shown before any download"] = await page.js(f"(() => {{ const l = {CARD}.querySelector('.ocr-licence'); const a = l.querySelector('a'); return l.textContent.includes('is not open source') && l.textContent.includes('never bundles it') && a.href === 'https://huggingface.co/llamaindex/OCRia-nano-1'; }})()")
             results[f"{t}: Install is disabled until I have read the licence is ticked, and says why"] = await page.js(f"(() => {{ const b = {BTN('Install')}; return b.disabled && b.title.includes('Read the licence'); }})()")
             results[f"{t}: a page load installs nothing"] = not any("/api/ocr/install" in c for c in calls())
+            results[f"{t}: a page load does not fetch the full licence"] = not any("/api/ocr/licence" in c for c in calls())
+            results[f"{t}: the button Show the full licence is there"] = await page.js(f"!!{BTN('Show the full licence')} && !{CARD}.querySelector('.ocr-licence-full')")
+            await page.js(f"{BTN('Show the full licence')}.click()")
+            await page.until(f"!!{CARD}.querySelector('.ocr-licence-full')", "the full licence")
+            results[f"{t}: the click fetches it once, and shows the text as plain text"] = calls().count("GET /api/ocr/licence") == 1 and await page.js(f"(() => {{ const p = {CARD}.querySelector('.ocr-licence-full'); return p.tagName === 'PRE' && p.textContent.includes('<b>bold</b> **not markdown** <script>') && p.querySelector('b, script, strong') === null && !window.__licence_ran; }})()")
+            results[f"{t}: the full licence stays inside the card (no horizontal scroll)"] = await page.js(f"document.documentElement.scrollWidth <= window.innerWidth + 1 && (() => {{ const r = {CARD}.querySelector('.ocr-licence-full').getBoundingClientRect(); return r.right <= window.innerWidth; }})()")
+            await page.shot(f"licence-{theme}")
+            STATE["licence_fails"] = True
+            await page.js(f"{BTN('Show the full licence')}.click()")
+            await page.until(f"!!{CARD}.querySelector('.ocr-licence .ocr-error')", "the licence error")
+            results[f"{t}: a failed fetch says so and keeps the link to the model page"] = await page.js(f"(() => {{ const l = {CARD}.querySelector('.ocr-licence'); return l.querySelector('.ocr-error').textContent.includes('model page') && !!l.querySelector('a'); }})()")
+            STATE["licence_fails"] = False
             await page.js(f"{CARD}.querySelector('.ocr-accept input').click()")
             await page.until(f"!{BTN('Install')}.disabled", "Install enabled after the box")
             results[f"{t}: the box enables Install"] = True

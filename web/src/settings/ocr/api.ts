@@ -53,6 +53,8 @@ export const ENGINE_LABEL: Record<string, string> = { ocria: "OCRia-nano-1", tes
 export const ocrApi = {
   view: () => api.get<OcrView>("/api/ocr"),
   install: (what: "ocria" | "tessdata", licenceAccepted?: boolean) => api.post<{ what: string }>("/api/ocr/install", { what, licenceAccepted }),
+  /** `GET /api/ocr/licence`: the full licence as plain text. Only the owner's click asks for it. */
+  licence: () => api.get<{ text: string; source: "installed" | "huggingface" }>("/api/ocr/licence"),
   remove: (what: "ocria" | "tessdata") => api.del<void>(`/api/ocr/${what}`),
   /** `POST /api/ocr/read`: one image in the field `image`. */
   async read(file: File): Promise<OcrPage> {
