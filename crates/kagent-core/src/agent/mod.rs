@@ -19,6 +19,7 @@ use crate::protocol::{AgentEvent, Message, ToolCall, Usage, Via};
 use crate::session::SessionStore;
 use crate::tool::ToolRegistry;
 mod calls;
+pub mod outside;
 pub mod children;
 mod config;
 pub mod declare;
@@ -89,6 +90,8 @@ pub struct Agent {
     routes: Mutex<Option<Arc<dyn routes::Routes>>>,
     /// Descriptions made for an image that was not stored with one, by `<session>:<image>`.
     described: Mutex<std::collections::HashMap<String, String>>,
+    /// The outside agents whose calls run now (`outside.rs`).
+    callers: outside::Callers,
 }
 
 impl Agent {
@@ -118,6 +121,7 @@ impl Agent {
             vision: Mutex::new(None),
             routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
+            callers: Default::default(),
         })
     }
 

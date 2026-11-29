@@ -347,7 +347,7 @@ impl Agent {
                 h.update(content.as_bytes());
                 h.finalize().iter().map(|b| format!("{b:02x}")).collect()
             };
-            let data = serde_json::json!({
+            let mut data = serde_json::json!({
                 "callId": call.id,
                 "turnId": turn_id,
                 "origin": origin.label(),
@@ -358,6 +358,10 @@ impl Agent {
                 "durationMs": started.elapsed().as_millis() as u64,
                 "outputSha256": output_sha256,
             });
+            // The name of the token of an outside agent (agent-integration.md section 4).
+            if let Some(caller) = self.callers.get(&call.id) {
+                data["originDetail"] = serde_json::json!(caller.name);
+            }
             if let Err(e) = audit.append(crate::audit::AuditKind::ToolCall, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

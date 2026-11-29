@@ -1,4 +1,3 @@
-#![allow(dead_code)] // the read side that uses the rest comes with the next commit
 //! What a token may do (agent-integration.md section 6): the groups of `agents.allow` and the two limits that are in code, not in a
 //! setting: the groups that can ever be listed, and the tools that are never available to an outside agent.
 

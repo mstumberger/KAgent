@@ -3,22 +3,19 @@
 
 use std::sync::Arc;
 
-use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Router};
-use serde_json::json;
 
-use super::door::{agent_door, Caller};
-use super::AgentApi;
+use super::door::agent_door;
+use super::{read, AgentApi};
 
 pub fn routes<S: Clone + Send + Sync + 'static>(api: Arc<AgentApi>) -> Router<S> {
     Router::new()
-        .route("/api/agent/status", get(status))
+        .route("/api/agent/status", get(read::status))
+        .route("/api/agent/diagnose", get(read::diagnose))
+        .route("/api/agent/tools", get(read::tools))
+        .route("/api/agent/call", post(read::call))
+        .route("/api/agent/changes", get(read::changes))
         .layer(axum::middleware::from_fn_with_state(api.clone(), agent_door))
         .layer(Extension(api))
-}
-
-/// `GET /api/agent/status`.
-async fn status(Extension(api): Extension<Arc<AgentApi>>, Extension(Caller(token)): Extension<Caller>) -> Response {
-    super::wrap::ok(json!({"version": api.version, "token": {"id": token.id, "name": token.name}}))
 }
