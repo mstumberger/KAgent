@@ -1,0 +1,5 @@
+Mesec Prihodki Odhodki Saldo
+Januar 1200 950 250
+Februar 1180 1010 170
+Marec 1320 890 430
+April 1250 1100 150

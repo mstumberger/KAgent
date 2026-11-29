@@ -1,0 +1,7 @@
+Display settings
+Brightness Yes
+Night light Auto
+Scale 100% Auto
+Refresh rate 60 Hz Auto
+Show seconds in clock Yes
+OK Cancel

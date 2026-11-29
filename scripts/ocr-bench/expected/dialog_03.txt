@@ -1,0 +1,7 @@
+General settings
+Language Yes
+Theme On
+Start at login Auto
+Check for updates Yes
+Show notifications Auto
+OK Cancel

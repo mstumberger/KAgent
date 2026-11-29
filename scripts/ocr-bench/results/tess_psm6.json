@@ -1,0 +1,572 @@
+{
+ "engine": "tess_psm6",
+ "images": {
+  "terminal_01": {
+   "times": [
+    0.5838,
+    0.5877,
+    0.5945
+   ],
+   "median": 0.5877,
+   "text": "$ 1s -la ~/projects.\ntotal 48\ndrxr-xr-x 6 user user 4096 Nov 27 09:14 .\ndrwxr-xr—x 31 user user 4096 Nov 28 18:02 ..\n~rw-r--r— 1 user user 612 Nov 20 11:31 Cargo. toml\n~rw-r--r— 1 user user 1843 Nov 26 16:45 README.md\ndrwxr-xr-x 3 user user 4096 Nov 22 08:12 src\n$ git status --short\nM src/main. rs\n22 notes. txt\n$ cargo test\n\nCompiling demo v0.3.1 (/home/user/projects/demo)\n"
+  },
+  "terminal_02": {
+   "times": [
+    0.9053,
+    0.8788,
+    0.8766
+   ],
+   "median": 0.8788,
+   "text": "druxr-xr-x 3 user user 4096 Nov 22 08:12 src\n$ git status --short\nM src/main.rs\n22 notes. txt\n$ cargo test\nCompiling demo v0.3.1 (/home/user/projects/demo)\nFinished test [unoptimized] target(s) in 4.82s\nrunning 12 tests\ntest parser::tests::reads_header ... ok\ntest parser::tests::irejects_empty ... ok\ntest result: ok. 12 passed; 0 failed; 0 ignored\n$ systemctl --user status sync.service\nActive: active (running) since Fri 2026-11-27 07:58:11 CET; 1 day 2h ago\nMain PID: 18342 (sync)\nNov 28 10:02:41 host sync[18342]: uploaded 14 files (3.2 MiB)\nNov 28 10:07:41 host sync[18342]: nothing to do\n"
+  },
+  "terminal_03": {
+   "times": [
+    0.832,
+    0.7999,
+    0.8064
+   ],
+   "median": 0.8064,
+   "text": "$ cargo test\nCompiling demo v0.3.1 (/home/user/projects/demo)\nFinished test [unoptimized] target(s) in 4.825\nrunning 12 tests\ntest parser:itests::reads_header ... ok\ntest parser:itests:irejects empty ... ok\ntest result: ok. 12 passed; 0 failed; 0 ignored\n§ systemctl —-user status sync.service\nActive: active (running) since Fri 2026-11-27 07:58:11 CET; 1 day 2h ago\nMain PID: 18342 (sync)\nNov 28 10:02:41 host sync[18342]: uploaded 14 files (3.2 MiB)\nNov 28 10:07:41 host sync[18342]: nothing to do\n$ df -h /\nFilesystem size Used Avail Use% Mounted on\n"
+  },
+  "terminal_04": {
+   "times": [
+    0.5957,
+    0.6014,
+    0.6113
+   ],
+   "median": 0.6014,
+   "text": "22 notes. txt\n$ cargo test\nCompiling demo v0.3.1 (/home/user/projects/demo)\nFinished test [unoptimized] target(s) in 4.82s\nrunning 12 tests\ntest parser::tests::reads_header ... ok\ntest parser::tests::irejects_empty ... ok\ntest result: ok. 12 passed; 0 failed; 0 ignored\n$ systemctl --user status sync.service\nActive: active (running) since Fri 2026-11-27 07:58:11 CET; 1 day 2h ago\n"
+  },
+  "terminal_05": {
+   "times": [
+    0.3681,
+    0.3681,
+    0.3593
+   ],
+   "median": 0.3681,
+   "text": "~rw-r--r-- 1 user user 1843 Nov 26 16:45 README.md\ndrwxr-xr-x 3 user user 4096 Nov 22 08:12 src\n$ git status --short\nM src/main. rs\n27 notes. txt\n$ cargo test\nCompiling demo v0.3.1 (/home/user/projects/demo)\nFinished test [unoptimized] target(s) in 4.825\nrunning 12 tests\ntest parser:itests::reads_header ... ok\ntest parser:itests::rejects empty ... ok\ntest result: ok. 12 passed; 0 failed; 0 ignored\n"
+  },
+  "terminal_06": {
+   "times": [
+    0.4229,
+    0.4277,
+    0.4273
+   ],
+   "median": 0.4273,
+   "text": "$ 1s -la ~/projects\ntotal 48\ndruxr-xr-x 6 user user 4096 Nov 27 09:14 .\ndruxr-xr-x 31 user user 4096 Nov 28 18:02 ..\n-ru-r--r-- 1 user user 612 Nov 20 11:31 Cargo.toml\n-ru-r--r-- 1 user user 1843 Nov 26 16:45 README.md\ndruxr-xr-x 3 user user 4096 Nov 22 08:12 src\n$ git status --short\nM src/main.rs\n22 notes. txt\n$ cargo test\nCompiling demo v0.3.1 (/home/user/projects/demo)\nFinished test [unoptimized] target(s) in 4.825\nrunning 12 tests\ntest parser::tests::reads_header ... ok\n"
+  },
+  "terminal_07": {
+   "times": [
+    0.3904,
+    0.3964,
+    0.3924
+   ],
+   "median": 0.3924,
+   "text": "Finished test [unoptimized] target(s) in 4.825\nrunning 12 tests\ntest parser:itests::reads_header ... ok\ntest parser:itests::rejects empty ... ok\ntest result: ok. 12 passed; 0 failed; 0 ignored\n§ systemctl —-user status sync.service\nActive: active (running) since Fri 2026-11-27 07:58:11 CET; 1 day 2h ago\nMain PID: 18342 (sync)\nNov 28 10:02:41 host sync[18342]: uploaded 14 files (3.2 MiB)\nNov 28 10:07:41 host sync[18342]: nothing to do\n$ df -h /\n"
+  },
+  "ide_01": {
+   "times": [
+    0.422,
+    0.42,
+    0.4198
+   ],
+   "median": 0.42,
+   "text": "1 export function clamp(value: number, min: number, max: number): number {\n2 if (value < min) return min;\n\n5 if (value > max) return max;\n\n4 return value;\n\n5}\n\n6\n\n7 const items = [3, 14, 15, 92, 65];\n\n8 console. log(items.nap((x) = clamp(x, 10, 60)));\n"
+  },
+  "ide_02": {
+   "times": [
+    0.418,
+    0.4171,
+    0.416
+   ],
+   "median": 0.4171,
+   "text": "1 def fibonacci(n: int) -> list[int]:\n\n2 “*'Return the first n Fibonacci numbers.\"\"\"\n3 result = [0, 1]\n\n4 while len(result) < n:\n\ns result.append(result[-1] + result[-2])\n6 return result[:n]\n\n8 if __name__ = \"_main__\":\n\n9 print (fibonacci(10))\n"
+  },
+  "ide_03": {
+   "times": [
+    0.4012,
+    0.3997,
+    0.3964
+   ],
+   "median": 0.3997,
+   "text": "1 def fibonacci(n: int) -> list[int]:\n\n2 “**Return the first n Fibonacci numbers.**\n3 result = [o, 1]\n\n4 while len(result) < n:\n\n5 result.append(result[-1] + result[-2])\n6 return result[:n]\n\n8 if _name__ == \"__main__\":\n\n9 print(fibonacci(10))\n"
+  },
+  "ide_04": {
+   "times": [
+    0.4041,
+    0.4047,
+    0.4101
+   ],
+   "median": 0.4047,
+   "text": "1 use std::collections: :HashMap;\n\n2\n\n3 fn count_words(text: &str) -> HashMap<String, usize> {\n\n4 let mut counts = HashMap: :new();\n\n5 for word in text.split_whitespace() {\n\n6 *counts. entry (word. to_lovercase( )).or_insert(0) += 1;\n7 is\n\n8 counts\n"
+  },
+  "ide_05": {
+   "times": [
+    0.2616,
+    0.2655,
+    0.2619
+   ],
+   "median": 0.2619,
+   "text": "1 use std: collections: HashMap;\n\n2\n\n5 fn count words(text: &str) -» HashMap<string, usize> {\n\n4 let nut counts = HashMap: :new();\n\n5 for word in text.split_whitespace() {\n\n6 counts. entry(word.to_lowercase()).or_insert(0) += 1;\n7 }\n\n8 counts\n\n9}\n"
+  },
+  "ide_06": {
+   "times": [
+    0.2116,
+    0.2106,
+    0.2104
+   ],
+   "median": 0.2106,
+   "text": "1 struct Config {\n\n2 port: ui,\n\n3 verbose: bool,\n\na 1\n\n5\n\n6 inpl Default for Config {\n\n7 fn default() -> Self {\n\n8 Self { port: 7878, verbose: false }\n9 is\n\n10 }\n"
+  },
+  "ide_07": {
+   "times": [
+    0.2556,
+    0.2576,
+    0.2505
+   ],
+   "median": 0.2556,
+   "text": "1 def fibonacci(n: int) -> list[int]:\n\n2 “**Return the first n Fibonacci numbers.\"**\n3 result = [o, 1]\n\n4 while len(result) < n:\n\n5 result.append(result[-1] + result[-2])\n6 return result[:n]\n\n8 if _name__ == \"__main__\":\n\n9 print(fibonacci(10))\n"
+  },
+  "browser_01": {
+   "times": [
+    0.356,
+    0.3577,
+    0.3594
+   ],
+   "median": 0.3577,
+   "text": "https://example.org/docs/quide\nRelease notes\nThe quick brown fox jumps over the lazy dog 0123456789 times. The meeting moved to room B-204 and\nstarts at 9:45 instead of 9:30.\nThe meeting moved to room B-204 and starts at 9:45 instead of 9:30. A small daemon watches the disk\nand warns when it is nearly full.\nRead the full documentation\n"
+  },
+  "browser_02": {
+   "times": [
+    0.3464,
+    0.3452,
+    0.3452
+   ],
+   "median": 0.3452,
+   "text": "https://example.org/docs/notes.\nBackup and restore\nThe build finished without errors and all tests passed. Open the settings and choose a folder for the\ndownloaded files.\nThe backup of the home folder is scheduled for every Sunday at 03:30. Warning: the certificate expires in 14\ndays, renew it before 2027-01-15.\nRead the full documentation\n"
+  },
+  "browser_03": {
+   "times": [
+    0.339,
+    0.3435,
+    0.339
+   ],
+   "median": 0.339,
+   "text": "https://example.org/docs/quide\nRelease notes\nDocuments are read on this machine and the text never leaves it. The quick brown fox jumps over the\nlazy dog 0123456789 times.\nOpen the settings and choose a folder for the downloaded files. The build finished without errors and\nall tests passed.\nRead the full documentation\n"
+  },
+  "browser_04": {
+   "times": [
+    0.5921,
+    0.5929,
+    0.5919
+   ],
+   "median": 0.5921,
+   "text": "https://example.org/docs/notes\nBackup and restore\nThe meeting moved to room B-204 and starts at 9:45 instead of 9:30. The build finished without errors\nand all tests passed.\nDocuments are read on this machine and the text never leaves it. Invoice No. 2026-0417 totals 1,284.50\nEUR including 22% VAT.\nRead the full documentation\n"
+  },
+  "browser_05": {
+   "times": [
+    0.5493,
+    0.5486,
+    0.5474
+   ],
+   "median": 0.5486,
+   "text": "https//example.org/docs/setup\nGetting started\nSelect a model from the list or type its name to search for it. Open the settings and choose a folder for the\ndownloaded files.\nPlease check that the cable is plugged in and the router is switched on. Documents are read on this machine\nand the text never leaves it.\nRead the full documentation\n"
+  },
+  "browser_06": {
+   "times": [
+    0.5851,
+    0.5892,
+    0.6964
+   ],
+   "median": 0.5892,
+   "text": "https://example.org/docs/setup\nRelease notes\nOpen the settings and choose a folder for the downloaded files. The build finished without errors and\nall tests passed.\nThe meeting moved to room B-204 and starts at 9:45 instead of 9:30. Network traffic stayed below two\nmegabits per second all afternoon.\nRead the full documentation\n"
+  },
+  "dialog_01": {
+   "times": [
+    0.1765,
+    0.1772,
+    0.1779
+   ],
+   "median": 0.1772,
+   "text": "Display settings\nBrightness Auto\nScale 100% Yes\nRefresh rate 60 Hz on\nShow seconds in clock Yes\n"
+  },
+  "dialog_02": {
+   "times": [
+    0.1877,
+    0.1874,
+    0.1881
+   ],
+   "median": 0.1877,
+   "text": "Display settings\nBrightness Yes\nNight light Auto\nScale 100% Auto\nRefresh rate 60 Hz Auto\n‘show seconds in clock Yes\n"
+  },
+  "dialog_03": {
+   "times": [
+    0.1542,
+    0.1533,
+    0.1553
+   ],
+   "median": 0.1542,
+   "text": "General settings\nTheme on\nCheck for updates Yes\nShow notifications Auto\n"
+  },
+  "dialog_04": {
+   "times": [
+    0.1238,
+    0.1247,
+    0.1217
+   ],
+   "median": 0.1238,
+   "text": "Sound settings\n"
+  },
+  "dialog_05": {
+   "times": [
+    0.2598,
+    0.2715,
+    0.2641
+   ],
+   "median": 0.2641,
+   "text": "Display settings\nBrightness Yes\nNight light Yes\nScale 100% Auto\nRefresh rate 60 Hz 0\n‘show seconds in clock off\n"
+  },
+  "dialog_06": {
+   "times": [
+    0.2461,
+    0.2467,
+    0.27
+   ],
+   "median": 0.2467,
+   "text": "Display settings\nBrightness off\nNight light 30\nScale 100% off\nRefresh rate 60 Hz off\nShow seconds in clock Auto\n"
+  },
+  "smallui_01": {
+   "times": [
+    0.1426,
+    0.1334,
+    0.1343
+   ],
+   "median": 0.1343,
+   "text": "Fie\n\ndit\nView\nNavigate\nCote\nRefactor\nRun\nTools\nWindow\nHelp\n"
+  },
+  "smallui_02": {
+   "times": [
+    0.1517,
+    0.1522,
+    0.1524
+   ],
+   "median": 0.1522,
+   "text": "Inbox 12\nStarred\nSnoozed\nSent\nDrafts 3\nArchive\nSpam\nTrash\n"
+  },
+  "smallui_03": {
+   "times": [
+    0.1393,
+    0.138,
+    0.1355
+   ],
+   "median": 0.138,
+   "text": "Documents\nDownloads\nMusic\nPictures\nVideos\nProjects\nBackups\nShared\n"
+  },
+  "smallui_04": {
+   "times": [
+    0.1438,
+    0.1437,
+    0.142
+   ],
+   "median": 0.1437,
+   "text": "Wii connected\nBluetooth off\nBattery 87%\nVolume 40%\nDo not disturb\nNightlight on\n"
+  },
+  "smallui_05": {
+   "times": [
+    0.1768,
+    0.1744,
+    0.177
+   ],
+   "median": 0.1768,
+   "text": "mains 12KB Today 09:14\nlibs 4K8 Yesterday\nnotes.txt 1 KB Mon\ntodomd 2K Nov21\n"
+  },
+  "smallui_06": {
+   "times": [
+    0.1409,
+    0.1404,
+    0.1407
+   ],
+   "median": 0.1407,
+   "text": "cPu23%\n\nMemory 5.1 GIB of 62 GiB\nSwapo 8\n\nDisk read 1.2 MB/s\n\nDisk write 0.4 MB/s\n"
+  },
+  "smallui_07": {
+   "times": [
+    0.1423,
+    0.1457,
+    0.1432
+   ],
+   "median": 0.1432,
+   "text": "Account settings.\nChange password\nTwo-factor login\nConnected apps\nDelete account\n"
+  },
+  "smallui_08": {
+   "times": [
+    0.1622,
+    0.1636,
+    0.1628
+   ],
+   "median": 0.1628,
+   "text": "Unsaved changes\nDiscard\n\nSave as.\n\nsaveall\n\nClose without saving\n"
+  },
+  "smallui_09": {
+   "times": [
+    0.1513,
+    0.1509,
+    0.1463
+   ],
+   "median": 0.1509,
+   "text": "Zoom 100%\n\nLine 42, column 7\nuTF-8\n\nIF\n\nSpaces: 4\n\nRust\n\nNo problems\n"
+  },
+  "slovenian_01": {
+   "times": [
+    0.1252,
+    0.1244,
+    0.1238
+   ],
+   "median": 0.1244,
+   "text": "Kdo je včeraj kuhal čaj iz šipka in žajblja za vso družino? Čez noč je zapadlo petnajst\ncentimetrov novega snega. Škof je v četrtek obiskal župnijo in blagoslovil novo šolo.\n"
+  },
+  "slovenian_02": {
+   "times": [
+    0.1706,
+    0.1718,
+    0.1753
+   ],
+   "median": 0.1718,
+   "text": "Prosimo, da pred odhodom izklopite vse luči in zaprete okna. Čebele nabirajo cvetni prah\nna šmarnicah in na žafranu. Računalnik je ustavil prenos, ker v mapi ni več prostora.\n"
+  },
+  "slovenian_03": {
+   "times": [
+    0.1328,
+    0.1326,
+    0.1311
+   ],
+   "median": 0.1326,
+   "text": "Zahvaljujemo se vam za zaupanje in vam želimo mirne praznične dni. Čeprav je deževalo, smo se\nodpravili na Šmarno goro in prišli čisto na vrh. Šestdeset učencev je sodelovalo na tekmovanju iz\nznanja matematike.\n"
+  },
+  "slovenian_04": {
+   "times": [
+    0.1655,
+    0.178,
+    0.1649
+   ],
+   "median": 0.1655,
+   "text": "Šestdeset učencev je sodelovalo na tekmovanju iz znanja matematike. Šola je\ndanes zaprta zaradi močnega snega in žleda.\n"
+  },
+  "slovenian_05": {
+   "times": [
+    0.1229,
+    0.1224,
+    0.1235
+   ],
+   "median": 0.1229,
+   "text": "Mačka je skočila na mizo in prevmila skodelico s kavo. Nastavitve shranite s klikom na gumb Shrani,\nspremembe pa prekličete z gumbom Prekliči. Šestdeset učencev je sodelovalo na tekmovanju iz znanja\nmatematike.\n"
+  },
+  "slovenian_06": {
+   "times": [
+    0.1576,
+    0.1654,
+    0.2434
+   ],
+   "median": 0.1654,
+   "text": "Računalnik je ustavil prenos, ker v mapi ni več prostora. Žoga je zletela čez ograjo in pristala v\nsosedovem vrtu. Čebele nabirajo cvetni prah na šmarnicah in na žafranu.\n"
+  },
+  "slovenian_07": {
+   "times": [
+    0.144,
+    0.1436,
+    0.1444
+   ],
+   "median": 0.144,
+   "text": "Zahvaljujemo se vam za zaupanje in vam želimo mirne praznične dni. Dežurni inženir je\nob štirih zjutraj zamenjal pokvarjeni disk. Račun št. 2026-0417 znaša 1.284,50 EUR,\nvključno z 22 % DDV. Škof je v četrtek obiskal župnijo in blagoslovil novo šolo.\n"
+  },
+  "slovenian_08": {
+   "times": [
+    0.1048,
+    0.1043,
+    0.1046
+   ],
+   "median": 0.1046,
+   "text": "Nastavitve shranite s klikom na gumb Shrani, spremembe pa prekličete z gumbom Prekliči.\nRačunalnik je ustavil prenos, ker v mapi ni več prostora.\n"
+  },
+  "table_01": {
+   "times": [
+    0.1595,
+    0.1603,
+    0.1603
+   ],
+   "median": 0.1603,
+   "text": "Item Qty Price Total\n\nCable 4 3.50 14.00\nAdapter 2 12.90 25.80\nSwitch 1 49.00 49.00\nMount 6 225 13.50\n"
+  },
+  "table_02": {
+   "times": [
+    0.1439,
+    0.1441,
+    0.1435
+   ],
+   "median": 0.1439,
+   "text": "Mesec Prihodki Odhodki Saldo\n\nJanuar 1200 950. 250.\nFebruar 1180 1010 170\nMarec 1320 90 430\nApril 1250 1100 150.\n"
+  },
+  "table_03": {
+   "times": [
+    0.1665,
+    0.1643,
+    0.1674
+   ],
+   "median": 0.1665,
+   "text": "Host Status Uptime Load\n\nalpha up 41d 0.12\nbravo up od 0.87\ncharlie down od 0.00\ndelta up 103d 0.45\n"
+  },
+  "table_04": {
+   "times": [
+    0.1446,
+    0.1443,
+    0.1445
+   ],
+   "median": 0.1445,
+   "text": "Ime Starost. — Mesto Ocena\n\nŽan 23 — Kranj 9.5\nŠpela 31 — Celje 8.0\nČrt 27 — Koper 75\nNuša 19. Ptuj 10.0\n"
+  },
+  "twocol_01": {
+   "times": [
+    0.372,
+    0.3685,
+    0.37
+   ],
+   "median": 0.37,
+   "text": "Select a model from the list or type its name to search for it. Each task runs in its own scope and stops when the owner says so.\nVersion 4.12.7 fixes a crash that happened when the window was Network traffic stayed below two megabits per second all\n\nresized. Temperature readings are stored once a minute and kept afternoon. The report lists every package that was updated during\nfor thirty days. Documents are read on this machine and the text the night. Documents are read on this machine and the text never\nnever leaves it. leaves it.\n"
+  },
+  "twocol_02": {
+   "times": [
+    0.2381,
+    0.2381,
+    0.2386
+   ],
+   "median": 0.2381,
+   "text": "Račun št. 2026-0417 znaša 1.284,50 EUR, vključno z 22 % Račun št. 2026-0417 znaša 1.284,50 EUR, vključno z 22 %\nDDV. Računalnik je ustavil prenos, ker v mapi ni več DDV. Kdo je včeraj kuhal čaj iz šipka in žajblja za vso\nprostora. Čez noč je zapadlo petnajst centimetrov družino? Ljubljana leži ob reki Ljubljanici, Maribor pa\n\"novega snega. Čeprav je deževalo, smo se odpravili na ob Dravi. Žirafa je dolgo gledala v daljavo, nato pa\nŠmarno goro in prišli čisto na vrh. počasi odšla proti reki.\n"
+  },
+  "twocol_03": {
+   "times": [
+    0.6644,
+    0.6628,
+    0.6548
+   ],
+   "median": 0.6628,
+   "text": "Open the settings and choose a folder for the downloaded Each task runs in its own scope and stops when the owner\nfiles. Click Save to keep the changes or Cancel to return to says so. Warning: the certificate expires in 14 days, renew it\nthe previous page. The quick brown fox jumps over the lazy before 2027-01-15. Version 4.12.7 fixes a crash that\n\ndog 0123456789 times. Warning: the certificate expires in happened when the window was resized. The report lists\n14 days, renew it before 2027-01-15. every package that was updated during the night\n"
+  },
+  "scan150_01": {
+   "times": [
+    0.2391,
+    0.2384,
+    0.2377
+   ],
+   "median": 0.2384,
+   "text": "Each task runs in its own scope and stops when the owner says so. Invoice No. 2026-0417 totals\n1,284.50 EUR including 22% VAT. The meeting moved to room B-204 and starts at 9:45 instead of\n9:30.\n"
+  },
+  "scan150_02": {
+   "times": [
+    0.1597,
+    0.1592,
+    0.1572
+   ],
+   "median": 0.1592,
+   "text": "Nastavitve shranite s klikom na gumb Shrani, spremembe pa prekličete z gumbom\nPrekliči. Čez noč je zapadlo Petnajst centimetrov novega snega. Ljubljana leži ob reki\nLjubljanici, Maribor pa ob Dravi.\n"
+  },
+  "scan150_03": {
+   "times": [
+    0.1668,
+    0.1669,
+    0.1673
+   ],
+   "median": 0.1669,
+   "text": "Ljubljana leži ob reki Ljubljanici, Maribor pa ob Dravi. Mačka je skočila na mizo in\nprevrnila skodelico s kavo. Nastavitve shranite s klikom na gumb Shrani, spremembe\npa prekličete z gumbom Prekliči.\n"
+  },
+  "scan150_04": {
+   "times": [
+    0.2987,
+    0.2959,
+    0.2976
+   ],
+   "median": 0.2976,
+   "text": "Temperature readings are stored once a minute and kept for thirty days. The\nreport lists every package that was updated during the night. Please check that\nthe cable is plugged in and the router is switched on.\n"
+  },
+  "scan300_01": {
+   "times": [
+    0.3066,
+    0.3054,
+    0.3056
+   ],
+   "median": 0.3056,
+   "text": "Warning: the certificate expires in 14 days, renew it before 2027-01-15. The quick brown fox jumps\nover the lazy dog 0123456789 times. Network traffic stayed below two megabits per second all\nafternoon.\n"
+  },
+  "scan300_02": {
+   "times": [
+    0.1974,
+    0.1975,
+    0.1982
+   ],
+   "median": 0.1975,
+   "text": "Žoga je zletela čez ograjo in pristala v sosedovem vrtu. Čebele nabirajo cvetni prah na\nšmarnicah in na žafranu. Mačka je skočila na mizo in prevrnila skodelico s kavo.\n"
+  },
+  "scan300_03": {
+   "times": [
+    0.1911,
+    0.1904,
+    0.1912
+   ],
+   "median": 0.1911,
+   "text": "Čez noč je zapadlo petnajst centimetrov novega snega. Ljubljana leži ob reki\nLjubljanici, Maribor pa ob Dravi. Mačka je skočila na mizo in prevrnila skodelico s kavo.\n"
+  },
+  "scan300_04": {
+   "times": [
+    0.3485,
+    0.3488,
+    0.3641
+   ],
+   "median": 0.3488,
+   "text": "Open the settings and choose a folder for the downloaded files. Please check\nthat the cable is plugged in and the router is switched on. Warning: the\ncertificate expires in 14 days, renew it before 2027-01-15.\n"
+  },
+  "photo_01": {
+   "times": [
+    0.2497,
+    0.2482,
+    0.2475
+   ],
+   "median": 0.2482,
+   "text": "The backup of the home folder is scheduled for every Sunday at 03:30.\nSelect a model from the list or type its name to search for it. The build\nfinished without errors and all tests passed.\n"
+  },
+  "photo_02": {
+   "times": [
+    0.163,
+    0.1619,
+    0.1627
+   ],
+   "median": 0.1627,
+   "text": "Šola je danes zaprta zaradi močnega snega in žleda.\nProsimo, da pred odhodom izklopite vse luči in zaprete\nokna. Račun št. 2026-0417 znaša 1.284,50 EUR, vključno z 22\n% DDV.\n"
+  },
+  "photo_03": {
+   "times": [
+    0.1551,
+    0.1554,
+    0.1555
+   ],
+   "median": 0.1554,
+   "text": "Žabe so se zbrale ob potoku, ker je bil večer topel in tih. Šola\nje danes zaprta zaradi močnega snega in žleda. Kdo je včeraj\nkuhal čaj iz šipka in žajblja za vso družino?\n"
+  },
+  "photo_04": {
+   "times": [
+    0.2814,
+    0.2796,
+    0.2841
+   ],
+   "median": 0.2814,
+   "text": "Open the settings and choose a folder for the\ndownloaded files. The build finished without errors and\nall tests passed. Documents are read on this machine\nand the text never leaves it.\n"
+  }
+ },
+ "init_s": 0.0,
+ "version": "tesseract 5.5.0",
+ "cpu": 5,
+ "cpus_allowed": [
+  5
+ ],
+ "peak_rss_mb": 60.9,
+ "peak_rss_self_mb": 17.6,
+ "peak_rss_child_mb": 60.9
+}

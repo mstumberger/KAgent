@@ -1,0 +1,10 @@
+1 struct Config {
+2     port: u16,
+3     verbose: bool,
+4 }
+5
+6 impl Default for Config {
+7     fn default() -> Self {
+8         Self { port: 7878, verbose: false }
+9     }
+10 }

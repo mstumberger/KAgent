@@ -1,0 +1,6 @@
+https://example.org/docs/guide
+Release notes
+Documents are read on this machine and the text never leaves it. The quick brown fox jumps over the lazy dog 0123456789 times.
+Open the settings and choose a folder for the downloaded files. The build finished without errors and all tests passed.
+Read the full documentation
+Download
