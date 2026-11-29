@@ -3,12 +3,15 @@ import { useEffect, useState } from "react";
 import { api, type Alert } from "../api";
 import { openSession, refreshSessions, refreshState, setView, useStore } from "../store";
 import { Page, PageHeader } from "../components/page/Page";
+import Markets from "./markets/Markets";
+import "./markets/markets.css";
 
 export default function Alerts() {
   const s = useStore();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [tab, setTab] = useState<"alerts" | "markets">("alerts");
 
   useEffect(() => {
     void api.get<Alert[]>(`/api/alerts?limit=200${all ? "" : "&status=open"}`).then(setAlerts);
@@ -32,13 +35,28 @@ export default function Alerts() {
       <PageHeader
         title="Alerts"
         actions={
-          <label className="inline">
-            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> show acknowledged
-          </label>
+          tab === "alerts" ? (
+            <label className="inline">
+              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> show acknowledged
+            </label>
+          ) : undefined
         }
       />
-      {alerts.length === 0 && <div className="empty">No {all ? "" : "open "}alerts. KAgent watches the journal, services, disks, temperatures, SSH, persistence and (if configured) your router.</div>}
-      {alerts.map((a) => (
+      <div className="mk-tabs" role="tablist" aria-label="Alerts">
+        {(
+          [
+            ["alerts", "Alerts"],
+            ["markets", "Markets"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} data-tab={id} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "markets" && <Markets />}
+      {tab === "alerts" && alerts.length === 0 && <div className="empty">No {all ? "" : "open "}alerts. KAgent watches the journal, services, disks, temperatures, SSH, persistence and (if configured) your router.</div>}
+      {tab === "alerts" && alerts.map((a) => (
         <div key={a.id} className={`alert-card sev-${a.severity} st-${a.status}`}>
           <div className="alert-head">
             <span className={`sev sev-${a.severity}`}>{a.severity}</span>

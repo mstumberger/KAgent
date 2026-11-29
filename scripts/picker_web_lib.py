@@ -51,6 +51,8 @@ UPLOADS = []
 LOCAL = {}
 # Routes a suite adds to the mock: callables (method, path, body) -> (status, body) or None; checked before the daemon routes.
 ROUTES = []
+# The query string of the request a route is answering (a route gets the path alone): `QUERY["v"]`.
+QUERY = {"v": ""}
 # The model keys the page saved with PUT /api/settings (chooser.md section 1), in order, as JSON text.
 SETTING_PUTS = []
 # The screen watch (S48; set with `reset(watch=<the watch of GET /api/screen-watch>, watch_model=<GET /api/screen-watch/model>)`):
@@ -586,6 +588,7 @@ class Mock(BaseHTTPRequestHandler):
 
     def handle_any(self, method):
         path = self.path.split("?")[0]
+        QUERY["v"] = self.path.partition("?")[2]
         n = int(self.headers.get("Content-Length", 0) or 0)
         raw = self.rfile.read(n) if n else b""
         ctype = self.headers.get("Content-Type", "")

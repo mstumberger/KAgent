@@ -64,7 +64,6 @@ pub fn similar(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
 /// What the clustering knows of an event already made.
 #[derive(Debug, Clone)]
 pub struct Entry {
-    pub id: String,
     pub tokens: BTreeSet<String>,
     pub ts: i64,
 }
@@ -143,7 +142,7 @@ mod tests {
             match find(&entries, &tk, ts) {
                 Some(i) => counts[i] += 1,
                 None => {
-                    entries.push(Entry { id: event_id(&tk, ts), tokens: tk, ts });
+                    entries.push(Entry { tokens: tk, ts });
                     counts.push(1);
                 }
             }

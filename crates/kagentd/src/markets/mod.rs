@@ -1,8 +1,6 @@
 //! Market watch (markets.md): a watcher over the owner's own watchlist. Off until the owner switches it on, on the screen. It places no orders,
 //! holds no key that can trade and predicts nothing; every text it makes passes `guard::seal`.
 
-#![allow(dead_code)]
-
 pub mod alert;
 pub mod alphavantage;
 pub mod announce;
@@ -14,6 +12,7 @@ pub mod feed_parse;
 pub mod feeds;
 pub mod fetch;
 pub mod guard;
+pub mod http;
 pub mod kraken;
 pub mod matching;
 pub mod model;
@@ -88,11 +87,13 @@ pub struct Markets {
     pub(crate) model: OnceLock<Arc<dyn classify::ModelPort>>,
     /// How the owner is told (markets.md section 8); set once by the daemon.
     pub(crate) env: OnceLock<Arc<dyn env::Env>>,
+    /// A file for the stock key instead of the keyring (tests).
+    pub(crate) key_file: OnceLock<PathBuf>,
 }
 
 impl Markets {
     pub fn new(settings: Arc<RwLock<Settings>>, store: Arc<Store>, config_dir: PathBuf, reader: fetch::Reader, clock: Arc<dyn Clock>, sources: Vec<Arc<dyn prices::PriceSource>>) -> Arc<Self> {
-        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new(), env: OnceLock::new() })
+        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new(), env: OnceLock::new(), key_file: OnceLock::new() })
     }
 
     /// The daemon's market watch: the web transport and its egress guard for feeds and prices, the keys, the model port and the ways to tell the owner.

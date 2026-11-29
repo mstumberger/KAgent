@@ -64,7 +64,7 @@ impl Markets {
         let watch = self.watchlist();
         let table = super::watchlist::shipped_aliases();
         let mut recent: Vec<Event> = self.store.events_since(now - WINDOW - TOO_OLD, 500);
-        let mut entries: Vec<Entry> = recent.iter().map(|e| Entry { id: e.id.clone(), tokens: cluster::tokens(&e.title), ts: e.first_ts }).collect();
+        let mut entries: Vec<Entry> = recent.iter().map(|e| Entry { tokens: cluster::tokens(&e.title), ts: e.first_ts }).collect();
         let mut changed: Vec<String> = Vec::new();
         for item in items {
             let key = format!("{feed_id}|{}", item.key);
@@ -111,7 +111,7 @@ impl Markets {
                         told: if now - ts > BACKLOG { vec!["backlog".into()] } else { vec![] },
                     };
                     absorb(&mut e, &text, &watch.assets, &table);
-                    entries.push(Entry { id: e.id.clone(), tokens, ts });
+                    entries.push(Entry { tokens, ts });
                     recent.push(e);
                     recent.last_mut().unwrap()
                 }

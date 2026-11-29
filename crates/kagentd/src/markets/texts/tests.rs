@@ -1,7 +1,7 @@
 use super::*;
 use crate::markets::guard::forbidden;
 use crate::markets::store::tests::event;
-use crate::markets::types::{Asset, AssetClass, Opinion, Source};
+use crate::markets::types::{Asset, AssetClass, Opinion, Source, Urgency};
 use crate::markets::view::Row;
 
 fn source(feed: &str, title: &str, link: &str) -> Source {
