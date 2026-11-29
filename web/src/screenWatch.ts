@@ -3,10 +3,20 @@
 import { api } from "./api";
 import { patch } from "./store";
 
+/** What a text watch looks for (screen-watch.md section 9). */
+export type Matcher =
+  | { type: "contains"; text: string }
+  | { type: "gone"; text: string }
+  | { type: "regex"; pattern: string; ignoreCase?: boolean }
+  | { type: "number"; label: string; op: "over" | "under"; value: number };
+
 export interface Watch {
   id: string;
   sessionId: string;
   goal: string;
+  /** `text`: read with OCR and matched, no model; `picture` (or missing): a vision model looks. */
+  kind?: "text" | "picture";
+  matcher?: Matcher;
   target: "window" | "monitor";
   windowId?: string;
   windowTitle?: string;
@@ -52,4 +62,18 @@ export function minutesLeft(w: Watch, now: number): number {
 /** What the watch looks at, in words. */
 export function whatOf(w: Watch): string {
   return w.target === "monitor" ? "the monitor" : w.windowTitle || "the active window";
+}
+
+/** The matcher of a text watch in words. */
+export function matcherText(m: Matcher): string {
+  switch (m.type) {
+    case "contains":
+      return `the words "${m.text}" appear`;
+    case "gone":
+      return `the words "${m.text}" are gone`;
+    case "regex":
+      return `/${m.pattern}/${m.ignoreCase ? "i" : ""} matches`;
+    case "number":
+      return `the number after "${m.label}" is ${m.op} ${m.value}`;
+  }
 }

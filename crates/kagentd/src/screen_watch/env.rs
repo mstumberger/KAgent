@@ -22,6 +22,7 @@ pub struct RealEnv {
     pub local_models: Arc<LocalModels>,
     pub agent: Arc<Agent>,
     pub notifier: Arc<crate::notify::Notifier>,
+    pub ocr: Arc<crate::ocr::Ocr>,
 }
 
 #[async_trait]
@@ -48,6 +49,14 @@ impl Env for RealEnv {
 
     async fn local_model(&self) -> Result<LocalModel, String> {
         vision::local_model(&self.providers, &self.settings, &self.local_models).await
+    }
+
+    fn ocr_ready(&self) -> bool {
+        self.ocr.any_installed()
+    }
+
+    async fn read_frame(&self, png: &[u8]) -> Result<crate::ocr::Page, String> {
+        self.ocr.read_bytes(png, "image/png", &crate::ocr::ReadOptions::default()).await.map_err(|e| e.to_string())
     }
 
     async fn active_window(&self) -> Result<WindowInfo, String> {
