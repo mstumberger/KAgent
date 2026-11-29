@@ -45,6 +45,15 @@ fn credential_files_in_every_written_form() {
 }
 
 #[test]
+fn the_tracker_database_is_a_credential_file() {
+    let f = files();
+    for name in ["tracker.sqlite", "tracker.sqlite-wal", "tracker.sqlite-shm"] {
+        assert!(is_credential(&format!("{}/{name}", f.data)), "{name}");
+    }
+    assert!(!is_credential(&format!("{}/usage.sqlite", f.data)), "the other counters are not the tracker");
+}
+
+#[test]
 fn shell_commands_that_read_a_credential_or_call_the_api() {
     let f = files();
     let token = format!("{}/token", f.config);
