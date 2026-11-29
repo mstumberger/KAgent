@@ -133,6 +133,8 @@ pub struct AppState {
     pub widgets: Arc<widgets::Widgets>,
     /// The MCP servers of the owner (mcp-client.md): behind `/api/mcp`; their tools are the registry's second source.
     pub mcp: Arc<mcp_client::Mcp>,
+    /// The jobs of Settings -> Import (import.md): behind `/api/import`.
+    pub import_jobs: import::http::Jobs,
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -556,6 +558,7 @@ async fn run() -> anyhow::Result<()> {
         hooks,
         widgets,
         mcp,
+        import_jobs: Default::default(),
         live_sessions: Default::default(),
         listen_start: Default::default(),
         services,

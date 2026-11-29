@@ -71,6 +71,55 @@ def route(method, path, body):
 lib.ROUTES.append(route)
 SECTION = "&view=settings&section=mcp"
 
+SCAN = {"sources": []}
+JOBS = {}
+LOCKED = {"on": False}
+
+
+def scan_of(found=True):
+    claude = {"source": "claude", "label": "Claude Code", "found": found, "error": None, "sessions": 12 if found else 0, "bytes": 5_300_000 if found else 0,
+              "first": "2026-09-01T08:00:00Z", "last": "2026-11-27T08:00:00Z",
+              "projects": [{"key": "-home-me-code-app", "folder": "/home/me/code/app", "exact": False, "sessions": 8, "bytes": 4_000_000, "first": "2026-09-01T08:00:00Z", "last": "2026-11-27T08:00:00Z", "isProject": True},
+                           {"key": "-home-me-code-other", "folder": "/home/me/code/other", "exact": False, "sessions": 4, "bytes": 1_300_000, "first": "2026-10-01T08:00:00Z", "last": "2026-10-20T08:00:00Z", "isProject": False}] if found else []}
+    zcode = {"source": "zcode", "label": "ZCode", "found": found, "error": None, "sessions": 3 if found else 0, "bytes": 1_300_000_000 if found else 0, "first": "2026-11-01T08:00:00Z", "last": "2026-11-26T08:00:00Z",
+             "projects": [{"key": "/home/me/code/parser", "folder": "/home/me/code/parser", "exact": True, "sessions": 3, "bytes": 0, "first": "2026-11-01T08:00:00Z", "last": "2026-11-26T08:00:00Z", "isProject": False}] if found else []}
+    return {"sources": [claude, zcode]}
+
+
+def result(sid, title, status, reason="", messages=10, folder="/home/me/code/app", project=True, bad=0):
+    return {"source": "claude", "sourceId": sid, "title": title, "folder": folder, "status": status, "reason": reason, "messages": messages, "badLines": bad, "cutMessages": 0, "sessionId": f"imp-claude-{sid}", "project": folder if project else None}
+
+
+def import_route(method, path, body):
+    """The routes of /api/import: a job that advances two sessions every time the page reads it."""
+    if not path.startswith("/api/import"):
+        return None
+    if method != "GET":
+        lib.CALLS.append(f"{method} {path} {json.dumps(body, sort_keys=True) if body is not None else ''}".strip())
+    if path == "/api/import/scan":
+        return 200, SCAN
+    if path == "/api/import/jobs" and method == "POST":
+        jid = f"imp{len(JOBS) + 1}"
+        JOBS[jid] = {"id": jid, "dryRun": bool(body.get("dryRun")), "source": body["source"], "polls": 0}
+        return 202, {"id": jid}
+    parts = path.split("/")
+    if len(parts) == 5 and parts[3] == "jobs" and parts[4] in JOBS:
+        j = JOBS[parts[4]]
+        j["polls"] += 1
+        total, done = 6, min(6, j["polls"] * 2)
+        finished = done >= total
+        if LOCKED["on"] and finished:
+            return 200, {"id": j["id"], "dryRun": j["dryRun"], "source": j["source"], "state": "failed", "done": 2, "total": total, "filtered": 0, "results": [], "error": "database is locked"}
+        shown = [result("a1", "Fix the build", "updated" if j["dryRun"] and False else "imported"), result("a2", "Port the parser", "updated"),
+                 result("a3", "Old chat", "skipped", "unchanged"), result("a4", "Broken file", "failed", "cannot read the file: permission denied", messages=0, folder=None, project=False)]
+        return 200, {"id": j["id"], "dryRun": j["dryRun"], "source": j["source"], "state": "done" if finished else "running", "done": done, "total": total, "filtered": 2 if finished else 0,
+                     "results": shown[: max(1, done // 2 + (1 if finished else 0))] if not finished else shown, "error": None}
+    return 404, {"error": {"code": "not_found", "message": path}}
+
+
+lib.ROUTES.append(import_route)
+IMPORT = "&view=settings&section=import"
+
 
 def js_str(s):
     return json.dumps(s)
@@ -83,6 +132,7 @@ async def type_in(page, sel, text):
 
 
 BTN = lambda label: f"[...document.querySelectorAll('button')].find(b => b.textContent.trim() === {js_str(label)} && !b.disabled)"
+IBTN = lambda label: f"[...document.querySelectorAll('.imp-actions button')].find(b => b.textContent.trim() === {js_str(label)} && !b.disabled)"
 CARD = lambda name: f"document.querySelector('[data-server={js_str(name)}]')"
 TOOL = lambda name, t: f"{CARD(name)}.querySelector('[data-tool={js_str(t)}]')"
 SWITCH = lambda name, t, which: f"{TOOL(name, t)}.querySelectorAll('.mcp-switches input')[{which}]"
@@ -196,12 +246,104 @@ async def mcp_checks(env, results, theme, w, h):
     results[f"{t}: Remove deletes it"] = "DELETE /api/mcp/servers/demo" in calls()
 
 
+async def import_checks(env, results, theme, w, h):
+    page = env.page
+    t = f"import {theme} {w}x{h}"
+    await env.size(w, h)
+    JOBS.clear()
+    LOCKED["on"] = False
+    SCAN.update(scan_of(True))
+    imported = {"source": "claude", "sourceId": "a1", "label": "Claude Code", "messages": 3, "importedAt": "2026-11-28T10:00:00Z"}
+    msgs = {"imp-claude-a1": [{"role": "user", "content": "Why does the build fail?"}, {"role": "assistant", "content": "[tool call claude:Bash] {\"command\":\"cargo build\"}"}, {"role": "user", "content": "thanks"}]}
+    await env.open(theme, ready=".ui-section-scroll", hash=IMPORT, sessions={"imp-claude-a1": {"title": "Fix the build", "createdAt": "2026-11-10T09:00:00Z", "imported": imported, "renamed": True}}, messages=msgs)
+    await page.until("document.querySelectorAll('[data-source]').length === 2 && !document.body.textContent.includes('Counting')", "step 1")
+
+    # Step 1: counted, nothing read.
+    claude = "document.querySelector('[data-source=claude]')"
+    results[f"{t}: step 1 says what was found per source: sessions, date range, size, folders"] = await page.js(
+        f"{claude}.textContent.includes('12') && {claude}.textContent.includes('2026-09-01 to 2026-11-27') && {claude}.textContent.includes('5.1 MB') && {claude}.textContent.includes('2 folders') && document.querySelector('[data-source=zcode]').textContent.includes('1.2 GB')")
+    results[f"{t}: the page says nothing leaves the machine and a session is history"] = await page.js("document.body.textContent.includes('stays on it') && document.body.textContent.includes('never run again')")
+    results[f"{t}: nothing is asked of the daemon but the count"] = [c for c in calls() if not c.startswith("GET")] == []
+    results[f"{t}: step 1 is the current step"] = await page.js("document.querySelector('.imp-steps li[aria-current=step]').textContent === 'Found'")
+    await page.shot(f"import-1-{theme}-{w}")
+
+    # Step 2: choose.
+    await page.js(f"{IBTN('Continue')}.click()")
+    await page.until("!!document.querySelector('.imp-folders')", "step 2")
+    boxes = "[...document.querySelectorAll('.imp-folder input')]"
+    results[f"{t}: every folder is chosen to begin with and a project is marked"] = await page.js(f"{boxes}.length === 2 && {boxes}.every(b => b.checked) && document.querySelector('.imp-folder').textContent.includes('a project')")
+    await page.js(f"{BTN('Clear')}.click()")
+    await page.until(f"{boxes}.every(b => !b.checked)", "all cleared")
+    results[f"{t}: nothing chosen is allowed and Preview then waits"] = await page.js("![...document.querySelectorAll('.imp-actions button')].find(b => b.textContent.trim() === 'Preview' && !b.disabled)")
+    await page.js(f"{BTN('Select all')}.click()")
+    await page.until(f"{boxes}.every(b => b.checked)", "all chosen")
+    await page.js(f"{boxes}[1].click()")
+    await page.until(f"!{boxes}[1].checked", "the second folder cleared")
+    results[f"{t}: a single folder can be picked and the count follows"] = await page.js("document.body.textContent.includes('8 sessions in the chosen folders')")
+    # The tabs: ZCode has its own folders and its own choice.
+    await page.js("[...document.querySelectorAll('.imp-tabs button')].find(b => b.textContent === 'ZCode').click()")
+    await page.until("document.querySelector('.imp-folder')?.textContent.includes('/home/me/code/parser')", "the ZCode folders")
+    results[f"{t}: a source has its own folders"] = await page.js("document.querySelectorAll('.imp-folder').length === 1")
+    await page.js("[...document.querySelectorAll('.imp-tabs button')].find(b => b.textContent === 'Claude Code').click()")
+    await page.until("document.querySelectorAll('.imp-folder').length === 2", "back to Claude Code")
+    results[f"{t}: and the choice of the first source is kept"] = await page.js(f"{boxes}[0].checked && !{boxes}[1].checked")
+    # The period (a themed dropdown), the project switch.
+    results[f"{t}: the periods are 7, 30 and 90 days and all time"] = await lib.dd_values(page, "[aria-label=Period]") == ["7d", "30d", "90d", "all"]
+    await lib.dd_set(page, "[aria-label=Period]", "90d")
+    await page.js("document.querySelector('.ui-toggle.bare input').click()")
+    await page.shot(f"import-2-{theme}-{w}")
+
+    # Step 3: the preview is a dry run with exactly the choice.
+    await page.js(f"{IBTN('Preview')}.click()")
+    await page.until("!!document.querySelector('[data-job-state]')", "the preview job")
+    await page.until("document.querySelector('[data-job-state]').dataset.jobState === 'done'", "the preview done")
+    sent = [c for c in calls() if c.startswith("POST /api/import/jobs")]
+    body = json.loads(sent[0].split(" ", 2)[2]) if sent else {}
+    results[f"{t}: Preview posts a dry run with the source, the period, the chosen folders and the project switch"] = body == {"source": "claude", "since": "90d", "projects": ["-home-me-code-app"], "dryRun": True, "createProjects": True}
+    results[f"{t}: the preview says it wrote nothing and uses 'would' wording"] = await page.js("document.body.textContent.includes('Nothing was written') && document.body.textContent.includes('would import')")
+    results[f"{t}: the counts and the left-out sessions are shown"] = await page.js("document.querySelector('[data-count=imported]').textContent === '1' && document.querySelector('[data-count=failed]').textContent === '1' && document.body.textContent.includes('2 left out')")
+    results[f"{t}: a failure shows its reason"] = await page.js("document.querySelector('.imp-result[data-status=failed]').textContent.includes('cannot read the file: permission denied')")
+    await page.shot(f"import-3-{theme}-{w}")
+
+    # Step 4: the import, then the first conversation opens with its banner.
+    await page.js(f"{IBTN('Import')}.click()")
+    await page.until("document.querySelector('[data-job-state]')?.dataset.jobState === 'done' && !document.body.textContent.includes('would import')", "the import done")
+    sent = [c for c in calls() if c.startswith("POST /api/import/jobs")]
+    results[f"{t}: Import posts the same choice as a real run"] = len(sent) == 2 and json.loads(sent[1].split(" ", 2)[2]).get("dryRun") is False and json.loads(sent[1].split(" ", 2)[2]).get("projects") == ["-home-me-code-app"]
+    results[f"{t}: the result list names imported, updated, skipped and failed with the reason"] = await page.js(
+        "['imported', 'updated', 'skipped', 'failed'].every(s => !!document.querySelector(`.imp-result[data-status=${s}]`)) && document.querySelector('.imp-result[data-status=skipped]').textContent.includes('unchanged')")
+    await page.shot(f"import-4-{theme}-{w}")
+    await page.js(f"{IBTN('Open the first imported conversation')}.click()")
+    await page.until("!!document.querySelector('.imported-banner')", "the banner of the imported conversation")
+    results[f"{t}: the conversation opens with the banner: source, date, count, and that it is history"] = await page.js(
+        "(() => { const b = document.querySelector('.imported-banner').textContent; return b.includes('Imported from Claude Code') && b.includes('3 messages') && b.includes('History'.toLowerCase()) && b.includes('normal turn'); })()")
+    await page.shot(f"import-5-{theme}-{w}")
+
+    # Nothing found: no way on. A job that fails says why.
+    SCAN.update(scan_of(False))
+    await env.open(theme, ready=".ui-section-scroll", hash=IMPORT)
+    await page.until("document.body.textContent.includes('Nothing to import')", "the empty state")
+    results[f"{t}: with nothing found there is a clear empty state and no way on"] = await page.js("document.body.textContent.includes('Not found on this computer') && ![...document.querySelectorAll('.imp-actions button')].find(b => b.textContent.trim() === 'Continue' && !b.disabled)")
+    SCAN.update(scan_of(True))
+    LOCKED["on"] = True
+    await env.open(theme, ready=".ui-section-scroll", hash=IMPORT)
+    await page.until("document.querySelectorAll('[data-source]').length === 2 && !document.body.textContent.includes('Counting')", "step 1 again")
+    await page.js(f"{IBTN('Continue')}.click()")
+    await page.until("!!document.querySelector('.imp-folders')", "step 2 again")
+    await page.js(f"{IBTN('Preview')}.click()")
+    await page.until("document.body.textContent.includes('database is locked')", "the failure of the job")
+    results[f"{t}: a job that fails says why and Import stays off"] = await page.js("document.querySelector('.imp-error').textContent.includes('database is locked') && ![...document.querySelectorAll('.imp-actions button')].find(b => b.textContent.trim() === 'Import' && !b.disabled)")
+
+
 async def main():
     results = {}
     async with Env("kagent-mcp-import", SHOTS) as env:
         for theme in ("dark", "light"):
             await mcp_checks(env, results, theme, 1200, 820)
         await mcp_checks(env, results, "dark", 700, 500)
+        for theme in ("dark", "light"):
+            await import_checks(env, results, theme, 1200, 820)
+        await import_checks(env, results, "dark", 700, 500)
         # The refused add of the test answers 400 on purpose: the browser logs that as an error of its own.
         errors = [e for e in env.page.errors if "status of 400" not in e]
         results["no console errors"] = not errors

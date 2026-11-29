@@ -87,7 +87,6 @@ pub struct Candidate {
     locator: Locator,
 }
 
-#[allow(dead_code)]
 impl Candidate {
     /// The size of a file session (a database row has none of its own).
     pub fn size(&self) -> u64 {

@@ -278,3 +278,6 @@ html.overlay-mode, html.overlay-mode body, html.overlay-mode #root { background:
 .widget-name { flex: 1; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #6e7681; }
 .wicon { width: 26px; height: 22px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #8b949e; cursor: pointer; font-size: 13px; line-height: 1; }
 .wicon:hover { background: rgba(255,255,255,0.1); color: #e6edf3; }
+
+/* The banner of an imported conversation (import.md section 3). */
+.imported-banner { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--rim, var(--border, #444)); background: color-mix(in srgb, var(--accent, #6af) 8%, transparent); font-size: 13px; line-height: 1.45; color: var(--dim); }
