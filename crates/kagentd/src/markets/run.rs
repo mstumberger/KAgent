@@ -47,6 +47,7 @@ impl Markets {
                 }
             }
         }
+        self.enrich(&changed).await;
         for id in self.poll_prices().await {
             if !changed.contains(&id) {
                 changed.push(id);

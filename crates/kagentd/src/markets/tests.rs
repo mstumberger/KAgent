@@ -9,6 +9,7 @@ use super::*;
 use crate::web::fake::{Fake, Reply};
 use crate::web::Transport;
 
+mod classify;
 mod feed_run;
 
 pub struct FakeClock(pub AtomicI64);
