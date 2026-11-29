@@ -55,6 +55,8 @@ mod prompt;
 mod seams;
 mod secrets;
 mod sections;
+mod disk_api;
+mod footprint_api;
 mod health_api;
 mod sentinel;
 mod server;
@@ -67,6 +69,8 @@ mod skills_import;
 mod skills_sources;
 mod skills_sources_api;
 mod startup;
+mod startup_order;
+mod startup_unit;
 mod runs;
 mod coders;
 mod subagents;
@@ -158,6 +162,7 @@ pub struct AppState {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
+    startup_order::mark_start();
     let arg = std::env::args().nth(1).unwrap_or_else(|| "serve".into());
     match arg.as_str() {
         "serve" => {
@@ -541,7 +546,10 @@ async fn run() -> anyhow::Result<()> {
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(ev) => levels.on_event(&ev),
+                    Ok(ev) => {
+                        kagent_core::idle::activity();
+                        levels.on_event(&ev);
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(_) => break,
                 }
@@ -597,7 +605,7 @@ async fn run() -> anyhow::Result<()> {
         net,
         ui: ui_hub,
         tasks: task_store,
-        windows: Arc::new(appwin::AppWindows::new(&paths.data, &token, 7878)),
+        windows: Arc::new(appwin::AppWindows::new(&paths.data, &token, paths::port())),
         sentinel,
         alerts,
         notifier,

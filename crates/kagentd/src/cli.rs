@@ -20,12 +20,14 @@ pub fn run(arg: &str) {
             }
         }
         "sudoers" => print_sudoers(),
+        // `kagentd doctor --self`: what the running daemon costs, against the budgets (footprint.md).
+        "doctor" if std::env::args().any(|a| a == "--self") => std::process::exit(crate::footprint_api::doctor_self()),
         "mikrotik-setup" => net::print_setup(&std::env::args().nth(2).unwrap_or_else(|| "<this-PC-IP>".into())),
         "router-unblock" => {
             // Undo path for router_block_ip (recorded in the change journal).
             let addr = std::env::args().nth(2).unwrap_or_default();
             let token = std::fs::read_to_string(paths::Paths::resolve().token()).unwrap_or_default();
-            let out = std::process::Command::new("curl")
+            let out = kagent_core::footprint::std_command("curl")
                 .args(["-fsS", "-X", "POST", "-H", &format!("Authorization: Bearer {}", token.trim()), "-H", "Content-Type: application/json", "-d", &serde_json::json!({"address": addr}).to_string(), "http://127.0.0.1:7878/api/net/unblock"])
                 .status();
             std::process::exit(if out.is_ok_and(|s| s.success()) { 0 } else { 1 });
@@ -68,6 +70,6 @@ fn print_sudoers() {
 }
 
 pub fn usage() {
-    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp | import | replay <recording.json>]");
+    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp | import | replay <recording.json> | doctor --self]");
     std::process::exit(2);
 }

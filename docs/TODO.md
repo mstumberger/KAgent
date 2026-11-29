@@ -34,9 +34,11 @@ first three are done first.
 - [ ] Footprint: a hidden window is closed, scans follow package changes, helper
   programs become file reads, idle timers stretch, old data is pruned by settings;
   workers run in their own systemd scopes.
+  Built: R1 to R3, the spawn counter, `doctor --self`, the budget test, the setuid walk by inputs, a staggered start, the unit's limits on a click and file reads instead of helper programs (v0.0.3, `specs/footprint.md`); the window (R4), growth limits (R5) and voice in the daemon (R6) are open.
 - [ ] A Disk page (a usage treemap and the largest files) with an optional, itemised
   cleanup: KAgent's own files, system and developer caches, crash dumps, Docker,
   unused models and virtual machines, old large files.
+  Built: the Disk tab of System, the file systems, a usage treemap of the home folder and `health {action: "disk"}`, with the health groups that free space as the cleanup (v0.0.3, `specs/health.md` section 7); the other cleanup groups (developer caches, Docker beyond the commands, models, virtual machines, old large files) are not built.
 
 ## Features
 

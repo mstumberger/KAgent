@@ -639,6 +639,27 @@ Spec: `health.md`. The Health check tab of System.
 an action is `{kind: "no_root", what, reversible}`, `{kind: "owner_command", commands: [{text, root, why}]}` or `{kind: "not_fixable", reason}`.
 A fix is not a route: the window calls the tool through `POST /api/ui/tools/health/call` with `{input: {action: "fix", id}}`, so it asks like any call.
 
+### 15.1 Disk (health.md section 7)
+
+| Method and path | What |
+|---|---|
+| `GET /api/disk` | `{home, filesystems, unavailable, scan}`: the disk file systems (`{source, fstype, mount, size, used, avail, usedPct}`; one `df`), the reason when `df` is missing, and the scan's state |
+| `GET /api/disk/scan` | the state alone, cheap enough to poll every second: `{phase: idle \| running \| done \| failed, root, entries, bytes, current, error, result}` |
+| `POST /api/disk/scan` | `{path?, depth?}` (a folder under the home, default the home; depth 1 to 4, default 3): starts the scan on a niced thread and answers 202 `{started, root}` at once; 409 while one runs, 400 for a path outside the home |
+| `DELETE /api/disk/scan` | cancels a running scan; the partial result is kept (`partial: true`) |
+| `POST /api/disk/open` | `{path}`: opens the folder (the file's folder for a file) in the file manager; only under the home |
+
+`result`: `{root, tree, topDirs: [{path, bytes}], topFiles, entries, unreadable, skipped: [{path, reason}], skippedCount, partial, tookMs}`; a tree node is
+`{name, path, bytes, files, dir, children}`. No route deletes a file: the cleanup is the health tool's `fix` (an approval each).
+
+## 15.2 Footprint (footprint.md)
+
+| Method and path | What |
+|---|---|
+| `GET /api/footprint` | `{build, idle, daemon: {cpuSecs, childrenCpuSecs, rssKb, threads, openFiles, uptimeSecs}, window, spawns: {lastMinute, lastHour, total}, budgets, checks: [{name, value, limit, unit, ok}]}`. Not counted as activity by the idle flag |
+| `GET /api/footprint/unit` | `{installed, path, wouldAdd, canUpdate, note}`: the limit lines the installed unit lacks |
+| `POST /api/footprint/unit` | the owner's click: adds the missing limit lines to the installed unit and runs `daemon-reload`; `{added, status, note}`; 409 under `KAGENT_HOME` |
+
 
 ## 16. The browser extension (v0.0.3)
 

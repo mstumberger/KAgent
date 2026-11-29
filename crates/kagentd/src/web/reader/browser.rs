@@ -67,6 +67,7 @@ fn command(bin: &str, args: Vec<String>, description: &str) -> Command {
     let mut argv = vec![bin.to_string()];
     argv.extend(args);
     let argv = scope::in_scope_named(argv, scope::under_systemd(), kagent_core::tools::xdg::which("systemd-run").as_deref(), description);
+    kagent_core::footprint::note_spawn(&argv[0]);
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     cmd

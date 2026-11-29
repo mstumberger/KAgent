@@ -16,7 +16,9 @@
 | alerts | `<data>/alerts.json` (array, updated in place) | |
 | router password | `<config>/router.secret` (0600) | |
 | heartbeat | `<data>/heartbeat` (written every 60 s) | |
-| sentinel | `<data>/sentinel/{honeytokens.json, baseline.json}` | |
+| sentinel | `<data>/sentinel/{honeytokens.json, baseline.json, scan-state.json}` | `scan-state.json`: `{bootId, pkgStamp, usrAt, homeAt}`, when the setuid walks last ran (`footprint.md` section 4) |
+| API port | 7878 | `KAGENT_PORT` (1024 and up), honoured only under `KAGENT_HOME` (the footprint test starts a daemon on a spare port) |
+| daemon unit | `~/.config/systemd/user/kagentd.service` | a new unit has `MemoryHigh=1G`, `MemoryMax=4G`, `CPUWeight=80`, `TasksMax=4096`; an installed one is never rewritten at the start except its `ExecStart` and `WorkingDirectory` lines, and gets the limits only by the owner's click (`POST /api/footprint/unit`) |
 | net | `<data>/net.sqlite` | |
 | usage | `<data>/usage.sqlite` | the counters of the providers (section 15) |
 | memory vectors | `<data>/memory-vectors.json` | the vectors of memory search by meaning, one per memory, each naming the model that made it (`memory.md` section 9) |
@@ -260,6 +262,8 @@ A calendar change (S45, tool `calendar_change`) is recorded with `op` `{"kind":"
 
 `honeytokens.json`: `[{"path": "...", "inode": 123, "kind": "aws|ssh|kdbx|env", "createdAt": "...", "marker": "kagent-ht-<random>"}]`.
 `baseline.json`: `{"takenAt": "...", "items": {"authorized_keys": ["sha256..."], "units": ["name@scope"], "timers": [...], "crontabs": {"user": "sha256"}, "suid": ["/usr/bin/..."], "ldPreload": "sha256|absent", "modules": [...], "sudoersD": {"file": "sha256"}, "pamD": {"file": "sha256"}}}`.
+`scan-state.json`: `{"bootId": "...", "pkgStamp": 1795000000, "usrAt": 1795000000, "homeAt": 1795000000}` (unix seconds): the boot and the package-database stamp the last walk of
+`/usr` and `/opt` saw, and the times of the last walks of `/usr /opt` and of `/home` (`sentinel/scan_gate.rs`). No settings key was added by the footprint work.
 Re-baseline only by explicit owner action (`POST /api/sentinel/rebaseline`), never
 automatically after an alert.
 

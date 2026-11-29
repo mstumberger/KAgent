@@ -367,7 +367,7 @@ impl Tool for OpenInEditor {
             return Ok(ToolOutput::error(if ed.is_empty() { "no supported editor found (VS Code, Kate, JetBrains, Zed)".to_string() } else { format!("editor '{ed}' is not installed") }));
         };
         let argv = editor_argv(id, &program, project.as_deref(), file.as_deref(), line, col);
-        let mut cmd = tokio::process::Command::new(&argv[0]);
+        let mut cmd = crate::footprint::tokio_command(&argv[0]);
         cmd.args(&argv[1..]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if let Err(e) = cmd.spawn() {
             return Ok(ToolOutput::error(format!("could not start {id}: {e}")));

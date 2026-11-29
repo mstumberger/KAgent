@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::Persona;
+pub use crate::startup_unit::{follow_binary, unit_status, unit_text, update_unit};
 
 const UNIT: &str = "kagentd.service";
 
@@ -51,7 +52,7 @@ fn default_true() -> bool {
     true
 }
 
-fn unit_path() -> PathBuf {
+pub(crate) fn unit_path() -> PathBuf {
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".config/systemd/user")
@@ -62,8 +63,8 @@ fn running_exe() -> Option<PathBuf> {
     std::env::current_exe().ok().map(|p| p.canonicalize().unwrap_or(p))
 }
 
-fn run(argv: &[&str]) -> Option<String> {
-    let out = std::process::Command::new(argv[0]).args(&argv[1..]).output().ok()?;
+pub(crate) fn run(argv: &[&str]) -> Option<String> {
+    let out = kagent_core::footprint::std_command(argv[0]).args(&argv[1..]).output().ok()?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if out.status.success() {
         Some(text)
@@ -157,25 +158,13 @@ pub fn apply_autostart(enabled: bool) {
         return;
     };
     let workdir = exe.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
-    let unit = format!(
-        "# Managed by kagentd (settings.startup.autostart). Manual edits are overwritten.\n\
-[Unit]\n\
-Description=KAgent system agent daemon\n\
-After=graphical-session.target pipewire.service\n\
-PartOf=graphical-session.target\n\
-\n\
-[Service]\n\
-WorkingDirectory={}\n\
-ExecStart={} serve\n\
-Restart=on-failure\n\
-RestartSec=3\n\
-\n\
-[Install]\n\
-WantedBy=graphical-session.target\n",
-        workdir.display(),
-        exe.display()
-    );
     let path = unit_path();
+    // An installed unit is not rewritten silently: only the two lines that name the binary follow it. The limits of
+    // footprint.md section 4 are added by the owner's click (`update_unit`). A new install gets them.
+    let unit = match std::fs::read_to_string(&path) {
+        Ok(old) => follow_binary(&old, &workdir, &exe),
+        Err(_) => unit_text(&workdir, &exe),
+    };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -224,7 +213,7 @@ pub fn greet(greeting: &Greeting, persona: &Persona) {
     let title = persona.name.clone();
     tracing::info!("greeting: {text}");
     // Fire and forget: a missing notification daemon must never block startup.
-    let _ = std::process::Command::new("notify-send")
+    let _ = kagent_core::footprint::std_command("notify-send")
         .args(["-a", "KAgent", "-i", "kagent", "-u", "normal", &title, &text])
         .spawn();
 }

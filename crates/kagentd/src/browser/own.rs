@@ -27,7 +27,7 @@ impl Browser {
         }
         let Some(bin) = self.find_binary() else { anyhow::bail!("no Chromium-family browser found (brave-browser, google-chrome, chromium)") };
         std::fs::create_dir_all(&self.profile)?;
-        let mut cmd = tokio::process::Command::new(&bin);
+        let mut cmd = kagent_core::footprint::tokio_command(&bin);
         cmd.arg(format!("--remote-debugging-port={}", self.port))
             .arg("--remote-debugging-address=127.0.0.1")
             .arg(format!("--user-data-dir={}", self.profile.display()))

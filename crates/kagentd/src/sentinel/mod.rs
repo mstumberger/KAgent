@@ -2,6 +2,7 @@
 
 pub mod honeytokens;
 pub mod persistence;
+pub mod scan_gate;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -27,6 +28,7 @@ impl Sentinel {
         if persistence {
             let (d, h, a, c) = (self.data.clone(), self.home.clone(), self.alerts.clone(), cancel.clone());
             tokio::spawn(async move {
+                tokio::select! { _ = tokio::time::sleep(crate::startup_order::delay("persistence")) => {}, _ = c.cancelled() => return }
                 if let Err(e) = persistence::watch(d, h, a, c).await {
                     tracing::warn!("persistence watch stopped: {e:#}");
                 }

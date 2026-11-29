@@ -293,7 +293,7 @@ impl Tool for Open {
             v
         };
         // Launchers stay alive with the app: do not wait for them.
-        let mut cmd = tokio::process::Command::new(&argv[0]);
+        let mut cmd = crate::footprint::tokio_command(&argv[0]);
         cmd.args(&argv[1..]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         let what = match (target.is_empty(), app_name.is_empty()) {
             (true, _) => app_name.clone(),
