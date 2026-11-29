@@ -158,9 +158,9 @@ pub fn spec_chars(t: &crate::tool::ToolSpec) -> usize {
 }
 
 /// Words that make a tool group relevant to the request (English and Slovenian stems).
-const GROUP_HINTS: [(&str, &[&str]); 10] = [
+const GROUP_HINTS: [(&str, &[&str]); 18] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
-    ("agent", &["todo", "to-do", "checklist", " plan", "subagent", "sub-agent", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno"]),
+    ("agent", &["todo", "to-do", "checklist", " plan", "subagent", "sub-agent", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
     ("coders", &["claude", "antigravity", "agy ", "opencode", "coding agent", "implement", "refactor", "write a function", "write the code", "add a test", "unit test", "code review", "fix the bug", "napiši", "refaktor", "popravi"]),
     ("tasks", &["remind", "schedule", "every day", "every morning", "every week", "tomorrow", "later", "in an hour", "in 10", "in 20", "in 30", "task", "to-do", "todo", "opomni", "jutri", "vsak dan", "naloga", "kasneje"]),
@@ -171,6 +171,15 @@ const GROUP_HINTS: [(&str, &[&str]); 10] = [
     ("router", &["router", "mikrotik", " lan ", "traffic", "block ip", "devices on my network", "usmerjev", "promet", "omrež"]),
     ("change", &["install", "uninstall", "package", "undo", "revert", "roll back", "namesti", "odstrani", "razveljav"]),
     ("shell", &["shell", "command", "bash", "script", "ukaz"]),
+    // Added with `tools.declare: core` (agent-loop.md D.1): the groups a small model needs a tool of and would not search for.
+    ("services", &["service", "systemd", "daemon", "is running", "is active", "storitev", "deluje"]),
+    ("web", &["search the web", "web search", "on the web", "online", "internet", "google", "look up", "news", "poišči na spletu", "v spletu"]),
+    ("kernel", &["kernel", "sysctl", "kernel module", "jedr"]),
+    ("system", &["process", "disk space", "free space", "disk usage", "ip address", "listening port", "proces", "prostor na disku"]),
+    ("hardware", &["battery", "audio device", "sound card", "disk health", "gpu", "temperature", "driver", "crash", "baterij", "temperatur"]),
+    ("memory", &["remember", "recall", "we talked", "earlier conversation", "zapomni", "spomni"]),
+    ("files", &["edit the file", "write a file", "create a file", "save to a file", "uredi datoteko", "ustvari datoteko"]),
+    ("skills", &["skill", "veščin"]),
 ];
 
 /// Groups the request mentions, in GROUP_PRIORITY order.
@@ -344,6 +353,13 @@ mod tests {
         assert_eq!(hinted_groups("make a todo list for this"), vec!["tasks", "agent"]);
         assert_eq!(hinted_groups("plan the cleanup first"), vec!["agent"]);
         assert_eq!(hinted_groups("use a subagent for each disk"), vec!["agent"]);
+        // The groups added for `core` mode.
+        assert_eq!(hinted_groups("Is the ssh service running on this machine?"), vec!["services"]);
+        assert_eq!(hinted_groups("Search the web for the latest kernel version."), vec!["kernel", "web"]);
+        assert_eq!(hinted_groups("how much free space is on the disk"), vec!["system"]);
+        assert_eq!(hinted_groups("what is the battery temperature"), vec!["hardware"]);
+        assert!(hinted_groups("What is 12 times 12?").is_empty());
+        assert_eq!(hinted_groups("Add a ticket to review the backup work."), vec!["agent"]);
         assert_eq!(hinted_groups("Naredi načrt"), vec!["agent"]);
         assert!(hinted_groups("explain this").is_empty(), "no plan in explain");
     }
