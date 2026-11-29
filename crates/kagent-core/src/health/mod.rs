@@ -25,6 +25,8 @@ mod tests;
 mod tests_group;
 #[cfg(test)]
 mod tests_fix;
+#[cfg(test)]
+mod tests_never;
 
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
