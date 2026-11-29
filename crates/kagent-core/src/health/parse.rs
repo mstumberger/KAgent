@@ -167,3 +167,14 @@ pub fn human(bytes: u64) -> String {
     }
     format!("{bytes} B")
 }
+
+/// The mount points of `/proc/self/mounts` that are RAM: `tmpfs` and `ramfs`.
+pub fn parse_ram_mounts(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let (_dev, point, fstype) = (it.next()?, it.next()?, it.next()?);
+            matches!(fstype, "tmpfs" | "ramfs").then(|| PathBuf::from(point.replace("\\040", " ")))
+        })
+        .collect()
+}

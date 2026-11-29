@@ -3,6 +3,8 @@
 //! backup and a journal entry). Nothing here runs root.
 
 pub mod collect;
+pub mod fix;
+pub mod fix_exec;
 pub mod group;
 pub mod group_disk;
 pub mod guard;
@@ -12,6 +14,7 @@ pub mod procfs;
 pub mod render;
 pub mod rootcmds;
 pub mod session;
+pub mod trash;
 pub mod walk;
 
 #[cfg(test)]
@@ -20,6 +23,8 @@ mod samples;
 mod tests;
 #[cfg(test)]
 mod tests_group;
+#[cfg(test)]
+mod tests_fix;
 
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
@@ -41,10 +46,17 @@ pub fn real_env(ctx: &ToolContext) -> Env {
         pm: crate::platform::package_manager(),
         desktop: crate::platform::desktop(),
         proc_root: "/proc".into(),
-        ram_roots: vec!["/tmp".into(), "/dev/shm".into(), format!("/run/user/{uid}").into()],
+        ram_roots: ram_roots(uid),
         crash_dir: "/var/crash".into(),
         own_journal_dir: ctx.services.as_ref().map(|s| s.journal.dir().to_path_buf()),
     }
+}
+
+/// `/tmp`, `/dev/shm` and the runtime folder, those of them that are really RAM (a `/tmp` on disk is not
+/// scanned: a leftover there is a disk folder, and the trash is the only way out of it).
+pub fn ram_roots(uid: u32) -> Vec<PathBuf> {
+    let mounts = parse::parse_ram_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default());
+    ["/tmp".to_string(), "/dev/shm".to_string(), format!("/run/user/{uid}")].into_iter().map(PathBuf::from).filter(|p| mounts.contains(p)).collect()
 }
 
 /// The areas a cause's id belongs to: a fix re-checks only these.
@@ -77,6 +89,16 @@ static LAST: Mutex<Option<Report>> = Mutex::new(None);
 /// The last full scan of this daemon run (in memory).
 pub fn last_report() -> Option<Report> {
     LAST.lock().unwrap().clone()
+}
+
+/// After a fix: the causes of the re-checked areas replace those of the last scan (the rest is kept).
+pub fn merge_recheck(id: &str, fresh: &Report) {
+    let family = id.split(':').next().unwrap_or("");
+    let mut last = LAST.lock().unwrap();
+    let Some(r) = last.as_mut() else { return };
+    r.causes.retain(|c| c.id.split(':').next() != Some(family));
+    r.causes.extend(fresh.causes.iter().filter(|c| c.id.split(':').next() == Some(family)).cloned());
+    r.causes.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(b.count.cmp(&a.count)).then(a.id.cmp(&b.id)));
 }
 
 pub fn remember(r: &Report) {
