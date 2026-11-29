@@ -1,0 +1,8 @@
+/* The dialog of "Record for tests" (RecordDialog.tsx). */
+.record { display: flex; flex-direction: column; gap: 10px; font-size: 13px; max-width: 420px; }
+.record p { margin: 0; line-height: 1.45; }
+.record-state { color: var(--dim); }
+.record-export { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; border-top: 1px solid var(--rim); padding-top: 10px; }
+.record-check { display: flex; gap: 8px; align-items: flex-start; }
+.record-error { color: var(--bad); overflow-wrap: anywhere; }
+.record-saved { color: var(--dim); }

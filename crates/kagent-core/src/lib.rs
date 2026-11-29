@@ -10,6 +10,8 @@ pub mod permission;
 pub mod plan;
 pub mod platform;
 pub mod protocol;
+pub mod recording;
+pub mod replay;
 pub mod safety;
 pub mod scheduler;
 pub mod secrets;

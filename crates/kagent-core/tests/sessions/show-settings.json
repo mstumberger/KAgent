@@ -1,0 +1,91 @@
+{
+  "format": "kagent-recording",
+  "version": 1,
+  "title": "\"Show settings\": the UI opened, nothing changed (written by hand from agent-loop.md B.2)",
+  "origin": "chat",
+  "turns": [
+    {
+      "text": "show settings",
+      "via": "text"
+    }
+  ],
+  "tools": [
+    {
+      "name": "ui",
+      "readOnly": false,
+      "destructive": false
+    }
+  ],
+  "steps": [
+    {
+      "declared": [
+        "ui",
+        "settings"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "show settings"
+        }
+      ],
+      "response": {
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "c1",
+            "name": "ui",
+            "input": {
+              "action": "show",
+              "view": "settings"
+            }
+          }
+        ]
+      },
+      "results": [
+        {
+          "id": "c1",
+          "name": "ui",
+          "status": "ok",
+          "content": "show settings sent to the open UI"
+        }
+      ]
+    },
+    {
+      "declared": [
+        "ui",
+        "settings"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "show settings"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "name": "ui",
+              "input": {
+                "action": "show",
+                "view": "settings"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "shown to the owner: the settings page was opened in the UI. Nothing was changed.",
+          "toolCallId": "c1",
+          "toolName": "ui"
+        }
+      ],
+      "response": {
+        "text": "The settings page is open. Nothing was changed.",
+        "toolCalls": []
+      },
+      "results": []
+    }
+  ]
+}

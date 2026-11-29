@@ -7,6 +7,7 @@ import { useStore } from "../../store";
 import Icon from "../Icon";
 import Menu, { type MenuItem } from "../Menu";
 import AttachMenu from "./AttachMenu";
+import RecordDialog from "./RecordDialog";
 import { archiveSession, deleteWithUndo, moveSession, renameSession } from "./convo";
 import { folderName } from "./sections";
 import { openFromSidebar, refreshProjects, setPinned, setProject } from "./store";
@@ -36,6 +37,7 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
   const [expanded, setExpanded] = useState(false);
   const [attach, setAttach] = useState<Anchor | null>(null);
   const [move, setMove] = useState<Anchor | null>(null);
+  const [recording, setRecording] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const has = !!session.project;
@@ -47,7 +49,8 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
     ...(archived ? [] : [{ id: "move", label: "Move to project...", icon: "folder" }]),
     ...(archived ? [] : [{ id: "attach", label: has ? "Change folder..." : "Attach folder...", icon: "folder" }]),
     ...(has && !archived ? [{ id: "detach", label: "Detach folder", icon: "close" }] : []),
-    { id: "archive", label: archived ? "Unarchive" : "Archive", icon: "box", separated: true },
+    { id: "record", label: "Record for tests", icon: "terminal", checked: !!session.recordForTests, separated: true },
+    { id: "archive", label: archived ? "Unarchive" : "Archive", icon: "box" },
     { id: "delete", label: "Delete", icon: "trash", danger: true, hint: "Del" },
   ];
   const openMenu = (anchor: Anchor, button: boolean) => {
@@ -176,6 +179,7 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
               setMove(menu);
             } else if (id === "attach") setAttach(menu);
             else if (id === "detach") void setProject(session.id, null).catch(() => {});
+            else if (id === "record") setRecording(true);
             else if (id === "archive") void archiveSession(session.id, !archived);
             else if (id === "delete") deleteWithUndo(session.id);
           }}
@@ -196,6 +200,7 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
           onPick={(id) => void moveSession(session.id, id === NONE ? null : id)}
         />
       )}
+      {recording && <RecordDialog session={session} onClose={() => setRecording(false)} />}
       {attach && (
         <AttachMenu
           session={session}

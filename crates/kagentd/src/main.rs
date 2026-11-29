@@ -20,6 +20,10 @@ mod rounded;
 mod routes;
 mod tasks;
 mod task_api;
+mod recording_api;
+mod replay_cli;
+#[cfg(test)]
+mod replay_tests;
 mod todo_api;
 mod screen;
 mod screen_watch;
@@ -159,6 +163,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        "replay" => replay_cli::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         other => cli::run(other),
     }
 }
@@ -496,6 +501,8 @@ async fn run() -> anyhow::Result<()> {
         }
     }));
 
+    // "Record for tests" (agent-loop.md G.2): where the recordings of the conversations that switched it on are written.
+    agent.set_recorder(Arc::new(kagent_core::recording::Recorder::new(paths.data.join("recordings"))));
     // Which tools a chat model is shown (agent-loop.md section D).
     {
         let settings = settings_arc.clone();
