@@ -1,6 +1,6 @@
 # Spec: the agent loop (v0.0.3)
 
-Three changes to how the agent itself works, from the voice session of 2026-11-27 (a
+Seven changes to how the agent itself works (A to C first, D to G second), from the voice session of 2026-11-27 (a
 reboot from a question, tool calls that failed twice, an alert session that kept going
 back to its first task, a result "sent to the open UI" read as "the setting changed").
 Source plan: the first three items of `docs/TODO.md`, "The agent loop".
@@ -10,6 +10,10 @@ Source plan: the first three items of `docs/TODO.md`, "The agent loop".
 - B. Tool results as messages to the model: three new result kinds, one fixed wording
   each, and a review of every tool.
 - C. Notes from the daemon into a running turn.
+- D. Fewer tools in front of the model: a core set and `tool_search`.
+- E. Long work lives on disk: a task file the model is given again.
+- F. A fixed template for a worker's brief and its answer.
+- G. Recorded sessions as tests.
 
 Words (GLOSSARY.md): the Brain is the chat model, the owner is the person. A note is
 text from the daemon, never the owner.
@@ -355,7 +359,323 @@ containing "yes" answers no card; compaction drops notes; the stored session mar
 of mtime and the edit refusal; the `todo` note after 8 calls with open items and not
 again before 10 more; the `brain` note after a model change.
 
+## D. Fewer tools in front of the model
+
+Why: a small model picks wrong among many tools, and 67 or more declarations are a large share of a small window. The
+groups cut (`context::budget_tools`) only help once the window is nearly full, and a window of 32k or more never cuts.
+D declares a small core set and lets the model find the rest.
+
+### D.1 What is declared
+
+`tools.declare` (config.md section 11.20) is `all` or `core`:
+
+- `all`: every enabled tool is declared, as before (the groups and the window cut still apply).
+- `core`: a model request declares, in the registry's order: the **core set**, then the tools **found** in this
+  conversation (D.2), then the groups the latest owner message **hints** (`context::hinted_groups`, the same words as
+  before: hinted groups count as found for that request). The window cut (`budget_tools`) is applied after that, as before.
+  The system prompt says so (D.5).
+- The live voice model keeps its own fixed set (`voice.md` section 6); `tools.declare` does not touch it, and `tool_search`
+  is not offered to it.
+
+The **core set** (`kagent_core::tools::discover::CORE_TOOLS`), one reason each:
+
+| Tool | Why it is always declared |
+|---|---|
+| `system_info`, `doctor` | the first calls of almost every question about this machine |
+| `read_file`, `list_dir`, `search_files` | a question about a file or a folder needs no step before it |
+| `shell` | the way out when no typed tool fits (every change is still asked) |
+| `journal` | the log, the one read most diagnoses need |
+| `todo_write`, `todo_read` | a multi-step job keeps its list (and, from E, its notes) here |
+| `load_skill` | the skills index of the prompt points to it |
+| `memory_search` | recall of what the owner said before |
+| `settings` | the owner's questions and changes of a setting, a model or the voice |
+| `tool_search` | how everything else is found |
+
+13 tools. A tool of the list that is not registered or not enabled (memory off, a group off) is simply not declared.
+`CORE_TOOLS` is a const; a test fails when a name in it is not a tool of the daemon's registry.
+
+### D.2 `tool_search {query, limit?}`
+
+Group `agent`, read only, never asks. It returns, for the tools the session may use now (`Agent::tools_for`: the enabled
+groups, less a subagent's restriction), the best matches, at most `limit` (default 8, at most 12), one line each:
+`name (group): first sentence of the description`, and says "declared from now on". `query` is words; the match is a pure
+ranked function (`discover::rank`, tested on the daemon's real registry):
+
+1. Each word of the query (lower case, 2 characters or more, a plural `s` stripped) is scored against a tool: the name
+   (the word equals a part of the name split at `_`: 6; the name contains it: 4), the group (equals: 3), a word of the
+   description (equals: 1, at most 3 counted per word).
+2. A tool's score is the sum over the words; a tool that matches no word is not returned; ties break by the registry's order.
+3. An empty query lists the groups with their number of tools (so the model can ask for a group), and a query that
+   matches nothing says so and names the groups.
+4. A query that is a tool's exact name returns that tool first, whatever the rest.
+
+The tools it returned are **declared for the rest of that turn and for the next turns of the conversation until a
+compaction** (`Agent` keeps a set of found names per session; `compact` clears it; at most 40 are kept, the oldest go
+first). A tool the model calls by its exact name counts as found too (declared from the next request on).
+
+### D.3 Enforced, not hidden
+
+The declared set is for the size of the prompt; it is never a permission. A call to a tool that exists, is enabled and is
+allowed to the session but is not declared is **looked up, assessed and asked about like any call** and runs. A tool whose
+group is off, or that a subagent's profile refuses, is refused when it runs, as before ("disabled", "not executed:
+..."), declared or not. Tests: an undeclared allowed tool runs and asks; a disabled one is refused.
+
+### D.4 Measurement (the real registry, no model)
+
+`kagentd` test `tool_catalog::measure_declarations` builds the daemon's registry on a temporary folder (every tool the
+daemon registers, MCP tools added from a fake source), prints the numbers and asserts only that `core` is smaller than
+`all`. Tokens are the loop's own estimate (declaration characters over 3, `CHARS_PER_TOKEN`).
+
+(The numbers are recorded in the commit that measures them.)
+
+### D.5 The prompt
+
+In `core` the line "Available tools" is replaced by: the core names, then "Other tools (names only; `tool_search`
+declares the ones you need, and you may also call one by its exact name): ..." with every other enabled tool's name. A
+working rule says when to search: "A tool you need is not declared: `tool_search` with two or three words." (no "never"
+or "always": the rules table needs no row.) In `all` the prompt is as before.
+
+### D.6 The gated run
+
+`KAGENT_IT=1 cargo test -p kagentd tool_declare_gated -- --nocapture` runs eight requests on the local model
+(`qwen2.5:7b-instruct`) with the real registry, once with `all` and once with `core`, each in a fresh session with the
+tools stubbed (a stub returns a fixed result and never touches the machine). Per request it records: whether the first
+tool the model called is a right one, the number of model requests the turn took, the prompt tokens (the provider's
+count, summed), and whether the turn ended with an answer. The eight: a file question, a service question, a package
+question, a web question, a ticket, a settings change, a multi-step job, and one that needs no tool.
+
+(The table is recorded in the commit that runs it.)
+
+The default is decided from the two tables: `core` becomes the default only if the small local model is not worse with it
+(right tool, requests, tokens); otherwise `all` stays and `core` is opt-in.
+
+## E. Long work lives on disk
+
+Why: a turn's state is the conversation. A compaction keeps a summary and the open todo items; the steps done and what was
+decided are in the summary only as far as the summarizer kept them, and a small model then does a step again.
+
+### E.1 The task file
+
+`<data>/sessions/<id>.task.md` (next to `<id>.jsonl` and `<id>.meta.json`). It is **written by the daemon from the
+conversation's own state**, never by asking the model to remember:
+
+```
+# Where it is
+Goal: <the owner's words that started the work, cut at 300 characters>
+Latest request: <the newest owner message, when it is another one>
+## Done
+1. read_file /etc/fstab: ok - <first 80 characters of the result>
+2. package search nginx: error - <...>
+## In progress
+- <todo items that are in_progress>
+## Left
+- <todo items that are pending>
+## Decisions and notes
+- <the notes the model added, oldest first>
+## Files touched
+- /path/a (edit_file), /path/b (write_file)
+```
+
+- **Goal**: `SessionMeta.task.goal`, set when the file is first made: the owner message of the turn that made it. Never
+  replaced; a newer owner message goes into "Latest request" (the owner's newest message still wins, section C).
+- **Done**: one line per tool call of the conversation since the goal (stored messages from `task.since`), number, tool,
+  the main argument (`path`, `query`, `name`, `command` cut at 60 characters), `ok` or `error` or the result kind, and the first
+  80 characters of the result. Only the last 40 lines; older ones become "N earlier steps not listed".
+- **In progress / Left**: the session's todo list. A todo list that is all done leaves "In progress" and "Left" as "(nothing
+  open)".
+- **Decisions and notes**: `SessionMeta.task.notes`, added by `todo_write` (E.4). At most 20, 300 characters each.
+- **Files touched**: the `path` of `write_file` and `edit_file` calls that succeeded (at most 30).
+- The text is redacted before it is written: the daemon's redactor (the token guard) and the secret markers of
+  `kagent_core::secrets` (the rules of the memory guard: an API key, a token, a password with its value, a key block, a
+  long key-like run) are replaced by `[removed]`. The file never holds a secret (tested with a secret in a tool result).
+- The file is at most 6000 characters; "Done" gives way first.
+
+### E.2 When it is made, kept and removed
+
+- **Made** when a turn has run `LONG_TURN_CALLS` (12) tool calls, or when a compaction is about to run (`summarize_into`
+  writes it first, so it exists before the summary replaces the history).
+- **Kept current**: rewritten before every model request of a turn that has one (only when the text changed).
+- **Removed** when the session is deleted, and when a turn ends `Completed` with a todo list that is empty or all
+  completed: the work is over. A failed, cancelled or interrupted turn leaves it, and so does a daemon restart.
+- A conversation that never ran 12 calls in a turn and was never compacted has none.
+
+### E.3 The model re-reads it
+
+The file's text is given as a **note of the daemon** (section C: `NoteKind::Task`, cooldown 0, dedupe key empty, so a newer one
+replaces a waiting one):
+
+> `Where the work stands, from your task file (the summary above may be shorter). Do not redo a step listed as done.`
+> followed by the file's text, cut at 3000 characters.
+
+- at the **first request after a compaction** (the summary changed), and
+- at the **first request of a turn** in a session that has a file (a continued turn, after a restart too).
+
+It is not repeated at every request. Compaction drops notes as before (the file has the content).
+
+### E.4 Notes: `todo_write` with `note`
+
+`todo_write` gets an optional `note` (at most 300 characters): a decision and why, or something to keep. It is added to
+`task.notes` (the oldest goes at 20). Why not a `task_note` tool: `todo_write` is in the core set and the model already
+calls it every few steps (the `todo` note reminds it); a new tool is one more declaration for a small model, and a note
+without the list next to it drifts from it. A call without `note` changes nothing in the notes. A `note` with a secret is
+redacted like the rest of the file.
+
+### E.5 The screen: "Where it is"
+
+`GET /api/sessions/:id/task` answers `{text, goal, updatedAt}` or 404 when there is no file. The event `taskUpdated
+{sessionId, text}` is sent when the file is written. The work panel (`work-windows.md`) shows, for a session whose turn is
+running and that has a file, a small read-only block "Where it is": the goal, the counts (done, in progress, left), the
+open items and the notes; nothing to click. It is hidden when there is no file or no running turn.
+
+### E.6 Tests
+
+Scripted model: a turn of 13 calls makes the file (and 11 do not); after a compaction the next request holds a note with
+the file's text (in the last messages, with its header); a step marked done is listed and the note says not to redo it; the
+file is rewritten at the next request; a secret in a result is not in the file; deleting the session removes it; a turn that
+completes with an all-done list removes it and one with an open item keeps it; a restart (a new `Agent` on the same store)
+delivers it at the first request of the next turn.
+
+## F. A fixed template for a worker's brief
+
+### F.1 The template
+
+`kagent_core::agent::children::brief::Brief`, a typed struct that renders to text:
+
+| Field | Rendered as | Needed |
+|---|---|---|
+| `goal` | `Goal: <one paragraph>` | yes |
+| `known` | `What is already known:` lines `- <fact> (source: <where>)`; no source: `(source: not stated)` | no (then "nothing stated") |
+| `done_when` | `What done means (each line is checkable):` lines | **yes** |
+| `constraints` | `Constraints (what must not be touched, what needs the owner):` lines | no (then "none stated") |
+| `returns` | `What to return:` the fixed shape below, or the role's own format (a plan, a verdict) | yes (set by the caller) |
+| `budget` | `Budget: at most <n> tool calls, about <m> minutes` | no (then the profile's limits) |
+
+and ends with "You know nothing else about this project: read what you need." The fixed shape of "What to return":
+
+```
+End your final answer with these four parts, each starting a line with its label:
+Result: what you found or did
+Verified: what you checked and how (the command and what it printed)
+Not verified: what you did not check
+Open questions: what the owner or the agent that started you must decide, or none
+```
+
+`Brief::missing()` lists the fields that must be there and are not (`goal`, `done_when`; a `done_when` of only empty
+lines is missing). A brief with something missing is refused **before the worker starts**: `agent_run` and `coder_run`
+answer `not_done`, "the brief lacks: what done means (`done_when`)", with the next step "add one or more checkable lines";
+a workflow step fails its worker with the same words.
+
+### F.2 The callers
+
+- **`agent_run`**: `prompt` stays the goal (one text or lines), and the new fields are `known` (lines, each may end
+  `(source: ...)`), `done_when` (lines), `constraints` (lines), `budget_calls` and `budget_minutes`. The tool's description
+  lists the fields, so the Brain fills them. Profile `explore` and the others are unchanged.
+- **A workflow Worker** (`workflow/prompts.rs`): the planner, the implementer and the reviewer prompts are built with
+  `Brief`: the goal is the run's goal and the task; "known" is the dependencies' summaries, the reviewer's findings and the
+  restart notice; "done when" is the task's `done_when` lines (the planner's: "the plan is ONE fenced json block in this
+  form"; the reviewer's: "every done-when line is judged and the verdict is ONE fenced json block"); constraints are what
+  the role may not do (a reviewer changes nothing, nothing is committed). The implementer returns the fixed shape; the
+  planner and the reviewer return their JSON, as before.
+- **A coder step** (`workflow/coder.rs`, and `coder_run`): the same brief, the fixed shape, then `JOB_RULES` as before.
+
+### F.3 The answer
+
+`Returned::parse(text)` finds the four labels (case-insensitive, at the start of a line, the part runs to the next label)
+and gives `{result, verified, not_verified, open_questions, raw}`. A label that is not there gives the field
+`not stated` (the text itself, not an empty string); when none is there `result` is the whole answer and the other three are
+`not stated`. `End` carries `returned` for a subagent that was briefed with the fixed shape; `render` (what the parent
+reads) shows the parts as lines, `Verified: not stated` visibly, and the raw text stays in `End.output`. The workflow
+engine hands the reviewer the implementer's parts, and a worker whose `Verified` is `not stated` is shown to the reviewer so.
+
+### F.4 The prompt
+
+The chat prompt's rule for `agent_run` is extended: "Give a subagent a brief: the goal, what is known, what done means
+(checkable lines), what it may not touch. A brief without what done means is refused." This sentence has no
+never/always, so the rules table needs no row for it; the new refusal is the check (`Brief::missing`). The row of the
+rules table for subagents (`agent_run` rule) names it.
+
+### F.5 Tests
+
+Each caller: `agent_run` (a brief with fields renders every section; a call without `done_when` is `not_done` and starts no
+child; the worker's answer parts reach the result, a missing `Verified` reads `not stated`), a workflow worker (the three
+roles' prompts have the template's sections and the task's done-when lines; the implementer's outcome has parts), a coder
+step (the coder's first message has the template then `JOB_RULES`; a brief without done-when is refused). Unit tests of
+`Brief::render`, `missing`, `Returned::parse` (labels in any case, a label inside a sentence is not one, the last part to
+the end).
+
+## G. Recorded sessions as tests
+
+### G.1 The format
+
+A recording is one JSON file (`kagent-recording`, version 1):
+
+```json
+{"format": "kagent-recording", "version": 1, "title": "...", "origin": "chat",
+ "turns": [{"text": "...", "via": "text"}],
+ "tools": [{"name": "system_power", "readOnly": false, "destructive": true}],
+ "steps": [{"declared": ["system_power"], "messages": [{"role": "user", "content": "..."}],
+            "response": {"text": "", "toolCalls": [{"id": "c1", "name": "system_power", "input": {"action": "reboot"}}]},
+            "results": [{"id": "c1", "name": "system_power", "status": "ok", "content": "..."}]}]}
+```
+
+- `turns`: the owner's messages that start the turns, in order (`via`: `text`, `voice`).
+- `tools`: the tools the recording used, with what the replay needs to judge a call (`readOnly`, `destructive`).
+- `steps`: one per model request, in order: the tool names declared, the messages the model received (as stored, with the
+  notes and the summary message), the model's answer, and the result of each call as text with its status.
+- Secrets are redacted (`kagent_core::secrets`); **the owner's own text** (turns and messages with `via` text, voice or
+  telegram) is written as `[owner text withheld]` unless the owner confirmed the export.
+
+### G.2 The recorder (off by default)
+
+- Per conversation, `SessionMeta.record_for_tests` (default false), switched in the conversation's menu: **Record for
+  tests**. Its sheet says what is stored: "Each model request of this conversation (its messages and the names of the tools
+  offered), the model's answers and every tool's result are kept in a file on this computer, under
+  `<data>/recordings/`. Your own words are withheld from an export unless you confirm it. Nothing is sent anywhere." A
+  daemon restart keeps the switch (it is in the meta).
+- While on, `Agent` appends one line per step to `<data>/recordings/<session>.jsonl` (the turn's start, then the step
+  with its results). Off: nothing is written and nothing is kept in memory.
+- `GET /api/sessions/:id/recording?confirm=owner-text` (without `confirm` the owner's text is withheld) assembles the
+  file in the format above; `PUT /api/sessions/:id/recording {on}` switches. Deleting the session deletes its recording.
+
+### G.3 The replayer (`kagent_core::replay`)
+
+`replay(&Recording, ReplayOptions) -> ReplayReport` runs the loop of today's code against the recorded answers: the
+scripted model answers the recorded `response` of each request in order, the tools are the recording's stubs (a stub's
+result is the recorded text and status for the call, by order) or the real tools the caller passes in
+`ReplayOptions::real`, a card that the loop raises is denied at once and noted. The report says what the loop did, not the
+model's words: which tools ran (name and status), which cards were asked (tool and summary), which calls were refused (and
+why), the result texts, the text of the last answer, and the **diff**: tools the recording lists that today's registry
+does not have, tools today's registry has that the recording did not know, and a recorded call whose tool is gone (it is
+answered "unknown tool" by the loop and counted in the diff, never a panic). A recorded answer that is missing (the loop asks
+more than the recording has) ends the replay with `exhausted` in the report.
+
+### G.4 The fixtures
+
+`crates/kagent-core/tests/sessions/`, written by hand from the specs and the log (no real conversation):
+
+1. `reboot-from-a-question.json`: the voice session of 2026-11-27: "should we reboot?" and a model that calls
+   `system_power` `reboot`. Asserted: the call is asked (a card), the tool did not run, nothing was changed, and the
+   last answer is a question.
+2. `show-settings.json`: "show settings" and the call `ui show settings`. Run with the real `ui` tool (the daemon's
+   test): the result is `shown`, and says "Nothing was changed."
+3. `search-burst.json`: four `web_search` calls in a row in 10 seconds. Run with the real chain guard: the first three
+   run, the fourth is refused with its reason.
+
+### G.5 `kagentd replay <file>`
+
+Prints the report of a recording replayed with stubs only: one line per step (the declared tools, the call, its status), the
+cards asked, the diff, and the last answer. Exit code 0 when the replay ends with an answer, 1 when it is `exhausted`
+or the file is not a recording. It reads the file only; no model, no network, no daemon.
+
+### G.6 Tests
+
+`tests/recorded.rs` (the three fixtures; a recording with a tool the registry lacks reports the diff and does not fail;
+`exhausted`), unit tests of the recorder (off writes nothing; the owner's text is withheld; a secret is not in the file),
+the API (`recording` on and off, the export with and without `confirm`).
+
 ## Documents touched
 
-`tools.md` (result kinds), `api.md` (statuses, the note message), `voice.md` (section 13),
-`IMPLEMENTATION.md` section E, `scenarios.md` ("S-loop"), `TODO.md` (first three items).
+`tools.md` (result kinds; `tool_search`, the declare setting), `api.md` (statuses, the note message; the task and recording
+routes, `taskUpdated`), `voice.md` (section 13), `compaction.md` (the task file), `agents.md` and `workflows.md` (the brief),
+`config.md` (`tools.declare`, the task and recording files, `SessionMeta`), `IMPLEMENTATION.md` section E, `scenarios.md`
+("S-loop"), `TODO.md` (the agent loop).
