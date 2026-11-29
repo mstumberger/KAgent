@@ -39,6 +39,8 @@ fn rig() -> Rig {
     let hub = UsageHub::new(Counters::memory().unwrap(), providers.clone(), settings.clone(), tx);
     let now = Arc::new(Mutex::new(t(8, 0)));
     let clock = now.clone();
+    let hub_clock = now.clone();
+    hub.set_clock(Arc::new(move || *hub_clock.lock().unwrap()));
     let book = RouteBook::with_clock(settings, providers, Arc::new(move || *clock.lock().unwrap()));
     book.install();
     book.set_gate(hub.clone());
@@ -179,4 +181,25 @@ fn a_known_limit_the_owner_typed_skips_and_reserves_like_the_providers_own() {
     used("gemini", 1);
     assert_eq!(r.refs(false)[0], r.models[1], "10 of 10: out until the day ends");
     assert_eq!(r.refs(true)[0], r.models[1], "the work key counts its own requests against its own copy of the limit");
+}
+
+#[test]
+fn the_counters_follow_the_hubs_clock_and_not_the_wall_clock() {
+    let r = rig();
+    r.route();
+    let g = r.models[0].split("::").nth(1).unwrap().to_string();
+    r.set(json!({"usage": {"knownLimits": {"gemini": [{"window": "day", "unit": "requests", "total": 2}]}}}));
+    let count = |n: u64| {
+        for _ in 0..n {
+            r.hub.counted("gemini", &g, kagent_core::model::CallSource::Chat, &kagent_core::protocol::Usage::default());
+        }
+    };
+    count(2);
+    assert_eq!(r.refs(false)[0], r.models[1], "two of two on the rig's day: out");
+    // The next day by the rig's clock (a long way from the wall clock): the day window is empty again.
+    *r.now.lock().unwrap() = t(8, 0) + Duration::days(40);
+    assert_eq!(r.refs(false)[0], r.models[0], "a new day by the hub's clock");
+    count(2);
+    assert_eq!(r.refs(false)[0], r.models[1], "counted on that day, whatever the wall clock says");
+    assert_eq!(r.hub.now(), t(8, 0) + Duration::days(40));
 }

@@ -112,10 +112,10 @@ impl UsageHub {
     }
 
     pub fn speech_view(&self) -> Value {
-        self.speech_view_at(Local::now())
+        self.speech_view_at(self.now_local())
     }
 
     pub fn view(&self) -> Value {
-        self.view_at(Local::now())
+        self.view_at(self.now_local())
     }
 }

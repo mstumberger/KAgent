@@ -159,7 +159,7 @@ impl Tool for UsageTool {
 
     async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let Some(hub) = self.cell.get() else { return Ok(ToolOutput::error("the usage module is not running")) };
-        Ok(describe(&hub.view(), input.get("provider").and_then(Value::as_str), Local::now()))
+        Ok(describe(&hub.view(), input.get("provider").and_then(Value::as_str), hub.now_local()))
     }
 }
 
