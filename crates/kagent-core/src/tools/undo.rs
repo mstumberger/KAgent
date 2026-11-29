@@ -123,6 +123,14 @@ pub async fn run_undo(ctx: &ToolContext, change_id: &str) -> anyhow::Result<Tool
                     },
                 }
             }
+            Some("restore_moved") => {
+                // A folder health moved to the trash: back to where it was, unless something is there now.
+                let (from, to) = (PathBuf::from(undo["from"].as_str().unwrap_or_default()), PathBuf::from(undo["to"].as_str().unwrap_or_default()));
+                match crate::health::trash::restore_moved(&from, &to) {
+                    Ok(()) => (true, format!("moved back to {}", to.display())),
+                    Err(e) => (false, e),
+                }
+            }
             Some("command") => {
                 let argv: Vec<String> = undo["argv"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
                 if argv.is_empty() {

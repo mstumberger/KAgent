@@ -48,6 +48,17 @@ pub struct HealthArgs {
     pub timeout_ms: Option<u64>,
 }
 
+/// The files the owner named: full paths only, no `..`.
+fn named_files(files: &[String]) -> Result<Vec<std::path::PathBuf>, String> {
+    files
+        .iter()
+        .map(|f| {
+            let p = std::path::PathBuf::from(f);
+            if p.is_absolute() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir)) { Ok(p) } else { Err(format!("'{f}' is not a full path")) }
+        })
+        .collect()
+}
+
 /// Ids the model might send meaning "everything": there is no fix-all.
 pub fn is_all(id: &str) -> bool {
     matches!(id.trim().to_ascii_lowercase().as_str(), "" | "all" | "*" | "everything")
@@ -71,6 +82,17 @@ impl Tool for Health {
         CallAssessment::from_contract(&self.contract, format!("health {action}"), format!("health {action}")).as_read_only()
     }
 
+    async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
+        let args: HealthArgs = serde_json::from_value(input.clone()).ok()?;
+        if args.action.as_deref() != Some("fix") {
+            return None;
+        }
+        let id = args.id.filter(|i| !is_all(i))?;
+        let named = named_files(args.files.as_deref().unwrap_or(&[])).ok()?;
+        let env = health::real_env(ctx);
+        Some(health::fix_exec::preview_fix(&health::collect::ExecRunner::new(ctx), &env, &id, &named).await)
+    }
+
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let args: HealthArgs = parse(input)?;
         match args.action.as_deref() {
@@ -92,7 +114,14 @@ impl Tool for Health {
                 }
             }
             Some("fix") => match args.id.as_deref() {
-                Some(id) if !is_all(id) => Ok(ToolOutput::error("fix is not available yet")),
+                Some(id) if !is_all(id) => {
+                    let named = match named_files(args.files.as_deref().unwrap_or(&[])) {
+                        Ok(n) => n,
+                        Err(e) => return Ok(ToolOutput::not_done(&e, "name files by their full path")),
+                    };
+                    let env = health::real_env(&ctx);
+                    Ok(health::fix_exec::fix_with(&health::collect::ExecRunner::new(&ctx), &env, &ctx, id, &named).await)
+                }
                 _ => Ok(ToolOutput::not_done("fix needs the id of one cause; there is no fix-all", "run health scan, then ask to fix one cause by its id")),
             },
             Some(other) => Ok(ToolOutput::error(format!("unknown action '{other}': use scan, explain or fix"))),

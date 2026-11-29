@@ -20,7 +20,7 @@ fn ev(command: &str, count: Option<u64>, note: impl Into<String>) -> Evidence {
     Evidence { command: command.into(), count, note: note.into() }
 }
 
-fn safe_id(s: &str) -> String {
+pub fn safe_id(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect()
 }
 

@@ -56,15 +56,15 @@ pub fn in_path(program: &str) -> bool {
 impl Runner for ExecRunner {
     async fn run(&self, argv: &[&str]) -> Ran {
         let Some(program) = argv.first() else { return Ran::Failed { code: None, text: "empty command".into() } };
+        // The one command runner of this module: it never runs root, whether or not the program exists.
+        if guard::is_root_program(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>()) {
+            return Ran::Failed { code: None, text: "a root command is never run by the health check".into() };
+        }
         if !in_path(program) {
             return Ran::Missing(program.to_string());
         }
         let mut full: Vec<String> = vec!["nice".into(), "-n".into(), "19".into()];
         full.extend(argv.iter().map(|s| s.to_string()));
-        // The one command runner of this module: it never runs root.
-        if guard::is_root_program(&full) {
-            return Ran::Failed { code: None, text: "a root command is never run by the health check".into() };
-        }
         match super::super::tools::exec::exec(&self.ctx, &full).run().await {
             Err(e) => Ran::Failed { code: None, text: format!("{e:#}") },
             Ok(r) if r.timed_out => Ran::Failed { code: None, text: "timed out".into() },
