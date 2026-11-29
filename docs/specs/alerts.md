@@ -120,3 +120,17 @@ or "move device to quarantine VLAN" (owner action, documented, not automated in 
   output, `ss` output, REST JSON, IPFIX bytes).
 - Dedupe/cooldown with a fake clock.
 - Baseline diff: added/removed/changed items, own-change suppression.
+
+
+## Footprint changes to the watchers (v0.0.3, `footprint.md` section 4)
+
+- **Start order**: the journal stream and the honeytokens start at once; the periodic watcher after 45 s, the persistence watch after 90 s, and no walk of the file
+  system before 5 minutes (`startup_order.rs`).
+- **Setuid scan**: `/usr` and `/opt` are walked after a package operation (the package database or `/usr/local/bin`, `/usr/local/sbin`, `/opt` changed) or a boot,
+  and never twice an hour; `/home` once a day; the diff reports only what a walk saw, the other items are carried over from the baseline. The state is
+  `<data>/sentinel/scan-state.json`. Still `nice -n 19 ionice -c 3 find ... -xdev`.
+- **Periodic watcher** (round 30 s, 4x while idle, `idle.rs`): temperatures from `/sys/class/hwmon` every round (the same rule: 4 readings at or over the limit);
+  the GPU every 2 minutes, only while the card is awake, 2 readings at 85 C or more; failed units every minute over D-Bus (`systemctl --failed` only when the bus
+  does not answer); disks every 5 minutes with `df -B1 --output=...` (the old `df -P --output=` was refused by `df`, so the `disk-space` rule never fired:
+  fixed); the daily update check 150 s after the watcher starts, then daily.
+- The labels of a temperature are `<hwmon name>/<label>` (`k10temp/Tctl`), not `sensors`' `k10temp-pci-00c3/Tctl`: the alert key of an old hit changes once.

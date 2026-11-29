@@ -60,7 +60,8 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/extension.md` | the browser extension (Brave/Chrome) and the capture API: pairing, capture keys, a page's text as a ticket, a conversation or a memory to review (X1-X3) |
 | `docs/specs/time-tracker.md` | the time tracker: recording the focused window with idle, lock and pause, work hours, folders and exclusions, blocks, the current ticket, the switching question and breaks (K1, K2) |
 | `docs/specs/workflows.md` | workers and workflows: runs, the implement and review loop, the mailbox, the board (W1 to W3, v0.0.3) |
-| `docs/specs/health.md` | health check and cleanup: collectors, causes, fixes without root, what is never touched (C1, C2) |
+| `docs/specs/health.md` | health check and cleanup: collectors, causes, fixes without root, what is never touched (C1, C2); the Disk page (section 7) |
+| `docs/specs/footprint.md` | the footprint: budgets and the test that checks them, the spawn counter, the scan gate, start order, the unit's limits, helper programs replaced by file reads, the idle flag (R1 to R3) |
 | `docs/specs/agent-loop.md` | the agent loop: enforced rules, tool results as messages, notes into a running turn (v0.0.3) |
 | `docs/specs/mcp-client.md` | KAgent as an MCP client: servers as local commands, their tools through the permission engine (v0.0.3) |
 | `docs/specs/import.md` | import of past sessions of other agents as conversations (v0.0.3) |
