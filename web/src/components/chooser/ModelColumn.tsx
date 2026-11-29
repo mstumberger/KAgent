@@ -1,5 +1,6 @@
 // The right column of the chooser: the models of the active provider (chooser.md section 3).
 import Icon from "../Icon";
+import { entryLabel } from "../../routes";
 import { contextLabel, modelLabel, priceLabel, type ChooserModel } from "./data";
 
 interface Props {
@@ -40,6 +41,11 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
               {modelLabel(m)}
               {withProvider && <span className="pop-hint mc-from"> {m.providerName}</span>}
             </span>
+            {m.route && (
+              <span className="mc-route" data-entries={m.route.entries.length} title={m.route.entries.map(entryLabel).join(" > ")}>
+                {m.route.entries.map(entryLabel).join(" > ")}
+              </span>
+            )}
             {m.free && <span className="mc-tag free">free</span>}
             {m.locked && <span className="mc-lock">{m.lockedReason ?? "not available"}</span>}
             {!m.free && m.price && (
@@ -47,7 +53,7 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
                 {priceLabel(m.price)}
               </span>
             )}
-            {m.config.supportsImage && (
+            {!m.route && m.config.supportsImage && (
               <span className="mm-image" title="Reads images">
                 <Icon name="image" size={13} />
               </span>
@@ -57,9 +63,11 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
                 {levels.length === 1 ? levels[0] : `${levels.length} levels`}
               </span>
             )}
-            <span className="mc-ctx" title="Context window">
-              {contextLabel(m.config.contextWindow)}
-            </span>
+            {!m.route && (
+              <span className="mc-ctx" title="Context window">
+                {contextLabel(m.config.contextWindow)}
+              </span>
+            )}
             {m.ref === value && (
               <span className="pop-check">
                 <Icon name="check" size={16} />
