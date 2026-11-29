@@ -88,6 +88,7 @@ async fn run_stage(hub: &Arc<Training>, live: &Arc<Live>, id: &str, stage: Stage
             Ok(()) => super::generate::run(hub, live, id).await,
             Err(e) => StageEnd::Fail(e),
         },
+        Stage::Validating => super::validate::run(hub, live, id).await,
         _ => StageEnd::Done,
     }
 }

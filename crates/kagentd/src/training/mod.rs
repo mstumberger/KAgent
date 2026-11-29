@@ -11,11 +11,14 @@ mod driver;
 mod generate;
 pub mod http;
 pub mod prompts;
+pub mod rust_check;
+pub mod sandbox;
 pub mod settings;
 pub mod store;
 pub mod taxonomy;
 pub mod teacher;
 pub mod types;
+mod validate;
 pub mod view;
 
 use std::collections::HashMap;
@@ -72,6 +75,9 @@ pub struct Training {
     pub(crate) states: Mutex<HashMap<String, State>>,
     pub(crate) live: Mutex<Option<Arc<Live>>>,
     pub(crate) timing: Timing,
+    /// The validator of the tests; the daemon builds its own from the settings and the probe.
+    pub(crate) validator: Mutex<Option<Arc<rust_check::Env>>>,
+    pub(crate) probes: sandbox::Cached,
     /// Tests: the run pauses (kind `owner`) after this stage, so one stage is tested alone.
     #[cfg(test)]
     pub(crate) stop_after: Mutex<Option<types::Stage>>,
@@ -92,7 +98,7 @@ impl Training {
         client: Arc<dyn ModelClient>,
         teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
     ) -> Arc<Self> {
-        Arc::new(Self { store: Store::new(data), settings, providers, client, teachers, events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default(), #[cfg(test)] stop_after: Mutex::new(None) })
+        Arc::new(Self { store: Store::new(data), settings, providers, client, teachers, events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default(), validator: Mutex::new(None), probes: sandbox::Cached::new(), #[cfg(test)] stop_after: Mutex::new(None) })
     }
 
     /// A run that was live when the daemon stopped comes back paused: nothing starts again without a click.
@@ -167,3 +173,7 @@ impl Training {
 mod tests;
 #[cfg(test)]
 mod tests_generate;
+#[cfg(test)]
+mod tests_sandbox;
+#[cfg(test)]
+mod tests_validate;

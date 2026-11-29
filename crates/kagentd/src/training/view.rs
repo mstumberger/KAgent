@@ -8,10 +8,18 @@ use super::Training;
 
 impl Training {
     /// `GET /api/training`: what the page needs before any run is open.
-    pub fn overview(&self) -> Value {
+    pub async fn overview(&self) -> Value {
         let cfg = self.settings.read().unwrap().training_config();
+        let env = self.validator_env().await;
         json!({
             "settings": cfg,
+            "validator": {
+                "available": env.unavailable().is_none(),
+                "sandbox": env.probe,
+                "cargo": env.toolchain.as_ref().ok().map(|t| json!({"path": t.cargo, "clippy": t.has_clippy})),
+                "cargoMissing": env.toolchain.as_ref().err(),
+                "requireClippy": env.require_clippy,
+            },
             "window": {"from": cfg.window_from, "to": cfg.window_to},
             "runs": self.summaries(),
             "going": self.live_id(),

@@ -108,3 +108,15 @@ async fn a_paused_run_is_cancelled_and_removed_and_an_id_is_never_a_path() {
     assert!(r.t.state("../x").is_none());
     assert!(matches!(r.t.remove("r-nothing"), Err(Refusal::Missing(_))));
 }
+
+#[tokio::test]
+async fn the_overview_says_what_the_validator_has_and_what_it_lacks() {
+    let r = rig();
+    let none = sandbox::Probe { mechanism: None, scope: false, tried: Vec::new(), missing: Some(sandbox::MISSING.into()) };
+    *r.t.validator.lock().unwrap() = Some(Arc::new(rust_check::Env { probe: none, toolchain: Err("no cargo was found".into()), require_clippy: true, compile: std::time::Duration::from_secs(1), test: std::time::Duration::from_secs(1), memory_mb: 512, tasks_max: 64, root: r.dir.path().to_path_buf() }));
+    let v = r.t.overview().await;
+    assert_eq!(v["validator"]["available"], false);
+    assert!(v["validator"]["sandbox"]["missing"].as_str().unwrap().contains("bubblewrap"));
+    assert_eq!(v["validator"]["cargoMissing"], "no cargo was found");
+    assert_eq!((v["window"]["from"].as_str(), v["window"]["to"].as_str()), (Some("23:00"), Some("07:00")));
+}
