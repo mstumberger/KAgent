@@ -144,6 +144,23 @@ def local_models(method, path, body):
         CALLS.append(f"{method} {path}")
         hub["token"] = method == "PUT"
         return (200, {"set": True}) if method == "PUT" else (204, b"")
+    picks = LOCAL.setdefault("picks", [])
+    if path == "/api/local-models/picks" and method == "GET":
+        return 200, {"picks": picks}
+    if path == "/api/local-models/picks" and method in ("POST", "PUT", "DELETE"):
+        CALLS.append(f"{method} {path} {json.dumps(body)}")
+        if method == "POST":
+            picks.append({"repo": body["repo"], "note": "", "license": "apache-2.0", "licenseWarnings": [], "added": "2026-11-29", "sparse": False, "files": []})
+        elif method == "PUT":
+            next(p for p in picks if p["repo"] == body["repo"])["note"] = body["note"]
+        else:
+            picks[:] = [p for p in picks if p["repo"] != body["repo"]]
+        return (201, {"repo": body["repo"]}) if method == "POST" else (204, b"")
+    if path == "/api/local-models/picks/seed" and method == "POST":
+        CALLS.append(f"POST {path}")
+        new = [p for p in LOCAL.get("seed", []) if p["repo"] not in [x["repo"] for x in picks]]
+        picks.extend(new)
+        return 200, {"added": len(new)}
     dls = LOCAL.setdefault("downloads", [])
     if path == "/api/local-models/downloads" and method == "GET":
         return 200, {"downloads": dls}

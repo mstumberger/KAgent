@@ -12,8 +12,9 @@ import { JOBS } from "../local-models/jobs";
 import Library, { type LibraryActions } from "../local-models/Library";
 import Downloads, { type DownloadActions } from "../local-models/Downloads";
 import Find, { type FindActions, type FindState } from "../local-models/Find";
-import { hubApi, type RepoView } from "../local-models/hub-api";
+import { hubApi, picksApi, type Pick, type RepoView } from "../local-models/hub-api";
 import ModelDialog from "../local-models/ModelDialog";
+import Picks, { type PicksActions } from "../local-models/Picks";
 import { downloadsApi, libraryApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import type { Actions } from "../local-models/Row";
@@ -34,6 +35,7 @@ export default function LocalModels({ title, description }: SectionProps) {
   const dlIds = useRef<string[]>([]);
   const [find, setFind] = useState<FindState>({ q: "", sort: "downloads", hits: [], next: null, searched: false, error: null, loading: false });
   const [tokenSet, setTokenSet] = useState(false);
+  const [picks, setPicks] = useState<Pick[]>([]);
   const [openRepo, setOpenRepo] = useState<{ id: string; view: RepoView | null; error: string | null } | null>(null);
   const known = useRef<string[]>([]);
 
@@ -44,6 +46,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       setView(next);
       setLib(await libraryApi.view(offload).catch(() => null));
       setDownloads(await downloadsApi.list().catch(() => []));
+      setPicks(await picksApi.list(offload).catch(() => []));
       setLoadError(null);
     } catch (e) {
       setLoadError(reason(e));
@@ -59,7 +62,9 @@ export default function LocalModels({ title, description }: SectionProps) {
         async (next) => {
           const files = await libraryApi.view(offload).catch(() => null);
           const dl = await downloadsApi.list().catch(() => [] as Download[]);
+          const mine = await picksApi.list(offload).catch(() => [] as Pick[]);
           if (!open) return;
+          setPicks(mine);
           dlIds.current = dl.map((d) => d.id);
           setDownloads(dl);
           known.current = next.pulls.map((p) => p.id);
@@ -145,6 +150,8 @@ export default function LocalModels({ title, description }: SectionProps) {
     search: (q, sort) => void runSearch(q, sort, null),
     more: () => void runSearch(find.q, find.sort, find.next),
     open: (id) => void open(id),
+    addToList: (id) => void act("Add to my list", () => picksApi.add(id), "Added to your list"),
+    inList: (id) => picks.some((p) => p.repo === id),
     tokenSet,
     busy,
     saveToken: (token) =>
@@ -157,6 +164,18 @@ export default function LocalModels({ title, description }: SectionProps) {
         await hubApi.clearToken();
         setTokenSet(false);
       }, "Token removed"),
+  };
+
+  const picksActions: PicksActions = {
+    busy,
+    open: (repo) => void open(repo),
+    note: (repo, note) => void act("Saving the note", () => picksApi.note(repo, note)),
+    remove: (repo) => void act("Remove", () => picksApi.remove(repo), "Taken off your list"),
+    seed: () =>
+      void act("Add the suggestions", async () => {
+        const r = await picksApi.seed();
+        report(`${r.added} models added to your list`);
+      }),
   };
 
   const libraryActions: LibraryActions = {
@@ -198,6 +217,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       {view?.ollama.reachable && (
         <>
           <Machine view={view} offload={offload} onOffload={setOffload} />
+          <Picks picks={picks} actions={picksActions} />
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           {lib && <Library lib={lib} actions={libraryActions} />}
@@ -229,6 +249,8 @@ export default function LocalModels({ title, description }: SectionProps) {
           actions={{
             busy,
             close: () => setOpenRepo(null),
+            inList: picks.some((p) => p.repo === openRepo.id),
+            addToList: (repo, file) => void act("Add to my list", () => picksApi.add(repo, file ?? undefined), "Added to your list"),
             download: (repo, file) => {
               setOpenRepo(null);
               void act("Download", () => downloadsApi.start(repo, file), "Download started");

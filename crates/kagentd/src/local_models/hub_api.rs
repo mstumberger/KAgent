@@ -65,7 +65,33 @@ impl LocalModels {
             Ok(None) | Err(_) => None,
         };
         let dir = self.models_dir();
-        let sparse = placement::is_sparse(&repo.id, None) || repo.architecture.as_deref().is_some_and(|a| a.to_ascii_lowercase().contains("moe"));
+        let sparse = repo_is_sparse(&repo);
+        let (mut files, companions) = self.file_rows(&repo, &machine, offload || sparse);
+        if let Some(i) = recommend_file(&files) {
+            files[i]["recommended"] = json!(true);
+        }
+        Ok(json!({
+            "id": repo.id, "author": repo.author, "license": {"id": repo.license, "warnings": license_warnings(repo.license.as_deref(), repo.gated)},
+            "gated": repo.gated, "tokenSet": token_set, "baseModels": repo.base_models, "tags": repo.tags.iter().take(30).collect::<Vec<_>>(),
+            "downloads": repo.downloads, "likes": repo.likes, "lastModified": repo.last_modified, "architecture": repo.architecture,
+            "contextLength": repo.context_length, "parameters": repo.parameters, "sparse": sparse,
+            "card": card.as_ref().map(|c| c.0.clone()), "cardCut": card.map(|c| c.1).unwrap_or(false),
+            "files": files, "companions": companions,
+            "storedIn": dir.join(safe(&repo.author)).join(safe(repo_name(&repo))),
+            "link": format!("https://huggingface.co/{}", repo.id),
+        }))
+    }
+}
+
+/// A mixture of experts by the repository's name or architecture.
+pub fn repo_is_sparse(repo: &Repo) -> bool {
+    placement::is_sparse(&repo.id, None) || repo.architecture.as_deref().is_some_and(|a| a.to_ascii_lowercase().contains("moe"))
+}
+
+impl LocalModels {
+    /// The model files of a repository as rows, with where each fits; and the companion files apart.
+    pub(super) fn file_rows(&self, repo: &Repo, machine: &super::Machine, offload_ok: bool) -> (Vec<Value>, Vec<Value>) {
+        let dir = self.models_dir();
         let mut files = Vec::new();
         let mut companions = Vec::new();
         for f in &repo.files {
@@ -74,7 +100,7 @@ impl LocalModels {
                 companions.push(json!({"file": f.file, "sizeMb": size_mb, "kind": f.kind}));
                 continue;
             }
-            let place = placement::place(placement::need_for_file(size_mb), &machine.gpus, machine.ram_free_mb, machine.ram_total_mb, offload || sparse);
+            let place = placement::place(placement::need_for_file(size_mb), &machine.gpus, machine.ram_free_mb, machine.ram_total_mb, offload_ok);
             let dest = library::dest_path(&dir, &repo.id, &f.file);
             let reason = match (f.parts, &f.sha256, f.size_bytes, &dest) {
                 (Some(n), ..) => Some(format!("Split into {n} parts: download them with another tool and use Add from disk")),
@@ -90,20 +116,7 @@ impl LocalModels {
                 "dest": dest.as_ref().ok(), "fullPrecision": is_full_precision(f.quantisation.as_deref()),
             }));
         }
-        let recommended = recommend_file(&files);
-        if let Some(i) = recommended {
-            files[i]["recommended"] = json!(true);
-        }
-        Ok(json!({
-            "id": repo.id, "author": repo.author, "license": {"id": repo.license, "warnings": license_warnings(repo.license.as_deref(), repo.gated)},
-            "gated": repo.gated, "tokenSet": token_set, "baseModels": repo.base_models, "tags": repo.tags.iter().take(30).collect::<Vec<_>>(),
-            "downloads": repo.downloads, "likes": repo.likes, "lastModified": repo.last_modified, "architecture": repo.architecture,
-            "contextLength": repo.context_length, "parameters": repo.parameters, "sparse": sparse,
-            "card": card.as_ref().map(|c| c.0.clone()), "cardCut": card.map(|c| c.1).unwrap_or(false),
-            "files": files, "companions": companions,
-            "storedIn": dir.join(safe(&repo.author)).join(safe(repo_name(&repo))),
-            "link": format!("https://huggingface.co/{}", repo.id),
-        }))
+        (files, companions)
     }
 }
 

@@ -72,3 +72,32 @@ export function linksIn(text: string, max = 12): string[] {
   const found = text.match(/https:\/\/[^\s<>()[\]"'`]+/g) ?? [];
   return [...new Set(found.map((l) => l.replace(/[.,;:!?]+$/, "")))].slice(0, max);
 }
+
+export interface PickFileRow {
+  file: string;
+  sizeMb: number;
+  label: string;
+  placement: Placement;
+  downloaded: boolean;
+  /** Tokens per second and memory, after the model has answered once; null until then. */
+  measured: { tokensPerSecond: number; memoryMb: number; at: string } | null;
+}
+
+/** A model of the owner's own list (local-models.md section 12). */
+export interface Pick {
+  repo: string;
+  note: string;
+  license: string | null;
+  licenseWarnings: string[];
+  added: string | null;
+  sparse: boolean;
+  files: PickFileRow[];
+}
+
+export const picksApi = {
+  list: (offload = false) => api.get<{ picks: Pick[] }>(offload ? "/api/local-models/picks?offload=1" : "/api/local-models/picks").then((r) => r.picks),
+  add: (repo: string, file?: string) => api.post<{ repo: string }>("/api/local-models/picks", { repo, file }),
+  note: (repo: string, note: string) => api.put<void>("/api/local-models/picks", { repo, note }),
+  remove: (repo: string) => api.del<void>("/api/local-models/picks", { repo }),
+  seed: () => api.post<{ added: number }>("/api/local-models/picks/seed"),
+};

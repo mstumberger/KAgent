@@ -295,7 +295,7 @@ async def main():
                 await page.js("document.documentElement.dataset.theme = 'light'")
             t = f"{theme}/dialog"
             results[f"{t}: facts: author, licence, base model, architecture, where it is stored"] = await page.js("(() => { const t = document.querySelector('.lm-dialog').textContent; return t.includes('acme') && t.includes('cc-by-nc-4.0') && t.includes('Base model') && t.includes('qwen3moe (mixture of experts)') && t.includes('30.5B parameters') && t.includes('/home/me/models/acme/Coder-GGUF'); })()")
-            results[f"{t}: a non-commercial and a gated licence each warn"] = await page.js("(() => { const w = [...document.querySelectorAll('.lm-warning')].map(x => x.textContent); return w.length === 2 && w[0].includes('Non-commercial') && w[1].includes('Gated'); })()")
+            results[f"{t}: a non-commercial and a gated licence each warn"] = await page.js("(() => { const w = [...document.querySelectorAll('.lm-dialog .lm-warning')].map(x => x.textContent); return w.length === 2 && w[0].includes('Non-commercial') && w[1].includes('Gated'); })()")
             results[f"{t}: the files are a table with quantisation, size and where each fits"] = await page.js("(() => { const rows = [...document.querySelectorAll('.lm-table tbody tr')]; return rows.length === 4 && rows[0].textContent.includes('Q4_K_M') && rows[0].textContent.includes('17.6 GB') && rows[0].textContent.includes('Fits all cards') && rows[1].textContent.includes('Fits one card') && rows[3].textContent.includes('Too big'); })()")
             results[f"{t}: exactly one file is recommended for this machine"] = await page.js("document.querySelectorAll('.lm-table tr[data-recommended=\"1\"]').length === 1 && document.querySelector('.lm-table tr[data-recommended=\"1\"]').dataset.file === 'Coder-Q4_K_M.gguf'")
             results[f"{t}: a gated repository without a token cannot be downloaded, and says why"] = await page.js("(() => { const b = document.querySelector('.lm-table tr[data-file=\"Coder-Q4_K_M.gguf\"] button'); return b.disabled && b.title.includes('save a token first'); })()")
@@ -322,6 +322,41 @@ async def main():
         await got("PUT /api/local-models/hub/token")
         await page.until("document.querySelector('input[aria-label=\"Hugging Face token\"]').value === ''", "the field is emptied")
         results["token: after saving the token is not in the page"] = await page.js("!document.body.innerHTML.includes('SECRETTOKEN') && document.body.textContent.includes('A token is saved')")
+
+        # ---- my list: empty with the suggestions button, the refusals note once, a note, remove, Add to my list
+        mk = lambda repo, files, **kw: dict({"repo": repo, "note": "", "license": "apache-2.0", "licenseWarnings": [], "added": "2026-11-29", "sparse": False, "files": files}, **kw)
+        pf = lambda f, mb, cls, label="", **kw: dict({"file": f, "sizeMb": mb, "label": label, "placement": pl(cls, "Split across 2 cards by layers; the slowest card sets the speed" if cls == "allCards" else None), "downloaded": False, "measured": None}, **kw)
+        seed = [mk("acme/Small-GGUF", [pf("small-Q8_0.gguf", 8300, "oneCard", "12 GB")]), mk("acme/Big-GGUF", [pf("big-Q2_K.gguf", 10000, "oneCard", "12 GB"), pf("big-Q5_K_M.gguf", 18000, "allCards", "24 GB")], license="llama3.1")]
+        for theme in ("dark", "light"):
+            await show(theme, "mine-empty", dict(build(), library=lib, picks=[], seed=seed))
+            t = f"{theme}/my list"
+            results[f"{t}: an empty list offers the verified suggestions and shows the refusals note once"] = await page.js("(() => { const n = document.querySelector('[data-note=refusals]'); return document.querySelectorAll('[data-note=refusals]').length === 1 && n.textContent.includes(\"KAgent's own permission rules, approvals and spoken confirmation do not depend on the model and stay as they are; what such a model will write is the owner's responsibility.\") && [...document.querySelectorAll('button')].some(b => b.textContent === 'Add the verified suggestions'); })()")
+            await page.shot(f"mine-empty-{theme}-1200x820")
+        await press(page, "document.body", "Add the verified suggestions")
+        await got("POST /api/local-models/picks/seed")
+        await page.until("document.querySelectorAll('.lm-pick').length === 2", "two rows after the suggestions")
+        results["my list: each row shows size and fit, and the speed is not measured yet"] = await page.js("(() => { const r = document.querySelector('.lm-pick[data-repo=\"acme/Big-GGUF\"]'); const t = r.textContent; return t.includes('9.8 GB') && t.includes('17.6 GB') && t.includes('Fits one card') && t.includes('Fits all cards') && t.includes('12 GB:') && t.includes('24 GB:') && t.includes('speed: not measured yet'); })()")
+        results["my list: no speed or score claim is shown"] = await page.js("!document.querySelector('.lm-pick').textContent.includes('tokens/s') && !document.querySelector('.lm-pick').textContent.includes('score')")
+        await press(page, "document.querySelector('[data-note=refusals]')", "Got it")
+        await page.until("!document.querySelector('[data-note=refusals]')", "the note is dismissed")
+        await page.js("(() => { const i = document.querySelector('input[aria-label=\"Note on acme/Big-GGUF\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'for the coding agent'); i.focus(); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        await asyncio.sleep(0.3)
+        await page.js("document.querySelector('input[aria-label=\"Note on acme/Big-GGUF\"]').dispatchEvent(new FocusEvent('focusout', {bubbles: true}))")
+        await got('PUT /api/local-models/picks {"repo": "acme/Big-GGUF", "note": "for the coding agent"}')
+        await press(page, "document.querySelector('.lm-pick[data-repo=\"acme/Small-GGUF\"]')", "Remove")
+        await got('DELETE /api/local-models/picks {"repo": "acme/Small-GGUF"}')
+        await page.until("document.querySelectorAll('.lm-pick').length === 1", "one row after Remove")
+        results["my list: a note is saved on leaving the field, and Remove takes the model off"] = True
+        results["my list: dismissing the note is kept in the browser, for next time"] = await page.js("localStorage.getItem('kagent.lm.refusalNote') === '1'")
+        await show("dark", "mine-add", dict(build(), library=lib, picks=[], hub=hubdata))
+        results["my list: the note is back on a visit with nothing stored (it is shown once per browser)"] = await page.js("!!document.querySelector('[data-note=refusals]')")
+        await page.js("(() => { const i = document.querySelector('input[aria-label=\"Search the Hub\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'qwen'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        await press(page, "document.body", "Search")
+        await page.until("document.querySelectorAll('.lm-hit').length === 5", "hits")
+        await press(page, "document.querySelector('.lm-hit')", "Add to my list")
+        await got('POST /api/local-models/picks {"repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF"}')
+        await page.until("[...document.querySelector('.lm-hit').querySelectorAll('button')].some(b => b.textContent === 'In my list' && b.disabled)", "the hit says it is in the list")
+        results["find: Add to my list posts the repository and the hit then says In my list"] = True
 
         # ---- narrow
         for theme in ("dark", "light"):

@@ -18,6 +18,8 @@ export interface FindActions {
   search: (q: string, sort: "downloads" | "recent") => void;
   more: () => void;
   open: (id: string) => void;
+  addToList: (id: string) => void;
+  inList: (id: string) => boolean;
   tokenSet: boolean;
   saveToken: (token: string) => void;
   clearToken: () => void;
@@ -76,6 +78,9 @@ export default function Find({ st, actions }: { st: FindState; actions: FindActi
                 <div className="lm-actions">
                   <button type="button" onClick={() => actions.open(h.id)}>
                     Open
+                  </button>
+                  <button type="button" disabled={actions.busy || actions.inList(h.id)} onClick={() => actions.addToList(h.id)}>
+                    {actions.inList(h.id) ? "In my list" : "Add to my list"}
                   </button>
                 </div>
               </div>
