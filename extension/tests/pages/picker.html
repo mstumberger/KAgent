@@ -34,7 +34,7 @@
         out.inner += el.querySelectorAll("*").length;
       }
     }
-    try { out.keys = Object.keys(window).filter((k) => /kagent|paired|capture|kc_/i.test(k) || /^kc_/.test(String(window[k]))); } catch (e) {}
+    try { out.keys = Object.keys(window).filter((k) => /kagent|paired|kc_/i.test(k) || /^kc_/.test(String(window[k]))); } catch (e) {}
     return out;
   };
 </script>

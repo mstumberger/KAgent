@@ -14,6 +14,8 @@ use super::Capture;
 use crate::server::HttpError;
 
 pub const PAIR_PATH: &str = "/api/capture/pair";
+/// What an extension's GET carries in place of `Origin` (extension.md section 4.1).
+pub const ID_HEADER: &str = "x-kagent-extension";
 const PREFIX: &str = "chrome-extension://";
 
 /// The key behind a request that passed the door.
@@ -58,7 +60,7 @@ fn preflight(cap: &Capture, headers: &HeaderMap, path: &str) -> Response {
     }
     let mut res = StatusCode::NO_CONTENT.into_response();
     let h = res.headers_mut();
-    h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("authorization, content-type"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("authorization, content-type, x-kagent-extension"));
     h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET, POST, OPTIONS"));
     h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
     with_cors(res, origin_of(headers).unwrap_or(""))
@@ -85,7 +87,14 @@ pub async fn capture_auth(State(cap): State<Arc<Capture>>, mut req: Request, nex
         return refuse(StatusCode::UNAUTHORIZED, "unauthorized", "missing or wrong capture key");
     };
     let expected = format!("{PREFIX}{}", key.extension_id);
-    if origin.as_deref() != Some(expected.as_str()) {
+    // A browser always sends `Origin` with a POST. Chrome sends none with an extension's own GET, so a GET may carry the extension's id in a
+    // header instead: a page cannot send that header (a custom header needs a preflight, and a preflight is answered for the paired id only).
+    // An `Origin` that is there must be the right one, header or not.
+    let right = match origin.as_deref() {
+        Some(o) => o == expected,
+        None => req.method() == Method::GET && req.headers().get(ID_HEADER).and_then(|v| v.to_str().ok()) == Some(key.extension_id.as_str()),
+    };
+    if !right {
         return refuse(StatusCode::FORBIDDEN, "origin_refused", "this key is for another origin");
     }
     req.extensions_mut().insert(Authed(key));
