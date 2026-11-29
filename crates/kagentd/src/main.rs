@@ -361,6 +361,7 @@ async fn run() -> anyhow::Result<()> {
     // Routes (routes.md): `route::<name>` resolves in the providers, and the loop walks the entries of a turn.
     let route_book = routes::RouteBook::new(settings_arc.clone(), providers.clone());
     route_book.install();
+    route_book.set_gate(usage.clone());
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
     speech.load_keys().await;

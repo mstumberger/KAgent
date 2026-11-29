@@ -33,7 +33,7 @@ impl Why {
 }
 
 /// `09:00` of today, or `Nov 29 09:00` of another day, in the machine's time.
-pub(super) fn when(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+pub(crate) fn when(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let (local, today) = (at.with_timezone(&Local), now.with_timezone(&Local));
     if local.date_naive() == today.date_naive() { local.format("%H:%M").to_string() } else { local.format("%b %-d %H:%M").to_string() }
 }
@@ -78,9 +78,11 @@ impl RouteBook {
         Ok(())
     }
 
-    /// The limits' say (U3). Nothing yet.
-    fn gated(&self, _cand: &Cand, _unattended: bool) -> Option<Why> {
-        None
+    /// The limits' say (U3): an entry that is out is not asked before its reset, and unattended work keeps the owner's reserve.
+    fn gated(&self, cand: &Cand, unattended: bool) -> Option<Why> {
+        let gate = self.gate.read().unwrap().clone()?;
+        let account = kagent_providers::split_ref(&cand.concrete)?.0;
+        gate.blocked(account, unattended, self.now()).map(|b| Why { state: b.state, text: b.text, until: b.until })
     }
 
     /// The walk of a turn (routes.md section 3) and the line the record keeps of it.
