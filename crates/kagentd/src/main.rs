@@ -6,6 +6,7 @@ mod cli;
 mod bots;
 mod calendar;
 mod local_models;
+mod markets;
 mod tracker;
 mod usage;
 mod speech;

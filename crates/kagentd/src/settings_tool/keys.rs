@@ -64,6 +64,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "extension",
     // time-tracker.md section 1: it records what the owner does; he switches it on and widens it on the screen only, and the agent cannot read it.
     "tracker",
+    // markets.md section 2: what is fetched, what may reach a cloud model and which channel is used: the owner's, on the screen.
+    "markets",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -121,6 +123,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
         ("extension", section::<crate::capture::settings::ExtensionSection>(s, "extension")),
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
+        ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {

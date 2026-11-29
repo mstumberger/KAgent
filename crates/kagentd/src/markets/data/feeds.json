@@ -1,0 +1,11 @@
+{"schemaVersion": 1, "checked": "2026-11-29", "feeds": [
+  {"id": "fed-press", "name": "Federal Reserve press releases", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "kind": "central_bank", "note": "Published by the Federal Reserve Board at federalreserve.gov/feeds; public information."},
+  {"id": "ecb-press", "name": "ECB press", "url": "https://www.ecb.europa.eu/rss/press.html", "kind": "central_bank", "note": "Published by the European Central Bank as an RSS feed; the source is named."},
+  {"id": "boe-news", "name": "Bank of England news", "url": "https://www.bankofengland.co.uk/rss/news", "kind": "central_bank", "note": "The Bank's own published RSS feed."},
+  {"id": "sec-press", "name": "SEC press releases", "url": "https://www.sec.gov/news/pressreleases.rss", "kind": "regulator", "note": "The SEC's fair-access rule: at most 10 requests a second; KAgent makes one per feed every 5 minutes at most."},
+  {"id": "cointelegraph", "name": "Cointelegraph", "url": "https://cointelegraph.com/rss", "kind": "crypto", "note": "Published RSS feed; only headline, link, a short summary and the date are kept."},
+  {"id": "decrypt", "name": "Decrypt", "url": "https://decrypt.co/feed", "kind": "crypto", "note": "Published RSS feed; only headline, link, a short summary and the date are kept."},
+  {"id": "bbc-business", "name": "BBC News: business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "kind": "news", "note": "The BBC's feeds are for personal, non-commercial use."},
+  {"id": "guardian-business", "name": "The Guardian: business", "url": "https://www.theguardian.com/uk/business/rss", "kind": "news", "note": "Published RSS feed; personal use, headline and link."},
+  {"id": "cnbc-markets", "name": "CNBC: markets", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10001147", "kind": "news", "note": "Published RSS feed; personal use, headline and link."}
+]}
