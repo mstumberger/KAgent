@@ -32,6 +32,8 @@ pub struct ScriptedModel {
     pub model_refs: Arc<Mutex<Vec<(String, Option<u64>)>>>,
     /// The reasoning level of every request, in order.
     pub levels: Arc<Mutex<Vec<Option<String>>>>,
+    /// The names of the tools declared in every request, in order.
+    pub declared: Arc<Mutex<Vec<Vec<String>>>>,
     /// Who each request was made for (`CALL_SOURCE` of the turn).
     pub sources: Arc<Mutex<Vec<kagent_core::model::CallSource>>>,
 }
@@ -49,6 +51,7 @@ impl ScriptedModel {
             systems: Arc::new(Mutex::new(Vec::new())),
             model_refs: Arc::new(Mutex::new(Vec::new())),
             levels: Arc::new(Mutex::new(Vec::new())),
+            declared: Arc::new(Mutex::new(Vec::new())),
             sources: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -64,6 +67,7 @@ impl ModelClient for ScriptedModel {
     ) -> anyhow::Result<ModelResponse> {
         self.requests.lock().unwrap().push(request.messages.clone());
         self.systems.lock().unwrap().push(request.system.clone());
+        self.declared.lock().unwrap().push(request.tools.iter().map(|t| t.name.clone()).collect());
         self.model_refs.lock().unwrap().push((request.model_ref.clone(), request.options.max_output_tokens));
         self.levels.lock().unwrap().push(request.options.reasoning_level.clone());
         self.sources.lock().unwrap().push(kagent_core::model::current_source());
@@ -152,6 +156,15 @@ pub async fn rig(responses: Vec<ModelResponse>, spans: Arc<Mutex<Spans>>) -> Rig
 
 /// The rig with a model of one's own script and the config of every turn.
 pub async fn rig_with(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig) -> Rig {
+    rig_full(model, spans, cfg, false).await
+}
+
+/// The rig with `tool_search` registered (agent-loop.md section D).
+pub async fn rig_search(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig) -> Rig {
+    rig_full(model, spans, cfg, true).await
+}
+
+async fn rig_full(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig, search: bool) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path()).unwrap();
     let meta = store.create("t").await.unwrap();
@@ -160,6 +173,10 @@ pub async fn rig_with(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: Agent
     tools.register(Arc::new(ProbeTool::ro("probe_a", &spans)));
     tools.register(Arc::new(ProbeTool::ro("probe_b", &spans)));
     tools.register(Arc::new(ProbeTool::mut_("probe_c", &spans)));
+    let access = kagent_core::tools::discover::SearchAccess::default();
+    if search {
+        access.register(&mut tools);
+    }
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,
@@ -173,6 +190,7 @@ pub async fn rig_with(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: Agent
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
+    access.attach(&agent);
     Rig { agent: agent.clone(), model, store, broker: agent.broker().clone(), events: erx, session: meta.id, _dir: dir }
 }
 

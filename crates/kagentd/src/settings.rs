@@ -334,6 +334,7 @@ impl Settings {
         self.section::<TasksSection>("tasks")?.validate()?;
         self.section::<SkillsSection>("skills")?.validate()?;
         self.section::<CompactionSection>("compaction")?.validate()?;
+        self.section::<crate::sections::ToolsSection>("tools")?;
         self.section::<crate::memory::MemorySection>("memory")?.validate()?;
         self.section::<crate::web::settings::SearchSection>("search")?.validate()?;
         self.section::<crate::web::reader::config::WebSection>("web")?.validate()?;

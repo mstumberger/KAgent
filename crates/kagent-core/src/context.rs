@@ -7,7 +7,7 @@ use crate::protocol::{Message, Role};
 
 /// Rough chars-per-token used for budgeting. Deliberately low (real text is ~4) so the
 /// estimate errs on the safe side for code, JSON and non-English text.
-pub(crate) const CHARS_PER_TOKEN: usize = 3;
+pub const CHARS_PER_TOKEN: usize = 3;
 
 /// Repair history before sending it: drop tool results whose call is missing and add
 /// synthetic results for calls without one (e.g. the daemon died mid-turn).
