@@ -23,6 +23,13 @@ pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     Ok((StatusCode::OK, Json(st.ocr.view().await)).into_response())
 }
 
+/// `GET /api/ocr/licence`: the full licence as `{text, source}`, shown as plain text. It reaches out only because this was asked (the
+/// owner's click on "Show the full licence"); the card never calls it by itself.
+pub async fn licence(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    let (text, source) = st.ocr.licence().await.map_err(ocr_error)?;
+    Ok((StatusCode::OK, Json(json!({"text": text, "source": source}))).into_response())
+}
+
 /// `POST /api/ocr/install {what: "ocria"|"tessdata", licenceAccepted?}`: 202 when the work has started.
 pub async fn install(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let what = body.get("what").and_then(Value::as_str).ok_or_else(|| bad_request("what required: ocria or tessdata"))?;

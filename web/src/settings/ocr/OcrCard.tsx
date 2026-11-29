@@ -39,6 +39,9 @@ export default function OcrCard() {
   const [trying, setTrying] = useState(false);
   const [page, setPage] = useState<OcrPage | null>(null);
   const [tryError, setTryError] = useState<string | null>(null);
+  const [full, setFull] = useState<{ text: string; source: string } | null>(null);
+  const [fullError, setFullError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -99,6 +102,19 @@ export default function OcrCard() {
     }
   };
 
+  // The full licence is fetched on this click and never by itself: the page shows it as plain text, never as HTML or Markdown.
+  const showLicence = async () => {
+    setFetching(true);
+    setFullError(null);
+    try {
+      setFull(await ocrApi.licence());
+    } catch (e) {
+      setFullError(reason(e));
+    } finally {
+      setFetching(false);
+    }
+  };
+
   return (
     <GroupCard title="Text from images (OCR)" description="KAgent reads the text of an image on this machine, on the processor: nothing is uploaded. Nothing is downloaded until you press Install or Download.">
       <div className="ocr-card" data-state={ocria.state}>
@@ -130,6 +146,19 @@ export default function OcrCard() {
                 The model page and its licence
               </a>
             </p>
+            <button type="button" disabled={fetching} onClick={() => void showLicence()}>
+              {fetching ? "Fetching the licence..." : "Show the full licence"}
+            </button>
+            {fullError && (
+              <p className="lm-error ocr-error" role="alert">
+                {fullError}
+              </p>
+            )}
+            {full && (
+              <pre className="ocr-licence-full" aria-label="The full licence" data-source={full.source}>
+                {full.text}
+              </pre>
+            )}
             <label className="ocr-accept">
               <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} />
               <span>I have read the licence</span>
