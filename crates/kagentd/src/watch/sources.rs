@@ -198,5 +198,12 @@ async fn daily_checks(alerts: &AlertManager, priv_ok: bool) {
 
 pub fn start(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf) {
     supervise("journal", alerts.clone(), cancel.clone(), journal);
-    supervise("periodic", alerts, cancel, move |a, c| periodic(a, c, priv_ok, data_dir.clone()));
+    // The periodic checks read the machine: they start after the desktop has settled (startup_order.rs).
+    supervise("periodic", alerts, cancel, move |a, c| {
+        let data_dir = data_dir.clone();
+        async move {
+            tokio::select! { _ = tokio::time::sleep(crate::startup_order::delay("periodic")) => {}, _ = c.cancelled() => return Ok(()) }
+            periodic(a, c, priv_ok, data_dir).await
+        }
+    });
 }
