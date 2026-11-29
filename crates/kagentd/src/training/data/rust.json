@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "language": "rust",
+  "label": "Rust",
+  "concepts": [
+    {"id": "ownership-borrowing", "name": "ownership and borrowing", "group": "core"},
+    {"id": "lifetimes", "name": "lifetimes", "group": "core"},
+    {"id": "structs-enums", "name": "structs and enums", "group": "core"},
+    {"id": "pattern-matching", "name": "pattern matching", "group": "core"},
+    {"id": "traits-generics", "name": "traits and generics", "group": "types"},
+    {"id": "impl-methods", "name": "impl blocks and methods", "group": "types"},
+    {"id": "result-option", "name": "Result and Option error handling", "group": "errors"},
+    {"id": "question-mark", "name": "the ? operator and error conversion", "group": "errors"},
+    {"id": "iterators-closures", "name": "iterators and closures", "group": "functional"},
+    {"id": "slices-strings", "name": "slices and string handling", "group": "data"},
+    {"id": "smart-pointers", "name": "Box, Rc and Arc smart pointers", "group": "memory"},
+    {"id": "interior-mutability", "name": "RefCell and Cell interior mutability", "group": "memory"},
+    {"id": "collections", "name": "HashMap, BTreeMap and the collections API", "group": "data"},
+    {"id": "modules-visibility", "name": "modules and visibility", "group": "structure"},
+    {"id": "threads-sync", "name": "threads with Arc and Mutex", "group": "concurrency"},
+    {"id": "channels", "name": "channels and message passing", "group": "concurrency"},
+    {"id": "trait-objects", "name": "trait objects and dyn dispatch", "group": "types"},
+    {"id": "operator-traits", "name": "operator overloading, Display and Debug", "group": "types"},
+    {"id": "declarative-macros", "name": "declarative macros", "group": "structure"},
+    {"id": "testing", "name": "testing with cfg(test)", "group": "structure"},
+    {"id": "fn-traits", "name": "closures and the Fn traits", "group": "functional"},
+    {"id": "collect-containers", "name": "iterating and collecting into containers", "group": "functional"},
+    {"id": "parsing", "name": "parsing text with the standard library", "group": "data"},
+    {"id": "state-machines", "name": "enums as state machines", "group": "core"}
+  ],
+  "taskTypes": [
+    {"id": "implement", "testable": true, "note": "write it from scratch; the instruction is prose only"},
+    {"id": "fix_bug", "testable": true, "note": "the starting code is in the instruction; the solution is the corrected file"},
+    {"id": "refactor", "testable": true, "note": "improve the structure of the code in the instruction, same behaviour"},
+    {"id": "optimize", "testable": true, "note": "make the code in the instruction faster or allocate less, same behaviour"},
+    {"id": "write_tests", "testable": false, "note": "the code is in the instruction; the answer is the code with its tests"},
+    {"id": "explain", "testable": false, "note": "explain what the code does and whether it is idiomatic; the solution is the cleaned up code"}
+  ],
+  "difficulties": ["easy", "medium", "hard"],
+  "domains": [
+    "command line tooling", "text parsing and processing", "file formats and serialization", "network protocol logic",
+    "data transformation pipelines", "small games and simulations", "build and developer tooling", "caching and memoization",
+    "concurrent job processing", "input validation", "logging and diagnostics", "configuration handling", "search and filtering",
+    "scheduling and time handling", "hashing and checksums", "matrix and image math", "report generation", "state machines"
+  ]
+}

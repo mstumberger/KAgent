@@ -1,0 +1,142 @@
+//! Training (training.md, D1 to D4): distill a skill into a local model. `types` and `store` are the run's records and folder,
+//! `taxonomy` the shipped tasks and the sampler, `control` what the owner's clicks do, `driver` the stages of a run, `view`
+//! what the page reads and `http` the routes. Nothing starts without the owner's click, and no tool can start a run.
+
+// TEMPORARY while the stages land commit by commit: removed in the last Rust commit, where every item has its user.
+#![allow(dead_code)]
+
+pub mod control;
+mod driver;
+pub mod http;
+pub mod settings;
+pub mod store;
+pub mod taxonomy;
+pub mod types;
+pub mod view;
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use kagent_core::protocol::AgentEvent;
+use kagent_providers::ProviderStore;
+use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
+
+use self::store::Store;
+use self::types::{Pause, RunState, State};
+use crate::settings::Settings;
+
+/// How often a waiting run looks at the clock and the card, and the settings of a run's timing the tests shorten.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    pub poll: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self { poll: Duration::from_secs(15) }
+    }
+}
+
+/// The worker of the run that holds the slot.
+pub struct Live {
+    pub id: String,
+    /// Stop starting new work (a pause, or a cancel).
+    pub halt: CancellationToken,
+    /// Drop what is in flight too (a cancel).
+    pub kill: CancellationToken,
+    /// Why the worker was halted: the pause it ends in. None with `cancelled` set is a cancel.
+    pub why: Mutex<Option<Pause>>,
+    pub cancelled: AtomicBool,
+}
+
+pub struct Training {
+    pub(crate) store: Store,
+    pub(crate) settings: Arc<RwLock<Settings>>,
+    #[allow(dead_code)] // read by the stages of the next commits
+    pub(crate) providers: Arc<ProviderStore>,
+    pub(crate) events: broadcast::Sender<AgentEvent>,
+    /// The states of the runs, in memory; every change is written to the run's folder.
+    pub(crate) states: Mutex<HashMap<String, State>>,
+    pub(crate) live: Mutex<Option<Arc<Live>>>,
+    pub(crate) timing: Timing,
+}
+
+impl Training {
+    pub fn new(data: &Path, settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
+        Arc::new(Self { store: Store::new(data), settings, providers, events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default() })
+    }
+
+    /// A run that was live when the daemon stopped comes back paused: nothing starts again without a click.
+    pub fn restore(&self) {
+        for id in self.store.ids() {
+            let Some(mut s) = self.store.state(&id) else { continue };
+            if s.state.is_live() || (s.state == RunState::Paused && s.pause.as_ref().is_some_and(Pause::is_automatic)) {
+                s.stage = s.stage.or(Some(types::Stage::Generating));
+                if s.state.is_live() {
+                    s.stage = Some(match s.state {
+                        RunState::Validating => types::Stage::Validating,
+                        RunState::Training => types::Stage::Training,
+                        RunState::Evaluating => types::Stage::Evaluating,
+                        _ => types::Stage::Generating,
+                    });
+                }
+                s.state = RunState::Paused;
+                s.pause = Some(Pause::new("restart", "KAgent was restarted while this run was going: press Resume to continue where it stopped"));
+                let _ = self.store.save(&s);
+            }
+        }
+    }
+
+    /// The state of a run (memory first, then the folder).
+    pub fn state(&self, id: &str) -> Option<State> {
+        if !Store::valid_id(id) {
+            return None;
+        }
+        let mut cache = self.states.lock().unwrap();
+        if let Some(s) = cache.get(id) {
+            return Some(s.clone());
+        }
+        let s = self.store.state(id)?;
+        cache.insert(id.to_string(), s.clone());
+        Some(s)
+    }
+
+    /// Change a run's state and write it.
+    pub(crate) fn update(&self, id: &str, change: impl FnOnce(&mut State)) -> Option<State> {
+        let mut s = self.state(id)?;
+        change(&mut s);
+        if let Err(e) = self.store.save(&s) {
+            tracing::warn!(run = id, "the state of a training run could not be saved: {e}");
+        }
+        self.states.lock().unwrap().insert(id.to_string(), s.clone());
+        Some(s)
+    }
+
+    /// A notice to the window at the end of a run (notices.md).
+    pub(crate) fn notify(&self, id: &str, level: &str, text: String) {
+        let _ = self.events.send(AgentEvent::keyed_notice(level, text, format!("training:{id}")));
+    }
+
+    /// The id of the run that holds the slot.
+    pub fn live_id(&self) -> Option<String> {
+        self.live.lock().unwrap().as_ref().map(|l| l.id.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn wait_idle(&self) {
+        for _ in 0..2000 {
+            if self.live_id().is_none() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the worker did not end");
+    }
+}
+
+#[cfg(test)]
+mod tests;

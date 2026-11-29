@@ -1,0 +1,73 @@
+//! The routes of training (training.md section 14, api.md section 3d). The work is in `Training`; these handlers parse and answer.
+//! They are the owner's: the API token. No tool of the agent calls them.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use super::types::{BudgetConfig, RunConfig};
+use crate::local_models::http::http_error;
+use crate::server::{bad_request, not_found, ApiResult};
+use crate::AppState;
+
+fn ok_json(v: Value) -> Response {
+    (StatusCode::OK, Json(v)).into_response()
+}
+
+fn checked(id: &str) -> ApiResult<()> {
+    super::Training::id_ok(id).then_some(()).ok_or_else(|| not_found(format!("no run {id}")))
+}
+
+/// `GET /api/training`.
+pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok(ok_json(st.training.overview()))
+}
+
+/// `POST /api/training/runs {config}`: 201 with the run.
+pub async fn start(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let config: RunConfig = serde_json::from_value(body.get("config").cloned().unwrap_or(body)).map_err(|e| bad_request(format!("not a run config: {e}")))?;
+    let state = st.training.start(config).map_err(http_error)?;
+    Ok((StatusCode::CREATED, Json(json!({"run": st.training.run_view(&state.id)}))).into_response())
+}
+
+/// `GET /api/training/runs/<id>`.
+pub async fn run(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    checked(&id)?;
+    st.training.run_view(&id).map(|v| ok_json(json!({"run": v}))).ok_or_else(|| not_found(format!("no run {id}")))
+}
+
+/// `POST /api/training/runs/<id>/pause`.
+pub async fn pause(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    checked(&id)?;
+    st.training.pause(&id).map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
+}
+
+/// `POST /api/training/runs/<id>/resume {budget?}`.
+pub async fn resume(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Option<Json<Value>>) -> ApiResult<Response> {
+    checked(&id)?;
+    let budget: Option<BudgetConfig> = match body.and_then(|b| b.0.get("budget").cloned()).filter(|b| !b.is_null()) {
+        Some(b) => Some(serde_json::from_value(b).map_err(|e| bad_request(format!("not a budget: {e}")))?),
+        None => None,
+    };
+    st.training.resume(&id, budget).map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"run": st.training.run_view(&id)}))).into_response())
+}
+
+/// `POST /api/training/runs/<id>/cancel`.
+pub async fn cancel(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    checked(&id)?;
+    st.training.cancel(&id).map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
+}
+
+/// `DELETE /api/training/runs/<id>`.
+pub async fn remove(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    checked(&id)?;
+    st.training.remove(&id).map_err(http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
