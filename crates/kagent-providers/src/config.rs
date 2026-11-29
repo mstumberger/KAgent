@@ -327,6 +327,27 @@ pub struct ProvidersFile {
     pub order: Vec<String>,
     #[serde(default)]
     pub providers: BTreeMap<String, ProviderEntry>,
+    /// The named keys of each provider (routes.md section 4); omitted when there are none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub credentials: BTreeMap<String, Vec<Credential>>,
+}
+
+/// A key a provider holds besides its own, with a name (routes.md section 4). The key lives in the keyring like a provider's.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Credential {
+    pub name: String,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_ref: Option<String>,
+}
+
+/// Never prints the key: a credential in a log line or a failed assertion shows its name only.
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential").field("name", &self.name).field("has_key", &!self.api_key.is_empty()).finish()
+    }
 }
 
 /// Mask an API key for display: `****` when short, else `abc...wxyz`.

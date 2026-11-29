@@ -95,6 +95,16 @@ pub async fn attach(store: Arc<ProviderStore>) -> bool {
             }
         }
     }
+    for (provider, list) in &file.credentials {
+        for c in list.iter().filter(|c| c.api_key_ref.as_deref() == Some(kagent_providers::store::SECRET_SERVICE) && c.api_key.is_empty()) {
+            let id = format!("{provider}#{}", c.name);
+            match get(&ss, attrs(&id)).await {
+                Ok(Some(k)) => store.restore_credential_key(provider, &c.name, k),
+                Ok(None) => tracing::warn!(provider = provider.as_str(), credential = c.name.as_str(), "key missing from keyring; add the credential again"),
+                Err(e) => tracing::warn!(provider = provider.as_str(), credential = c.name.as_str(), "keyring read failed: {e}"),
+            }
+        }
+    }
     drop(ss);
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Cmd>();
@@ -114,7 +124,7 @@ pub async fn attach(store: Arc<ProviderStore>) -> bool {
     });
     store.set_secret_sink(Arc::new(KeyringSink(tx)));
     // Migrate plain keys now (save moves them into the keyring).
-    let needs_migration = file.providers.values().any(|p| !p.api_key.is_empty() && p.api_key_ref.is_none());
+    let needs_migration = file.providers.values().any(|p| !p.api_key.is_empty() && p.api_key_ref.is_none()) || file.credentials.values().flatten().any(|c| !c.api_key.is_empty() && c.api_key_ref.is_none());
     if needs_migration {
         match store.save() {
             Ok(()) => tracing::info!("moved provider API keys into the Secret Service"),
