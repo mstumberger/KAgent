@@ -130,6 +130,8 @@ pub struct AppState {
     pub hooks: Arc<hooks::HookHub>,
     /// The inline widgets of the chat (widgets.md): the `widget_show` tool and the route that serves a fragment.
     pub widgets: Arc<widgets::Widgets>,
+    /// The MCP servers of the owner (mcp-client.md): behind `/api/mcp`; their tools are the registry's second source.
+    pub mcp: Arc<mcp_client::Mcp>,
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -552,6 +554,7 @@ async fn run() -> anyhow::Result<()> {
         coders,
         hooks,
         widgets,
+        mcp,
         live_sessions: Default::default(),
         listen_start: Default::default(),
         services,
@@ -605,7 +608,7 @@ async fn run() -> anyhow::Result<()> {
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();
     let coders_on_exit = state.coders.clone();
-    let mcp_on_exit = mcp.clone();
+    let mcp_on_exit = state.mcp.clone();
     let r = server::serve(state).await;
     // The reader's browser is closed with the daemon (web.md section 8).
     web_on_exit.shutdown().await;
