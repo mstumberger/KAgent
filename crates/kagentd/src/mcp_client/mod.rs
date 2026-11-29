@@ -2,14 +2,13 @@
 //! protocol, the limits, and the state the page shows. The tools they offer to the model are in `tools.rs`.
 
 pub mod config;
+pub mod http;
 pub mod process;
 pub mod proto;
 mod run;
 pub mod session;
 pub mod tools;
 pub mod untrusted;
-// Used by the routes of the next commit.
-#[allow(dead_code)]
 mod view;
 #[cfg(test)]
 mod tests;
