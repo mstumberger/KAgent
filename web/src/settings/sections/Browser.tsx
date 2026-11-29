@@ -9,6 +9,7 @@ import { GroupCard, Field, SectionPage } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import { AttachCard } from "../browser/AttachCard";
+import { PairCard } from "../extension/PairCard";
 import type { BrowserBackend } from "../browser/api";
 import "../browser/browser.css";
 
@@ -73,6 +74,7 @@ export default function BrowserSection({ title, description }: SectionProps) {
         <p className="hint ui-note">The backend applies after a daemon restart.</p>
       </GroupCard>
       {backend === "attach" ? <AttachCard /> : <OwnWindow />}
+      <PairCard />
     </SectionPage>
   );
 }

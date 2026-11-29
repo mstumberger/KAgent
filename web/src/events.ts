@@ -34,6 +34,8 @@ export type AgentEvent =
   | { type: "runUpdated"; runId: string; project: string; state: string; done: number; total: number }
   | { type: "taskRun"; taskId: string; run: { at: string; status: string; durationSec?: number; sessionId?: string; result?: string } }
   | { type: "telegramStatus"; status: string; detail: string }
+  /** A browser extension was paired or revoked, or its switch changed (extension.md section 5). */
+  | { type: "extensionChanged" }
   /** The Google Calendar connection changed state (calendar.md section 7). */
   | { type: "calendarChanged"; state: string }
   /** The screen watch changed state, or (at most every 5 s) its looks and last note (screen-watch.md section 4); `watch.state` is `watching` while it runs. */

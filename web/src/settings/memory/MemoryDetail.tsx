@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { MemoryDraft, MemoryView } from "./client";
 import { memoryApi } from "./client";
 import MemoryEditor from "./MemoryEditor";
-import { TYPE_LABEL, state } from "./shared";
+import { TYPE_LABEL, isCandidate, state } from "./shared";
 import { ago } from "../skills/shared";
 import { Badge, Confirm } from "../ui";
 
@@ -92,7 +92,7 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report }: Pro
         <div className="mem-title">
           <h3>{memory.name}</h3>
           <Badge tone="neutral">{TYPE_LABEL[memory.type]}</Badge>
-          <Badge tone={memory.source === "agent" ? "accent" : "neutral"}>{memory.source === "agent" ? "agent" : "mine"}</Badge>
+          <Badge tone={memory.source === "user" ? "neutral" : "accent"}>{memory.source === "agent" ? "agent" : memory.source === "capture" ? "browser" : "mine"}</Badge>
           {gone === "replaced" && (
             <Badge tone="neutral">replaced</Badge>
           )}
@@ -114,8 +114,9 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report }: Pro
         <div className="mem-fact">
           <span className="hint">Written</span>
           <span>
-            {memory.source === "agent" ? "by the agent" : "by you"}
+            {memory.source === "agent" ? "by the agent" : memory.source === "capture" ? "captured from a page with the browser extension" : "by you"}
             {memory.source === "agent" && !memory.reviewed ? ", not reviewed" : ""}
+            {isCandidate(memory) ? ", not accepted: it is not recalled until you accept it" : ""}
             {`; updated ${memory.updatedAt}`}
             {updated ? ` (${updated})` : ""}
           </span>
@@ -131,6 +132,21 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report }: Pro
       {memory.content ? <div className="mem-text">{memory.content}</div> : <p className="hint">The file has no text.</p>}
 
       <div className="mem-actions">
+        {isCandidate(memory) && (
+          <button
+            className="primary"
+            disabled={busy}
+            title="It becomes your memory and is recalled from now on"
+            onClick={() =>
+              void run("Accept", async () => {
+                onPatch(await memoryApi.update(memory.name, { reviewed: true }));
+                return `Accepted ${memory.name}`;
+              })
+            }
+          >
+            Accept
+          </button>
+        )}
         <button
           disabled={busy}
           onClick={() => {
