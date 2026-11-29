@@ -287,3 +287,12 @@ async fn a_speech_provider_and_its_address_are_changed_on_the_screen_only() {
         assert!(!keys::is_protected(key), "{key}");
     }
 }
+
+#[tokio::test]
+async fn the_mcp_section_is_changed_on_the_screen_only() {
+    let h = host();
+    let t = tool(&h);
+    let out = run(&t, json!({"action": "set", "changes": {"mcp.enabled": false}})).await;
+    assert!(out.is_error && out.content.contains("changed on the screen only"), "{}", out.content);
+    assert!(PROTECTED_KEYS.contains(&"mcp"));
+}

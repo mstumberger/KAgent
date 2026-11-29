@@ -17,7 +17,7 @@ pub(crate) fn fast() -> Limits {
 }
 
 pub(crate) struct Rig {
-    pub dir: tempfile::TempDir,
+    pub _dir: tempfile::TempDir,
     pub mcp: Arc<Mcp>,
     pub events: broadcast::Sender<kagent_core::protocol::AgentEvent>,
 }
@@ -48,7 +48,7 @@ pub(crate) fn rig_with(servers: Vec<ServerConfig>, limits: Limits, daemon_env: V
         redact: None,
         limits,
     });
-    Rig { dir, mcp, events }
+    Rig { _dir: dir, mcp, events }
 }
 
 pub(crate) fn rig(servers: Vec<ServerConfig>) -> Rig {

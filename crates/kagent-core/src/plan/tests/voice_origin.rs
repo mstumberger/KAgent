@@ -38,7 +38,7 @@ async fn a_voice_turn_asks_for_an_always_ask_call_in_full_and_chat_does_not() {
 #[test]
 fn the_engine_asks_by_origin_and_a_via_voice_turn_is_voice() {
     let e = PermissionEngine::new(PermissionMode::Full, vec![]);
-    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: true, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false, ask_first: false };
+    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: true, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false, ask_first: false, remote_asks: false };
     assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Voice), Decision::Ask { .. }));
     assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Chat), Decision::Allow { .. }));
     a.always_ask = false;
@@ -52,7 +52,7 @@ fn the_engine_asks_by_origin_and_a_via_voice_turn_is_voice() {
 #[tokio::test]
 async fn a_telegram_turn_asks_like_a_voice_turn_in_every_mode() {
     assert!(raises_a_card(Origin::Telegram).await, "from Telegram: an always_ask call asks, in full too");
-    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false, ask_first: true };
+    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false, ask_first: true, remote_asks: false };
     for mode in [PermissionMode::Full, PermissionMode::Trusted, PermissionMode::Ask] {
         let e = PermissionEngine::new(mode, vec![]);
         assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Telegram), Decision::Ask { .. }), "{mode:?}: asks the first time in a conversation, so every time from Telegram");

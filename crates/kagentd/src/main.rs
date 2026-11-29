@@ -371,6 +371,27 @@ async fn run() -> anyhow::Result<()> {
         }));
     }
     alerts.set_alert_hooks(hooks.clone());
+    // MCP servers (mcp-client.md): their tools are the registry's second source, behind the permission engine like any tool.
+    let mcp = {
+        let settings = settings_arc.clone();
+        let redact_services = services.clone();
+        mcp_client::Mcp::new(mcp_client::Deps {
+            config_path: paths.config.join("mcp.json"),
+            secret_path: paths.config.join("mcp.secret"),
+            log_dir: paths.data.join("mcp-logs"),
+            home: dirs::home_dir().unwrap_or_else(|| "/".into()),
+            daemon_env: std::env::vars().collect(),
+            systemd_run: appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten(),
+            events: events.clone(),
+            master: Arc::new(move || settings.read().unwrap().extra.get("mcp").and_then(|m| m.get("enabled")).and_then(serde_json::Value::as_bool).unwrap_or(true)),
+            redact: Some(Arc::new(move |text: &str| match redact_services.redact.read().ok().and_then(|r| r.clone()) {
+                Some(f) => f(text),
+                None => text.to_string(),
+            })),
+            limits: Default::default(),
+        })
+    };
+    registry.with_source(Arc::new(mcp_client::tools::Source(mcp.clone())));
     // Built for every turn (turn_config.rs).
     let turn_config = turn_config::TurnConfig {
         settings: settings_arc.clone(),
@@ -404,6 +425,7 @@ async fn run() -> anyhow::Result<()> {
         },
     });
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
+    mcp.start_all();
     todo_access.attach(&agent);
     tickets.attach(&agent);
     plan_access.attach(&agent);
@@ -583,12 +605,14 @@ async fn run() -> anyhow::Result<()> {
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();
     let coders_on_exit = state.coders.clone();
+    let mcp_on_exit = mcp.clone();
     let r = server::serve(state).await;
     // The reader's browser is closed with the daemon (web.md section 8).
     web_on_exit.shutdown().await;
     // Every background task gets TERM, and KILL if it is still there 2 s later (agents.md section 4).
     kagent_core::tools::background::Background::shared().shutdown().await;
     coders_on_exit.shutdown().await;
+    mcp_on_exit.stop_all().await;
     watch_cancel.cancel();
     let _ = audit_on_exit.append(kagent_core::audit::AuditKind::Stop, "daemon", serde_json::json!({"version": VERSION}));
     tracing::info!("kagentd stopped");

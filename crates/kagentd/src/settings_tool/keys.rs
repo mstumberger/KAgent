@@ -56,6 +56,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     // coders.md section 5: which program runs as a coding agent (the binary), for how long and with which profile; the permission
     // checks of a tool are never skipped by a setting, and none of these keys can make that so.
     "coders",
+    // mcp-client.md section 1: a server is a command that runs with the owner's rights; the agent can never add, change or switch one.
+    "mcp",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -78,6 +80,7 @@ fn known_defaults() -> Value {
         "visionModel": "",
         "startWidget": true,
         "desktop": {"editor": "", "projectRoots": []},
+        "mcp": {"enabled": true},
         "watchers": {"enabled": true, "disabled": [], "quietHours": "23:00-07:00", "spoken": false},
         "sentinel": {"honeytokens": false, "persistenceWatch": true},
         "mikrotik": {"host": "", "user": "kagent-ro", "fingerprint": "", "flowPort": 2055, "honeypotIp": "", "trapUser": "", "https": false},
