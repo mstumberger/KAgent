@@ -36,7 +36,9 @@ struct RawTask {
     files: Vec<String>,
 }
 
-/// The text of the last fenced block marked `json` (or, failing that, the last fenced block that is an object).
+/// The text of the JSON the message holds, read tolerantly (workflows.md section 3.2): the last fenced block marked `json` (any case), else the last
+/// fenced block that is an object, else (no fence at all) the last balanced `{...}` object, so a sentence before or after it, or a fence that
+/// is never closed, does no harm. What is inside is not repaired: a broken object stays broken and is refused by the caller.
 pub fn json_block(text: &str) -> Option<String> {
     let mut blocks: Vec<(bool, String)> = Vec::new();
     let mut open: Option<(bool, String)> = None;
@@ -58,7 +60,72 @@ pub fn json_block(text: &str) -> Option<String> {
             }
         }
     }
-    blocks.iter().rev().find(|(json, _)| *json).or_else(|| blocks.iter().rev().find(|(_, b)| b.trim_start().starts_with('{'))).map(|(_, b)| b.clone())
+    // A fence the model never closed (the answer simply ends): its body counts.
+    if let Some(unclosed) = open.take().filter(|(_, body)| body.trim_start().starts_with('{')) {
+        blocks.push(unclosed);
+    }
+    blocks.iter().rev().find(|(json, _)| *json).or_else(|| blocks.iter().rev().find(|(_, b)| b.trim_start().starts_with('{'))).map(|(_, b)| b.clone()).or_else(|| last_object(text))
+}
+
+/// The last top-level `{...}` of `text` whose braces balance (strings and escapes respected).
+fn last_object(text: &str) -> Option<String> {
+    let (mut depth, mut start, mut in_str, mut escaped) = (0usize, 0usize, false, false);
+    let mut last = None;
+    for (i, c) in text.char_indices() {
+        if in_str {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' if depth > 0 => in_str = true,
+            '{' => {
+                if depth == 0 {
+                    start = i;
+                }
+                depth += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    last = Some(text[start..=i].to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    last
+}
+
+/// The JSON schema of the plan, for a provider that holds the answer to one (the repair pass). The rules it cannot say (unique ids,
+/// no cycle, lengths of lines) stay with `parse`.
+pub fn schema() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "required": ["summary", "tasks"],
+        "properties": {
+            "summary": {"type": "string"},
+            "tasks": {
+                "type": "array", "minItems": 1, "maxItems": MAX_TASKS,
+                "items": {
+                    "type": "object",
+                    "required": ["id", "title", "description", "done_when", "depends_on", "files"],
+                    "properties": {
+                        "id": {"type": "string", "maxLength": 20},
+                        "title": {"type": "string", "maxLength": 200},
+                        "description": {"type": "string"},
+                        "done_when": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+                        "depends_on": {"type": "array", "items": {"type": "string"}},
+                        "files": {"type": "array", "maxItems": 30, "items": {"type": "string"}}
+                    }
+                }
+            }
+        }
+    })
 }
 
 fn valid_id(id: &str) -> bool {
@@ -68,7 +135,7 @@ fn valid_id(id: &str) -> bool {
 /// Parse and check the plan in `text`. `Err` lists every problem, one per line.
 pub fn parse(text: &str) -> Result<PlanDoc, String> {
     let Some(block) = json_block(text) else {
-        return Err("there is no fenced ```json block in your last message".into());
+        return Err("there is no JSON object (a fenced ```json block) in your last message".into());
     };
     let value: Value = serde_json::from_str(&block).map_err(|e| format!("the json block is not valid JSON: {e}"))?;
     let raw: RawPlan = serde_json::from_value(value).map_err(|e| format!("the json block is not a plan: {e}"))?;
@@ -206,9 +273,47 @@ mod tests {
         assert_eq!(parse(&text).unwrap().tasks[0].done_when, ["y"]);
     }
 
+    fn bare() -> String {
+        format!("{{\"summary\": \"s\", \"tasks\": [{}]}}", task("a", ""))
+    }
+
+    #[test]
+    fn harmless_variations_are_read() {
+        let ok = |t: String| assert_eq!(parse(&t).unwrap().tasks[0].id, "a", "{t}");
+        ok(format!("```JSON\n{}\n```", bare()));
+        ok(format!("```\n{}\n```\nHope this helps.", bare()));
+        ok(bare());
+        ok(format!("Here is the plan: {}\nLet me know if you want changes.", bare()));
+        ok(format!("```json\n{}\n", bare()));
+        // Braces inside a string do not end the object.
+        let tricky = format!("{{\"summary\": \"a }} b\", \"tasks\": [{}]}} done", task("a", ""));
+        assert_eq!(parse(&tricky).unwrap().summary, "a } b");
+    }
+
+    #[test]
+    fn a_broken_plan_is_still_refused_whatever_the_wrapping() {
+        // Cut off, wrong shape and a broken rule are refused with or without a fence: nothing is repaired or defaulted.
+        let cut = &bare()[..bare().len() - 6];
+        assert!(parse(cut).is_err() && parse(&format!("```json\n{cut}\n```")).is_err());
+        assert!(parse("[1, 2]").unwrap_err().contains("no JSON object"));
+        assert!(parse("{\"tasks\": \"none\"}").unwrap_err().contains("not a plan"));
+        assert!(parse("{\"summary\": \"s\"}").unwrap_err().contains("1 to 30 tasks, not 0"));
+        assert!(parse(&format!("{{\"tasks\": [{}]}}", task("a", "\"nope\""))).unwrap_err().contains("no task `nope`"));
+    }
+
+    #[test]
+    fn the_schema_asks_for_what_the_reader_needs() {
+        let s = schema();
+        assert_eq!(s["required"], serde_json::json!(["summary", "tasks"]));
+        assert_eq!(s["properties"]["tasks"]["minItems"], 1);
+        assert_eq!(s["properties"]["tasks"]["items"]["properties"]["done_when"]["minItems"], 1);
+        // What the schema allows, the reader accepts.
+        assert!(parse(&format!("```json\n{}\n```", bare())).is_ok());
+    }
+
     #[test]
     fn each_kind_of_malformed_plan_says_what_is_wrong() {
-        assert!(parse("no block here").unwrap_err().contains("no fenced ```json block"));
+        assert!(parse("no block here").unwrap_err().contains("no JSON object"));
         assert!(parse("```json\n{oops\n```").unwrap_err().contains("not valid JSON"));
         assert!(parse("```json\n[1]\n```").unwrap_err().contains("not a plan"));
         assert!(parse(&plan("")).unwrap_err().contains("1 to 30 tasks, not 0"));

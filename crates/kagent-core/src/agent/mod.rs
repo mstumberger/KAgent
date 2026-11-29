@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
-use crate::model::{ModelClient, ModelDelta, ModelRequest};
+use crate::model::{ModelClient, ModelDelta, ModelOptions, ModelRequest};
 use crate::permission::{PermissionBroker, PermissionEngine};
 use crate::protocol::{AgentEvent, Message, ToolCall, Usage, Via};
 use crate::session::SessionStore;
@@ -328,7 +328,8 @@ impl Agent {
             // The latest user message decides which groups win when not all fit, and which are declared in `core` mode.
             let hint = state.messages.lock().await.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
             let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
-            let tools = self.request_tools(session_id, &hint, config.context_tokens);
+            let answer_schema = self.restriction(session_id).and_then(|r| r.answer_schema);
+            let tools = if answer_schema.is_some() { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
             if tools.len() < n_declared && iteration == 1 {
                 tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
             }
@@ -361,7 +362,7 @@ impl Agent {
                 system,
                 messages,
                 tools,
-                options: config.options.clone(),
+                options: ModelOptions { response_schema: answer_schema, ..config.options.clone() },
             };
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();
             let events = self.events.clone();
