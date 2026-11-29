@@ -3826,6 +3826,40 @@ Items: "Footprint" (R1, R2, R3; R4, R5 and R6 are not built) and "A Disk page" o
   `exec::cancel_kills_process_group` fails when another checkout's test leaves a `sleep 60` running: it greps the whole machine); `scripts/test-health-web.py` 33 -> 73 (three
   runs in a row); sidebar 168, shell 122, work 233, tracker 121 pass. One check of the health suite waited for nothing (the clean state) and failed once: it waits now.
 
+### 2026-11-29: the speed of the web UI (v0.0.3, "A snappy web UI", `specs/ui-performance.md`)
+
+- **Measured first** (`scripts/perf-web.py`, `scripts/perf_web_lib.py`): 400 messages opened, 6000 characters streamed in 300 pieces, in headless
+  Chrome through the mock; a render counter `window.__renders` that exists only in `vite build --mode perf` (`__RENDER_COUNT__`).
+- **Before and after** (three runs before, four after; the machine is shared):
+
+  | | before | after |
+  |---|---|---|
+  | script + layout per piece, median | 5.9 to 7.2 ms | 0.41 to 0.48 ms |
+  | long tasks over 50 ms in the stream | 0, 4, 0 (69 ms) | 0 |
+  | renders per piece | App, Chat, Sidebar, WorkPanel, Toasts 1 each; Bubble 402; Markdown 151 | those 0; StreamBubble, Bubble, Markdown 1; MarkdownBlock 1.02 |
+  | DOM elements, 400 messages | 4616 | 248 |
+  | first render of 400 messages | 206 to 396 ms | 110 to 193 ms (428 under load) |
+  | switch back to the conversation | 55 to 62 ms | 4 to 6 ms |
+  | heap growth after GC / heap before GC | 0.4 MB / 16.8 to 31.1 MB | 0.4 MB / 3.6 to 4.0 MB |
+
+- **Decisions.** (1) The answer being written left the main store (`web/src/stream.ts`): a `patch()` tells every one of the 58 `useStore()`
+  callers; the stream store tells one. (2) Pieces wait for one `requestAnimationFrame` with a 100 ms timer as the fallback, and
+  `flushStream()` runs before the events that read the text (`messageAppended`, `turnFinished`); `scripts/test-stream.sh` tests it with a fake frame clock.
+  (3) Markdown is cut at blank lines outside a fence (`markdownBlocks.ts`); the parser ends every block but a fence at a blank line, so a block parsed
+  alone is the block parsed in the whole (`test-markdown.sh`: every prefix of the samples and 3000 random texts); an LRU cache keyed by the block's text
+  (400 blocks, 2 MB) stands for "message id and content hash" (the text is the hash, and a block is shared by messages that repeat it). The block
+  being written is not cached. (4) Windowing, not `content-visibility`: the owner's item asks for fewer nodes, and every property that matters
+  (no jump on scroll, stick to the end, selection, focus, a jump) is tested; the cost is that Ctrl+F finds only drawn messages above 80 messages.
+  (5) `reuseMessages` keeps the object of a message that did not change when a finished history is read again, or every bubble would redraw at the end of
+  each turn. (6) A message image reserves its size (`aspect-ratio` from the stored width and height). (7) The end is followed only while the owner is
+  within 80 px of it (`useStick`), not smoothly and not per piece; a message the owner sends or another conversation takes them to the end.
+  (8) A ref callback with a cleanup (React 19) unobserves an item the window drops.
+- **Tests.** `scripts/test-perf-web.py` (39 checks: 15 of the behaviour of the windowed list and the stream, the budgets of the spec section 5);
+  `scripts/test-stream.sh`; `scripts/test-markdown.sh` extended. All 27 web suites pass. Picker and calendar failed once each right after another suite
+  and passed on the second run (a browser of the one before still closing; not the page).
+- **Not verified:** the owner's window (WebKitGTK), a real long conversation, a real model's pace. The other views still re-render on any store change
+  other than a streamed piece (see TODO).
+
 ## F. Progress
 
 - [x] S0 compile drafts
