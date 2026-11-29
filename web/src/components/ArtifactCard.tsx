@@ -77,7 +77,7 @@ export default function ArtifactCard({ sessionId, marker }: { sessionId: string 
   };
 
   return (
-    <figure className={`artifact artifact-${marker.kind}`} data-artifact={marker.id} aria-label={marker.kind === "image" ? "Generated image" : "Audio"}>
+    <figure className={`artifact artifact--${marker.kind}`} data-artifact={marker.id} aria-label={marker.kind === "image" ? "Generated image" : "Audio"}>
       {marker.kind === "image" ? (
         <button type="button" className="artifact-image" aria-label={`Open image ${width} by ${height}`} disabled={!src} onClick={() => setOpen(true)} style={{ width: shown, aspectRatio: `${width} / ${height}` }}>
           {src ? <img src={src} alt={m?.prompt ?? "generated image"} width={width} height={height} /> : <span className="artifact-wait" aria-hidden="true" />}

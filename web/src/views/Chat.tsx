@@ -74,10 +74,10 @@ export default function Chat() {
   // Images of the message being written (vision.md section 1): pasted, dropped on the conversation, or attached.
   const pics = useComposerImages(s.activeSession, choice.answering, s.models, (s.state?.settings.visionModel as string | undefined) ?? "");
   const fileInput = useRef<HTMLInputElement>(null);
+  const audioInput = useRef<HTMLInputElement>(null);
   // Audio goes to the conversation as an artifact; the message names it so the model has its id (media.md section 4).
-  const attachFiles = (files: File[]) => {
+  const attachAudio = (files: File[]) => {
     const session = s.activeSession;
-    pics.add(files.filter((f) => !f.type.startsWith("audio/")));
     for (const file of files.filter((f) => f.type.startsWith("audio/"))) {
       if (!session) continue;
       uploadAudio(session, file).then(
@@ -172,6 +172,7 @@ export default function Chat() {
           e.preventDefault();
           setDropping(false);
           pics.add(imageFiles(e.dataTransfer.files));
+          attachAudio(Array.from(e.dataTransfer.files));
         }}
       >
         <Approvals />
@@ -273,9 +274,13 @@ export default function Chat() {
           <div className="composer-bar">
             <ModelMenu sessionId={s.activeSession} onOpenChange={setMenuOpen} />
             <div className="composer-tools">
-              <input ref={fileInput} type="file" accept={`${ACCEPT},${AUDIO_TYPES.join(",")}`} multiple hidden aria-label="Attach images" onChange={(e) => { attachFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden aria-label="Attach images" onChange={(e) => { pics.add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <input ref={audioInput} type="file" accept={AUDIO_TYPES.join(",")} multiple hidden aria-label="Attach audio files" onChange={(e) => { attachAudio(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button type="button" className="pics-btn" title="Attach an image" aria-label="Attach an image" disabled={!s.activeSession} onClick={() => fileInput.current?.click()}>
                 <Icon name="paperclip" size={16} />
+              </button>
+              <button type="button" className="pics-btn" title="Attach an audio file" aria-label="Attach an audio file" disabled={!s.activeSession} onClick={() => audioInput.current?.click()}>
+                <Icon name="volume" size={16} />
               </button>
               <button
                 type="button"
