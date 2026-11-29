@@ -6,16 +6,22 @@ pub mod allow;
 pub mod door;
 pub mod limits;
 pub mod owner;
+pub mod proposals;
 pub mod read;
 pub mod routes;
 pub mod settings;
 pub mod tokens;
 pub mod wrap;
+pub mod write;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_cli;
+#[cfg(test)]
+mod tests_never;
+#[cfg(test)]
+mod tests_propose;
 #[cfg(test)]
 mod tests_read;
 #[cfg(test)]
@@ -59,6 +65,7 @@ pub struct Deps {
 pub struct AgentApi {
     pub tokens: tokens::Tokens,
     pub limits: limits::Limits,
+    pub proposals: proposals::Proposals,
     pub agent: Arc<Agent>,
     pub settings: Arc<RwLock<Settings>>,
     pub version: &'static str,
@@ -71,6 +78,7 @@ impl AgentApi {
         Arc::new(Self {
             tokens: tokens::Tokens::load(d.tokens_path),
             limits: Default::default(),
+            proposals: Default::default(),
             agent: d.agent,
             settings: d.settings,
             version: d.version,

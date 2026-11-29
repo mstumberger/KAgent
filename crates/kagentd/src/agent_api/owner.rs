@@ -25,6 +25,7 @@ pub fn view(api: &AgentApi) -> Value {
         "configured": section.allow,
         "eligible": super::allow::ELIGIBLE,
         "recent": api.recent(),
+        "proposals": api.proposals.view(),
         "limits": {"requestsPerMinute": api.limits.per_minute, "concurrentCalls": api.limits.concurrent, "answerBytes": super::limits::ANSWER_BYTES, "bytesPerMinute": api.limits.bytes_per_minute},
     })
 }
@@ -98,6 +99,7 @@ pub fn change(api: &AgentApi, id: &str, body: Value) -> Result<Value, HttpError>
 pub fn revoke(api: &AgentApi, id: &str) -> Result<(), HttpError> {
     match api.tokens.revoke(id) {
         Ok(true) => {
+            api.proposals.cancel_token(id);
             api.changed();
             Ok(())
         }

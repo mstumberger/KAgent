@@ -145,7 +145,7 @@ fn card(request: &str, destructive: bool, privileged: bool) -> ApprovalRequest {
         destructive,
         can_remember: true,
         rule_key: "shell".into(),
-        preview: None,
+        preview: None, agent: None,
     }
 }
 
