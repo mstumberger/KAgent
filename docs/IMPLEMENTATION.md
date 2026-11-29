@@ -3787,6 +3787,45 @@ one employer for now (a `client` column exists and stays empty), no export. K3 t
 - **Counts**: `cargo test --workspace` 1649 -> 1728 (`KAGENT_IT=1` 1728); `scripts/test-tracker-web.py` 121 (three runs in a row); tickets 89, sidebar 168, shell 122, work
   233, health 33, extension 23 unchanged (one check of the extension suite failed once in light and passed in the two runs after it: it reads the calls right after a click).
 
+### 2026-11-29 - Footprint R1 to R3 and the Disk page (`specs/footprint.md`, `specs/health.md` section 7; plan `plans/resources.md`, local)
+
+Items: "Footprint" (R1, R2, R3; R4, R5 and R6 are not built) and "A Disk page" of `TODO.md`, in a second checkout (`v0.0.3-b`). Measured with the new gated test
+(`KAGENT_FOOTPRINT=1 cargo test -p kagentd --test footprint -- --nocapture`: a debug daemon, a temporary `KAGENT_HOME`, a spare port, 60 s idle), before and after
+(window 5 s to 65 s after the start): CPU 0.22 % -> 0.23 %, RSS 61.3 -> 65.6 MB, programs started 6 per minute -> 0, programs in the first 65 s 36 -> 1 (`xprop` 20,
+`systemctl` 4, `nvidia-smi` 3, `sensors` 3 and six singles went).
+
+- **The most frequent helper was not the one the plan named.** The counter (`footprint::note_spawn`, at every `Command::new`) ranked `xprop` first: 20 programs at
+  the start of every daemon, one per window of the desktop, from `AppWindows::find_window` (and one more pair per sample of the time tracker). Both read X11 through
+  `x11rb` now (`tracker/x11.rs`), over one kept connection. `sensors` reads `/sys/class/hwmon`, the failed units come over D-Bus (`zbus`, in the tree already),
+  `uname` and `lspci` are file reads. Kept, each for a reason in `footprint.md` section 4: `nvidia-smi` (no file has the temperature; every 2 minutes, never while the
+  card sleeps), `df` (no `statvfs` without a libc dependency; every 5 minutes), `crontab -l` (the spool is root-only), the one `journalctl -f`, and the GNOME Wayland
+  `gdbus` calls.
+- **A bug found by reading the command**: the disk-space alert ran `df -P --output=...`, which `df` refuses ("options -P and --output are mutually exclusive"), so the
+  `disk-space` rule had never fired. It reads `df -B1 --output=...` now through the parser of the Disk page, with real samples.
+- **The setuid walk** is two walks with their own inputs (`sentinel/scan_gate.rs`, pure, fake clock in the tests): `/usr /opt` after a package operation or a boot (never twice
+  an hour), `/home` daily, none in the first 5 minutes, the state kept in `<data>/sentinel/scan-state.json` so a restart does not walk. It stays `nice` and `ionice -c 3`
+  around `find`: an in-process walker would have no IO class without a libc dependency.
+- **Start order is data** (`startup_order.rs`, asserted by a test): the journal stream and the honeytokens at once (cheap, security), the periodic watcher at 45 s, the
+  persistence watch at 90 s. Not delayed on purpose: the bots, the calendar, the screen watch and the tracker (each does nothing until configured).
+- **The unit's limits** (`MemoryHigh=1G`, `MemoryMax=4G`, `CPUWeight=80`, `TasksMax=4096`) are in a new unit and offered, never applied silently, to an installed one: the
+  daemon used to rewrite the whole unit at every start; it moves only `ExecStart` and `WorkingDirectory` now. The owner's decision of 2026-11-27 (limits must not
+  throttle workers) is why the numbers are far above the 40 to 80 MB measured; workers started through `exec` still sit in the unit, only the coding agents and the window have
+  scopes. Whether to add scopes for the rest is an open question.
+- **The idle flag** (`kagent_core::idle`) is "nothing for 2 minutes" fed by the agent's events and every API request except the footprint's own; it stretches the periodic
+  watcher x4 (cap 10 minutes). The security watchers and the time tracker never use it. Not built: the screen-locked input and the battery stretch.
+- **Disk page** (`health.md` section 7): a tab of System, never a sidebar entry. The usage scan is a thread of its own (`renice` and `ionice` on its thread id), with `Probe` as the
+  seam for tests (a device id and an owner are faked, because a test can neither mount nor be another user). It shares the health feature's `df` collector and shows the
+  health groups that free space with their own cards: no second delete path, no delete in the usage view. `health {action: "disk"}` is read-only.
+- **A port override for tests**: `KAGENT_PORT`, honoured only under `KAGENT_HOME`, so the footprint test (and any later one) needs no free 7878.
+- **Not built / not verified**: R4 to R6; `rounded.rs` still opens an X11 connection per second (no program, but not nothing); the real unit was not changed (the update was
+  tested on a temporary file); the owner's home was not scanned (the scan ran on trees the tests build, including a sparse terabyte, a symlink loop, a faked second device and
+  owner); the unit's `MemoryCurrent` after an hour and the window's numbers were not measured; the D-Bus reader was compared with `systemctl`'s JSON by a recorded sample
+  and by hand (`busctl`) on this machine, not by a test against a live bus; the `hwmon` labels differ from `sensors`' (an old alert key changes once); the treemap was
+  looked at in headless Chrome, not on a 4K screen.
+- **Counts**: `cargo test --workspace` 1728 -> 1780 (`KAGENT_IT=1`: `kagentd` 1120 and `kagent-core` all passed; one timing test of the coders failed once and passed alone, and
+  `exec::cancel_kills_process_group` fails when another checkout's test leaves a `sleep 60` running: it greps the whole machine); `scripts/test-health-web.py` 33 -> 73 (three
+  runs in a row); sidebar 168, shell 122, work 233, tracker 121 pass. One check of the health suite waited for nothing (the clean state) and failed once: it waits now.
+
 ## F. Progress
 
 - [x] S0 compile drafts
