@@ -36,6 +36,18 @@ pub async fn get(State(st): State<Arc<AppState>>) -> Response {
     Json(report(pid)).into_response()
 }
 
+pub async fn get_unit() -> Response {
+    Json(crate::startup::unit_status()).into_response()
+}
+
+/// The owner's click on "Update the unit".
+pub async fn post_unit() -> Response {
+    match crate::startup::update_unit() {
+        Ok(added) => Json(json!({"added": added, "status": crate::startup::unit_status(), "note": "the limits apply at the next start of the daemon"})).into_response(),
+        Err(e) => (axum::http::StatusCode::CONFLICT, Json(json!({"error": {"code": "conflict", "message": e}}))).into_response(),
+    }
+}
+
 fn line(c: &Value) -> String {
     let (v, l) = (c["value"].as_f64().unwrap_or(0.0), c["limit"].as_f64().unwrap_or(0.0));
     format!("  {:<42} {:>9.1} / {:<7.1} {:<12} {}", c["name"].as_str().unwrap_or("?"), v, l, c["unit"].as_str().unwrap_or(""), if c["ok"].as_bool() == Some(true) { "ok" } else { "OVER" })

@@ -173,6 +173,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/net/top", get(crate::net::tools::http::top))
         .route("/net/unblock", post(crate::net::tools::http::unblock))
         .route("/footprint", get(crate::footprint_api::get))
+        .route("/footprint/unit", get(crate::footprint_api::get_unit).post(crate::footprint_api::post_unit))
         .route("/health", get(crate::health_api::get_last))
         .route("/health/scan", post(crate::health_api::post_scan))
         .route("/sentinel", get(crate::sentinel::http::status))
