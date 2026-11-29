@@ -3,9 +3,13 @@
 
 use std::sync::Arc;
 
-use chrono::NaiveDateTime;
+use std::collections::HashMap;
+use std::path::PathBuf;
 
-use super::scope::clean_title;
+use chrono::{NaiveDate, NaiveDateTime};
+
+use super::context::{detail_of, find_project_dir};
+use super::scope::{self, classify, work_roots};
 use super::settings::TrackerSection;
 use super::source::Source;
 use super::store::Store;
@@ -15,6 +19,8 @@ use super::{Activity, Kind, Record};
 pub enum State {
     Off,
     Paused,
+    /// Outside the work hours, and not started by hand.
+    OutsideHours,
     Locked,
     Idle,
     /// Nobody has the focus.
@@ -29,6 +35,7 @@ impl State {
         match self {
             Self::Off => "off",
             Self::Paused => "paused",
+            Self::OutsideHours => "outsideHours",
             Self::Locked => "locked",
             Self::Idle => "idle",
             Self::NoWindow => "noWindow",
@@ -68,14 +75,50 @@ pub struct Engine {
     why: String,
     /// Paused until this time (`i64::MAX`: until resumed).
     paused: Option<i64>,
+    /// Started by hand: recorded outside the work hours until this time (midnight).
+    manual: Option<i64>,
+    /// Where `/proc` is (the tests make their own).
+    pub proc_root: PathBuf,
+    /// A project's folder, found by its name, and when it was looked for.
+    found: HashMap<String, (i64, Option<PathBuf>)>,
+    pruned_on: Option<NaiveDate>,
 }
 
 const PAUSE_KEY: &str = "pausedUntil";
+const MANUAL_KEY: &str = "manualUntil";
+/// A project's folder is looked for again after this many seconds.
+const FIND_TTL: i64 = 600;
 
 impl Engine {
     pub fn new(store: Arc<Store>) -> Self {
         let paused = store.meta(PAUSE_KEY).and_then(|v| if v == "forever" { Some(i64::MAX) } else { v.parse().ok() });
-        Self { store, open: None, last_t: None, retry_at: 0, why: String::new(), paused }
+        let manual = store.meta(MANUAL_KEY).and_then(|v| v.parse().ok());
+        Self { store, open: None, last_t: None, retry_at: 0, why: String::new(), paused, manual, proc_root: PathBuf::from("/proc"), found: HashMap::new(), pruned_on: None }
+    }
+
+    /// Recorded outside the work hours until `until` (the owner started it by hand).
+    pub fn start_by_hand(&mut self, until: i64) {
+        self.manual = Some(until);
+        let _ = self.store.set_meta(MANUAL_KEY, Some(&until.to_string()));
+    }
+
+    pub fn by_hand(&self, now: i64) -> bool {
+        self.manual.is_some_and(|m| m > now)
+    }
+
+    /// Raw activities older than `keepDays` are deleted, once a day (and when the daemon starts).
+    fn prune(&mut self, cfg: &TrackerSection, now: i64, today: NaiveDate) {
+        if self.pruned_on == Some(today) {
+            return;
+        }
+        self.pruned_on = Some(today);
+        if cfg.keep_days > 0 {
+            match self.store.prune(now - i64::from(cfg.keep_days) * 86_400) {
+                Ok(n) if n > 0 => tracing::info!("time tracker: {n} activities older than {} days deleted", cfg.keep_days),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("time tracker: retention failed: {e:#}"),
+            }
+        }
     }
 
     /// Paused until when, or `None`; a pause that is over is forgotten.
@@ -97,6 +140,17 @@ impl Engine {
         let _ = self.store.set_meta(PAUSE_KEY, Some(&until.map(|u| u.to_string()).unwrap_or_else(|| "forever".into())));
         self.close_at(Some(now));
         self.last_t = None;
+    }
+
+    /// "Forget the last N minutes" (P8): what the store forgets, and the running activity is let go (it may be one of them).
+    pub fn forget(&mut self, now: i64, minutes: u32) -> anyhow::Result<(usize, usize)> {
+        self.open = None;
+        self.store.forget_last(now, minutes)
+    }
+
+    /// The running activity is let go (the store was emptied or an activity deleted).
+    pub fn let_go(&mut self) {
+        self.open = None;
     }
 
     pub fn resume(&mut self) {
@@ -145,8 +199,9 @@ impl Engine {
         }
     }
 
-    pub async fn tick(&mut self, src: &dyn Source, cfg: &TrackerSection, now: i64, _local: NaiveDateTime, redact: &(dyn Fn(&str) -> String + Sync)) -> Tick {
+    pub async fn tick(&mut self, src: &dyn Source, cfg: &TrackerSection, now: i64, local: NaiveDateTime, redact: &(dyn Fn(&str) -> String + Sync)) -> Tick {
         let away = |state| Tick { state, active: false };
+        self.prune(cfg, now, local.date());
         if !cfg.enabled {
             self.close_at(None);
             self.last_t = None;
@@ -156,6 +211,11 @@ impl Engine {
             self.close_at(None);
             self.last_t = None;
             return away(State::Paused);
+        }
+        if !self.by_hand(now) && !scope::in_hours(cfg, local) {
+            self.close_at(None);
+            self.last_t = None;
+            return away(State::OutsideHours);
         }
         let prev = self.last_t.replace(now);
         // A gap since the last tick: the machine slept. The activity ends where it was last seen.
@@ -185,7 +245,19 @@ impl Engine {
             self.close_at(Some(now));
             return Tick { state: State::NoWindow, active: true };
         };
-        let record = Record { kind: Some(Kind::Work), app: w.class.clone(), title: clean_title(&w.title, cfg.title_max as usize, redact), ..Default::default() };
+        let roots = work_roots(cfg);
+        let proc = self.proc_root.clone();
+        let found = &mut self.found;
+        let mut find = |name: &str| match found.get(name) {
+            Some((at, dir)) if now - at < FIND_TTL => dir.clone(),
+            _ => {
+                let dir = find_project_dir(name, &roots);
+                found.insert(name.to_string(), (now, dir.clone()));
+                dir
+            }
+        };
+        let detail = detail_of(&w.class, &w.title, w.pid, &proc, &mut find);
+        let record = classify(cfg, &w.class, &w.title, &detail, &roots, redact);
         self.record(now, record);
         Tick { state: State::Recording, active: true }
     }

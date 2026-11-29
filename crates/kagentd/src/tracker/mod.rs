@@ -2,6 +2,7 @@
 //! `<data>/tracker.sqlite`. `engine.rs` is one tick of it (the rules, over a `Source` that the tests script), `store.rs` the file,
 //! `source.rs` the desktop, `http.rs` the routes. Off by default; the agent can neither start nor read it.
 
+pub mod context;
 pub mod engine;
 pub mod http;
 pub mod scope;
@@ -162,6 +163,42 @@ impl Tracker {
         self.changed();
     }
 
+    /// Records outside the work hours until midnight (the owner started it by hand).
+    pub async fn record_now(&self) {
+        let midnight = day_bounds(None).map(|(_, _, to)| to).unwrap_or(i64::MAX);
+        self.engine.lock().await.start_by_hand(midnight);
+        self.changed();
+    }
+
+    /// "Forget the last N minutes" (5 to 240).
+    pub async fn forget(&self, minutes: u32) -> Result<Value, String> {
+        if !(5..=240).contains(&minutes) {
+            return Err("minutes: 5 to 240".into());
+        }
+        let (deleted, cut) = self.engine.lock().await.forget(chrono::Utc::now().timestamp(), minutes).map_err(|e| e.to_string())?;
+        self.changed();
+        Ok(json!({"deleted": deleted, "cut": cut}))
+    }
+
+    /// One activity deleted: the only edit an activity has.
+    pub async fn delete(&self, id: i64) -> Result<bool, String> {
+        let gone = self.store.delete(id).map_err(|e| e.to_string())?;
+        self.engine.lock().await.let_go();
+        self.changed();
+        Ok(gone)
+    }
+
+    /// "Delete everything": the store is emptied, after the owner confirmed.
+    pub async fn delete_all(&self, confirm: bool) -> Result<Value, String> {
+        if !confirm {
+            return Err("deleting everything needs confirm=true".into());
+        }
+        let n = self.store.clear().map_err(|e| e.to_string())?;
+        self.engine.lock().await.let_go();
+        self.changed();
+        Ok(json!({"deleted": n}))
+    }
+
     /// The activities of a local day (`YYYY-MM-DD`, none: today), titles included: for the owner's own screen.
     pub fn day(&self, date: Option<&str>) -> Result<Value, String> {
         let (date, from, to) = day_bounds(date)?;
@@ -180,6 +217,7 @@ impl Tracker {
             "enabled": cfg.enabled,
             "state": state.word(),
             "reason": state.reason(),
+            "byHand": self.engine.lock().await.by_hand(now),
             "pausedUntil": paused.map(|p| if p == i64::MAX { Value::String("resumed".into()) } else { json!(p) }),
             "support": {
                 "reader": match reader { kagent_core::platform::active::Reader::X11 => "x11", kagent_core::platform::active::Reader::GnomeWayland => "gnomeWayland", kagent_core::platform::active::Reader::None => "none" },
