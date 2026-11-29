@@ -10,6 +10,7 @@ pub mod locations;
 pub mod pins;
 pub mod reader;
 pub mod run;
+pub mod screen;
 pub mod settings;
 pub mod tesseract;
 pub mod tool;
@@ -24,6 +25,8 @@ mod tests_tool;
 mod tests_turn;
 #[cfg(test)]
 mod tests_real;
+#[cfg(test)]
+mod tests_screen;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};

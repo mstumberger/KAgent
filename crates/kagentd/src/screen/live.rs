@@ -27,6 +27,11 @@ pub fn live_spec() -> ToolSpec {
     }
 }
 
+/// A call that looks at the owner's screen: `screen`, and `read_text` of the screen. The voice asks for both the same way.
+pub fn is_look(tool: &str, input: &Value) -> bool {
+    tool == "screen" || (tool == "read_text" && input.pointer("/image/screen").and_then(Value::as_bool) == Some(true))
+}
+
 /// The target of a call: the active window unless the owner asked for more.
 pub fn target_of(input: &Value) -> &'static str {
     match input.get("target").and_then(Value::as_str) {

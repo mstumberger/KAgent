@@ -9,12 +9,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine;
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
-use kagent_core::tools::exec::exec;
-use kagent_core::tools::xdg::which;
 use kagent_providers::ApiType;
 use serde_json::{json, Value};
 
 pub mod live;
+pub mod shot;
 
 pub struct Screen {
     contract: ToolContract,
@@ -65,40 +64,11 @@ impl Screen {
         }
     }
 
-    /// Take the screenshot of `target` into `<data>/screenshots`: its path, or the output that says why not.
-    /// A locked screen is never captured. `KAGENT_FAKE_SCREENSHOT` (a PNG path) stands in for the screenshot
-    /// program in the tests, which never take a picture of the owner's screen.
+    /// Take the screenshot of `target` into `<data>/screenshots`: its path, or the output that says why not
+    /// (`shot.rs`: a locked screen is never captured; the seams stand in for the screenshot program in the tests).
     async fn capture(&self, target: &str, input: &Value, ctx: &ToolContext) -> anyhow::Result<Result<std::path::PathBuf, ToolOutput>> {
-        if let Some(why) = live::refusal(live::is_locked().await, 0) {
-            return Ok(Err(ToolOutput::error(why)));
-        }
-        std::fs::create_dir_all(&self.shots)?;
-        let path = self.shots.join(format!("screen-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")));
-        if let Some(fake) = crate::seams::seam("KAGENT_FAKE_SCREENSHOT") {
-            std::fs::copy(fake, &path)?;
-            return Ok(Ok(path));
-        }
-        let p = path.display().to_string();
-        let Some(argv) = capture_argv(kagent_core::platform::desktop(), target, &p, |b| which(b).is_some()) else {
-            return Ok(Err(ToolOutput::error("no screenshot tool (spectacle or gnome-screenshot)")));
-        };
-        let window = input.get("window").and_then(Value::as_str).unwrap_or("").trim();
-        if !window.is_empty() && which("xdotool").is_some() {
-            let mut a = vec!["xdotool".to_string()];
-            a.extend(kagent_core::tools::focus::activate_chain(window));
-            let _ = exec(ctx, &a).run().await;
-            tokio::time::sleep(Duration::from_millis(400)).await;
-        }
-        let mut r = exec(ctx, &argv).run().await?;
-        if !path.is_file() {
-            // Spectacle occasionally exits before writing; one retry.
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            r = exec(ctx, &argv).run().await?;
-        }
-        if !path.is_file() {
-            return Ok(Err(ToolOutput::error(format!("screenshot failed: {}", r.render()))));
-        }
-        Ok(Ok(path))
+        let window = input.get("window").and_then(Value::as_str).unwrap_or("");
+        Ok(shot::capture_file(&self.shots, target, window, ctx, 0).await.map_err(ToolOutput::error))
     }
 
     /// The live model's look: capture, one JPEG frame (longest side 1024) to the live session, and the answer

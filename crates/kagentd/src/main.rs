@@ -620,7 +620,11 @@ async fn run() -> anyhow::Result<()> {
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
-    let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())? });
+    let open_cards: Arc<dyn Fn(&str) -> usize + Send + Sync> = {
+        let agent = agent.clone();
+        Arc::new(move |session: &str| screen::live::open_cards(agent.broker().pending().iter().map(|a| a.session_id.as_str()), session))
+    };
+    let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())?, providers: providers.clone(), open_cards });
     let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())), Arc::new(training::host::RealHost { models: local_models.clone() }));
     training.restore();
     let screen_watch = screen_watch::ScreenWatch::new(

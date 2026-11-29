@@ -73,6 +73,7 @@ fn frames(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Vec<Value> {
 /// One test: it sets the two variables that stand in for the screenshot program and the lock state (a file).
 #[tokio::test]
 async fn a_live_look_sends_one_jpeg_frame_and_answers_ok() {
+    let _seams = crate::seams::test_guard();
     let dir = tempfile::tempdir().unwrap();
     let shot = dir.path().join("fake.png");
     std::fs::write(&shot, screenshot(3000, 1800)).unwrap();
