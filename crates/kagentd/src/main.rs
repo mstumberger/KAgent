@@ -315,6 +315,8 @@ async fn run() -> anyhow::Result<()> {
     let local_models_cell: local_models::tool::LocalModelsCell = Default::default();
     registry.register(Arc::new(local_models::tool::LocalModelsTool::new(local_models_cell.clone())));
     // Usage and limits (usage.md): the tool finds the hub once it exists.
+    let time_cell: tracker::tool::TimeCell = Default::default();
+    registry.register(Arc::new(tracker::tool::TimeTool::new(time_cell.clone())));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
@@ -587,8 +589,9 @@ async fn run() -> anyhow::Result<()> {
             None => text.to_string(),
         })
     };
-    let tracker_env = Arc::new(tracker::env::RealEnv { tickets: tickets.clone(), notifier: notifier.clone(), speech: speech.clone() });
+    let tracker_env = Arc::new(tracker::env::RealEnv { tickets: tickets.clone(), notifier: notifier.clone(), speech: speech.clone(), providers: providers.clone(), settings: settings_arc.clone() });
     let tracker = tracker::Tracker::open(&paths.data, settings_arc.clone(), events.clone(), tracker_redact, tracker_env);
+    let _ = time_cell.set(tracker.clone());
     tracker.start();
     let state = Arc::new(AppState {
         net,

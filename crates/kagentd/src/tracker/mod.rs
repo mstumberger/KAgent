@@ -14,6 +14,7 @@ pub mod scope;
 pub mod settings;
 pub mod source;
 pub mod switch;
+pub mod tool;
 pub mod store;
 pub mod ticket;
 
@@ -120,6 +121,11 @@ impl Tracker {
             Store::memory().expect("an in-memory database")
         });
         Self::new(Arc::new(store), settings, events, Arc::new(source::Desktop), redact, env)
+    }
+
+    /// The provider of the Brain when it is a cloud model (the owner is asked before it sees his totals), `None` when it is local.
+    pub fn brain_cloud(&self) -> Option<String> {
+        self.env.brain_cloud()
     }
 
     pub fn config(&self) -> settings::TrackerSection {
