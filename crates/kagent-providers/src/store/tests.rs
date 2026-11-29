@@ -25,7 +25,7 @@ fn small(dir: &tempfile::TempDir) -> ProviderStore {
 }
 
 fn row(id: &str) -> ModelEntry {
-    ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None }
+    ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
 }
 
 fn patch(body: &str) -> ProviderPatch {

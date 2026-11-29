@@ -53,7 +53,7 @@ fn six_providers_with_one_key_become_two_and_nothing_is_lost() {
     s.set_secret_sink(sink.clone());
     let m = s.migrate().unwrap();
     let file = s.providers();
-    assert_eq!(file.schema_version, 3);
+    assert_eq!(file.schema_version, 4);
     assert_eq!(file.order, vec!["gemini", "opencode", "opencode-go"], "the new ones stand where the first old ones stood");
     let oc = &file.providers["opencode"];
     assert_eq!((oc.name.as_str(), oc.template_id.as_str(), oc.api_key.as_str()), ("OpenCode", "opencode", "oc-key"));
@@ -81,7 +81,7 @@ fn six_providers_with_one_key_become_two_and_nothing_is_lost() {
     assert!(calls.contains(&"delete opencode-zen-chat".to_string()) && calls.contains(&"put opencode".to_string()), "{calls:?}");
     // The file on disk is the migrated one, and the old one is kept.
     let disk: Value = serde_json::from_slice(&std::fs::read(dir.path().join("providers.json")).unwrap()).unwrap();
-    assert_eq!(disk["schemaVersion"], 3);
+    assert_eq!(disk["schemaVersion"], 4);
     assert!(disk["providers"].get("opencode-zen-chat").is_none());
     let bak: Value = serde_json::from_slice(&std::fs::read(dir.path().join("providers.json.v2.bak")).unwrap()).unwrap();
     assert_eq!(bak, owner_file(), "the backup is the file as it was");
@@ -121,14 +121,14 @@ fn two_different_keys_are_not_merged_and_a_second_run_does_nothing() {
 }
 
 #[test]
-fn a_file_without_opencode_is_only_stamped_and_a_new_file_starts_at_three() {
+fn a_file_without_opencode_is_only_stamped_and_a_new_file_starts_at_four() {
     let dir = tempfile::tempdir().unwrap();
     let s = store(&dir, &v2(vec![provider("gemini", "gemini", "k", "openai-chat-completions", &["a"])]));
     let m = s.migrate().unwrap();
-    assert_eq!((m, s.providers().schema_version), (Migrated::default(), 3));
+    assert_eq!((m, s.providers().schema_version), (Migrated::default(), 4));
     let fresh = tempfile::tempdir().unwrap();
     let s = ProviderStore::load(fresh.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
-    assert_eq!(s.providers().schema_version, 3);
+    assert_eq!(s.providers().schema_version, 4);
     assert_eq!(s.migrate().unwrap(), Migrated::default());
     assert!(!fresh.path().join("providers.json.v2.bak").exists(), "nothing to back up");
 }

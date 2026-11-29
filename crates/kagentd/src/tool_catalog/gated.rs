@@ -106,7 +106,7 @@ async fn tool_declare_gated() {
     store
         .update("ollama", |p| {
             p.models.retain(|m| m.id != "qwen2.5:7b-instruct");
-            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(16_384), max_output_tokens: Some(2_048), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None });
+            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(16_384), max_output_tokens: Some(2_048), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false });
         })
         .unwrap();
     let mut rows: Vec<Row> = Vec::new();
@@ -220,7 +220,7 @@ async fn agent_run_brief_gated() {
     store
         .update("ollama", |p| {
             p.models.retain(|m| m.id != "qwen2.5:7b-instruct");
-            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(16_384), max_output_tokens: Some(2_048), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None });
+            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(16_384), max_output_tokens: Some(2_048), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false });
         })
         .unwrap();
     let search = kagent_core::tools::discover::SearchAccess::default();
