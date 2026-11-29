@@ -379,6 +379,10 @@ impl Agent {
                         ModelDelta::Reasoning(chunk) => {
                             AgentEvent::ReasoningDelta { session_id: sid.clone(), turn_id: tid.clone(), text: chunk }
                         }
+                        ModelDelta::Status(line) => match AgentEvent::keyed_notice("info", line, format!("turn:{tid}:status")) {
+                            AgentEvent::Notice { level, text, key, kind, action, actions, ms, .. } => AgentEvent::Notice { level, text, key, session_id: Some(sid.clone()), kind, action, actions, ms },
+                            other => other,
+                        },
                     };
                     let _ = events.send(ev);
                 }

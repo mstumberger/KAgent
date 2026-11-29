@@ -10,7 +10,8 @@ use super::parse;
 use crate::tool::{Tool, ToolContext, ToolContract, ToolOutput};
 
 fn expand(path: &str) -> String {
-    if let Some(rest) = path.strip_prefix("~/") {
+    // A bare `~` is the home folder too (a model passes it as the default of `search_files`).
+    if let Some(rest) = path.strip_prefix("~/").or_else(|| (path == "~").then_some("")) {
         if let Some(home) = std::env::var_os("HOME") {
             return std::path::Path::new(&home).join(rest).to_string_lossy().to_string();
         }
@@ -339,6 +340,15 @@ mod tests {
     }
 
     /// v0.0.2 section 7: exit 2 is an error of the search, not "no matches".
+    #[test]
+    fn a_bare_tilde_and_a_tilde_path_are_the_home_folder() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(std::path::Path::new(&expand("~")), std::path::Path::new(&home), "the default path of search_files");
+        assert_eq!(expand("~/x"), format!("{}/x", home.trim_end_matches('/')));
+        assert_eq!(expand("~user/x"), "~user/x");
+        assert_eq!(expand("/etc"), "/etc");
+    }
+
     #[test]
     fn search_exit_codes() {
         let none = search_output("x", "/h", &result(1, "", ""), 100);
