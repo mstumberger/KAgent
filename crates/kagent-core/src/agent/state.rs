@@ -143,6 +143,7 @@ impl Agent {
         self.permissions.set_planning(session_id, false);
         self.children.forget(session_id);
         self.notes.forget(session_id);
+        self.clear_found(session_id);
         crate::tools::seen::forget(session_id);
     }
 

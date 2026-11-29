@@ -21,6 +21,7 @@ use crate::tool::ToolRegistry;
 mod calls;
 pub mod children;
 mod config;
+pub mod declare;
 pub mod hooks;
 pub mod title;
 pub(crate) mod state;
@@ -75,6 +76,9 @@ pub struct Agent {
     pub(crate) failing: notice::Failing,
     /// Notes of the daemon into running turns (`notes.rs`).
     pub(crate) notes: notes::Notes,
+    /// `tools.declare` and the tools found with `tool_search`, by session (`declare.rs`).
+    declare: Mutex<Option<declare::DeclareSource>>,
+    found: Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// Who reads images for a Brain (`vision.rs`).
     vision: Mutex<Option<vision::VisionSource>>,
     /// The daemon's routes (`routes.rs`).
@@ -104,6 +108,8 @@ impl Agent {
             hooks: hooks::HookState::new(deps.hooks),
             failing: Default::default(),
             notes: Default::default(),
+            declare: Mutex::new(None),
+            found: Mutex::new(std::collections::HashMap::new()),
             vision: Mutex::new(None),
             routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
@@ -286,13 +292,12 @@ impl Agent {
             }
 
             // The tools of this session: a subagent is offered only those of its profile.
-            let all_tools = self.tools_for(session_id);
-            let n_all = all_tools.len();
-            // The latest user message decides which groups win when not all fit.
+            // The latest user message decides which groups win when not all fit, and which are declared in `core` mode.
             let hint = state.messages.lock().await.iter().rev().find(|m| m.is_user_turn()).map(|m| m.content.clone()).unwrap_or_default();
-            let tools = crate::context::budget_tools(all_tools, config.context_tokens, 0.35, &hint);
-            if tools.len() < n_all && iteration == 1 {
-                tracing::info!(session_id, kept = tools.len(), of = n_all, "small context window: advertising a reduced tool set");
+            let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
+            let tools = self.request_tools(session_id, &hint, config.context_tokens);
+            if tools.len() < n_declared && iteration == 1 {
+                tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
             }
             let tools_chars: usize = tools.iter().map(|t| t.description.len() + t.input_schema.to_string().len()).sum();
             // Plan mode (plan-todo.md section 2), read before every request: the session
@@ -404,6 +409,7 @@ impl Agent {
             let results = self.execute_calls_from(session_id, turn_id, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
             self.push_messages(session_id, state, results).await?;
             self.notes.count_calls(session_id, &calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
+            self.found_by_call(session_id, &calls);
         }
     }
 }

@@ -117,6 +117,8 @@ impl Agent {
                 return Err(e.context(format!("summary of session {session_id} not stored")));
             }
         }
+        // What was found with `tool_search` may be found again (agent-loop.md D.2).
+        self.clear_found(session_id);
         // The next prompt is not the one the provider last counted.
         state.last_input_tokens.store(0, Ordering::Relaxed);
         Ok(text)

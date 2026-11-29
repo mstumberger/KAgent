@@ -123,6 +123,7 @@ mod tests {
                 permission_mode: "ask",
                 now: chrono::Local::now(),
                 brain: "Qwen",
+                declare_core: false,
             });
             let persona = Persona { name: "KAgent".into(), address: address.into(), language: language.into() };
             out.push(instruction::live(&chat, address));

@@ -149,7 +149,7 @@ async fn every_protected_key_is_refused_with_the_reason() {
 const FREE_KEYS: &[&str] = &[
     "chatModel", "fastModel", "fallbackModel", "visionModel", "liveModel", "liveVoice", "maxIterations", "options", "persona", "startWidget", "startup.greeting.enabled", "startup.greeting.text",
     "voice.brain", "voice.toolGroups", "voice.context", "voice.vocabulary", "voice.pauseMedia", "voice.volume", "voice.sttModel", "voice.ttsModel", "voice.ttsVoice",
-    "desktop", "watchers.quietHours", "watchers.spoken", "tasks.deliver", "tasks.timeoutMin", "tasks.maxConcurrent", "skills", "compaction", "memory", "search.engine", "subagents",
+    "desktop", "watchers.quietHours", "watchers.spoken", "tasks.deliver", "tasks.timeoutMin", "tasks.maxConcurrent", "skills", "compaction", "tools", "memory", "search.engine", "subagents",
     "calendar.calendars", "calendar.defaultCalendar", "calendar.defaultDurationMin", "calendar.home", "calendar.travelMarginMin", "calendar.report",
     "screenWatch.enabled", "screenWatch.defaultMinutes", "screenWatch.everySec",
     // The limits the owner types per provider (usage.md section 3.3): a number KAgent counts against, nothing more.
