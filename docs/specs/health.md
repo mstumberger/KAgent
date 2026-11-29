@@ -10,12 +10,13 @@ Code: `kagent_core::health` (`crates/kagent-core/src/health/`), the tool `tools/
 
 ## 1. The tool
 
-`health {action: "scan" | "explain" | "fix", id?, files?}`, group `system`.
+`health {action: "scan" | "explain" | "disk" | "fix", id?, files?}`, group `system`.
 
 | Action | Does | Assessment |
 |---|---|---|
 | `scan` | runs every collector, groups the findings by cause, keeps the report as the last scan | read-only |
 | `explain` | one cause in full (its id), or the last scan's summary when `id` is omitted; scans first when there is none | read-only |
+| `disk` | the file systems and the largest folders under the home (names and sizes), section 7 | read-only |
 | `fix` | the no-root part of ONE cause (`id` required), then the re-check | mutating, destructive, `always_ask` |
 
 - `fix` asks in every permission mode, from chat, voice, Telegram and an outside agent (`tools.md` section 0, `voice-control.md`
@@ -164,7 +165,58 @@ Doctor card keeps its name; the tab is "Health check".)
    `.com.google.Chrome.*`, `rust_mozprofile*`, `scoped_dir*`) AND be owned by the owner AND be held by no process. A folder of another
    owner, a socket or a file in use stays.
 
-## 7. Tests
+## 7. The Disk page (v0.0.3, "A Disk page" of `TODO.md`)
+
+A second tab of **System**: **Disk** (tabs: Overview, Health check, Disk). No new sidebar entry. It shows where the space went and
+offers the cleanup that the health check already has. It writes nothing of its own: the only things it changes are the ones the
+health groups change, after their approval card (section 1, 4 and 6 apply unchanged). A file or a folder is never deleted from the
+usage view; the view offers **Open in the file manager** and **Copy path**.
+
+Code: `kagent_core::health::disk` (file systems), `health/usage.rs` (the usage scan), the tool action `health {action: "disk"}`,
+`crates/kagentd/src/disk_api.rs`, `web/src/views/Disk.tsx`.
+
+**File systems.** `df -B1 --output=source,fstype,size,used,avail,target` through the health runner (niced, 20 s) and `parse_df`
+(a pure parser; real samples). Only disk file systems are listed (`ext2/3/4`, `btrfs`, `xfs`, `f2fs`, `zfs`, `vfat`, `exfat`, `ntfs`,
+`ntfs3`, `fuseblk`, `nfs`, `nfs4`, `cifs`): not `tmpfs`, `devtmpfs`, `proc`, `sysfs`, `overlay`, `squashfs` (snap loop mounts) or `efivarfs`.
+A row: source, type, mount point, size, used, free, percent used. The same rows are the file systems of the agent's `disk` action and
+the bar chart on the page.
+
+**The usage scan** (`health/usage.rs`), of the home folder or a folder below it (a path that is not the home or under it, after
+resolving symlinks, is refused):
+- on a click (`POST /api/disk/scan {path?, depth?}`, depth 1 to 4, default 3), one at a time, `DELETE /api/disk/scan` cancels;
+- the scan thread is niced (19) and put in the idle IO class by `renice` and `ionice` on its thread id, once per scan; it stops at a
+  time limit (default 90 s, `partial: true` and the page says "partial: time limit") and publishes its progress (entries, bytes
+  so far, the folder it is in);
+- it never follows a symlink (a link counts as itself), never crosses into another file system (the device id of an entry is
+  compared with the scan root's), skips an entry that belongs to another user, skips virtual file systems (a path under
+  `/proc`, `/sys`, `/dev`, `/run` and a mount of a virtual type), counts a folder it cannot read as unreadable (listed, not an error),
+  and sizes a file by the blocks it uses (a sparse file of a terabyte that holds nothing counts for what it holds);
+- the result: a tree to the chosen depth (per folder the 24 largest children and an "other" row for the rest), the 20 largest
+  folders at any depth, the 20 largest files, totals (bytes, entries, unreadable, skipped), the time taken. It is kept in memory
+  until the next scan (a restart forgets it);
+- the walk of the guard (`walk.rs`, section 2) is the same code: `size_of` and `largest` stay, the scan adds the tree and the lists.
+
+**The view.** Header: the file systems as bars (mount, used of size, free), the one under the scanned folder marked. Then **Scan the
+home folder** (or **Scan again**, **Cancel** while it runs, with the progress text). The result is a treemap drawn in plain SVG
+(rectangles by size, the squarified layout, coloured by the top-level folder; dark and light), a click on a folder zooms in (one more
+scan of that folder is not needed: the tree has the depth), a breadcrumb zooms out; next to it the list of the largest folders and
+files with size and share. Each row of the lists and each rectangle's side panel has **Open in the file manager** (`POST
+/api/disk/open {path}`: only a folder under the home, `xdg-open`) and **Copy path**. Below: **What can be freed**: the health groups
+that free space (`disk:*`, `ram:leftovers`, `kagent:*`) with their sizes and the same cards (a **Fix...** that asks, the owner
+commands, the reasons), from the last health scan; when there is none, a button **Find what can be freed** runs the health scan
+(`POST /api/health/scan`). There is no "clean all" and no delete in the usage view.
+
+**The agent.** `health {action: "disk"}` (read-only, like `scan` and `explain`): the file systems, and the largest folders under the
+home (the last usage scan when there is one, else the collector of section 2 with its 12 s limit): names and sizes only, no file
+contents. It never starts a cleanup; a cleanup is `health fix`.
+
+**Tests.** `parse_df` on real samples (ext4 and btrfs with subvolumes, a snap mount, a tmpfs, a mount with a space in its name); the
+scan on temporary trees: sizes and the tree, a symlink loop and a link out of the tree (not followed), a second device (faked by a
+device-id function), an unreadable folder, a huge sparse file, another owner's entry (faked by an owner function), a virtual
+path, the time limit, cancel, a root outside the home refused; the tool action's text; the routes; `scripts/test-health-web.py`
+(the Disk tab, dark and light).
+
+## 8. Tests
 
 Parsers on recorded samples (apt, dnf and pacman machines, no `coredumpctl`, no container tool, an empty result, the triage);
 grouping and its words; actions per package manager; every rule of section 6 on temporary folders the test makes (`tempfile`);
