@@ -62,6 +62,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "routing",
     // extension.md section 3: the switch of the browser extension's door; the agent cannot open it.
     "extension",
+    // time-tracker.md section 1: it records what the owner does; he switches it on and widens it on the screen only, and the agent cannot read it.
+    "tracker",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -118,6 +120,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
         ("extension", section::<crate::capture::settings::ExtensionSection>(s, "extension")),
+        ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {

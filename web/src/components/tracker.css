@@ -1,0 +1,80 @@
+/* The chip of the time tracker, next to the screen watch chip (time-tracker.md section 9). */
+.tracker-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 999px;
+  margin: 0 6px 0 0;
+}
+.tracker-chip.paused {
+  border-color: var(--rim-strong);
+  background: rgba(127, 127, 127, 0.08);
+}
+.tracker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.tracker-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tracker-chip svg {
+  color: var(--accent);
+}
+.tracker-chip.paused svg {
+  color: var(--dim);
+}
+.tracker-ticket {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.tracker-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(300px, calc(100vw - 16px));
+  padding: 12px 14px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: default;
+}
+.tracker-chip.compact .tracker-pop {
+  position: fixed;
+  top: 44px;
+  left: 8px;
+  right: 8px;
+  width: auto;
+}
+.tracker-line {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.tracker-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tracker-actions button {
+  width: 100%;
+}
+.tracker-chip.compact .tracker-btn {
+  color: #e6edf3;
+  height: 22px;
+  padding: 0 8px;
+}

@@ -5,6 +5,7 @@ import { quiet } from "./router/quiet";
 import { events, type AgentEvent } from "./events";
 import { notify, pushNotice } from "./components/toasts";
 import { refreshWatch } from "./screenWatch";
+import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
 import { onBackgroundTask } from "./components/work/state";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
@@ -102,10 +103,14 @@ export function handleEvent(ev: AgentEvent) {
       // second GET /api/state.
       if (getStore().state && ev.settings && typeof ev.settings === "object") applySettings(ev.settings as StateView["settings"]);
       else void refreshState();
+      void refreshTracker();
       break;
     case "screenWatchChanged":
       // Only the daemon says whether a watch runs: any state but `watching` is the end.
       set({ watch: ev.watch && ev.watch.state === "watching" ? ev.watch : null });
+      break;
+    case "trackerChanged":
+      void refreshTracker();
       break;
     case "notice":
       pushNotice(ev);
@@ -132,8 +137,9 @@ export function handleEvent(ev: AgentEvent) {
 export function init() {
   events.on(handleEvent);
   events.start(api.wsUrl);
-  void refreshState();
   void refreshWatch();
+  // The tracker is asked only when the settings say it is on: a window of an owner who never switched it on never asks.
+  void refreshState().then(() => refreshTracker());
   void refreshSkills();
   void refreshModels(true);
   void readUsage();
