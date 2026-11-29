@@ -199,6 +199,7 @@ first three are done first.
   search of Hugging Face with a dialog of the model's details and files, download
   with resume and checksum into a folder the owner chooses (default `~/models`), and
   registration with the local runtime so the model can be used at once.
+  Built: M1 to M3 on `v0.0.3-b` (`docs/specs/local-models.md` sections 8 to 17: every card and three ways a model fits, `models.dir`, downloads with resume and checksum, Hub search and dialog, the owner's list, Ollama registration, a llama-server on demand, measured speed); nothing was downloaded or run for real.
 - [ ] Training (a new Settings tab): distill a skill into a local model. The owner
   picks a teacher (any model KAgent can call), a student that this machine can train,
   the sources of tasks and a name; KAgent generates samples within a budget, keeps
