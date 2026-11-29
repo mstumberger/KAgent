@@ -124,6 +124,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/providers", get(api::list_providers).post(api::add_provider))
         .route("/providers/order", put(api::provider_order))
         .route("/providers/{id}", put(api::update_provider).delete(api::delete_provider))
+        .route("/providers/{id}/credentials", get(crate::credentials_api::list_credentials).post(crate::credentials_api::add_credential))
+        .route("/providers/{id}/credentials/{name}", delete(crate::credentials_api::remove_credential))
         .route("/providers/{id}/fetch-models", post(api::fetch_models))
         .route("/providers/{id}/test", post(api::test_provider))
         .route("/models", get(api::list_models))

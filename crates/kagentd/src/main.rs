@@ -13,6 +13,7 @@ mod gitref;
 mod tickets;
 mod background_api;
 mod compact_api;
+mod credentials_api;
 mod rounded;
 mod tasks;
 mod todo_api;

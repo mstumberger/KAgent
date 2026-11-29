@@ -1,7 +1,9 @@
 //! ProviderStore: the single owner of providers.json (config.md section 4).
 
+mod credentials;
 mod migrate;
 mod patch;
+mod resolve;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -17,6 +19,7 @@ use crate::discovery::correct_roles;
 use crate::rules::{resolve, ModelConfig};
 
 pub use migrate::Migrated;
+pub use credentials::{split_account, valid_name, RouteSource, ROUTE_PROVIDER};
 pub use patch::{ModelAdd, ModelChange, ProviderPatch, Refused};
 
 /// `providers.json` version 3 (models.md section 15.1): the split OpenCode providers are one.
@@ -29,6 +32,8 @@ pub struct ProviderStore {
     file: RwLock<ProvidersFile>,
     catalog: BuiltinCatalog,
     secrets: RwLock<Option<std::sync::Arc<dyn SecretSink>>>,
+    /// The daemon's routes (routes.md section 2): a route name to its ordered concrete refs.
+    routes: RwLock<Option<RouteSource>>,
 }
 
 /// A model reference `"<providerId>::<modelId>"` split into its parts.
@@ -60,9 +65,24 @@ pub struct ResolvedModel {
     pub provider: ProviderEntry,
     pub model: ModelEntry,
     pub config: ModelConfig,
+    /// The named credential whose key `provider.api_key` holds (routes.md section 4); none: the provider's own.
+    pub credential: Option<String>,
 }
 
 impl ResolvedModel {
+    /// What counters and limits are kept under: the provider's id, or `<id>#<credential>` (usage.md section 11).
+    pub fn account(&self) -> String {
+        match &self.credential {
+            Some(name) => format!("{}#{name}", self.provider.id),
+            None => self.provider.id.clone(),
+        }
+    }
+
+    /// The key to send is there, or the provider is a local one that needs none.
+    pub fn has_key(&self) -> bool {
+        !self.provider.api_key.is_empty() || crate::local::is_local_url(&self.provider.api.base_url)
+    }
+
     /// A free model that answers only inside its vendor's own client, and has not answered this owner's key (models.md section 15).
     pub fn locked(&self) -> bool {
         self.model.details.as_ref().is_some_and(|d| d.locked())
@@ -106,7 +126,7 @@ impl ProviderStore {
             }
             file.schema_version = ROLES_VERSION;
         }
-        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None) })
+        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None) })
     }
 
     /// Version 3 (models.md section 15.1), once, after the keys are back in memory (the keyring is read after the load, and the
@@ -164,7 +184,6 @@ impl ProviderStore {
         let sink = self.secrets.read().unwrap().clone();
         let (bytes, path) = {
             let mut file = self.file.write().unwrap();
-            let mut on_disk = file.clone();
             if let Some(sink) = &sink {
                 for (id, p) in file.providers.iter_mut() {
                     if p.api_key.is_empty() && p.api_key_ref.is_none() {
@@ -177,13 +196,30 @@ impl ProviderStore {
                         sink.put(id, &p.api_key);
                     }
                 }
-                for (id, p) in on_disk.providers.iter_mut() {
-                    p.api_key_ref = file.providers[id].api_key_ref.clone();
+                for (provider, list) in file.credentials.iter_mut() {
+                    for c in list.iter_mut() {
+                        if c.api_key.is_empty() && c.api_key_ref.is_none() {
+                            continue;
+                        }
+                        let id = credentials::keyring_id(provider, &c.name);
+                        c.api_key_ref = Some(SECRET_SERVICE.into());
+                        if c.api_key.is_empty() {
+                            sink.delete(&id);
+                        } else {
+                            sink.put(&id, &c.api_key);
+                        }
+                    }
                 }
             }
+            let mut on_disk = file.clone();
             for p in on_disk.providers.values_mut() {
                 if p.api_key_ref.as_deref() == Some(SECRET_SERVICE) {
                     p.api_key.clear();
+                }
+            }
+            for c in on_disk.credentials.values_mut().flatten() {
+                if c.api_key_ref.as_deref() == Some(SECRET_SERVICE) {
+                    c.api_key.clear();
                 }
             }
             (serde_json::to_vec_pretty(&on_disk)?, self.path.clone())
@@ -337,7 +373,14 @@ impl ProviderStore {
         let mut file = self.file.write().unwrap();
         file.order.retain(|o| o != id);
         let removed = file.providers.remove(id).ok_or_else(|| anyhow::anyhow!("unknown provider {id}"))?;
+        let credentials = file.credentials.remove(id).unwrap_or_default();
         drop(file);
+        // Their keys leave the keyring with the provider.
+        if let Some(sink) = self.secrets.read().unwrap().as_ref() {
+            for c in credentials.iter().filter(|c| c.api_key_ref.as_deref() == Some(SECRET_SERVICE)) {
+                sink.delete(&credentials::keyring_id(id, &c.name));
+            }
+        }
         // The keyring entry would otherwise outlive the provider.
         if removed.api_key_ref.as_deref() == Some(SECRET_SERVICE) {
             if let Some(sink) = self.secrets.read().unwrap().as_ref() {
@@ -375,50 +418,6 @@ impl ProviderStore {
             resolve(&self.catalog, &model.id, api.as_str(), &provider.api.base_url, &provider.template_id, &layered, smart)
         };
         (at(&ModelConfigPatch::default(), true), at(&model.config, model.smart))
-    }
-
-    /// Resolve `"<providerId>::<modelId>"` into provider + model + full config.
-    pub fn resolve(&self, model_ref: &str) -> anyhow::Result<ResolvedModel> {
-        let (pid, mid) = split_ref(model_ref).ok_or_else(|| {
-            anyhow::anyhow!("model reference must be <providerId>::<modelId>, got '{model_ref}'")
-        })?;
-        let file = self.file.read().unwrap();
-        let provider = file
-            .providers
-            .get(pid)
-            .ok_or_else(|| anyhow::anyhow!("unknown provider '{pid}' in '{model_ref}'"))?;
-        let model = provider
-            .models
-            .iter()
-            .find(|m| m.id == mid)
-            .ok_or_else(|| anyhow::anyhow!("provider '{pid}' has no model '{mid}'"))?;
-        let config = self.configs(provider, model).1;
-        Ok(ResolvedModel { provider: provider.clone(), model: model.clone(), config })
-    }
-
-    /// The model a text turn may use: it exists, is enabled, has role `chat`, and its
-    /// provider is enabled (models.md section 2). `None` for anything else.
-    pub fn usable(&self, model_ref: &str) -> Option<ResolvedModel> {
-        let r = self.resolve(model_ref).ok()?;
-        (r.provider.enabled && r.model.enabled && r.model.roles.iter().any(|role| role == "chat") && !r.locked()).then_some(r)
-    }
-
-    /// Why `model_ref` cannot answer a text turn, or `None` when it can (it agrees with
-    /// `usable`): "unknown model", "provider switched off", "model switched off" or
-    /// "not a chat model" (picker.md section 3).
-    pub fn unusable(&self, model_ref: &str) -> Option<&'static str> {
-        let Ok(r) = self.resolve(model_ref) else { return Some("unknown model") };
-        if !r.provider.enabled {
-            Some("provider switched off")
-        } else if !r.model.enabled {
-            Some("model switched off")
-        } else if !r.model.roles.iter().any(|role| role == "chat") {
-            Some("not a chat model")
-        } else if r.locked() {
-            Some(FREE_LOCKED)
-        } else {
-            None
-        }
     }
 
     /// All enabled models of enabled providers with their resolved config, in `order` order.
@@ -473,6 +472,7 @@ impl ProviderStore {
             "api": p.api,
             "apiKeyMasked": mask_key(&p.api_key),
             "hasKey": !p.api_key.is_empty(),
+            "credentials": self.credentials(&p.id),
             "models": models,
             "modelsFetchedAt": p.models_fetched_at,
             "lastError": p.last_error,

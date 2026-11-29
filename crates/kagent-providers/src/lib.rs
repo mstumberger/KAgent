@@ -18,4 +18,4 @@ pub use client::ProvidersClient;
 pub use config::{ApiType, ProviderEntry, Template};
 pub use local::is_local_url;
 pub use rules::ModelConfig;
-pub use store::{split_ref, ProviderStore, SecretSink};
+pub use store::{split_account, split_ref, ProviderStore, SecretSink};
