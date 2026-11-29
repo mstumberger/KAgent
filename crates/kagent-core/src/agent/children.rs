@@ -27,6 +27,11 @@ mod run;
 mod steer;
 
 pub(crate) use registry::{Children, Restriction};
+/// The most one model answer of a worker may hold (tokens): a planner or reviewer writes a plan or a verdict, an implementer a report.
+pub const WORKER_READ_ONLY_MAX_OUTPUT: u64 = 2_048;
+pub const WORKER_MAX_OUTPUT: u64 = 8_192;
+/// A worker's model request that does not end in this long fails the worker with that reason.
+pub const WORKER_REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
 /// Tools only a worker of a run has: offered to it, and refused to every other session when they run.
 pub const WORKER_ONLY: [&str; 2] = ["report_progress", "ask"];
 pub use external::{coder_job_text, report_line, CoderEnd, CoderJob, CoderLauncher, CoderMeta, CoderMode, CoderProfile, CoderRequest, CoderTool, JOB_RULES};

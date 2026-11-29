@@ -26,12 +26,15 @@ pub(crate) struct Restriction {
     pub child: bool,
     /// A worker of a workflow run: it has `report_progress` and `ask`.
     pub worker: bool,
+    /// The planner of a run: a worker with no task, so `report_progress` has nothing to record for it (it has `ask`).
+    pub planner: bool,
 }
 
 impl Restriction {
     pub(crate) fn allows(&self, tool: &str) -> bool {
         !(self.child && ORCHESTRATION.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
+            && !(self.planner && tool == "report_progress")
             && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
     }
 }
@@ -162,6 +165,9 @@ impl Children {
         };
         if WORKER_ONLY.contains(&tool) && !r.worker {
             return Some(format!("{tool} is for a worker of a workflow run"));
+        }
+        if r.planner && tool == "report_progress" {
+            return Some("the planner has no task to report progress on: write the plan".into());
         }
         if r.child && ORCHESTRATION.contains(&tool) {
             return Some("a subagent cannot start or manage subagents: do the work with your own tools and end with a complete answer".into());
@@ -454,7 +460,7 @@ mod mcp_tests {
 
     #[test]
     fn a_subagent_has_the_tools_of_an_mcp_server_only_when_its_groups_name_the_server() {
-        let free = Restriction { groups: None, read_only: false, child: true, worker: false };
+        let free = Restriction { groups: None, read_only: false, child: true, worker: false, planner: false };
         assert!(free.allows("system_info") && !free.allows("mcp__files__read"), "no group list: every enabled built-in group, no server");
         let named = Restriction { groups: Some(vec!["mcp__files".into()]), ..free };
         assert!(named.allows("mcp__files__read") && !named.allows("mcp__other__read") && !named.allows("system_info"));

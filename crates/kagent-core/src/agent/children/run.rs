@@ -91,6 +91,11 @@ impl Agent {
                 }
             }
         }
+        // A worker of a run cannot run on for minutes: its answer is capped (a small model once wrote 15000 tokens of calls).
+        if let Some(r) = self.restriction(session_id).filter(|r| r.worker) {
+            let cap = if r.read_only { WORKER_READ_ONLY_MAX_OUTPUT } else { WORKER_MAX_OUTPUT };
+            config.options.max_output_tokens = Some(config.options.max_output_tokens.map_or(cap, |n| n.min(cap)));
+        }
         config.max_iterations = job.max_iterations.max(1);
         config.system_prompt.push_str(&job.block);
     }
@@ -137,7 +142,7 @@ impl Agent {
         // the engine's flag for its own session id, without the prompt block of plan mode.
         self.state(&id).await?;
         self.permissions.set_planning(&id, parent.planning);
-        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker };
+        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER };
         self.children.restrict(&id, restriction);
         let view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         let job = Job {

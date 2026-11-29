@@ -369,7 +369,11 @@ impl Agent {
                     let _ = events.send(ev);
                 }
             });
-            let response = self.model.complete(request, tx, cancel.clone()).await;
+            let limit = self.restriction(session_id).is_some_and(|r| r.worker).then_some(children::WORKER_REQUEST_LIMIT);
+            let response = match limit {
+                Some(limit) => tokio::time::timeout(limit, self.model.complete(request, tx, cancel.clone())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("the model did not answer in {} s (a worker's request is limited)", limit.as_secs()))),
+                None => self.model.complete(request, tx, cancel.clone()).await,
+            };
             let _ = forward.await;
             // A full or overloaded model (compaction.md section 1): compacted once and retried, then the fallback.
             if let Err(e) = &response {
