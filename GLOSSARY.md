@@ -96,6 +96,10 @@ for KAgent.
 
 ## Time
 
+**Time tracker**:
+The optional part of KAgent that records which window the owner works in, only on the owner's machine and only after he turns it on on the screen. Off by default; it shows a chip while it records.
+_Avoid_: spy, monitor
+
 **Activity**:
 One recorded fact about what the owner did at a moment: a focused window, a commit, a
 call, a chat, a prompt to an agent.
@@ -114,7 +118,7 @@ estimated, logged or not.
 _Avoid_: entry, time entry
 
 **Work folder**:
-A folder the owner declared as work: everything under it is tracked as work.
+A folder the owner declared as work: everything under it is tracked as work, and with work folders set everything else is recorded as "outside work" with no title.
 
 ## Models
 
