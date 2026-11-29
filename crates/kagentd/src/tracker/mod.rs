@@ -2,6 +2,7 @@
 //! `<data>/tracker.sqlite`. `engine.rs` is one tick of it (the rules, over a `Source` that the tests script), `store.rs` the file,
 //! `source.rs` the desktop, `http.rs` the routes. Off by default; the agent can neither start nor read it.
 
+pub mod blocks;
 pub mod context;
 pub mod engine;
 pub mod http;
@@ -203,7 +204,10 @@ impl Tracker {
     pub fn day(&self, date: Option<&str>) -> Result<Value, String> {
         let (date, from, to) = day_bounds(date)?;
         let activities = self.store.between(from, to).map_err(|e| e.to_string())?;
-        Ok(json!({"date": date, "activities": activities}))
+        let cfg = self.config();
+        let blocks = blocks::blocks(&activities, i64::from(cfg.block_gap_min) * 60, i64::from(cfg.min_block_min) * 60);
+        let work: i64 = blocks.iter().filter(|b| b.kind == Kind::Work).map(|b| b.seconds).sum();
+        Ok(json!({"date": date, "blocks": blocks, "workSeconds": work}))
     }
 
     /// The status as the window reads it: no title, no detail of what is open.

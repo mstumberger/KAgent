@@ -55,11 +55,33 @@ pub struct View {
     pub pulse: bool,
     /// The session was started by Listen on start (voice.md section 14.4).
     pub at_login: bool,
+    /// The time tracker: it records, or it is paused (time-tracker.md section 1, P14).
+    pub tracker: Tracking,
+}
+
+/// What the tray says of the time tracker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tracking {
+    #[default]
+    Off,
+    Recording,
+    Paused,
+}
+
+impl From<&crate::tracker::engine::State> for Tracking {
+    fn from(s: &crate::tracker::engine::State) -> Self {
+        use crate::tracker::engine::State;
+        match s {
+            State::Recording | State::NoWindow | State::Idle | State::Locked => Self::Recording,
+            State::Paused => Self::Paused,
+            _ => Self::Off,
+        }
+    }
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { voice: String::new(), muted: false, speaking: false, volume: 0.6, alerts: 0, mode: Mode::Hidden, full: false, permission: Default::default(), pulse: false, at_login: false }
+        Self { voice: String::new(), muted: false, speaking: false, volume: 0.6, alerts: 0, mode: Mode::Hidden, full: false, permission: Default::default(), pulse: false, at_login: false, tracker: Tracking::Off }
     }
 }
 
@@ -97,6 +119,11 @@ impl View {
         }
         if self.alerts > 0 {
             t.push_str(&format!(", {} open alerts", self.alerts));
+        }
+        match self.tracker {
+            Tracking::Recording => t.push_str(", tracking time"),
+            Tracking::Paused => t.push_str(", time tracking paused"),
+            Tracking::Off => {}
         }
         t
     }
@@ -387,6 +414,7 @@ pub async fn start(st: Arc<AppState>) -> bool {
                 permission: st2.settings.read().unwrap().permission_mode,
                 pulse: false,
                 at_login: st2.listen_start.at_login(),
+                tracker: Tracking::from(&st2.tracker.state()),
             };
             // Only the listening look animates; other states repaint only on change.
             view.pulse = pulse && view.look() == Look::Listening;
@@ -414,6 +442,19 @@ mod tests {
         assert_eq!(v("error", false, false).look(), Look::Error);
         assert_eq!(v("live", false, false).tooltip(), "KAgent: listening (40% volume), 2 open alerts");
         assert_eq!(v("live", false, false).volume_index(), 1);
+    }
+
+    #[test]
+    fn the_tray_says_tracking_time() {
+        let tracking = |t| View { tracker: t, ..v("", false, false) }.tooltip();
+        assert_eq!(tracking(Tracking::Recording), "KAgent: not listening (right click: Listen), 2 open alerts, tracking time");
+        assert_eq!(tracking(Tracking::Paused), "KAgent: not listening (right click: Listen), 2 open alerts, time tracking paused");
+        assert_eq!(tracking(Tracking::Off), v("", false, false).tooltip(), "nothing is said while it is off");
+        use crate::tracker::engine::State;
+        assert_eq!(Tracking::from(&State::Recording), Tracking::Recording);
+        assert_eq!(Tracking::from(&State::Paused), Tracking::Paused);
+        assert_eq!(Tracking::from(&State::Off), Tracking::Off);
+        assert_eq!(Tracking::from(&State::OutsideHours), Tracking::Off, "nothing is recorded outside the work hours");
     }
 
     #[test]
