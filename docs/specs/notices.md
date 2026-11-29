@@ -74,3 +74,12 @@ Two additions to the notice, both optional, so every toast above looks and behav
 - `ms` is also read for an `error` toast (which stays until closed when it has none): the failure of a model test goes after 8 s.
 
 A toast ends by its timer or its close button as before (`onEnd`). The page's own code may close a toast by key (`dismissKey`).
+
+## 5. More buttons and a time (v0.0.3, 2026-11-30; the time tracker, `time-tracker.md`)
+
+Two more optional fields of the notice, so every toast above looks and behaves as before.
+
+- `actions: [{label, path, body}]`: more buttons after `action`. Each posts its `body` to its `path` like `action`; the toast closes when the answer is a success, and a
+  refusal is a notice of its own while the toast stays. The question "You seem to be on KA-31 now. Switch the timer?" (key `tracker:switch`) has Switch, Stay and
+  Not work; a break reminder (key `tracker:break:<rule>`) has Done, Snooze 10 min and Not now.
+- `ms`: how long the toast stays, as the page's own `ms` (an info toast has 6 s without it). The question stays 10 minutes, a reminder 2 minutes.

@@ -963,3 +963,31 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 8. **[auto]** `scripts/test-extension-web.py`, dark and light: the pairing card (empty list, the code and its countdown, the code leaves after a pairing, the list, Revoke asks first and revokes, the switch disables Show a code), 700x500.
 9. The owner (not verified by the stage agent: the extension was never loaded in his real browser): load `extension/dist` unpacked in Brave (`extension/README.md`), pair it, select text on a page and use Send to KAgent and Quick ticket; pick a table with the picker; Ask now with a cloud Brain and read the
    provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.
+
+
+## S-tracker The time tracker, K1 and K2 (time-tracker.md)
+1. **[auto]** Platform parsers (`kagent-core platform/active.rs`): the active window id of `xprop`, its properties (a title with quotes, a missing `_NET_WM_NAME`, the
+   class from `WM_CLASS`), `xprintidle`, Mutter's idle time; which sessions can be read (X11 of any desktop; GNOME on Wayland; no other Wayland).
+2. **[auto]** The sampler on a fake desktop and a fake clock (`tracker/tests/engine.rs`): off by default and nothing read; consecutive samples are one activity and a switch
+   touches; nothing is read or stored while locked, idle (the activity ends when the idle began), paused or after a suspend; a session that cannot be read records
+   nothing, says why and is asked again after a minute; a pause survives a restart; a title is redacted, then cut.
+3. **[auto]** Scope (`tests/scope.rs`, `context/tests.rs`): work hours and a hand start; an excluded application or title is stored with no title and no name; outside a work
+   folder no title is stored; a terminal's folder and branch from a scripted `/proc`; an IDE project from the title for JetBrains, VS Code, Cursor, Sublime; "forget the last
+   N minutes" removes exactly those; retention deletes old rows (also while it is off, and 0 keeps); the URL column stays empty; "Delete everything" needs the confirmation;
+   the module has no network code.
+4. **[auto]** Privacy at the doors: the `settings` tool cannot set or read `tracker` (`settings_tool/tests.rs`), the file tools cannot read `tracker.sqlite`
+   (`agent/hooks/protect/tests.rs`), no title in the status, the totals or the `time` tool (`tests/tool.rs`), the tool asks first when the Brain is a cloud model.
+5. **[auto]** Blocks (`blocks/tests.rs`) and attribution (`attribution/tests.rs`): gaps, a short visit absorbed or left out, outside and excluded time as blocks of their
+   own; a ticket from the branch, then the title, then the project's in-progress ticket, else none; the owner's decision wins for its project and evidence.
+6. **[auto]** The switching question (`switch/tests.rs`, `tests/attend.rs`): asked once after the set time, not more often than the interval, never while a call is
+   detected and asked when it ends, Switch, Stay and Not work with their effects, spoken only with both switches on and never in a call.
+7. **[auto]** Breaks (`breaks/tests.rs`, `tests/breaks.rs`): stretch after 50 minutes and not before, 5 minutes away start it over, eyes every 20, lunch from 12:00 unless a
+   break of 20 minutes since 11:00, the end of the day and the overtime note once, each switched off, once per 30 minutes, snooze and three in a row, Done, Not now;
+   delivery as a notice with three buttons and a desktop notification; spoken only when switched on and a voice exists; quiet in a call.
+8. **[auto]** `scripts/test-tracker-web.py`, dark and light: the chip (tracking, paused, hidden when off, outside the hours or unavailable, in every view, cannot be closed),
+   its popover (Pause, Resume, Forget), the page (switch, state and session line, hours, lists, current ticket, switching, breaks, data, Today and its deletes), the
+   question and the reminders as toasts with their buttons, the ticket's "Time today".
+9. The owner (not verified by the stage agent: the real desktop was never sampled): switch it on in Settings -> Time tracker on your own session; watch the chip;
+   work in a terminal and an IDE inside a work folder and open Today; lock the screen and see that nothing is recorded; open a private window; on KDE Wayland read
+   "not available on this session"; ask the chat "how long did I work on KA-31 today?" with a local Brain and with a cloud Brain (the card names the provider).
+

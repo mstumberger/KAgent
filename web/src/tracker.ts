@@ -2,6 +2,7 @@
 // the page has no way to hide it while the tracker records. The status has no window title and no detail of what is open.
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
+import { getStore } from "./store";
 
 export type TrackerState = "off" | "paused" | "outsideHours" | "locked" | "idle" | "noWindow" | "recording" | "unavailable";
 
@@ -63,6 +64,11 @@ function set(view: TrackerView | null) {
 
 /** The status, from `GET /api/tracker`: at the start, on `trackerChanged` and from time to time in case an event was missed. */
 export async function refreshTracker() {
+  // Off in the settings: nothing to ask, and the chip is gone.
+  if (!getStore().state?.settings?.tracker?.enabled) {
+    if (current) set(null);
+    return;
+  }
   try {
     set(await api.get<TrackerView>("/api/tracker"));
   } catch {
