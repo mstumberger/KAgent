@@ -17,6 +17,8 @@ const PLACE: Record<PlaceClass, { label: string; tone: BadgeTone }> = {
 export interface DialogActions {
   busy: boolean;
   download: (repo: string, file: string) => void;
+  addToList: (repo: string, file: string | null) => void;
+  inList: boolean;
   close: () => void;
 }
 
@@ -61,6 +63,9 @@ export default function ModelDialog({ repo, error, actions }: { repo: RepoView |
               Open on huggingface.co
             </a>
             <span className="spacer" />
+            <button type="button" disabled={actions.busy || actions.inList} onClick={() => actions.addToList(repo.id, repo.files.find((f) => f.recommended)?.file ?? null)}>
+              {actions.inList ? "In my list" : "Add to my list"}
+            </button>
           </>
         )
       }

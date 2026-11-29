@@ -17,6 +17,8 @@ pub mod library_http;
 pub mod manage;
 pub mod ollama;
 pub mod placement;
+pub mod picks;
+pub mod picks_http;
 pub mod pull;
 pub mod settings;
 pub mod tool;
@@ -28,6 +30,8 @@ mod tests_download;
 mod tests_hub;
 #[cfg(test)]
 mod tests_library;
+#[cfg(test)]
+mod tests_picks;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]

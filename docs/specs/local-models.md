@@ -262,8 +262,11 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 ## 12. The owner's list (M2) and registering a model (M3)
 
 - `<config>/models/picks.json` (`config.md` section 19): `{schemaVersion: 1, picks: [{repo, file,
-  note, sizeMb, license, sparse, addedAt}]}`; routes `GET/POST /api/local-models/picks`,
-  `PATCH/DELETE /api/local-models/picks/:index`. **Add to my list** on a search hit or the dialog;
+  note, sizeMb, license, sparse, addedAt}]}`; routes `GET`, `POST {repo, file?, note?}`, `PUT {repo, note}` and
+  `DELETE {repo}` on `/api/local-models/picks`, and `POST /api/local-models/picks/seed`. A pick is keyed by its
+  repository and holds `files: [{file, sizeMb, label}]` (the file kept when it was added, or the ones the
+  suggestions were sized for: `12 GB`, `24 GB`); adding looks the repository up on the Hub and refuses a
+  name that is not there. **Add to my list** on a search hit or the dialog;
   Remove; the note is edited in place. A row shows size and placement; the speed says
   "speed: not measured yet" until section 14. It is a list of the owner's, empty on a new
   install; the button "Add the verified suggestions" fills it from `config/model-picks.seed.json`
@@ -362,3 +365,43 @@ gated repository asks for a token and the token is in no answer and no log; the 
 (no tool output, no prompt); no tool starts a download and `models.dir` is a protected key; the Modelfile
 text; the `llama-server` argument list per case; `llama-server` not installed; measured speed replaces
 "not measured yet". Web: `scripts/test-local-models-web.py` (dark and light) on the mock.
+
+## 17. The verification of the owner's list (2026-11-29)
+
+The owner's paste of 2026-11-28 (plan section 5) was looked up on the Hub with 35 unauthenticated GET requests
+to `https://huggingface.co/api/...` (search by name, then `?blobs=true` for the repository found; never a weight
+file). Rules: a name matches when its tokens are all in the repository id; where the paste names an author, that
+author's repository; otherwise the most downloaded match. A file is recommended for "one 12 GB card" when
+`size + 10 %` fits `12288 - 1024` MB, and for "two 12 GB cards" when it fits `2 x (12288 - 1024)` MB; the
+largest such file that is not full precision and not one part of a split set. Sizes are in GiB.
+
+| Plan entry | Repository found | Licence | File for one 12 GB card | File for two 12 GB cards |
+|---|---|---|---|---|
+| C. Gemma 4 12B QAT Heretic | `mradermacher/gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3-i1-GGUF` | apache-2.0 | `gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3.i1-Q4_1.gguf`, 7.1 GiB | `gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3.i1-Q4_1.gguf` (same file), 7.1 GiB |
+| D. Llama 3.1 8B Abliterated | `mradermacher/Llama-3.1-8B-Instruct-abliterated-bf16-public-i1-GGUF` | llama3.1 | `Llama-3.1-8B-Instruct-abliterated-bf16-public.i1-Q6_K.gguf`, 6.1 GiB | `Llama-3.1-8B-Instruct-abliterated-bf16-public.i1-Q6_K.gguf` (same file), 6.1 GiB |
+| E. GLM-4.7-Flash abliterated 12GB quants | `cognitivers/GLM-4.7-Flash-abliterated-12GB-GGUF` | mit | none fits | `GLM-4.7-Flash-abliterated.Q4_K-SPLIT.gguf`, 16.9 GiB |
+| F. Qwen3-VL-8B-GLM-4.7-Flash-Heretic | `mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF` | apache-2.0 | `Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q8_0.gguf`, 8.1 GiB | `Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q8_0.gguf` (same file), 8.1 GiB |
+| G. Gemma 4 26B-A4B (mradermacher) | `mradermacher/gemma-4-26B-A4B-it-ultra-uncensored-heretic-i1-GGUF` | apache-2.0 | `gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-Q2_K_S.gguf`, 9.9 GiB | `gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-Q5_K_M.gguf`, 17.8 GiB |
+| H. Qwen3-Coder-30B-A3B-IT-Heretic (TitleOS) | `TitleOS/Qwen3-Coder-30B-A3B-IT-Heretic-Q5_K_S-GGUF` | apache-2.0 | none fits | `qwen3-coder-30b-a3b-it-heretic-q5_k_s.gguf`, 19.6 GiB |
+| I. Huihui-Qwen3.8-27B-abliterated-GGUF | `huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF` | apache-2.0 | `Huihui-Qwen3.8-27B-abliterated-Swift-1.5-GSQ-RCO-IQ3_XXS-mtp.gguf`, 9.7 GiB | `Huihui-Qwen3.8-27B-abliterated-Q4_K_L.gguf`, 19.5 GiB |
+| J. Gemma 4 31B Heretic | `mradermacher/gemma-4-31B-it-ARA-heretic-GGUF` | apache-2.0 | none fits | `gemma-4-31B-it-ARA-heretic.Q5_K_S.gguf`, 19.8 GiB |
+| K. Gemma 4 26B-A4B Heretic/QAT | `llmfan46/gemma-4-26B-A4B-it-ultra-uncensored-heretic-GGUF` | apache-2.0 | none fits | `gemma-4-26B-A4B-it-ultra-uncensored-heretic-Q5_K_M.gguf`, 17.8 GiB |
+| L. Dolphin-Mistral 24B | `bartowski/cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-GGUF` | apache-2.0 | `cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-IQ3_M.gguf`, 9.9 GiB | `cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-Q6_K_L.gguf`, 18.3 GiB |
+| M. huihui_ai/glm-4.7-flash-abliterated | `mradermacher/Huihui-GLM-4.7-Flash-abliterated-GGUF` | mit | none fits | `Huihui-GLM-4.7-Flash-abliterated.Q5_K_M.gguf`, 19.8 GiB |
+
+**Not found under this name** (nothing is guessed; they are not in `config/model-picks.seed.json`):
+
+- A. "Gemma 4 Abliterated 9B": searched `gemma-4-9b-abliterated` (GGUF): the hits were Gemma 2 9B only.
+- B. "Qwen 3.6 14B Abliterated Q4_K_M" (`richardyoung/qwen3-14b-abliterated` is an Ollama name): searched
+  `qwen3-14b-abliterated`: the Hub has Qwen3-14B abliterated (`bartowski/huihui-ai_Qwen3-14B-abliterated-GGUF`,
+  `mradermacher/Qwen3-14B-abliterated-GGUF` and others), a different name from "Qwen 3.6"; not taken for it.
+
+**Found, not added**: the four that the paste lists as not fitting this machine exist on the Hub:
+`unsloth/Qwen3-Coder-Next-GGUF` (its smallest quantisation set is 17.6 GiB, which would fit two 12 GB cards, so
+"does not fit" is not confirmed for it), `bartowski/ArliAI_GLM-4.5-Air-Derestricted-GGUF`, `unsloth/GLM-5.3-GGUF`
+(smallest set 201.8 GiB) and `unsloth/DeepSeek-V4.1-Flash-1017-GGUF` (sizes of the sets not worked out). Their
+files are split sets, which this version does not download, so they are not suggestions.
+
+Where the paste named a repository on Ollama (`mannix/llama3.1-8b-abliterated`, `huihui_ai/glm-4.7-flash-abliterated`)
+the Hub's repository of the same name is taken (D, M); the choice among several matches is the owner's to confirm.
+The speed and score claims of the paste are not copied: a row says "speed: not measured yet".

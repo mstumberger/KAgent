@@ -1,0 +1,164 @@
+{
+ "schemaVersion": 1,
+ "note": "Entries of the owner's list (2026-11-28) that were found on the Hugging Face Hub on 2026-11-29, by repository, file and size. Speed and score claims are not part of this file.",
+ "picks": [
+  {
+   "repo": "mradermacher/gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3-i1-GGUF",
+   "note": "Gemma 4 12B QAT Heretic",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3.i1-Q4_1.gguf",
+     "sizeMb": 7303,
+     "label": "12 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "mradermacher/Llama-3.1-8B-Instruct-abliterated-bf16-public-i1-GGUF",
+   "note": "Llama 3.1 8B Abliterated",
+   "license": "llama3.1",
+   "files": [
+    {
+     "file": "Llama-3.1-8B-Instruct-abliterated-bf16-public.i1-Q6_K.gguf",
+     "sizeMb": 6291,
+     "label": "12 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "cognitivers/GLM-4.7-Flash-abliterated-12GB-GGUF",
+   "note": "GLM-4.7-Flash abliterated 12GB quants",
+   "license": "mit",
+   "files": [
+    {
+     "file": "GLM-4.7-Flash-abliterated.Q4_K-SPLIT.gguf",
+     "sizeMb": 17335,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF",
+   "note": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q8_0.gguf",
+     "sizeMb": 8307,
+     "label": "12 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "mradermacher/gemma-4-26B-A4B-it-ultra-uncensored-heretic-i1-GGUF",
+   "note": "Gemma 4 26B-A4B (mradermacher)",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-Q2_K_S.gguf",
+     "sizeMb": 10133,
+     "label": "12 GB"
+    },
+    {
+     "file": "gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-Q5_K_M.gguf",
+     "sizeMb": 18247,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "TitleOS/Qwen3-Coder-30B-A3B-IT-Heretic-Q5_K_S-GGUF",
+   "note": "Qwen3-Coder-30B-A3B-IT-Heretic (TitleOS)",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "qwen3-coder-30b-a3b-it-heretic-q5_k_s.gguf",
+     "sizeMb": 20104,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF",
+   "note": "Huihui-Qwen3.8-27B-abliterated-GGUF",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "Huihui-Qwen3.8-27B-abliterated-Swift-1.5-GSQ-RCO-IQ3_XXS-mtp.gguf",
+     "sizeMb": 9960,
+     "label": "12 GB"
+    },
+    {
+     "file": "Huihui-Qwen3.8-27B-abliterated-Q4_K_L.gguf",
+     "sizeMb": 19947,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "mradermacher/gemma-4-31B-it-ARA-heretic-GGUF",
+   "note": "Gemma 4 31B Heretic",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "gemma-4-31B-it-ARA-heretic.Q5_K_S.gguf",
+     "sizeMb": 20325,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "llmfan46/gemma-4-26B-A4B-it-ultra-uncensored-heretic-GGUF",
+   "note": "Gemma 4 26B-A4B Heretic",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "gemma-4-26B-A4B-it-ultra-uncensored-heretic-Q5_K_M.gguf",
+     "sizeMb": 18247,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "bartowski/cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-GGUF",
+   "note": "Dolphin-Mistral 24B",
+   "license": "apache-2.0",
+   "files": [
+    {
+     "file": "cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-IQ3_M.gguf",
+     "sizeMb": 10158,
+     "label": "12 GB"
+    },
+    {
+     "file": "cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-Q6_K_L.gguf",
+     "sizeMb": 18760,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  },
+  {
+   "repo": "mradermacher/Huihui-GLM-4.7-Flash-abliterated-GGUF",
+   "note": "glm-4.7-flash-abliterated (huihui)",
+   "license": "mit",
+   "files": [
+    {
+     "file": "Huihui-GLM-4.7-Flash-abliterated.Q5_K_M.gguf",
+     "sizeMb": 20280,
+     "label": "24 GB"
+    }
+   ],
+   "added": "2026-11-29"
+  }
+ ]
+}

@@ -252,6 +252,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/hub/search", get(crate::local_models::hub_http::search))
         .route("/local-models/hub/repo", get(crate::local_models::hub_http::repo))
         .route("/local-models/hub/token", get(crate::local_models::hub_http::token_state).put(crate::local_models::hub_http::token_set).delete(crate::local_models::hub_http::token_clear))
+        .route("/local-models/picks", get(crate::local_models::picks_http::list).post(crate::local_models::picks_http::add).put(crate::local_models::picks_http::note).delete(crate::local_models::picks_http::remove))
+        .route("/local-models/picks/seed", post(crate::local_models::picks_http::seed))
         .route("/local-models/library", get(crate::local_models::library_http::list))
         .route("/local-models/library/add", post(crate::local_models::library_http::add).delete(crate::local_models::library_http::forget))
         .route("/local-models/library/file", delete(crate::local_models::library_http::delete_file))
