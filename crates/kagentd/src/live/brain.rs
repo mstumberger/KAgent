@@ -281,7 +281,7 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
             // The words answer a card: resolved as a click on it would. A brain turn that
             // waits for that card goes on; its reply comes through its own call.
             if let Some(card) = pending.iter().find(|p| Card::of(p).answers(&text)) {
-                let answer = approve::classify_for(&text, card.privileged || card.destructive, &card.summary).unwrap_or(Answer::No);
+                let answer = approve::classify_for(&text, approve::strong(card), approve::action_of(card)).unwrap_or(Answer::No);
                 approve::resolve(st, card, answer, &text, out);
             } else {
                 voice_cards.forget_answer(&text);

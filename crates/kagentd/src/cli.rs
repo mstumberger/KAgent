@@ -35,7 +35,7 @@ pub fn run(arg: &str) {
         "mcp" => {
             // stdout is the protocol channel: logs must not go there.
             let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-            if let Err(e) = rt.block_on(mcp::serve_stdio(&paths::Paths::resolve())) {
+            if let Err(e) = rt.block_on(mcp::serve_stdio()) {
                 eprintln!("kagentd mcp: {e:#}");
                 std::process::exit(1);
             }

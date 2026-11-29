@@ -136,7 +136,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/providers/{id}/test", post(api::test_provider))
         .route("/models", get(api::list_models))
         .route("/tools", get(api::list_tools))
-        .route("/tools/{name}/call", post(api::call_tool))
         .route("/ui/tools/{name}/call", post(api::call_tool_ui))
         .route("/sessions", get(api::list_sessions).post(api::create_session))
         .route("/sessions/{id}", get(api::get_session).delete(api::delete_session))
@@ -309,6 +308,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/extension", get(crate::capture::http::get))
         .route("/extension/pairing-code", post(crate::capture::http::pairing_code))
         .route("/extension/keys/{id}", delete(crate::capture::http::delete_key))
+        .route("/agent-tokens", get(crate::agent_api::owner::get).post(crate::agent_api::owner::post))
+        .route("/agent-tokens/{id}", put(crate::agent_api::owner::put).delete(crate::agent_api::owner::delete))
         // A path under /api that matches no route is a 404 of the API, never the page (shell.md section 7).
         .fallback(api_not_found);
     let api_routes = guard_api(api_routes, Arc::new(state.token.clone()));
@@ -320,6 +321,8 @@ pub fn router(state: Arc<AppState>) -> Router {
     let app = Router::new()
         .route("/api/calendar/oauth/callback", get(crate::calendar::http::callback))
         .merge(crate::capture::routes::routes(state.capture.clone()))
+        // The routes of an outside agent (agent-integration.md section 3): their own door, an agent token only.
+        .merge(crate::agent_api::routes::routes(state.agent_api.clone()))
         .nest("/api", api_routes)
         .route("/ws", any(ws::ws_handler))
         .route("/live", any(crate::live::ws_live));

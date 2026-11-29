@@ -35,8 +35,9 @@ source of truth for names, input schemas, per-call assessment and output format.
   RO = `CallAssessment::as_read_only()`; MUT = mutating (needs approval, not
   concurrency safe); PRIV = privileged (always asks, never satisfied by a rule).
 - **Origin of a call** (`permission::Origin`, v0.0.3): `chat`, `voice` (`voice-control.md`
-  section 4) or `agent`, a call of an outside coding agent through `kagentd mcp`
-  (`POST /api/tools/:name/call`, session `mcp`). For `agent` the engine decides in this
+  section 4) or `agent`, a call of an outside agent through an agent token (`/api/agent/*`, `kagentd mcp` and `kagent`:
+  `agent-integration.md`; session `agent:<token id>`, the audit record has `originDetail`, the token's name; the old route
+  `POST /api/tools/:name/call` is gone). For `agent` the engine decides in this
   order: a `deny` override refuses; a read-only call runs (an `ask` override asks); read-only
   mode refuses; plan mode and `destructive` as for any call; then every other call ASKS, in
   every mode including `trusted` and `full`. No stored rule, session allowance or `allow`

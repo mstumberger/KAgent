@@ -116,9 +116,8 @@ scenarios run with `KAGENT_HOME=$(mktemp -d)` unless stated.
 3. Closing the main window keeps the daemon and tray running.
 
 ## S12 MCP
-1. MCP inspector lists only tools from `mcpToolGroups`; `system_info` returns data.
-2. A MUT tool via MCP raises an approval card in the KAgent UI; deny -> MCP result says
-   denied; audit has session id `mcp`.
+1. (v0.0.3: see "A1-A3 agent integration" below.) `kagentd mcp` lists the eight tools of `agent-integration.md` section 8; `kagent_call` of `system_info` returns data.
+2. A change through MCP is a `kagent_propose`; the owner's card names the agent; deny -> `kagent_apply` is an error result; the audit has session `agent:<token id>`.
 
 ## S13 watchers
 1. **[auto]** Each matcher fixture (alerts.md section 6).
@@ -1009,3 +1008,23 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 8. The owner (not verified by the stage agent: no real daemon, bot, key or model was used): switch it on in Settings -> Markets with BTC and ETH on the list; see the quotes and the sparkline after a minute; add an Alpha Vantage key and a stock; Test one of your own feeds; wait for or provoke a `now`
    event and see the Telegram card with Details and Mute, the desktop notification and (when switched on) the spoken line; try at night; read the morning report with the block.
 
+
+## A1-A3 agent integration (v0.0.3, `agent-integration.md`)
+
+1. **[auto]** The door (`agent_api/tests.rs`, `tokens.rs`): a token opens `/api/agent/*` and nothing else; unknown, wrong, revoked, expired, the owner's token, no header and `Basic` are 401; the file holds the hash only (0600);
+   ten tokens, a damaged file set aside; 60 requests a minute per token; every request is noted and audited with the token's name.
+2. **[auto]** The walks (`agent_api/tests_walk.rs`): an agent token is refused (401) by every route of the owner's table, every method; the owner's token by every agent route; the owner's token is in no answer; the old route `/tools/{name}/call` is gone.
+3. **[auto]** The read side (`tests_read.rs`): status says the mode in words; `tools` shows only what the token may use; a read-only call is wrapped (a log line holding the end marker does not close the block, escapes stripped), the owner's token in an output is redacted;
+   a mutating call exits `needs_proposal` and never runs in `ask`, `trusted` or `full`; answers are cut at 16 KiB and counted a minute; the audit record says `origin: agent` and the token's name; changes are per token.
+4. **[auto]** Proposals (`tests_propose.rs`): the card names the agent and its words (cleaned, one line) and cannot be remembered, in every mode; apply runs exactly the stored calls once after the owner approved (through the owner's route), never twice;
+   apply takes only the id; deny, timeout, TTL and a late apply run nothing and withdraw the card; a foreign or unknown id is 404; what may not be proposed is refused before any card; read-only mode; five open proposals; the words of the agent do not answer a card, no agent route is about approval,
+   "always" remembers nothing; undo of a change of this token asks, of another's is 404; revoking cancels; a setting narrowed after the approval wins; several calls in order.
+5. **[auto]** What a token may do (`allow.rs`, `tests_never.rs`): defaults, replacement by the settings and by the token, ineligible groups dropped, the NEVER list, paths inside KAgent's folders; the registry walk: the reachable tools are a closed list.
+6. **[auto]** The surfaces (`bots/cards.rs`, `live/approve.rs`): the Telegram card says "an outside agent asks" and quotes the agent's words; a voice yes does not approve an agent's request, only approve or confirm.
+7. **[auto]** The client and MCP (`agent_cli/tests.rs`, `agent_api/tests_cli.rs`, `tests_mcp.rs`, `tests/mcp_process.rs`): arguments (no option for a token), the token file (mode, `at_`), the exit codes; `kagentd mcp` without a token says how to make one and exits 1, the live process holds no owner token in its
+   environment or arguments, calls only `/api/agent/*` with the agent token, the old route is gone from the source; apply waits with progress notifications; a denied proposal is an error result.
+8. **[auto]** `scripts/test-agent-cli.py` (a debug daemon, a temporary `KAGENT_HOME`, the real `kagent`): status, a read-only call, a refused mutating call (exit 7), never-tools (5), a proposal approved through the owner's API, apply, undo asking again, a second token blind to the first's changes and proposals,
+   denial (4), unanswered (6 and 7), the doors both ways, a revoked token (3), a world-readable token file, no daemon.
+9. **[auto]** `scripts/test-agents-web.py`, dark and light: Settings -> Agents (make, shown once, list, groups, defaults, recent, proposals, Revoke with its confirm) and the agent's card (plain text, no Always); 700x500.
+10. The owner (not verified: no real outside agent used it): make a token, put it in `~/.config/kagent-agent/token`, let Claude Code run `kagent status` and ask it to restart a service; see the card in the window, on Telegram and spoken in an open voice session; approve and deny;
+    try `claude mcp add kagent -e KAGENT_AGENT_TOKEN_FILE=~/.config/kagent-agent/token -- kagentd mcp`.

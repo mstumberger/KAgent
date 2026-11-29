@@ -268,6 +268,8 @@ export interface Settings {
   browser?: { port?: number; binary?: string; backend?: "own" | "attach"; attachProfile?: string; attachTrust?: "strict" | "normal" };
   /** settings.extension (extension.md section 3): whether the browser extension may reach the daemon. */
   extension?: { enabled?: boolean };
+  /** settings.agents (agent-integration.md section 6): the default of what an outside agent may read and propose. */
+  agents?: { allow?: { read?: string[]; propose?: string[] } };
   /** settings.telegram (bots.md): the Telegram bot, off until the owner pairs a chat. */
   telegram?: { enabled?: boolean; notifyAlerts?: boolean; forwardApprovals?: boolean; approvalForwardSec?: number; allowPrivileged?: boolean; notifyRuns?: boolean; voiceReplies?: "whenSpoken" | "always" | "never" };
   /** settings.calendar (calendar.md): Google Calendar and the morning report. The client secret, the token and the Maps key are not here. */
@@ -365,6 +367,8 @@ export interface ApprovalRequest {
   privileged: boolean;
   canRemember: boolean;
   ruleKey: string;
+  /** An outside agent asks (agent-integration.md section 5): its token's name, and its own words (untrusted: plain text only). */
+  agent?: { name: string; reason: string; tokenId?: string; proposalId?: string };
 }
 
 export interface StateView {

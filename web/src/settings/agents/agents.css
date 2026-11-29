@@ -1,0 +1,107 @@
+/* Settings -> Agents. Shared controls keep their rules in controls.css. */
+.ag-make {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ag-make label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ag-new {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent, #6aa5ff);
+  border-radius: 8px;
+}
+
+.ag-secret {
+  font-family: var(--mono, ui-monospace, monospace);
+  word-break: break-all;
+  user-select: all;
+}
+
+.ag-tokens,
+.ag-proposals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ag-token,
+.ag-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+}
+
+.ag-token-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ag-token-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ag-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  border: 0;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.ag-groups legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted, inherit);
+}
+
+.ag-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ag-editor {
+  padding: 8px 0 2px;
+}
+
+.ag-says {
+  font-style: normal;
+  quotes: "\201C" "\201D";
+}
+
+.ag-recent {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ag-recent td {
+  padding: 3px 8px 3px 0;
+  white-space: nowrap;
+}
+
+.ag-bad {
+  color: var(--bad, #ff6b7d);
+}

@@ -281,3 +281,13 @@ html.overlay-mode, html.overlay-mode body, html.overlay-mode #root { background:
 
 /* The banner of an imported conversation (import.md section 3). */
 .imported-banner { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--rim, var(--border, #444)); background: color-mix(in srgb, var(--accent, #6af) 8%, transparent); font-size: 13px; line-height: 1.45; color: var(--dim); }
+
+/* The card of an outside agent (agent-integration.md section 5): who asks, what runs, and its words in a box of their own. */
+.approval-card.agent { border-color: var(--accent, #6aa5ff); }
+.approval-agent { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.approval-agent-head { font-size: 13px; }
+.approval-agent-name { font-weight: 600; }
+.approval-agent-calls { margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
+.approval-agent-says { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-left: 3px solid var(--muted, rgba(127, 127, 127, 0.6)); background: rgba(127, 127, 127, 0.1); border-radius: 4px; font-size: 13px; }
+.approval-agent-says q { font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-agent-label { font-size: 11px; opacity: 0.75; }

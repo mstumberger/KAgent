@@ -87,7 +87,7 @@ pub struct Card {
 
 impl Card {
     pub fn of(request: &ApprovalRequest) -> Self {
-        Self { strong: request.privileged || request.destructive, summary: request.summary.clone() }
+        Self { strong: strong(request), summary: action_of(request).to_string() }
     }
 
     /// Whether `text` answers this card.
@@ -126,7 +126,7 @@ impl VoiceCards {
         for p in pending {
             let buf = heard.entry(p.request_id.clone()).or_default();
             buf.push_str(chunk);
-            let Some(answer) = classify_for(buf, p.privileged || p.destructive, &p.summary) else { continue };
+            let Some(answer) = classify_for(buf, strong(&p), action_of(&p)) else { continue };
             if resolve(st, &p, answer, buf, out) {
                 self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
             }
@@ -151,9 +151,25 @@ impl VoiceCards {
     }
 }
 
-/// The cards that wait in a session.
+/// Whether only an explicit approve/confirm word answers the card: a root or destructive action, and the request of an outside agent
+/// (a casual "yes" meant for something else must not approve it).
+pub fn strong(request: &ApprovalRequest) -> bool {
+    request.privileged || request.destructive || request.agent.is_some()
+}
+
+/// The action word that counts with a yes for a strong card: its summary, but never for an outside agent's request (only "approve"
+/// or "confirm" answers that one).
+pub fn action_of(request: &ApprovalRequest) -> &str {
+    if request.agent.is_some() {
+        ""
+    } else {
+        &request.summary
+    }
+}
+
+/// The cards that wait in a session, and the requests of outside agents (they belong to no session of the owner's).
 pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
-    st.agent.broker().pending().into_iter().filter(|a| a.session_id == session).collect()
+    st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || a.agent.is_some()).collect()
 }
 
 /// Resolve a waiting card with the user's answer, as a click on it would. False when
@@ -206,6 +222,27 @@ mod tests {
             assert!(!is_stop(said), "{said} is a request");
         }
         // "Stop" is also a "no" to a waiting card: the card comes first (classify_think).
+        let agent_card = kagent_core::permission::ApprovalRequest {
+            request_id: "r".into(),
+            session_id: "agent:a_1".into(),
+            call_id: "c".into(),
+            tool: "systemd".into(),
+            kind: Default::default(),
+            input: json!([]),
+            summary: "Agent claude-code asks: restart nginx".into(),
+            reason: String::new(),
+            risk: kagent_core::tool::Risk::Medium,
+            privileged: false,
+            destructive: false,
+            can_remember: false,
+            rule_key: String::new(),
+            preview: None,
+            agent: Some(kagent_core::permission::AgentAsk { name: "claude-code".into(), reason: "x".into(), token_id: String::new(), proposal_id: String::new() }),
+        };
+        assert!(strong(&agent_card) && action_of(&agent_card).is_empty());
+        let c = Card::of(&agent_card);
+        assert!(!c.answers("yes") && !c.answers("yes agent") && !c.answers("ok go ahead"), "a casual yes does not approve an outside agent's request");
+        assert!(c.answers("confirm") && c.answers("I approve") && c.answers("no"));
         let card = Card { strong: false, summary: "send the message".into() };
         assert!(card.answers("stop the music") && card.answers("stop"));
     }
