@@ -66,10 +66,6 @@ impl Tesseract {
 
 #[async_trait]
 impl OcrEngine for Tesseract {
-    fn id(&self) -> &'static str {
-        "tesseract"
-    }
-
     async fn read(&self, image: &Path, _opts: &ReadOptions) -> Result<Page, OcrError> {
         let program = self.program(image).ok_or_else(|| OcrError::NotInstalled("Tesseract is not installed on this system".into()))?;
         let raw = program.run().await.map_err(|e: RunError| OcrError::Failed(format!("Tesseract: {e}")))?;

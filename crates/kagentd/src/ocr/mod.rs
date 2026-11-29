@@ -2,9 +2,6 @@
 //! trait, OCRia-nano-1 through `lit` and Tesseract, and the rule that picks one. The files, the install and the routes
 //! are in the other modules of this folder.
 
-// Wired into the daemon by the next parts of the feature; the allow is removed with the last one.
-#![allow(dead_code)]
-
 pub mod lang;
 pub mod http;
 pub mod install;
@@ -25,6 +22,8 @@ mod tests_install;
 mod tests_tool;
 #[cfg(test)]
 mod tests_turn;
+#[cfg(test)]
+mod tests_real;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
@@ -105,8 +104,6 @@ pub struct ReadOptions {
 
 #[async_trait]
 pub trait OcrEngine: Send + Sync {
-    /// `ocria` or `tesseract`.
-    fn id(&self) -> &'static str;
     async fn read(&self, image: &Path, opts: &ReadOptions) -> Result<Page, OcrError>;
 }
 

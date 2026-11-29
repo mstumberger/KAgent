@@ -68,10 +68,6 @@ fn failed(e: RunError) -> OcrError {
 
 #[async_trait]
 impl OcrEngine for Lit {
-    fn id(&self) -> &'static str {
-        "ocria"
-    }
-
     async fn read(&self, image: &Path, opts: &ReadOptions) -> Result<Page, OcrError> {
         let raw = self.program(image, "json").run().await.map_err(failed)?;
         let mut page = parse_json(&raw)?;

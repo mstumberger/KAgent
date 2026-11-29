@@ -1028,3 +1028,22 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 9. **[auto]** `scripts/test-agents-web.py`, dark and light: Settings -> Agents (make, shown once, list, groups, defaults, recent, proposals, Revoke with its confirm) and the agent's card (plain text, no Always); 700x500.
 10. The owner (not verified: no real outside agent used it): make a token, put it in `~/.config/kagent-agent/token`, let Claude Code run `kagent status` and ask it to restart a service; see the card in the window, on Telegram and spoken in an open voice session; approve and deny;
     try `claude mcp add kagent -e KAGENT_AGENT_TOKEN_FILE=~/.config/kagent-agent/token -- kagentd mcp`.
+
+## S-ocr Local OCR, O1 and O2 (ocr.md section 10)
+1. **[auto]** Engines (`ocr/tests.rs`, `lit.rs`, `tesseract.rs`, `lang.rs`, `run.rs`): the recorded `lit` JSON of a Slovenian image and the recorded Tesseract TSV are read into lines with boxes and a 0 to 1 confidence;
+   the rule (only OCRia; Slovenian text re-read by Tesseract with `slv+eng --psm 6` and a note; English text never re-read; only Tesseract; none installed says where to get one; forced engines; a failing OCRia falls back);
+   "looks Slovenian" on both triggers and the 20-character floor; low confidence on both scales and "parts of this were hard to read"; the runner's empty environment, 20 s timeout, 4 MB cap and a failure's first line.
+2. **[auto]** Install (`ocr/tests_install.rs`, `unpack.rs`, `local_models/download_url.rs`): no licence is 400 and nothing is downloaded; a good tarball is checked, unpacked, the model pulled and every pinned file checked, the licence text is read from
+   the file; a checksum mismatch deletes the file and unpacks nothing; an archive with `..`, an absolute path or a link is refused; a model file that does not match its pin removes the package; another `lit` version is refused; the language data
+   is two checked downloads; Remove deletes the files. The downloads run through the machinery of the Local models page against a fake file host on loopback.
+3. **[auto]** The tool (`ocr/tests_tool.rs`, `tests/declare.rs`): an artifact, an image and a file are read; the text is fenced and an injection text arrives after the fence; a credential file is refused by name and through a link; type, size and
+   source rules; `json` has boxes and the others none; the cut at 12,000 characters; no engine says where to get one; the group `media` off refuses at execution.
+4. **[auto]** The turn (`tests/vision_local.rs`, `ocr/tests_turn.rs`, `settings_tool/tests.rs`): `picture` is unchanged and asks no reader; `textFirst` sends the fenced text and the pixels, reads once, runs today's path under 5 lines, lets a Brain without
+   sight work; `textOnly` puts no image part and no base64 in the request bodies of the five API formats (OpenAI chat and responses, Anthropic, Gemini, Ollama) for a Brain that sees, one that does not and each with a `visionModel`, and never asks the
+   vision model; the same walk finds the pixels in `picture`; `vision.images` is free to set to `textOnly` and refused to change away from it.
+5. **[auto]** `scripts/test-ocr-web.py`, dark and light: every state of the card (licence and the checkbox that gates Install, downloading, installing, failed, installed), Tesseract and its language data, the two selects and what they save,
+   Try it, the `ocrChanged` event, 700x500, and the "read locally" label on a message.
+6. **[auto, gated]** `KAGENT_IT_OCR=1 cargo test -p kagentd real_engines`: the real `lit` and Tesseract from `~/.cache/kagent-ocr-bench` on two images of `scripts/ocr-bench/`, compared with `expected/`.
+7. The owner (not verified by the stage agent: no real download, no real daemon): switch on OCR in Settings -> Local models, read the licence, tick the box and press Install; see the progress and the size; press Try it with a screenshot;
+   set "Text first", paste a screenshot of a terminal and ask what it says; set "Text only" and check that a cloud Brain gets the text of the image and no picture.
+
