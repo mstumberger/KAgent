@@ -1,0 +1,155 @@
+//! What the page reads and changes (mcp-client.md sections 1, 5 and 7): the servers with their state and tools, Add, the switches,
+//! Remove. Every change is the owner's, through the routes; the agent has no tool that reaches this.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use super::config::{self, ServerConfig, ToolPref};
+use super::{Mcp, State};
+
+/// The description the owner accepted is kept this long.
+const ACCEPTED_CHARS: usize = 1024;
+
+impl Mcp {
+    /// `GET /api/mcp`.
+    pub fn view(&self) -> Value {
+        let cfg = self.cfg.lock().unwrap().clone();
+        let servers: Vec<Value> = cfg.servers.iter().map(|s| self.server_view(s)).collect();
+        json!({"enabled": self.master(), "error": self.load_error.lock().unwrap().clone(), "servers": servers})
+    }
+
+    fn server_view(&self, s: &ServerConfig) -> Value {
+        let state = self.state_of(&s.name);
+        let error = match &state {
+            State::Failed(reason) => Some(self.redact(reason)),
+            _ => None,
+        };
+        let listed = self.listed(&s.name);
+        let tools: Vec<Value> = listed
+            .iter()
+            .map(|t| {
+                let pref = s.tools.get(&t.remote.name).cloned().unwrap_or_default();
+                let changed = !pref.accepted.is_empty() && pref.accepted != t.hash;
+                json!({
+                    "name": t.remote.name, "fullName": t.full, "description": self.redact(&t.remote.description),
+                    "enabled": pref.enabled && !changed && t.refused.is_none(), "readOnly": pref.read_only,
+                    "readOnlyHint": t.remote.read_only_hint, "destructiveHint": t.remote.destructive_hint,
+                    "changed": changed, "acceptedDescription": pref.accepted_description, "refused": t.refused,
+                })
+            })
+            .collect();
+        json!({
+            "name": s.name, "command": s.command, "args": s.args, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
+            "state": state.word(), "error": error, "tools": tools, "log": self.log_tail(&s.name, 40),
+        })
+    }
+
+    /// `POST /api/mcp/servers`: the server is added (enabled) and started; its tools are all off.
+    pub async fn add(self: &Arc<Self>, cfg: ServerConfig, values: BTreeMap<String, String>) -> Result<(), String> {
+        cfg.check()?;
+        if let Some(e) = self.load_error.lock().unwrap().clone() {
+            return Err(format!("mcp.json does not parse, fix it first: {e}"));
+        }
+        if !cfg.cwd.trim().is_empty() && !std::path::Path::new(&cfg.cwd).is_dir() {
+            return Err(format!("the folder {} does not exist", cfg.cwd));
+        }
+        for name in values.keys() {
+            if !cfg.env.contains(name) {
+                return Err(format!("a value for {name}, which is not in the environment names"));
+            }
+        }
+        {
+            let mut all = self.cfg.lock().unwrap();
+            if all.server(&cfg.name).is_some() {
+                return Err(format!("a server named '{}' exists", cfg.name));
+            }
+            all.servers.push(ServerConfig { tools: BTreeMap::new(), ..cfg.clone() });
+        }
+        let mut secrets = config::load_secrets(&self.deps.secret_path);
+        if values.is_empty() {
+            secrets.remove(&cfg.name);
+        } else {
+            secrets.insert(cfg.name.clone(), values);
+        }
+        config::save_secrets(&self.deps.secret_path, &secrets).map_err(|e| format!("the values were not saved: {e}"))?;
+        self.save();
+        self.make_server(&cfg.name);
+        if cfg.enabled {
+            let mcp = self.clone();
+            let name = cfg.name.clone();
+            tokio::spawn(async move {
+                let _ = mcp.ensure_running(&name).await;
+            });
+        }
+        Ok(())
+    }
+
+    /// `PUT /api/mcp/servers/<name>` with `enabled`.
+    pub async fn set_enabled(self: &Arc<Self>, name: &str, enabled: bool) -> Result<(), String> {
+        {
+            let mut all = self.cfg.lock().unwrap();
+            all.server_mut(name).ok_or_else(|| format!("no MCP server '{name}'"))?.enabled = enabled;
+        }
+        self.save();
+        if enabled {
+            let mcp = self.clone();
+            let name = name.to_string();
+            tokio::spawn(async move {
+                let _ = mcp.restart(&name).await;
+            });
+        } else {
+            self.stop(name, State::Off).await;
+        }
+        Ok(())
+    }
+
+    /// `DELETE /api/mcp/servers/<name>`: the process ends, the entry, the values and the log go.
+    pub async fn remove(&self, name: &str) -> Result<(), String> {
+        {
+            let mut all = self.cfg.lock().unwrap();
+            let before = all.servers.len();
+            all.servers.retain(|s| s.name != name);
+            if all.servers.len() == before {
+                return Err(format!("no MCP server '{name}'"));
+            }
+        }
+        self.stop(name, State::Off).await;
+        self.servers.lock().unwrap().remove(name);
+        self.save();
+        let mut secrets = config::load_secrets(&self.deps.secret_path);
+        if secrets.remove(name).is_some() {
+            let _ = config::save_secrets(&self.deps.secret_path, &secrets);
+        }
+        let _ = std::fs::remove_file(self.deps.log_dir.join(format!("{name}.log")));
+        Ok(())
+    }
+
+    /// `PUT /api/mcp/servers/<name>/tools/<tool>`: the owner's two switches. Switching a tool on accepts what it says now.
+    pub fn set_tool(&self, server: &str, tool: &str, enabled: Option<bool>, read_only: Option<bool>) -> Result<(), String> {
+        let entry = self.listed(server).into_iter().find(|t| t.remote.name == tool).ok_or_else(|| format!("'{server}' lists no tool '{tool}' now"))?;
+        if enabled == Some(true) {
+            if let Some(why) = &entry.refused {
+                return Err(format!("this tool cannot be offered: {why}"));
+            }
+        }
+        {
+            let mut all = self.cfg.lock().unwrap();
+            let s = all.server_mut(server).ok_or_else(|| format!("no MCP server '{server}'"))?;
+            let pref: &mut ToolPref = s.tools.entry(tool.to_string()).or_default();
+            if let Some(e) = enabled {
+                pref.enabled = e;
+                if e {
+                    pref.accepted = entry.hash.clone();
+                    pref.accepted_description = entry.remote.description.chars().take(ACCEPTED_CHARS).collect();
+                }
+            }
+            if let Some(r) = read_only {
+                pref.read_only = r;
+            }
+        }
+        self.save();
+        Ok(())
+    }
+}
