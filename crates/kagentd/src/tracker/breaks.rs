@@ -184,6 +184,7 @@ impl Breaks {
         }
     }
 
+    #[cfg(test)]
     pub fn stretch_secs(&self) -> i64 {
         self.stretch_secs
     }

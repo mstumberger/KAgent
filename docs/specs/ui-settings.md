@@ -355,3 +355,15 @@ countdown "Good for N seconds, once"; it leaves the screen when the code runs ou
 id, created, last used, never a key or a hash) each with **Revoke**, which asks first. A paired extension that is revoked answers 401 from its next
 request. Settings -> Memory shows a memory captured from a page with the badges "browser" and "not accepted" and the button **Accept** (`PUT
 /api/memory/:name {reviewed: true}`); opening it does not accept it. Verified by `scripts/test-extension-web.py` (dark and light, 1200x820 and 700x500).
+
+## 19. Time tracker (v0.0.3, `time-tracker.md` section 9)
+
+Basics group, after Watchers, id `time-tracker` (`ui.rs` `SECTIONS`; `show settings time-tracker` opens it). Cards, top to bottom: **What is recorded, and where**
+(first run, always shown); **Time tracker** (the switch "Record my time", the only place it can be turned on; the state line; Pause 30 min and Pause
+until resumed; Record now outside the hours; the session line, "not available on this session" where the focused window cannot be read); **Work hours**
+(days, start, end); **What counts as work** (four lists, one entry a line: work folders, included applications, excluded applications, excluded titles; the
+shipped exclusions are shown); **Current ticket** (set, clear); **Switching tickets** (ask, after, every, notification only, speak: a disabled switch while
+notification only is on); **Breaks** (stretch, eyes, lunch and its time, end of day, speak them); **Your data** (keep days, Forget the last 15 minutes,
+Delete everything behind a confirmation); **Today** (blocks, each opening to its activities, each with Delete). The title bar chip and the toasts of the
+questions are `notices.md` and `time-tracker.md` section 9. Checked by `scripts/test-tracker-web.py` (dark and light, 1200x820, the widget, 700x500).
+

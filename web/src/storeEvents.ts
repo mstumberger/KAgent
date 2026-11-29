@@ -103,6 +103,7 @@ export function handleEvent(ev: AgentEvent) {
       // second GET /api/state.
       if (getStore().state && ev.settings && typeof ev.settings === "object") applySettings(ev.settings as StateView["settings"]);
       else void refreshState();
+      void refreshTracker();
       break;
     case "screenWatchChanged":
       // Only the daemon says whether a watch runs: any state but `watching` is the end.
@@ -136,9 +137,9 @@ export function handleEvent(ev: AgentEvent) {
 export function init() {
   events.on(handleEvent);
   events.start(api.wsUrl);
-  void refreshState();
   void refreshWatch();
-  void refreshTracker();
+  // The tracker is asked only when the settings say it is on: a window of an owner who never switched it on never asks.
+  void refreshState().then(() => refreshTracker());
   void refreshSkills();
   void refreshModels(true);
   void readUsage();

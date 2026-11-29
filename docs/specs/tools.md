@@ -626,6 +626,14 @@ Details and the prompt rule ("Add to the todo ... makes a ticket; `todo_write` i
 
 `agent_tell` (section 21, `steering.md` section 5) is the subagent tool added in the same item.
 
+## 34. Time (group `agent`; v0.0.3)
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `time` | RO; `ask_first` when the Brain is a cloud model (the card names the provider: the totals would go to it) | `{action: "today"\|"day"\|"week", date?: "YYYY-MM-DD"}` | text: the work and the outside-work time, then "By project: ..." and "By ticket: ..." (a block with no ticket is "(no ticket)"); the week adds a line per day. Never a window title, and no action lists raw activities. The tracker off: "The time tracker is off ..." (the tool cannot switch it on) |
+
+Registered by the daemon like `usage` (a cell the tracker fills) and listed in `group_of` with `settings` (`time-tracker.md` section 8).
+
 ## 31. Workflow runs (group `agent`; v0.0.3)
 
 | Tool | Assess | Input | What |

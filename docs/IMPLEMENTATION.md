@@ -3756,6 +3756,37 @@ Stage C1 of `plans/mcp-client.md` and stages M1 and M2 of `plans/importer.md` (l
 - **Not verified**: no real scan result was acted on and no real cleanup ran; the container, podman and apt/dnf/pacman samples are written from the documented formats (the `coredumpctl` and
   `systemctl --failed` ones were recorded on this machine); the approval card was not looked at in the live window.
 
+### Session 2026-11-30 (v0.0.3: the time tracker, K1 and K2; `specs/time-tracker.md`)
+
+Spec: `specs/time-tracker.md`; plan `plans/time-tracker.md` (local). Owner's answers to the plan's open questions: raw activity kept 90 days (`tracker.keepDays`, 0 keeps),
+one employer for now (a `client` column exists and stays empty), no export. K3 to K6 are not built; nothing here writes to Jira or reaches the network.
+
+- **Privacy is the order of the checks.** One tick (`tracker/engine.rs`) reads, in this order: off, paused, work hours, the lock, the idle time, and only then the
+  window. A tracker that is off, paused, outside the hours, locked or idle never asks the desktop which window has the focus (the fake desktop counts the reads in
+  the tests). An excluded application or title and everything outside the work folders are stored as a kind with no application, no title and no detail; a title
+  is redacted and then cut, never the other way round. `tests/engine.rs`, `tests/scope.rs` and the table of the spec name a test for each rule.
+- **Which sessions can be read.** `kagent_core::platform::active`: X11 of any desktop (`xprop`, `xprintidle`) and GNOME on Wayland (the Window Calls extension and
+  Mutter's idle monitor). KDE on Wayland and other Wayland desktops cannot say which window has the focus: the page says "not available on this session" and nothing is
+  recorded. Without an idle time the sampler does not run at all (it would count a night as work). A KWin script on focus change is a later item. The real desktop was
+  never sampled: the parsers have samples written from the tools' documented output.
+- **The terminal's folder is not guessed.** The foreground program of a terminal window is found in `/proc` (descendants whose process group is the foreground group
+  of their terminal); when more than one terminal of that process has one (gnome-terminal's single server) there is no context. An IDE's project comes from its title
+  (JetBrains, VS Code and its forks, Sublime Text; the formats are those of the versions known when this was written) and its folder from two levels under the work folders.
+- **The agent can neither start, widen nor read it.** `tracker` is a protected key and `settings get` hides it; the database and its `-wal` and `-shm` are on the token
+  guard's list of credential files; the only tool, `time`, is read-only, returns totals and asks first when the Brain is a cloud model (the card names the provider).
+- **Blocks are computed, decisions are stored.** `blocks.rs` groups the day's activities on every read (gap 10 minutes, a visit under 2 minutes is absorbed or left out);
+  a ticket comes from the branch, then the title, then the project's in-progress ticket, and the owner's answer to the switching question is a row in `decisions` that
+  overrides it for that project and that evidence. Stay on a branch is therefore remembered for the evidence, not for ever.
+- **The switching question cannot tell whether the screen is shared**, so it is a notice and a desktop notification by default (`switch.notificationOnly`); speaking it
+  needs two switches. A call is detected only from the focused window's class and title (`context::is_call`), a hint, not a measurement.
+- **Notices grew two fields** (`actions`, `ms`; `notices.md` section 5) for the three buttons of a question and the three of a reminder. The spoken path uses an open live
+  session, else the text-to-speech provider played with `paplay` or `aplay` (raw PCM through stdin); with neither it is a notice only.
+- **The page asks the daemon only while the settings say the tracker is on**, so a window of an owner who never switched it on makes no request (`tracker.ts`).
+- **Not built / not verified**: K3 to K6; a browser tab's URL (needs the extension); export; KDE Wayland; the real desktop, the real tickets store with a real branch and
+  a real voice were not exercised outside the tests; the tray was not looked at (`KAGENT_NO_TRAY`); the IDE title formats of newer versions may differ.
+- **Counts**: `cargo test --workspace` 1649 -> 1728 (`KAGENT_IT=1` 1728); `scripts/test-tracker-web.py` 121 (three runs in a row); tickets 89, sidebar 168, shell 122, work
+  233, health 33, extension 23 unchanged (one check of the extension suite failed once in light and passed in the two runs after it: it reads the calls right after a click).
+
 ## F. Progress
 
 - [x] S0 compile drafts
