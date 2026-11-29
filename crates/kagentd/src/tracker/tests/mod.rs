@@ -4,6 +4,7 @@ mod attend;
 mod breaks;
 mod engine;
 mod scope;
+mod tool;
 
 use std::sync::{Arc, Mutex};
 
@@ -79,6 +80,8 @@ pub struct FakeEnv {
     pub notes: Mutex<Vec<(String, String)>>,
     pub said: Mutex<Vec<String>>,
     pub urgencies: Mutex<Vec<crate::notify::Urgency>>,
+    /// The provider of the Brain when it is a cloud model.
+    pub cloud: Mutex<Option<String>>,
     /// Whether something can speak (a live session or a text-to-speech provider).
     pub voice: std::sync::atomic::AtomicBool,
 }
@@ -91,6 +94,9 @@ impl super::env::Env for FakeEnv {
     async fn notify(&self, title: &str, body: &str, urgency: crate::notify::Urgency) {
         self.urgencies.lock().unwrap().push(urgency);
         self.notes.lock().unwrap().push((title.into(), body.into()));
+    }
+    fn brain_cloud(&self) -> Option<String> {
+        self.cloud.lock().unwrap().clone()
     }
     async fn say(&self, text: &str) -> bool {
         if !self.voice.load(std::sync::atomic::Ordering::SeqCst) {

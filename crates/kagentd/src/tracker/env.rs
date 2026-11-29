@@ -14,6 +14,8 @@ pub trait Env: Send + Sync {
     fn in_progress(&self, folder: &str) -> Option<String>;
     /// A desktop notification (no Telegram: nothing of the tracker leaves the machine).
     async fn notify(&self, title: &str, body: &str, urgency: Urgency);
+    /// The name of the Brain's provider when the Brain is a cloud model.
+    fn brain_cloud(&self) -> Option<String>;
     /// Says `text` aloud: through an open live voice session, else the text-to-speech provider. False when nothing can speak.
     async fn say(&self, text: &str) -> bool;
 }
@@ -22,6 +24,8 @@ pub struct RealEnv {
     pub tickets: Arc<Tickets>,
     pub notifier: Arc<Notifier>,
     pub speech: Arc<crate::speech::Speech>,
+    pub providers: Arc<kagent_providers::ProviderStore>,
+    pub settings: Arc<std::sync::RwLock<crate::settings::Settings>>,
 }
 
 /// The ticket of the most recently updated in-progress ticket among those whose project is `folder` or holds it (the nearest folder wins).
@@ -41,6 +45,12 @@ impl Env for RealEnv {
 
     async fn notify(&self, title: &str, body: &str, urgency: Urgency) {
         let _ = self.notifier.send(Notification { title: title.into(), body: body.into(), urgency, channels: vec![Channel::Desktop] }).await;
+    }
+
+    fn brain_cloud(&self) -> Option<String> {
+        let chat = self.settings.read().unwrap().chat_model.clone();
+        let r = self.providers.resolve(&chat).ok()?;
+        (!kagent_providers::is_local_url(&r.provider.api.base_url)).then(|| r.provider.name.clone())
     }
 
     async fn say(&self, text: &str) -> bool {
