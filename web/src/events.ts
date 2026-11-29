@@ -36,6 +36,8 @@ export type AgentEvent =
   | { type: "telegramStatus"; status: string; detail: string }
   /** A browser extension was paired or revoked, or its switch changed (extension.md section 5). */
   | { type: "extensionChanged" }
+  /** An agent token or a proposal of an outside agent changed (agent-integration.md). */
+  | { type: "agentsChanged" }
   /** The Google Calendar connection changed state (calendar.md section 7). */
   | { type: "calendarChanged"; state: string }
   /** The screen watch changed state, or (at most every 5 s) its looks and last note (screen-watch.md section 4); `watch.state` is `watching` while it runs. */
