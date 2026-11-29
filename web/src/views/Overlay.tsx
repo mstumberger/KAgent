@@ -148,14 +148,23 @@ export default function Overlay({ onExpand, onHide }: Props) {
       <div className={`widget-status st-${state}`}>
         <span className="sdot" />
         {label}
-        {s.activeSession && (
+      </div>
+      {/* Under the status: the model on its own line (its whole name fits), then the capsule of work and notices. */}
+      {s.activeSession && (
+        <div className="widget-model-row">
           <button type="button" className={`widget-model${choice.none ? " none" : ""}`} title="Model and effort (Ctrl+M)" aria-label={`Model and effort: ${choice.none ? "no model" : modelLabel(choice.answering)}`} onClick={openModels}>
             <UsageRingFor providerId={providerOfRef(choice.answering)} card={false} />
             {choice.none ? "No model" : modelLabel(choice.chosen ?? choice.chatModel)}
             {choice.level && choice.pos > 0 && !choice.none ? ` · ${choice.level}` : ""}
           </button>
-        )}
-      </div>
+        </div>
+      )}
+
+      {s.activeSession && (hasWork(counts) || notices > 0) && (
+        <div className="widget-work">
+          <Capsule counts={counts} notices={notices} className="small" onClick={() => openSheet("work")} />
+        </div>
+      )}
 
       {(lastUser || lastAgent) && (
         <div className="widget-lines">
@@ -169,12 +178,6 @@ export default function Overlay({ onExpand, onHide }: Props) {
               <b>{lastAgent.who === "tool" ? "tool" : name}</b> {lastAgent.text}
             </div>
           )}
-        </div>
-      )}
-
-      {s.activeSession && (hasWork(counts) || notices > 0) && (
-        <div className="widget-work">
-          <Capsule counts={counts} notices={notices} className="small" onClick={() => openSheet("work")} />
         </div>
       )}
 

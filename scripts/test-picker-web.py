@@ -300,7 +300,7 @@ async def main():
             await size(340, 460)
             for theme in ("dark", "light"):
                 await open_page(theme, query="?overlay", session={"model": "anthropic::claude-opus-4-6", "reasoningLevel": "high"})
-                results[f"widget {theme}: the chip shows the model and the effort after a middle dot"] = await page.js("document.querySelector('.widget-model').textContent.trim() === 'claude-opus-4-6 · high' && document.querySelector('.widget-model').getBoundingClientRect().width <= 92")
+                results[f"widget {theme}: the chip shows the model and the effort after a middle dot"] = await page.js("document.querySelector('.widget-model').textContent.trim() === 'claude-opus-4-6 · high' && (() => { const m = document.querySelector('.widget-model'); return m.scrollWidth <= m.clientWidth + 1 && m.getBoundingClientRect().right <= window.innerWidth; })()")
                 await page.shot(f"widget-{theme}")
                 await page.js("(() => { const b = document.querySelector('.widget-model'); b.focus(); b.click(); })()")
                 await page.until("!!document.querySelector('.sheet')", "the sheet")

@@ -262,6 +262,27 @@ async def widget(env, results, theme, w, h):
     await page.js("document.querySelector('.sheet .mc-search input').focus()")
     await page.key("Escape", "Escape", 27)
     results[f"{t}: Escape closes the sheet"] = await page.js("!document.querySelector('.sheet')")
+    # The widget's layout: the model on its own line under the status, never inside it (its whole name fits).
+    results[f"{t}: the model is on its own line under the status"] = await page.js("(() => { const st = document.querySelector('.widget-status'), m = document.querySelector('.widget-model'); return !st.contains(m) && m.getBoundingClientRect().top >= st.getBoundingClientRect().bottom - 1 && m.scrollWidth <= m.clientWidth + 1; })()")
+    # The open conversation is deleted elsewhere (another window, the API): this window leaves it instead of answering
+    # "session not found" to every action (2026-11-30: the owner's widget was left on a conversation deleted through the API).
+    import picker_web_lib as lib
+    lib.SESSIONS["other"] = lib.meta("other")
+    del lib.SESSIONS["s1"]
+    await page.js("window.__emit({type: 'sessionUpdated', sessionId: 's1', title: ''})")
+    try:
+        await page.until("location.pathname.includes('other')", "the window leaves the deleted conversation")
+        results[f"{t}: a conversation deleted elsewhere is left for another one"] = True
+    except Exception:
+        results[f"{t}: a conversation deleted elsewhere is left for another one"] = False
+    before = len(calls())
+    await page.js("(() => { const b = document.querySelector('.widget-model'); b.focus(); b.click(); })()")
+    await page.until("!!document.querySelector('.sheet .mc')", "the sheet again")
+    await page.js("document.querySelector('.sheet .mc-provider[data-provider=anthropic]').click()")
+    await page.js("[...document.querySelectorAll('.sheet .mc-model')].find(x => x.textContent.includes('haiku')).click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a pick after that goes to the conversation that exists"] = any(c.startswith("PUT /api/sessions/other/model") for c in calls()[before:])
+    await page.key("Escape", "Escape", 27)
 
 
 async def main():
@@ -282,7 +303,8 @@ async def main():
                     await defaults(env, results, theme, w, h)
         task_form = open("web/src/views/tasks/TaskForm.tsx").read().lower()
         results["the task form has no model field, so nothing to change there"] = "model" not in task_form
-        errors = list(env.page.errors)
+        # The one expected 404: the window asks for the conversation that was deleted elsewhere and gets "not found" (the browser logs it).
+        errors = [e for e in env.page.errors if not ("404" in e and e.rstrip().endswith("/api/sessions/s1"))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

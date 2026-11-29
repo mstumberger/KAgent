@@ -257,9 +257,11 @@ the last choice (5.6). A refusal is a notice in the header and the menu closes.
 
 ### 5.5 The widget (`views/Overlay.tsx`)
 
-The status line gets a chip `.widget-model` after the label (the look of `.widget-todo`):
-the model's id without `models/`, at most 90 px, and the effort after a middle dot. A
-click opens the sheet "Model and effort".
+Under the status line, on its own line, is a chip `.widget-model` (the look of `.widget-todo`):
+the model's id without `models/`, whole (it is cut only at the window's width), and the effort
+after a middle dot. Under it comes the capsule of work and notices, then the last exchange. A
+click opens the sheet "Model and effort". (Until 2026-11-30 the chip was inside the status line
+and cut at 90 px, which hid most of a model's name.)
 
 `Sheet` (`components/Sheet.tsx`) is the widget's one sheet, for S41 to S43:
 

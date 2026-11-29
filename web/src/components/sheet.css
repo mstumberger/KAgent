@@ -63,9 +63,16 @@
 }
 
 /* The chip in the widget's status line: the model, and the effort after a middle dot (the look of .widget-todo) */
+.widget-model-row {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  padding: 0 8px;
+  min-width: 0;
+}
 .widget-model {
   flex: 0 1 auto;
-  max-width: 90px;
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
