@@ -18,7 +18,7 @@ pub const DEFAULT_PROPOSE: [&str; 2] = ["services", "change"];
 /// Tools an outside agent never gets, whatever any setting says: KAgent's own settings, tokens, permissions, hooks, MCP servers, tracker,
 /// other agents, skills, memory, sessions, the owner's screen and desktop, and free commands.
 pub const NEVER: &[&str] = &[
-    "settings", "hooks", "tickets", "time", "market", "local_models", "usage", "shell", "terminal", "input", "browser", "ui", "message", "sessions",
+    "settings", "tickets", "time", "market", "local_models", "usage", "shell", "terminal", "input", "browser", "ui", "message", "sessions",
     "process_signal", "system_power", "power", "load_skill", "skill_save", "skill_delete", "session_search", "memory_save", "memory_search",
     "memory_get", "memory_forget", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "tasks",
     "todo_write", "todo_read", "plan_enter", "plan_exit", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "report_progress",

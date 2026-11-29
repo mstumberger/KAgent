@@ -7,7 +7,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Router};
 
 use super::door::agent_door;
-use super::{read, AgentApi};
+use super::{read, write, AgentApi};
 
 pub fn routes<S: Clone + Send + Sync + 'static>(api: Arc<AgentApi>) -> Router<S> {
     Router::new()
@@ -16,6 +16,10 @@ pub fn routes<S: Clone + Send + Sync + 'static>(api: Arc<AgentApi>) -> Router<S>
         .route("/api/agent/tools", get(read::tools))
         .route("/api/agent/call", post(read::call))
         .route("/api/agent/changes", get(read::changes))
+        .route("/api/agent/propose", post(write::propose))
+        .route("/api/agent/proposals/{id}", get(write::get_proposal))
+        .route("/api/agent/apply", post(write::apply))
+        .route("/api/agent/undo", post(write::undo))
         .layer(axum::middleware::from_fn_with_state(api.clone(), agent_door))
         .layer(Extension(api))
 }

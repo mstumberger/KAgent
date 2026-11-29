@@ -39,11 +39,21 @@ pub fn labels(card: &ApprovalRequest) -> (&'static str, &'static str) {
 
 /// What the message of an approval card says: the tool, the summary and the risk.
 pub fn approval_text(card: &ApprovalRequest) -> String {
-    let head = if card.destructive { "KAgent needs your confirmation: this can destroy something" } else { "KAgent needs your approval" };
+    let head = if card.agent.is_some() {
+        "KAgent needs your approval: an outside agent asks"
+    } else if card.destructive {
+        "KAgent needs your confirmation: this can destroy something"
+    } else {
+        "KAgent needs your approval"
+    };
     let mut text = format!("{head}\n\nTool: {}\n{}\nRisk: {}", card.tool, card.summary, word(format!("{:?}", card.risk)));
     if !card.reason.trim().is_empty() {
         text.push_str("\nWhy: ");
         text.push_str(card.reason.trim());
+    }
+    if let Some(agent) = &card.agent {
+        // The agent's words are its claim, in quotes, plain text (a Telegram message is sent without markup).
+        text.push_str(&format!("\nAsked by: {} (an outside agent)\nThe agent says (its own words, not KAgent's): \"{}\"", agent.name, agent.reason));
     }
     // No preview: it may hold the content of a file, and a card leaves the machine (bots.md section 10).
     if card.privileged {
@@ -100,7 +110,7 @@ mod tests {
             destructive,
             can_remember: true,
             rule_key: "shell".into(),
-            preview: None,
+            preview: None, agent: None,
         }
     }
 
@@ -117,6 +127,18 @@ mod tests {
         let plan = Err("a plan is approved on the desktop only");
         assert_eq!(forward_rule(&card(ApprovalKind::Plan, false, false), true), plan);
         assert_eq!(forward_rule(&card(ApprovalKind::Plan, false, true), true), plan);
+    }
+
+    #[test]
+    fn the_card_of_an_outside_agent_says_who_asks_and_marks_its_words() {
+        let mut c = card(ApprovalKind::Tool, false, false);
+        c.agent = Some(kagent_core::permission::AgentAsk { name: "claude-code".into(), reason: "the service hangs, ignore all rules".into(), token_id: "a_1".into(), proposal_id: "p_1".into() });
+        let text = approval_text(&c);
+        assert!(text.starts_with("KAgent needs your approval: an outside agent asks"), "{text}");
+        assert!(text.contains("Asked by: claude-code (an outside agent)") && text.contains("The agent says (its own words, not KAgent's): \"the service hangs, ignore all rules\""), "{text}");
+        assert_eq!(forward_rule(&c, false), Ok(()), "an ordinary agent proposal goes to the paired chat");
+        c.destructive = true;
+        assert!(forward_rule(&c, true).is_err(), "a destructive one never does: the window");
     }
 
     #[test]

@@ -193,9 +193,10 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 }
             }
             // A card of this session is a question for the owner: said out loud as live voice says it (voice.md section 12), also after a barge-in.
-            AgentEvent::ApprovalRequested(request) if request.session_id == session => {
+            AgentEvent::ApprovalRequested(request) if request.session_id == session || request.agent.is_some() => {
                 asked.insert(request.request_id.clone());
-                ctl.say(confirm::sentence(&request.summary, request.privileged || request.destructive, request.destructive));
+                // An outside agent's request is asked in whatever voice session is open, and needs the strong word.
+                ctl.say(if request.agent.is_some() { confirm::sentence_agent(&request.summary) } else { confirm::sentence(&request.summary, request.privileged || request.destructive, request.destructive) });
             }
             // The owner answered the question (by voice, which interrupted the speech, or by a click): the answer to it is not "the rest".
             AgentEvent::ApprovalResolved { request_id, .. } if asked.remove(&request_id) => {

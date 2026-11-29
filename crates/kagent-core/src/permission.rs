@@ -304,6 +304,21 @@ pub struct ApprovalRequest {
     /// Dry-run output from `Tool::preview` (apt simulation, diff, old -> new value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// An outside agent asks (agent-integration.md section 5): its token's name and its own words. Every surface says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentAsk>,
+}
+
+/// Who asks on a card of an outside agent. `reason` is the agent's own text: untrusted, shown as its claim, never as markdown or links.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAsk {
+    pub name: String,
+    pub reason: String,
+    #[serde(default)]
+    pub token_id: String,
+    #[serde(default)]
+    pub proposal_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

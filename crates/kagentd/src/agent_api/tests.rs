@@ -109,6 +109,11 @@ pub async fn rig() -> Rig {
 }
 
 pub async fn rig_with(mode: PermissionMode) -> Rig {
+    rig_opts(mode, Duration::from_secs(30)).await
+}
+
+/// `approval_timeout`: how long a card waits for the owner.
+pub async fn rig_opts(mode: PermissionMode, approval_timeout: Duration) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let settings = Arc::new(RwLock::new(Settings::defaults()));
     let (events, rx) = broadcast::channel(256);
@@ -140,7 +145,7 @@ pub async fn rig_with(mode: PermissionMode) -> Rig {
         model: Arc::new(NoModel),
         tools: Arc::new(tools),
         permissions: Arc::new(PermissionEngine::new(mode, vec![])),
-        broker: PermissionBroker::new(events.clone(), Duration::from_secs(30)),
+        broker: PermissionBroker::new(events.clone(), approval_timeout),
         store: SessionStore::new(dir.path().join("sessions")).unwrap(),
         events: events.clone(),
         config: Arc::new(|_| AgentConfig {
