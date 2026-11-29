@@ -1,0 +1,56 @@
+//! How a provider is shown by the API (models.md section 4): the key masked, every model with its inherited and effective config and its capabilities.
+
+use super::*;
+
+impl ProviderStore {
+    /// One provider as the API shows it: the key masked, and every model with its
+    /// `inherited` and `effective` config (models.md section 4).
+    pub fn view(&self, p: &ProviderEntry) -> serde_json::Value {
+        let models: Vec<serde_json::Value> = p
+            .models
+            .iter()
+            .map(|m| {
+                let (inherited, effective) = self.configs(p, m);
+                let (eff, from_in, from_out) = m.effective_capabilities();
+                serde_json::json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "enabled": m.enabled,
+                    "roles": m.roles,
+                    "rolesPinned": m.roles_pinned,
+                    "capabilities": m.capabilities,
+                    "effectiveCapabilities": eff,
+                    "capabilitiesFrom": {"input": from_in, "output": from_out},
+                    "smart": m.smart,
+                    "details": m.details,
+                    "locked": m.details.as_ref().is_some_and(|d| d.locked()),
+                    "apiType": m.api_type,
+                    "effectiveApiType": m.api_type.unwrap_or(p.api.api_type),
+                    "config": m.config,
+                    "inherited": inherited,
+                    "effective": effective,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "id": p.id,
+            "name": p.name,
+            "templateId": p.template_id,
+            "enabled": p.enabled,
+            "local": crate::local::is_local_url(&p.api.base_url),
+            "api": p.api,
+            "apiKeyMasked": mask_key(&p.api_key),
+            "hasKey": !p.api_key.is_empty(),
+            "credentials": self.credentials(&p.id),
+            "models": models,
+            "modelsFetchedAt": p.models_fetched_at,
+            "lastError": p.last_error,
+        })
+    }
+
+    /// Every provider as the API shows it, in `order`.
+    pub fn masked(&self) -> Vec<serde_json::Value> {
+        let file = self.file.read().unwrap();
+        file.order.iter().filter_map(|id| file.providers.get(id)).map(|p| self.view(p)).collect()
+    }
+}

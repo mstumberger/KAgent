@@ -27,6 +27,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "screenWatch.telegram",
     "schemaVersion",
     "knownToolGroups",
+    // media.md section 1: the provider that gets the prompts and the pictures of `create_image`; the owner picks it on the screen.
+    "imageModel",
     // Decided in S44 (the spec's list is the minimum): what reaches the network or the
     // owner's browser, the router, the unit that starts the daemon, the watchers.
     "browser",
@@ -86,6 +88,7 @@ pub fn is_secret(path: &str) -> bool {
 fn known_defaults() -> Value {
     json!({
         "visionModel": "",
+        "imageModel": "",
         "startWidget": true,
         "desktop": {"editor": "", "projectRoots": []},
         "mcp": {"enabled": true},

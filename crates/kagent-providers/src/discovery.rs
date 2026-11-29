@@ -104,8 +104,9 @@ pub fn roles_from_id(id: &str) -> Vec<String> {
 }
 
 fn new_row(f: Fetched) -> ModelEntry {
-    let roles = f.roles().unwrap_or_else(|| roles_from_id(&f.id));
-    ModelEntry { id: f.id, name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details }
+    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false };
+    row.refresh_roles();
+    row
 }
 
 /// Merge discovered models into a provider's model list: a `models/` twin of a row is that row; a new row arrives disabled,
@@ -127,6 +128,8 @@ pub fn merge_models(provider: &ProviderEntry, discovered: Vec<Fetched>) -> Provi
             row.api_type = f.api_type;
         }
         row.details = Some(details);
+        // What the list says about the kinds a model makes can change its jobs, unless the owner pinned them (media.md section 1).
+        row.refresh_roles();
     }
     out
 }
@@ -156,7 +159,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn entry(id: &str) -> ModelEntry {
-        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None }
+        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
     }
 
     fn provider(models: Vec<ModelEntry>) -> ProviderEntry {

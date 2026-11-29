@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::capabilities::{CapabilitiesPatch, Medium};
+
 /// The three provider API shapes KAgent speaks (same names as ZCode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ApiType {
@@ -163,6 +165,16 @@ pub struct ModelEntry {
     /// What the provider's own list said about the model (models.md section 14); written by a fetch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<ModelDetails>,
+    /// What the owner set about what the model takes and makes (media.md section 1); empty: nothing set.
+    #[serde(default, skip_serializing_if = "CapabilitiesPatch::is_empty")]
+    pub capabilities: CapabilitiesPatch,
+    /// The owner set the roles `chat` and `live` by hand: they are no longer derived from the capabilities (media.md section 1).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub roles_pinned: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// What a provider's model list says about a model (models.md section 14). Prices are USD per million tokens,
@@ -184,6 +196,14 @@ pub struct ModelDetails {
     pub tools: bool,
     #[serde(default)]
     pub reasoning: bool,
+    /// The kinds the list says the model takes and makes (`modalities` of OpenCode, `architecture` of OpenRouter); empty: the list says nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<Medium>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<Medium>,
+    /// USD per image, when the list gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_price: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_price: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

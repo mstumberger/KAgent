@@ -9,7 +9,7 @@ fn store(dir: &tempfile::TempDir) -> ProviderStore {
     s.add_from_template("ollama", None, Some("http://127.0.0.1:1/v1".into()), None, Default::default(), None).unwrap();
     s.update("ollama", |p| {
         p.api.api_type = ApiType::OpenaiChatCompletions;
-        p.models = vec![ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None }];
+        p.models = vec![ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }];
     })
     .unwrap();
     s
@@ -67,7 +67,7 @@ fn the_rules_read_the_effective_type() {
     s.add_from_template("ollama", None, Some("http://127.0.0.1:1/v1".into()), None, Default::default(), None).unwrap();
     s.update("ollama", |p| {
         p.api.api_type = ApiType::OpenaiChatCompletions;
-        p.models = vec![ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None }];
+        p.models = vec![ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }];
     })
     .unwrap();
     let before = s.resolve("ollama::m").unwrap().config.context_window;
