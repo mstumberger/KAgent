@@ -52,7 +52,7 @@ pub fn call(name: &str, input: Value) -> Step {
 
 /// `agent_run` for a job with this description (`background: true`, the `general` profile).
 pub fn run(description: &str) -> Step {
-    call("agent_run", json!({ "description": description, "prompt": "look around" }))
+    call("agent_run", json!({ "done_when": ["it is done"], "description": description, "prompt": "look around" }))
 }
 
 /// Two calls in one answer, as a model that starts two subagents at once.
@@ -63,7 +63,7 @@ pub fn pair(a: (&str, Value), b: (&str, Value)) -> Step {
 
 /// `agent_run` with a profile.
 pub fn run_as(description: &str, profile: &str) -> Step {
-    call("agent_run", json!({ "description": description, "prompt": "look around", "profile": profile }))
+    call("agent_run", json!({ "done_when": ["it is done"], "description": description, "prompt": "look around", "profile": profile }))
 }
 
 /// Hold the request until `release`, then answer `text`.

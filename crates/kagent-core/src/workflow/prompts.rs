@@ -1,17 +1,29 @@
 //! The texts the engine sends to its workers (workflows.md section 3). Data and rules for the worker, never an approval.
 
 use super::model::{Finding, Severity, Task};
+use crate::agent::children::brief::{Brief, Returned, Returns};
 use crate::agent::children::cut;
+
+/// What no worker of a run may do, whatever its role: it is the owner's repository.
+const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the changes in the working tree";
 
 const PLAN_FORMAT: &str = "```json\n{\"summary\": \"one paragraph\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"short title\", \"description\": \"what to do\", \"done_when\": [\"a checkable line\"], \"depends_on\": [], \"files\": [\"path/you/expect/to/change\"]}\n]}\n```";
 const VERDICT_FORMAT: &str = "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```\nor, when something must change:\n```json\n{\"verdict\": \"changes\", \"findings\": [{\"severity\": \"must\", \"file\": \"path\", \"line\": 12, \"what\": \"what is wrong\", \"why\": \"why it matters\"}]}\n```\n`changes` needs at least one `must` finding; `pass` has none. Use `should` for what is only worth saying.";
 
 pub fn planner(goal: &str, project: &str, feedback: Option<&str>) -> String {
-    let mut out = format!("The job:\n{}\n\nThe project folder: {project}\n\nSplit the job into 1 to 30 tasks that one worker can each do and check, in the order they can be done. Each task has an id (letters, digits, `.`, `_`, `-`; unique), a title, a description, 1 to 8 `done_when` lines that can be checked, the ids it `depends_on`, and the `files` you expect it to change. Your last message must hold the plan as ONE fenced json block in this form:\n{PLAN_FORMAT}\n", goal.trim());
+    let mut known = vec![format!("the project folder is {project} (source: the run)")];
     if let Some(f) = feedback {
-        out.push_str(&format!("\nYou planned this before and the owner rejected the plan: {}\nReturn a new plan that takes this into account.\n", f.trim()));
+        known.push(format!("you planned this before and the owner rejected the plan: {} (source: the owner)", f.trim().replace('\n', " ")));
     }
-    out
+    Brief::new(format!("Split this job into tasks that one worker can each do and check, in the order they can be done.\n{}", goal.trim()))
+        .known(&known)
+        .done_when(&[
+            "your last message holds the plan as ONE fenced json block in the form below".to_string(),
+            "it has 1 to 30 tasks; each has an id (letters, digits, `.`, `_`, `-`; unique), a title, a description, 1 to 8 `done_when` lines that can be checked, the ids it `depends_on` and the `files` you expect it to change".to_string(),
+        ])
+        .constraints(&["you change nothing: read the project, do not edit it".to_string()])
+        .returns(Returns::Format(format!("The plan as ONE fenced json block:\n{PLAN_FORMAT}")))
+        .render()
 }
 
 pub fn plan_retry(problems: &str) -> String {
@@ -39,22 +51,39 @@ pub fn findings_text(findings: &[&Finding]) -> String {
         .join("\n")
 }
 
-pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], restarted: bool) -> String {
-    let mut out = format!("The run's goal:\n{}\n\nYour task {}: {}\n{}\n\nDone when:\n{}\n", goal.trim(), task.id, task.title, task.description.trim(), task.done_when.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"));
-    if !task.files.is_empty() {
-        out.push_str(&format!("\nFiles you are expected to touch: {}\n", task.files.join(", ")));
+/// The brief of an implementer (a subagent or a coding agent). `Err` is the refusal text of a brief that lacks what done means:
+/// the plan check (`done_when`: 1 to 8 lines) makes it unreachable, and a task that somehow has none fails its worker, not the run.
+pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], restarted: bool) -> Result<String, String> {
+    let mut known = vec![format!("the run's goal is: {} (source: the run)", goal.trim().replace('\n', " "))];
+    // One entry per task: a line that starts with `- `, and the indented lines of its report.
+    let mut entries: Vec<String> = Vec::new();
+    for line in deps.lines().filter(|l| !l.trim().is_empty()) {
+        match (line.starts_with("- "), entries.last_mut()) {
+            (false, Some(last)) => {
+                last.push(' ');
+                last.push_str(line.trim());
+            }
+            _ => entries.push(line.trim().trim_start_matches("- ").to_string()),
+        }
     }
-    if !deps.is_empty() {
-        out.push_str(&format!("\nTasks this one depends on are done:\n{deps}\n"));
+    known.extend(entries.into_iter().map(|e| format!("{e} (source: a task this one depends on)")));
+    if !task.files.is_empty() {
+        known.push(format!("you are expected to touch: {} (source: the plan)", task.files.join(", ")));
     }
     if !findings.is_empty() {
-        out.push_str(&format!("\nA reviewer found these problems in an earlier attempt; fix every MUST one:\n{}\n", findings_text(findings)));
+        known.push(format!("a reviewer found these problems in an earlier attempt, fix every MUST one: {} (source: the reviewer)", findings_text(findings).replace('\n', " ")));
     }
     if restarted {
-        out.push_str("\nAn earlier attempt at this task was interrupted: some files may already be changed. Look at what is there before you change anything.\n");
+        known.push("an earlier attempt at this task was interrupted: some files may already be changed, look at what is there before you change anything (source: the run)".to_string());
     }
-    out.push_str("\nWhen you are done, end with a report: what changed (files), how you checked it (commands and results), what is left.");
-    out
+    let brief = Brief::new(format!("Your task {}: {}\n{}", task.id, task.title, task.description.trim()))
+        .known(&known)
+        .done_when(&task.done_when)
+        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string()]);
+    match brief.refusal() {
+        Some(refusal) => Err(refusal.content),
+        None => Ok(brief.render()),
+    }
 }
 
 pub fn findings_back(round: u32, findings: &[&Finding]) -> String {
@@ -62,13 +91,18 @@ pub fn findings_back(round: u32, findings: &[&Finding]) -> String {
 }
 
 pub fn reviewer(goal: &str, task: &Task, report: &str, diff: &str) -> String {
-    let mut out = format!("The run's goal:\n{}\n\nReview task {}: {}\n{}\n\nDone when:\n{}\n", goal.trim(), task.id, task.title, task.description.trim(), task.done_when.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"));
+    let judged: Vec<String> = if task.done_when.is_empty() { vec!["the task is done as its description says".to_string()] } else { task.done_when.iter().map(|l| format!("judged: {l}")).collect() };
+    let mut known = vec![format!("the run's goal is: {} (source: the run)", goal.trim().replace('\n', " "))];
     if !report.trim().is_empty() {
-        out.push_str(&format!("\nThe implementer's report:\n{}\n", cut(report.trim(), 6000)));
+        // The implementer's answer in its four parts: `Verified: not stated` is said in plain sight.
+        known.push(format!("the implementer's report: {} (source: the implementer)", Returned::parse(cut(report.trim(), 6000)).render().replace('\n', " | ")));
     }
-    out.push_str(&format!("\nThe changes (git diff against the last commit):\n{}\n", if diff.trim().is_empty() { "(nothing to show: read the files)" } else { diff.trim() }));
-    out.push_str(&format!("\nYou cannot change anything. Check every done-when line. Your last message must hold the verdict as ONE fenced json block:\n{VERDICT_FORMAT}"));
-    out
+    let brief = Brief::new(format!("Review task {}: {}\n{}", task.id, task.title, task.description.trim()))
+        .known(&known)
+        .done_when(&judged)
+        .constraints(&["you cannot change anything".to_string(), "check every done-when line of the task".to_string()])
+        .returns(Returns::Format(format!("The verdict as ONE fenced json block:\n{VERDICT_FORMAT}")));
+    format!("{}\n\nThe changes (git diff against the last commit):\n{}", brief.render(), if diff.trim().is_empty() { "(nothing to show: read the files)" } else { diff.trim() })
 }
 
 pub fn verdict_retry(problem: &str) -> String {

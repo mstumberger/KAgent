@@ -41,9 +41,9 @@ fn the_job_is_preceded_by_the_parents_digest_when_there_is_one() {
 fn render_says_how_a_child_is_and_what_it_answered() {
     // agents.md section 3: `[Agent "<description>" <done|failed|cancelled> in 42 s]`.
     let child = view(ChildStatus::Done);
-    let done = End { status: ChildStatus::Done, seconds: 42, output: "  The answer.  ".into(), error: None, detail: String::new() };
+    let done = End { status: ChildStatus::Done, seconds: 42, output: "  The answer.  ".into(), error: None, detail: String::new(), returned: None };
     assert_eq!(render(&child, Some(&done), 100), "[Agent \"disk usage\" done in 42 s]\nagent c1, profile disk-audit\nThe answer.\n");
-    let failed = End { status: ChildStatus::Failed, seconds: 3, output: String::new(), error: Some("no chat model selected".into()), detail: String::new() };
+    let failed = End { status: ChildStatus::Failed, seconds: 3, output: String::new(), error: Some("no chat model selected".into()), detail: String::new(), returned: None };
     assert_eq!(render(&child, Some(&failed), 100), "[Agent \"disk usage\" failed in 3 s]\nagent c1, profile disk-audit\nerror: no chat model selected\n");
     assert!(render(&child, Some(&End { output: String::new(), ..done.clone() }), 100).contains("(it gave no answer)"), "a child that ended without an answer says so");
     // The output is cut at the limit, in characters, and says where to get more.

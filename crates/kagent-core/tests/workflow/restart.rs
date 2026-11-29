@@ -68,7 +68,7 @@ async fn a_task_that_was_implementing_or_in_review_starts_that_stage_again() {
     w.engine.stop_run(&id).await.unwrap();
     second.continue_run(&id).await.unwrap();
     until(10, "done", || second.get(&id).is_some_and(|r| r.state == RunState::Done)).await;
-    assert!(w.model.of("Implement T1: Title T1")[1].users[0].contains("An earlier attempt at this task was interrupted"));
+    assert!(w.model.of("Implement T1: Title T1")[1].users[0].contains("earlier attempt at this task was interrupted"));
 
     // in review
     let w = wf().await;

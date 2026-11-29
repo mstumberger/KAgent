@@ -2,6 +2,7 @@
 //! may do, how long it may wait, and how the job and the profile are read.
 
 use super::*;
+use crate::agent::children::MAX_DESCRIPTION_CHARS;
 
 #[test]
 fn the_job_takes_one_text_or_its_lines() {
@@ -12,7 +13,11 @@ fn the_job_takes_one_text_or_its_lines() {
     assert!(run(json!({"description": "d", "prompt": 7})).is_err(), "the job must be text");
     assert!(run(json!({"description": "d", "prompt": ["ok", 7]})).is_err(), "and every line of it");
     assert!(run(json!({"prompt": "p"})).is_err(), "the description is required");
-    assert!(run(json!({"description": "d", "prompt": "p", "background": true})).unwrap().4 == Some(true), "the keys are camelCase");
+    assert!(run(json!({"description": "d", "prompt": "p", "background": true})).unwrap().4 == Some(true));
+    // The brief (agent-loop.md F.2): `done_when`, `known` and `constraints` are text or lines, the budget a number.
+    let brief = serde_json::from_value::<RunArgs>(json!({"description": "d", "prompt": "p", "done_when": "a\nb", "known": ["x (source: y)"], "budget_calls": 12, "budget_minutes": 3})).unwrap();
+    assert_eq!((brief.done_when.len(), brief.known.len(), brief.constraints.len()), (2, 1, 0));
+    assert!(serde_json::from_value::<RunArgs>(json!({"description": "d", "prompt": "p", "done_when": 7})).is_err());
     assert!(serde_json::from_value::<WaitArgs>(json!({"ids": ["a"], "timeout_sec": 5})).is_ok() && serde_json::from_value::<WaitArgs>(json!({"timeoutSec": 5})).is_err());
     assert!(serde_json::from_value::<WaitArgs>(json!({"id": "a"})).is_err(), "a key that is not a field is refused");
 }
@@ -46,7 +51,7 @@ fn the_tools_are_what_the_section_says() {
     assert_eq!(stop.assess(&json!({"id": "c1"})).summary, "stop subagent c1");
     // The schemas name their keys as the tools read them.
     for (contract, keys) in [
-        (run.contract(), vec!["description", "prompt", "profile", "model", "background"]),
+        (run.contract(), vec!["description", "prompt", "done_when", "known", "constraints", "budget_calls", "budget_minutes", "profile", "model", "background"]),
         (wait.contract(), vec!["ids", "timeout_sec"]),
         (stop.contract(), vec!["id"]),
     ] {
@@ -57,6 +62,10 @@ fn the_tools_are_what_the_section_says() {
         assert_eq!(named, keys, "{}", contract.name);
     }
     assert_eq!(run.contract().input_schema["properties"]["prompt"]["anyOf"][0]["type"], "string");
+    // The description shows the fields of the brief, so that the Brain fills them (agent-loop.md F.2).
+    for field in ["`prompt` is the goal", "`done_when` (needed)", "`known`", "`constraints`", "`budget_calls`", "Result, Verified, Not verified and Open questions"] {
+        assert!(run.contract().description.contains(field), "the description of agent_run names {field}");
+    }
 }
 
 #[test]

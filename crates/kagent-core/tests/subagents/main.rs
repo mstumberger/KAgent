@@ -40,7 +40,7 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
     let release = Arc::new(Notify::new());
     let r = rig(
         &[
-            ("parent", vec![call("agent_run", json!({"description": "job-a", "prompt": ["do", "it"]})), say("started it"), say("the final summary")]),
+            ("parent", vec![call("agent_run", json!({"done_when": ["it is done"], "description": "job-a", "prompt": ["do", "it"]})), say("started it"), say("the final summary")]),
             ("job-a", vec![gated(&release, "the answer from the child")]),
         ],
         PermissionMode::Ask,
@@ -75,7 +75,7 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
     assert_eq!(seen.len(), 3, "two requests of the first turn, one of the second");
     assert_eq!(seen[2].system, "BASE PROMPT.", "the parent's prompt is its own");
     let note = &seen[2].last_user;
-    assert!(note.starts_with("[Agent \"job-a\" done in ") && note.ends_with(&format!(" s]\nagent {}, profile general\nthe answer from the child\n", child.id)), "{note}");
+    assert!(note.starts_with("[Agent \"job-a\" done in ") && note.ends_with(&format!(" s]\nagent {}, profile general\nResult: the answer from the child\nVerified: not stated\nNot verified: not stated\nOpen questions: not stated\n", child.id)), "{note}");
     assert_eq!(notes(&r, &r.session).await, vec![note.clone()], "stored once, as a user message with Via::Agent");
     ends_with(&r, "the final summary").await;
 
@@ -84,7 +84,9 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
     assert_eq!(mine.len(), 1);
     assert!(mine[0].system.starts_with("BASE PROMPT.\nYou are a subagent. job-a. End with a complete final answer: it is returned to the agent that started you.\n"), "{}", mine[0].system);
     assert_eq!(mine[0].model_ref, "fake::test", "general: the chat model");
-    assert_eq!(mine[0].last_user, "What the conversation you were started from is about (a digest):\nUser: please research\n\nYour job:\ndo\nit", "the parent's digest, then the job (its lines joined)");
+    // The parent's digest, then the job as a brief (agent-loop.md F.2): the goal (its lines joined), what done means, what to return.
+    assert!(mine[0].last_user.starts_with("What the conversation you were started from is about (a digest):\nUser: please research\n\nYour job:\nGoal: do\nit\n\nWhat is already known: nothing stated.\n\nWhat done means (each line is checkable):\n- it is done\n\nConstraints"), "{}", mine[0].last_user);
+    assert!(mine[0].last_user.contains("What to return:\nEnd your final answer with these four parts") && mine[0].last_user.ends_with("You know nothing else about this project: read what you need."), "{}", mine[0].last_user);
     let mut offered = mine[0].tools.clone();
     offered.sort();
     assert_eq!(offered, ["probe_a", "probe_b", "probe_c", "shell", "task_output", "task_stop"], "every tool but those over subagents");
@@ -113,7 +115,7 @@ async fn a_busy_parent_gets_the_notification_as_steering() {
     let seen = r.model.of("parent");
     assert_eq!(seen.len(), 3, "the held request, then one that carries the notification");
     assert!(seen[1].last_user == "start a helper", "the held request did not have it");
-    assert!(seen[2].last_user.starts_with("[Agent \"job-b\" done in ") && seen[2].last_user.ends_with("answer b\n"), "{}", seen[2].last_user);
+    assert!(seen[2].last_user.starts_with("[Agent \"job-b\" done in ") && seen[2].last_user.ends_with("Result: answer b\nVerified: not stated\nNot verified: not stated\nOpen questions: not stated\n"), "{}", seen[2].last_user);
     assert_eq!(started_turns(&r, &r.session), 1, "one turn: the notification steered it and started none");
     let stored: Vec<String> = messages(&r, &r.session).await.iter().map(|m| format!("{:?}:{:?}:{}", m.role, m.via, m.content)).collect();
     assert_eq!(stored[3..], vec!["Assistant:Text:working".to_string(), format!("User:Agent:{}", seen[2].last_user), "Assistant:Text:after the child".to_string()], "stored in order: after the held answer, before the next");
@@ -193,7 +195,7 @@ async fn a_subagent_cannot_start_subagents() {
     let r = rig(
         &[
             ("parent", vec![run("job-d"), say("started"), say("after")]),
-            ("job-d", vec![call("agent_run", json!({"description": "grandchild", "prompt": "deeper"})), say("no subagent of mine")]),
+            ("job-d", vec![call("agent_run", json!({"done_when": ["it is done"], "description": "grandchild", "prompt": "deeper"})), say("no subagent of mine")]),
         ],
         PermissionMode::Ask,
     )
@@ -268,9 +270,9 @@ async fn the_profile_decides_the_tools_and_explore_is_read_only() {
     rp.notify_one();
     let result = handle.wait().await;
     assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
-    let (text, status) = run_tool(&r, &r.session, "agent_run", json!({"description": "x", "prompt": "y", "profile": "nope"})).await;
+    let (text, status) = run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "description": "x", "prompt": "y", "profile": "nope"})).await;
     assert_eq!((status, text.as_str()), (ToolCallStatus::Error, "unknown profile 'nope': general, explore, narrow"));
-    let (text, status) = run_tool(&r, &r.session, "agent_run", json!({"description": "", "prompt": "y"})).await;
+    let (text, status) = run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "description": "", "prompt": "y"})).await;
     assert_eq!((status, text.as_str()), (ToolCallStatus::Error, "the subagent was not started: the description of the job is needed: at most 80 characters"));
     assert_eq!(children(&r).len(), 2, "nothing was started");
 }
@@ -278,7 +280,7 @@ async fn the_profile_decides_the_tools_and_explore_is_read_only() {
 #[tokio::test]
 async fn a_planning_session_starts_only_read_only_subagents_and_they_get_the_plan_restriction() {
     // plan-todo.md section 2 and agents.md section 2 (decision of 2026-11-27).
-    let explore = call("agent_run", json!({"description": "job-p", "prompt": "look around", "profile": "explore", "background": false}));
+    let explore = call("agent_run", json!({"done_when": ["it is done"], "description": "job-p", "prompt": "look around", "profile": "explore", "background": false}));
     let r = rig(&[("parent", vec![run("job-never"), explore, say("planned")]), ("job-p", vec![call("probe_c", json!({})), call("probe_a", json!({})), say("found")])], PermissionMode::Full).await;
     r.agent.set_planning(&r.session, true).await.unwrap();
     let result = turn(&r, "plan something").await;

@@ -145,6 +145,7 @@ impl Agent {
             max_iterations: req.profile.max_iterations,
             block: subagent_block(description, &req.profile),
             text: Some(job_text(&digest, prompt)),
+            fixed_return: super::brief::wants_report(prompt),
         };
         let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None });
         if run_now {

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::children::{self, ChildRequest, ChildStatus, ChildView, End, Profile, GENERAL, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS, WAIT_OUTPUT_CHARS};
+use crate::agent::children::{self, ChildStatus, ChildView, End, Profile, WAIT_OUTPUT_CHARS};
 use crate::agent::Agent;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry};
 
@@ -140,97 +140,15 @@ pub(super) async fn wait_for(agent: &Arc<Agent>, parent: &str, id: &str, limit: 
     }
 }
 
-/// The wording was found with the real local model (qwen2.5:7b-instruct, raw replays of the
-/// first request of "Research in parallel ..."): with the first one 0 of 8 answers called
-/// the tool (two read-only calls of its own instead), with this one 12 of 12 did, two calls
-/// in 6 of them.
-const RUN_DESCRIPTION: &str = "Delegate jobs to subagents (a second agent with its own session each) and go on yourself: for work that would fill this conversation, or for several jobs at once. For N jobs make N agent_run calls in one answer, one per job (a short `description` each), then call agent_wait and summarize their answers. A subagent sees only a short digest of this conversation, so `prompt` holds the whole job. Its one final answer arrives later as a message that starts with [Agent ...]. Its approvals still ask the user.";
 const WAIT_DESCRIPTION: &str = "Wait for the subagents this session started (their ids from agent_run; none given: all of them) and get their answers, until they have ended or `timeout_sec` has passed. An agent that ends on its own reports to you without agent_wait.";
 const STOP_DESCRIPTION: &str = "Stop a subagent of this session (its id from agent_run or agent_list). A stopped agent reports nothing.";
 const LIST_DESCRIPTION: &str = "The subagents this session started: id, profile, state, how long they ran.";
 
-pub struct AgentRun {
-    contract: ToolContract,
-    access: AgentAccess,
-}
-
-impl AgentRun {
-    pub fn new(access: AgentAccess) -> Self {
-        let mut contract = unasking(
-            "agent_run",
-            RUN_DESCRIPTION,
-            json!({"type":"object","required":["description","prompt"],"properties":{
-                "description":{"type":"string","description":"ONE job in a few words (at most 80 characters), shown to the user; one call per job"},
-                "prompt":{"description":"the whole job: the goal, the steps, what to report. One text, or one line per item","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
-                "profile":{"type":"string","description":"general (every tool) or explore (read-only research), or a profile of Settings -> Subagents; default general"},
-                "model":{"type":"string","description":"Optional. A model ref in the form <providerId>::<modelId>, exactly as Settings -> Models lists it; never a profile name. Leave it out unless a specific model is needed: the profile's model is used, else the chat model."},
-                "background":{"type":"boolean","description":"true (default): the answer comes at once; false: wait up to 120 s for the subagent's answer"}
-            }}),
-        );
-        // `background: false` waits up to 120 s (tools.md section 21).
-        contract.default_timeout_ms = contract.default_timeout_ms.max(children::RUN_WAIT.as_millis() as u64 + 5_000);
-        contract.max_timeout_ms = contract.default_timeout_ms;
-        Self { contract, access }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RunArgs {
-    description: String,
-    #[serde(deserialize_with = "text_or_lines")]
-    prompt: String,
-    #[serde(default)]
-    profile: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    background: Option<bool>,
-}
-
-#[async_trait]
-impl Tool for AgentRun {
-    fn contract(&self) -> &ToolContract {
-        &self.contract
-    }
-
-    fn assess(&self, input: &Value) -> CallAssessment {
-        let description = input.get("description").and_then(Value::as_str).unwrap_or_default();
-        CallAssessment::from_contract(&self.contract, format!("subagent: {}", children::cut(description, MAX_DESCRIPTION_CHARS)), "agent_run".into())
-    }
-
-    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        // `validate_schema` does not look into `anyOf`: the form is checked here.
-        let Ok(args) = serde_json::from_value::<RunArgs>(input) else {
-            return Ok(ToolOutput::error("agent_run needs `description` (the job in a few words) and `prompt` (the whole job: one text, or one line per item)"));
-        };
-        let agent = match self.access.agent() {
-            Ok(agent) => agent,
-            Err(e) => return Ok(ToolOutput::error(e.to_string())),
-        };
-        let profile = match self.access.profile(args.profile.as_deref().unwrap_or(GENERAL)) {
-            Ok(profile) => profile,
-            Err(reason) => return Ok(ToolOutput::error(reason)),
-        };
-        let request = ChildRequest { parent: ctx.session_id.clone(), description: args.description, prompt: args.prompt, profile, model: args.model, worker: false };
-        let started = match agent.start_child(request).await {
-            Ok(view) => view,
-            Err(e) => return Ok(ToolOutput::error(format!("the subagent was not started: {e:#}"))),
-        };
-        if args.background == Some(false) && !started.status.ended() {
-            let waited = wait_for(&agent, &ctx.session_id, &started.id, self.access.run_wait(), &ctx.cancel).await;
-            if let Some((view, end)) = waited.or_else(|| agent.child_of(&ctx.session_id, &started.id).and_then(|(view, end, _)| end.map(|end| (view, end)))) {
-                return Ok(ToolOutput::ok(children::render(&view, Some(&end), MAX_OUTPUT_CHARS)));
-            }
-            // The time is up, or the turn was cancelled: the subagent goes on.
-            let note = if ctx.cancel.is_cancelled() { String::new() } else {
-                format!(" It is still running in the background: its answer comes as a message that starts with [Agent], or call agent_wait with its id.")
-            };
-            return Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile, "note": note.trim()})));
-        }
-        Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile})))
-    }
-}
+mod run;
+pub use run::AgentRun;
+pub(super) use run::lines_of;
+#[cfg(test)]
+use run::RunArgs;
 
 pub struct AgentWait {
     contract: ToolContract,

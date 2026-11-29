@@ -202,3 +202,52 @@ async fn tool_declare_gated() {
     }
     assert_eq!(rows.len(), if only.is_empty() { 18 } else { 9 });
 }
+
+/// agent-loop.md F.2, gated: does the local model fill the brief of `agent_run` (the goal and `done_when`) when it is asked for
+/// parallel research? `KAGENT_IT=1 cargo test -p kagentd agent_run_brief_gated -- --nocapture`; four runs, every tool stubbed.
+#[tokio::test]
+async fn agent_run_brief_gated() {
+    if std::env::var("KAGENT_IT").as_deref() != Ok("1") {
+        eprintln!("skipped: KAGENT_IT=1 runs it against the local Ollama");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let catalog: BuiltinCatalog = serde_json::from_str(include_str!("../../../../config/providers.builtin.json")).unwrap();
+    let store = Arc::new(ProviderStore::load(dir.path().join("providers.json"), catalog, &[]).unwrap());
+    if store.provider("ollama").is_none() {
+        store.add_from_template("ollama", None, None, None, Default::default(), None).unwrap();
+    }
+    store
+        .update("ollama", |p| {
+            p.models.retain(|m| m.id != "qwen2.5:7b-instruct");
+            p.models.insert(0, ModelEntry { id: "qwen2.5:7b-instruct".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch { context_window: Some(16_384), max_output_tokens: Some(2_048), supports_tool_call: Some(true), ..Default::default() }, api_type: None, details: None });
+        })
+        .unwrap();
+    let search = kagent_core::tools::discover::SearchAccess::default();
+    let real = full_registry_with(dir.path(), &search);
+    let names: Vec<String> = real.contracts().into_iter().map(|c| c.name).filter(|n| crate::settings::DEFAULT_TOOL_GROUPS.contains(&kagent_core::tools::group_of(n))).collect();
+    let machine = serde_json::json!({"distro": "Arch Linux", "kernel": "6.12", "hostname": "archbox", "user": "owner"});
+    let system_prompt = crate::prompt::build(&crate::prompt::PromptInput { persona_name: "KAgent", address: "", language: "en", machine: &machine, tool_names: &names, skills_index: "", memory_block: "", memory_rule: false, permission_mode: "full", now: chrono::Local::now(), brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)", declare_core: true });
+    let sessions = SessionStore::new(dir.path().join("sessions")).unwrap();
+    let (events, _rx) = tokio::sync::broadcast::channel(4096);
+    let cfg = AgentConfig { model_ref: "ollama::qwen2.5:7b-instruct".into(), system_prompt, max_iterations: 6, options: kagent_core::model::ModelOptions { reasoning_level: None, max_output_tokens: Some(2_048), temperature: Some(0.0) }, privilege: Default::default(), context_tokens: 16_384, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let agent = Agent::new(AgentDeps { services: None, hooks: None, audit: None, model: Arc::new(ProvidersClient::new(store)), tools: Arc::new(stubbed(&real, &["tool_search"])), permissions: Arc::new(PermissionEngine::new(PermissionMode::Full, vec![])), broker: PermissionBroker::new(events.clone(), Duration::from_secs(30)), store: sessions.clone(), events, config: Arc::new(move |_| cfg.clone()), on_rules_changed: None });
+    search.attach(&agent);
+    agent.set_tool_groups(Some(crate::settings::DEFAULT_TOOL_GROUPS.iter().map(|g| g.to_string()).collect()));
+    agent.set_declare_source(Arc::new(|| Declare::Core));
+    let (mut with_run, mut with_done) = (0, 0);
+    let asks = ["Research in parallel: what uses the disk on this machine, and what uses the memory?", "Use subagents to look into the disk usage and the memory usage of this machine at the same time.", "Delegate the check of failed services and the check of the free disk space to subagents.", "Run two subagents: one for the journal errors of today, one for the largest folders in /var."];
+    for (i, ask) in asks.iter().enumerate() {
+        let session = sessions.create(&format!("brief{i}")).await.unwrap().id;
+        agent.send(&session, (*ask).into(), Default::default()).await.unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(240), agent.wait_idle(&session)).await;
+        let runs: Vec<serde_json::Value> = agent.messages(&session).await.unwrap().into_iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tool_calls).filter(|c| c.name == "agent_run").map(|c| c.input).collect();
+        let done = runs.iter().filter(|r| r.get("done_when").is_some_and(|d| !d.to_string().trim_matches(|c| c == '"' || c == '[' || c == ']').trim().is_empty())).count();
+        let others: Vec<String> = agent.messages(&session).await.unwrap().into_iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tool_calls).map(|c| c.name).collect();
+        eprintln!("brief gated {i}: calls {others:?}");
+        eprintln!("brief gated {i}: {} agent_run calls, {done} with done_when; first: {}", runs.len(), runs.first().map_or("-".to_string(), |r| r.to_string().chars().take(300).collect()));
+        with_run += usize::from(!runs.is_empty());
+        with_done += usize::from(!runs.is_empty() && done == runs.len());
+    }
+    eprintln!("brief gated total: {with_run} of {} asks called agent_run, {with_done} of them with done_when in every call", asks.len());
+}

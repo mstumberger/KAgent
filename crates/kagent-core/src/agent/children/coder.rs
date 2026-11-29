@@ -64,7 +64,7 @@ impl Agent {
         view.tool = Some(req.profile.tool.id().to_string());
         let text = coder_job_text(&digest, prompt);
         let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()) };
-        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job) };
+        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt) }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job) };
         let (run_now, view) = self.children.insert(child);
         if run_now {
             self.launch_coder(&id).await;
