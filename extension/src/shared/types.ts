@@ -80,7 +80,8 @@ export type ToWorker =
   | { type: "startPicker"; tabId: number; draftId: string }
   | { type: "picked"; draftId: string; blocks: Block[] }
   | { type: "pickCancelled"; draftId: string }
-  | { type: "flush" };
+  | { type: "flush" }
+  | { type: "menu"; id: string; ctx: { selectionText: string; linkUrl: string; srcUrl: string }; tab: { id: number; url: string } };
 
 /** Worker to the content script of a tab. */
 export type ToContent =

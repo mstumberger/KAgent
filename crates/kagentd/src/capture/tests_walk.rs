@@ -53,8 +53,10 @@ async fn a_capture_key_is_refused_by_every_route_of_the_api() {
         for method in [Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::PATCH] {
             for o in [Some(origin(EXTENSION_ID)), Some("https://example.com".to_string()), None] {
                 let mut b = r.client.request(method.clone(), format!("{base}{path}")).header("authorization", format!("Bearer {key}"));
-                if let Some(o) = &o {
-                    b = b.header("origin", o);
+                match &o {
+                    Some(o) => b = b.header("origin", o),
+                    // No Origin, but the extension's own header (what its GET carries): still no way into any other route.
+                    None => b = b.header("x-kagent-extension", EXTENSION_ID),
                 }
                 let res = b.send().await.unwrap();
                 assert!(matches!(res.status().as_u16(), 401 | 403), "{method} {path} {o:?} answered {}", res.status());

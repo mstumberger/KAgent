@@ -16,7 +16,8 @@ async function call<T>(path: string, init: { method: string; body?: unknown; key
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    const headers: Record<string, string> = { "content-type": "application/json" };
+    // Chrome sends no `Origin` with an extension's own GET: the id header stands in for it there (docs/specs/extension.md section 4.1).
+    const headers: Record<string, string> = { "content-type": "application/json", "x-kagent-extension": chrome.runtime.id };
     if (init.key) headers["authorization"] = `Bearer ${init.key}`;
     const res = await fetch(`${DAEMON}${path}`, {
       method: init.method,

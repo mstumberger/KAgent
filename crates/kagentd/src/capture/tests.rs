@@ -258,6 +258,32 @@ async fn a_key_is_accepted_only_from_the_extension_it_was_paired_with() {
 }
 
 #[tokio::test]
+async fn a_get_without_origin_needs_the_extensions_own_header_and_a_post_never_passes_without_origin() {
+    let r = rig().await;
+    let key = r.pair_as(EXTENSION_ID).await;
+    let get = |header: Option<&str>, o: Option<String>| {
+        let mut b = r.with_key(Method::GET, "/api/capture/projects", &key, None);
+        if let Some(h) = header {
+            b = b.header("x-kagent-extension", h);
+        }
+        if let Some(o) = o {
+            b = b.header("origin", o);
+        }
+        b.send()
+    };
+    assert_eq!(get(Some(EXTENSION_ID), None).await.unwrap().status(), 200, "Chrome sends no Origin on an extension's GET: the id header stands for it");
+    assert_eq!(get(None, None).await.unwrap().status(), 403, "no origin and no header");
+    assert_eq!(get(Some(OTHER_ID), None).await.unwrap().status(), 403, "another extension's id");
+    assert_eq!(get(Some(EXTENSION_ID), Some("https://example.com".into())).await.unwrap().status(), 403, "a wrong Origin is refused even with the header");
+    let post = r.with_key(Method::POST, "/api/capture", &key, None).header("x-kagent-extension", EXTENSION_ID).body("{}").send().await.unwrap();
+    assert_eq!(post.status(), 403, "a POST needs the Origin");
+    let pre = r.req(Method::OPTIONS, "/api/capture/projects").header("origin", origin(EXTENSION_ID)).send().await.unwrap();
+    assert!(pre.headers()["access-control-allow-headers"].to_str().unwrap().contains("x-kagent-extension"));
+    let page = r.req(Method::OPTIONS, "/api/capture/projects").header("origin", "https://example.com").header("access-control-request-headers", "x-kagent-extension").send().await.unwrap();
+    assert_eq!(page.status(), 403, "a page cannot get a preflight for the header");
+}
+
+#[tokio::test]
 async fn a_wrong_key_the_api_token_and_a_revoked_key_are_unauthorized() {
     let r = rig().await;
     let key = r.pair_as(EXTENSION_ID).await;

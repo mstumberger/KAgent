@@ -86,24 +86,25 @@ async function startPicker(tabId: number, draftId: string): Promise<void> {
   await chrome.tabs.sendMessage(tabId, { type: "pick", draftId } satisfies ToContent);
 }
 
+/** What a click on a menu entry does. The listener below and the `menu` message (our own pages only: the headless test) both come here. */
+async function runMenu(id: string, ctx: { selectionText: string; linkUrl: string; srcUrl: string }, tab: chrome.tabs.Tab | undefined): Promise<void> {
+  if (id === IDS.sendSelection) return panelFor(tab, ctx, "selection");
+  if (id === IDS.quickSelection) return quick(tab, ctx, "selection");
+  if (id === IDS.sendLink) return panelFor(tab, ctx, "link");
+  if (id === IDS.quickLink) return quick(tab, ctx, "link");
+  if (id === IDS.sendImage) return panelFor(tab, { ...ctx, wantImage: true }, "image");
+  if (id === IDS.quickImage) return quick(tab, ctx, "image");
+  if (id === IDS.sendPage) return panelFor(tab, ctx, "page");
+  if (id === IDS.quickPage) return quick(tab, ctx, "page");
+  if (id === IDS.pick && tab?.id !== undefined && isWeb(tab.url)) {
+    const draft = await collect(tab.id, ctx);
+    if (!draft) return flash("!");
+    return startPicker(tab.id, await keepDraft(draft, tab.id));
+  }
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  const ctx = { selectionText: info.selectionText ?? "", linkUrl: info.linkUrl ?? "", srcUrl: info.srcUrl ?? "" };
-  const id = String(info.menuItemId);
-  void (async () => {
-    if (id === IDS.sendSelection) return panelFor(tab, ctx, "selection");
-    if (id === IDS.quickSelection) return quick(tab, ctx, "selection");
-    if (id === IDS.sendLink) return panelFor(tab, ctx, "link");
-    if (id === IDS.quickLink) return quick(tab, ctx, "link");
-    if (id === IDS.sendImage) return panelFor(tab, { ...ctx, wantImage: false }, "image");
-    if (id === IDS.quickImage) return quick(tab, ctx, "image");
-    if (id === IDS.sendPage) return panelFor(tab, ctx, "page");
-    if (id === IDS.quickPage) return quick(tab, ctx, "page");
-    if (id === IDS.pick && tab?.id !== undefined && isWeb(tab.url)) {
-      const draft = await collect(tab.id, ctx);
-      if (!draft) return flash("!");
-      return startPicker(tab.id, await keepDraft(draft, tab.id));
-    }
-  })();
+  void runMenu(String(info.menuItemId), { selectionText: info.selectionText ?? "", linkUrl: info.linkUrl ?? "", srcUrl: info.srcUrl ?? "" }, tab);
 });
 
 chrome.action.onClicked.addListener((tab) => {
@@ -166,6 +167,9 @@ async function handle(m: ToWorker): Promise<unknown> {
       return { ok: true };
     case "flush":
       return { sent: await flush() };
+    case "menu":
+      await runMenu(m.id, m.ctx, m.tab);
+      return { ok: true };
   }
 }
 
