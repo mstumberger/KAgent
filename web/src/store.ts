@@ -11,6 +11,7 @@ import { resolveView, type View } from "./nav";
 import * as picker from "./picker";
 import { notify } from "./components/toasts";
 import { quiet } from "./router/quiet";
+import { reuseMessages } from "./messages";
 import { forgetSession } from "./components/work/state";
 import type { Watch } from "./screenWatch";
 import { agentsApi, type ChildView, type SessionInfo, type SessionRow } from "./settings/subagents/api";
@@ -20,7 +21,6 @@ export interface Store {
   sessions: SessionRow[];
   activeSession: string | null;
   messages: Record<string, Message[]>;
-  streaming: Record<string, string>; // sessionId -> partial assistant text
   running: Set<string>;
   approvals: ApprovalRequest[];
   state: StateView | null;
@@ -31,7 +31,6 @@ export interface Store {
   placeId: string | null;
   /** A task of the open run. */
   placeSub: string | null;
-  reasoning: Record<string, string>; // sessionId -> thinking text of the running turn
   alertsTick: number; // bumps on alert events so views refetch
   changesTick: number;
   tasksTick: number; // bumps when the task list changes
@@ -75,7 +74,6 @@ let store: Store = {
   sessions: [],
   activeSession: null,
   messages: {},
-  streaming: {},
   running: new Set(),
   approvals: [],
   state: null,
@@ -83,7 +81,6 @@ let store: Store = {
   settingsSection: "",
   placeId: null,
   placeSub: null,
-  reasoning: {},
   alertsTick: 0,
   changesTick: 0,
   tasksTick: 0,
@@ -161,7 +158,7 @@ export async function openSession(id: string) {
   const s = await api.get<{ meta: SessionInfo; messages: Message[] }>(`/api/sessions/${id}`);
   // The session's todo list comes with its meta (plan-todo.md section 1), as does what
   // tells the session of a subagent (agents.md section 6).
-  patch({ messages: { ...store.messages, [id]: s.messages }, todos: { ...store.todos, [id]: s.meta.todo ?? [] }, planning: { ...store.planning, [id]: s.meta.planning ?? false }, metas: { ...store.metas, [id]: s.meta } });
+  patch({ messages: { ...store.messages, [id]: reuseMessages(store.messages[id], s.messages) }, todos: { ...store.todos, [id]: s.meta.todo ?? [] }, planning: { ...store.planning, [id]: s.meta.planning ?? false }, metas: { ...store.metas, [id]: s.meta } });
   void loadTaskText(id);
 }
 
