@@ -3,12 +3,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
+use super::cadence::Cadence;
 use super::rules::{self, Entry, Hit, Severity};
+use super::{hwmon, units};
 use super::AlertManager;
 
 async fn sh(argv: &[&str]) -> Option<String> {
@@ -76,99 +79,117 @@ async fn journal(alerts: Arc<AlertManager>, cancel: CancellationToken) -> anyhow
 }
 
 async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf) -> anyhow::Result<()> {
-    let mut tick = 0u64;
     let mut hot: HashMap<String, u32> = HashMap::new();
     let mut seen_failed: HashSet<String> = HashSet::new();
+    let mut units = units::FailedUnits::default();
+    let mut first_units = true;
     startup_checks(&alerts, &data_dir).await;
+    let t0 = Instant::now();
+    // Temperatures every round; the GPU every 2 minutes and only while the card is awake (nvidia-smi would wake it); failed units
+    // every minute (a D-Bus call, no program); disks every 5 minutes; updates daily. The round is 30 s, 4x that while idle.
+    let (mut gpu, mut failed, mut disks, mut daily) = (
+        Cadence::new(Duration::from_secs(120), t0 + Duration::from_secs(60)),
+        Cadence::new(Duration::from_secs(60), t0),
+        Cadence::new(Duration::from_secs(300), t0 + Duration::from_secs(150)),
+        Cadence::new(Duration::from_secs(24 * 3600), t0 + Duration::from_secs(150)),
+    );
     loop {
-        // every 30 s: thermal; every 60 s: failed units; every 5 min: disk; daily: updates, SMART
-        if let Some(j) = sh(&["sensors", "-j"]).await {
-            for (label, t, high) in rules::temperatures(&j) {
-                let c = hot.entry(label.clone()).or_default();
-                *c = if t >= high { *c + 1 } else { 0 };
-                if *c == 4 {
-                    alerts.hit(rules::thermal_hit(&label, t, high));
-                }
+        let now = Instant::now();
+        for (label, t, high) in hwmon::read(Path::new("/sys/class/hwmon")) {
+            let c = hot.entry(label.clone()).or_default();
+            *c = if t >= high { *c + 1 } else { 0 };
+            if *c == 4 {
+                alerts.hit(rules::thermal_hit(&label, t, high));
             }
         }
-        if let Some(g) = sh(&["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"]).await {
-            if let Ok(t) = g.trim().parse::<f64>() {
-                let c = hot.entry("gpu".into()).or_default();
-                *c = if t >= 85.0 { *c + 1 } else { 0 };
-                if *c == 4 {
-                    alerts.hit(rules::thermal_hit("NVIDIA GPU", t, 85.0));
-                }
-            }
-        }
-        if tick % 2 == 0 {
-            for scope in [&["systemctl", "--failed", "--output=json"][..], &["systemctl", "--user", "--failed", "--output=json"][..]] {
-                let user = scope.len() == 4;
-                let failed = rules::failed_units(&sh(scope).await.unwrap_or_default());
-                for (template, n, example) in rules::group_failed(&failed) {
-                    let key = format!("{}:{template}:{n}", if user { "user" } else { "system" });
-                    if !seen_failed.insert(key) {
-                        continue;
+        if gpu.due(now) && hwmon::nvidia_awake(Path::new("/sys/bus/pci/devices")) == Some(true) {
+            if let Some(g) = sh(&["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"]).await {
+                if let Ok(t) = g.trim().parse::<f64>() {
+                    // Every 2 minutes now (it was every 30 s): two readings in a row, a sustained heat of 2 to 4 minutes (it was 2).
+                    let c = hot.entry("gpu".into()).or_default();
+                    *c = if t >= 85.0 { *c + 1 } else { 0 };
+                    if *c == 2 {
+                        alerts.hit(rules::thermal_hit("NVIDIA GPU", t, 85.0));
                     }
-                    // Units already failed when KAgent starts are old news: informational.
-                    let severity = if tick == 0 { Severity::Info } else { Severity::Review };
-                    let what = if n > 1 { format!("{n} failed instances of {template}") } else { format!("Service failed: {template}") };
-                    alerts.hit(Hit {
-                        rule: "unit-failed",
-                        key: format!("unit:{}:{template}", if user { "user" } else { "system" }),
-                        severity,
-                        title: format!("{what}{}", if user { " (user)" } else { "" }),
-                        cause: if template.contains("drkonqi") || template.contains("whoopsie") {
-                            "crash reporter runs: applications crashed (see crashes)".into()
-                        } else {
-                            "a systemd unit is in the failed state".into()
-                        },
-                        evidence: example.clone(),
-                        proposal: {
-                            let scope = if user { " --user" } else { "" };
-                            if n > 1 {
-                                format!("see `systemctl{scope} --failed`; inspect one with `systemctl{scope} status '{template}@*'`; `systemctl{scope} reset-failed` clears them")
-                            } else {
-                                format!("`systemctl{scope} status {template}` and `journalctl{scope} -u {template} -n 50`")
-                            }
-                        },
-                        threshold: None,
-                        cooldown: Duration::from_secs(6 * 3600),
-                    });
                 }
             }
         }
-        if tick % 10 == 0 {
-            for (mount, pct) in rules::disk_usage(&sh(&["df", "-P", "--output=target,pcent,fstype"]).await.unwrap_or_default()) {
+        if failed.due(now) {
+            for user in [false, true] {
+                let names = match units.list(user).await {
+                    Some(n) => n,
+                    None => rules::failed_units(&sh(if user { &["systemctl", "--user", "--failed", "--output=json"][..] } else { &["systemctl", "--failed", "--output=json"][..] }).await.unwrap_or_default()),
+                };
+                failed_alerts(&alerts, &mut seen_failed, &names, user, first_units);
+            }
+            first_units = false;
+        }
+        if disks.due(now) {
+            let df = sh(&kagent_core::health::disk::DF_ARGV).await.unwrap_or_default();
+            for (mount, pct) in kagent_core::health::disk::usage_rows(&kagent_core::health::disk::parse_df(&df)) {
                 if let Some(h) = rules::disk_hit(&mount, pct) {
                     alerts.hit(h);
                 }
             }
         }
-        if tick % 2880 == 5 {
+        if daily.due(now) {
             daily_checks(&alerts, priv_ok).await;
         }
-        tick += 1;
-        tokio::select! { _ = tokio::time::sleep(Duration::from_secs(30)) => {}, _ = cancel.cancelled() => return Ok(()) }
+        tokio::select! { _ = tokio::time::sleep(kagent_core::idle::stretch(Duration::from_secs(30))) => {}, _ = cancel.cancelled() => return Ok(()) }
+    }
+}
+
+/// The alerts for the failed units of one bus: one per template and count, once.
+fn failed_alerts(alerts: &AlertManager, seen: &mut HashSet<String>, failed: &[String], user: bool, first: bool) {
+    for (template, n, example) in rules::group_failed(failed) {
+        let key = format!("{}:{template}:{n}", if user { "user" } else { "system" });
+        if !seen.insert(key) {
+            continue;
+        }
+        // Units already failed when KAgent starts are old news: informational.
+        let severity = if first { Severity::Info } else { Severity::Review };
+        let what = if n > 1 { format!("{n} failed instances of {template}") } else { format!("Service failed: {template}") };
+        alerts.hit(Hit {
+            rule: "unit-failed",
+            key: format!("unit:{}:{template}", if user { "user" } else { "system" }),
+            severity,
+            title: format!("{what}{}", if user { " (user)" } else { "" }),
+            cause: if template.contains("drkonqi") || template.contains("whoopsie") {
+                "crash reporter runs: applications crashed (see crashes)".into()
+            } else {
+                "a systemd unit is in the failed state".into()
+            },
+            evidence: example.clone(),
+            proposal: {
+                let scope = if user { " --user" } else { "" };
+                if n > 1 {
+                    format!("see `systemctl{scope} --failed`; inspect one with `systemctl{scope} status '{template}@*'`; `systemctl{scope} reset-failed` clears them")
+                } else {
+                    format!("`systemctl{scope} status {template}` and `journalctl{scope} -u {template} -n 50`")
+                }
+            },
+            threshold: None,
+            cooldown: Duration::from_secs(6 * 3600),
+        });
     }
 }
 
 async fn startup_checks(alerts: &AlertManager, data_dir: &std::path::Path) {
     // NVIDIA card present but module not loaded (typical after a kernel update when the
-    // DKMS build failed). Also remember the kernel to spot updates.
-    let kernel = sh(&["uname", "-r"]).await.unwrap_or_default().trim().to_string();
+    // DKMS build failed). Also remember the kernel to spot updates. Read from /proc and /sys: no `uname`, no `lspci`.
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim().to_string();
     let marker = data_dir.join("last-kernel");
     let previous = std::fs::read_to_string(&marker).unwrap_or_default();
     let _ = std::fs::write(&marker, &kernel);
-    let lspci = sh(&["lspci"]).await.unwrap_or_default();
-    let has_nvidia = lspci.lines().any(|l| (l.contains("VGA") || l.contains("3D")) && l.contains("NVIDIA"));
-    if has_nvidia && !std::path::Path::new("/sys/module/nvidia").exists() {
+    let nvidia = hwmon::nvidia_devices(Path::new("/sys/bus/pci/devices"));
+    if !nvidia.is_empty() && !std::path::Path::new("/sys/module/nvidia").exists() {
         alerts.hit(Hit {
             rule: "dkms-broken",
             key: format!("dkms:{kernel}"),
             severity: Severity::High,
             title: format!("NVIDIA driver not loaded on kernel {kernel}"),
             cause: if previous.trim() != kernel && !previous.is_empty() { format!("kernel changed from {} - the driver module probably did not build", previous.trim()) } else { "the nvidia module is not loaded".into() },
-            evidence: lspci.lines().filter(|l| l.contains("NVIDIA")).collect::<Vec<_>>().join("\n"),
+            evidence: nvidia.join("\n"),
             proposal: "run the after-kernel-update playbook (drivers tool, dkms status)".into(),
             threshold: None,
             cooldown: Duration::from_secs(24 * 3600),

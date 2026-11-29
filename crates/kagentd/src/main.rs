@@ -69,6 +69,7 @@ mod skills_sources;
 mod skills_sources_api;
 mod startup;
 mod startup_order;
+mod startup_unit;
 mod runs;
 mod coders;
 mod subagents;
@@ -544,7 +545,10 @@ async fn run() -> anyhow::Result<()> {
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(ev) => levels.on_event(&ev),
+                    Ok(ev) => {
+                        kagent_core::idle::activity();
+                        levels.on_event(&ev);
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(_) => break,
                 }

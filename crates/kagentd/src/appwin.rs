@@ -212,6 +212,10 @@ impl AppWindows {
     }
 
     async fn find_window(&self) -> Option<String> {
+        // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
+        if let Some(found) = crate::tracker::x11::client_with_class(CLASS) {
+            return found;
+        }
         let c = ctx();
         let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
         for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
