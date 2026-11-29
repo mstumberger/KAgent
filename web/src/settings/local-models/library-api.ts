@@ -45,8 +45,33 @@ export interface LibraryView {
   files: LibraryFile[];
 }
 
+export type DownloadState = "queued" | "downloading" | "paused" | "verifying" | "failed";
+
+/** A download of one file of a Hub repository (local-models.md section 11). */
+export interface Download {
+  id: string;
+  repo: string;
+  file: string;
+  dest: string;
+  sizeBytes: number;
+  sha256: string;
+  doneBytes: number;
+  state: DownloadState;
+  error?: string;
+}
+
+export const downloadsApi = {
+  list: () => api.get<{ downloads: Download[] }>("/api/local-models/downloads").then((r) => r.downloads),
+  start: (repo: string, file: string) => api.post<Download>("/api/local-models/downloads", { repo, file }),
+  pause: (id: string) => api.post<void>(`/api/local-models/downloads/${encodeURIComponent(id)}/pause`),
+  resume: (id: string) => api.post<void>(`/api/local-models/downloads/${encodeURIComponent(id)}/resume`),
+  cancel: (id: string) => api.del<void>(`/api/local-models/downloads/${encodeURIComponent(id)}`),
+};
+
 export const libraryApi = {
   view: (offload = false) => api.get<LibraryView>(offload ? "/api/local-models/library?offload=1" : "/api/local-models/library"),
   add: (path: string) => api.post<{ path: string; found: number }>("/api/local-models/library/add", { path }),
   forget: (path: string) => api.del<void>("/api/local-models/library/add", { path }),
+  /** Deletes the file; `sizeMb` is the size the owner was shown. */
+  remove: (path: string, sizeMb: number) => api.del<void>("/api/local-models/library/file", { path, sizeMb }),
 };

@@ -14,6 +14,35 @@ const MB: u64 = 1024 * 1024;
 /// How deep a folder is searched: `<dir>/<author>/<repo>/<file>`.
 const DEPTH: usize = 3;
 
+/// One part of a path under the folder: a Hub name part, never a way out of the folder.
+pub fn safe_part(part: &str) -> Result<&str, String> {
+    let ok = !part.is_empty()
+        && part.len() <= 200
+        && part != "."
+        && part != ".."
+        && !part.starts_with('.')
+        && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | '(' | ')' | ' ' | '=' | ',' | '[' | ']'));
+    if ok {
+        Ok(part)
+    } else {
+        Err(format!("\"{}\" is not a name KAgent writes to disk", part.chars().take(60).collect::<String>()))
+    }
+}
+
+/// Where `file` of `repo` (`author/repo`) goes: `<dir>/<author>/<repo>/<file>`. A file in a folder of
+/// the repository keeps only its own name.
+pub fn dest_path(dir: &Path, repo: &str, file: &str) -> Result<PathBuf, String> {
+    let (author, name) = repo.split_once('/').ok_or_else(|| format!("\"{repo}\" is not author/repository"))?;
+    if name.contains('/') {
+        return Err(format!("\"{repo}\" is not author/repository"));
+    }
+    if file.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Err(format!("\"{file}\" is not a path inside a repository"));
+    }
+    let base = file.rsplit('/').next().unwrap_or("");
+    Ok(dir.join(safe_part(author)?).join(safe_part(name)?).join(safe_part(base)?))
+}
+
 /// The free space in MB at `path` or its nearest folder that exists, from `df -Pk`.
 pub async fn free_mb_at(path: &Path) -> Option<u64> {
     let mut at = path.to_path_buf();
@@ -228,6 +257,35 @@ impl LocalModels {
         json!({"dir": self.models_dir_view().await, "added": paths, "files": rows})
     }
 
+    /// `DELETE /api/local-models/library/file {path, sizeMb}`: a file under the models folder, after the
+    /// owner saw its size. A file added from disk is only forgotten, never deleted.
+    pub fn delete_file(&self, raw: &str, size_mb: u64) -> Result<(), super::pull::Refusal> {
+        use super::pull::Refusal;
+        let path = PathBuf::from(raw);
+        let dir = self.models_dir();
+        if !path.starts_with(&dir) || path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return Err(Refusal::Invalid("only files in the models folder are deleted here; a file added from disk is only forgotten (Forget)".into()));
+        }
+        if !is_gguf(&path) {
+            return Err(Refusal::Invalid(format!("{} is not a .gguf file", path.display())));
+        }
+        let meta = std::fs::metadata(&path).map_err(|_| Refusal::Missing(format!("{} does not exist", path.display())))?;
+        let real_mb = meta.len() / MB;
+        if real_mb != size_mb {
+            return Err(Refusal::Conflict(format!("the file is {real_mb} MB, not {size_mb} MB: look at the library again before deleting")));
+        }
+        std::fs::remove_file(&path).map_err(|e| Refusal::Upstream(format!("{} could not be deleted ({e})", path.display())))?;
+        // The folders the download made go with the last file in them; the models folder stays.
+        let mut up = path.parent().map(Path::to_path_buf);
+        while let Some(d) = up.filter(|d| *d != dir && d.starts_with(&dir)) {
+            if std::fs::remove_dir(&d).is_err() {
+                break;
+            }
+            up = d.parent().map(Path::to_path_buf);
+        }
+        Ok(())
+    }
+
     /// `POST /api/local-models/library/add {path}`: a GGUF file, or a folder with some.
     pub fn add_from_disk(&self, raw: &str) -> Result<usize, String> {
         let path = expand(raw.trim(), self.home().as_deref());
@@ -267,6 +325,16 @@ impl LocalModels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_layout_is_author_repo_file_and_nothing_escapes() {
+        let d = Path::new("/m");
+        assert_eq!(dest_path(d, "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf").unwrap(), PathBuf::from("/m/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"));
+        assert_eq!(dest_path(d, "a/b", "BF16/x.gguf").unwrap(), PathBuf::from("/m/a/b/x.gguf"), "a folder of the repository is dropped");
+        for (repo, file) in [("../b", "x.gguf"), ("a/..", "x.gguf"), ("a/b", ".."), ("a/b", "../x.gguf"), ("a/b", "x/.."), ("a", "x.gguf"), ("a/b/c", "x.gguf"), ("a/b", ".hidden.gguf"), ("/a/b", "x.gguf"), ("a/b", ""), ("a/b", "x\u{0}.gguf"), ("a/b", "x;rm.gguf")] {
+            assert!(dest_path(d, repo, file).is_err(), "{repo} {file}");
+        }
+    }
 
     #[test]
     fn a_folder_is_scanned_three_levels_deep_and_projectors_are_not_models() {

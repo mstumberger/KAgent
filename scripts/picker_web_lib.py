@@ -130,6 +130,32 @@ def local_models(method, path, body):
         lib["added"] = [p for p in lib["added"] if p != body["path"]]
         lib["files"] = [f for f in lib["files"] if f["path"] != body["path"]]
         return 204, b""
+    dls = LOCAL.setdefault("downloads", [])
+    if path == "/api/local-models/downloads" and method == "GET":
+        return 200, {"downloads": dls}
+    if path == "/api/local-models/downloads" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        row = {"id": "dl-" + str(len(dls) + 1), "repo": body["repo"], "file": body["file"], "dest": f"/home/me/models/{body['repo']}/{body['file']}", "sizeBytes": 5_000_000_000, "sha256": "ab" * 32, "doneBytes": 0, "state": "downloading"}
+        dls.append(row)
+        return 202, row
+    md = re.fullmatch(r"/api/local-models/downloads/([^/]+)(/pause|/resume)?", path)
+    if md:
+        CALLS.append(f"{method} {path}")
+        row = next((d for d in dls if d["id"] == md.group(1)), None)
+        if not row:
+            return 404, {"error": {"code": "not_found", "message": "no download"}}
+        if method == "DELETE":
+            dls.remove(row)
+        elif md.group(2) == "/pause":
+            row["state"] = "paused"
+        else:
+            row["state"] = "downloading"
+            row.pop("error", None)
+        return 204, b""
+    if path == "/api/local-models/library/file" and method == "DELETE":
+        CALLS.append(f"DELETE {path} {json.dumps(body)}")
+        lib["files"] = [f for f in lib["files"] if f["path"] != body["path"]]
+        return 204, b""
     if path == "/api/local-models" and method == "GET":
         return 200, LOCAL
     if path == "/api/local-models/pull" and method == "POST":

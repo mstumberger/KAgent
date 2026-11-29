@@ -13,6 +13,10 @@ mod chain;
 mod page_reader;
 pub(crate) mod transport;
 pub use transport::{charset_of, Answer, Request, Transport};
+/// The egress parts the model library builds its own guard from (local-models.md section 10).
+pub(crate) use guard::Refusal as EgressRefusal;
+#[cfg(test)]
+pub(crate) use guard::{Resolver, Unchecked};
 pub(crate) mod reader;
 pub(crate) mod settings;
 
@@ -25,7 +29,7 @@ use reqwest::Url;
 
 use crate::settings::Settings;
 use fetch::{Cache, WebFetch};
-use guard::{Egress, Guard, Refusal, SystemResolver};
+pub(crate) use guard::{Egress, Guard, Refusal, SystemResolver};
 use search::WebSearch;
 use settings::{BraveKeyStore, KeyStore, SearchSection};
 

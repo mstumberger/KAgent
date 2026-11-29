@@ -18,6 +18,8 @@ export interface LibraryActions {
   saveDir: (dir: string) => void;
   add: (path: string) => void;
   forget: (path: string) => void;
+  /** Ask, then delete the file (the confirmation names its size). */
+  remove: (f: LibraryFile) => void;
 }
 
 function FileRow({ f, actions }: { f: LibraryFile; actions: LibraryActions }) {
@@ -57,6 +59,11 @@ function FileRow({ f, actions }: { f: LibraryFile; actions: LibraryActions }) {
           {f.source === "disk" && (
             <button type="button" disabled={actions.busy} title="Take it off this list; the file stays where it is" onClick={() => actions.forget(f.path)}>
               Forget
+            </button>
+          )}
+          {f.source === "downloaded" && (
+            <button type="button" className="danger" disabled={actions.busy} title={`Delete ${f.name} from this machine`} onClick={() => actions.remove(f)}>
+              Delete
             </button>
           )}
         </div>

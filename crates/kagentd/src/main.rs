@@ -601,6 +601,7 @@ async fn run() -> anyhow::Result<()> {
     let _ = calendar_cell.set(calendar.clone());
     calendar::change::register_undo(&calendar, &services);
     let local_models = local_models::LocalModels::new(providers.clone(), settings_arc.clone(), events.clone());
+    local_models.restore();
     let _ = local_models_cell.set(local_models.clone());
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
