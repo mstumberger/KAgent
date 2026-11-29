@@ -7,7 +7,7 @@ import Chips from "./Chips";
 import ModelColumn from "./ModelColumn";
 import ProviderColumn from "./ProviderColumn";
 import UsageRingFor from "../UsageRing";
-import { RECENT, groupsOf, type ChipKey, type ChooserModel, type Group } from "./data";
+import { RECENT, ROUTES_GROUP, groupsOf, type ChipKey, type ChooserModel, type Group } from "./data";
 import { pushRecent, readRecent } from "./recent";
 import "../popup.css";
 import "./chooser.css";
@@ -52,7 +52,7 @@ export default function ModelChooser({ models, value, focusRef, onPick, none, ke
   const groups = useMemo(() => groupsOf(models, query, chips, recent), [models, query, chips, recent]);
   const start = focusRef ?? value;
   const [activeId, setActive] = useState(() => models.find((m) => m.ref === start)?.providerId ?? "");
-  const active: Group | undefined = groups.find((g) => g.id === activeId) ?? groups.find((g) => g.id !== RECENT) ?? groups[0];
+  const active: Group | undefined = groups.find((g) => g.id === activeId) ?? groups.find((g) => g.id !== RECENT && g.id !== ROUTES_GROUP) ?? groups[0];
   const [col, setCol] = useState<Col>("p");
   const [mi, setMi] = useState(() => {
     const m = models.find((x) => x.ref === start);

@@ -21,13 +21,26 @@ function KnownEditor({ providerId, saved }: { providerId: string; saved: KnownLi
   const bad = parsed.some((r) => !Number.isInteger(r.n) || r.n < 1) || new Set(rows.map((r) => `${r.window}/${r.unit}`)).size !== rows.length;
   const dirty = JSON.stringify(rows.map((r) => [r.window, r.unit, r.total])) !== JSON.stringify(saved.map((k) => [k.window, k.unit, String(k.total)]));
   const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const commit = () => void save("usage", { knownLimits: { [providerId]: parsed.map((r) => ({ window: r.window, unit: r.unit, total: r.n })) } }).then(() => readUsage());
   return (
     <div className="ub-known" role="group" aria-label="Known limits">
       <span className="ui-field-label">Known limits</span>
       <span className="hint">A limit you know (a free tier, a plan). KAgent counts its own requests and tokens against it; other apps using the same key are not included.</span>
       {rows.map((r, i) => (
         <div className="ub-known-row" key={i}>
-          <input type="number" min={1} step={1} aria-label="Total" value={r.total} onChange={(e) => set(i, { total: e.target.value })} />
+          <input
+            type="number"
+            min={1}
+            step={1}
+            aria-label="Total"
+            value={r.total}
+            onChange={(e) => set(i, { total: e.target.value })}
+            // In place (routes.md section 6.3): a total that is changed and left is saved as it is, when the whole list is valid.
+            onBlur={() => dirty && !bad && !busy && commit()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && dirty && !bad && !busy) commit();
+            }}
+          />
           <Select aria-label="Unit" value={r.unit} onChange={(e) => set(i, { unit: e.target.value as KnownLimit["unit"] })}>
             {UNITS.map((u) => (
               <option key={u}>{u}</option>
@@ -52,9 +65,7 @@ function KnownEditor({ providerId, saved }: { providerId: string; saved: KnownLi
           type="button"
           className="primary"
           disabled={busy || !dirty || bad}
-          onClick={() => {
-            void save("usage", { knownLimits: { [providerId]: parsed.map((r) => ({ window: r.window, unit: r.unit, total: r.n })) } }).then(() => readUsage());
-          }}
+          onClick={commit}
         >
           Save limits
         </button>

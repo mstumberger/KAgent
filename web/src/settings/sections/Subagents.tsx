@@ -11,6 +11,7 @@ import { useSettingPatch } from "../useSettingPatch";
 import { agentsApi, type AgentList, type AgentProfileView, type InvalidProfile, type ProfileBody, type SubagentsSettings } from "../subagents/api";
 import { draftOf, emptyDraft } from "../subagents/draft";
 import type { PickerModel } from "../../picker";
+import { withRoutes, type RouteListed } from "../../routes";
 import ProfileEditor from "../subagents/ProfileEditor";
 import "../subagents/subagents.css";
 
@@ -108,9 +109,9 @@ export default function Subagents({ title, description }: SectionProps) {
   // The models and the tool groups the form offers.
   useEffect(() => {
     let open = true;
-    void api.get<Record<string, PickerModel[]>>("/api/models").then(
+    void api.get<{ chat?: PickerModel[]; routes?: RouteListed[] }>("/api/models").then(
       (m) => {
-        if (open) setModels(m.chat ?? []);
+        if (open) setModels(withRoutes(m.chat ?? [], m.routes, "chat"));
       },
       () => {},
     );

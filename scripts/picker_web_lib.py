@@ -366,6 +366,8 @@ def stub(method, path, body):
         return j(200, {"tools": []})
     if method == "GET" and path == "/api/usage":
         return j(200, {"providers": [], "speech": []})
+    if method == "GET" and path == "/api/routes":
+        return j(200, {"routes": []})
     if method == "GET" and path == "/api/voice/providers":
         # The card "Speech" of Settings -> Voice reads this when the page opens (voice-providers.md section 8).
         return j(200, {"providers": [], "stt": {"provider": "", "model": "", "url": "", "missing": "No speech-to-text provider is set: pick one in Settings -> Voice (Speech)."},
@@ -384,6 +386,71 @@ def stub(method, path, body):
     if method == "GET" and path == "/api/local-models":
         return j(200, {"ollama": {"reachable": False, "version": None, "baseUrl": "http://127.0.0.1:11434"}, "gpu": None, "ramTotalMb": 0, "installed": [], "recommended": [], "pulls": []})
     return j(404, {"error": {"code": "not_found", "message": f"{path} (stub)"}})
+
+
+def routes_route(method, path, body):
+    """The routes, credentials and usage-report routes of the mock (routes.md, usage.md section 13): None when the path is not one.
+    `reset(routes={name: {"job", "entries"}}, route_states={"<model>|<credential>": {"state", "why", "until"}}, credentials={provider: [{"name", "hasKey"}]},
+    report=[rows of GET /api/usage/report], credential_refusal="message")` fill them; the page's changes are in CALLS."""
+    err = lambda status, code, message: (status, {"error": {"code": code, "message": message}})
+    routes = CFG.setdefault("routes", {})
+    if path == "/api/routes" and method == "GET":
+        out = []
+        for name, r in routes.items():
+            entries = []
+            for e in r["entries"]:
+                st = CFG.get("route_states", {}).get(f"{e['model']}|{e.get('credential') or ''}", {})
+                provider, mid = e["model"].split("::", 1)
+                entries.append({"model": e["model"], "credential": e.get("credential"), "providerName": provider.capitalize(), "modelName": mid.replace("models/", ""),
+                                "state": st.get("state", "ready"), "why": st.get("why", ""), "until": st.get("until")})
+            out.append({"name": name, "ref": f"route::{name}", "job": r["job"], "entries": entries})
+        return 200, {"routes": out}
+    m = re.fullmatch(r"/api/providers/([^/]+)/credentials(?:/([^/]+))?", path)
+    if m:
+        creds = CFG.setdefault("credentials", {}).setdefault(m.group(1), [])
+        if method == "POST":
+            CALLS.append(f"POST {path} <name {body.get('name')}>")
+            if CFG.get("credential_refusal"):
+                return err(400, "invalid_input", CFG["credential_refusal"])
+            if any(c["name"] == body.get("name") for c in creds):
+                return err(400, "invalid_input", "that name is held")
+            creds.append({"name": body["name"], "hasKey": bool(body.get("apiKey"))})
+            CFG.setdefault("seen_keys", []).append(body.get("apiKey"))
+            return 200, {"credentials": creds}
+        if method == "DELETE" and m.group(2):
+            CALLS.append(f"DELETE {path}")
+            used = [n for n, r in routes.items() if any(e.get("credential") == urllib.parse.unquote(m.group(2)) and e["model"].startswith(m.group(1) + "::") for e in r["entries"])]
+            if used:
+                return err(409, "conflict", f"{m.group(2)} is used by the routes {', '.join(used)}: take it out of them first")
+            creds[:] = [c for c in creds if c["name"] != urllib.parse.unquote(m.group(2))]
+            return 200, {"credentials": creds}
+        return 200, {"credentials": creds}
+    if path == "/api/usage/report" and method == "GET":
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(PATHQ["v"]).query)
+        lo, hi = q.get("from", [""])[0], q.get("to", [""])[0]
+        CALLS.append(f"GET /api/usage/report {lo} {hi}")
+        if CFG.get("report_error"):
+            return err(500, "internal", CFG["report_error"])
+        return 200, {"from": lo, "to": hi, "rows": [r for r in CFG.get("report", []) if lo <= r["day"] <= hi]}
+    return None
+
+
+def routes_listed():
+    """The `routes` of GET /api/models."""
+    return [{"ref": f"route::{n}", "name": n, "job": r["job"], "entries": [{"model": e["model"], "credential": e.get("credential")} for e in r["entries"]]} for n, r in CFG.setdefault("routes", {}).items()]
+
+
+def routing_put(body):
+    """A `PUT /api/settings {"routing": ...}`: the routes of the mock change (a null removes one)."""
+    routes = CFG.setdefault("routes", {})
+    for name, r in (body.get("routing") or {}).get("routes", {}).items():
+        if r is None:
+            routes.pop(name, None)
+        else:
+            routes[name] = r
+
+
+PATHQ = {"v": ""}
 
 
 def port_busy(port=7878):
@@ -458,9 +525,12 @@ class Mock(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         ctype = self.headers.get("Content-Type", "")
         body = json.loads(raw) if raw and not ctype.startswith("multipart/") else None
+        PATHQ["v"] = self.path
         if path == "/__cfg":
             reset(**(body or {}))
             return self.send(200, {"ok": True})
+        if path == "/__seenkeys":
+            return self.send(200, {"keys": CFG.get("seen_keys", [])})
         if path == "/__calls":
             return self.send(200, {"calls": CALLS})
         if path == "/__output":
@@ -487,8 +557,10 @@ class Mock(BaseHTTPRequestHandler):
                 return self.send(out[0], out[1], "application/json")
         if path == "/__settingputs":
             return self.send(200, {"puts": SETTING_PUTS})
-        if path == "/api/settings" and method == "PUT" and any(k in (body or {}) for k in ("chatModel", "fallbackModel", "fastModel", "visionModel", "usage")):
+        if path == "/api/settings" and method == "PUT" and any(k in (body or {}) for k in ("chatModel", "fallbackModel", "fastModel", "visionModel", "usage", "routing")):
             SETTING_PUTS.append(json.dumps(body))
+            if "routing" in (body or {}):
+                routing_put(body)
         if path == "/__uploads":
             return self.send(200, {"uploads": UPLOADS})
         if path == "/__reads":
@@ -612,8 +684,11 @@ class Mock(BaseHTTPRequestHandler):
         if ms and method == "POST":
             CALLS.append(f"POST {path}")
             return self.send(200, {"status": "cancelled"})
+        out = routes_route(method, path, body)
+        if out:
+            return self.send(out[0], out[1], "application/json")
         if path == "/api/models":
-            return self.send(200, {"chat": CFG["models"], "fast": CFG["models"], "vision": [], "live": []})
+            return self.send(200, {"chat": CFG["models"], "fast": CFG["models"], "vision": [], "live": [], "routes": routes_listed()})
         if path == "/api/providers":
             def row(m, enabled=True):
                 return {"id": m["id"], "name": m["id"], "enabled": enabled, "roles": ["chat"], "smart": True, "config": {}, "inherited": m["config"], "effective": m["config"]}
@@ -623,7 +698,7 @@ class Mock(BaseHTTPRequestHandler):
                 base = "http://127.0.0.1:11434/v1" if pid in CFG.get("localProviders", ()) else CFG.get("baseUrls", {}).get(pid, "https://x.example/v1")
                 rows = [row(m) for m in MODELS if m["providerId"] == pid] + ([row(gone, False)] if pid == "anthropic" else [])
                 providers.append({"id": pid, "name": pname, "templateId": pid, "enabled": True, "api": {"type": "openai-chat-completions", "baseUrl": base, "headers": {}},
-                                  "apiKeyMasked": "sk-...abcd", "hasKey": True, "models": rows, "modelsFetchedAt": None, "lastError": "",
+                                  "apiKeyMasked": "sk-...abcd", "hasKey": True, "credentials": CFG.get("credentials", {}).get(pid, []), "models": rows, "modelsFetchedAt": None, "lastError": "",
                                   "local": pid in CFG.get("localProviders", ()),
                                   "tightestLimit": next((u.get("tightest") for u in (CFG.get("usage") or {}).get("providers", []) if u["id"] == pid), None)})
             return self.send(200, {"providers": providers})
