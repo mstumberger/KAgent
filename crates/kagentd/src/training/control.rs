@@ -33,6 +33,8 @@ impl Training {
         if super::taxonomy::shipped(&config.language).is_none() {
             return Err(Refusal::Invalid(format!("no taxonomy for {}", config.language)));
         }
+        let info = (self.teachers)(&config.teacher).map_err(|e| Refusal::Invalid(format!("the teacher cannot be used: {e}")))?;
+        super::budget::check_config(&config.budget, &info.pricing).map_err(Refusal::Invalid)?;
         if let Some(id) = self.live_id() {
             return Err(Refusal::Conflict(format!("the run {id} is going: one run at a time (pause or cancel it first)")));
         }
@@ -74,6 +76,9 @@ impl Training {
             _ => return Err(Refusal::Conflict(format!("a run that is {} cannot be resumed", serde_json::to_value(s.state).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()))),
         }
         if let Some(b) = budget {
+            let config_now = self.store.config(id).ok_or_else(|| Refusal::Missing("the run has no config".into()))?;
+            let info = (self.teachers)(&config_now.teacher).map_err(|e| Refusal::Invalid(format!("the teacher cannot be used: {e}")))?;
+            super::budget::check_config(&b, &info.pricing).map_err(Refusal::Invalid)?;
             let mut config = self.store.config(id).ok_or_else(|| Refusal::Missing("the run has no config".into()))?;
             config.budget = b;
             config.validate().map_err(Refusal::Invalid)?;

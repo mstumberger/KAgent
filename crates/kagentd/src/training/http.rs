@@ -27,6 +27,13 @@ pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     Ok(ok_json(st.training.overview()))
 }
 
+/// `GET /api/training/teacher?ref=<provider>::<model>`: what the page needs to show next to a teacher: tools, place, price, the terms line.
+pub async fn teacher(State(st): State<Arc<AppState>>, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> ApiResult<Response> {
+    let model_ref = q.get("ref").map(String::as_str).unwrap_or("");
+    let info = (st.training.teachers)(model_ref).map_err(|e| bad_request(format!("the teacher cannot be used: {e}")))?;
+    Ok(ok_json(json!({"teacher": info, "priced": info.pricing.per_million.is_some() || info.local, "terms": info.terms()})))
+}
+
 /// `POST /api/training/runs {config}`: 201 with the run.
 pub async fn start(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let config: RunConfig = serde_json::from_value(body.get("config").cloned().unwrap_or(body)).map_err(|e| bad_request(format!("not a run config: {e}")))?;

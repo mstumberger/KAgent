@@ -5,12 +5,16 @@
 // TEMPORARY while the stages land commit by commit: removed in the last Rust commit, where every item has its user.
 #![allow(dead_code)]
 
+pub mod budget;
 pub mod control;
 mod driver;
+mod generate;
 pub mod http;
+pub mod prompts;
 pub mod settings;
 pub mod store;
 pub mod taxonomy;
+pub mod teacher;
 pub mod types;
 pub mod view;
 
@@ -20,6 +24,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use kagent_core::model::ModelClient;
 use kagent_core::protocol::AgentEvent;
 use kagent_providers::ProviderStore;
 use tokio::sync::broadcast;
@@ -58,16 +63,36 @@ pub struct Training {
     pub(crate) settings: Arc<RwLock<Settings>>,
     #[allow(dead_code)] // read by the stages of the next commits
     pub(crate) providers: Arc<ProviderStore>,
+    /// The model calls of the teacher: the daemon's own client (limits, usage and cost count), a scripted one in the tests.
+    pub(crate) client: Arc<dyn ModelClient>,
+    /// What is known about a teacher ref: its tools, its place, its price.
+    pub(crate) teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
     pub(crate) events: broadcast::Sender<AgentEvent>,
     /// The states of the runs, in memory; every change is written to the run's folder.
     pub(crate) states: Mutex<HashMap<String, State>>,
     pub(crate) live: Mutex<Option<Arc<Live>>>,
     pub(crate) timing: Timing,
+    /// Tests: the run pauses (kind `owner`) after this stage, so one stage is tested alone.
+    #[cfg(test)]
+    pub(crate) stop_after: Mutex<Option<types::Stage>>,
 }
 
 impl Training {
-    pub fn new(data: &Path, settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { store: Store::new(data), settings, providers, events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default() })
+    pub fn new(data: &Path, settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, events: broadcast::Sender<AgentEvent>, client: Arc<dyn ModelClient>) -> Arc<Self> {
+        let known = providers.clone();
+        let teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync> = Arc::new(move |r| teacher::lookup(&known, r));
+        Self::build(data, settings, providers, events, client, teachers)
+    }
+
+    pub(crate) fn build(
+        data: &Path,
+        settings: Arc<RwLock<Settings>>,
+        providers: Arc<ProviderStore>,
+        events: broadcast::Sender<AgentEvent>,
+        client: Arc<dyn ModelClient>,
+        teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
+    ) -> Arc<Self> {
+        Arc::new(Self { store: Store::new(data), settings, providers, client, teachers, events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default(), #[cfg(test)] stop_after: Mutex::new(None) })
     }
 
     /// A run that was live when the daemon stopped comes back paused: nothing starts again without a click.
@@ -140,3 +165,5 @@ impl Training {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_generate;
