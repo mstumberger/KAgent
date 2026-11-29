@@ -156,6 +156,8 @@ const FREE_KEYS: &[&str] = &[
     "usage.knownLimits",
     // usage.md section 12: how much of each limit unattended work leaves to the owner; raising it only keeps more for him.
     "usage.reservePct",
+    // ocr.md section 10.2: which local program reads text from images; it only picks between two programs on this machine.
+    "ocr.engine",
 ];
 
 #[tokio::test]

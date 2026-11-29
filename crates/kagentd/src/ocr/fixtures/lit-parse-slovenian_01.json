@@ -1,0 +1,33 @@
+{
+  "total_pages": 1,
+  "pages": [
+    {
+      "page": 1,
+      "width": 336.0,
+      "height": 42.24,
+      "text": "Kdo je včeraj kuhal čaj iz šipka in žajblja za vso družino? Čez noč je zapadlo petnajst\ncentimetrov novega snega. Škof je v četrtek obiskal župnijo in blagoslovil novo šolo.",
+      "text_items": [
+        {
+          "text": "Kdo je včeraj kuhal čaj iz šipka in žajblja za vso družino? Čez noč je zapadlo petnajst",
+          "x": 12.253499,
+          "y": 10.054799,
+          "width": 283.581,
+          "height": 10.584,
+          "font_name": "OCR",
+          "font_size": 10.584,
+          "confidence": 0.974
+        },
+        {
+          "text": "centimetrov novega snega. Škof je v četrtek obiskal župnijo in blagoslovil novo šolo.",
+          "x": 12.253499,
+          "y": 21.697199,
+          "width": 284.748,
+          "height": 10.584,
+          "font_name": "OCR",
+          "font_size": 10.584,
+          "confidence": 0.976
+        }
+      ]
+    }
+  ]
+}

@@ -53,6 +53,7 @@ mod mcp_client;
 mod memory;
 mod net;
 mod notify;
+mod ocr;
 mod paths;
 mod model_api;
 mod plan_api;
