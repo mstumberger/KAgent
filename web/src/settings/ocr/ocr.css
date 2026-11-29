@@ -1,0 +1,76 @@
+/* The OCR card of the Local models page (OcrCard.tsx). Shared controls keep their rules in controls.css. */
+.ocr-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ocr-licence {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.ocr-licence p {
+  margin: 0;
+}
+
+.ocr-accept {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ocr-licence-text {
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+
+.ocr-licence-text pre,
+.ocr-result pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+
+.ocr-progress {
+  height: 8px;
+  margin: 2px 0 10px;
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.ocr-progress span {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--signal) 70%, transparent);
+}
+
+.ocr-step {
+  margin: 2px 0 10px;
+}
+
+.ocr-error {
+  margin: 2px 0 10px;
+}
+
+.ocr-result {
+  margin: 4px 0 8px;
+}
