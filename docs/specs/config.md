@@ -167,6 +167,10 @@ stood in `order`. The daemon then rewrites every string of the settings that is 
 and the `model:` line of the subagent profiles in `<config>/agents/`; a reference whose model has no row in the new provider is kept as
 it is and named in the log. Tasks hold no model. The migration is idempotent and deletes nothing it cannot map (`models.md` section 15.1).
 
+Since 2026-11-29 the file may also have a top-level `credentials`: `{"<providerId>": [{"name": "work", "apiKey": "", "apiKeyRef": "secret-service"}]}`, the named keys of a
+provider (`routes.md` section 4). It is left out when empty and the version does not change. A key is in the keyring under the id `<providerId>#<name>`
+(label "KAgent provider gemini#work"); without a keyring it is in the file (0600). Deleting a provider deletes its credentials and their keyring entries.
+
 ```json
 {
   "schemaVersion": 3,
@@ -496,7 +500,8 @@ counters are kept in memory and a warning is logged.
 `settings.usage` (a typed section, free for the `settings` tool): `knownLimits`, a map from a provider id to a list of
 `{window, unit, total}` (`window`: `minute`, `day`, `month`; `unit`: `requests`, `tokens`; `total`: 1 to 1000000000000; one
 limit for each window and unit of a provider). Unknown keys and values are refused (`deny_unknown_fields`). KAgent counts its own
-requests and tokens of the current window against each and shows them with `source: "kagent"`. Never prefilled.
+requests and tokens of the current window against each and shows them with `source: "kagent"`. Never prefilled. `reservePct` (0 to 50, default 10, free for the `settings` tool): the share of each limit that
+unattended work (source `task` or `subagent`) leaves to the owner's own turns (`usage.md` section 12).
 
 ## 16. tickets/<id>.json (v0.0.3)
 
@@ -549,3 +554,16 @@ Specs: `mcp-client.md`, `import.md`.
   import, later ones are the owner's. A new `<id>.jsonl.import` file exists only while an import writes.
 - `KAGENT_IMPORT_HOME` replaces the home folder where the sources are looked for (tests and headless suites only).
 
+
+## 17. settings.routing (v0.0.3)
+
+Spec: `routes.md`. A typed section, PROTECTED for the `settings` tool (it adds places where prompts are sent):
+
+```json
+{"routing": {"routes": {"main": {"job": "chat", "entries": [{"model": "gemini::gemini-2.5-flash", "credential": "work"}, {"model": "ollama::qwen2.5:7b"}]}}}}
+```
+
+A route name is 1 to 32 characters of `A-Za-z0-9._-`; `job` is `chat` or `vision`; 1 to 8 entries, each `{model, credential?}` with a plain model ref (a route
+cannot hold a route) and the name of a credential of that provider; at most 20 routes; the same entry twice is refused; unknown keys and values are refused
+(`deny_unknown_fields`). A model setting holds a route as `route::<name>` (`chatModel`, `fallbackModel`, `fastModel`, `visionModel`; not `liveModel`). In a
+patch, `null` for a route name removes it. The cool-down of an entry (60 s doubling to 30 minutes) and the record of 500 steps are not settings.
