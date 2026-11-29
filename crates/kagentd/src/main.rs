@@ -25,6 +25,7 @@ mod ui;
 mod browser;
 mod hooks;
 mod image_readers;
+mod import;
 mod krunner;
 mod listen_start;
 mod provider_migration;

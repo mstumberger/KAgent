@@ -1,0 +1,13 @@
+{"type":"mode","mode":"normal","sessionId":"s-ok"}
+{"type":"file-history-snapshot","messageId":"m0","snapshot":{"trackedFileBackups":{}},"isSnapshotUpdate":false}
+{"type":"ai-title","aiTitle":"Fix the build","sessionId":"s-ok"}
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"Why does the build fail?"},"uuid":"u1","timestamp":"2026-11-10T09:00:00.000Z","cwd":"/home/me/code/app","sessionId":"s-ok","version":"2.1.0"}
+{"parentUuid":"u1","isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":"meta note: caveat"},"uuid":"u1m","timestamp":"2026-11-10T09:00:01.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"thinking about it","signature":"sig"},{"type":"text","text":"Let me look."},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"cargo build"}}]},"uuid":"a1","timestamp":"2026-11-10T09:01:00.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"parentUuid":"a1","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"error[E0432]: unresolved import","is_error":true}]},"uuid":"u2","timestamp":"2026-11-10T09:02:00.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"parentUuid":"u2","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Read","input":{"file_path":"/home/me/code/app/src/lib.rs"}}]},"uuid":"a2","timestamp":"2026-11-10T09:03:00.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"parentUuid":"a2","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":[{"type":"text","text":"line 1"},{"type":"text","text":"line 2"}]}]},"uuid":"u3","timestamp":"2026-11-10T09:04:00.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"parentUuid":"u3","isSidechain":true,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"SIDECHAIN work of a subagent"}]},"uuid":"a3","timestamp":"2026-11-10T09:04:30.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"parentUuid":"u3","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"Here is a screenshot"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]},"uuid":"u4","timestamp":"2026-11-10T09:05:00.000Z","cwd":"/home/me/code/app","sessionId":"s-ok"}
+{"type":"cost-state","sessionId":"s-ok","totalCostUSD":0}
+{"type":"last-prompt","lastPrompt":"x","leafUuid":"u4","sessionId":"s-ok"}
