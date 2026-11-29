@@ -1,14 +1,15 @@
 # Usage and limits of the model in use
 
-Status: v0.0.3, stages U1 and U2. Plan: `plans/provider-usage.md` (local, not committed). A **limit** is one line: a name, a
+Status: v0.0.3, stages U1 to U3 and P4. Plan: `plans/provider-usage.md` (local, not committed). A **limit** is one line: a name, a
 bar, "used / total" or a percentage, and when it resets. A provider has zero or more.
 
 ## 1. What is built, and what is not
 
 Built: the counters (U1); limits from response headers, from the body of a 429 and from a known limit the owner types (U2);
-the ring, the card, the bar per provider, the Usage block, the 90 % line, the tool `usage`. Not built: quota endpoints per
-template (U4), skipping to the fallback when a limit is out (U3), the reserve for unattended work, reports, rotation. A
-limit that is out is shown and told to the model; the loop does not change its behaviour because of it.
+the ring, the card, the bar per provider, the Usage block, the 90 % line, the tool `usage`; skipping an entry that is out, the
+reserve for unattended work and known limits editable in place (U3, section 12 and `routes.md` section 6); counters and limits per
+credential (section 11); reports and the Usage page (P4, section 13). Not built: quota endpoints per template other than
+OpenRouter's key (U4), cloud monitoring of Gemini (P6).
 
 ## 2. Counters (U1)
 
@@ -153,3 +154,71 @@ a Limit `{id: "credit", name: "Credit", unit: "usd", used: limit - limit_remaini
   owner's. A failed fetch leaves the Limit as it was and is logged without the key.
 - A 402 at a turn is shown as "OpenRouter: out of credit" in the error text the model and the owner see.
 - Fixtures are from the documentation, not recorded (the endpoint needs a key and none was used).
+
+## 11. Accounts: one provider with several credentials (v0.0.3, 2026-11-29)
+
+A provider with named credentials (`routes.md` section 4) is counted per **account**: `<providerId>` for its default key and
+`<providerId>#<name>` for a named one. `UsageSink` is told the account where it was told the provider id (`counted`, `observed`), so the
+counters, the limits, the headers and the 429 bodies of one credential never mix with another's: each has its own limits, as the plan
+asks. A known limit typed for the provider (section 3.3) is counted against **each** account separately (the owner's two keys are
+two quotas). `GET /api/usage` has the provider rows as before (the default account) and, after the provider's own row, one extra row
+for each named credential that has a counter or a limit: `{id: "gemini#work", name: "Gemini (work)", account: true, ...}`, with the same
+fields; no key, not even masked. `usage` the tool lists them the same way. `GET /api/providers` rows keep `tightestLimit` of the default
+account. A provider the owner deletes keeps its counters (they are history) and loses its limits.
+
+## 12. Skipping, the reserve, known limits in place (U3)
+
+- An entry of a route that is out is skipped before a request, until its reset (`routes.md` section 6.1). For a plain `chatModel` with
+  a `fallbackModel` the same: the turn starts on the fallback and says why in one notice. `usage` limits `out` from a 429 skip the entry
+  at once; the first limit with level `out` names the reason.
+- `settings.usage.reservePct` (`config.md` section 15): the share of each limit that unattended work (source `task` or `subagent`)
+  does not use; default 10. The walk skips an entry for such a caller when a limit of the entry with a known total is at or above
+  `100 - reservePct` percent. 0 switches it off; at most 50.
+- A known limit is edited in place on the provider card: its fields save as the owner leaves them (one `PUT /api/settings` of the whole
+  `usage.knownLimits` of that provider), and a value that is refused keeps the field and says why.
+
+## 13. Reports and the Usage page (P4)
+
+Plan: `plans/providers-and-quota.md` section 5. The counters of a day are the source (the table keeps a day row per provider, model
+and source for 13 months, section 2).
+
+### 13.1 `GET /api/usage/report?from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+Local days, both inclusive, `from <= to`, at most 366 days; anything else is a 400. The answer:
+`{from, to, rows: [{day, provider, providerName, model, source, requests, inputTokens, outputTokens, costUsd}]}` with one row for each
+day, account (`provider`, `<id>` or `<id>#<name>`), model and source that had a request; `costUsd` is a number or null as in section 9; no
+row for a day that had none. `providerName` is the provider's name (and "(name)" for a named credential), or the id for a provider that
+was deleted. Voice providers (`voice:<id>`) are not in it. No key, no prompt text, no header: numbers and names only.
+
+### 13.2 The page
+
+A settings section `usage` ("Usage", group Basics, after Local models; the address `/settings/usage`). Top to bottom:
+
+1. **Range**: Today, 7 days, 30 days (the days up to and including today) and a month picker (the last 13 months, the current one first).
+   A change reads the report again. A line says the range in words ("Nov 23 to Nov 29") and the machine's local time zone.
+2. **Totals**: requests, input and output tokens, and the cost when any answer reported one ("as the providers report it"; nothing when none did).
+3. **Chart**: one bar per day of the range, stacked by who used it (chat, voice, subagent, task, other), drawn with plain SVG (no
+   chart library), a switch for Requests or Tokens, a title and a text alternative (`role="img"` with a summary), a legend, the day and the number in a
+   tooltip, colours from the theme's tokens (dark and light).
+4. **Table**: one row per provider and model of the range: provider, model, requests, input tokens, output tokens, cost, and the requests of
+   each source. Sorted by requests, busiest first; a total row. A row of a named credential is the provider's name with "(name)".
+5. **Limits now**: each provider that has a limit (`GET /api/usage`): its bars as the Usage card shows them (`UsageCard`), "counted by KAgent" where it is.
+6. **Export**: "Export CSV" and "Export JSON" of the **table as shown** (the range and the rows). Written by the browser (a Blob and a
+   download link; no request to the daemon). Columns, in this order: `provider, model, requests, inputTokens, outputTokens, costUsd, chat,
+   voice, subagent, task, other` (`provider` is the provider's name; `costUsd` empty in CSV and `null` in JSON when no answer reported
+   one; the source columns are request counts). The file name is `kagent-usage-<from>_<to>.csv` or `.json`. JSON is
+   `{from, to, rows: [...]}` with the same fields. CSV: RFC 4180 (quotes doubled, a field with a comma, quote or newline quoted), a header row, `\n` ends.
+   A cell that would start with `=`, `+`, `-` or `@` is prefixed with a quote character so a spreadsheet does not run it.
+7. **States**: loading ("Reading the usage..."), an error with a Retry button, and empty ("Nothing used in this range yet."): the chart,
+   table and export are not shown (the export buttons are disabled).
+
+Reads: the report on open and when the range changes, `GET /api/usage` for the limits, and again on `usageChanged`.
+Files: `web/src/settings/usage/` (`UsagePage`, `Chart`, `Table`, `report.ts` for the ranges, the grouping and the export, `usage-page.css`), the
+section file `settings/sections/Usage.tsx`.
+
+## 14. Tests of this stage
+
+Rust: the report's rows from known counters (days, sources, cost null and not), the range checks (order, over 366 days, a bad date), the
+accounts of a credential counted apart, the walk (`routes.md` section 10). Web (`scripts/test-usage-page-web.py`): the four ranges,
+the chart's bars and their stacking, the export's columns and content for CSV and JSON (with a cell that starts with `=`), empty and
+loading states, dark and light, no request to the daemon on export.
