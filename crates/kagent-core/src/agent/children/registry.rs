@@ -44,6 +44,8 @@ pub(super) struct Job {
     pub(super) block: String,
     /// The message that starts the child; kept while the child waits its turn.
     pub(super) text: Option<String>,
+    /// The job's text asks for the fixed shape of "What to return": its answer is parsed (agent-loop.md F.3).
+    pub(super) fixed_return: bool,
 }
 
 pub(super) struct Child {
@@ -266,7 +268,8 @@ impl Children {
             }
             let was_running = child.view.status == ChildStatus::Running;
             let seconds = child.started.map_or(0, |started| started.elapsed().as_secs());
-            let end = End { status, seconds, output, error, detail };
+            let returned = (child.job.fixed_return && !output.trim().is_empty()).then(|| super::brief::Returned::parse(&output));
+            let end = End { status, seconds, output, error, detail, returned };
             child.view.status = status;
             child.view.ended_at = Some(Utc::now());
             let _ = child.end.send_replace(Some(end.clone()));

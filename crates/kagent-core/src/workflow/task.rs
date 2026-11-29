@@ -54,7 +54,8 @@ impl Engine {
         let deps: Vec<(&Task, String)> = task.depends_on.iter().filter_map(|d| run.task(d)).map(|d| (d, d.last_report().to_string())).collect();
         let findings: Vec<&Finding> = if task.state == TaskState::Changes { task.open_findings() } else { Vec::new() };
         let restarted = task.workers.iter().any(|w| w.role == Role::Implementer.word() && w.round == task.round) && task.rounds.iter().all(|r| r.round != task.round);
-        let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted);
+        // A brief without what done means fails its worker before it starts (agent-loop.md F.1).
+        let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
         // The same implementer session goes on with the findings (workflows.md section 3.3), when it still can.
         let resume = (task.state == TaskState::Changes).then(|| task.workers.iter().rev().find(|w| w.role == Role::Implementer.word()).map(|w| (w.session.clone(), prompts::findings_back(task.round, &findings)))).flatten();
         let what = format!("Implement {}: {}", task.id, task.title);

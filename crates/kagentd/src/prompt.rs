@@ -50,7 +50,8 @@ pub const MEMORY_RULE: &str = "- Save a memory when you learn something durable:
 /// The working rule about subagents (agents.md section 2), while `agent_run` is offered.
 pub const SUBAGENT_RULE: &str = "- Long research, or several independent jobs: delegate them with `agent_run` (profile \
     `explore` for read-only research; in plan mode only `explore` may run) and summarize the answers; \
-    small questions you answer yourself.\n";
+    small questions you answer yourself. Give each subagent a brief: the goal, what is known, what done means as checkable \
+    lines (`done_when`) and what it must not touch; never start one without what done means: the call is refused.\n";
 
 /// The working rule about workflow runs (workflows.md section 5), while `workflow_run` is offered.
 pub const WORKFLOW_RULE: &str = "- A job the owner wants planned, built and reviewed by separate agents is a workflow run: start it with \

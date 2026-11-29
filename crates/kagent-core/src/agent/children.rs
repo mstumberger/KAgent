@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::{Message, Via};
 use crate::session::{SessionMeta, SessionOrigin};
 
+pub mod brief;
 mod coder;
 pub mod external;
 pub mod live;
@@ -141,6 +142,9 @@ pub struct End {
     /// A coder run: the third line of its report (tool, model, folder, turns, cost); empty for a subagent.
     #[serde(default)]
     pub detail: String,
+    /// The answer in the parts of "What to return" (agent-loop.md F.3), for a job briefed with the fixed shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<brief::Returned>,
 }
 
 /// A profile (agents.md section 1): what a child may do and how it is prompted. The
@@ -277,7 +281,9 @@ pub fn render(child: &ChildView, end: Option<&End>, limit: usize) -> String {
         if let Some(error) = &end.error {
             out.push_str(&format!("error: {error}\n"));
         }
-        let text = end.output.trim();
+        // A job briefed with the fixed shape is read in its parts, `not stated` where the worker left one out.
+        let parts = end.returned.as_ref().filter(|_| !end.output.trim().is_empty()).map(brief::Returned::render);
+        let text = parts.as_deref().unwrap_or_else(|| end.output.trim()).trim();
         if text.is_empty() {
             if end.status == ChildStatus::Done {
                 out.push_str("(it gave no answer)\n");

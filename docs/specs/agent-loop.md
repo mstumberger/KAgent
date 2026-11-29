@@ -656,10 +656,15 @@ engine hands the reviewer the implementer's parts, and a worker whose `Verified`
 
 ### F.4 The prompt
 
-The chat prompt's rule for `agent_run` is extended: "Give a subagent a brief: the goal, what is known, what done means
-(checkable lines), what it may not touch. A brief without what done means is refused." This sentence has no
-never/always, so the rules table needs no row for it; the new refusal is the check (`Brief::missing`). The row of the
-rules table for subagents (`agent_run` rule) names it.
+The chat prompt's rule for `agent_run` (`SUBAGENT_RULE`) gets a sentence: "Give each subagent a brief: the goal, what is known, what
+done means as checkable lines (`done_when`) and what it must not touch; never start one without what done means: the call is
+refused." The "never" sentence is a row of the rules table (`prompt/rules.rs`, status enforced by `Brief::missing`: `agent_run` and
+`coder_run` answer `not_done`), so `rules_counts` is now 7, 2, 17.
+
+The gated check (`KAGENT_IT=1 cargo test -p kagentd agent_run_brief_gated -- --nocapture`, four asks of parallel research on the
+local model, every tool stubbed): the model called `agent_run` in 1 of the 4 asks with the old description and in 1 of 4 with the
+new one (in the other three it answered with `disk_info` and `systemd` itself); in the ask where it did, every call carried
+`done_when`. The brief did not change whether the model delegates, and where it delegates it fills what done means.
 
 ### F.5 Tests
 

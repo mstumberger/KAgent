@@ -1,0 +1,132 @@
+//! `agent_run` (tools.md section 21): start a subagent with a brief (agent-loop.md section F): the goal, what is known, what done
+//! means, the constraints, the budget; the answer comes back in four parts.
+
+use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::{text_or_lines, unasking, wait_for, AgentAccess};
+use crate::agent::children::brief::{Brief, Returns};
+use crate::agent::children::{self, ChildRequest, GENERAL, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
+use crate::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
+
+/// The wording was found with the real local model (qwen2.5:7b-instruct, raw replays of the
+/// first request of "Research in parallel ..."): with the first one 0 of 8 answers called
+/// the tool (two read-only calls of its own instead), with this one 12 of 12 did, two calls
+/// in 6 of them. The last sentences (the brief) were added with agent-loop.md section F.
+const RUN_DESCRIPTION: &str = "Delegate jobs to subagents (a second agent with its own session each) and go on yourself: for work that would fill this conversation, or for several jobs at once. For N jobs make N agent_run calls in one answer, one per job (a short `description` each), then call agent_wait and summarize their answers. A subagent sees only a short digest of this conversation, so the call is its whole brief: `prompt` is the goal, `done_when` (needed) the checkable lines that say when it is finished, `known` the facts it starts from (each may end with (source: where)), `constraints` what it must not touch or must ask the owner about, `budget_calls` and `budget_minutes` its limits. The subagent ends its answer with Result, Verified, Not verified and Open questions. Its one final answer arrives later as a message that starts with [Agent ...]. Its approvals still ask the user.";
+
+pub struct AgentRun {
+    contract: ToolContract,
+    access: AgentAccess,
+}
+
+impl AgentRun {
+    pub fn new(access: AgentAccess) -> Self {
+        let mut contract = unasking(
+            "agent_run",
+            RUN_DESCRIPTION,
+            json!({"type":"object","required":["description","prompt"],"properties":{
+                "description":{"type":"string","description":"ONE job in a few words (at most 80 characters), shown to the user; one call per job"},
+                "prompt":{"description":"the goal of the job, in a paragraph. One text, or one line per item","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "done_when":{"description":"what done means: one or more lines the subagent can check (needed; a call without it is refused)","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "known":{"description":"what is already known, one fact per line, each may end with (source: where it comes from)","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "constraints":{"description":"what must not be touched, and what needs the owner, one per line","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "budget_calls":{"type":"integer","description":"at most this many tool calls"},
+                "budget_minutes":{"type":"integer","description":"about this many minutes"},
+                "profile":{"type":"string","description":"general (every tool) or explore (read-only research), or a profile of Settings -> Subagents; default general"},
+                "model":{"type":"string","description":"Optional. A model ref in the form <providerId>::<modelId>, exactly as Settings -> Models lists it; never a profile name. Leave it out unless a specific model is needed: the profile's model is used, else the chat model."},
+                "background":{"type":"boolean","description":"true (default): the answer comes at once; false: wait up to 120 s for the subagent's answer"}
+            }}),
+        );
+        // `background: false` waits up to 120 s (tools.md section 21).
+        contract.default_timeout_ms = contract.default_timeout_ms.max(children::RUN_WAIT.as_millis() as u64 + 5_000);
+        contract.max_timeout_ms = contract.default_timeout_ms;
+        Self { contract, access }
+    }
+}
+
+/// One text (split at its lines), or its lines; absent: none.
+pub(in crate::tools) fn lines_of<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    use serde::de::Error;
+    match Option::<Value>::deserialize(d)? {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::String(text)) => Ok(text.lines().map(str::to_string).collect()),
+        Some(Value::Array(items)) => items.into_iter().map(|i| i.as_str().map(str::to_string).ok_or_else(|| D::Error::custom("every line must be text"))).collect(),
+        Some(other) => Err(D::Error::custom(format!("expected text or an array of lines, got {other}"))),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) struct RunArgs {
+    pub(super) description: String,
+    #[serde(deserialize_with = "text_or_lines")]
+    pub(super) prompt: String,
+    #[serde(default, deserialize_with = "lines_of")]
+    pub(super) done_when: Vec<String>,
+    #[serde(default, deserialize_with = "lines_of")]
+    pub(super) known: Vec<String>,
+    #[serde(default, deserialize_with = "lines_of")]
+    pub(super) constraints: Vec<String>,
+    #[serde(default)]
+    budget_calls: Option<u32>,
+    #[serde(default)]
+    budget_minutes: Option<u32>,
+    #[serde(default)]
+    pub(super) profile: Option<String>,
+    #[serde(default)]
+    pub(super) model: Option<String>,
+    #[serde(default)]
+    pub(super) background: Option<bool>,
+}
+
+#[async_trait]
+impl Tool for AgentRun {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+
+    fn assess(&self, input: &Value) -> CallAssessment {
+        let description = input.get("description").and_then(Value::as_str).unwrap_or_default();
+        CallAssessment::from_contract(&self.contract, format!("subagent: {}", children::cut(description, MAX_DESCRIPTION_CHARS)), "agent_run".into())
+    }
+
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        // `validate_schema` does not look into `anyOf`: the form is checked here.
+        let args = match serde_json::from_value::<RunArgs>(input) {
+            Ok(args) => args,
+            Err(e) => return Ok(ToolOutput::error(format!("agent_run needs `description` (the job in a few words) and `prompt` (the goal: one text, or one line per item), and `done_when`, `known` and `constraints` as text or lines ({e})"))),
+        };
+        let brief = Brief::new(args.prompt.trim()).known(&args.known).done_when(&args.done_when).constraints(&args.constraints).returns(Returns::Report).budget(args.budget_calls, args.budget_minutes);
+        // A brief that lacks what done means is refused before the worker starts (agent-loop.md F.1).
+        if let Some(refusal) = brief.refusal() {
+            return Ok(refusal);
+        }
+        let agent = match self.access.agent() {
+            Ok(agent) => agent,
+            Err(e) => return Ok(ToolOutput::error(e.to_string())),
+        };
+        let profile = match self.access.profile(args.profile.as_deref().unwrap_or(GENERAL)) {
+            Ok(profile) => profile,
+            Err(reason) => return Ok(ToolOutput::error(reason)),
+        };
+        let request = ChildRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile, model: args.model, worker: false };
+        let started = match agent.start_child(request).await {
+            Ok(view) => view,
+            Err(e) => return Ok(ToolOutput::error(format!("the subagent was not started: {e:#}"))),
+        };
+        if args.background == Some(false) && !started.status.ended() {
+            let waited = wait_for(&agent, &ctx.session_id, &started.id, self.access.run_wait(), &ctx.cancel).await;
+            if let Some((view, end)) = waited.or_else(|| agent.child_of(&ctx.session_id, &started.id).and_then(|(view, end, _)| end.map(|end| (view, end)))) {
+                return Ok(ToolOutput::ok(children::render(&view, Some(&end), MAX_OUTPUT_CHARS)));
+            }
+            // The time is up, or the turn was cancelled: the subagent goes on.
+            let note = if ctx.cancel.is_cancelled() { String::new() } else {
+                " It is still running in the background: its answer comes as a message that starts with [Agent], or call agent_wait with its id.".to_string()
+            };
+            return Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile, "note": note.trim()})));
+        }
+        Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile})))
+    }
+}

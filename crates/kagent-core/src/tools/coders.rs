@@ -9,7 +9,8 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::agents::{text_or_lines, wait_for, AgentAccess};
+use super::agents::{lines_of, text_or_lines, wait_for, AgentAccess};
+use crate::agent::children::brief::Brief;
 use crate::agent::children::{self, CoderMode, CoderRequest, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
 use crate::safety::looks_destructive;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
@@ -17,7 +18,7 @@ use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContr
 /// How long `coder_run` with `background: false` waits (as `agent_run`).
 const RUN_WAIT: Duration = children::RUN_WAIT;
 
-const DESCRIPTION: &str = "Hand a programming job in one project folder to a coding agent (Claude Code, Antigravity, OpenCode): implement, fix a bug, refactor, add a test, review code. Call it whenever the request names Claude Code, Antigravity (agy) or OpenCode, or asks to write or change code in a project. Not for this machine's settings or apps (use the other tools), and not for plain research (agent_run). `prompt` holds the whole job; `profile` says which tool and what it may do (claude-plan reads and answers, claude-edit edits and runs tests; agy-* for Antigravity, opencode-* for OpenCode). For N jobs make N calls in one answer. The report arrives later as a message that starts with [Agent ...]. The owner approves each run.";
+const DESCRIPTION: &str = "Hand a programming job in one project folder to a coding agent (Claude Code, Antigravity, OpenCode): implement, fix a bug, refactor, add a test, review code. Call it whenever the request names Claude Code, Antigravity (agy) or OpenCode, or asks to write or change code in a project. Not for this machine's settings or apps (use the other tools), and not for plain research (agent_run). `prompt` is the goal; `done_when` (needed) are the checkable lines that say when it is finished, `known` the facts it starts from, `constraints` what it must not touch; `profile` says which tool and what it may do (claude-plan reads and answers, claude-edit edits and runs tests; agy-* for Antigravity, opencode-* for OpenCode). For N jobs make N calls in one answer. The report arrives later as a message that starts with [Agent ...]. The owner approves each run.";
 
 pub struct CoderRun {
     contract: ToolContract,
@@ -31,7 +32,10 @@ impl CoderRun {
             DESCRIPTION,
             json!({"type":"object","required":["description","prompt"],"properties":{
                 "description":{"type":"string","description":"ONE job in a few words (at most 80 characters), shown to the user"},
-                "prompt":{"description":"the whole job: the goal, the files, how to check it. One text, or one line per item","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "prompt":{"description":"the goal of the job: what to build or fix, and the files. One text, or one line per item","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "done_when":{"description":"what done means: one or more checkable lines, for example the test that must pass (needed; a call without it is refused)","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "known":{"description":"what is already known, one fact per line, each may end with (source: where it comes from)","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                "constraints":{"description":"what must not be touched, and what needs the owner, one per line","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
                 "project":{"type":"string","description":"the project name, as the projects tool lists it; left out: the folder of this conversation. A folder that is not a project needs the owner's explicit approval"},
                 "profile":{"type":"string","description":"claude-plan, claude-edit, agy-plan, agy-edit, opencode-plan or opencode-edit; default the owner's default"},
                 "background":{"type":"boolean","description":"true (default): the report comes later; false: wait up to 120 s for it"}
@@ -50,6 +54,12 @@ struct RunArgs {
     description: String,
     #[serde(deserialize_with = "text_or_lines")]
     prompt: String,
+    #[serde(default, alias = "done_when", deserialize_with = "lines_of")]
+    done_when: Vec<String>,
+    #[serde(default, deserialize_with = "lines_of")]
+    known: Vec<String>,
+    #[serde(default, deserialize_with = "lines_of")]
+    constraints: Vec<String>,
     #[serde(default)]
     project: Option<String>,
     #[serde(default)]
@@ -104,6 +114,11 @@ impl Tool for CoderRun {
         let Ok(args) = serde_json::from_value::<RunArgs>(input) else {
             return Ok(ToolOutput::error("coder_run needs `description` (the job in a few words) and `prompt` (the whole job: one text, or one line per item)"));
         };
+        // The same brief as `agent_run` (agent-loop.md F.2): refused before the run starts when it lacks what done means.
+        let brief = Brief::new(args.prompt.trim()).known(&args.known).done_when(&args.done_when).constraints(&args.constraints);
+        if let Some(refusal) = brief.refusal() {
+            return Ok(refusal);
+        }
         let agent = match self.access.agent() {
             Ok(agent) => agent,
             Err(e) => return Ok(ToolOutput::error(e.to_string())),
@@ -119,7 +134,7 @@ impl Tool for CoderRun {
             Ok(folder) => folder,
             Err(reason) => return Ok(ToolOutput::error(reason)),
         };
-        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: args.prompt, profile, project, model: None };
+        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile, project, model: None };
         let started = match agent.start_coder(request).await {
             Ok(view) => view,
             Err(e) => return Ok(ToolOutput::error(format!("the coder run was not started: {e:#}"))),

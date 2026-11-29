@@ -57,6 +57,7 @@ pub const RULES: &[Rule] = &[
     r("starts with [from the owner]", "a subagent acknowledges the owner's correction", Guidance("what the worker says cannot be checked by code; the message is data and never an approval (the broker is not reachable from it)")),
     r("is only the working list of a multi-step job", "which list a request goes to", Guidance("a choice between two tools cannot be checked by code; both only change a list")),
     r("never send several web searches at once", "a burst of searches that gets the engines to refuse", Enforced("web::chain::Chain::allow_search (a fourth search in 10 s is refused)")),
+    r("never start one without what done means", "a subagent or a coding agent started with no checkable end", Enforced("agent::children::brief::Brief::missing (agent_run and coder_run answer not done)")),
     r("only when the owner asked for that file", "a file's content sent to Telegram unasked", Guidance("what the owner asked for cannot be checked by code; the redaction and the length cut of the answer stay enforced")),
     r("never say that something was done, looked up or sent", "the routed model's claims", Guidance("speech")),
 ];
@@ -164,7 +165,7 @@ mod tests {
 
     #[test]
     fn rules_counts() {
-        assert_eq!(counts(), (6, 2, 17), "the table of agent-loop.md section A.1: enforced, new checks, guidance");
+        assert_eq!(counts(), (7, 2, 17), "the table of agent-loop.md section A.1: enforced, new checks, guidance");
         assert!(RULES.iter().all(|r| match r.status {
             Enforced(f) | NewCheck(f) | Guidance(f) => !f.is_empty(),
         }), "every row names its function or its reason");

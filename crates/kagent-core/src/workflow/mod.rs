@@ -9,7 +9,7 @@ pub mod engine;
 mod git;
 pub mod mailbox;
 pub mod model;
-mod prompts;
+pub mod prompts;
 pub mod report;
 mod store;
 mod task;
