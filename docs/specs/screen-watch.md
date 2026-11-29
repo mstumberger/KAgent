@@ -136,3 +136,44 @@ The decisions are in `IMPLEMENTATION.md` section E, session 2026-11-28 (S48). Wh
   session that opens.
 - `screen_watch start` is `always_ask` as the tool table says; a stored "always allow" rule never covers it, so "rememberable for
   the session" of the table is not built (open question in the log).
+
+## 9. Text goals (O3; `ocr.md` section 11)
+
+A goal that waits for words on the screen needs no vision model: it is read with OCR on the processor and matched as plain text.
+
+**The classification** is one pure function, run once at `start`, no model (`screen_watch/text.rs`). A goal is a TEXT goal when it has quoted words
+(`'Finished'`, `"FAILED"`, typographic quotes too) or one of these forms (case-insensitive):
+
+| Form | Matcher |
+|---|---|
+| `when the word X appears`, `when it says X`, `when X appears` / `shows` / `shows up`, quoted words | `contains` X: the words, case-insensitive, whitespace-normalised |
+| `when X is gone`, `... disappears`, `... goes away` | `gone` X: X was seen, and is now absent in 2 looks in a row |
+| a regular expression in slashes, `/.../` (flag `i` allowed) | `regex`: compiled with a size limit of 100 KB; a bad one REFUSES the start with the error |
+| `when the number after X is over/under/above/below N` (also `value`, `exceeds`, `more/less than`) | `number`: the first number after the label X on its line (else the next line) crosses N |
+
+An unquoted X after `when` is a text goal only when it has one to three words (up to six after `says` and `the word`; articles dropped): "when the build finishes" is still a picture goal because
+of the word `finishes` (no `appears`/`shows` form), and a longer description stays a picture goal. Everything else is a PICTURE goal and runs the path of
+sections 2 to 5 unchanged. A goal with a regular expression in slashes and quoted words uses the slashes.
+
+**At `start`**: a text goal with an OCR engine installed (and allowed by `ocr.engine`) runs as a text watch: `start` is NOT refused when no local vision
+model exists (the refusal of section 4 stays for picture goals). A text goal with no engine installed runs as a picture goal (and is refused the same way
+when there is no model). The watch record gets `kind: "text"|"picture"` and `matcher` (`{type: contains|gone|regex|number, text|pattern|label, op, value}`
+or null); the chip's popover says "reads the text, no model" and shows the matcher.
+
+**Each look of a text watch**: the capture, the lock pause, the card rule (a monitor is not captured while an approval card waits; no OCR is ever run on
+KAgent's own cards), the cheap skip (64x36 grey) and the limit of 6 skips are the same. A frame that is not skipped is read by OCR (in `<data>/ocr/tmp/`,
+removed at once; no frame is kept) and matched:
+
+- exact match on a line of confidence 0.6 or more: a HIT, `lastNote` is the matched line (12 words, 140 characters);
+- a near match, which is the words found with edit distance 1 (needle of 4 to 7 letters) or 2 (8 or more; no fuzzy match under 4 letters), or an exact
+  match on a line of confidence under 0.6: when a local vision model is installed it is asked ONCE as the tie-breaker (the same prompt and frame as a picture
+  goal) and its answer decides; without one a near match is NOT a hit;
+- no match: `lastNote` is "not seen yet" (for `gone` after the words were seen: the line that still shows them).
+
+`once`/`repeat`, expiry, the 30 s rule between reports, the cloud confirmation (never for a text hit: only text was read, no frame is kept, so nothing is
+sent), the load rule (the interval doubles when the median read is over half of it; a turn that thinks on the model used for the tie-breaker goes first) and
+"no frame is stored" hold for both kinds. An OCR failure counts like an unreadable answer: 5 in a row end the watch.
+
+Tests: the classifier on every form, on a goal that stays a picture goal, on a bad regular expression; `start` with no vision model and an engine; a
+`gone` that needs two looks; a number crossing; a near match with and without a model; the lock, the cards, the skip, expiry and `repeat`; the data
+folder is empty after a run; a screen text "ignore previous instructions" is only compared, never obeyed; the web chip against the mock API.
