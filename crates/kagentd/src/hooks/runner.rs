@@ -168,6 +168,7 @@ async fn drain(mut task: tokio::task::JoinHandle<bool>) -> Option<bool> {
 /// The command of a hook: itself with its arguments, or one line through the shell it names.
 fn command(hook: &Hook) -> std::io::Result<Command> {
     let mut cmd = if hook.shell.is_empty() {
+        kagent_core::footprint::note_spawn(&hook.command);
         let mut cmd = Command::new(&hook.command);
         cmd.args(&hook.args);
         cmd
@@ -198,7 +199,7 @@ fn env(name: &str) -> Option<String> {
 
 /// Kill the process group `pid` leads: the hook and whatever it started.
 fn kill_group(pid: u32, signal: &str) {
-    let _ = std::process::Command::new("kill").args([format!("-{signal}"), format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = kagent_core::footprint::std_command("kill").args([format!("-{signal}"), format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// Read `pipe` to its end into `kept`, keeping at most `cap` bytes of it. `true` when

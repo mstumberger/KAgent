@@ -72,7 +72,7 @@ async fn play(pcm: &[u8], rate: u32) -> bool {
         if kagent_core::tools::xdg::which(tool).is_none() {
             continue;
         }
-        let Ok(mut child) = tokio::process::Command::new(tool).args(&args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() else { continue };
+        let Ok(mut child) = kagent_core::footprint::tokio_command(tool).args(&args).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() else { continue };
         if let Some(mut stdin) = child.stdin.take() {
             if stdin.write_all(pcm).await.is_err() {
                 continue;

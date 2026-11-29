@@ -247,7 +247,7 @@ impl AlertManager {
             return;
         }
         let urgency = if a.severity == Severity::High { "critical" } else { "normal" };
-        let _ = std::process::Command::new("notify-send")
+        let _ = kagent_core::footprint::std_command("notify-send")
             .args(["-a", "KAgent", "-i", "dialog-warning", "-u", urgency, &a.title, &format!("{}\n{}", a.cause, a.proposal)])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

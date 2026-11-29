@@ -64,7 +64,7 @@ pub fn active_title_blocking() -> Option<String> {
         return Some(fake.split_once(' ').map(|(_, t)| t).unwrap_or("").to_string());
     }
     kagent_core::tools::xdg::which("xdotool")?;
-    let out = std::process::Command::new("xdotool").args(["getactivewindow", "getwindowname"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    let out = kagent_core::footprint::std_command("xdotool").args(["getactivewindow", "getwindowname"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|t| !t.is_empty())
 }
 
@@ -91,7 +91,7 @@ async fn grab_window(id: &str) -> Result<Vec<u8>, CaptureError> {
         Ok(r) if r.success() => {}
         _ => return Err(CaptureError::WindowGone),
     }
-    let out = tokio::process::Command::new("xwd")
+    let out = kagent_core::footprint::tokio_command("xwd")
         .args(["-silent", "-id", id])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

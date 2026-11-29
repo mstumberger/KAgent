@@ -75,7 +75,7 @@ fn read_procs() -> Vec<Proc> {
 
 async fn signal(name: &str, pids: &[u32]) {
     for pid in pids {
-        let _ = tokio::process::Command::new("kill").arg(format!("-{name}")).arg(pid.to_string()).status().await;
+        let _ = kagent_core::footprint::tokio_command("kill").arg(format!("-{name}")).arg(pid.to_string()).status().await;
     }
 }
 

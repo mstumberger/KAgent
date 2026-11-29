@@ -224,6 +224,11 @@ impl AppWindows {
         None
     }
 
+    /// The process id of the window's browser, when this daemon started it (`footprint.md` reads its scope).
+    pub fn pid(&self) -> Option<u32> {
+        self.child.lock().unwrap().as_ref().and_then(|c| c.id())
+    }
+
     pub async fn running(&self) -> bool {
         let ours = {
             let mut ch = self.child.lock().unwrap();
@@ -271,7 +276,7 @@ impl AppWindows {
         }
         let a = argv(&bin, &profile, &url, query.contains("compact"));
         let a = scope::in_own_scope(a, scope::under_systemd(), which("systemd-run").as_deref());
-        let child = tokio::process::Command::new(&a[0])
+        let child = kagent_core::footprint::tokio_command(&a[0])
             .args(&a[1..])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

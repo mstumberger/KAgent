@@ -374,7 +374,7 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
             tracing::info!("tray: quit");
             st.windows.close();
             // Same path as a service stop: SIGTERM -> graceful shutdown + audit stop record.
-            let _ = tokio::process::Command::new("kill").args(["-TERM", &std::process::id().to_string()]).status().await;
+            let _ = kagent_core::footprint::tokio_command("kill").args(["-TERM", &std::process::id().to_string()]).status().await;
         }
     }
 }

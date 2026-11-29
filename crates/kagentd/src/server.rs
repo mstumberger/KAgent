@@ -55,12 +55,12 @@ async fn host_check(req: Request, next: Next) -> Response {
         .headers()
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())
-        .is_some_and(|h| h == "127.0.0.1:7878" || h == "localhost:7878");
+        .is_some_and(|h| h == format!("127.0.0.1:{0}", crate::paths::port()) || h == format!("localhost:{0}", crate::paths::port()));
     if !ok {
         return (
             StatusCode::MISDIRECTED_REQUEST,
             [(axum::http::header::CONTENT_TYPE, "application/json")],
-            error_body("misdirected", "Host header must be 127.0.0.1:7878 or localhost:7878"),
+            error_body("misdirected", &format!("Host header must be 127.0.0.1:{0} or localhost:{0}", crate::paths::port())),
         )
             .into_response();
     }
@@ -172,6 +172,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/net/devices", get(crate::net::tools::http::devices))
         .route("/net/top", get(crate::net::tools::http::top))
         .route("/net/unblock", post(crate::net::tools::http::unblock))
+        .route("/footprint", get(crate::footprint_api::get))
         .route("/health", get(crate::health_api::get_last))
         .route("/health/scan", post(crate::health_api::post_scan))
         .route("/sentinel", get(crate::sentinel::http::status))
@@ -319,19 +320,20 @@ pub fn router(state: Arc<AppState>) -> Router {
 
 pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
     let app = router(state.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:7878").await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", crate::paths::port())).await?;
     {
         let s = state.settings.read().unwrap();
         crate::startup::greet(&s.startup.greeting, &s.persona);
     }
-    let url = format!("http://127.0.0.1:7878/#token={}", state.token);
-    println!("kagentd {} listening on http://127.0.0.1:7878", state.version);
+    let port = crate::paths::port();
+    let url = format!("http://127.0.0.1:{port}/#token={}", state.token);
+    println!("kagentd {} listening on http://127.0.0.1:{port}", state.version);
     // The token is printed to a terminal only: under systemd stdout is the journal, which the
     // agent can read (token-guard.md).
     if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
         println!("open {url}");
     } else {
-        println!("open http://127.0.0.1:7878/ (the token is in KAgent's config folder, file `token`)");
+        println!("open http://127.0.0.1:{port}/ (the token is in KAgent's config folder, file `token`)");
     }
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown_signal()).await?;
     Ok(())

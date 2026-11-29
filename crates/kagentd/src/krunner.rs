@@ -36,7 +36,7 @@ struct Runner {
 }
 
 fn notify(title: &str, body: &str, urgency: &str) {
-    let _ = std::process::Command::new("notify-send")
+    let _ = kagent_core::footprint::std_command("notify-send")
         .args(["-a", "KAgent", "-i", "audio-input-microphone", "-u", urgency, title, body])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -46,7 +46,7 @@ fn notify(title: &str, body: &str, urgency: &str) {
 
 fn open_ui(st: &AppState, session: Option<&str>) {
     let url = format!("http://127.0.0.1:7878/#token={}{}", st.token, session.map(|s| format!("&session={s}")).unwrap_or_default());
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    let _ = kagent_core::footprint::std_command("xdg-open").arg(url).spawn();
 }
 
 #[zbus::interface(name = "org.kde.krunner1")]
