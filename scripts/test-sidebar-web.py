@@ -128,7 +128,7 @@ async def main():
         # ================================================================ attach, detach, pin, new, search
         await open_page("dark")
         await open_menu("Why is the fan loud")
-        results["menu: a session without a folder offers Rename, Pin, Move to project..., Attach folder..., Archive, Delete"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Attach folder...", "Archive", "Delete"]
+        results["menu: a session without a folder offers Rename, Pin, Move to project..., Attach folder..., Record for tests, Archive, Delete"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Attach folder...", "Record for tests", "Archive", "Delete"]
         results["menu: it is a role=menu in a portal, fixed, inside the window, with a focus on it"] = await page.js("(() => { const m = document.querySelector('.menu'), r = m.getBoundingClientRect(); return m.getAttribute('role') === 'menu' && m.parentElement === document.body && getComputedStyle(m).position === 'fixed' && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.activeElement === m && getComputedStyle(m).zIndex === '20'; })()")
         await page.shot("menu-dark")
         await page.key("Escape", "Escape", 27)
@@ -154,7 +154,7 @@ async def main():
         results["attach: a pick sends one PUT and the session moves to the group of the folder"] = len(calls()) == before + 1 and calls()[-1] == f'PUT /api/sessions/s4/project {{"path": "{OT}"}}' and not await page.js("!!document.querySelector('.attach')")
         results["attach: the group has the session, and the others stay"] = await page.js(LABELS) == ["Pinned", "KAgent", "other", "This machine"] and await page.js(f"{ROWS}.filter(x => x === 'Why is the fan loud').length") == 1
         await open_menu("Why is the fan loud")
-        results["menu: with a folder it offers Change folder... and Detach folder"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Change folder...", "Detach folder", "Archive", "Delete"]
+        results["menu: with a folder it offers Change folder... and Detach folder"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Change folder...", "Detach folder", "Record for tests", "Archive", "Delete"]
         await pick("Change folder...")
         await page.until("!!document.querySelector('.attach')", "change")
         results["attach: the current folder has a check"] = await page.js(f"[...document.querySelectorAll('.attach [role=option]')].find(r => r.title === {json.dumps(OT)}).getAttribute('aria-selected')") == "true"
@@ -181,7 +181,7 @@ async def main():
         await page.send("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="right", clickCount=1)
         await page.send("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="right", clickCount=1)
         await page.until("!!document.querySelector('.menu')", "the context menu")
-        results["menu: a right click on a row opens the same menu"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Attach folder...", "Archive", "Delete"]
+        results["menu: a right click on a row opens the same menu"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Attach folder...", "Record for tests", "Archive", "Delete"]
         await page.key("Escape", "Escape", 27)
         results["menu: after a right click the focus goes back to the row"] = await page.js(f"{ACTIVE} === {row('Old chat')}.querySelector('.sb-row-main')")
         # delete
@@ -425,7 +425,7 @@ async def main():
             await asyncio.sleep(0.3)
             await page.shot(f"widget-sheet-{theme}")
             await open_menu("Why is the fan loud")
-            results[f"{t}: the row menu works in the sheet, inside the window"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Attach folder...", "Archive", "Delete"] and await page.js("(() => { const r = document.querySelector('.menu').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()")
+            results[f"{t}: the row menu works in the sheet, inside the window"] = await menu_items() == ["Rename", "Pin", "Move to project...", "Attach folder...", "Record for tests", "Archive", "Delete"] and await page.js("(() => { const r = document.querySelector('.menu').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()")
             await page.shot(f"widget-menu-{theme}")
             await page.key("Escape", "Escape", 27)
             results[f"{t}: Escape closes the menu and keeps the sheet"] = await page.js("!document.querySelector('.menu') && !!document.querySelector('.sheet')")

@@ -351,6 +351,7 @@ impl Agent {
             let _ = tokio::time::timeout(END_GRACE, self.wait_idle(sid)).await;
             self.forget(sid);
             self.store.delete(sid).await?;
+            self.recording_removed(sid);
         }
         Ok(())
     }

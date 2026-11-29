@@ -29,6 +29,7 @@ pub mod notes;
 pub mod notice;
 mod picker;
 pub mod project;
+mod recording;
 pub mod routes;
 mod spawn;
 pub mod task_file;
@@ -80,6 +81,8 @@ pub struct Agent {
     /// `tools.declare` and the tools found with `tool_search`, by session (`declare.rs`).
     declare: Mutex<Option<declare::DeclareSource>>,
     found: Mutex<std::collections::HashMap<String, Vec<String>>>,
+    /// Where the conversations that switched on "Record for tests" are written (`recording.rs`).
+    recorder: Mutex<Option<Arc<crate::recording::Recorder>>>,
     /// Who reads images for a Brain (`vision.rs`).
     vision: Mutex<Option<vision::VisionSource>>,
     /// The daemon's routes (`routes.rs`).
@@ -111,6 +114,7 @@ impl Agent {
             notes: Default::default(),
             declare: Mutex::new(None),
             found: Mutex::new(std::collections::HashMap::new()),
+            recorder: Mutex::new(None),
             vision: Mutex::new(None),
             routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
@@ -272,6 +276,9 @@ impl Agent {
         self.turn_hooks(session_id, state, &input.text, input.via).await;
         let mut hook_budget = hooks::CONTEXT_CHARS_PER_TURN;
         let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
+        if let Some(recorder) = self.recording_on(state).await {
+            recorder.turn(session_id, &input.text, input.via);
+        }
         self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
         let mut iteration = 0usize;
         // A turn that went on from a task file (a restart, a cancel, open items) is given the file at its first request.
@@ -334,6 +341,8 @@ impl Agent {
             let (mut messages, _dropped) = self.request_history(session_id, state, &config, budget, cancel).await?;
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
+            // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
+            let recording = self.recording_on(state).await.map(|recorder| (recorder, tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), messages.clone()));
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
                 system,
@@ -409,6 +418,9 @@ impl Agent {
                 iteration -= 1;
                 continue;
             }
+            if let Some((recorder, declared, shown)) = recording.as_ref() {
+                recorder.step(session_id, declared.clone(), shown.clone(), crate::recording::RecResponse { text: response.text.clone(), tool_calls: calls.clone() });
+            }
             let mut assistant = Message::assistant(response.text, calls.clone()).with_via(input.via);
             assistant.provider_state = response.provider_state;
             self.push_messages(session_id, state, vec![assistant]).await?;
@@ -420,6 +432,9 @@ impl Agent {
                 continue;
             }
             let results = self.execute_calls_from(session_id, turn_id, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
+            if let Some((recorder, _, _)) = recording.as_ref() {
+                self.record_results(recorder, session_id, &calls, &results);
+            }
             self.push_messages(session_id, state, results).await?;
             turn_calls += calls.len();
             self.notes.count_calls(session_id, &calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());

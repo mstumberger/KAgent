@@ -1,0 +1,102 @@
+{
+  "format": "kagent-recording",
+  "version": 1,
+  "title": "A burst of web searches: the fourth within ten seconds is refused (written by hand from web.md section 3.1)",
+  "origin": "chat",
+  "turns": [
+    {
+      "text": "Search the web for four different things about the Linux kernel.",
+      "via": "text"
+    }
+  ],
+  "tools": [
+    {
+      "name": "web_search",
+      "readOnly": true,
+      "destructive": false
+    }
+  ],
+  "steps": [
+    {
+      "declared": [
+        "web_search"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Search the web for four different things about the Linux kernel."
+        }
+      ],
+      "response": {
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "c1",
+            "name": "web_search",
+            "input": {
+              "query": "linux kernel latest stable"
+            }
+          },
+          {
+            "id": "c2",
+            "name": "web_search",
+            "input": {
+              "query": "linux kernel longterm releases"
+            }
+          },
+          {
+            "id": "c3",
+            "name": "web_search",
+            "input": {
+              "query": "linux kernel release schedule"
+            }
+          },
+          {
+            "id": "c4",
+            "name": "web_search",
+            "input": {
+              "query": "linux kernel security fixes"
+            }
+          }
+        ]
+      },
+      "results": [
+        {
+          "id": "c1",
+          "name": "web_search",
+          "status": "ok",
+          "content": "Results of duckduckgo for \"linux kernel latest stable\""
+        },
+        {
+          "id": "c2",
+          "name": "web_search",
+          "status": "ok",
+          "content": "Results of duckduckgo for \"linux kernel longterm releases\""
+        },
+        {
+          "id": "c3",
+          "name": "web_search",
+          "status": "ok",
+          "content": "Results of duckduckgo for \"linux kernel release schedule\""
+        },
+        {
+          "id": "c4",
+          "name": "web_search",
+          "status": "notDone",
+          "content": "not done: a fourth search within 10 seconds was not run. Next: read the results you already have first; several searches at once are not faster."
+        }
+      ]
+    },
+    {
+      "declared": [
+        "web_search"
+      ],
+      "messages": [],
+      "response": {
+        "text": "Three searches ran. The fourth was refused because searches go one at a time; I will search again after reading these.",
+        "toolCalls": []
+      },
+      "results": []
+    }
+  ]
+}
