@@ -143,6 +143,7 @@ first three are done first.
   upload pictures; screen watch checks text goals with OCR instead of the vision
   model; the click tool can find a label on the screen; scanned documents become text
   with their tables.
+  Built: O1 and O2 (v0.0.3, `specs/ocr.md` section 10): both engines (OCRia-nano-1 through `lit`, the default; Tesseract with `slv` data for Slovenian text), installed from a card on the Local models page with the licence shown first and every file checked against a pinned SHA-256, the `read_text` tool (images, artifacts, files), `vision.images` (`picture`, `textFirst`, `textOnly`) with the proof that `textOnly` sends no pixel to any provider, Try it and the "read locally" label. Not built: O3 (screen watch on text goals, the screen as a source of `read_text`, `screen find`) and O4 (scanned PDFs with tables).
 - [ ] OpenCode as a coding agent, in the same pattern as Claude Code, Codex and
   Antigravity: KAgent runs the owner's installed `opencode` command without a terminal,
   reads its progress, and uses it as a worker of a workflow. Its free models are

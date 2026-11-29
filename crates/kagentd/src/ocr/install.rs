@@ -88,20 +88,20 @@ impl Ocr {
 
     /// `POST /api/ocr/install`: the owner's click.
     pub async fn install(self: &Arc<Self>, what: &str, licence_accepted: bool) -> Outcome<()> {
+        if what == "ocria" && !licence_accepted {
+            return Err(Refusal::Invalid("OCRia-nano-1 has its own licence: read it and tick \"I have read the licence\" first (licenceAccepted: true)".into()));
+        }
         if self.loc.fake {
             return Err(Refusal::Conflict("this daemon runs on the test seam KAGENT_FAKE_OCR: nothing is installed".into()));
         }
         match what {
-            "ocria" => self.install_ocria(licence_accepted).await,
+            "ocria" => self.install_ocria().await,
             "tessdata" => self.install_tessdata().await,
             other => Err(Refusal::Invalid(format!("\"{other}\" is not something to install: ocria or tessdata"))),
         }
     }
 
-    async fn install_ocria(self: &Arc<Self>, licence_accepted: bool) -> Outcome<()> {
-        if !licence_accepted {
-            return Err(Refusal::Invalid("OCRia-nano-1 has its own licence: read it and tick \"I have read the licence\" first (licenceAccepted: true)".into()));
-        }
+    async fn install_ocria(self: &Arc<Self>) -> Outcome<()> {
         let lm = self.lm()?.clone();
         if self.ocria_installed() {
             return Err(Refusal::Conflict("OCRia-nano-1 is already installed".into()));

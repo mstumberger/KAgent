@@ -230,6 +230,8 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 
 ## 11. Downloads (M1, M2)
 
+- A row may carry a `url` instead of a Hub file: the OCR helper and language data (`ocr.md` section 10.3) come down through the same machinery (resume, free-space check, SHA-256 before the file is put in place, pause, cancel, the list) from `github.com` and `githubusercontent.com` over https only, with no token. `download_url.rs` starts them; the finished row calls the hook the OCR module set.
+
 - `POST /api/local-models/downloads {repo, file}` is the **only** way a download starts: it is an
   owner's click (the route needs the daemon token like every route; no tool and no `settings` key
   reaches it, and a test pins that the registry and the settings tool contain nothing that starts

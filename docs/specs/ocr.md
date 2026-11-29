@@ -344,6 +344,7 @@ changes what the Brain sees). The setting is read on every turn.
 crates/kagentd/src/ocr/mod.rs        the service, the page, the rule, the trait OcrEngine
 crates/kagentd/src/ocr/{lit,tesseract,run,lang,pins,locations}.rs   the engines, the process runner, "looks Slovenian", the pins, the paths and the seam
 crates/kagentd/src/ocr/{install,unpack,http,tool,reader,settings}.rs   the install, the safe unpack, the routes, read_text, the reader of the agent loop, the sections
+(tests: tests.rs, tests_install.rs, tests_tool.rs, tests_turn.rs, and the gated tests_real.rs)
 crates/kagent-core/src/agent/vision.rs   LocalReader (the trait the loop calls), the three modes
 crates/kagentd/src/local_models/download_url.rs   downloads of a URL on an allow-list (GitHub release files) through the same machinery
 web/src/settings/sections/Ocr.tsx   the card; web/src/components/MessageImages.tsx the "read locally" label
