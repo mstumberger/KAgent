@@ -82,6 +82,8 @@ pub struct Seen {
     pub users: Vec<String>,
     pub n_messages: usize,
     pub tools: Vec<String>,
+    /// The JSON schema the request holds the answer to, when it does.
+    pub schema: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Default)]
@@ -124,6 +126,7 @@ impl ModelClient for RoleModel {
             users: request.messages.iter().filter(|m| m.role == Role::User).map(|m| m.content.clone()).collect(),
             n_messages: request.messages.len(),
             tools: request.tools.iter().map(|t| t.name.clone()).collect(),
+            schema: request.options.response_schema.clone(),
         });
         let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
         let _ = deltas.send(ModelDelta::Text(format!("request of {tag}")));

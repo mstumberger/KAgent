@@ -264,6 +264,9 @@ pub struct ModelConfigPatch {
     pub reasoning_patches: Option<BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supports_live: Option<bool>,
+    /// The model answers to a JSON schema as `response_format` (OpenAI-compatible); Ollama's `format` needs no flag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_json_schema: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_protocol: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,6 +286,7 @@ impl ModelConfigPatch {
             && self.reasoning_levels.is_none()
             && self.reasoning_patches.is_none()
             && self.supports_live.is_none()
+            && self.supports_json_schema.is_none()
             && self.live_protocol.is_none()
             && self.request_patch.is_none()
             && self.roles.is_none()
@@ -299,6 +303,7 @@ impl ModelConfigPatch {
             reasoning_levels: over.reasoning_levels.clone().or_else(|| self.reasoning_levels.clone()),
             reasoning_patches: over.reasoning_patches.clone().or_else(|| self.reasoning_patches.clone()),
             supports_live: over.supports_live.or(self.supports_live),
+            supports_json_schema: over.supports_json_schema.or(self.supports_json_schema),
             live_protocol: over.live_protocol.clone().or_else(|| self.live_protocol.clone()),
             request_patch: over.request_patch.clone().or_else(|| self.request_patch.clone()),
             roles: over.roles.clone().or_else(|| self.roles.clone()),

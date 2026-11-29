@@ -69,6 +69,9 @@ pub fn build_body(p: &BodyParams) -> Value {
     if !tools.is_empty() {
         body["tools"] = json!(tools);
     }
+    if let Some(schema) = p.options.response_schema.as_ref() {
+        body["format"] = schema.clone();
+    }
     if let Some(level) = p.options.reasoning_level.as_deref() {
         // Thinking models (qwen3, deepseek-r1, gpt-oss) accept `think`.
         body["think"] = if level == "disabled" { json!(false) } else { json!(true) };

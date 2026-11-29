@@ -19,6 +19,8 @@ pub const MAX_WAITING_BYTES: usize = 12 * 1024;
 pub const MAX_INLINE_CHARS: usize = 1500;
 pub const MAX_QUESTION_CHARS: usize = 1000;
 pub const MAX_OPTIONS: usize = 6;
+/// Questions a planner may ask in one run: after them it is told to plan from what it knows.
+pub const MAX_PLANNER_QUESTIONS: usize = 3;
 pub const MAX_PROGRESS_STEPS: usize = 20;
 pub const MAX_STEP_TITLE: usize = 120;
 /// Messages kept per run.
@@ -81,6 +83,20 @@ impl Engine {
             return Err(format!("question: 1 to {MAX_QUESTION_CHARS} characters, at most {MAX_OPTIONS} options"));
         }
         let run = self.get(&run_id).ok_or("the run is gone")?;
+        // A small model asked the same question dozens of times in one answer instead of writing the plan (workflows.md section 3.2).
+        let mine = || run.questions.iter().filter(|q| q.task == task);
+        if let Some(same) = mine().find(|q| q.text.trim().eq_ignore_ascii_case(text)) {
+            return Err(match &same.answer {
+                Some(a) => format!("you asked this already and the answer was: {a}"),
+                None => "you asked this already and it is still open: wait for its answer".into(),
+            });
+        }
+        if mine().any(|q| q.answer.is_none()) {
+            return Err("one question at a time: your earlier question is still open, wait for its answer".into());
+        }
+        if task.is_empty() && mine().count() >= MAX_PLANNER_QUESTIONS {
+            return Err(format!("you asked {MAX_PLANNER_QUESTIONS} questions already: decide from what you know and write the plan, with your assumptions in the descriptions"));
+        }
         let role = if task.is_empty() { "planner".to_string() } else { run.definition.step(super::Role::Implementer).filter(|_| run.task(&task).is_some_and(|t| t.state != super::TaskState::InReview)).map_or("reviewer", |_| "implementer").to_string() };
         let qid = format!("q_{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
         let state = if run.origin_session.is_some() { QuestionState::Open } else { QuestionState::Escalated };

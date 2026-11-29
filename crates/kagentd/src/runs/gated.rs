@@ -28,7 +28,11 @@ impl ModelClient for Traced {
         eprintln!("workflow gated: request starts: {messages} message(s), output limit {limit:?}");
         let r = self.0.complete(request, deltas, cancel).await;
         match &r {
-            Ok(r) => eprintln!("workflow gated: request: {messages} message(s), tools {tools:?}, output limit {limit:?}: {} prompt and {} output tokens in {:.1}s", r.usage.input_tokens, r.usage.output_tokens, started.elapsed().as_secs_f32()),
+            Ok(r) => {
+                let calls: Vec<String> = r.tool_calls.iter().take(6).map(|c| format!("{}({})", c.name, c.input.to_string().chars().take(80).collect::<String>())).collect();
+                eprintln!("workflow gated: answer ({} tool call(s) {calls:?}, stop {:?}): <<<{}>>>", r.tool_calls.len(), r.stop_reason, r.text);
+                eprintln!("workflow gated: request: {messages} message(s), tools {tools:?}, output limit {limit:?}: {} prompt and {} output tokens in {:.1}s", r.usage.input_tokens, r.usage.output_tokens, started.elapsed().as_secs_f32())
+            }
             Err(e) => eprintln!("workflow gated: request: {messages} message(s), tools {tools:?}, output limit {limit:?}: failed after {:.1}s: {e:#}", started.elapsed().as_secs_f32()),
         }
         r
