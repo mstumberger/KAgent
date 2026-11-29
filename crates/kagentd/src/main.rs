@@ -53,6 +53,7 @@ mod prompt;
 mod seams;
 mod secrets;
 mod sections;
+mod health_api;
 mod sentinel;
 mod server;
 mod settings;
