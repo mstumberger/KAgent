@@ -30,7 +30,7 @@ the machine and which channel is used).
  "rules": [ ...the urgency table, section 7... ],
  "channels": {"now": {"telegram": true, "desktop": true}, "soon": {"telegram": true, "desktop": false}, "digest": {"telegram": true, "desktop": false}},
  "spokenAlerts": false, "quietHours": "23:00-07:00", "eveningAt": "18:00", "maxNowPerHour": 3,
- "localModel": true, "cloudHeadlines": false, "stocksKey": null}
+ "localModel": true, "cloudHeadlines": false}
 ```
 
 - `localModel`: classify with an installed local model. `cloudHeadlines`: when no local model is installed, a cloud model may classify the
@@ -43,7 +43,7 @@ the machine and which channel is used).
 ## 3. The watchlist (`<config>/markets.json`)
 
 `{"schemaVersion": 1, "assets": [{"ticker": "BTC", "name": "Bitcoin", "aliases": ["bitcoin", "xbt"], "class": "crypto"}]}`; `class` is `crypto` or
-`stock`; tickers are unique, 1 to 12 letters or digits. `deny_unknown_fields`. A shipped alias table (`markets/data/aliases.json`) adds the usual
+`stock`; tickers are unique, 1 to 12 letters, digits, `.` or `-`. `deny_unknown_fields`. A shipped alias table (`markets/data/aliases.json`) adds the usual
 names of common tickers (it is used for matching only; an owner's own aliases come first). Edited on the screen (`PUT /api/markets/watchlist`).
 
 ## 4. Feeds (F1)
@@ -74,7 +74,7 @@ names of common tickers (it is used for matching only; an owner's own aliases co
   repeated against the target, so it is not shipped). Only headline, link, a summary of at most 600 characters and the date are kept; no article
   body is stored.
 - **Add and Test**: the owner adds an address (`POST /api/markets/feeds/test {url}` makes one fetch through the same transport and answers the
-  feed's title, the number of items and the newest headline, or why not). The add is `PUT /api/markets/settings` with the address in `feeds.custom`.
+  feed's title, the number of items and the newest headline, or why not). The add is `PUT /api/settings {"markets": {"feeds": {"custom": [...]}}}`.
 - **Dedupe and clusters** (`cluster.rs`, pure): a title is normalised (lower case, accents and punctuation out, stop words out, simple plural
   stemming, tokens of 2+ characters); two items are one story when the Jaccard similarity of their token sets is at least 0.6 (0.5 when one is a
   subset of the other with 4+ tokens) and their times are within 12 hours. The event keeps every source (feed name, link, title, time); `sources`
@@ -138,10 +138,10 @@ held), `scope_market` (a macro tag, or the model says market scope), `price` (a 
 | id | urgency | when |
 |---|---|---|
 | `noise` | `drop` | type `opinion`, `prediction` or `sponsored` |
-| `severe` | `now` | a severe type, 2 or more sources, and it touches the watchlist or is market-wide |
-| `price-threshold` | `now` | a `price` event on a watched asset |
-| `relevant` | `soon` | touches the watchlist, novelty is not a follow-up |
+| `severe` | `now` | a severe type, 2 or more sources, the first report at most 180 minutes old, and it touches the watchlist or is market-wide |
+| `price-threshold` | `now` | a `price` event on a watched asset, at most 60 minutes old |
 | `severe-single` | `soon` | a severe type with one source (waits for a second) |
+| `relevant` | `soon` | touches the watchlist, novelty is not a follow-up |
 | `other` | `digest` | anything else |
 
 Rows are `{id, urgency, types[], minSources, touches, price}`; the owner edits and reorders them on the page. Validation refuses a `now` row that has
@@ -154,7 +154,10 @@ source is added. An event keeps its evidence: sources with links, the numbers (t
   this for 4 h**), a desktop notification, and a spoken line only when `spokenAlerts` is on and a voice exists. At most `maxNowPerHour` (3) in any
   rolling hour; further ones fold into a single "N more market alerts" message sent when the window has room (it counts as one). Quiet hours: held,
   and shown in the morning digest. A muted topic (an asset or a tag, 4 hours, kept over a restart) lowers its events to `digest`.
-- **`soon`**: one digest message every 2 hours between the end of the quiet hours and their start, only when there is something new.
+- **`soon`**: one digest message every 2 hours between the end of the quiet hours and their start, only when there is something new (the first pass after the feature is switched on starts the clock).
+  If the morning report of the calendar did not take the block, market watch sends its own morning summary 90 minutes after the quiet hours end.
+- **Backlog**: an item older than 24 hours at first sight is dropped; an event whose first report was more than 6 hours old when first seen is listed but never told as `soon`. The rule table also bounds `now` by age
+  (180 minutes for a severe event, 60 for a price move), so a story that resurfaces never wakes anyone.
 - **`digest`**: a block in the morning report (`calendar.md` section 6: lines after the reminders, when the feature is on; also what was held
   overnight) and an evening summary at `eveningAt`, through the channels of `channels.digest`.
 - Every text passes `guard::seal` (section 1). Event texts: `Market alert: “<headline>” (<n> sources). Why now: <rule note>. <tape note>`, then the
@@ -165,9 +168,9 @@ source is added. An event keeps its evidence: sources with links, the numbers (t
 
 ## 9. API (api.md section 25)
 
-`GET /api/markets` (state, counts, last fetch times, sources and their notes), `GET/PUT /api/markets/settings`, `GET/PUT /api/markets/watchlist` (with
+`GET /api/markets` (state, counts, last fetch times, sources and their notes), `GET/PUT /api/markets/watchlist` (with
 quotes and sparklines on GET), `GET /api/markets/events?urgency=&asset=&type=&limit=`, `GET /api/markets/events/{id}`, `POST /api/markets/events/{id}/mute`,
-`POST /api/markets/feeds/test {url}`, `PUT /api/markets/stocks-key {key}` and `DELETE`, `POST /api/markets/refresh` (a run now, still within the
+`POST /api/markets/feeds/test {url}` (an owner's click: it makes its one fetch even while the feature is off; the watcher itself never fetches while off), `PUT /api/markets/stocks-key {key}` and `DELETE`, `POST /api/markets/refresh` (a run now, still within the
 per-feed 5 minute rule).
 
 ## 10. UI

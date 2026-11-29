@@ -367,3 +367,13 @@ notification only is on); **Breaks** (stretch, eyes, lunch and its time, end of 
 Delete everything behind a confirmation); **Today** (blocks, each opening to its activities, each with Delete). The title bar chip and the toasts of the
 questions are `notices.md` and `time-tracker.md` section 9. Checked by `scripts/test-tracker-web.py` (dark and light, 1200x820, the widget, 700x500).
 
+
+## 20. Markets (v0.0.3, `markets.md` section 10)
+
+Basics group, after Time tracker, id `markets` (`ui.rs` `SECTIONS`, 22 pages; `show settings markets` opens it). Cards, top to bottom: **Market watch** (the switch "Watch my markets", the only place it can be turned on, and
+the four lines of the boundary: no orders and no trading key, no forecast, every text ends with its basis and Not advice, nothing wakes you at night); **Watchlist** (add a ticker, name and class; aliases; Remove); **News feeds**
+(the starter list with a switch each, its terms note and what happened at its last read, the owner's own feeds, Add a feed with Test); **Prices** (Kraken, no key; Alpha Vantage with the password field "Stock data key",
+"disabled: no key yet", the day's requests used); **Price thresholds** (percent and hours per class); **How urgent is it?** (the table: id, urgency, types, sources, watchlist, price, new only, max age, note; Up, Down, Remove, Add a
+rule, Use the shipped table, Save the table; a refusal of the daemon is shown in the header); **How you are told** (Telegram and Desktop per urgency, speak now alerts, quiet hours, the evening time, the cap an hour);
+**Reading headlines** (the local model, and a cloud model for headlines, off, the page says only the headline is sent). The view is the **Markets** tab of Alerts (`sidebar.md`, amendment of 2026-11-29). Checked by
+`scripts/test-markets-web.py` (dark and light, 1200x820 and 700x500).

@@ -691,3 +691,12 @@ Spec: `health.md`.
   have no undo and the card says so.
 - Result: `ok` when all is done and confirmed; `partial` with "not yet confirmed" (a saved session or autostart entry applies at the next login) or skipped items; `not_done`
   when nothing was changed. The tool never runs `sudo`, `pkexec` or any root program (`health.md` section 6).
+
+## 35. Market watch (group `agent`; v0.0.3)
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `market` | RO; `ask_first` when the Brain is a cloud model and market watch is on (the watchlist and its prices would go to that provider) | `{action: "watchlist"\|"events"\|"quote"\|"history", asset?, hours?, days?, limit?}` | text from the store, never a fetch: the watchlist with last price, change and delayed marks; the latest events (not the dropped ones) with urgency and why; one asset's last quote; the daily closes of an asset with first, last, high and low |
+
+Every answer is sealed: it ends with `Based on: <what>. Not advice.` and contains none of the words will, should buy, should sell, safe, guaranteed outside a quoted headline (`markets.md` section 1). It never trades, never fetches
+and never gives a forecast. Off: it says market watch is off. Registered by the daemon like `time` (a cell) and listed in `group_of` with `settings` (`markets.md` section 8).
