@@ -3,7 +3,7 @@
 // widget: nothing here can hide it, and it has no close button.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Icon from "./Icon";
-import { minutesLeft, refreshWatch, stopWatch, whatOf, type Watch } from "../screenWatch";
+import { matcherText, minutesLeft, refreshWatch, stopWatch, whatOf, type Watch } from "../screenWatch";
 import { useStore } from "../store";
 import "./watch.css";
 import { useOverlay } from "../router/overlays";
@@ -78,6 +78,14 @@ function Chip({ w, compact }: { w: Watch; compact: boolean }) {
           <dl>
             <dt>Looking at</dt>
             <dd>{whatOf(w)}</dd>
+            {w.kind === "text" && (
+              <>
+                <dt>How</dt>
+                <dd className="watch-how">
+                  reads the text, no model{w.matcher ? `: ${matcherText(w.matcher)}` : ""}
+                </dd>
+              </>
+            )}
             <dt>Last note</dt>
             <dd>{w.lastNote || "nothing yet"}</dd>
             <dt>Looks</dt>

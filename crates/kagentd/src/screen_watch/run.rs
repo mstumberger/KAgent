@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::capture::CaptureError;
 use super::look::{self, Looker, Prepared, Verdict, LOW_CONFIDENCE};
+use super::text_read::{Outcome, Reader};
 use super::{LocalModel, Mode, ScreenWatch, State, Target, Watch};
 
 /// Unreadable answers in a row that end the watch.
@@ -49,7 +50,10 @@ struct Run {
     target: Target,
     window_id: Option<String>,
     minutes: u32,
-    model: LocalModel,
+    /// The vision model: always for a picture goal; for a text goal only the tie-breaker, when there is one.
+    model: Option<LocalModel>,
+    /// A text goal: what the lines of each look are matched with.
+    text: Option<Reader>,
     cancel: CancellationToken,
     deadline: Instant,
     looker: Looker,
@@ -61,7 +65,7 @@ struct Run {
     last_event: Instant,
 }
 
-pub async fn run(sw: Arc<ScreenWatch>, watch: Watch, model: LocalModel, cancel: CancellationToken, deadline: Instant) {
+pub async fn run(sw: Arc<ScreenWatch>, watch: Watch, model: Option<LocalModel>, cancel: CancellationToken, deadline: Instant) {
     let mut r = Run {
         sw,
         id: watch.id.clone(),
@@ -71,6 +75,7 @@ pub async fn run(sw: Arc<ScreenWatch>, watch: Watch, model: LocalModel, cancel: 
         window_id: watch.window_id.clone(),
         minutes: watch.minutes,
         model,
+        text: watch.matcher.as_ref().map(Reader::new),
         cancel,
         deadline,
         looker: Looker::default(),
@@ -164,22 +169,59 @@ impl Run {
         }
     }
 
-    /// Decide on a frame and, unless it is skipped, ask the local model.
+    /// Decide on a frame and, unless it is skipped, ask the local model (a text goal reads it with OCR first).
     async fn judge(&mut self, png: &[u8], force: bool) -> Judged {
+        if self.text.is_some() {
+            return self.judge_text(png, force).await;
+        }
+        let Some(model) = self.model.clone() else { return Judged::Unreadable("no local vision model".into()) };
         let jpeg = match self.looker.prepare(png, force) {
             Ok(Prepared::Skip) => return Judged::Skipped,
             Ok(Prepared::Frame(j)) => j,
             Err(e) => return Judged::Unreadable(format!("the frame could not be read: {e}")),
         };
         let started = Instant::now();
-        let reply = self.sw.env.look_local(&self.model, &jpeg, &self.goal).await;
+        let reply = self.sw.env.look_local(&model, &jpeg, &self.goal).await;
         self.times.push_back(started.elapsed());
+        Self::verdict_of(reply, jpeg)
+    }
+
+    fn verdict_of(reply: Result<String, String>, jpeg: Vec<u8>) -> Judged {
         match reply {
             Ok(raw) => match look::parse_reply(&raw) {
                 Some(v) => Judged::Verdict(v, jpeg),
                 None => Judged::Unreadable(look::UNREADABLE.into()),
             },
             Err(e) => Judged::Unreadable(e),
+        }
+    }
+
+    /// A text goal (section 9): the cheap skip, OCR on the processor, a plain match. A near match is shown to the vision model once,
+    /// when there is one; without one it is not a hit. The frame is dropped after the read; the empty JPEG says "no frame was kept".
+    async fn judge_text(&mut self, png: &[u8], force: bool) -> Judged {
+        match self.looker.skips(png, force) {
+            Ok(true) => return Judged::Skipped,
+            Ok(false) => {}
+            Err(e) => return Judged::Unreadable(format!("the frame could not be read: {e}")),
+        }
+        let started = Instant::now();
+        let page = self.sw.env.read_frame(png).await;
+        self.times.push_back(started.elapsed());
+        let page = match page {
+            Ok(p) => p,
+            Err(e) => return Judged::Unreadable(format!("the text could not be read: {e}")),
+        };
+        let verdict = |met: bool, note: &str| Verdict { met, note: look::short_note(note), confidence: 1.0 };
+        match self.text.as_mut().map(|r| r.look(&page.lines)) {
+            Some(Outcome::Hit(line)) => Judged::Verdict(verdict(true, &line), Vec::new()),
+            Some(Outcome::Miss(note)) => Judged::Verdict(verdict(false, &note), Vec::new()),
+            Some(Outcome::Near(line)) => {
+                let Some(model) = self.model.clone() else { return Judged::Verdict(verdict(false, &format!("{} (a near match: {line})", super::text_read::NOT_SEEN)), Vec::new()) };
+                let Ok(jpeg) = kagent_core::session::images::to_frame(png, look::FRAME_SIDE).map(|e| e.bytes) else { return Judged::Unreadable("the frame could not be read".into()) };
+                let reply = self.sw.env.look_local(&model, &jpeg, &self.goal).await;
+                Self::verdict_of(reply, jpeg)
+            }
+            None => Judged::Unreadable("no matcher".into()),
         }
     }
 
@@ -210,7 +252,7 @@ impl Run {
                 return;
             }
             // A turn that thinks on the same model goes first (section 5).
-            if self.sw.env.turn_busy(&self.model) {
+            if self.model.as_ref().is_some_and(|m| self.sw.env.turn_busy(m)) {
                 if !self.nap(Duration::from_secs(1)).await {
                     return;
                 }
@@ -284,7 +326,8 @@ impl Run {
                 Judged::Skipped => return true,
             }
         }
-        if self.sw.env.config().cloud_confirm {
+        // A text hit has no frame (it was read, then dropped): nothing goes to the cloud for it.
+        if self.sw.env.config().cloud_confirm && !jpeg.is_empty() {
             // The one frame that leaves the machine, only for a hit, and only once: a failed answer is not asked again.
             match self.sw.env.look_cloud(&jpeg, &self.goal).await {
                 Some(Ok(raw)) => match look::parse_reply(&raw) {

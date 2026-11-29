@@ -39,7 +39,7 @@ impl ScreenWatchTool {
         }});
         let contract = ToolContract::read_only(
             "screen_watch",
-            "Watch the screen for the owner for a goal and a time: a local vision model looks at a frame every few seconds and KAgent tells the owner when the goal is met or the time is up. Use it when asked to 'tell me when the build finishes' or 'watch for errors for 20 minutes'. Only on the owner's request, one watch at a time; no frame is stored and none leaves the machine. The chat shows a chip while it runs. start needs a goal; status says how it is; stop ends it ('stop watching').",
+            "Watch the screen for the owner for a goal and a time: a local vision model looks at a frame every few seconds and KAgent tells the owner when the goal is met or the time is up. Use it when asked to 'tell me when the build finishes' or 'watch for errors for 20 minutes'. A goal that waits for words (quoted words, 'when it says X', 'when X appears' or 'is gone', a /regular expression/, 'when the number after X is over N') is read with the local OCR engine and matched as plain text, with no vision model, when an engine is installed; say the words in quotes. Only on the owner's request, one watch at a time; no frame is stored and none leaves the machine. The chat shows a chip while it runs. start needs a goal; status says how it is; stop ends it ('stop watching').",
             schema,
         )
         .mutating(SideEffect::None, Risk::Medium)
@@ -50,17 +50,23 @@ impl ScreenWatchTool {
     }
 }
 
+/// A note of a text watch is a line of the screen: data behind the fence.
+fn fenced(w: &Watch, note: &str) -> String {
+    if w.kind == super::Kind::Text { format!("{} {note}", crate::ocr::screen::UNTRUSTED_SCREEN) } else { note.to_string() }
+}
+
 /// How a watch is described to the model: what it watches, until when, and how it goes.
 pub fn describe(w: &Watch) -> String {
-    let note = if w.last_note.is_empty() { "nothing yet" } else { w.last_note.as_str() };
+    let note = if w.last_note.is_empty() { "nothing yet".to_string() } else { fenced(w, &w.last_note) };
     let paused = if w.paused { " The screen is locked: it is paused." } else { "" };
-    format!("Screen watch {} of {} until {} ({} mode, a look every {} s), goal: {}. {} looks so far; last note: {note}.{paused}", w.id, w.what(), w.until, w.mode.name(), w.every_sec, w.goal, w.looks)
+    let how = w.matcher.as_ref().map(|m| format!(" It reads the text, no model: {}.", m.describe())).unwrap_or_default();
+    format!("Screen watch {} of {} until {} ({} mode, a look every {} s), goal: {}.{how} {} looks so far; last note: {note}.{paused}", w.id, w.what(), w.until, w.mode.name(), w.every_sec, w.goal, w.looks)
 }
 
 /// What `status` says about a watch that ended.
 pub fn describe_ended(w: &Watch) -> String {
     let why = w.reason.as_deref().map(|r| format!(" ({r})")).unwrap_or_default();
-    let note = if w.last_note.is_empty() { "none" } else { w.last_note.as_str() };
+    let note = if w.last_note.is_empty() { "none".to_string() } else { fenced(w, &w.last_note) };
     format!("No screen watch is running. The last one ended as {}{why} after {} looks: goal \"{}\", last note: {note}.", w.state.name(), w.looks, w.goal)
 }
 
@@ -98,7 +104,7 @@ impl Tool for ScreenWatchTool {
             "start" => {
                 let args = StartArgs { session_id: ctx.session_id.clone(), goal: i.goal.unwrap_or_default(), minutes: i.minutes, every_sec: i.every_sec, mode: i.mode, target: i.target };
                 match sw.start(args).await {
-                    Ok(w) => ToolOutput::ok(format!("Watching {} until {} ({} minutes): {}. I will tell the owner when it is met; the chat shows a chip while it runs.", w.what(), w.until, w.minutes, w.goal)),
+                    Ok(w) => ToolOutput::ok(format!("Watching {} until {} ({} minutes): {}{}. I will tell the owner when it is met; the chat shows a chip while it runs.", w.what(), w.until, w.minutes, w.goal, w.matcher.as_ref().map(|m| format!(" (reads the text, no model: {})", m.describe())).unwrap_or_default())),
                     Err(e) => ToolOutput::error(e),
                 }
             }
