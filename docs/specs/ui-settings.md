@@ -377,3 +377,12 @@ the four lines of the boundary: no orders and no trading key, no forecast, every
 rule, Use the shipped table, Save the table; a refusal of the daemon is shown in the header); **How you are told** (Telegram and Desktop per urgency, speak now alerts, quiet hours, the evening time, the cap an hour);
 **Reading headlines** (the local model, and a cloud model for headlines, off, the page says only the headline is sent). The view is the **Markets** tab of Alerts (`sidebar.md`, amendment of 2026-11-29). Checked by
 `scripts/test-markets-web.py` (dark and light, 1200x820 and 700x500).
+
+## 21. Agents (v0.0.3, `agent-integration.md`)
+
+Page `outside-agents` (menu title "Agents", group Channels; `settings/sections/OutsideAgents.tsx`, `settings/agents/`), read again on `agentsChanged`. Cards: **Agent tokens** (a name and an
+expiry, **Make a token**; the token is shown once with the file and the MCP line and **I saved it**; the list with created, last used, expiry, what each may call and propose,
+**Groups** (check boxes over the groups that can be listed, **Use the defaults**) and **Revoke**, which asks first); **Waiting for you** (the agent's cards, and the proposals with state and
+the agent's words as plain text marked "The agent says"); **What agents may do** (`settings.agents.allow`, the default of every token); **Recent requests**. The agent's approval card
+(`components/Approvals.tsx`) says "<name> is an agent outside KAgent", lists what will run, puts the reason in a box marked "The agent says (its own words, not KAgent's)" (text only: no
+markdown, no link) and has no "Always" and no "This session". Verified by `scripts/test-agents-web.py` (dark and light, 1200x820 and 700x500).

@@ -56,7 +56,7 @@ type AuditRecord = /* config.md section 6 */;
 | PUT `/api/providers/order` | `{order: string[]}` | 204 |
 | GET `/api/models` | | `{chat: ModelView[], fast: ModelView[], live: ModelView[], vision: ModelView[], embedding: [{ref, id, name, providerId, providerName, local}]}` (enabled only) |
 | GET `/api/tools` | | `ToolView[]` |
-| POST `/api/tools/:name/call` | `{input}` (v0.0.3: a `sessionId` in the body is ignored) | `{status: ToolCallStatus, output: string, durationMs}`: the MCP entry. Runs `Agent::execute_agent_call`: session `mcp`, origin `agent` (every call that is not read-only asks, in every mode; the card is not rememberable and its summary starts "Outside agent (MCP): "); 403 `not_allowed` when the tool's group is not in `settings.mcpToolGroups`, always |
+| GET/POST `/api/agent-tokens`, PUT/DELETE `/api/agent-tokens/:id` | `{name, expiresInDays?, allow?}`; `{allow}` | v0.0.3 (`agent-integration.md` section 2): Settings -> Agents. GET: `{tokens, defaults, configured, eligible, recent, proposals, limits}`; POST: 201 with the token ONCE; DELETE: 204, the token is refused at once and its proposals are cancelled. The owner's token only |
 | POST `/api/ui/tools/:name/call` | `{input}` (v0.0.3) | the same answer: a tool the owner's window runs itself (Security report, "Open" of a skill file). Session `ui`, origin `chat`, no group filter |
 | GET `/api/sessions` | | `SessionMeta[]` newest first |
 | POST `/api/sessions` | `{title?, model?, reasoningLevel?}` (the last two from S41, section 8) | `SessionMeta` (201) |
@@ -733,3 +733,24 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
   else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses.
 - `GET /api/models` has `image` and the fields `makes`, `accepts`, `imagePrice`; `GET /api/providers` the capability fields of `models.md` section 19;
   `PUT /api/settings` takes `imageModel`.
+## 20. The agent routes (v0.0.3, `agent-integration.md` section 3)
+
+Their own door, mounted beside the nested API: `Authorization: Bearer <agent token>` (`at_...`), and nothing else is accepted there, the owner's token
+included; an agent token is refused (401) by every other route (the walk test `agent_api/tests_walk.rs`). Every answer is the envelope
+`{apiVersion, ok, untrusted, marker?, note?, data}` or `{apiVersion, ok: false, error: {code, message}}` (codes: `unauthorized` 401, `refused` 403,
+`needs_proposal` 403, `invalid_input` 400, `not_found` 404, `rate_limited` and `too_many_proposals` 429, `unavailable` 503). Text of the machine is between
+`<<kagent-data MARKER>>` and `<<end MARKER>>`.
+
+| Route | Body / query | Answer (`data`) |
+|---|---|---|
+| GET `/api/agent/status` | | `version`, `token`, `permissionMode {mode, words}`, `canDo`, `allow`, `tools`, `limits`, `rule` |
+| GET `/api/agent/diagnose` | `?area=cpu\|memory\|disk\|services\|network\|all` | `area`, `score`, `checks[{name,status,detail,penalty}]`, `system` |
+| GET `/api/agent/tools` | | `tools[{name, group, description, inputSchema, readOnly, destructive, privileged, risk, access, callable, proposable}]` |
+| POST `/api/agent/call` | `{tool, input?}` | `{tool, status, output, outputCut, durationMs}`; a tool that is not read-only: 403 `needs_proposal` or `refused`, nothing runs |
+| GET `/api/agent/changes` | `?limit=` | `changes[{id, ts, tool, summary, status, undoable}]` of this token only |
+| POST `/api/agent/propose` | `{reason (300), calls: [{tool, input?}] (1-5)}` | `{kind: "proposal", proposalId, status: "pending_approval", expiresAt, calls, reason}`; raises the owner's card |
+| GET `/api/agent/proposals/:id` | | the same, to poll (`pending_approval`, `approved`, `denied`, `expired`, `cancelled`, `applying`, `applied`, `failed`) |
+| POST `/api/agent/apply` | `{proposalId, waitSec? (0-60, default 25)}` and nothing else | `{kind: "apply", proposalId, status, calls[{status, output}], changeIds, via}`; `pending_approval` when the wait ends |
+| POST `/api/agent/undo` | `{changeId, reason?}` | a proposal of `undo_change` for a change made through this token (404 for any other) |
+
+Limits per token: 60 requests a minute, 4 calls at once, 16 KiB of output an answer, 256 KiB a minute (429 with `Retry-After`).

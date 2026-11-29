@@ -12,6 +12,7 @@
 | skills (user) | `<config>/skills/<name>/SKILL.md` | bundled: `<repo or /usr/share/kagent>/skills/` |
 | sessions | `<data>/sessions/<id>.jsonl` + `<id>.meta.json`; images in `<id>.images/` (S46) | |
 | audit | `<data>/audit.jsonl` | |
+| agent tokens | `<config>/agent-tokens.json` (0600, atomic) | SHA-256 of each token only; `agent-integration.md` section 2 |
 | changes | `<data>/changes/<id>.json` | |
 | alerts | `<data>/alerts.json` (array, updated in place) | |
 | router password | `<config>/router.secret` (0600) | |
@@ -63,10 +64,9 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
 - `permissionMode`: `read-only | ask | trusted`. `privilege`: `sudo | pkexec | none`.
 - `toolOverrides`: tool -> `allow | ask | deny` (applied after mode, before rules;
   never relaxes PRIV/always_ask).
-- `mcpToolGroups`: the tool groups `kagentd mcp` lists and `POST /api/tools/:name/call` runs
-  (empty: the five above). The check applies to every call of that route, whatever the body
-  says (v0.0.3). Whatever the group, a call of an outside agent that is not read-only asks in
-  every permission mode and is satisfied by no stored rule (`tools.md` section 0).
+- `mcpToolGroups`: since the agent integration (v0.0.3) only the default of what an agent token may READ when
+  `agents.allow.read` is empty (then the five groups above); the old route `POST /api/tools/:name/call` is gone. A call of an
+  outside agent that is not read-only asks in every permission mode and is satisfied by no stored rule (`tools.md` section 0).
 - `desktop.editor`: `""` (auto) or `vscode|kate|kwrite|idea|pycharm|webstorm|phpstorm|clion|studio|zed`
   (spoken names like "VS Code" accepted); unknown names rejected with 400.
   `desktop.projectRoots`: folders whose children are projects; empty = built-in list.
@@ -623,3 +623,13 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   `seconds`, `madeBy`, `prompt`, `at`, `name`), deleted with the session; at most 200 per session.
 - `settings.imageModel` (a model ref, empty for none; top level like `visionModel`; protected from the `settings` tool). The tool group `media`
   is a default group (`toolGroups`); `voice.toolGroups` does not hold it by default.
+## 20. Agent integration (v0.0.3, `agent-integration.md`)
+
+- `settings.agents` (a **protected** key): `{allow: {read: [group], propose: [group]}}`, the default of what an outside agent's token may call (read-only) and
+  propose; empty lists mean the built-in default (read `system, kernel, services, files, hardware`, or `mcpToolGroups`; propose `services, change`). Only the groups
+  `system, kernel, services, files, hardware, change` can be listed; the rest is ignored. `deny_unknown_fields`.
+- `<config>/agent-tokens.json` (0600, atomic): `{tokens: [{id: "a_<8 hex>", name, hash, createdAt, expiresAt?, lastUsedAt?, allow: {read?, propose?}}]}`; `hash` is the SHA-256 of
+  `at_<64 hex>`. At most 10; a damaged file is moved to `.damaged`.
+- Audit: kind `agent` (a request to `/api/agent/*`: `{token, tokenId, route, status}`, session `agent:<token id>`); the `toolCall` record of a call of an outside agent has
+  `origin: "agent"` and `originDetail: <the token's name>`; the answer to a proposal's card is an `approval` record with `proposalId`, `token` and `via`.
+- The change journal: a change made through a token has `sessionId: "agent:<token id>"`; `GET /api/agent/changes` filters by it.
