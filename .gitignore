@@ -6,3 +6,4 @@ __pycache__/
 .idea/
 plans/
 /extension/dist
+/extension/tests/dist
