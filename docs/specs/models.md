@@ -595,3 +595,27 @@ Spec: `routes.md`. Two additions to the model references of this document:
   own `apiKey` stays its default. Deleting a provider deletes its credentials.
 - `kagent_providers::split_ref` is unchanged; `split_account("gemini#work") = ("gemini", Some("work"))`. A provider id never contains
   `#` or `::`.
+
+## 19. Capabilities and the image job (v0.0.3, X1; `media.md`)
+
+A model entry gains two fields and a model's details three: `capabilities` (what the owner set about what it takes and makes, every key
+optional: `input`, `output`, `tools`, `reasoning`), `rolesPinned` (the owner set `chat` and `live` by hand), and in `details` the
+`inputs` and `outputs` the provider's list says (OpenCode `modalities`, OpenRouter `architecture`) and `imagePrice` (USD per image). The
+effective capabilities are the owner's, else the list's, else the id's rules (`kagent_providers::capabilities::rules_by_id`), else text to
+text; `config.supportsImage` adds `image` to the inputs.
+
+- **Roles are derived.** `roles` stays stored, and is rewritten from the capabilities when they change (a Fetch, the dialog): `chat` is text
+  in and text out (for a row of a list: a chat model of that list, unless the owner set the outputs), `live` is a live voice model by its id,
+  `image` is `image` among the outputs. A `roles` change through the API pins `chat` and `live` (`rolesPinned`); `image` always follows
+  the outputs. The role `image` cannot be set by hand.
+- **Migration** (`providers.json` schema version 4): at the load, a row whose stored `chat` and `live` differ from the derived ones is pinned
+  as it was, so no model changes its jobs; the only new role is `image` for a model that makes images (test: a stored file of schema 3).
+- `GET /api/providers`: every model also has `capabilities`, `effectiveCapabilities`, `inheritedCapabilities` (with nothing the owner set)
+  and `capabilitiesFrom: {input, output}` (`owner`, `list` or `rules`), `rolesPinned`. `PUT /api/providers/:id`: a model change takes
+  `capabilities` (replaces the override; `{}` clears it; a kind outside `text`, `image`, `audio`, `video` or another key is 400).
+- `GET /api/models` has the list `image` (role `image`, enabled, provider enabled) and every row `makes`, `accepts`, `imagePrice`.
+- `imageModel` (a setting like `visionModel`): a model with the role `image` that makes images, else 400; not a route; protected from the
+  `settings` tool (the owner picks where prompts go). Deleting its provider clears it; it is one of the models that cannot be removed.
+- The model dialog shows "Accepts" and "Makes" as one switch per kind, with "from the provider's list" where the list said it. The
+  "image" switch of Accepts is the "Accepts images" switch of Advanced. A save sends `capabilities` only when a switch changed (as the
+  difference from `inheritedCapabilities`) and `roles` only when the owner changed the chips.

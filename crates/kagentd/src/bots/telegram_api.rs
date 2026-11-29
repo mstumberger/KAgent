@@ -121,6 +121,10 @@ pub trait TelegramApi: Send + Sync {
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError>;
     /// A voice note (`sendVoice`): OGG with Opus, or MP3. `mime` is `audio/ogg` or `audio/mpeg`.
     async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError>;
+    /// A file the owner chose to send (media.md section 2.1): `field` is `photo`, `voice` or `document` (`sendPhoto`, `sendVoice`, `sendDocument`).
+    async fn send_file(&self, _chat_id: i64, _field: &str, _name: &str, _mime: &str, _bytes: Vec<u8>) -> Result<Message, ApiError> {
+        Err(ApiError::Transport("this connection cannot send files".into()))
+    }
 }
 
 /// `edit`: the body of `editMessageText`, which says its keyboard every time.
@@ -311,6 +315,17 @@ impl TelegramApi for TelegramClient {
         let name = if mime == "audio/mpeg" { "voice.mp3" } else { "voice.ogg" };
         let (content_type, body) = kagent_providers::voice::multipart::Multipart::default().text("chat_id", &chat_id.to_string()).file("voice", name, mime, &audio).finish();
         self.call_with("sendVoice", Payload::Form(content_type, body), UPLOAD_TIMEOUT).await
+    }
+
+    async fn send_file(&self, chat_id: i64, field: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<Message, ApiError> {
+        let method = match field {
+            "photo" => "sendPhoto",
+            "voice" => "sendVoice",
+            "document" => "sendDocument",
+            other => return Err(ApiError::Transport(format!("cannot send a {other}"))),
+        };
+        let (content_type, body) = kagent_providers::voice::multipart::Multipart::default().text("chat_id", &chat_id.to_string()).file(field, name, mime, &bytes).finish();
+        self.call_with(method, Payload::Form(content_type, body), UPLOAD_TIMEOUT).await
     }
 
     async fn download(&self, path: &str) -> Result<Vec<u8>, ApiError> {

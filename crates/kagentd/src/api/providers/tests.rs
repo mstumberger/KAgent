@@ -217,7 +217,7 @@ fn the_lists_and_the_provider_view_say_what_is_local_and_free() {
     let (_d, s) = store();
     with_provider(&s, "nvidia");
     let box_id = ok(add(&s, &json!({"templateId": "custom", "name": "Box", "baseUrl": "http://127.0.0.1:1234/v1", "apiType": "openai-chat-completions"})))["id"].as_str().unwrap().to_string();
-    s.update(&box_id, |p| p.models.push(kagent_providers::config::ModelEntry { id: "tiny-free".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None })).unwrap();
+    s.update(&box_id, |p| p.models.push(kagent_providers::config::ModelEntry { id: "tiny-free".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false })).unwrap();
     let lists = model_lists(&s);
     let rows = lists["chat"].as_array().unwrap();
     let local: Vec<&str> = rows.iter().filter(|m| m["local"] == true).map(|m| m["providerId"].as_str().unwrap()).collect();

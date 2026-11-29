@@ -27,7 +27,7 @@ pub mod voice_io;
 mod view;
 
 #[cfg(test)]
-mod fakes;
+pub(crate) mod fakes;
 #[cfg(test)]
 mod tests;
 

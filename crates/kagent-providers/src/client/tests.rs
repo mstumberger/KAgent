@@ -21,6 +21,8 @@ fn store_with_ollama(dir: &std::path::Path) -> Arc<ProviderStore> {
             config: ModelConfigPatch::default(),
             api_type: None,
             details: None,
+            capabilities: Default::default(),
+            roles_pinned: false,
         })
     })
     .unwrap();

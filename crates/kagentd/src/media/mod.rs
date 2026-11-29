@@ -1,0 +1,75 @@
+//! Models that make things (media.md sections 3 and 4): the tools `create_image`, `create_audio` and `transcribe`, the services they
+//! share and the cell the daemon fills once everything exists. Every result is an Artifact of the conversation; nothing here sends a
+//! file anywhere.
+
+pub mod audio;
+pub mod fetch;
+pub mod image;
+#[cfg(test)]
+mod fake;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_audio;
+
+use std::sync::{Arc, OnceLock, RwLock};
+
+use kagent_core::model::CallSource;
+use kagent_core::protocol::Usage;
+use kagent_core::session::artifacts::ArtifactRef;
+use kagent_core::session::SessionStore;
+use kagent_providers::usage::UsageSink;
+use kagent_providers::ProviderStore;
+
+use crate::settings::Settings;
+use crate::speech::Speech;
+use crate::usage::UsageHub;
+use crate::web::transport::Transport;
+
+pub type MediaCell = Arc<OnceLock<Arc<Media>>>;
+
+/// What the tools of this module share.
+pub struct Media {
+    pub providers: Arc<ProviderStore>,
+    pub settings: Arc<RwLock<Settings>>,
+    pub sessions: SessionStore,
+    pub usage: Arc<UsageHub>,
+    /// The speech providers of `voice-providers.md`: `create_audio` and `transcribe` go through them.
+    pub speech: Arc<Speech>,
+    /// The web tools' transport: a URL in an answer of an image provider is fetched through its guard.
+    pub transport: Transport,
+    /// For the requests to a provider: no redirect, so a key in a header never travels to another host.
+    pub http: reqwest::Client,
+}
+
+impl Media {
+    pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http })
+    }
+
+    /// `imageModel` of the settings: a model ref, or empty.
+    pub fn image_model(&self) -> String {
+        self.settings.read().unwrap().extra.get("imageModel").and_then(serde_json::Value::as_str).unwrap_or("").to_string()
+    }
+
+    /// One request of a model through KAgent (usage.md): the provider, the model, and no tokens.
+    pub fn count(&self, provider: &str, model: &str) {
+        self.usage.counted(provider, model, CallSource::Chat, &Usage::default());
+    }
+}
+
+/// The line of markers a result ends with (media.md section 2), one per artifact.
+pub fn markers(artifacts: &[ArtifactRef]) -> String {
+    artifacts.iter().map(ArtifactRef::marker).collect::<Vec<_>>().join("\n")
+}
+
+/// "a" or the count as a word of the result: `1 image`, `2 images`.
+pub fn plural(n: usize, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
+/// A price as dollars for a card: `$0.08`, `<$0.01` below a cent.
+pub fn dollars(n: f64) -> String {
+    if n < 0.005 { "<$0.01".into() } else { format!("${n:.2}") }
+}

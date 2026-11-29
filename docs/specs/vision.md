@@ -116,3 +116,12 @@ each image; the re-encode keeps PNG up to 8192 distinct colours; the live `scree
 (`target` only); a look is refused while an approval card of the same session waits (v0.0.3: it was any
 session's), and while the screen is locked.
 
+
+## 7. Artifacts beside images (v0.0.3; `media.md` section 2)
+
+A file a model made is an Artifact and lives in `<data>/sessions/<id>.artifacts/`, beside `<id>.images/`, with the limits and the re-encoding of
+section 1 for a picture (PNG, JPEG or WebP in; 8 MB as received; longest side 1568 px; PNG for few colours, else JPEG 85; no metadata) and a
+24 MB cap for audio. It is served by an authenticated route with `Cache-Control: private` and is deleted with the conversation. An artifact is
+never an image of a message: a model gets pixels back only when the owner attaches the picture to the next message, and then it is an image of
+that message under section 2. `create_image.from` sends a picture of the conversation (an artifact or an image) to the image model's provider,
+and so asks first.

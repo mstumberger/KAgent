@@ -40,6 +40,8 @@ async fn ollama_tool_round_trip() {
                         config: ModelConfigPatch::default(),
                         api_type: None,
                         details: None,
+                        capabilities: Default::default(),
+                        roles_pinned: false,
                     },
                 );
             }

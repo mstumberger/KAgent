@@ -1,7 +1,8 @@
 // The draft of the model dialog (models.md section 7.5): what its fields hold, how the
 // Smart switch fills and empties them, the checks of the server in its order (section
 // 4), and the one request of Save. A .ts file, so the component files export components only.
-import type { ModelConfigPatch, ModelRow, ResolvedModelConfig } from "../../../api";
+import type { Capabilities, CapabilitiesPatch, Medium, ModelConfigPatch, ModelRow, ResolvedModelConfig } from "../../../api";
+import { MEDIA } from "../../../api";
 import { bareId } from "./present";
 
 export type Field = "id" | "contextWindow" | "maxOutputTokens" | "reasoningLevels" | "reasoningPatches";
@@ -26,6 +27,9 @@ export interface ModelDraft {
   /** The model's own API format; empty: the provider's (models.md section 11). */
   apiType: string;
   levels: string[];
+  /** What the model takes and makes, besides pictures in (that one is `supportsImage`): the kinds switched on (media.md section 1). */
+  capInput: Medium[];
+  capOutput: Medium[];
   /** JSON text; empty: inherit. */
   mapping: string;
   held: Held[];
@@ -35,7 +39,7 @@ export interface ModelDraft {
 export interface SaveBody {
   addModels?: { id: string }[];
   removeModels?: string[];
-  models: { id: string; enabled?: boolean; smart: boolean; roles: string[]; apiType: string | null; config: ModelConfigPatch }[];
+  models: { id: string; enabled?: boolean; smart: boolean; roles?: string[]; apiType: string | null; config: ModelConfigPatch; capabilities?: CapabilitiesPatch }[];
 }
 
 export interface SavePlan {
@@ -66,7 +70,7 @@ const mappingText = (config: ResolvedModelConfig) => (Object.keys(config.reasoni
 
 /** The empty form of "Add model". */
 export function emptyDraft(id = ""): ModelDraft {
-  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], apiType: "", levels: [], mapping: "", held: [] };
+  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [] };
 }
 
 /** The stored values. Smart: the fields hold what the patch holds, the rest shows what is effective. */
@@ -80,9 +84,11 @@ export function draftOf(model: ModelRow): ModelDraft {
     maxOutputTokens: p.maxOutputTokens !== undefined ? String(p.maxOutputTokens) : manual ? String(model.effective.maxOutputTokens) : "",
     supportsImage: model.effective.supportsImage,
     supportsToolCall: model.effective.supportsToolCall,
-    roles: [...model.roles],
+    roles: model.roles.filter((r) => r !== "image"),
     apiType: model.apiType ?? "",
     levels: [...model.effective.reasoningLevels],
+    capInput: (model.effectiveCapabilities?.input ?? ["text"]).filter((k) => k !== "image"),
+    capOutput: model.effectiveCapabilities?.output ?? ["text"],
     mapping: p.reasoningPatches ? JSON.stringify(p.reasoningPatches, null, 2) : "",
     held: HELD.filter((field) => manual || p[field] !== undefined),
   };
@@ -132,6 +138,22 @@ export function levelsOf(draft: ModelDraft, levels: string[], inherited: Resolve
   return { ...draft, levels, held: differs ? held : draft.held.filter((f) => f !== "reasoningLevels") };
 }
 
+/** One kind switched on or off in "Accepts" (`input`: pictures in are the "Accepts images" switch) or "Makes". */
+export function kindOf(draft: ModelDraft, side: "capInput" | "capOutput", kind: Medium): ModelDraft {
+  const on = draft[side].includes(kind);
+  const list = on ? draft[side].filter((k) => k !== kind) : [...draft[side], kind];
+  return { ...draft, [side]: MEDIA.filter((k) => list.includes(k)) };
+}
+
+/** The capabilities the draft says, as the owner's override: only what differs from `base` (nothing the owner set). */
+export function capsPatch(draft: ModelDraft, base: Capabilities | null): CapabilitiesPatch {
+  const input = MEDIA.filter((k) => (k === "image" ? draft.supportsImage : draft.capInput.includes(k)));
+  const output = MEDIA.filter((k) => draft.capOutput.includes(k));
+  const baseIn = base?.input ?? ["text"];
+  const baseOut = base?.output ?? ["text"];
+  return { ...(same(input, baseIn) ? {} : { input }), ...(same(output, baseOut) ? {} : { output }) };
+}
+
 const whole = (text: string): number | null => (/^\d+$/.test(text.trim()) && Number.isSafeInteger(Number(text)) && Number(text) > 0 ? Number(text) : null);
 const fail = (field: Field, message: string): SavePlan => ({ error: { field, message }, body: { models: [] } });
 
@@ -140,7 +162,7 @@ const fail = (field: Field, message: string): SavePlan => ({ error: { field, mes
  * model whose id changes is replaced in the same request: the API has no other way to
  * name a new id (`addModels`, then `removeModels`).
  */
-export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: string[]; inherited: ResolvedModelConfig | null }): SavePlan {
+export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: string[]; inherited: ResolvedModelConfig | null; initial?: ModelDraft; rolesTouched?: boolean }): SavePlan {
   const id = draft.id.trim();
   const replace = !!opts.model && id !== opts.model.id;
   if (!opts.model || replace) {
@@ -190,10 +212,17 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
         supportsImage: draft.supportsImage,
         ...(patches ? { reasoningPatches: patches } : {}),
       };
+  // Roles are sent only when the owner changed them: a role sent pins the model's jobs (they stop following its capabilities).
+  const rolesChanged = replace || (opts.model ? !opts.initial || !same([...draft.roles].sort(), [...opts.initial.roles].sort()) : !!opts.rolesTouched);
+  // The capabilities likewise: only when a kind was switched, and as the difference from what the list and the id say.
+  const capsChanged =
+    (replace && Object.keys(opts.model?.capabilities ?? {}).length > 0) ||
+    (!opts.initial ? !same(draft.capOutput, ["text"]) || !same(draft.capInput, ["text"]) : !same(draft.capInput, opts.initial.capInput) || !same(draft.capOutput, opts.initial.capOutput) || draft.supportsImage !== opts.initial.supportsImage);
+  const capabilities = capsChanged ? capsPatch(draft, opts.model?.inheritedCapabilities ?? null) : undefined;
   return {
     body: {
       ...(replace && opts.model ? { addModels: [{ id }], removeModels: [opts.model.id] } : !opts.model ? { addModels: [{ id }] } : {}),
-      models: [{ id, ...(replace && opts.model ? { enabled: opts.model.enabled } : {}), smart: draft.smart, roles: draft.roles, apiType: draft.apiType || null, config }],
+      models: [{ id, ...(replace && opts.model ? { enabled: opts.model.enabled } : {}), smart: draft.smart, ...(rolesChanged ? { roles: draft.roles } : {}), apiType: draft.apiType || null, config, ...(capabilities ? { capabilities } : {}) }],
     },
   };
 }

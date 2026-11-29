@@ -164,7 +164,26 @@ export interface ModelRow {
   config: ModelConfigPatch;
   inherited: ResolvedModelConfig;
   effective: ResolvedModelConfig;
+  /** What the owner set about what the model takes and makes (media.md section 1). */
+  capabilities?: CapabilitiesPatch;
+  /** In force: the owner's, else the provider's list, else the id's rules, else text to text. */
+  effectiveCapabilities?: Capabilities;
+  /** The same with nothing the owner set. */
+  inheritedCapabilities?: Capabilities;
+  /** Where the kinds came from: `owner`, `list` or `rules`. */
+  capabilitiesFrom?: { input: string; output: string };
 }
+
+/** A kind of content (media.md section 1). */
+export type Medium = "text" | "image" | "audio" | "video";
+export const MEDIA: Medium[] = ["text", "image", "audio", "video"];
+export interface Capabilities {
+  input: Medium[];
+  output: Medium[];
+  tools: boolean;
+  reasoning: boolean;
+}
+export type CapabilitiesPatch = Partial<Capabilities>;
 
 /** What `POST /api/providers` sends: a template with its key, or `custom` with a name, an address and a format. */
 export interface NewProvider {
@@ -201,6 +220,11 @@ export interface ModelView {
   /** `<providerId>::<modelId>`. */
   ref: string;
   config: ResolvedModelConfig;
+  /** The kinds it makes and takes (media.md section 1); absent from an older daemon. */
+  makes?: Medium[];
+  accepts?: Medium[];
+  /** USD per image, when the provider's list says. */
+  imagePrice?: number | null;
 }
 
 export interface Template {
@@ -223,6 +247,7 @@ export interface Settings {
   liveVoice?: string;
   fallbackModel?: string;
   visionModel?: string;
+  imageModel?: string;
   permissionMode: "read-only" | "ask" | "trusted" | "full";
   rules: { tool: string; prefix: string }[];
   /** Tool name -> `allow`, `ask` or `deny`; applied after the mode, before the rules. */

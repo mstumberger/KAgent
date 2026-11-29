@@ -39,7 +39,7 @@ impl Rig {
 }
 
 fn row(id: &str) -> kagent_providers::config::ModelEntry {
-    kagent_providers::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None }
+    kagent_providers::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
 }
 
 /// Providers `a` (key, models m1 m2), `b` (key, model m1) and `l` (local, no key, model m1).

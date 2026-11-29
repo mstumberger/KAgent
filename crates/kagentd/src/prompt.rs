@@ -112,7 +112,7 @@ fn zone_name() -> String {
 }
 
 /// What each tool group is about, in words a model searches with (agent-loop.md D.5). A group missing here is named by its id.
-const GROUP_TOPICS: [(&str, &str); 17] = [
+const GROUP_TOPICS: [(&str, &str); 18] = [
     ("system", "processes, disks and the network"),
     ("kernel", "the kernel and its modules"),
     ("services", "services and units, boot and logs"),
@@ -123,6 +123,7 @@ const GROUP_TOPICS: [(&str, &str); 17] = [
     ("memory", "memories and past conversations"),
     ("files", "writing and editing files"),
     ("web", "the web: search and pages"),
+    ("media", "making pictures and speech, turning audio into text"),
     ("calendar", "the calendar, events and places"),
     ("security", "alerts and intrusions"),
     ("change", "packages, undo and changes"),

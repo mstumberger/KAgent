@@ -7,6 +7,8 @@ mod reason;
 mod tests;
 #[cfg(test)]
 mod tests_opencode;
+#[cfg(test)]
+mod tests_media;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,7 +41,8 @@ const CONFIG_FIELDS: [&str; 11] = [
 /// still hold, and what keeps its roles at a load.
 pub fn named_models(s: &Settings) -> Vec<(&'static str, String)> {
     let vision = s.extra.get("visionModel").and_then(Value::as_str).unwrap_or("");
-    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("liveModel", s.live_model.as_str())]
+    let image = s.extra.get("imageModel").and_then(Value::as_str).unwrap_or("");
+    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("liveModel", s.live_model.as_str())]
         .into_iter()
         .filter(|(_, r)| !r.is_empty())
         .map(|(key, r)| (key, r.to_string()))
@@ -108,18 +111,20 @@ pub fn update(store: &ProviderStore, settings: &Settings, id: &str, body: &Value
 /// models with role `chat`, `live` those with role `live`. Enabled models only. Each row says whether its
 /// provider is `local` and whether the model is `free` (chooser.md section 2).
 pub fn model_lists(store: &ProviderStore) -> Value {
-    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
+    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
     let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| (id, (p.name, kagent_providers::is_local_url(&p.api.base_url)))).collect();
     for (pid, model, config) in store.enabled_models() {
         let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
         let details = model.details.as_ref();
+        let caps = model.effective_capabilities().0;
         let free = kagent_providers::local::is_free_id(&model.id) || details.is_some_and(|d| d.free);
         // A free model of OpenCode that has not answered this owner's key is listed and cannot be picked (models.md section 15).
         let locked = details.is_some_and(|d| d.locked());
         let price = details.and_then(|d| d.input_price.zip(d.output_price)).map(|(input, output)| json!({"input": input, "output": output}));
         let view = || {
             json!({"id": model.id, "name": model.name, "ref": format!("{pid}::{}", model.id), "providerId": pid, "providerName": provider_name, "local": local, "free": free,
-                   "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config})
+                   "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config,
+                   "makes": caps.output, "accepts": caps.input, "imagePrice": details.and_then(|d| d.image_price)})
         };
         if model.roles.iter().any(|r| r == "chat") {
             for role in ["chat", "fast", "vision"] {
@@ -128,6 +133,9 @@ pub fn model_lists(store: &ProviderStore) -> Value {
         }
         if model.roles.iter().any(|r| r == "live") {
             out.get_mut("live").expect("a list above").push(view());
+        }
+        if model.roles.iter().any(|r| r == "image") {
+            out.get_mut("image").expect("a list above").push(view());
         }
     }
     Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect())
@@ -164,8 +172,16 @@ pub fn chat_model_valid(store: &ProviderStore, chat_model: &str) -> bool {
 /// `supportsImage` in its resolved config (vision.md section 2). A reference
 /// the providers do not know is not refused here.
 pub fn check_model_roles(store: &ProviderStore, patch: &Value) -> Result<(), HttpError> {
-    for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "liveModel"] {
+    for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "imageModel", "liveModel"] {
         let Some(r) = patch.get(key).and_then(Value::as_str).filter(|r| !r.is_empty()) else { continue };
+        if key == "imageModel" {
+            // The image job takes a model that makes images (media.md section 1); a route is for text turns.
+            let makes = store.resolve(r).is_ok_and(|m| m.model.roles.iter().any(|x| x == "image") && m.model.makes_images());
+            if !makes {
+                return Err(bad_request(format!("{r} cannot make images; switch on \"Makes images\" in the model's dialog (Settings -> Models), or pick another")));
+            }
+            continue;
+        }
         let Ok(m) = store.resolve(r) else { continue };
         let live = m.is_live();
         if key != "liveModel" && m.locked() {
@@ -244,9 +260,11 @@ pub fn clear_provider_refs(s: &mut Settings, id: &str) -> bool {
             changed = true;
         }
     }
-    if s.extra.get("visionModel").and_then(Value::as_str).is_some_and(|r| r.starts_with(&prefix)) {
-        s.extra.insert("visionModel".into(), Value::String(String::new()));
-        changed = true;
+    for key in ["visionModel", "imageModel"] {
+        if s.extra.get(key).and_then(Value::as_str).is_some_and(|r| r.starts_with(&prefix)) {
+            s.extra.insert(key.into(), Value::String(String::new()));
+            changed = true;
+        }
     }
     changed
 }
