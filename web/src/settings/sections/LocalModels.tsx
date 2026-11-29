@@ -9,6 +9,8 @@ import { useSettingPatch } from "../useSettingPatch";
 import { localModelsApi, type LocalModelsView, type Recommended } from "../local-models/api";
 import Group from "../local-models/Group";
 import { JOBS } from "../local-models/jobs";
+import Library, { type LibraryActions } from "../local-models/Library";
+import { libraryApi, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import type { Actions } from "../local-models/Row";
 import "../local-models/local-models.css";
@@ -22,6 +24,7 @@ export default function LocalModels({ title, description }: SectionProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Recommended | null>(null);
   const [offload, setOffload] = useState(false);
+  const [lib, setLib] = useState<LibraryView | null>(null);
   const known = useRef<string[]>([]);
 
   const read = useCallback(async () => {
@@ -29,6 +32,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       const next = await localModelsApi.view(offload);
       known.current = next.pulls.map((p) => p.id);
       setView(next);
+      setLib(await libraryApi.view(offload).catch(() => null));
       setLoadError(null);
     } catch (e) {
       setLoadError(reason(e));
@@ -41,10 +45,12 @@ export default function LocalModels({ title, description }: SectionProps) {
     let open = true;
     const load = () =>
       localModelsApi.view(offload).then(
-        (next) => {
+        async (next) => {
+          const files = await libraryApi.view(offload).catch(() => null);
           if (!open) return;
           known.current = next.pulls.map((p) => p.id);
           setView(next);
+          setLib(files);
           setLoadError(null);
         },
         (e) => {
@@ -88,6 +94,13 @@ export default function LocalModels({ title, description }: SectionProps) {
     use: (setting, ref) => void act("Saving", async () => void (await save(setting, ref)), setting === "visionModel" ? "Vision model set" : setting === "chatModel" ? "Brain set" : "Fallback set"),
   };
 
+  const libraryActions: LibraryActions = {
+    busy,
+    saveDir: (dir) => void act("Saving the folder", async () => void (await save("models", { dir })), "Folder for models saved"),
+    add: (path) => void act("Add from disk", () => libraryApi.add(path), "Added from disk"),
+    forget: (path) => void act("Forget", () => libraryApi.forget(path), "Taken off the list"),
+  };
+
   const refresh = (
     <button type="button" disabled={busy} onClick={() => void read()}>
       Refresh
@@ -111,6 +124,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       {view?.ollama.reachable && (
         <>
           <Machine view={view} offload={offload} onOffload={setOffload} />
+          {lib && <Library lib={lib} actions={libraryActions} />}
           {JOBS.map((j) => (
             <Group key={j.job} {...j} view={view} actions={actions} />
           ))}

@@ -321,3 +321,17 @@ async fn the_agent_cannot_switch_the_tracker_on_or_read_it() {
         assert!(one.is_error && one.content.contains("screen only"), "{key}: {}", one.content);
     }
 }
+
+#[tokio::test]
+async fn the_agent_cannot_choose_the_folder_models_are_written_to() {
+    let h = host();
+    let t = tool(&h);
+    for key in ["models.dir", "models"] {
+        let out = run(&t, json!({"action": "set", "changes": {key: "/tmp/elsewhere"}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+        assert!(keys::is_protected(key), "{key}");
+    }
+    let group = run(&t, json!({"action": "set", "changes": {"models": {"dir": "/tmp/elsewhere"}}})).await;
+    assert!(group.is_error, "{}", group.content);
+    assert_eq!(h.settings().models_config().dir, "", "it stayed the default");
+}

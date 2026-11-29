@@ -203,3 +203,19 @@
 .lm-place {
   margin: 2px 0 0;
 }
+
+.lm-dir {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.lm-dir input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lm-file .lm-note code {
+  overflow-wrap: anywhere;
+}

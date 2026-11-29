@@ -10,6 +10,11 @@ pub const OVERHEAD_MB: u64 = 1024;
 /// Free RAM that must stay for the system when part of a model goes there.
 pub const RAM_RESERVE_MB: u64 = 4096;
 
+/// What a file needs loaded: its size and 10 % for the context and buffers.
+pub fn need_for_file(size_mb: u64) -> u64 {
+    size_mb + size_mb / 10
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Class {
@@ -163,6 +168,12 @@ mod tests {
         assert_eq!((p.class, p.ram_mb), (Class::Cpu, 8 * G));
         assert_eq!(place(16 * G + 1, &[], 30 * G, 32 * G, false).class, Class::TooBig);
         assert_eq!(place(16 * G, &[], 30 * G, 32 * G, false).class, Class::Cpu);
+    }
+
+    #[test]
+    fn a_file_needs_ten_percent_more() {
+        assert_eq!(need_for_file(10_000), 11_000);
+        assert_eq!(need_for_file(0), 0);
     }
 
     #[test]

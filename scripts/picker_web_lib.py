@@ -119,6 +119,17 @@ def meta(sid, extra=None):
 def local_models(method, path, body):
     """The local models routes of the mock (S47): None when the path is not one, else (status, body). Every change is in CALLS."""
     ref_of = lambda m: m.get("ref")
+    lib = LOCAL.setdefault("library", {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": False, "freeMb": 61000}, "added": [], "files": []})
+    if path == "/api/local-models/library" and method == "GET":
+        return 200, lib
+    if path == "/api/local-models/library/add" and method in ("POST", "DELETE"):
+        CALLS.append(f"{method} {path} {json.dumps(body)}")
+        if method == "POST":
+            lib["added"].append(body["path"])
+            return 200, {"path": body["path"], "found": 1}
+        lib["added"] = [p for p in lib["added"] if p != body["path"]]
+        lib["files"] = [f for f in lib["files"] if f["path"] != body["path"]]
+        return 204, b""
     if path == "/api/local-models" and method == "GET":
         return 200, LOCAL
     if path == "/api/local-models/pull" and method == "POST":
@@ -147,6 +158,9 @@ def local_models(method, path, body):
 
 def local_settings(body):
     """A `PUT /api/settings` that names a model (the "Use for ..." buttons) changes `usedFor` of the mock's view."""
+    if "models" in (body or {}):
+        CALLS.append(f"PUT /api/settings {json.dumps(body)}")
+        LOCAL.setdefault("library", {"dir": {}, "added": [], "files": []})["dir"]["setting"] = body["models"].get("dir", "")
     for key in ("chatModel", "fastModel", "fallbackModel", "visionModel"):
         if key in (body or {}):
             CALLS.append(f"PUT /api/settings {json.dumps(body)}")

@@ -4,14 +4,20 @@
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
 pub mod fit;
+pub mod gguf;
 pub mod http;
+pub mod library;
+pub mod library_http;
 pub mod manage;
 pub mod ollama;
 pub mod placement;
 pub mod pull;
+pub mod settings;
 pub mod tool;
 pub mod vision;
 
+#[cfg(test)]
+mod tests_library;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
@@ -93,7 +99,23 @@ pub struct Pulls {
     pub cancel: HashMap<String, CancellationToken>,
 }
 
+/// Where the module keeps its files: `<data>/models/`, and the home folder `~` reads as.
+#[derive(Debug, Clone)]
+pub struct Dirs {
+    pub data: std::path::PathBuf,
+    pub home: Option<String>,
+}
+
+impl Dirs {
+    /// The daemon's own (`KAGENT_HOME` is honoured by `Paths`). Nothing is created until a click needs it.
+    pub fn resolve() -> Self {
+        let p = crate::paths::Paths::resolve();
+        Self { data: p.data, home: std::env::var("HOME").ok() }
+    }
+}
+
 pub struct LocalModels {
+    pub(crate) dirs: Dirs,
     pub(crate) providers: Arc<ProviderStore>,
     pub(crate) settings: Arc<RwLock<Settings>>,
     pub(crate) events: broadcast::Sender<AgentEvent>,
@@ -107,7 +129,7 @@ pub struct LocalModels {
 
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
+        Arc::new(Self { dirs: Dirs::resolve(), providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default.
@@ -217,6 +239,7 @@ impl LocalModels {
         json!({
             "ollama": {"reachable": reachable, "version": version, "baseUrl": base},
             "gpu": gpu,
+            "modelsDir": self.models_dir_view().await,
             "gpus": machine.gpus,
             "vramSumMb": machine.gpus.iter().map(|g| g.vram_total_mb).sum::<u64>(),
             "ramTotalMb": ram,
