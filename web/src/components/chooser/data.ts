@@ -14,6 +14,7 @@ export const CHIPS = [
   { key: "vision", label: "Vision" },
   { key: "tools", label: "Tools" },
   { key: "reasoning", label: "Reasoning" },
+  { key: "makes-images", label: "Makes images" },
 ] as const;
 export type ChipKey = (typeof CHIPS)[number]["key"];
 
@@ -34,6 +35,8 @@ export function hasChip(m: ChooserModel, chip: ChipKey): boolean {
       return m.config.supportsToolCall;
     case "reasoning":
       return m.config.reasoningLevels.length > 0;
+    case "makes-images":
+      return !!m.makes?.includes("image");
   }
 }
 
@@ -46,6 +49,7 @@ function haystack(m: ChooserModel): string {
   if (m.config.supportsImage) words.push("vision", "image", "images");
   if (m.config.supportsToolCall) words.push("tools");
   if (m.config.reasoningLevels.length) words.push("reasoning", ...m.config.reasoningLevels);
+  if (m.makes?.includes("image")) words.push("makes", "images", "picture");
   return words.join(" ").toLowerCase();
 }
 
@@ -92,3 +96,8 @@ export function groupsOf(models: ChooserModel[], query: string, chips: ReadonlyS
 export const modelLabel = (m: ChooserModel): string => bareId(m.id);
 
 export { contextLabel };
+
+/** The chips a list offers: "Makes images" only where some model of the list makes images (a list of chat models never does). */
+export function chipsFor(models: ChooserModel[]): typeof CHIPS[number][] {
+  return CHIPS.filter((c) => c.key !== "makes-images" || models.some((m) => m.makes?.includes("image")));
+}

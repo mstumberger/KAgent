@@ -60,6 +60,7 @@ const ROLE_KEYS = [
   ["fast", "fastModel"],
   ["vision", "visionModel"],
   ["voice", "liveModel"],
+  ["image", "imageModel"],
 ] as const;
 
 /** The jobs a model has in the settings, as the badges of its row. */
@@ -68,7 +69,7 @@ export function rolesInUse(ref: string, settings?: Settings): string[] {
 }
 
 /** Why a model cannot take a text job, or null when it can: what the daemon decides for `usable` (models.md section 2). */
-export function unusableWhy(ref: string, providers: ProviderView[]): string | null {
+export function unusableWhy(ref: string, providers: ProviderView[], role = "chat"): string | null {
   // A route is judged entry by entry on its card (routes.md section 9).
   if (ref.startsWith("route::")) return null;
   const [id, ...rest] = ref.split("::");
@@ -77,6 +78,6 @@ export function unusableWhy(ref: string, providers: ProviderView[]): string | nu
   if (!provider || !model) return "unknown model";
   if (!provider.enabled) return "provider switched off";
   if (!model.enabled) return "model switched off";
-  if (!model.roles.includes("chat")) return "not a chat model";
+  if (!model.roles.includes(role)) return role === "chat" ? "not a chat model" : "does not make images";
   return null;
 }

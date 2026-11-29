@@ -8,7 +8,8 @@ import { api, type ModelRow, type ProviderView, type Template } from "../../../a
 import Dialog from "../../dialog";
 import { Toggle } from "../../ui";
 import LevelsEditor from "./LevelsEditor";
-import { draftOf, emptyDraft, levelsOf, planSave, setSmart, toggleOf, type DraftError, type Field, type ModelDraft } from "./modelDraft";
+import { draftOf, emptyDraft, kindOf, levelsOf, planSave, setSmart, toggleOf, type DraftError, type Field, type ModelDraft } from "./modelDraft";
+import { MEDIA, type Medium } from "../../../api";
 import Dropdown from "../../Dropdown";
 import { apiFormatOptions, rolesFromId } from "./present";
 import { API_FORMATS } from "./shared";
@@ -61,7 +62,7 @@ export default function ModelDialog({
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault();
-    const plan = planSave(draft, { model, ids: provider.models.map((m) => m.id), inherited });
+    const plan = planSave(draft, { model, ids: provider.models.map((m) => m.id), inherited, initial, rolesTouched: rolesChosen.current });
     if (plan.error) {
       if (ADVANCED.includes(plan.error.field)) setAdvanced(true);
       setError(plan.error);
@@ -83,6 +84,7 @@ export default function ModelDialog({
   const message = (field: Field) => (wrong(field) ? <span className="ui-inline-bad" id={`${errId}-${field}`}>{wrong(field)}</span> : null);
   const override = (on: boolean) => (on && draft.smart ? <span className="md-tag">override</span> : null);
   const idReadOnly = !isNew && !!template && [...template.models, ...template.liveModels].includes(model.id);
+  const fromList = (side: "input" | "output") => (model?.capabilitiesFrom?.[side] === "list" ? <span className="md-tag" title="The provider's own model list says it">from the provider&apos;s list</span> : null);
   const setLevels = (levels: string[]) => update(levelsOf(draft, levels, inherited));
   /** A number of the basic block: empty means inherit (Smart on). */
   const numberField = (field: "contextWindow" | "maxOutputTokens", label: string, text: string, built: number | undefined) => (
@@ -160,6 +162,30 @@ export default function ModelDialog({
         </div>
         {numberField("contextWindow", "Context window", draft.contextWindow, inherited?.contextWindow)}
         {numberField("maxOutputTokens", "Max output tokens", draft.maxOutputTokens, inherited?.maxOutputTokens)}
+
+        <div className="md-block md-caps">
+          <span className="md-label">Accepts {fromList("input")}</span>
+          <div className="md-toggles" role="group" aria-label="Accepts">
+            {MEDIA.map((kind: Medium) => (
+              <div className="md-toggle" key={kind}>
+                {kind === "image" ? (
+                  <Toggle label="image" checked={draft.supportsImage} onChange={() => update(toggleOf(draft, "supportsImage", inherited))} />
+                ) : (
+                  <Toggle label={kind} checked={draft.capInput.includes(kind)} onChange={() => update(kindOf(draft, "capInput", kind))} />
+                )}
+              </div>
+            ))}
+          </div>
+          <span className="md-label">Makes {fromList("output")}</span>
+          <div className="md-toggles" role="group" aria-label="Makes">
+            {MEDIA.map((kind: Medium) => (
+              <div className="md-toggle" key={kind}>
+                <Toggle label={kind} checked={draft.capOutput.includes(kind)} onChange={() => update(kindOf(draft, "capOutput", kind))} />
+              </div>
+            ))}
+          </div>
+          <span className="hint">What the model takes in and gives back. A model that makes images can be the Image model in Defaults; one that makes text and takes text answers chat.</span>
+        </div>
 
         <div className="md-advanced">
           <button type="button" className="md-advanced-toggle" aria-expanded={advanced} aria-controls={advancedId} onClick={() => setAdvanced(!advanced)}>

@@ -7,7 +7,7 @@ import Chips from "./Chips";
 import ModelColumn from "./ModelColumn";
 import ProviderColumn from "./ProviderColumn";
 import UsageRingFor from "../UsageRing";
-import { RECENT, ROUTES_GROUP, groupsOf, type ChipKey, type ChooserModel, type Group } from "./data";
+import { RECENT, ROUTES_GROUP, chipsFor, groupsOf, type ChipKey, type ChooserModel, type Group } from "./data";
 import { pushRecent, readRecent } from "./recent";
 import "../popup.css";
 import "./chooser.css";
@@ -177,6 +177,7 @@ export default function ModelChooser({ models, value, focusRef, onPick, none, ke
         />
       </div>
       <Chips
+        chips={chipsFor(models)}
         on={chips}
         onToggle={(chip) =>
           setChips((prev) => {

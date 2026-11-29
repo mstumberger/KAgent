@@ -622,10 +622,11 @@ class Mock(BaseHTTPRequestHandler):
         for extra in ROUTES:
             out = extra(method, path, body)
             if out:
-                return self.send(out[0], out[1], "application/json")
+                # A route may name its own content type as a third element (a file: bytes).
+                return self.send(out[0], out[1], out[2] if len(out) > 2 else "application/json")
         if path == "/__settingputs":
             return self.send(200, {"puts": SETTING_PUTS})
-        if path == "/api/settings" and method == "PUT" and any(k in (body or {}) for k in ("chatModel", "fallbackModel", "fastModel", "visionModel", "usage", "routing")):
+        if path == "/api/settings" and method == "PUT" and any(k in (body or {}) for k in ("chatModel", "fallbackModel", "fastModel", "visionModel", "imageModel", "usage", "routing")):
             SETTING_PUTS.append(json.dumps(body))
             if "routing" in (body or {}):
                 routing_put(body)
@@ -694,6 +695,7 @@ class Mock(BaseHTTPRequestHandler):
             state["settings"]["chatModel"] = CFG["default"]
             state["settings"]["liveModel"] = "gemini::live"
             state["settings"]["visionModel"] = CFG.get("vision", "")
+            state["settings"]["imageModel"] = CFG.get("image", "")
             state["running"] = CFG.get("running", [])
             state["pendingApprovals"] = APPROVALS
             state["alertsOpen"] = CFG.get("alerts", 0)

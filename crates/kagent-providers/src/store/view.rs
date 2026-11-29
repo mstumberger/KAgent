@@ -20,6 +20,8 @@ impl ProviderStore {
                     "rolesPinned": m.roles_pinned,
                     "capabilities": m.capabilities,
                     "effectiveCapabilities": eff,
+                    // What the capabilities would be with nothing the owner set: the dialog shows an override against it.
+                    "inheritedCapabilities": ModelEntry { capabilities: Default::default(), ..m.clone() }.effective_capabilities().0,
                     "capabilitiesFrom": {"input": from_in, "output": from_out},
                     "smart": m.smart,
                     "details": m.details,
