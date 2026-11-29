@@ -3908,3 +3908,38 @@ Stages W1, W2 and W3 of `plans/workers-and-workflows.md` (local). Eight commits 
 - **G**: recorder, replayer (`kagent_core::replay`), three hand-written fixtures, `kagentd replay`, the menu entry "Record for tests".
 - **Tests that changed on purpose**: `compaction.rs` (a compaction adds the task-file note: 65 and 3), the sidebar and shell menu lists
   gained "Record for tests" (counts unchanged), the subagent tests carry `done_when`.
+### Session 2026-11-29 (the browser extension and the capture API, v0.0.3 X1 to X3)
+
+Spec: `specs/extension.md`; plan `plans/browser-extension.md` (local). Owner's decisions for the plan's questions: the default action is a ticket; "Ask now"
+with a cloud Brain shows the provider and the daemon refuses until it was shown (`seenBy`); Brave and Chrome only (X4 Firefox not built).
+
+- **A capture key is not a second API token.** The four capture routes are mounted beside the nested API with their own middleware (`capture/auth.rs`);
+  every other route compares the bearer with the daemon's token only, so a capture key is a plain 401 there. `server::guard_api` is the one function that
+  puts the bearer check on the table; the walk test reads the table from `server.rs`'s own source and counts `.route(` calls, so a route added outside it
+  fails until someone decides what a capture key may do there. The real handlers need the daemon's whole state, so the walk runs a router of the same
+  paths behind the production guard (a refused request never reaches a handler).
+- **Chrome sends no `Origin` with an extension's GET** (found with the extension loaded in a real browser, not in the plan): the worker's GET carries
+  `X-KAgent-Extension: <id>` instead, accepted only for a GET without `Origin`; a present `Origin` must be right, a POST needs it. A page cannot send the
+  header (a preflight is needed and is answered for the paired id only).
+- **Pairing**: code from `rand`, 2 minutes, single use, in memory; 5 wrong codes lock for 5 minutes and discard the code; keys stored as SHA-256 only.
+  The extension id is fixed by a `key` in the manifest (`fgpnachakbdlgiicefchelmchkodhplg`); the private key is at `~/.local/state/kagent-extension/key.pem`
+  (0600, not in the repository), needed only to sign an own `.crx`.
+- **A memory to review is a third source, `capture`.** `agent` memories are recalled before the owner sees them (memory.md), which a hostile page must not
+  get. A `capture` memory with `reviewed: false` is a file the owner sees in Settings -> Memory, but `Memory::recalled` is false for it, so recall, search,
+  the semantic search, the index and the voice vocabulary leave it out until the owner accepts it (`PUT reviewed: true`; opening it does not).
+- **Data, never instruction**: the quote is stored with its source; for the model the capture is one block after the owner's note, with the `untrusted`
+  helpers of the MCP client (`strip`, `defuse`), so a marker inside a page cannot close it. A capture never reaches an approval path; tests with the
+  scripted model: no card and no tool from the page's words, a card that the model itself raised stays until the owner's broker call.
+- **The extension**: Vite's JavaScript API and tsc from `web/node_modules` (no dependency; `@types/chrome` is not installed, so `src/chrome.d.ts` types the
+  few calls used by hand). Content script injected on demand (`activeTab` + `scripting`), no `content_scripts`; its UI in a closed shadow root; the picker
+  ignores untrusted (synthetic) events; the Markdown converter walks the DOM with a whitelist and never reads an attribute but `href`, `src`, `alt`,
+  `class` of a code block. The capture key never leaves the worker.
+- **Headless test**: branded Google Chrome 137 and later ignores `--load-extension`; Brave 156 loads it, so `scripts/test-extension.py` uses Brave (a fresh
+  profile, networking off, removed at the end, the process group ended). The test build adds the stand-in's and the fixture pages' addresses as host
+  permissions (`--daemon`, `--host`); a release build never has them. The Markdown unit tests run in that browser (no DOM for node is installed).
+- **An image has no home in a ticket or a memory**: only "ask" and "start on it" take the pixels (they become an image of the conversation, re-encoded as
+  every image); the others keep the address. The content script reads pixels only where the browser allows (same origin or CORS).
+- **Not built / not verified**: Firefox (X4); a Web Store package; never loaded in the owner's real browser or profile; the image path through a real
+  vision Brain; `KAGENT_IT` was not run (no prompt, loop or chat tool changed). Two files over 400 lines were split (`scripts/extension_lib.py`).
+- **Counts**: `cargo test --workspace` 1606 -> 1649; `test-extension.py` 43; `test-extension-web.py` 23; the manifest test 40; tickets 89, sidebar 168, shell
+  122, health 33 unchanged.
