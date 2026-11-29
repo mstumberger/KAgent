@@ -25,6 +25,7 @@ import LocalModels from "./sections/LocalModels";
 import Mcp from "./sections/Mcp";
 import ImportGuide from "./sections/Import";
 import UsageSection from "./sections/Usage";
+import OutsideAgents from "./sections/OutsideAgents";
 
 export type SectionGroup = "Basics" | "Agent capabilities" | "Channels";
 
@@ -245,6 +246,15 @@ export const SECTIONS: Section[] = [
     keywords: ["import", "migrate", "migration", "claude code", "zcode", "sessions", "history", "conversations", "projects"],
     icon: "box",
     component: ImportGuide,
+  },
+  {
+    id: "outside-agents",
+    title: "Agents",
+    group: "Channels",
+    description: "Other agents (Claude Code, Codex, Cursor) that ask KAgent: their tokens, what they may do, and what waits for you. Only you approve a change, here.",
+    keywords: ["agent", "token", "claude code", "codex", "cursor", "mcp", "kagent command", "proposal", "approve", "outside"],
+    icon: "bot",
+    component: OutsideAgents,
   },
   {
     id: "telegram",

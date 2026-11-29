@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Settings -> Agents and the card of an outside agent (agent-integration.md sections 2, 5 and 6), in headless Chrome against the mocked
+API (picker_web_lib.py; this suite adds the `/api/agent-tokens` routes through its `ROUTES` hook). Dark and light at 1200x820, and 700x500;
+screenshots go to /tmp/kagent-v003-agents-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/
+(`npx vite build --outDir <dir>`) and the two port variables."""
+import asyncio, json, sys
+import picker_web_lib as lib
+from picker_web_lib import Env, calls, report
+
+HASH = "&view=settings&section=outside-agents"
+GROUPS = ["system", "kernel", "services", "files", "hardware", "change"]
+DEF = {"read": ["system", "kernel", "services", "files", "hardware"], "propose": ["services", "change"]}
+STATE = {"tokens": [], "recent": [], "proposals": [], "defaults": dict(DEF)}
+SECRET = "at_" + "ab" * 32
+REASON = "the **service** hangs <img src=x onerror=window.__pwned=1> [click](http://evil.example)"
+
+
+def view():
+    return {"tokens": STATE["tokens"], "defaults": STATE["defaults"], "configured": {"read": [], "propose": []}, "eligible": GROUPS, "recent": STATE["recent"],
+            "proposals": STATE["proposals"], "limits": {"requestsPerMinute": 60, "concurrentCalls": 4, "answerBytes": 16384, "bytesPerMinute": 262144}}
+
+
+def route(method, path, body):
+    if path == "/api/agent-tokens" and method == "GET":
+        return 200, view()
+    if path == "/api/agent-tokens" and method == "POST":
+        lib.CALLS.append(f"POST /api/agent-tokens {json.dumps(body, sort_keys=True)}")
+        t = {"id": "a_1a2b3c4d", "name": body["name"], "createdAt": "2026-11-29T09:00:00Z", "expiresAt": "2026-12-29T09:00:00Z" if body.get("expiresInDays") else None, "lastUsedAt": None, "allow": {}}
+        STATE["tokens"].append(t)
+        return 201, dict(t, token=SECRET)
+    if path.startswith("/api/agent-tokens/") and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body, sort_keys=True)}")
+        STATE["tokens"][0]["allow"] = body["allow"]
+        return 200, STATE["tokens"][0]
+    if path.startswith("/api/agent-tokens/") and method == "DELETE":
+        lib.CALLS.append(f"DELETE {path}")
+        STATE["tokens"] = []
+        return 200, {}
+    if path == "/api/settings" and method == "PUT" and "agents" in (body or {}):
+        lib.CALLS.append(f"PUT /api/settings {json.dumps(body, sort_keys=True)}")
+        STATE["defaults"].update(body["agents"]["allow"])
+        return 200, lib.STUB["settings"]
+    if path.startswith("/api/approvals/") and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+        return 200, {}
+    return None
+
+
+lib.ROUTES.append(route)
+
+
+def button(label):
+    return f"[...document.querySelectorAll('button')].find(b => b.textContent.trim() === {json.dumps(label)})"
+
+
+async def emit(page, ev):
+    await page.js(f"window.__emit({json.dumps(ev)})")
+    await asyncio.sleep(0.25)
+
+
+async def checks(env, results, theme):
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    STATE.update(tokens=[], recent=[], proposals=[], defaults=dict(DEF))
+    lib.APPROVALS[:] = []
+    await env.open(theme, hash=HASH)
+    await page.until("[...document.querySelectorAll('.ui-card h3')].some(h => h.textContent === 'Agent tokens')", "the tokens card")
+    await page.until("document.body.innerText.includes('No agent has a token.')", "the empty list")
+    text = await page.js("document.body.innerText")
+    results[f"{t}: the page says a token reaches nothing else, and nothing is listed or waits"] = "reaches nothing else of KAgent" in text and "Nothing waits." in text
+    await page.shot(f"empty-{theme}")
+
+    await page.js("(() => { const i = document.querySelector('input[aria-label=\"Token name\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'claude-code'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js("(() => { const s = document.querySelector('select[aria-label=\"Token expiry\"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, '30'); s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+    await page.js(f"{button('Make a token')}.click()")
+    await page.until("!!document.querySelector('.ag-new')", "the new token")
+    results[f"{t}: the token is made with its name and expiry and shown once with the file and the MCP line"] = (
+        'POST /api/agent-tokens {"expiresInDays": 30, "name": "claude-code"}' in calls()
+        and SECRET in await page.js("document.querySelector('.ag-secret').innerText")
+        and "shown once" in await page.js("document.querySelector('.ag-new').innerText")
+        and "KAGENT_AGENT_TOKEN_FILE" in await page.js("document.querySelector('.ag-new').innerText")
+    )
+    await page.shot(f"made-{theme}")
+    await page.js(f"{button('I saved it')}.click()")
+    await page.until("!document.querySelector('.ag-new')", "the panel is gone")
+    body = await page.js("document.body.innerText + document.body.innerHTML")
+    results[f"{t}: after 'I saved it' no token is on the page, and the list shows the defaults and never used"] = SECRET not in body and "Last used never" in body and "(the defaults)" in body and "May propose: services, change" in body
+    await page.shot(f"listed-{theme}")
+
+    # The groups of the token.
+    await page.js(f"{button('Groups')}.click()")
+    await page.until("!!document.querySelector('.ag-editor')", "the editor")
+    await page.js("[...document.querySelectorAll('.ag-editor .ag-groups')][1].querySelectorAll('input')[3].click()")
+    await page.js(f"{button('Save groups')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Save groups sends the lists of that token"] = any(c.startswith("PUT /api/agent-tokens/a_1a2b3c4d") and '"propose": ["services", "change", "files"]' in c for c in calls())
+    await page.js(f"{button('Groups')}.click()")
+    await page.until("!!document.querySelector('.ag-editor')", "the editor again")
+    await page.js(f"{button('Use the defaults')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Use the defaults sends null lists"] = any(c.endswith('{"allow": {"propose": null, "read": null}}') for c in calls())
+
+    # The default of agents.allow.
+    await page.js("document.querySelectorAll('.ui-card')[2].querySelectorAll('.ag-groups')[1].querySelectorAll('input')[3].click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: a default group is saved as settings.agents.allow"] = any(c.startswith("PUT /api/settings") and '"agents": {"allow": {"propose": ["services", "change", "files"]}}' in c for c in calls())
+
+    # Recent requests and a proposal that waits, with the card of the agent.
+    STATE["recent"] = [{"ts": "2026-11-29T09:30:00Z", "tokenId": "a_1a2b3c4d", "token": "claude-code", "route": "/api/agent/status", "status": 200}]
+    STATE["proposals"] = [{"id": "p_1", "tokenId": "a_1a2b3c4d", "token": "claude-code", "reason": REASON, "state": "pending_approval", "via": None, "createdAt": "2026-11-29T09:31:00Z", "expiresAt": "2026-11-29T09:46:00Z", "requestId": "r1", "calls": [{"tool": "systemd", "summary": "restart nginx", "risk": "medium"}]}]
+    lib.APPROVALS[:] = [{"requestId": "r1", "sessionId": "agent:a_1a2b3c4d", "tool": "systemd", "kind": "tool", "input": [{"tool": "systemd", "input": {"action": "restart", "unit": "nginx"}}], "summary": "Agent claude-code asks: restart nginx", "reason": "an outside agent asks", "risk": "medium", "privileged": False, "canRemember": False, "ruleKey": "", "agent": {"name": "claude-code", "reason": REASON, "tokenId": "a_1a2b3c4d", "proposalId": "p_1"}}]
+    await emit(page, {"type": "agentsChanged"})
+    await emit(page, {"type": "approvalRequested", "requestId": "r1", "sessionId": "agent:a_1a2b3c4d", "tool": "systemd", "summary": "", "risk": "medium", "reason": "", "canRemember": False, "privileged": False})
+    await page.until("!!document.querySelector('.approval-card.agent')", "the card of the agent")
+    card = await page.js("document.querySelector('.approval-card.agent').innerText")
+    results[f"{t}: the card says who asks, what will run, and marks the agent's words"] = "claude-code" in card and "outside KAgent" in card and "restart" in card and "The agent says (its own words, not KAgent's)" in card
+    results[f"{t}: the agent's words are plain text: no image, no link, no script ran"] = await page.js("!document.querySelector('.approval-agent-says img, .ag-says img, .approval-agent-says a, .ag-says a') && !window.__pwned") and "**service**" in card
+    results[f"{t}: the card offers Allow once and Deny and no 'Always' or 'This session'"] = "Allow once" in card and "Deny" in card and "Always" not in card and "This session" not in card
+    results[f"{t}: recent requests and the proposal are listed"] = "status" in await page.js("document.querySelector('.ag-recent').innerText") and "pending approval" in await page.js("document.querySelector('.ag-proposals').innerText")
+    await page.shot(f"card-{theme}")
+    await page.js("[...document.querySelectorAll('.approval-card.agent button')].find(b => b.textContent.trim() === 'Deny').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Deny answers the card with deny (the owner's route)"] = 'POST /api/approvals/r1 {"decision": "deny"}' in calls()
+
+    # Revoke asks first.
+    await page.js(f"{button('Revoke')}.click()")
+    await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the confirm")
+    results[f"{t}: Revoke asks first and names the token"] = "Revoke claude-code?" in await page.js("document.querySelector('.ui-confirm-backdrop').innerText") and not any(c.startswith("DELETE") for c in calls())
+    await page.js("[...document.querySelectorAll('.ui-confirm-backdrop button')].find(b => b.textContent.trim() === 'Cancel').click()")
+    await asyncio.sleep(0.2)
+    results[f"{t}: Cancel keeps the token"] = not any(c.startswith("DELETE") for c in calls())
+    await page.js(f"{button('Revoke')}.click()")
+    await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the confirm again")
+    await page.js("[...document.querySelectorAll('.ui-confirm-backdrop button')].find(b => b.textContent.trim() === 'Revoke').click()")
+    await page.until("document.body.innerText.includes('No agent has a token.')", "the empty list after the revoke")
+    results[f"{t}: confirming revokes the token (DELETE)"] = "DELETE /api/agent-tokens/a_1a2b3c4d" in calls()
+
+
+async def narrow(env, results, theme):
+    page = env.page
+    await env.size(700, 500)
+    STATE.update(tokens=[{"id": "a_1", "name": "claude-code", "createdAt": "2026-11-29T09:00:00Z", "expiresAt": None, "lastUsedAt": None, "allow": {}}], recent=[], proposals=[])
+    lib.APPROVALS[:] = []
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('.ag-token')", "the page at 700x500")
+    results[f"700x500 {theme}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"narrow-{theme}")
+
+
+async def main():
+    results = {}
+    async with Env("kagent-agents", "/tmp/kagent-v003-agents-web-shots") as env:
+        for theme in ("dark", "light"):
+            await checks(env, results, theme)
+            await narrow(env, results, theme)
+        errors = list(env.page.errors)
+        results["no console errors"] = not errors
+        if errors:
+            print("ERRORS", errors[:5])
+    return report(results)
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))
