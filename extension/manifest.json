@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "KAgent: send to KAgent",
+  "version": "0.0.3",
+  "description": "Send what you select on a page to KAgent on this machine, as a ticket, a conversation or a memory to review.",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvSdN7/BVrFDanAYDBa3tEAFrrIxnq83s3vu2QcMWbJZOOsei8GYpzZOm45lM+FG9H+YZEkufUl34z9uRu+YktSvPOmv/dl/mfqrNENofcSRz099BEHVVyczE0233FIaBybaruPqRp7FVC8PLNkVWbbw/apP+WPRSyV4Jm15/7uBYJjj5G85CTIouvpuOF7QDSqWqltlNC+05bEuLq+Iyyzl6Q4RkCYSyFj8FFBkO6uH7ecrGW+gJTaINsSGD8NS3nMSc/BT01Bj8/m+8PvuIEt782qREMXA1YYxNUKQSPicswUg4jyfcRbAQl1vLOMMo0qHvF54syUEfxAIqginU/QIDAQAB",
+  "permissions": ["contextMenus", "activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1:7878/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Send to KAgent (Alt+Shift+K)" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+K" }, "description": "Send to KAgent" }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}
