@@ -46,8 +46,9 @@ descriptions, their schemas) and what it returns is untrusted text. Everything b
   within 10 minutes it stays `failed` until the owner presses Restart. A manual Restart resets the count.
 - **End**: at the daemon's shutdown and by the kill switch (`Agent::stop_all`): TERM to the process group, KILL after 2 s. After the
   kill switch a server starts again at its next call. Removing or disabling a server ends it.
-- **State** (page, `GET /api/mcp`): `off` (disabled or master switch off), `starting`, `running`, `failed` (with the last error
-  line, which is the reason KAgent cut it off, or the last stderr line).
+- **State** (page, `GET /api/mcp`): `off` (disabled or master switch off), `idle` (enabled, not running: it starts at its next call,
+  as after the kill switch), `starting`, `running`, `failed` (with the last error line, which is the reason KAgent cut it off, or the
+  last stderr line).
 
 ## 3. The protocol (stdio)
 
@@ -72,7 +73,8 @@ A result is cut to 100000 characters with a note (`[cut: N characters]`) before 
   cannot shadow a built-in: the prefix is not one that a built-in has, and the registry looks at built-ins first.
 - **Group**: one per server, `mcp__<server>` (`tools::group_of` knows the prefix). It is not in `toolGroups`: a tool is offered
   when the master switch, the server and the tool are on (section 5). It is not in `voice.toolGroups`, `mcpToolGroups` or any
-  subagent profile by default, so voice, an outside agent and the subagents do not see it; the page does not add it either.
+  subagent profile by default, so voice, an outside agent and the subagents do not see it (`Restriction::allows`: a subagent without a group list has no MCP tool; one
+  that names the group has it); the page does not add it either.
 - **Untrusted description**: the model sees
 
   ```
