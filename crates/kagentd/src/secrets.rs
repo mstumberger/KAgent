@@ -152,6 +152,8 @@ pub const TELEGRAM: Slot = Slot { kind: TELEGRAM_KIND, id: TELEGRAM_ID, label: "
 pub const MAPS: Slot = Slot { kind: "maps", id: "places", label: "KAgent Google Maps key", file: "maps.secret" };
 /// The stock price source's data key (markets.md section 5): read-only market data, never a key that can trade.
 pub const MARKET_DATA: Slot = Slot { kind: "market-data", id: "alphavantage", label: "KAgent market data key (Alpha Vantage)", file: "market-data.secret" };
+/// The token the owner pastes for gated Hugging Face repositories (local-models.md section 10).
+pub const HF_TOKEN: Slot = Slot { kind: "hub", id: "huggingface", label: "KAgent Hugging Face token", file: "hf.secret" };
 /// The calendar's OAuth record (calendar.md section 1): client secret and refresh token, one JSON text.
 pub const CALENDAR: Slot = Slot { kind: "calendar", id: "oauth", label: "KAgent Google Calendar", file: "calendar.json" };
 

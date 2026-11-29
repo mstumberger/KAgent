@@ -40,8 +40,9 @@ pub async fn rig(gpu: Option<Gpu>, ram: u64) -> Rig {
         let m = Arc::get_mut(&mut lm).unwrap();
         m.base_override = Some(ollama.base.clone());
         m.hardware = Hardware::Fixed { gpu, ram_total_mb: ram };
-        m.dirs = super::Dirs { data: dir.path().join("data"), home: Some(dir.path().join("home").to_string_lossy().into_owned()) };
+        m.dirs = super::Dirs { config: dir.path().join("config"), data: dir.path().join("data"), home: Some(dir.path().join("home").to_string_lossy().into_owned()) };
         m.disk = super::Disk::Fixed(Some(500_000));
+        m.hub = super::hub::Hub::for_test("http://127.0.0.1:1".into(), dir.path().join("config/hf.secret"));
     }
     Rig { lm, ollama, providers, settings, events, _dir: dir }
 }

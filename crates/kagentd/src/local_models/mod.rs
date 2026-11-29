@@ -3,9 +3,13 @@
 //! models, and only when the owner asks. `fit.rs` holds the pure rules, `ollama.rs` the calls
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
+pub mod download;
+mod download_run;
+pub mod download_http;
 pub mod fit;
 pub mod gguf;
 pub mod http;
+pub mod hub;
 pub mod library;
 pub mod library_http;
 pub mod manage;
@@ -16,6 +20,8 @@ pub mod settings;
 pub mod tool;
 pub mod vision;
 
+#[cfg(test)]
+mod tests_download;
 #[cfg(test)]
 mod tests_library;
 #[cfg(test)]
@@ -99,9 +105,10 @@ pub struct Pulls {
     pub cancel: HashMap<String, CancellationToken>,
 }
 
-/// Where the module keeps its files: `<data>/models/`, and the home folder `~` reads as.
+/// Where the module keeps its files: `<config>/models/`, `<data>/models/`, and the home folder `~` reads as.
 #[derive(Debug, Clone)]
 pub struct Dirs {
+    pub config: std::path::PathBuf,
     pub data: std::path::PathBuf,
     pub home: Option<String>,
 }
@@ -110,12 +117,15 @@ impl Dirs {
     /// The daemon's own (`KAGENT_HOME` is honoured by `Paths`). Nothing is created until a click needs it.
     pub fn resolve() -> Self {
         let p = crate::paths::Paths::resolve();
-        Self { data: p.data, home: std::env::var("HOME").ok() }
+        Self { config: p.config, data: p.data, home: std::env::var("HOME").ok() }
     }
 }
 
 pub struct LocalModels {
     pub(crate) dirs: Dirs,
+    /// The Hugging Face Hub (section 10); a fake in the tests.
+    pub(crate) hub: hub::Hub,
+    pub(crate) downloads: Mutex<download::Downloads>,
     pub(crate) providers: Arc<ProviderStore>,
     pub(crate) settings: Arc<RwLock<Settings>>,
     pub(crate) events: broadcast::Sender<AgentEvent>,
@@ -129,7 +139,8 @@ pub struct LocalModels {
 
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dirs: Dirs::resolve(), providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
+        let dirs = Dirs::resolve();
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), downloads: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default.
