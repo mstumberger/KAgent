@@ -6,6 +6,7 @@ pub mod allow;
 pub mod door;
 pub mod limits;
 pub mod owner;
+pub mod read;
 pub mod routes;
 pub mod settings;
 pub mod tokens;
@@ -13,6 +14,8 @@ pub mod wrap;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_read;
 #[cfg(test)]
 mod tests_walk;
 

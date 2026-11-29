@@ -90,7 +90,6 @@ impl Tool for Fake {
     }
 }
 
-#[allow(dead_code)] // the other test files of the module use the rest
 pub struct Rig {
     pub api: Arc<AgentApi>,
     pub agent: Arc<Agent>,
@@ -121,6 +120,7 @@ pub async fn rig_with(mode: PermissionMode) -> Rig {
         Fake::read("kernel_info", &leak),
         Fake::read("read_file", "file content"),
         Fake::read("list_changes", "none"),
+        Fake::read("journal", &"a".repeat(40_000)),
         Fake::changes("systemd", "restarted"),
         Fake::changes("write_file", "written"),
         Fake::changes("undo_change", "undone"),
@@ -164,7 +164,6 @@ pub async fn rig_with(mode: PermissionMode) -> Rig {
     Rig { api, agent, settings, base, client: reqwest::Client::new(), events: rx, runs, dir }
 }
 
-#[allow(dead_code)]
 impl Rig {
     /// A token made as Settings -> Agents makes it: the owner's route.
     pub fn token(&self, name: &str) -> String {

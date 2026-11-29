@@ -1,4 +1,3 @@
-#![allow(dead_code)] // the read side that uses the rest comes with the next commit
 //! The envelope of every answer of `/api/agent/*` and the wrapping of untrusted text (agent-integration.md section 3.1).
 
 use std::sync::Arc;
