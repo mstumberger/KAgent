@@ -171,3 +171,10 @@ read-only whatever their profile says, and the read-only refusal does not apply 
   mutating); the limit of 5 turns on notifications alone.
 - Background tasks: the output cap keeps the tail; the limit of 20; stop-all kills
   `sleep 60`.
+
+## 11. The brief and the answer (v0.0.3)
+
+`agent_run` builds the job through `Brief` (goal, what is known with sources, what done means, constraints, what to return, budget;
+`agent-loop.md` F). `done_when` is needed: a call without it is `not_done` and starts nothing. The subagent ends with Result,
+Verified, Not verified and Open questions; the parent reads them as the parts of `End.returned` (`not stated` where a part is missing),
+and the raw text stays in `End.output`.

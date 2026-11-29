@@ -263,3 +263,10 @@ Scripted model (no network): the definition and plan parsers, each path of 3.3 (
 rounds then each owner choice; a worker that fails; a worker that asks; stop in each state; restart in each state), the
 parallel limit, the mailbox, the tools' refusals outside a worker, the ticket sync, the API functions; the headless suite
 `scripts/test-runs-web.py`; a gated test (`KAGENT_IT=1`, Ollama `qwen2.5:7b-instruct`) that runs `plan-only` on a trivial goal.
+
+## 11. The brief of a worker (v0.0.3)
+
+The planner, the implementer and the reviewer are briefed with the same template as `agent_run` (`prompts.rs` through `Brief`):
+the task's `done_when` lines are "what done means"; a task with none fails its worker with the refusal text. The implementer (a
+subagent or a coder step) returns the four parts; the reviewer is told them, `Verified: not stated` included. The planner and the
+reviewer keep their JSON as "what to return". See `agent-loop.md` F.
