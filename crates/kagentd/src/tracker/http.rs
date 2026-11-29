@@ -37,6 +37,42 @@ pub async fn resume(State(st): State<Arc<AppState>>) -> Json<Value> {
     Json(st.tracker.view().await)
 }
 
+/// `POST /api/tracker/record-now`: record outside the work hours until midnight.
+pub async fn record_now(State(st): State<Arc<AppState>>) -> Json<Value> {
+    st.tracker.record_now().await;
+    Json(st.tracker.view().await)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ForgetBody {
+    pub minutes: u32,
+}
+
+/// `POST /api/tracker/forget {minutes}`: "forget the last N minutes".
+pub async fn forget(State(st): State<Arc<AppState>>, Json(body): Json<ForgetBody>) -> ApiResult<Json<Value>> {
+    st.tracker.forget(body.minutes).await.map(Json).map_err(bad_request)
+}
+
+#[derive(Deserialize)]
+pub struct ConfirmQuery {
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// `DELETE /api/tracker/activities?confirm=true`: delete everything.
+pub async fn delete_all(State(st): State<Arc<AppState>>, Query(q): Query<ConfirmQuery>) -> ApiResult<Json<Value>> {
+    st.tracker.delete_all(q.confirm).await.map(Json).map_err(bad_request)
+}
+
+/// `DELETE /api/tracker/activities/{id}`: 404 when there is none.
+pub async fn delete_one(State(st): State<Arc<AppState>>, axum::extract::Path(id): axum::extract::Path<i64>) -> ApiResult<Json<Value>> {
+    match st.tracker.delete(id).await.map_err(bad_request)? {
+        true => Ok(Json(serde_json::json!({"deleted": id}))),
+        false => Err(crate::server::not_found(format!("no activity {id}"))),
+    }
+}
+
 #[derive(Deserialize)]
 pub struct DayQuery {
     /// `YYYY-MM-DD`, local; none: today.

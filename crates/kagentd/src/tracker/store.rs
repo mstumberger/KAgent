@@ -73,6 +73,34 @@ impl Store {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Forgets the last `minutes` before `now`: the activities that started inside them go, one that began before them is cut to where
+    /// they begin. `(deleted, cut)`.
+    pub fn forget_last(&self, now: i64, minutes: u32) -> anyhow::Result<(usize, usize)> {
+        let from = now - i64::from(minutes) * 60;
+        let c = self.conn.lock().unwrap();
+        let deleted = c.execute("DELETE FROM activities WHERE start >= ?1", params![from])?;
+        let cut = c.execute("UPDATE activities SET end=?1 WHERE end > ?1 AND start < ?1", params![from])?;
+        Ok((deleted, cut))
+    }
+
+    /// Deletes what ended before `before`.
+    pub fn prune(&self, before: i64) -> anyhow::Result<usize> {
+        Ok(self.conn.lock().unwrap().execute("DELETE FROM activities WHERE end < ?1", params![before])?)
+    }
+
+    /// Deletes one activity; whether there was one.
+    pub fn delete(&self, id: i64) -> anyhow::Result<bool> {
+        Ok(self.conn.lock().unwrap().execute("DELETE FROM activities WHERE id=?1", params![id])? > 0)
+    }
+
+    /// Empties the store.
+    pub fn clear(&self) -> anyhow::Result<usize> {
+        let c = self.conn.lock().unwrap();
+        let n = c.execute("DELETE FROM activities", [])?;
+        let _ = c.execute_batch("VACUUM");
+        Ok(n)
+    }
+
     pub fn meta(&self, key: &str) -> Option<String> {
         self.conn.lock().unwrap().query_row("SELECT value FROM meta WHERE key=?1", params![key], |r| r.get(0)).ok()
     }
