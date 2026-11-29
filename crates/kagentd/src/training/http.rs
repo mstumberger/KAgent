@@ -56,6 +56,25 @@ pub async fn env_cancel(State(st): State<Arc<AppState>>) -> ApiResult<Response> 
     Ok((StatusCode::ACCEPTED, Json(json!({"env": st.training.env_view()}))).into_response())
 }
 
+/// `POST /api/training/runs/<id>/use {job}`: the owner gives an offered model a job. `fast` is the fast model; `subagent:<name>` is a profile of
+/// his. Nothing is switched by itself.
+pub async fn use_model(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    checked(&id)?;
+    let (name, model_ref) = st.training.offered_ref(&id).map_err(http_error)?;
+    let job = body.get("job").and_then(Value::as_str).unwrap_or("");
+    match job.split_once(':') {
+        None if job == "fast" => {
+            crate::settings_apply::apply(&st, json!({"fastModel": model_ref})).await?;
+        }
+        Some(("subagent", profile)) => {
+            crate::subagents::http::put(&st.subagents.profiles, profile, &json!({"model": model_ref}), |r| st.providers.resolve(r).is_ok()).await?;
+        }
+        Some(("coder", _)) => return Err(bad_request("a coder profile has no model setting on this version: the profiles of the coders are built in")),
+        _ => return Err(bad_request("job is `fast` or `subagent:<profile>`")),
+    }
+    Ok(ok_json(json!({"job": job, "model": model_ref, "name": name})))
+}
+
 /// `POST /api/training/runs {config}`: 201 with the run.
 pub async fn start(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let config: RunConfig = serde_json::from_value(body.get("config").cloned().unwrap_or(body)).map_err(|e| bad_request(format!("not a run config: {e}")))?;

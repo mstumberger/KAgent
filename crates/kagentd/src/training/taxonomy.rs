@@ -60,12 +60,18 @@ impl Taxonomy {
         self.concepts.iter().find(|c| c.id == id).map(|c| c.name.as_str()).unwrap_or(id)
     }
 
-    pub fn testable(&self, task_type: &str) -> bool {
-        self.task_types.iter().find(|t| t.id == task_type).is_some_and(|t| t.testable)
-    }
-
     pub fn note(&self, task_type: &str) -> &str {
         self.task_types.iter().find(|t| t.id == task_type).map(|t| t.note.as_str()).unwrap_or("")
+    }
+
+    /// What the page shows of the area: its name, the concepts by group, the task types, the sizes of the rest.
+    pub fn summary(&self) -> serde_json::Value {
+        serde_json::json!({
+            "language": self.language, "label": self.label,
+            "concepts": self.concepts.iter().map(|c| serde_json::json!({"id": c.id, "name": c.name, "group": c.group})).collect::<Vec<_>>(),
+            "taskTypes": self.task_types.iter().map(|t| serde_json::json!({"id": t.id, "testable": t.testable})).collect::<Vec<_>>(),
+            "difficulties": self.difficulties, "domains": self.domains.len(),
+        })
     }
 
     /// The ids of the held-out concepts: `ceil(15 %)` of them, at least 1 and at most a third, picked by the seed.
@@ -140,7 +146,10 @@ mod tests {
         assert_eq!((t.language.as_str(), t.label.as_str(), t.schema_version), ("rust", "Rust", 1));
         assert!(t.concepts.len() >= 20 && t.domains.len() == 18 && t.difficulties.len() == 3);
         assert!(t.concepts.iter().all(|c| !c.group.is_empty()));
-        assert!(t.testable("implement") && !t.testable("explain") && !t.note("fix_bug").is_empty());
+        let testable = |id: &str| t.task_types.iter().find(|x| x.id == id).unwrap().testable;
+        assert!(testable("implement") && !testable("explain") && !t.note("fix_bug").is_empty());
+        assert_eq!(t.summary()["concepts"].as_array().unwrap().len(), t.concepts.len());
+        assert_eq!(t.summary()["language"], "rust");
         assert!(shipped("cobol").is_none());
         let ids: BTreeSet<&str> = t.concepts.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids.len(), t.concepts.len(), "concept ids are unique");
@@ -187,7 +196,7 @@ mod tests {
         let cells = t.sample(200, 3);
         let h: Vec<&Cell> = cells.iter().filter(|c| c.heldout).collect();
         assert!(h.len() >= 25 && h.len() <= 32, "about 15 %: {}", h.len());
-        assert!(h.iter().all(|c| held.contains(&c.concept) && t.testable(&c.task_type)));
+        assert!(h.iter().all(|c| held.contains(&c.concept) && t.task_types.iter().find(|x| x.id == c.task_type).unwrap().testable));
         assert!(cells.iter().filter(|c| !c.heldout).all(|c| !held.contains(&c.concept)), "by concept: a train cell never uses a held-out concept");
         assert!(!cells[0].heldout);
     }

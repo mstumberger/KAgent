@@ -62,7 +62,10 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<ka
             }
             match ctx.gate.admit(Instant::now(), tokens_of(prompts::SYSTEM, messages)) {
                 Admit::Go(t) => break t,
-                Admit::Paused(_) => return Err(Failure::Stopped),
+                Admit::Paused(p) => {
+                    ctx.hub.store.log(&ctx.id, &format!("no more requests: {}", p.message));
+                    return Err(Failure::Stopped);
+                }
                 Admit::Wait(d) => {
                     tokio::select! {
                         _ = tokio::time::sleep(d.min(Duration::from_secs(5))) => {}

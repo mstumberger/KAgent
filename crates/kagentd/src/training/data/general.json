@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "tasks": [
+  {
+   "id": "reverse-words",
+   "concept": "slices-strings",
+   "instruction": "Write `pub fn reverse_words(s: &str) -> String` that returns the words of `s` in reverse order, separated by one space. Words are separated by any white space; leading, trailing and repeated white space is dropped. An empty or blank input gives an empty string.",
+   "solution": "pub fn reverse_words(s: &str) -> String {\n    s.split_whitespace().rev().collect::<Vec<_>>().join(\" \")\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn reverses() {\n        assert_eq!(reverse_words(\"the quick  brown fox\"), \"fox brown quick the\");\n        assert_eq!(reverse_words(\"  one \"), \"one\");\n        assert_eq!(reverse_words(\"   \"), \"\");\n    }\n}"
+  },
+  {
+   "id": "palindrome",
+   "concept": "slices-strings",
+   "instruction": "Write `pub fn is_palindrome(s: &str) -> bool` that is true when `s` reads the same forwards and backwards, looking only at letters and digits and ignoring case. The empty string is a palindrome.",
+   "solution": "pub fn is_palindrome(s: &str) -> bool {\n    let cleaned: Vec<char> = s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect();\n    cleaned.iter().eq(cleaned.iter().rev())\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn checks() {\n        assert!(is_palindrome(\"A man, a plan, a canal: Panama\"));\n        assert!(!is_palindrome(\"hello\"));\n        assert!(is_palindrome(\"\"));\n        assert!(is_palindrome(\"No 'x' in Nixon\"));\n    }\n}"
+  },
+  {
+   "id": "fizzbuzz",
+   "concept": "iterators-closures",
+   "instruction": "Write `pub fn fizzbuzz(n: u32) -> Vec<String>` that returns the numbers 1 to `n` as strings, but \"Fizz\" for multiples of 3, \"Buzz\" for multiples of 5 and \"FizzBuzz\" for multiples of both. `n` of 0 gives an empty list.",
+   "solution": "pub fn fizzbuzz(n: u32) -> Vec<String> {\n    (1..=n)\n        .map(|i| match (i % 3, i % 5) {\n            (0, 0) => \"FizzBuzz\".to_string(),\n            (0, _) => \"Fizz\".to_string(),\n            (_, 0) => \"Buzz\".to_string(),\n            _ => i.to_string(),\n        })\n        .collect()\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn counts() {\n        let v = fizzbuzz(15);\n        assert_eq!(v[0], \"1\");\n        assert_eq!(v[2], \"Fizz\");\n        assert_eq!(v[4], \"Buzz\");\n        assert_eq!(v[14], \"FizzBuzz\");\n        assert!(fizzbuzz(0).is_empty());\n    }\n}"
+  },
+  {
+   "id": "gcd",
+   "concept": "core",
+   "instruction": "Write `pub fn gcd(a: u64, b: u64) -> u64` that returns the greatest common divisor of `a` and `b`. `gcd(0, n)` is `n` and `gcd(0, 0)` is 0.",
+   "solution": "pub fn gcd(a: u64, b: u64) -> u64 {\n    let (mut a, mut b) = (a, b);\n    while b != 0 {\n        (a, b) = (b, a % b);\n    }\n    a\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn divides() {\n        assert_eq!(gcd(48, 18), 6);\n        assert_eq!(gcd(0, 7), 7);\n        assert_eq!(gcd(7, 0), 7);\n        assert_eq!(gcd(0, 0), 0);\n        assert_eq!(gcd(17, 13), 1);\n    }\n}"
+  },
+  {
+   "id": "word-count",
+   "concept": "collections",
+   "instruction": "Write `pub fn word_count(text: &str) -> std::collections::HashMap<String, usize>` that counts how often each word occurs in `text`. Words are separated by white space and compared in lower case.",
+   "solution": "use std::collections::HashMap;\n\npub fn word_count(text: &str) -> HashMap<String, usize> {\n    let mut counts = HashMap::new();\n    for w in text.split_whitespace() {\n        *counts.entry(w.to_lowercase()).or_insert(0) += 1;\n    }\n    counts\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn counts() {\n        let m = word_count(\"the cat The dog  the\");\n        assert_eq!(m[\"the\"], 3);\n        assert_eq!(m[\"cat\"], 1);\n        assert_eq!(m.len(), 3);\n        assert!(word_count(\"\").is_empty());\n    }\n}"
+  },
+  {
+   "id": "flatten",
+   "concept": "iterators-closures",
+   "instruction": "Write `pub fn flatten(v: Vec<Vec<i32>>) -> Vec<i32>` that joins the inner lists into one list, in order.",
+   "solution": "pub fn flatten(v: Vec<Vec<i32>>) -> Vec<i32> {\n    v.into_iter().flatten().collect()\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn joins() {\n        assert_eq!(flatten(vec![vec![1, 2], vec![], vec![3]]), vec![1, 2, 3]);\n        assert!(flatten(vec![]).is_empty());\n    }\n}"
+  },
+  {
+   "id": "parse-kv",
+   "concept": "result-option",
+   "instruction": "Write `pub fn parse_kv(line: &str) -> Option<(String, String)>` that splits a line `key=value` at the first `=`, trims both parts, and returns them. It returns `None` when there is no `=` or the key is empty after trimming.",
+   "solution": "pub fn parse_kv(line: &str) -> Option<(String, String)> {\n    let (k, v) = line.split_once('=')?;\n    let k = k.trim();\n    if k.is_empty() {\n        return None;\n    }\n    Some((k.to_string(), v.trim().to_string()))\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn parses() {\n        assert_eq!(parse_kv(\" a = b=c \"), Some((\"a\".to_string(), \"b=c\".to_string())));\n        assert_eq!(parse_kv(\"k=\"), Some((\"k\".to_string(), String::new())));\n        assert_eq!(parse_kv(\"nothing\"), None);\n        assert_eq!(parse_kv(\" =x\"), None);\n    }\n}"
+  },
+  {
+   "id": "sorted-unique",
+   "concept": "collections",
+   "instruction": "Write `pub fn sorted_unique(v: Vec<i32>) -> Vec<i32>` that returns the values of `v` in ascending order with duplicates removed.",
+   "solution": "pub fn sorted_unique(mut v: Vec<i32>) -> Vec<i32> {\n    v.sort_unstable();\n    v.dedup();\n    v\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sorts() {\n        assert_eq!(sorted_unique(vec![3, 1, 3, 2, 1]), vec![1, 2, 3]);\n        assert!(sorted_unique(vec![]).is_empty());\n        assert_eq!(sorted_unique(vec![-1, -1]), vec![-1]);\n    }\n}"
+  },
+  {
+   "id": "max-subarray",
+   "concept": "iterators-closures",
+   "instruction": "Write `pub fn max_subarray(v: &[i32]) -> i32` that returns the largest sum of a non-empty run of neighbouring elements of `v`. An empty slice gives 0.",
+   "solution": "pub fn max_subarray(v: &[i32]) -> i32 {\n    let Some((&first, rest)) = v.split_first() else { return 0 };\n    let (mut best, mut here) = (first, first);\n    for &x in rest {\n        here = x.max(here + x);\n        best = best.max(here);\n    }\n    best\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn sums() {\n        assert_eq!(max_subarray(&[-2, 1, -3, 4, -1, 2, 1, -5, 4]), 6);\n        assert_eq!(max_subarray(&[-3, -1, -2]), -1);\n        assert_eq!(max_subarray(&[]), 0);\n        assert_eq!(max_subarray(&[5]), 5);\n    }\n}"
+  },
+  {
+   "id": "caesar",
+   "concept": "slices-strings",
+   "instruction": "Write `pub fn caesar(s: &str, shift: u8) -> String` that moves every ASCII letter forward by `shift` places in the alphabet (wrapping from z to a, keeping its case) and leaves every other character as it is.",
+   "solution": "pub fn caesar(s: &str, shift: u8) -> String {\n    let shift = shift % 26;\n    s.chars()\n        .map(|c| match c {\n            'a'..='z' => (((c as u8 - b'a' + shift) % 26) + b'a') as char,\n            'A'..='Z' => (((c as u8 - b'A' + shift) % 26) + b'A') as char,\n            _ => c,\n        })\n        .collect()\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn shifts() {\n        assert_eq!(caesar(\"abc xyz\", 3), \"def abc\");\n        assert_eq!(caesar(\"Hello, World!\", 13), \"Uryyb, Jbeyq!\");\n        assert_eq!(caesar(\"abc\", 26), \"abc\");\n        assert_eq!(caesar(\"abc\", 0), \"abc\");\n    }\n}"
+  },
+  {
+   "id": "stack",
+   "concept": "structs-enums",
+   "instruction": "Write a generic `pub struct Stack<T>` with `pub fn new() -> Self`, `pub fn push(&mut self, item: T)`, `pub fn pop(&mut self) -> Option<T>`, `pub fn peek(&self) -> Option<&T>`, `pub fn len(&self) -> usize` and `pub fn is_empty(&self) -> bool`. It is last in, first out.",
+   "solution": "pub struct Stack<T> {\n    items: Vec<T>,\n}\n\nimpl<T> Default for Stack<T> {\n    fn default() -> Self {\n        Self::new()\n    }\n}\n\nimpl<T> Stack<T> {\n    pub fn new() -> Self {\n        Self { items: Vec::new() }\n    }\n    pub fn push(&mut self, item: T) {\n        self.items.push(item);\n    }\n    pub fn pop(&mut self) -> Option<T> {\n        self.items.pop()\n    }\n    pub fn peek(&self) -> Option<&T> {\n        self.items.last()\n    }\n    pub fn len(&self) -> usize {\n        self.items.len()\n    }\n    pub fn is_empty(&self) -> bool {\n        self.items.is_empty()\n    }\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn lifo() {\n        let mut s = Stack::new();\n        assert!(s.is_empty() && s.pop().is_none() && s.peek().is_none());\n        s.push(1);\n        s.push(2);\n        assert_eq!((s.len(), s.peek()), (2, Some(&2)));\n        assert_eq!(s.pop(), Some(2));\n        assert_eq!(s.pop(), Some(1));\n        assert!(s.is_empty());\n    }\n}"
+  },
+  {
+   "id": "binary-search",
+   "concept": "slices-strings",
+   "instruction": "Write `pub fn binary_search(v: &[i32], target: i32) -> Option<usize>` that returns the index of `target` in the sorted slice `v` (any index when it occurs more than once), or `None` when it is not there. Do not use the standard library's own search.",
+   "solution": "pub fn binary_search(v: &[i32], target: i32) -> Option<usize> {\n    let (mut lo, mut hi) = (0, v.len());\n    while lo < hi {\n        let mid = lo + (hi - lo) / 2;\n        match v[mid].cmp(&target) {\n            std::cmp::Ordering::Equal => return Some(mid),\n            std::cmp::Ordering::Less => lo = mid + 1,\n            std::cmp::Ordering::Greater => hi = mid,\n        }\n    }\n    None\n}",
+   "tests": "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn finds() {\n        let v = [1, 3, 5, 7, 9, 11];\n        assert_eq!(binary_search(&v, 7), Some(3));\n        assert_eq!(binary_search(&v, 1), Some(0));\n        assert_eq!(binary_search(&v, 11), Some(5));\n        assert_eq!(binary_search(&v, 4), None);\n        assert_eq!(binary_search(&[], 1), None);\n    }\n}"
+  }
+ ]
+}

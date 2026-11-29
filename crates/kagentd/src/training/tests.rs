@@ -166,3 +166,36 @@ async fn the_overview_says_what_the_validator_has_and_what_it_lacks() {
     assert_eq!(v["validator"]["cargoMissing"], "no cargo was found");
     assert_eq!((v["window"]["from"].as_str(), v["window"]["to"].as_str()), (Some("23:00"), Some("07:00")));
 }
+
+/// No tool of the agent starts, resumes or changes a run: the module is named only by the daemon's wiring, the routes, the settings and the
+/// model library's "trained here" tag (training.md section 1).
+#[test]
+fn no_tool_reaches_the_training_module() {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    walk(&root.join("src"), &mut files);
+    walk(&root.join("../kagent-core/src"), &mut files);
+    let allowed = ["src/training/", "src/main.rs", "src/server.rs", "src/settings.rs", "src/settings_tool/keys.rs", "src/settings_tool/tests.rs", "src/local_models/library.rs", "src/ui.rs"];
+    let mut offenders = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(root).unwrap_or(&f).display().to_string();
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        if (text.contains("training::") || text.contains("Training::")) && !allowed.iter().any(|a| rel.starts_with(a) || rel == *a) {
+            offenders.push(rel);
+        }
+    }
+    assert!(offenders.is_empty(), "these files name the training module: {offenders:?}");
+    // And no tool is called anything like it.
+    let tools = std::fs::read_to_string(root.join("../kagent-core/src/tools/mod.rs")).unwrap_or_default();
+    assert!(!tools.contains("\"training"), "a tool named training");
+}

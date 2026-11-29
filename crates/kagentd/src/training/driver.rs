@@ -39,7 +39,12 @@ pub(crate) async fn drive(hub: Arc<Training>, live: Arc<Live>, id: String) {
                         s.state = RunState::Done;
                         s.stage = None;
                     });
-                    hub.notify(&id, "info", format!("The training run {id} is done"));
+                    let offered = hub.state(&id).and_then(|s| s.model).filter(|m| m.offered);
+                    let label = hub.store.config(&id).map(|c| c.name).unwrap_or_default();
+                    match offered {
+                        Some(_) => hub.notify(&id, "info", format!("The model {label} beats its base: it can be used for a job (Settings, Training)")),
+                        None => hub.notify(&id, "info", format!("The training run {label} is done; the model was not offered (see the numbers on the Training page)")),
+                    }
                     return;
                 }
             },
@@ -125,7 +130,7 @@ async fn run_stage(hub: &Arc<Training>, live: &Arc<Live>, id: &str, stage: Stage
         },
         Stage::Validating => super::validate::run(hub, live, id).await,
         Stage::Training => super::trainer::run(hub, live, id).await,
-        _ => StageEnd::Done,
+        Stage::Evaluating => super::eval::run(hub, live, id).await,
     }
 }
 

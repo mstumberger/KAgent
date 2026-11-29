@@ -23,6 +23,7 @@ impl Training {
                 "requireClippy": env.require_clippy,
             },
             "window": {"from": cfg.window_from, "to": cfg.window_to},
+            "taxonomy": super::taxonomy::shipped("rust").map(|t| t.summary()),
             "students": super::students::view(card.as_ref()),
             "env": self.env_view(),
             "card": {"loaded": loaded, "vramTotalMb": vram.map(|v| v.0), "vramFreeMb": vram.map(|v| v.1), "now": now, "inWindow": super::card::in_window(now, &cfg.window_from, &cfg.window_to)},

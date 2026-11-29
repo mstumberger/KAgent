@@ -115,6 +115,18 @@ impl Training {
         Ok(())
     }
 
+    /// The model ref of a run's model, when the run offers it: registered with the local runtime and better than its base.
+    pub fn offered_ref(&self, id: &str) -> Outcome<(String, String)> {
+        let s = self.state(id).ok_or_else(|| Refusal::Missing(format!("no run {id}")))?;
+        let m = s.model.ok_or_else(|| Refusal::Conflict("this run made no model".into()))?;
+        if !m.offered {
+            return Err(Refusal::Conflict(format!("this model is not offered: {}", m.reasons.join("; "))));
+        }
+        let name = m.ollama_name.ok_or_else(|| Refusal::Conflict("this model is not registered with the local runtime".into()))?;
+        let model_ref = self.host.ref_of(&name).ok_or_else(|| Refusal::Conflict(format!("the providers do not list {name}")))?;
+        Ok((name, model_ref))
+    }
+
     /// `DELETE /runs/<id>`: the folder of a run that is not going.
     pub fn remove(&self, id: &str) -> Outcome<()> {
         let s = self.state(id).ok_or_else(|| Refusal::Missing(format!("no run {id}")))?;

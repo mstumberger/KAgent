@@ -254,6 +254,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/training/env/setup", post(crate::training::http::env_setup).delete(crate::training::http::env_cancel))
         .route("/training/runs", post(crate::training::http::start))
         .route("/training/runs/{id}", get(crate::training::http::run).delete(crate::training::http::remove))
+        .route("/training/runs/{id}/use", post(crate::training::http::use_model))
         .route("/training/runs/{id}/pause", post(crate::training::http::pause))
         .route("/training/runs/{id}/resume", post(crate::training::http::resume))
         .route("/training/runs/{id}/cancel", post(crate::training::http::cancel))
