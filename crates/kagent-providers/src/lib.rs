@@ -6,6 +6,7 @@ pub mod client;
 pub mod config;
 pub mod discovery;
 pub mod embeddings;
+pub mod images;
 pub mod listing;
 pub mod local;
 pub mod routing;
