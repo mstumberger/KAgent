@@ -19,7 +19,6 @@ use crate::tools::undo::run_undo;
 
 pub(super) struct World {
     pub(super) _d: tempfile::TempDir,
-    #[allow(dead_code)] // used by tests_never.rs
     pub(super) root: PathBuf,
     pub(super) env: Env,
     pub(super) ctx: ToolContext,
@@ -40,7 +39,7 @@ pub(super) fn world() -> World {
 }
 
 /// A runner that records what it was asked and answers with nothing.
-pub(super) struct Rec(Mutex<Vec<Vec<String>>>);
+pub(super) struct Rec(pub(super) Mutex<Vec<Vec<String>>>);
 
 #[async_trait]
 impl Runner for Rec {
@@ -54,7 +53,6 @@ pub(super) fn plan(items: Vec<Item>) -> Plan {
     Plan { id: "test".into(), items, kept: vec![] }
 }
 
-#[allow(dead_code)] // used by tests_never.rs
 pub(super) fn age(path: &Path, secs: u64) {
     let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
     std::fs::File::options().write(true).open(path).unwrap().set_modified(t).unwrap();
@@ -64,7 +62,6 @@ pub(super) async fn run(w: &World, items: Vec<Item>, named: &[PathBuf]) -> Vec<O
     execute(&plan(items), &w.env, &w.ctx, &Rec(Default::default()), named).await
 }
 
-#[allow(dead_code)] // used by tests_never.rs
 pub(super) fn skipped(o: &Outcome) -> bool {
     matches!(o, Outcome::Skipped { .. })
 }
