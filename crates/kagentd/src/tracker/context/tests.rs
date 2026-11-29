@@ -25,6 +25,16 @@ fn the_project_of_an_ide_title_for_each_ide() {
 }
 
 #[test]
+fn a_call_is_told_by_the_window() {
+    for (class, title) in [("zoom", "Zoom Meeting"), ("brave-browser", "Meet - abc-defg-hij - Brave"), ("slack", "Huddle with Ana - Slack"), ("firefox", "Daily | Microsoft Teams meeting - Firefox")] {
+        assert!(is_call(class, title), "{class}: {title}");
+    }
+    for (class, title) in [("code", "main.rs - KAgent - Visual Studio Code"), ("slack", "#team-be - Slack"), ("brave-browser", "Meet the team - Company blog - Brave")] {
+        assert!(!is_call(class, title), "{class}: {title}");
+    }
+}
+
+#[test]
 fn terminals_are_known_by_class() {
     for c in ["konsole", "Alacritty", "kitty", "gnome-terminal-server", "org.wezfurlong.wezterm", "xterm"] {
         assert!(is_terminal(c), "{c}");

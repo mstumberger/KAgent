@@ -1,5 +1,6 @@
 //! The tracker on a fake desktop: a script of windows, idle times and locks, and a clock the tests move.
 
+mod attend;
 mod engine;
 mod scope;
 
@@ -67,6 +68,33 @@ impl Source for Fake {
     async fn window(&self) -> Result<Option<Focused>, String> {
         self.read("window");
         self.scene().window
+    }
+}
+
+/// The daemon's side, scripted: the in-progress tickets by folder, and what was notified and said.
+#[derive(Default)]
+pub struct FakeEnv {
+    pub progress: Mutex<Vec<(String, String)>>,
+    pub notes: Mutex<Vec<(String, String)>>,
+    pub said: Mutex<Vec<String>>,
+    /// Whether something can speak (a live session or a text-to-speech provider).
+    pub voice: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl super::env::Env for FakeEnv {
+    fn in_progress(&self, folder: &str) -> Option<String> {
+        self.progress.lock().unwrap().iter().find(|(f, _)| std::path::Path::new(folder).starts_with(f)).map(|(_, k)| k.clone())
+    }
+    async fn notify(&self, title: &str, body: &str, _urgency: crate::notify::Urgency) {
+        self.notes.lock().unwrap().push((title.into(), body.into()));
+    }
+    async fn say(&self, text: &str) -> bool {
+        if !self.voice.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        self.said.lock().unwrap().push(text.into());
+        true
     }
 }
 

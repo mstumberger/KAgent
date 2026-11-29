@@ -84,6 +84,21 @@ function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
               {toast.action.label}
             </button>
           )}
+          {toast.actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              className="toast-link toast-action"
+              onClick={() => {
+                api.post(a.path, a.body).then(
+                  () => dismiss(toast.id),
+                  (e) => notify(`${a.label} failed: ${e instanceof Error ? e.message : String(e)}`),
+                );
+              }}
+            >
+              {a.label}
+            </button>
+          ))}
           {open && (
             <button
               type="button"

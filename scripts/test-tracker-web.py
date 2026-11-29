@@ -10,7 +10,7 @@ screenshots go to /tmp/kagent-v003-tracker-web-shots/. Run from the repo root wi
 the two port variables."""
 import asyncio, json, sys, time
 import picker_web_lib as lib
-from picker_web_lib import Env, calls, report
+from picker_web_lib import Env, calls, report, ticket
 
 HASH = "&view=settings&section=time-tracker"
 NOW = int(time.time())
@@ -31,8 +31,8 @@ def day():
     a = [act(1, NOW - 7200, NOW - 5400), act(2, NOW - 5400, NOW - 4800, app="konsole", title="cargo test - Konsole")]
     b = [act(3, NOW - 3000, NOW - 2400, kind="outside")]
     return {"date": "2026-11-30", "workSeconds": 2400, "blocks": [
-        {"start": a[0]["start"], "end": a[1]["end"], "seconds": 2400, "kind": "work", "project": "kagent", "folder": "", "branch": "KA-31-tracker", "activities": a},
-        {"start": b[0]["start"], "end": b[0]["end"], "seconds": 600, "kind": "outside", "project": "", "folder": "", "branch": "", "activities": b}]}
+        {"start": a[0]["start"], "end": a[1]["end"], "seconds": 2400, "kind": "work", "project": "kagent", "folder": "", "branch": "KA-31-tracker", "ticket": "KA-31", "source": "branch", "notWork": False, "activities": a},
+        {"start": b[0]["start"], "end": b[0]["end"], "seconds": 600, "kind": "outside", "project": "", "folder": "", "branch": "", "ticket": None, "source": None, "notWork": False, "activities": b}]}
 
 
 STATE = {"view": view(), "day": day()}
@@ -69,6 +69,18 @@ def route(method, path, body):
         lib.CALLS.append("DELETE /api/tracker/activities?confirm=true")
         STATE["day"] = {"date": "2026-11-30", "workSeconds": 0, "blocks": []}
         return 200, {"deleted": 3}
+    if path == "/api/tracker/current" and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body, sort_keys=True)}")
+        key = (body or {}).get("ticket")
+        if key and "-" not in key:
+            return 400, {"error": {"code": "invalid_input", "message": "a ticket key looks like KA-31 or CYB-1234"}}
+        STATE["view"] = view(currentTicket={"key": key.upper(), "since": NOW} if key else None)
+        return 200, STATE["view"]
+    if path == "/api/tracker/answer" and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+        return 200, {"answered": body["id"]}
+    if path.startswith("/api/tracker/ticket/") and method == "GET":
+        return 200, {"key": path.rsplit("/", 1)[1], "date": "2026-11-30", "seconds": 3900, "blocks": []}
     if path == "/api/settings" and method == "PUT" and "tracker" in (body or {}):
         lib.CALLS.append(f"PUT /api/settings {json.dumps(body, sort_keys=True)}")
         lib.merge(lib.STUB["settings"].setdefault("tracker", {}), body["tracker"])
@@ -91,13 +103,13 @@ async def emit(page, ev):
     await asyncio.sleep(0.3)
 
 
-async def open_page(env, theme, w, h, query="", hash="", ready=None, settings=None, **view_kw):
+async def open_page(env, theme, w, h, query="", hash="", ready=None, settings=None, cfg=None, **view_kw):
     STATE["view"], STATE["day"] = view(**view_kw), day()
     lib.STUB["settings"].pop("tracker", None)
     if settings is not None:
         lib.STUB["settings"]["tracker"] = settings
     await env.size(w, h)
-    await env.open(theme, query=query, hash=hash, ready=ready)
+    await env.open(theme, query=query, hash=hash, ready=ready, **(cfg or {}))
 
 
 async def chip_checks(env, results, theme):
@@ -245,6 +257,77 @@ async def page_checks(env, results, theme):
     results[f"{t}: Today is empty after it"] = True
 
 
+TICKETS = [ticket("KA-31", "The time tracker", "in_progress", priority="high"), ticket("KA-2", "Review the usage card", "todo")]
+PROJECTS = [{"id": "inbox", "path": None, "name": "Inbox", "prefix": "IN", "count": 0}, {"id": "kagent-1", "path": "/home/me/code/kagent", "name": "kagent", "prefix": "KA", "count": 2}]
+Q = {"id": "q1-5", "ticket": "KA-31", "text": "You seem to be on KA-31 now. Switch the timer?"}
+
+
+def question_event():
+    body = lambda a: {"id": Q["id"], "answer": a}
+    return {"type": "notice", "level": "info", "text": Q["text"], "key": "tracker:switch", "kind": "info", "ms": 600000,
+            "actions": [{"label": "Switch", "path": "/api/tracker/answer", "body": body("switch")}, {"label": "Stay", "path": "/api/tracker/answer", "body": body("stay")},
+                        {"label": "Not work", "path": "/api/tracker/answer", "body": body("notwork")}]}
+
+
+async def k2_checks(env, results, theme):
+    page = env.page
+    t = f"{theme}/1200x820 K2"
+    await open_page(env, theme, 1200, 820, settings={"enabled": True}, currentTicket={"key": "KA-30", "since": NOW})
+    await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
+    results[f"{t}: the chip shows the current ticket"] = await page.js("document.querySelector('.tracker-ticket')?.textContent === 'KA-30'") and "on KA-30" in await page.js(f"document.querySelector('{CHIP} button').getAttribute('aria-label')")
+    for label, answer in (("Switch", "switch"), ("Stay", "stay"), ("Not work", "notwork")):
+        await emit(page, question_event())
+        await page.until("!!document.querySelector('.toast')", "the question")
+        if label == "Switch":
+            buttons = await page.js("[...document.querySelectorAll('.toast .toast-action')].map(b => b.textContent.trim())")
+            results[f"{t}: the question is a notice with the buttons Switch, Stay and Not work"] = buttons == ["Switch", "Stay", "Not work"] and Q["text"] in await page.js("document.querySelector('.toast').innerText")
+            await page.shot(f"question-{theme}")
+        await page.js(f"[...document.querySelectorAll('.toast .toast-action')].find(b => b.textContent.trim() === {json.dumps(label)}).click()")
+        await page.until("!document.querySelector('.toast')", f"the toast closed after {label}")
+        results[f"{t}: {label} posts the answer {answer} for the question and closes the toast"] = f'POST /api/tracker/answer {{"answer": "{answer}", "id": "q1-5"}}' in calls()
+    await emit(page, question_event())
+    await asyncio.sleep(7)
+    results[f"{t}: the question stays longer than an info toast (no answer is no change)"] = await page.js("!!document.querySelector('.toast')")
+    # Settings: the current ticket and the switching question.
+    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True}, currentTicket={"key": "KA-30", "since": NOW})
+    await page.until("!!document.querySelector('[data-testid=current-ticket]')", "the card")
+    results[f"{t}: the page shows the current ticket"] = await page.js("document.querySelector('[data-testid=current-ticket]').textContent") == "KA-30"
+    await page.js("(() => { const i = document.querySelector('input[aria-label=\"Set the current ticket\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'cyb-77'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js(f"{button('Set')}.click()")
+    await page.until("document.querySelector('[data-testid=current-ticket]').textContent === 'CYB-77'", "the ticket set")
+    results[f"{t}: Set puts the ticket and the page shows it"] = 'PUT /api/tracker/current {"ticket": "cyb-77"}' in calls()
+    await page.js(f"{button('Clear')}.click()")
+    await page.until("document.querySelector('[data-testid=current-ticket]').textContent === 'none'", "cleared")
+    results[f"{t}: Clear puts null"] = 'PUT /api/tracker/current {"ticket": null}' in calls()
+    await page.js("(() => { const i = document.querySelector('input[aria-label=\"Set the current ticket\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'nonsense'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js(f"{button('Set')}.click()")
+    await page.until("document.body.innerText.includes('a ticket key looks like')", "the refusal")
+    results[f"{t}: a bad key is refused with the daemon's words"] = True
+    results[f"{t}: Speak the question is off and disabled while Notification only is on"] = await page.js("(() => { const i = document.querySelector('input[aria-label=\"Speak the question\"]'); return !i.checked && i.disabled; })()")
+    await page.js("document.querySelector('input[aria-label=\"Notification only\"]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: Notification only is saved, and then the question can be spoken"] = any('"switch": {"notificationOnly": false}' in c for c in calls()) and await page.js("!document.querySelector('input[aria-label=\"Speak the question\"]').disabled")
+    await page.js("document.querySelector('input[aria-label=\"Speak the question\"]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: Speak the question is saved"] = any('"switch": {"spoken": true}' in c for c in calls())
+    await page.shot(f"switching-{theme}")
+    # Today: the ticket and why.
+    await page.until("!!document.querySelector('.trk-block')", "today")
+    results[f"{t}: Today shows each block's ticket and why"] = await page.js("document.querySelector('.trk-ticket').textContent") == "KA-31" and "branch" in await page.js("document.querySelector('.trk-ticket').title")
+    # The ticket's detail pane.
+    await open_page(env, theme, 1200, 820, hash="&view=tickets", settings={"enabled": True}, cfg=dict(tickets=TICKETS, ticket_projects=PROJECTS, dirs=set(), projects=[], sessions={"s1": {"title": "Chat"}}))
+    await page.until("!!document.querySelector('.tk-item')", "the tickets")
+    await page.js("document.querySelector('.tk-item[data-key=\"KA-31\"]').click()")
+    await page.until("!!document.querySelector('[data-testid=time-today]')", "the time line")
+    results[f"{t}: a ticket's detail pane shows Time today"] = "1 h 05 min" in await page.js("document.querySelector('[data-testid=time-today]').innerText")
+    await page.shot(f"ticket-{theme}")
+    await open_page(env, theme, 1200, 820, hash="&view=tickets", cfg=dict(tickets=TICKETS, ticket_projects=PROJECTS, dirs=set(), projects=[], sessions={"s1": {"title": "Chat"}}))
+    await page.until("!!document.querySelector('.tk-item')", "the tickets, tracker off")
+    await page.js("document.querySelector('.tk-item[data-key=\"KA-31\"]').click()")
+    await page.until("!!document.querySelector('.tk-detail')", "the pane")
+    results[f"{t}: with the tracker off the pane has no time line and asks nothing"] = not await page.js("!!document.querySelector('[data-testid=time-today]')") and not any("/api/tracker/ticket" in c for c in calls())
+
+
 async def narrow(env, results, theme):
     page = env.page
     await open_page(env, theme, 700, 500, hash=HASH, settings={"enabled": True})
@@ -260,8 +343,10 @@ async def main():
         for theme in ("dark", "light"):
             await chip_checks(env, results, theme)
             await page_checks(env, results, theme)
+            await k2_checks(env, results, theme)
             await narrow(env, results, theme)
-        errors = list(env.page.errors)
+        # The refusal of a bad ticket key (a 400 the check asks for) is logged by the browser.
+        errors = [e for e in env.page.errors if "/api/tracker/current" not in str(e)]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

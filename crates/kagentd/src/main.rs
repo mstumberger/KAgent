@@ -587,7 +587,8 @@ async fn run() -> anyhow::Result<()> {
             None => text.to_string(),
         })
     };
-    let tracker = tracker::Tracker::open(&paths.data, settings_arc.clone(), events.clone(), tracker_redact);
+    let tracker_env = Arc::new(tracker::env::RealEnv { tickets: tickets.clone(), notifier: notifier.clone(), speech: speech.clone() });
+    let tracker = tracker::Tracker::open(&paths.data, settings_arc.clone(), events.clone(), tracker_redact, tracker_env);
     tracker.start();
     let state = Arc::new(AppState {
         net,

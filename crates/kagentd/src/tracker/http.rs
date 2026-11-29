@@ -74,6 +74,35 @@ pub async fn delete_one(State(st): State<Arc<AppState>>, axum::extract::Path(id)
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CurrentBody {
+    pub ticket: Option<String>,
+}
+
+/// `PUT /api/tracker/current {ticket}`: the owner sets the current ticket (`null` clears it).
+pub async fn put_current(State(st): State<Arc<AppState>>, Json(body): Json<CurrentBody>) -> ApiResult<Json<Value>> {
+    st.tracker.set_current(body.ticket.as_deref()).map_err(bad_request)?;
+    Ok(Json(st.tracker.view().await))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnswerBody {
+    pub id: String,
+    pub answer: String,
+}
+
+/// `POST /api/tracker/answer {id, answer}`: the answer to the open question (`switch`, `stay`, `notwork`).
+pub async fn answer(State(st): State<Arc<AppState>>, Json(body): Json<AnswerBody>) -> ApiResult<Json<Value>> {
+    st.tracker.answer(&body.id, &body.answer).map(Json).map_err(bad_request)
+}
+
+/// `GET /api/tracker/ticket/{key}?date=`: what a ticket got on a day (no title).
+pub async fn ticket(State(st): State<Arc<AppState>>, axum::extract::Path(key): axum::extract::Path<String>, Query(q): Query<DayQuery>) -> ApiResult<Json<Value>> {
+    st.tracker.ticket_day(&key, q.date.as_deref()).map(Json).map_err(bad_request)
+}
+
+#[derive(Deserialize)]
 pub struct DayQuery {
     /// `YYYY-MM-DD`, local; none: today.
     pub date: Option<String>,

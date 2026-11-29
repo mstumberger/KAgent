@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use chrono::{NaiveDate, NaiveDateTime};
 
-use super::context::{detail_of, find_project_dir};
+use super::context::{detail_of, find_project_dir, is_call};
 use super::scope::{self, classify, work_roots};
 use super::settings::TrackerSection;
 use super::source::Source;
@@ -58,6 +58,25 @@ pub struct Tick {
     pub state: State,
     /// The owner is at the machine (not idle, not locked): the clock of the breaks.
     pub active: bool,
+    /// The focused window looks like a call (`context::is_call`).
+    pub call: bool,
+    /// What a work sample says of the project, for the switching question: only a work sample that has a project.
+    pub sample: Option<Sample>,
+}
+
+impl Tick {
+    fn of(state: State, active: bool) -> Self {
+        Self { state, active, call: false, sample: None }
+    }
+}
+
+/// The project of a work sample, as it was stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sample {
+    pub project: String,
+    pub folder: String,
+    pub branch: String,
+    pub title: String,
 }
 
 struct Open {
@@ -169,7 +188,7 @@ impl Engine {
         self.close_at(None);
         self.why = why.clone();
         self.retry_at = now + 60;
-        Tick { state: State::Unavailable(why), active: false }
+        Tick::of(State::Unavailable(why), false)
     }
 
     /// The same thing as before is one activity: its end moves on. Another thing ends the old one at this sample.
@@ -200,7 +219,7 @@ impl Engine {
     }
 
     pub async fn tick(&mut self, src: &dyn Source, cfg: &TrackerSection, now: i64, local: NaiveDateTime, redact: &(dyn Fn(&str) -> String + Sync)) -> Tick {
-        let away = |state| Tick { state, active: false };
+        let away = |state| Tick::of(state, false);
         self.prune(cfg, now, local.date());
         if !cfg.enabled {
             self.close_at(None);
@@ -223,7 +242,7 @@ impl Engine {
             self.close_at(None);
         }
         if now < self.retry_at {
-            return Tick { state: State::Unavailable(self.why.clone()), active: false };
+            return Tick::of(State::Unavailable(self.why.clone()), false);
         }
         if src.locked().await {
             self.close_at(None);
@@ -243,7 +262,7 @@ impl Engine {
         };
         let Some(w) = window else {
             self.close_at(Some(now));
-            return Tick { state: State::NoWindow, active: true };
+            return Tick::of(State::NoWindow, true);
         };
         let roots = work_roots(cfg);
         let proc = self.proc_root.clone();
@@ -258,7 +277,8 @@ impl Engine {
         };
         let detail = detail_of(&w.class, &w.title, w.pid, &proc, &mut find);
         let record = classify(cfg, &w.class, &w.title, &detail, &roots, redact);
+        let sample = (record.kind == Some(Kind::Work) && !record.project.is_empty()).then(|| Sample { project: record.project.clone(), folder: record.folder.clone(), branch: record.branch.clone(), title: record.title.clone() });
         self.record(now, record);
-        Tick { state: State::Recording, active: true }
+        Tick { state: State::Recording, active: true, call: is_call(&w.class, &w.title), sample }
     }
 }
