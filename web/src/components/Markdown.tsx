@@ -2,7 +2,8 @@
 // cannot inject markup. Supports fenced code, headings, lists, quotes, tables, inline
 // code, bold, italic and http(s) links, and one directive,
 // `::widget{...}` (widgets.md section 2): it becomes a panel in a sandboxed frame.
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
+import { cachedBlock, splitBlocks } from "./markdownBlocks";
 import { countRender } from "../perfCount";
 import Widget from "./Widget";
 
@@ -91,8 +92,8 @@ function Table({ rows, id }: { rows: string[]; id: string }) {
   );
 }
 
-export default function Markdown({ text }: { text: string }) {
-  countRender("Markdown");
+/** The blocks of one piece of text, as the whole renderer reads it. The tests compare this with the pieces (`Markdown`) for every prefix of the sample answers. */
+export function parseBlocks(text: string): ReactNode[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -176,5 +177,24 @@ export default function Markdown({ text }: { text: string }) {
     if (!para.length) para.push(lines[i++]);
     blocks.push(<p key={key()}>{inline(para.join(" "), `p${n}`)}</p>);
   }
-  return <div className="md">{blocks}</div>;
+  return blocks;
+}
+
+/** One block of the text, parsed once for as long as its text is the same (and again from the cache when the conversation is opened again). */
+const Block = memo(function Block({ text, keep }: { text: string; keep: boolean }) {
+  countRender("MarkdownBlock");
+  return <>{cachedBlock(text, parseBlocks, keep)}</>;
+});
+
+/** `live`: the answer is being written, so its last block changes every frame and is not kept in the cache. */
+export default function Markdown({ text, live = false }: { text: string; live?: boolean }) {
+  countRender("Markdown");
+  const blocks = splitBlocks(text);
+  return (
+    <div className="md">
+      {blocks.map((b, i) => (
+        <Block key={i} text={b} keep={!(live && i === blocks.length - 1)} />
+      ))}
+    </div>
+  );
 }

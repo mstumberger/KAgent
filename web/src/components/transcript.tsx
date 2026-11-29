@@ -67,7 +67,7 @@ export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }
         </details>
       )}
       {images.length > 0 && <MessageImages sessionId={sessionId ?? null} images={images} />}
-      {(text || images.length === 0) && <div className="content">{isUser ? text : text ? <Markdown text={text} /> : <span className="typing" aria-label="working" />}</div>}
+      {(text || images.length === 0) && <div className="content">{isUser ? text : text ? <Markdown text={text} live={streaming !== undefined} /> : <span className="typing" aria-label="working" />}</div>}
     </div>
   );
 });
