@@ -8,7 +8,7 @@ import { memoryApi, type EmbeddingView, type MemoryDraft, type MemoryOverview, t
 import MemoryDetail from "../memory/MemoryDetail";
 import MemoryEditor from "../memory/MemoryEditor";
 import "../memory/memory.css";
-import { FILTERS, MAX_FILES, TYPE_LABEL, count, inFilter, needsReview, sizeText, sortMemories, state } from "../memory/shared";
+import { FILTERS, MAX_FILES, TYPE_LABEL, count, inFilter, isCandidate, needsReview, sizeText, sortMemories, state } from "../memory/shared";
 import { ago } from "../skills/shared";
 import type { SectionProps } from "../registry";
 import { Badge, EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
@@ -155,14 +155,14 @@ export default function Memory({ title, description }: SectionProps) {
     setSelectedKey(m.name);
     showDetail();
     // Opening a memory the agent wrote marks it reviewed; an edit makes it the owner's.
-    if (needsReview(m)) {
+    if (needsReview(m) && m.source === "agent") {
       memoryApi.update(m.name, { reviewed: true }).then(patch, (e: unknown) => report(`${m.name} could not be marked reviewed: ${why(e)}`, true));
     }
   };
 
   const stats = overview
     ? `${count(overview.memories.length, "memory", "memories")} in ${count(overview.stats.files, "file", "files")} (${MAX_FILES} at most), ${sizeText(overview.stats.bytes)}. ` +
-      (unreviewed ? `${unreviewed} written by the agent ${unreviewed === 1 ? "is" : "are"} not reviewed.` : "Nothing written by the agent waits for review.")
+      (unreviewed ? `${unreviewed} written by the agent or captured from a page ${unreviewed === 1 ? "is" : "are"} not reviewed.` : "Nothing written by the agent waits for review.")
     : "";
 
   return (
@@ -255,7 +255,8 @@ export default function Memory({ title, description }: SectionProps) {
                   <span className="mem-n">{m.name}</span>
                   <Badge tone="neutral">{TYPE_LABEL[m.type]}</Badge>
                   {m.source === "agent" && <Badge tone="accent">agent</Badge>}
-                  {needsReview(m) && <Badge tone="warn">not reviewed</Badge>}
+                  {m.source === "capture" && <Badge tone="accent">browser</Badge>}
+                  {isCandidate(m) ? <Badge tone="warn">not accepted</Badge> : needsReview(m) && <Badge tone="warn">not reviewed</Badge>}
                   {gone && <Badge tone="neutral">{gone}</Badge>}
                 </span>
                 <span className="mem-desc">{m.description || "no description"}</span>

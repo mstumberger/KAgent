@@ -13,7 +13,7 @@ export interface MemoryView {
   /** `YYYY-MM-DD`. */
   createdAt: string;
   updatedAt: string;
-  source: "user" | "agent";
+  source: "user" | "agent" | "capture";
   reviewed: boolean;
   /** The last day the memory counts: `memory_forget` and `replaces` set it. */
   validUntil?: string;

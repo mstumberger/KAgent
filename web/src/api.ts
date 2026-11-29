@@ -241,6 +241,8 @@ export interface Settings {
   voice?: { brain?: VoiceBrain; toolGroups?: string[]; context?: boolean; vocabulary?: boolean; pauseMedia?: boolean; volume?: number; listenOnStart?: boolean; listenOnStartIdleMinutes?: number; engine?: "live" | "pipeline"; sttProvider?: string; sttModel?: string; sttUrl?: string; ttsProvider?: string; ttsModel?: string; ttsVoice?: string; ttsUrl?: string };
   /** settings.browser: the DevTools port and binary of KAgent's own window (empty = detect); `backend` (S27): `own` = that window, `attach` = the owner's running browser, with `attachProfile` = its user data folder (empty: the first found) and `attachTrust` `strict` | `normal` (browser.md). */
   browser?: { port?: number; binary?: string; backend?: "own" | "attach"; attachProfile?: string; attachTrust?: "strict" | "normal" };
+  /** settings.extension (extension.md section 3): whether the browser extension may reach the daemon. */
+  extension?: { enabled?: boolean };
   /** settings.telegram (bots.md): the Telegram bot, off until the owner pairs a chat. */
   telegram?: { enabled?: boolean; notifyAlerts?: boolean; forwardApprovals?: boolean; approvalForwardSec?: number; allowPrivileged?: boolean; notifyRuns?: boolean; voiceReplies?: "whenSpoken" | "always" | "never" };
   /** settings.calendar (calendar.md): Google Calendar and the morning report. The client secret, the token and the Maps key are not here. */

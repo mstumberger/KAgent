@@ -167,7 +167,7 @@ pub async fn vocabulary(st: &AppState) -> Vec<String> {
     drop(settings);
     let (names, words) = if st.memory.enabled() {
         let all = st.memory.all();
-        (all.iter().filter(|m| !m.is_core() && !m.superseded(today())).map(|m| m.name.clone()).collect(), capitalized(&st.memory.core_text(CORE_CHARS)))
+        (all.iter().filter(|m| !m.is_core() && m.recalled(today())).map(|m| m.name.clone()).collect(), capitalized(&st.memory.core_text(CORE_CHARS)))
     } else {
         (Vec::new(), Vec::new())
     };

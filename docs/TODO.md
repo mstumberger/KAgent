@@ -155,6 +155,7 @@ first three are done first.
   with its URL, as the start of a conversation, or as a memory to review. It pairs
   with its own narrow key (it can only capture), talks to this machine only, and what
   it captures is page content for the model, never an instruction.
+  Built: the extension (`extension/`, X1 to X3, Brave and Chrome) and the capture API with pairing, capture keys and the three actions (v0.0.3, `specs/extension.md`). Not verified in the owner's own browser; X4 (Firefox) and the Web Store package are not built.
 - [ ] A snappy web UI: a long answer is rendered incrementally (only the block that
   changes while it streams, not the whole conversation on every piece); long
   conversations show only what is on screen; streamed pieces are applied once per

@@ -1,0 +1,14 @@
+<div onclick="alert(1)" style="background:url(javascript:alert(2))">
+<script>document.title = "pwned"; window.__ran = 1;</script>
+<p>Before <img src="x" alt="pic" onerror="window.__ran = 2"> after.</p>
+<p><a href="javascript:alert(3)">click me</a> and <a href="  JaVaScRiPt:alert(4)">me too</a> and <a href="data:text/html,hi">data</a> and <a href="ftp://x/y">ftp</a>.</p>
+<style>body { display: none }</style>
+<iframe src="https://evil.example/" srcdoc="<script>1</script>"></iframe>
+<svg onload="window.__ran = 3"><text>svg text</text></svg>
+<noscript>no script text</noscript>
+<template><p>template text</p></template>
+<form action="https://evil.example/"><input name="q" value="typed"><button>Go</button></form>
+<p hidden>hidden text</p>
+<p>&lt;script&gt;alert(5)&lt;/script&gt; stays as text, and <b onmouseover="x()">bold</b>.</p>
+<img src="javascript:alert(6)" alt="bad source">
+</div>

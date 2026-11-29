@@ -57,6 +57,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
+| `docs/specs/extension.md` | the browser extension (Brave/Chrome) and the capture API: pairing, capture keys, a page's text as a ticket, a conversation or a memory to review (X1-X3) |
 | `docs/specs/workflows.md` | workers and workflows: runs, the implement and review loop, the mailbox, the board (W1 to W3, v0.0.3) |
 | `docs/specs/health.md` | health check and cleanup: collectors, causes, fixes without root, what is never touched (C1, C2) |
 | `docs/specs/agent-loop.md` | the agent loop: enforced rules, tool results as messages, notes into a running turn (v0.0.3) |

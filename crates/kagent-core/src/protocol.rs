@@ -343,6 +343,8 @@ pub enum AgentEvent {
     /// run's state word (`working`, `awaiting_approval`, ...), `done` and `total` count its tasks.
     #[serde(rename_all = "camelCase")]
     RunUpdated { run_id: String, project: String, state: String, done: usize, total: usize },
+    /// A browser extension was paired or revoked, or its switch changed (extension.md section 5); a window reads `GET /api/extension` again.
+    ExtensionChanged,
 }
 
 impl AgentEvent {

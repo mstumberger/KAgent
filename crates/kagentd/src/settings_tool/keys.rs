@@ -60,6 +60,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "mcp",
     // routes.md section 1: a route adds places where prompts are sent (and which credential pays); the owner changes it on the screen.
     "routing",
+    // extension.md section 3: the switch of the browser extension's door; the agent cannot open it.
+    "extension",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -115,6 +117,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
+        ("extension", section::<crate::capture::settings::ExtensionSection>(s, "extension")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {

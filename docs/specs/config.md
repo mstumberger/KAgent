@@ -574,3 +574,14 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   and `SessionMeta.recordForTests` (default false, left out when false).
 - `<data>/recordings/<session>.jsonl`: the recording of a conversation that switched "Record for tests" on (G.2); removed with it.
 - `settings.tools.declare`: `all` or `core` (default `core`); free for the `settings` tool.
+## 19. The browser extension (v0.0.3)
+
+- `settings.extension` (`extension.md` section 3): `{enabled: true}`; `false` closes pairing and every capture route (403 `disabled`). A **protected**
+  key of the `settings` tool (`settings_tool/keys.rs`).
+- `<config>/capture-keys.json` (0600, atomic): `{keys: [{id, name, extensionId, hash, createdAt, lastUsedAt}]}`; `hash` is the SHA-256 of the key,
+  hex; the key (`kc_` and 64 hex characters) is never stored. A file that cannot be read is moved to `capture-keys.damaged` and the list starts empty.
+- `<data>/capture-items.json` (0600, atomic): `{items: [{id, keyId, action, createdAt, ticket?, conversation?, memory?, clientId?}]}`, the newest 1000:
+  what `GET /api/capture/:id` and a retry with the same `clientId` read.
+- A memory file may say `source: capture` (`memory.md` section 11): a candidate while `reviewed: false`.
+- The extension's own storage (`chrome.storage.local`): `paired` (`{key, extensionId, pairedAt}`), `queue` (up to 50 captures), `defaults`
+  (`{action, project, lastProject}`); `chrome.storage.session`: the drafts of the panel.

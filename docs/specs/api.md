@@ -9,8 +9,11 @@ in `config.md` (settings, providers) and `crates/kagent-core/src/protocol.rs`
 - Bind `127.0.0.1:7878` only. Reject any request whose `Host` header is not
   `127.0.0.1:7878` or `localhost:7878` with 421.
 - Every `/api/*` request needs `Authorization: Bearer <token>`; WebSockets accept
-  `?token=` instead. Missing/wrong -> 401. Compare in constant time.
-- No CORS headers (same-origin only). The web app is served from `/` (static
+  `?token=` instead. Missing/wrong -> 401. Compare in constant time. The one exception is
+  the four routes of the browser extension (section 16): they take a capture key, not this token, and the token is not
+  accepted there.
+- No CORS headers (same-origin only), except on those four routes, for the paired extension's origin only; no
+  wildcard anywhere. The web app is served from `/` (static
   `web/dist`, SPA fallback to `index.html`) without auth; it reads the token from
   `location.hash` (`#token=...`) once, stores it in localStorage, clears the hash.
   Every path that is not a file of `web/dist` (`/settings/models`, `/tickets/KA-1`,
@@ -636,3 +639,22 @@ Spec: `health.md`. The Health check tab of System.
 an action is `{kind: "no_root", what, reversible}`, `{kind: "owner_command", commands: [{text, root, why}]}` or `{kind: "not_fixable", reason}`.
 A fix is not a route: the window calls the tool through `POST /api/ui/tools/health/call` with `{input: {action: "fix", id}}`, so it asks like any call.
 
+
+## 16. The browser extension (v0.0.3)
+
+Spec: `extension.md`. Two sides: the owner's (the window, bearer token) and the extension's (a capture key and its origin).
+
+| Method path | Auth | Request | Response |
+|---|---|---|---|
+| GET `/api/extension` | token | | `{enabled, keys: [{id, name, extensionId, createdAt, lastUsedAt}], pairing: {expiresAt}\|null, extensionId}`; no code, no key |
+| POST `/api/extension/pairing-code` | token | | `{code, expiresAt, ttlSec: 120}`; 429 while pairing is locked |
+| DELETE `/api/extension/keys/:id` | token | | `204`; 404 |
+| POST `/api/capture/pair` | the code; `Origin: chrome-extension://<id>` | `{code, extensionId, name?}` | `{key, id, name, extensionId}` (the only answer with a key); 403 `wrong_code` / `origin_refused` / `disabled`; 429 after 5 wrong codes (5 minutes); 409 at 10 keys |
+| POST `/api/capture` | capture key + `Origin` | `{kind, title, url, selection?, markdown?, blocks?, fragmentUrl?, linkUrl?, imageUrl?, image?: {dataBase64}, note?, project?, labels?, action?, seenBy?, clientId?}` | `201` (a retry with the same `clientId`: `200`) `{id, action, ticket: {key, url}\|null, conversation: {id, url}\|null, memory: {name, url}\|null}`; 400, 409 `confirm_provider` / `refused`, 413, 422, 429 |
+| GET `/api/capture/projects` | capture key + `Origin` or `X-KAgent-Extension` | | `{projects: [name], inbox: "Inbox", brain: {providerId, provider, model, local}\|null}` |
+| GET `/api/capture/:id` | capture key + `Origin` or `X-KAgent-Extension` | | `{id, action, createdAt, ticket: {key, url, title, state}\|null, conversation: {id, url}\|null, memory: {name, url, status: candidate\|accepted\|gone}\|null}`; 404 for another key's capture |
+
+A capture key answers **401 on every other route**; a wrong or missing `Origin` is 403 `origin_refused` (a GET may carry
+`X-KAgent-Extension: <id>` instead of an `Origin`, `extension.md` section 4.1). `OPTIONS` answers the preflight for a paired extension's origin
+only (`/pair`: any well-formed extension origin). The capture body limit is 12 MB (the image); 200 KB of text, 20 blocks, 30 captures a minute
+per key. Event: `{"type":"extensionChanged"}` after a pairing, a revoke or a change of the switch.
