@@ -18,18 +18,36 @@ RECOMMENDED = {"llama3.1:8b": ["chat"], "gemma3:4b": ["vision"], "bge-m3": ["emb
 GIB = 1024
 
 
+CARDS = {"rtx": [{"name": "NVIDIA GeForce RTX 3060", "vramTotalMb": 12288, "vramFreeMb": 9550, "source": "nvidia-smi"}],
+         "small": [{"name": "NVIDIA GeForce GTX 1650", "vramTotalMb": 4096, "vramFreeMb": 3900, "source": "nvidia-smi"}],
+         "two": [{"name": "NVIDIA GeForce RTX 3070", "vramTotalMb": 8192, "vramFreeMb": 8000, "source": "nvidia-smi"}, {"name": "NVIDIA GeForce RTX 3060", "vramTotalMb": 8192, "vramFreeMb": 7000, "source": "nvidia-smi"}]}
+
+
+def place(vram, cards, offload=False):
+    """What local-models.md section 8 says for a model that needs `vram` MB: one card, all cards, offload or too big."""
+    if not cards:
+        return {"class": "cpu" if vram * 2 <= 16000 else "tooBig", "needMb": vram, "gpuMb": 0, "ramMb": 0, "offloadPossible": False, "note": None}
+    one, allc = max(c["vramTotalMb"] for c in cards) - 1024, sum(c["vramTotalMb"] - 1024 for c in cards)
+    if vram <= one:
+        return {"class": "oneCard", "needMb": vram, "gpuMb": vram, "ramMb": 0, "offloadPossible": False, "note": None}
+    if len(cards) > 1 and vram <= allc:
+        return {"class": "allCards", "needMb": vram, "gpuMb": vram, "ramMb": 0, "offloadPossible": False, "note": f"Split across {len(cards)} cards by layers; the slowest card sets the speed"}
+    return {"class": "tooBig", "needMb": vram, "gpuMb": 0, "ramMb": 0, "offloadPossible": False, "note": None}
+
+
 def build(fits=FITS, gpu="rtx", reachable=True, installed=(), used=None, pulls=(), recommended=RECOMMENDED, others=()):
     """The view of GET /api/local-models for the shipped list: `installed` are ids, `used` maps an id to the settings that name it."""
     used = used or {}
     rec = []
+    cards = CARDS.get(gpu, [])
     for e in SHIPPED:
         have = e["id"] in installed
-        rec.append(dict(e, downloadable=e["engine"] == "ollama", fit=fits[e["id"]], fitNote=("2738 MB are in use by other programs at the moment" if gpu == "rtx" and e["vramMb"] > 9550 else None),
+        rec.append(dict(e, downloadable=e["engine"] == "ollama", fit=fits[e["id"]], placement=place(e["vramMb"], cards), sparse=False, fitNote=("2738 MB are in use by other programs at the moment" if gpu == "rtx" and e["vramMb"] > 9550 else None),
                         recommendedFor=recommended.get(e["id"], []) if gpu else [], installed=have, installedId=e["id"] if have else None,
                         ref=f"ollama::{e['id']}" if have else None, usedFor=used.get(e["id"], [])))
-    machine = {"rtx": {"name": "NVIDIA GeForce RTX 3060", "vramTotalMb": 12288, "vramFreeMb": 9550, "source": "nvidia-smi"},
-               "small": {"name": "NVIDIA GeForce GTX 1650", "vramTotalMb": 4096, "vramFreeMb": 3900, "source": "nvidia-smi"}}.get(gpu)
-    return {"ollama": {"reachable": reachable, "version": "0.9.1" if reachable else None, "baseUrl": "http://127.0.0.1:11434"}, "gpu": machine, "ramTotalMb": 64000 if gpu else 16000,
+    machine = max(cards, key=lambda c: c["vramTotalMb"]) if cards else None
+    return {"ollama": {"reachable": reachable, "version": "0.9.1" if reachable else None, "baseUrl": "http://127.0.0.1:11434"}, "gpu": machine, "gpus": cards, "vramSumMb": sum(c["vramTotalMb"] for c in cards),
+            "ramTotalMb": 64000 if gpu else 16000, "ramFreeMb": 50000 if gpu else 12000,
             "installed": [{"id": i, "sizeMb": 3300, "jobs": [], "listed": True, "ref": f"ollama::{i}", "usedFor": used.get(i, [])} for i in installed] + [{"id": o, "sizeMb": 4100, "jobs": [], "listed": False, "ref": None, "usedFor": []} for o in others],
             "recommended": rec, "pulls": list(pulls)}
 
@@ -88,6 +106,17 @@ async def main():
             t = f"{theme}/no GPU"
             results[f"{t}: the card says no graphics card was found"] = await page.js("document.body.textContent.includes('No graphics card found: models run on the processor and are slow.')")
             results[f"{t}: a model that fits RAM is a Slow chip"] = await page.js(f"{row('Chat', 'llama3.1:8b')}.dataset.fit === 'slow' && {row('Chat', 'llama3.1:8b')}.querySelector('.ui-badge').textContent === 'Slow'")
+
+            # ---- two 8 GB cards: both listed with their total, what only fits across both says so and can be downloaded
+            two = dict(FITS, **{"qwen2.5:7b-instruct": "fits", "llama3.1:8b": "fits", "qwen2.5:14b-instruct": "tooBig", "gemma3:12b": "tooBig", "llama3.2-vision:11b": "tooBig", "gemma3:4b": "fits"})
+            await show(theme, "two", build(fits=two, gpu="two"))
+            t = f"{theme}/two cards"
+            results[f"{t}: the machine card lists both cards and their total"] = await page.js("(() => { const t = document.body.textContent; return t.includes('Graphics cards (2)') && t.includes('NVIDIA GeForce RTX 3070') && t.includes('NVIDIA GeForce RTX 3060') && t.includes('All cards together: 16.0 GB'); })()")
+            results[f"{t}: each card has its own bar"] = await page.js("document.querySelectorAll('.lm-gpus .lm-gpu').length === 2 && document.querySelectorAll('.lm-gpus .lm-bar').length === 2")
+            results[f"{t}: a model that fits only across both says so and can be downloaded"] = await page.js(f"(() => {{ const r = {row('Chat', 'qwen2.5:14b-instruct')}; const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Download'); return r.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && !!b && b.disabled === false; }})()")
+            results[f"{t}: a model that fits one card has no placement line"] = await page.js(f"!{row('Chat', 'llama3.1:8b')}.querySelector('.lm-place')")
+            results[f"{t}: the offload switch is there and off"] = await page.js("(() => { const s = [...document.querySelectorAll('.ui-row')].find(r => r.textContent.includes('Offload to RAM')); return !!s && s.querySelector('input[type=checkbox]') !== null && !s.querySelector('input[type=checkbox]').checked; })()")
+            await page.shot(f"two-{theme}-1200x820")
 
             # ---- no Ollama: how to start it, and nothing else
             await show(theme, "noollama", build(reachable=False))

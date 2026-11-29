@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::pull::Refusal;
@@ -17,9 +18,16 @@ fn ok_json(v: Value) -> Response {
     (StatusCode::OK, Json(v)).into_response()
 }
 
-/// `GET /api/local-models`.
-pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    Ok(ok_json(st.local_models.view().await))
+#[derive(Deserialize, Default)]
+pub struct ViewQuery {
+    /// `1`: place models partly in RAM too (local-models.md section 8).
+    #[serde(default)]
+    offload: Option<String>,
+}
+
+/// `GET /api/local-models[?offload=1]`.
+pub async fn get(State(st): State<Arc<AppState>>, Query(q): Query<ViewQuery>) -> ApiResult<Response> {
+    Ok(ok_json(st.local_models.view_with(matches!(q.offload.as_deref(), Some("1" | "true"))).await))
 }
 
 /// A refusal of the module as the status of an answer.

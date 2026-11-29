@@ -8,6 +8,10 @@ use serde_json::{json, Value};
 
 use super::fake::FakeOllama;
 use super::{Hardware, LocalModels};
+
+fn card(name: &str, total: u64, free: u64) -> Gpu {
+    Gpu { name: name.into(), vram_total_mb: total, vram_free_mb: free, source: "nvidia-smi".into() }
+}
 use crate::settings::Settings;
 
 pub const MB: u64 = 1024 * 1024;
@@ -127,4 +131,39 @@ async fn the_tool_answers_in_words_and_never_pulls() {
     assert!(text.contains("not usable yet") && text.contains("you cannot download it"), "{text}");
     assert!(r.ollama.starts().is_empty(), "the tool never pulls");
     let _ = cell.set(r.lm.clone());
+}
+
+#[tokio::test]
+async fn two_cards_are_listed_summed_and_placed() {
+    let mut r = rig(None, 64000).await;
+    let gpus = vec![card("NVIDIA GeForce RTX 3060", 12288, 9550), card("NVIDIA GeForce RTX 4070", 12288, 12000)];
+    Arc::get_mut(&mut r.lm).unwrap().hardware = Hardware::FixedMany { gpus, ram_total_mb: 64000, ram_free_mb: 50000 };
+    let v = r.lm.view().await;
+    assert_eq!(v["gpus"].as_array().unwrap().len(), 2);
+    assert_eq!((v["vramSumMb"].as_u64(), v["ramFreeMb"].as_u64(), v["gpu"]["name"].as_str()), (Some(24576), Some(50000), Some("NVIDIA GeForce RTX 3060")), "the largest stays `gpu`; the first of two equal cards");
+    // gemma3:12b needs 9000 MB and fits one card; a model of 20000 MB would need both.
+    assert_eq!(row(&v, "gemma3:12b")["placement"]["class"], "oneCard");
+    assert_eq!(row(&v, "gemma3:12b")["sparse"], false);
+}
+
+#[tokio::test]
+async fn a_card_plugged_in_shows_at_the_next_look() {
+    let mut r = rig(gpu(12288, 12000), 64000).await;
+    assert_eq!(r.lm.view().await["gpus"].as_array().unwrap().len(), 1);
+    let two = vec![card("A", 12288, 12000), card("B", 8192, 8000)];
+    Arc::get_mut(&mut r.lm).unwrap().hardware = Hardware::FixedMany { gpus: two, ram_total_mb: 64000, ram_free_mb: 60000 };
+    let v = r.lm.view().await;
+    assert_eq!((v["gpus"].as_array().unwrap().len(), v["vramSumMb"].as_u64()), (2, Some(20480)));
+    Arc::get_mut(&mut r.lm).unwrap().hardware = Hardware::Fixed { gpu: None, ram_total_mb: 64000 };
+    let v = r.lm.view().await;
+    assert_eq!((v["gpus"].as_array().unwrap().len(), v["gpu"].is_null()), (0, true), "removed again");
+    assert_eq!(row(&v, "gemma3:12b")["placement"]["class"], "cpu");
+}
+
+#[tokio::test]
+async fn the_tool_names_every_card() {
+    let mut r = rig(None, 64000).await;
+    Arc::get_mut(&mut r.lm).unwrap().hardware = Hardware::FixedMany { gpus: vec![card("A", 12288, 12000), card("B", 8192, 8000)], ram_total_mb: 64000, ram_free_mb: 60000 };
+    let text = super::tool::describe(&r.lm.view().await);
+    assert!(text.contains("2 cards in all: A (12288 MB), B (8192 MB); 20480 MB together"), "{text}");
 }

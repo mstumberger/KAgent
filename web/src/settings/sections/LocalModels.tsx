@@ -21,25 +21,26 @@ export default function LocalModels({ title, description }: SectionProps) {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Recommended | null>(null);
+  const [offload, setOffload] = useState(false);
   const known = useRef<string[]>([]);
 
   const read = useCallback(async () => {
     try {
-      const next = await localModelsApi.view();
+      const next = await localModelsApi.view(offload);
       known.current = next.pulls.map((p) => p.id);
       setView(next);
       setLoadError(null);
     } catch (e) {
       setLoadError(reason(e));
     }
-  }, []);
+  }, [offload]);
 
   // The machine when the page opens; the downloads as the daemon reports them, and the whole
   // answer again when a download is over (the installed models changed).
   useEffect(() => {
     let open = true;
     const load = () =>
-      localModelsApi.view().then(
+      localModelsApi.view(offload).then(
         (next) => {
           if (!open) return;
           known.current = next.pulls.map((p) => p.id);
@@ -63,7 +64,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       open = false;
       off();
     };
-  }, []);
+  }, [offload]);
 
   /** One action of the page: a failure goes to the header. */
   const act = async (what: string, run: () => Promise<unknown>, done?: string) => {
@@ -109,7 +110,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       )}
       {view?.ollama.reachable && (
         <>
-          <Machine view={view} />
+          <Machine view={view} offload={offload} onOffload={setOffload} />
           {JOBS.map((j) => (
             <Group key={j.job} {...j} view={view} actions={actions} />
           ))}

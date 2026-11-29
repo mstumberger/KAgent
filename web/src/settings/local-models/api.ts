@@ -21,6 +21,18 @@ export interface Gpu {
   source: string;
 }
 
+export type PlaceClass = "oneCard" | "allCards" | "offload" | "cpu" | "tooBig";
+
+/** Where a model can live (local-models.md section 8). */
+export interface Placement {
+  class: PlaceClass;
+  needMb: number;
+  gpuMb: number;
+  ramMb: number;
+  offloadPossible: boolean;
+  note: string | null;
+}
+
 /** One entry of the shipped list with what this machine says about it. */
 export interface Recommended {
   id: string;
@@ -44,6 +56,9 @@ export interface Recommended {
   /** `provider::model`, when the Models page has a row for it. */
   ref: string | null;
   usedFor: UsedFor[];
+  /** Absent in an older daemon's answer. */
+  placement?: Placement;
+  sparse?: boolean;
 }
 
 export interface Installed {
@@ -59,14 +74,18 @@ export interface Installed {
 export interface LocalModelsView {
   ollama: { reachable: boolean; version: string | null; baseUrl: string };
   gpu: Gpu | null;
+  /** Every card, in order (absent in an older daemon's answer: then `gpu` is the one). */
+  gpus?: Gpu[];
+  vramSumMb?: number;
   ramTotalMb: number;
+  ramFreeMb?: number;
   installed: Installed[];
   recommended: Recommended[];
   pulls: Pull[];
 }
 
 export const localModelsApi = {
-  view: () => api.get<LocalModelsView>("/api/local-models"),
+  view: (offload = false) => api.get<LocalModelsView>(offload ? "/api/local-models?offload=1" : "/api/local-models"),
   pull: (id: string) => api.post<{ id: string; pulls: Pull[] }>("/api/local-models/pull", { id }),
   cancel: (id: string) => api.del<void>(`/api/local-models/pull/${encodeURIComponent(id)}`),
   remove: (id: string) => api.del<void>(`/api/local-models/${encodeURIComponent(id)}`),
@@ -75,4 +94,9 @@ export const localModelsApi = {
 /** 3300 -> "3.2 GB", 274 -> "274 MB". */
 export function size(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+/** The cards of an answer, whether or not the daemon listed them all. */
+export function cardsOf(view: LocalModelsView): Gpu[] {
+  return view.gpus ?? (view.gpu ? [view.gpu] : []);
 }

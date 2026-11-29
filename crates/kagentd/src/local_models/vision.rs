@@ -9,7 +9,8 @@ impl LocalModels {
     /// largest first), and the id the list recommends for this machine (installed or not). Ollama
     /// not reachable: nothing is installed.
     pub async fn vision_picks(&self) -> (Vec<String>, Option<String>) {
-        let (gpu, ram) = self.machine().await;
+        let machine = self.machine().await;
+        let (gpu, ram) = (machine.largest(), machine.ram_total_mb);
         let fits: Vec<_> = self.list.iter().map(|e| fit::fit(e.vram_mb, gpu.as_ref(), ram)).collect();
         let language = self.settings.read().unwrap().persona.language.clone();
         let recommended = fit::recommend(&self.list, &fits, &language).get(&Job::Vision).cloned();
