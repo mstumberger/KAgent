@@ -17,7 +17,7 @@ use kagent_core::tools;
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::AppState;
 
-mod images;
+pub(crate) mod images;
 pub(crate) mod providers;
 pub use images::{get_image, post_image, UPLOAD_BODY_BYTES};
 pub use providers::{

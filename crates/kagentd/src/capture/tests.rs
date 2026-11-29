@@ -1,32 +1,75 @@
 //! The door of the capture routes (extension.md sections 3 and 4): pairing, the key, the origin, CORS, the rate limit. The routes are
 //! served on a loopback port, as `server.rs`'s own tests serve theirs, with a fake `World`.
 
-use std::sync::{Arc, RwLock};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
+use kagent_core::agent::{Agent, AgentConfig, AgentDeps};
+use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
+use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
+use kagent_core::protocol::{AgentEvent, Message};
+use kagent_core::session::SessionStore;
+use kagent_core::tool::{Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry};
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde_json::{json, Value};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
+use tokio_util::sync::CancellationToken;
 
 use super::world::{Brain, ProjectRef, World};
-use super::{http, Capture, EXTENSION_ID};
+use super::{http, Capture, Deps, EXTENSION_ID};
+use crate::memory::{MemoryHub, MemoryStore};
 use crate::settings::Settings;
+use crate::tickets::Tickets;
 
 pub const OTHER_ID: &str = "abcdefghijklmnopabcdefghijklmnop";
 pub const API_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 pub struct FakeWorld {
     pub local: bool,
+    pub projects: Vec<ProjectRef>,
 }
 
 #[async_trait]
 impl World for FakeWorld {
     async fn projects(&self) -> Vec<ProjectRef> {
-        vec![ProjectRef { name: "kagent".into(), path: "/home/me/code/kagent".into() }, ProjectRef { name: "web-ui".into(), path: "/home/me/code/web-ui".into() }]
+        self.projects.clone()
     }
     fn brain(&self) -> Option<Brain> {
         Some(Brain { provider_id: "opencode".into(), provider: "OpenCode".into(), model: "big".into(), local: self.local })
+    }
+}
+
+/// The model of the tests: answers from a script (the last answer repeats as "ok" once it runs out) and keeps every request.
+pub struct Scripted {
+    pub queue: Mutex<Vec<ModelResponse>>,
+    pub requests: Mutex<Vec<Vec<Message>>>,
+}
+
+#[async_trait]
+impl ModelClient for Scripted {
+    async fn complete(&self, request: ModelRequest, _deltas: mpsc::UnboundedSender<ModelDelta>, _cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        self.requests.lock().unwrap().push(request.messages.clone());
+        let mut q = self.queue.lock().unwrap();
+        Ok(if q.is_empty() { ModelResponse { text: "ok".into(), ..Default::default() } } else { q.remove(0) })
+    }
+}
+
+/// A tool that changes something, so it asks in `ask` mode; it counts its runs.
+pub struct Danger {
+    contract: ToolContract,
+    pub runs: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl Tool for Danger {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+    async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        Ok(ToolOutput::ok("done"))
     }
 }
 
@@ -35,19 +78,73 @@ pub struct Rig {
     pub settings: Arc<RwLock<Settings>>,
     pub base: String,
     pub client: reqwest::Client,
-    pub _dir: tempfile::TempDir,
+    pub model: Arc<Scripted>,
+    pub danger: Arc<AtomicUsize>,
+    pub events: broadcast::Receiver<AgentEvent>,
+    pub dir: tempfile::TempDir,
 }
 
 pub async fn rig() -> Rig {
+    rig_with(true, vec![]).await
+}
+
+pub async fn rig_with(local: bool, script: Vec<ModelResponse>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let settings = Arc::new(RwLock::new(Settings::defaults()));
-    let (events, _) = broadcast::channel(16);
-    let cap = Capture::new(dir.path().join("capture-keys.json"), settings.clone(), events, Arc::new(FakeWorld { local: true }));
+    let (events, rx) = broadcast::channel(256);
+    let projects: Vec<ProjectRef> = ["kagent", "web-ui"].iter().map(|n| ProjectRef { name: n.to_string(), path: dir.path().join("projects").join(n).to_string_lossy().to_string() }).collect();
+    for p in &projects {
+        std::fs::create_dir_all(&p.path).unwrap();
+    }
+    let model = Arc::new(Scripted { queue: Mutex::new(script), requests: Mutex::new(vec![]) });
+    let danger = Arc::new(AtomicUsize::new(0));
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(Danger { contract: ToolContract::read_only("danger", "changes something", json!({"type": "object", "properties": {}})).mutating(SideEffect::System, Risk::Medium), runs: danger.clone() }));
+    let agent = Agent::new(AgentDeps {
+        services: None,
+        hooks: None,
+        audit: None,
+        model: model.clone(),
+        tools: Arc::new(tools),
+        permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
+        broker: PermissionBroker::new(events.clone(), Duration::from_secs(30)),
+        store: SessionStore::new(dir.path().join("sessions")).unwrap(),
+        events: events.clone(),
+        config: Arc::new(|_| AgentConfig {
+            model_ref: "p::m".into(),
+            system_prompt: String::new(),
+            max_iterations: 6,
+            options: Default::default(),
+            privilege: Default::default(),
+            context_tokens: 0,
+            fallback_model_ref: String::new(),
+            fallback_context_tokens: 0,
+            fallback_max_output: None,
+        }),
+        on_rules_changed: None,
+    });
+    let memory = Arc::new(MemoryHub::new(MemoryStore::new(dir.path().join("memory")), dir.path().join("sessions"), Arc::new(OnceLock::new()), events.clone()));
+    let cap = Capture::new(
+        dir.path().join("capture-keys.json"),
+        dir.path().join("capture-items.json"),
+        Deps {
+            settings: settings.clone(),
+            events: events.clone(),
+            world: Arc::new(FakeWorld { local, projects }),
+            tickets: Tickets::new(dir.path().join("tickets"), events.clone()),
+            memory,
+            agent,
+        },
+    );
     let app = super::routes::routes::<()>(cap.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Rig { cap, settings, base, client: reqwest::Client::new(), _dir: dir }
+    Rig { cap, settings, base, client: reqwest::Client::new(), model, danger: danger_count(&danger), events: rx, dir }
+}
+
+fn danger_count(d: &Arc<AtomicUsize>) -> Arc<AtomicUsize> {
+    d.clone()
 }
 
 pub fn origin(id: &str) -> String {
@@ -94,9 +191,10 @@ async fn pairing_gives_a_key_that_reads_the_project_names_and_nothing_more() {
     no_wildcard(&res);
     let body: Value = res.json().await.unwrap();
     assert_eq!(body["projects"], json!(["kagent", "web-ui"]), "names only");
+    let tmp = r.dir.path().to_string_lossy().to_string();
     assert_eq!(body["inbox"], "Inbox");
     assert_eq!(body["brain"], json!({"providerId": "opencode", "provider": "OpenCode", "model": "big", "local": true}));
-    assert!(!body.to_string().contains("/home/me"), "no path leaves");
+    assert!(!body.to_string().contains(&tmp), "no path leaves");
     let list = http::view(&r.cap);
     assert_eq!(list["keys"].as_array().unwrap().len(), 1);
     assert!(list["keys"][0]["lastUsedAt"].is_string() && list["keys"][0].get("hash").is_none());
@@ -227,14 +325,12 @@ async fn the_31st_capture_of_a_minute_waits() {
     assert!(res.json::<Value>().await.unwrap()["error"]["retryAfterSec"].as_u64().unwrap() > 0);
 }
 
-#[test]
-fn the_code_view_holds_no_code_and_the_clock_is_the_systems() {
-    let dir = tempfile::tempdir().unwrap();
-    let (events, _) = broadcast::channel(4);
-    let cap = Capture::new(dir.path().join("k.json"), Arc::new(RwLock::new(Settings::defaults())), events, Arc::new(FakeWorld { local: true }));
-    let made = http::new_code(&cap).unwrap();
-    let shown = http::view(&cap);
+#[tokio::test]
+async fn the_code_view_holds_no_code_and_the_clock_is_the_systems() {
+    let r = rig().await;
+    let made = http::new_code(&r.cap).unwrap();
+    let shown = http::view(&r.cap);
     assert!(!shown.to_string().contains(made["code"].as_str().unwrap()), "{shown}");
-    assert!(shown["pairing"]["expiresAt"].is_string() && cap.keys.pending(SystemTime::now()).is_some());
+    assert!(shown["pairing"]["expiresAt"].is_string() && r.cap.keys.pending(SystemTime::now()).is_some());
     assert_eq!(shown["extensionId"], EXTENSION_ID);
 }

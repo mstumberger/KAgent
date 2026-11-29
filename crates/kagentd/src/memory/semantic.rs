@@ -44,7 +44,7 @@ impl MemoryHub {
 
     fn topics(&self) -> Vec<Memory> {
         let today = today();
-        self.all().into_iter().filter(|m| !m.is_core() && !m.superseded(today)).collect()
+        self.all().into_iter().filter(|m| !m.is_core() && m.recalled(today)).collect()
     }
 
     /// Make the vectors that are missing or stale for the model in use. A change of model makes every vector stale, and they

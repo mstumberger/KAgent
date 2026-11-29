@@ -99,7 +99,7 @@ where
     }
     let mut hits: Vec<Hit> = memories
         .into_iter()
-        .filter(|m| !m.superseded(today))
+        .filter(|m| m.recalled(today))
         .filter_map(|m| {
             let s = score(m, &query);
             (s >= MIN_SCORE).then_some(Hit { memory: m, score: s })
