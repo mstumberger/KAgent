@@ -278,10 +278,37 @@ export interface Settings {
     switch?: { ask?: boolean; afterMin?: number; everyMin?: number; notificationOnly?: boolean; spoken?: boolean };
     breaks?: { stretch?: { on: boolean; min: number }; eyes?: { on: boolean; min: number }; lunch?: boolean; lunchFrom?: string; endOfDay?: boolean; spoken?: boolean };
   };
+  /** settings.markets (markets.md): off until the owner switches it on, here. The stock key is not here. */
+  markets?: {
+    enabled?: boolean;
+    feeds?: { disabled?: string[]; custom?: { id: string; name: string; url: string; kind: string }[] };
+    thresholds?: { crypto?: { pct: number; hours: number }; stock?: { pct: number; hours: number } };
+    rules?: MarketRule[];
+    channels?: { now?: { telegram: boolean; desktop: boolean }; soon?: { telegram: boolean; desktop: boolean }; digest?: { telegram: boolean; desktop: boolean } };
+    spokenAlerts?: boolean;
+    quietHours?: string;
+    eveningAt?: string;
+    maxNowPerHour?: number;
+    localModel?: boolean;
+    cloudHeadlines?: boolean;
+  };
   watchers?: { quietHours?: string };
   /** Open the small widget when the daemon starts (default true). */
   startWidget?: boolean;
   [key: string]: unknown;
+}
+
+/** A row of the urgency table of markets.md section 7. */
+export interface MarketRule {
+  id: string;
+  urgency: "now" | "soon" | "digest" | "drop";
+  types?: string[];
+  minSources?: number;
+  touches?: boolean;
+  price?: boolean;
+  newOnly?: boolean;
+  maxAgeMin?: number | null;
+  note?: string;
 }
 
 export interface ToolView {

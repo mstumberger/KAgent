@@ -4,7 +4,7 @@
 use chrono::DateTime;
 
 use super::guard::{quote, seal};
-use super::types::{Event, Urgency};
+use super::types::Event;
 use super::view::Row;
 
 pub fn price(p: f64) -> String {
@@ -166,10 +166,6 @@ pub fn off() -> String {
 /// A short sentence of KAgent's own, sealed.
 pub fn seal_plain(text: &str, basis: &str) -> String {
     seal(text, basis)
-}
-
-pub fn urgency_word(u: Urgency) -> &'static str {
-    u.name()
 }
 
 #[cfg(test)]
