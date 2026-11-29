@@ -4,6 +4,7 @@ pub mod agent;
 pub mod audit;
 pub mod compact;
 pub mod context;
+pub mod health;
 pub mod journal;
 pub mod model;
 pub mod permission;
