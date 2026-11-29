@@ -28,6 +28,7 @@ pub mod notes;
 pub mod notice;
 mod picker;
 pub mod project;
+pub mod routes;
 mod spawn;
 mod turn;
 pub mod vision;
@@ -76,6 +77,8 @@ pub struct Agent {
     pub(crate) notes: notes::Notes,
     /// Who reads images for a Brain (`vision.rs`).
     vision: Mutex<Option<vision::VisionSource>>,
+    /// The daemon's routes (`routes.rs`).
+    routes: Mutex<Option<Arc<dyn routes::Routes>>>,
     /// Descriptions made for an image that was not stored with one, by `<session>:<image>`.
     described: Mutex<std::collections::HashMap<String, String>>,
 }
@@ -102,6 +105,7 @@ impl Agent {
             failing: Default::default(),
             notes: Default::default(),
             vision: Mutex::new(None),
+            routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
         })
     }
@@ -243,10 +247,12 @@ impl Agent {
         if let Some(block) = &input.system_suffix {
             config.system_prompt.push_str(block);
         }
-        let (mut fell_back, mut recompacted, mut asked_again) = (false, false, false);
+        let (mut recompacted, mut asked_again) = (false, false);
         if config.model_ref.trim().is_empty() {
             anyhow::bail!("no chat model selected - pick one in Settings -> Providers");
         }
+        // The models this turn may walk over (routes.md section 3): the first is the model of the first request.
+        let mut walk = self.start_walk(session_id, turn_id, &mut config)?;
         // Hooks (hooks.md section 4): `SessionStart` before the first turn of a session, then
         // `UserPromptSubmit`. What they add, and what a `PostToolUse` hook adds, is a stored
         // user message in the next model request: at most `hook_budget` characters a turn.
@@ -340,14 +346,13 @@ impl Agent {
             let _ = forward.await;
             // A full or overloaded model (compaction.md section 1): compacted once and retried, then the fallback.
             if let Err(e) = &response {
-                match self.on_capacity_error(session_id, state, &mut config, e, recompacted, fell_back, cancel).await {
+                match self.on_capacity_error(session_id, turn_id, state, &mut config, &mut walk, e, recompacted, cancel).await {
                     Step::Retry => {
                         recompacted = true;
                         iteration -= 1;
                         continue;
                     }
                     Step::Fallback => {
-                        fell_back = true;
                         iteration -= 1;
                         continue;
                     }
@@ -358,6 +363,9 @@ impl Agent {
             // A provider that failed answers again: its error toast closes (notices.md section 1).
             if let Some(recovery) = self.failing.answered(&config.model_ref) {
                 let _ = self.events.send(recovery.in_session(session_id));
+            }
+            if let Some(routes) = self.routes() {
+                routes.answered(session_id, turn_id, &config.model_ref);
             }
             usage.input_tokens += response.usage.input_tokens;
             usage.output_tokens += response.usage.output_tokens;

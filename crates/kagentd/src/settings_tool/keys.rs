@@ -58,6 +58,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "coders",
     // mcp-client.md section 1: a server is a command that runs with the owner's rights; the agent can never add, change or switch one.
     "mcp",
+    // routes.md section 1: a route adds places where prompts are sent (and which credential pays); the owner changes it on the screen.
+    "routing",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -111,6 +113,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("coders", section::<crate::coders::CodersSection>(s, "coders")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
+        ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {
