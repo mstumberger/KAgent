@@ -211,3 +211,16 @@ async fn the_tool_says_the_report_for_the_model_and_refuses_when_not_connected()
     let off = tool.call(json!({}), ctx()).await.unwrap();
     assert!(off.is_error && off.content.contains("not connected"), "{}", off.content);
 }
+
+#[tokio::test]
+async fn market_watchs_block_follows_todays_report_only_and_only_when_it_has_one() {
+    let r = rig().await;
+    r.ready(&["primary"]).await;
+    r.settings.write().unwrap().patch(json!({"persona": {"address": "", "language": "en"}})).unwrap();
+    let plain = r.cal.compose(Day::Today).await.unwrap();
+    r.cal.set_market_block(std::sync::Arc::new(|| Some("Markets, since yesterday:\n- “Fed holds”\nBased on: feeds. Not advice.".to_string())));
+    let with = r.cal.compose(Day::Today).await.unwrap();
+    assert_eq!(with, format!("{plain}\n\nMarkets, since yesterday:\n- “Fed holds”\nBased on: feeds. Not advice."));
+    assert_eq!(r.cal.compose(Day::Tomorrow).await.unwrap(), r.cal.compose(Day::Tomorrow).await.unwrap().trim_end());
+    assert!(!r.cal.compose(Day::Tomorrow).await.unwrap().contains("Markets"), "tomorrow's report has no block");
+}

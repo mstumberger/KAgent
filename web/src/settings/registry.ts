@@ -10,6 +10,7 @@ import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
 import Watchers from "./sections/Watchers";
 import TimeTracker from "./sections/TimeTracker";
+import MarketsSection from "./sections/Markets";
 import WebSection from "./sections/Web";
 import Skills from "./sections/Skills";
 import Memory from "./sections/Memory";
@@ -136,6 +137,15 @@ export const SECTIONS: Section[] = [
     keywords: ["time", "tracking", "worklog", "hours", "timesheet", "work folders", "breaks", "idle", "privacy"],
     icon: "calendar",
     component: TimeTracker,
+  },
+  {
+    id: "markets",
+    title: "Markets",
+    group: "Basics",
+    description: "Optional: a watchlist of coins and stocks with prices and news, told at once or in a digest, with the evidence. No orders, no forecasts.",
+    keywords: ["stocks", "crypto", "news", "feeds", "RSS", "prices", "watchlist", "finance", "alerts", "urgency"],
+    icon: "bell",
+    component: MarketsSection,
   },
   {
     id: "web",

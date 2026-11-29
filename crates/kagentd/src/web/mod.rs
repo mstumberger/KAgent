@@ -97,6 +97,12 @@ pub(crate) fn reason(code: u16) -> &'static str {
     }
 }
 
+/// The shape rules of the egress for an address the owner typed (a feed): http or https, a host, no password, no local address literal.
+/// Names are resolved and checked again at every request.
+pub fn check_feed_url(raw: &str) -> Result<(), String> {
+    guard::check_url(raw).map(|_| ()).map_err(|refusal| refusal.to_string())
+}
+
 /// A number the model sent, kept inside `low..=high`; none gives the default.
 pub fn clamp(value: Option<u64>, low: u64, high: u64, default: u64) -> u64 {
     value.map(|v| v.clamp(low, high)).unwrap_or(default)

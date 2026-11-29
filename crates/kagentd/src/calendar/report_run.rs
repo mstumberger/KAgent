@@ -67,7 +67,15 @@ impl Calendar {
         let tomorrow = if today && cfg.report.tomorrow { self.tomorrow_line(date + Duration::days(1)).await } else { None };
         let tasks = if cfg.report.tasks { (self.tasks)(date) } else { Vec::new() };
         let address = self.settings.read().unwrap().persona.address.clone();
-        Ok(report::text(&Data { lang: self.lang(), address, date, day, items, clashes, leave, tomorrow, tasks }))
+        let mut text = report::text(&Data { lang: self.lang(), address, date, day, items, clashes, leave, tomorrow, tasks });
+        // Market watch's block, only for today's report and only when the feature has something (markets.md section 8).
+        if today {
+            if let Some(block) = self.market_block.get().and_then(|f| f()) {
+                text.push_str("\n\n");
+                text.push_str(&block);
+            }
+        }
+        Ok(text)
     }
 
     /// "Leave by 08:05": the first event that is still to come and has a place, from home. Needs a Maps key and `home`.

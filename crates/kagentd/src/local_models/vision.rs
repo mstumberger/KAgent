@@ -25,6 +25,26 @@ impl LocalModels {
     }
 }
 
+impl LocalModels {
+    /// The installed model that reads headlines (markets.md section 6): a `chat` model of the shipped list, the smallest first (light and quick),
+    /// else any installed model that is not an embedding model. `None`: Ollama is not reachable or nothing is installed. `(base, id)`.
+    pub async fn text_pick(&self) -> Option<(String, String)> {
+        let base = self.base();
+        let installed = ollama::tags(&base).await.ok()?;
+        let mut listed: Vec<(&super::fit::Entry, String)> = self
+            .list
+            .iter()
+            .filter(|e| e.has(Job::Chat) && e.downloadable())
+            .filter_map(|e| installed.iter().find(|i| ollama::same_id(&e.id, &i.id)).map(|i| (e, i.id.clone())))
+            .collect();
+        listed.sort_by_key(|(e, _)| e.size_mb);
+        if let Some((_, id)) = listed.into_iter().next() {
+            return Some((base, id));
+        }
+        installed.into_iter().find(|i| !i.id.to_lowercase().contains("embed")).map(|i| (base, i.id))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{gpu, rig};
@@ -47,5 +67,16 @@ mod tests {
         let (installed, recommended) = r.lm.vision_picks().await;
         assert!(installed.is_empty());
         assert!(recommended.is_some());
+    }
+
+    #[tokio::test]
+    async fn the_smallest_installed_chat_model_reads_headlines_and_an_embedding_model_does_not() {
+        let r = rig(gpu(12288, 10000), 64000).await;
+        assert_eq!(r.lm.text_pick().await, None, "nothing installed");
+        r.ollama.install("nomic-embed-text", 300 * super::super::tests::MB);
+        assert_eq!(r.lm.text_pick().await, None, "an embedding model is no reader of headlines");
+        r.ollama.install("qwen2.5:14b-instruct", 9000 * super::super::tests::MB);
+        r.ollama.install("qwen2.5:7b-instruct", 4000 * super::super::tests::MB);
+        assert_eq!(r.lm.text_pick().await.map(|(_, id)| id), Some("qwen2.5:7b-instruct".to_string()));
     }
 }

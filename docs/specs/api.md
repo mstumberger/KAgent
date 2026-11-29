@@ -703,3 +703,22 @@ Spec: `time-tracker.md`. Every route needs the API token; a capture key gets 401
 Event: `{"type":"trackerChanged"}` after the state, the current ticket, the open question or the data changed. The `notice` event gets two optional fields,
 `actions: [{label, path, body}]` (more buttons after `action`) and `ms` (how long the toast stays): the switching question and the break reminders use them
 (`notices.md` section 1).
+
+## 18. Market watch (v0.0.3, `markets.md` section 9)
+
+Off until the owner switches `settings.markets.enabled` on, on the screen (`PUT /api/settings {"markets": {...}}`: the settings of the section are saved there, not by a route of
+their own; the section is protected, so the `settings` tool cannot touch it).
+
+| Route | Body | Answer |
+|---|---|---|
+| GET `/api/markets` | | `{enabled, now, quiet, feeds: [{id, name, url, kind, note, enabled, custom, lastFetch, lastOk, failures, nextTry, error, items, title}], activeFeeds, sources: [{name, class, delayed, ready, failures, error, budget: {perMin, perDay}, usedToday}], stocksKey: {configured}, events24h, assets, types, model: {local, cloudHeadlines, available}}` |
+| GET `/api/markets/watchlist` | | `{assets: [{ticker, name, aliases, class, price, changePct, ts, source, delayed, stale, note, spark: [30 closes]}]}` |
+| PUT `/api/markets/watchlist` | `{assets: [{ticker, name?, aliases?, class: "crypto"\|"stock"}]}` | the same as GET; 400 for a repeated or odd ticker, more than 200 assets |
+| GET `/api/markets/events?urgency=&asset=&type=&limit=` | | `{events: [event + sourceCount + details]}`, newest first; 400 for an unknown urgency or type (`price` is a type) |
+| POST `/api/markets/events/:id/mute` | | `{text}`: the event's assets and tags muted for 4 hours; 404 when it is gone |
+| POST `/api/markets/feeds/test` | `{url}` | `{ok: true, title, items, newest}` or `{ok: false, error}`: one fetch through the egress guard; a local or private address is refused like any web request |
+| PUT `/api/markets/stocks-key` | `{key}` | `{configured: true}`; 16 to 128 printable characters without a space; kept in Secret Service (`kind=market-data`, `id=alphavantage`), else `<config>/market-data.secret` (0600); never returned |
+| DELETE `/api/markets/stocks-key` | | 204 |
+| POST `/api/markets/refresh` | | `{ran, changed}`; a pass now (the 5 minute rule per feed and the budgets of the sources still hold); `{ran: false}` while off |
+
+An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title, ts}], assets, tags, classes, types, opinion, urgency, rule, why, numbers, kind: "news"|"price", alerted, held, told}`.

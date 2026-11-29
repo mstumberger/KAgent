@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- recorded 2026-11-29 with one plain GET, trimmed to its first items -->
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" xml:base="https://www.sec.gov/">
+  <channel>
+    <title>Press Releases</title>
+    <link>https://www.sec.gov/</link>
+    <description>Official announcements highlighting recent actions taken by the SEC and other newsworthy information.</description>
+    <language>en</language>
+    
+    <item>
+  <title>    SEC Investor Advisory Committee to Host Dec. 3 Virtual Meeting
+</title>
+  <link>https://www.sec.gov/newsroom/press-releases/2026-118-sec-investor-advisory-committee-host-dec-3-virtual-meeting</link>
+  <description>The Securities and Exchange Commission’s&amp;nbsp;Investor Advisory Committee will hold a virtual public meeting on Dec. 3, at 9:30 a.m. ET to discuss the trading of tokenized securities, bankruptcy, and accounting oversight.&amp;nbsp;The meeting will be webcast…</description>
+  <pubDate>Wed, 25 Nov 2026 09:10:24 -0500</pubDate>
+    <dc:creator> </dc:creator>
+    <guid isPermaLink="false">44e5413d-75cf-45be-9c2b-c1ca6c06f4dd</guid>
+    </item>
+<item>
+  <title>  SEC Issues Proposal to Restructure the Consolidated Audit Trail
+</title>
+  <link>https://www.sec.gov/newsroom/press-releases/2026-117-sec-issues-proposal-restructure-consolidated-audit-trail</link>
+  <description>The Securities and Exchange Commission today issued a proposal to address the inefficiencies in the current governance and funding model of the Consolidated Audit Trail (CAT). The Commission is proposing to rescind Rule 613 of Regulation NMS, which…</description>
+  <pubDate>Fri, 20 Nov 2026 13:03:24 -0500</pubDate>
+    <dc:creator> </dc:creator>
+    <guid isPermaLink="false">1c720e0a-bf4e-4c42-9b9b-af997adb9b8e</guid>
+    </item>
+</channel>
+</rss>

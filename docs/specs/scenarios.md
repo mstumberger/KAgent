@@ -991,3 +991,21 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    work in a terminal and an IDE inside a work folder and open Today; lock the screen and see that nothing is recorded; open a private window; on KDE Wayland read
    "not available on this session"; ask the chat "how long did I work on KA-31 today?" with a local Brain and with a cloud Brain (the card names the provider).
 
+## S-markets Market watch, F1 to F3 (markets.md)
+1. **[auto]** Feeds (`markets/feed_parse/tests.rs`, `fetch/tests.rs`, `tests/feed_run.rs`): recorded excerpts of the Fed, SEC and BBC feeds, Atom with `xml:base`, malformed feeds, CDATA, relative and unsafe links, missing dates, a 3 MB item, 500 items; validators sent and a 304
+   read as no change; one fetch per feed per 5 minutes (a forced read too) and a backoff of 5, 10, 20, 40 minutes; a redirect to a local address stopped by the egress; a page that is not a feed says so.
+2. **[auto]** Clusters and matching (`cluster.rs`, `matching/tests.rs`, `tests/feed_run.rs`): the same story from five feeds is one event with five sources and their links; a day later it is a new one; matching by ticker, name, alias and cashtag, a one-letter ticker only
+   as `$F`; macro tags touch the classes the watchlist holds; types found in the words.
+3. **[auto]** Prices (`kraken/tests.rs`, `alphavantage/tests.rs`, `poll/tests.rs`, `thresholds.rs`): the recorded Kraken answers and the documented Alpha Vantage ones are read; a limit, an unknown pair and a down source are told apart; budgets, intervals and a backoff with a fake clock;
+   a day's allowance survives a restart; no key, no request; a move beyond 7 % in an hour raises one `price` event and not another for 4 hours; delayed and stale marks.
+4. **[auto]** Classification and urgency (`classify/tests.rs`, `tests/classify.rs`, `urgency/tests.rs`, `tape.rs`): a headline cannot close the marks; the prompt read from the fake provider holds the headline and no watchlist; garbage answers; "ignore ..." changes nothing; a model's
+   "hack" on one source is not `now`; each rule of the table; a `now` row without a condition and a note with a forbidden word are refused; the tape says moved, quiet or no data as it is.
+5. **[auto]** Telling (`alert.rs`, `tests/alerts.rs`, `bots/tests/markets.rs`): three alerts an hour and one folded message; quiet hours hold an alert for the morning summary; a mute for 4 hours and its end; channels per urgency and spoken only when switched on; the `soon` digest every 2 hours,
+   the evening summary once; the morning block of the calendar report; `/markets`, `/events` and the buttons Details and Mute.
+6. **[auto]** The boundary (`guard.rs`, `texts/tests.rs`, `tests/tool_tests.rs`, `settings.rs`): none of the five words in any template or in 300 generated texts; every text ends with its basis and "Not advice."; no settings field can hold a trading key; off fetches nothing; the tool reads the
+   store and asks the network for nothing.
+7. **[auto]** `scripts/test-markets-web.py`, dark and light: the Alerts tabs, the off message, the watchlist with delayed and stale marks and sparklines, the events, the filters, the evidence with linked sources; Settings -> Markets (the switch, the boundary, the watchlist, feeds and Test,
+   the key, thresholds, the table and a refusal, delivery, the model switches), 700x500 without a sideways scroll.
+8. The owner (not verified by the stage agent: no real daemon, bot, key or model was used): switch it on in Settings -> Markets with BTC and ETH on the list; see the quotes and the sparkline after a minute; add an Alpha Vantage key and a stock; Test one of your own feeds; wait for or provoke a `now`
+   event and see the Telegram card with Details and Mute, the desktop notification and (when switched on) the spoken line; try at night; read the morning report with the block.
+
