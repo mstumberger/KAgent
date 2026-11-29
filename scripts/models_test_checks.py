@@ -2,7 +2,7 @@
 the Test button's spinner, the mark of the row, and Test all. Part of test-providers-web.py (`h` is that script's module: its builders and
 `open_models`). The mock answers `POST /api/providers/gw/test` from ANSWERS and holds a model's answer while its gate is shut.
 Every wait is an `until`; the one fixed wait is the 8 s a failure toast stays, which is what is tested."""
-import re, threading, time
+import asyncio, re, threading, time
 import picker_web_lib as lib
 from picker_web_lib import calls
 
@@ -140,3 +140,81 @@ async def toast_checks(env, results, theme, h):
     results[f"{t}: a failure toast goes after 8 s"] = 6.5 <= gone <= 9.5
     if not 6.5 <= gone <= 9.5:
         print("GONE AFTER", gone)
+
+
+async def until_python(check, what, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return
+        await asyncio.sleep(0.1)
+    raise RuntimeError(f"timeout: {what}")
+
+
+def buttons(label):
+    return f"[...document.querySelectorAll('.pv-models-head button')].find(b => b.textContent.trim().startsWith('{label}'))"
+
+
+def mark_of(mid):
+    return f"(() => {{ const m = {row_button(mid)}.querySelector('.pv-mark'); return m ? [m.classList.contains('ok') ? 'ok' : 'bad', m.title] : null; }})()"
+
+
+async def all_checks(env, results, theme, h):
+    """The marks of the rows, Test all (one at a time, with its count and its summary) and Stop."""
+    page = env.page
+    t = theme
+    reset()
+    ANSWERS["a-2"] = {"ok": False, "latencyMs": 40, "error": {"code": "auth", "message": "bad key"}}
+    rows = [h.row("a-1"), h.row("a-2"), h.row("a-3"), h.row("off-1", enabled=False), h.row("embed-1", roles=(), details={"kind": "embedding", "free": False, "gated": False}), h.row("live-1", roles=("live",))]
+    provider = h.provider("gw", NAME, rows, template="custom")
+    await h.open_models(env, theme, [provider])
+    await page.until("document.querySelectorAll('.pv-model').length === 6", "the rows")
+    # The mark of a row after one test, kept when its toast is gone.
+    await page.js(click_test("a-1"))
+    await page.until(f"{mark_of('a-1')} !== null", "the mark of a-1")
+    results[f"{t}: a passed test leaves a green mark with the time and the reply as its title"] = await page.js(mark_of("a-1")) == ["ok", '80 ms, "OK"']
+    await page.js(click_test("a-2"))
+    await page.until(f"{mark_of('a-2')} !== null", "the mark of a-2")
+    results[f"{t}: a failed test leaves a red mark with the reason as its title"] = await page.js(mark_of("a-2")) == ["bad", "Authentication failed: bad key"]
+    await page.js("document.querySelectorAll('.toast-close').forEach(b => b.click())")
+    await page.until("document.querySelectorAll('.toast').length === 0", "the toasts closed")
+    results[f"{t}: the marks stay when the toasts are gone"] = await page.js(mark_of("a-1")) is not None and await page.js(mark_of("a-2")) is not None
+    await page.shot(f"modeltest-marks-{theme}")
+    await h.open_models(env, theme, [provider])
+    await page.until("document.querySelectorAll('.pv-model').length === 6", "the rows after a reload")
+    results[f"{t}: the marks are gone when the page is left"] = await page.js("document.querySelectorAll('.pv-mark').length === 0")
+    # Test all: the count first, Cancel does nothing.
+    reset()
+    ANSWERS["a-2"] = {"ok": False, "latencyMs": 40, "error": {"code": "auth", "message": "bad key"}}
+    await page.js(f"{buttons('Test all')}.click()")
+    await page.until("!!document.querySelector('.ui-confirm')", "the question")
+    asked = await page.js("document.body.innerText")
+    results[f"{t}: Test all says how many requests it makes before it starts"] = "makes 3 requests" in asked
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click()")
+    await page.until("!document.body.innerText.includes('makes 3 requests')", "the question closed")
+    results[f"{t}: Cancel makes no request"] = RUN["order"] == []
+    await page.js(f"{buttons('Test all')}.click()")
+    await page.until("document.body.innerText.includes('makes 3 requests')", "the question again")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Test all' && b.closest('.ui-confirm')).click()")
+    await page.until(f"{text_of('model-test:gw:all')} !== null", "the summary toast", seconds=15)
+    results[f"{t}: Test all tests the enabled chat models one after another, in order, never two at once"] = RUN["order"] == ["a-1", "a-2", "a-3"] and RUN["max"] == 1
+    results[f"{t}: it ends with one summary toast: 2 connected, 1 failed"] = await page.js(text_of("model-test:gw:all")) == f"{NAME}: 2 connected, 1 failed"
+    results[f"{t}: the summary of a failure is an error toast"] = await page.js(f"{toast('model-test:gw:all')}.classList.contains('error')")
+    results[f"{t}: each model has its mark"] = [await page.js(mark_of(m)) for m in ("a-1", "a-2", "a-3")] == [["ok", '80 ms, "OK"'], ["bad", "Authentication failed: bad key"], ["ok", '80 ms, "OK"']]
+    results[f"{t}: the disabled, embedding and live-only rows were not tested"] = all([await page.js(mark_of(m)) is None for m in ("off-1", "embed-1", "live-1")])
+    await page.shot(f"modeltest-all-{theme}")
+    await page.js("document.querySelectorAll('.toast-close').forEach(b => b.click())")
+    # Stop: the model that runs finishes, the rest is not tested, the summary says so.
+    reset(**{"a-2": 1})
+    await page.js(f"{buttons('Test all')}.click()")
+    await page.until("document.body.innerText.includes('makes 3 requests')", "the question for Stop")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Test all' && b.closest('.ui-confirm')).click()")
+    await page.until(f"!!{buttons('Stop')}", "the Stop button")
+    await until_python(lambda: "a-2" in RUN["order"], "a-2 requested")
+    results[f"{t}: while it runs the button is Stop with the count"] = (await page.js(f"{buttons('Stop')}.textContent")).strip() == "Stop (1 of 3)"
+    await page.js(f"{buttons('Stop')}.click()")
+    await page.until(f"{buttons('Stopping')}?.disabled === true", "Stopping")
+    GATES["a-2"].set()
+    await page.until(f"{text_of('model-test:gw:all')} !== null", "the summary after Stop", seconds=15)
+    results[f"{t}: Stop ends it after the running request; the summary counts what was not tested"] = RUN["order"] == ["a-1", "a-2"] and await page.js(text_of("model-test:gw:all")) == f"{NAME}: 2 connected, 0 failed, 1 not tested"
+    results[f"{t}: the Test all button is back after the end"] = await page.js(f"!!{buttons('Test all')}")

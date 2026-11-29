@@ -8,7 +8,8 @@ import { Badge, Confirm, Toggle } from "../../ui";
 import { useDragList } from "../../dragList";
 import ModelDialog from "./ModelDialog";
 import NotUsed from "./NotUsed";
-import { testModel, useRunning } from "./modelTest";
+import { testModel, useMarks, useRunning } from "./modelTest";
+import TestAll from "./TestAll";
 import { bareId, contextLabel, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
 
 export default function ModelList({
@@ -27,6 +28,7 @@ export default function ModelList({
   reload: () => void;
 }) {
   const testing = useRunning();
+  const marks = useMarks();
   const [filter, setFilter] = useState("");
   const [onlyEnabled, setOnlyEnabled] = useState(p.models.length > 15);
   const [askDelete, setAskDelete] = useState<ModelRow | null>(null);
@@ -66,6 +68,7 @@ export default function ModelList({
         <label className="check-inline">
           <input type="checkbox" checked={onlyEnabled} onChange={(e) => setOnlyEnabled(e.target.checked)} /> Enabled only
         </label>
+        <TestAll p={p} busy={busy} reload={reload} />
         <button className="pv-mini" disabled={busy} onClick={() => setDialog({})}>
           <Icon name="plus" size={14} />
           Add model
@@ -120,6 +123,9 @@ export default function ModelList({
                 </Badge>
               ))}
               <span className="spacer" />
+              {marks.get(ref) && (
+                <span className={`pv-mark ${marks.get(ref)?.ok ? "ok" : "bad"}`} role="img" title={marks.get(ref)?.title} aria-label={marks.get(ref)?.ok ? `Test passed: ${marks.get(ref)?.title}` : `Test failed: ${marks.get(ref)?.title}`} />
+              )}
               {!liveOnly && m.details?.kind !== "embedding" && (
                 <button
                   className="pv-mini pv-test"
