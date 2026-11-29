@@ -1,0 +1,10 @@
+{"schemaVersion": 1, "aliases": {
+  "BTC": ["bitcoin", "xbt"], "ETH": ["ethereum", "ether"], "SOL": ["solana"], "XRP": ["ripple"], "ADA": ["cardano"], "DOGE": ["dogecoin"],
+  "BNB": ["binance coin", "bnb chain"], "AVAX": ["avalanche"], "DOT": ["polkadot"], "LINK": ["chainlink"], "LTC": ["litecoin"], "USDT": ["tether"],
+  "USDC": ["usd coin"], "TRX": ["tron"], "MATIC": ["polygon"], "ATOM": ["cosmos"], "XLM": ["stellar"], "BCH": ["bitcoin cash"],
+  "AAPL": ["apple", "iphone maker"], "MSFT": ["microsoft"], "NVDA": ["nvidia"], "TSLA": ["tesla"], "AMZN": ["amazon"], "GOOGL": ["alphabet", "google"],
+  "GOOG": ["alphabet", "google"], "META": ["meta platforms", "facebook"], "NFLX": ["netflix"], "AMD": ["advanced micro devices"], "INTC": ["intel"],
+  "COIN": ["coinbase"], "MSTR": ["microstrategy"], "JPM": ["jpmorgan", "jp morgan"], "GS": ["goldman sachs"], "BAC": ["bank of america"],
+  "XOM": ["exxon", "exxon mobil"], "WMT": ["walmart"], "DIS": ["disney"], "BA": ["boeing"], "ORCL": ["oracle"], "TSM": ["tsmc", "taiwan semiconductor"],
+  "ASML": ["asml"], "SAP": ["sap se"], "SPY": ["s&p 500"], "QQQ": ["nasdaq 100"]
+}}
