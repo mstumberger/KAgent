@@ -248,6 +248,47 @@ def health_route(method, path, body):
     return None
 
 
+def disk_route(method, path, body):
+    """The Disk and footprint routes of the mock (health.md section 7, footprint.md): CFG["disk"] is {home, filesystems, unavailable, usage},
+    a POST of the scan runs for CFG["disk_polls"] polls (default 2) and then gives CFG["disk"]["usage"]. Every POST and DELETE is in CALLS."""
+    d = CFG.get("disk") or {}
+    idle = {"phase": "idle", "root": "", "entries": 0, "bytes": 0, "current": "", "error": None, "result": None}
+    st = CFG.setdefault("_disk_state", dict(idle))
+    if path == "/api/disk" and method == "GET":
+        return 200, {"home": d.get("home", "/home/me"), "filesystems": d.get("filesystems"), "unavailable": d.get("unavailable"), "scan": st}
+    if path == "/api/disk/scan" and method == "GET":
+        if st["phase"] == "running":
+            st["_polls"] = st.get("_polls", 0) + 1
+            if st["_polls"] > CFG.get("disk_polls", 2):
+                st.update(phase="failed" if d.get("fail") else "done", result=None if d.get("fail") else d.get("usage"), error=d.get("fail"))
+            else:
+                st.update(entries=1200 * st["_polls"], bytes=3_000_000_000 * st["_polls"], current="/home/me/Videos")
+        return 200, st
+    if path == "/api/disk/scan" and method == "POST":
+        CALLS.append(f"POST /api/disk/scan {json.dumps(body)}")
+        st.clear()
+        st.update(idle, phase="running", root=d.get("home", "/home/me"), result=(CFG.get("_disk_prev") or None))
+        return 202, {"started": True, "root": d.get("home", "/home/me")}
+    if path == "/api/disk/scan" and method == "DELETE":
+        CALLS.append("DELETE /api/disk/scan")
+        st.update(phase="done", result=d.get("usage"))
+        return 200, st
+    if path == "/api/disk/open" and method == "POST":
+        CALLS.append(f"POST /api/disk/open {json.dumps(body)}")
+        return 200, {"opened": body.get("path")}
+    if path == "/api/footprint" and method == "GET":
+        return 200, CFG.get("footprint") or {"build": "release", "daemon": {"cpuSecs": 8.2, "childrenCpuSecs": 0.4, "rssKb": 44000, "threads": 37, "openFiles": 30, "uptimeSecs": 3600}, "spawns": {"lastHour": {"journalctl": 1, "df": 12}}, "idle": False,
+                                           "checks": [{"name": "idle CPU (daemon and its helpers)", "value": 0.1, "limit": 0.5, "unit": "% of a core", "ok": True}, {"name": "daemon memory (RSS)", "value": 43.0, "limit": 80, "unit": "MB", "ok": True}, {"name": "helper programs started per minute", "value": 0.2, "limit": 1, "unit": "per minute", "ok": True}]}
+    if path == "/api/footprint/unit" and method == "GET":
+        return 200, CFG.get("unit") or {"installed": True, "path": "/home/me/.config/systemd/user/kagentd.service", "wouldAdd": ["MemoryHigh=1G", "MemoryMax=4G", "CPUWeight=80", "TasksMax=4096"], "canUpdate": True, "note": "the unit can be updated: the limits apply at the next start of the daemon"}
+    if path == "/api/footprint/unit" and method == "POST":
+        CALLS.append("POST /api/footprint/unit")
+        done = {"installed": True, "path": "/home/me/.config/systemd/user/kagentd.service", "wouldAdd": [], "canUpdate": False, "note": "the unit has the limits"}
+        CFG["unit"] = done
+        return 200, {"added": ["MemoryHigh=1G", "MemoryMax=4G", "CPUWeight=80", "TasksMax=4096"], "status": done, "note": "the limits apply at the next start of the daemon"}
+    return None
+
+
 def tickets_route(method, path, body):
     """The tickets routes of the mock: None when the path is not one, else (status, body). Every change is in CALLS."""
     err = lambda status, message: (status, {"error": {"code": "invalid_input" if status == 400 else "not_found", "message": message}})
@@ -633,6 +674,10 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if path.startswith(("/api/health", "/api/ui/tools/health/")):
             out = health_route(method, path, body)
+            if out:
+                return self.send(out[0], out[1], "application/json")
+        if path.startswith(("/api/disk", "/api/footprint")):
+            out = disk_route(method, path, body)
             if out:
                 return self.send(out[0], out[1], "application/json")
         if path.startswith("/api/tickets"):
