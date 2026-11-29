@@ -202,7 +202,7 @@ two columns, the provider list on the left and the detail on the right (KAgent's
 - A field saves when it is left or Enter is pressed: one `PUT` per field. The key
   field is cleared after its save. A line under the card says "Saved" or "Not saved:
   reason".
-- Buttons: Test connection, Fetch models, Delete (a `Confirm`, as today).
+- Buttons: Test connection (the result is the toast of section 17, named by the provider alone), Fetch models, Delete (a `Confirm`, as today).
 
 ### 7.4 Model rows (`ModelList.tsx`)
 
@@ -212,8 +212,8 @@ two columns, the provider list on the left and the detail on the right (KAgent's
 - Badges: the effective context window (`1M`, `128k`, `4096`), an image icon with the
   title "Reads images" when `effective.supportsImage`, and the roles in use (`chat`,
   `fallback`, `fast`, `vision`, `voice`), as today.
-- Buttons: Test (not for a model whose only role is `live`), the pencil, the trash (a
-  `Confirm`; a 409 is shown as the reason).
+- Buttons: Test (not for a model whose only role is `live`; it spins and is disabled while its own test runs, the result is the toast and the
+  mark of section 17), the pencil, the trash (a `Confirm`; a 409 is shown as the reason). "Test all" of the provider is in the head (section 17.4).
 - The buttons "Use for chat", "Fallback" and "Use for voice" go: roles are given in
   the Defaults card.
 
@@ -483,6 +483,9 @@ for the owner's Go subscription. Their model rules (typed limits) go: limits com
   key: 200 sets `freeAnswered: true` (remembered for that model, so it becomes selectable); 403 sets `false` and the result says
   "free only inside OpenCode (HTTP 403)"; the key is never blamed. At a turn, a 403 of a gated model is reported the same way
   (the text does not say "API key"). Any other status does not change `freeAnswered`.
+  A model that was unlocked by an earlier test and later answers 403 is locked again: the client sets `freeAnswered: false` at the 403, in a
+  test and at a turn alike, so it is not selectable and the lists show "free only inside OpenCode" at once. A turn on it fails with that
+  text, and the fallback model takes the rest of the turn as for a provider that cannot answer (section 5), without compacting first.
 - Models arrive disabled, as in 3. Chat models with a known `recommended_api` get role `chat`; embedding models get none and are listed
   as embedding models (14).
 
@@ -520,3 +523,61 @@ what it had (`x-api-key`, no `auth`). OpenRouter's free models are not gated.
 
 Its key: `GET https://openrouter.ai/api/v1/key` (with the key) answers `data {label, limit, limit_remaining, usage, is_free_tier, ...}`
 (USD). It becomes a Limit with unit `usd`, source `provider` (`usage.md` section 10).
+
+## 17. The result of testing a model (v0.0.3, 2026-11-29)
+
+The result is shown the way ZCode shows it (its `ProviderFormControls.tsx` and `ModelConnectivityResult`), with two additions of KAgent's.
+
+### 17.1 The answer
+
+`POST /api/providers/:id/test` (`api.md`) answers `{ok, latencyMs, reply?, unlocked?, error?: {code, message}}`.
+
+- `code` is the category, decided by the daemon from the failure (the page never parses text): `auth` (401, an API key refused, 403 that is not
+  the free-model refusal), `model_not_found` (404, "model not found", the provider has no such model), `rate_limit` (429, quota, rate limit,
+  out of credit, 402), `network` (a refused or reset connection, DNS, a timeout, the 30 s limit of the test), `server` (5xx but 503),
+  `no_endpoint` (the provider has no base URL; no request is made), `provider_unavailable` (the provider is switched off),
+  `model_unavailable` (503 or "overloaded", and a free OpenCode model that is refused, section 15) and `unknown` for anything else. The order
+  is the one written: the HTTP status the failure names decides before its words.
+- `message` is the provider's own words (the text after `provider error 401 Unauthorized:`), or the whole failure when it has no such form;
+  at most 300 characters; the key never appears (it never did).
+- The old string `error` is gone: its only readers were the Test buttons of this page, which now read `error.message`. Nothing else in the
+  tree (the widget, the scripts) reads it.
+- A failed test still sets the card's `lastError` as before, except the free-model refusal, which is a lock and not an error of the provider.
+
+### 17.2 The toast
+
+One toast per provider and model, key `model-test:<providerId>:<modelId>` (a test of the provider alone: `model-test:<providerId>`), that
+changes state in place (`notices.md` section 4). The name in it is `<provider name> / <model id>`, or the provider's name alone.
+
+| State | Text (ZCode's, word for word) | Lifetime |
+|---|---|---|
+| pending | `Testing <provider> / <model>` with a spinner | until the answer; no timeout; closable |
+| success | `<provider> / <model> connected`; a second, smaller line `<ms> ms, "<first words of the reply>"` (KAgent's addition), and "It answered: it can be used now." when the test unlocked a free model | 6 s; closable |
+| failure | `Failed to connect <provider> / <model>: <reason>` | 8 s; closable |
+
+`<reason>` is the label of the code: `auth` "Authentication failed", `model_not_found` "Model not found", `rate_limit` "Rate limited",
+`network` "Network error", `server` "Server error", `no_endpoint` "No endpoint configured", `provider_unavailable` "This provider is
+currently unavailable", `model_unavailable` "This model is currently unavailable", `unknown` "Test failed"; followed by `: <message>` when the
+message adds something (it is not the label again, and not empty), cut to 200 characters. A second test of the same model replaces the
+toast; tests of other models stand beside it. The model's Test button shows a spinner and is disabled while its own test runs; the other
+models stay testable. A request that does not answer in the page (the connection to the daemon fails) is a failure with `network`.
+
+### 17.3 The row
+
+After a test the model's row has a mark until the page is left (the next reload of the window): a green dot with the title `<ms> ms, "<reply>"`
+or a red one with the reason as its title. It is kept in the page, not saved. A second test replaces it.
+
+### 17.4 Test all
+
+A button in the head of the model list, for the enabled chat models of the provider (not the live-only, not the embedding rows). It
+says how many requests it will make before it starts ("Test all makes 7 requests with your key. Go on?", a `Confirm`). The models are tested
+one after another, never in parallel (free tiers limit requests per minute); each has its own toast and mark; "Stop" ends it after the
+request that is running (that one finishes and shows its result). At the end one summary toast, key `model-test:<providerId>:all`:
+"<provider>: 7 connected, 2 failed" (and ", 1 not tested" after a stop), kind error when any failed, else info.
+
+### 17.5 Tests
+
+Daemon: each code from fixtures of each API family (401, a missing model, 429, 5xx, 503, a refused connection, a timeout, a missing base URL,
+a switched-off provider, the free-model refusal). Web (`scripts/test-providers-web.py`, dark and light): pending then success and then
+failure with each reason, the 8 s timeout, the key (the same model replaces, another adds), the spinner and the disabled button, the mark, Test
+all with a failing model in the middle and Stop.

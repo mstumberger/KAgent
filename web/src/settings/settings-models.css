@@ -179,3 +179,9 @@ input.pv-title-input:focus {
 .pv-notused p {
   margin: 6px 0;
 }
+/* The Test button while its own test runs (models.md section 17). */
+.pv-test .spinner, .pv-models-head .spinner { width: 9px; height: 9px; border-width: 1.5px; margin-right: 5px; vertical-align: -1px; }
+/* The mark of a model's latest test, until the page is left (models.md section 17.3). */
+.pv-mark { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
+.pv-mark.ok { background: var(--ok); }
+.pv-mark.bad { background: var(--signal); }

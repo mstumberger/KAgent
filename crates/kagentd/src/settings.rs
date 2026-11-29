@@ -200,7 +200,10 @@ pub fn parse_overrides(raw: &BTreeMap<String, String>) -> std::collections::Hash
 
 impl Settings {
     pub fn defaults() -> Self {
-        serde_json::from_str("{}").unwrap()
+        let mut s: Self = serde_json::from_str("{}").unwrap();
+        // A new file has seen every current default group: a field missing from an OLD file is what means "the original nine" (config.md).
+        s.known_tool_groups = DEFAULT_TOOL_GROUPS.iter().map(|g| g.to_string()).collect();
+        s
     }
 
     /// Load or create; missing fields filled with defaults.
@@ -231,7 +234,7 @@ impl Settings {
                 changed = true;
             }
         }
-        if self.known_tool_groups.len() != DEFAULT_TOOL_GROUPS.len() {
+        if DEFAULT_TOOL_GROUPS.iter().any(|g| !self.known_tool_groups.iter().any(|k| k == g)) {
             self.known_tool_groups = DEFAULT_TOOL_GROUPS.iter().map(|g| g.to_string()).collect();
             changed = true;
         }

@@ -2,6 +2,7 @@
 //! functions over the store, tested without a server (`tests.rs`): a second daemon
 //! cannot run next to the owner's. The axum handlers wrap them.
 
+mod reason;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -315,6 +316,9 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
     let mid = model_id
         .or_else(|| provider.models.first().map(|m| m.id.clone()))
         .ok_or_else(|| bad_request("provider has no models; pass modelId"))?;
+    if provider.api.base_url.trim().is_empty() {
+        return Ok(super::ok_json(reason::no_endpoint()));
+    }
     let start = std::time::Instant::now();
     let client = kagent_providers::ProvidersClient::new(st.providers.clone()).with_usage(st.usage.clone());
     let cancel = CancellationToken::new();
@@ -346,9 +350,9 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
             } else {
                 st.providers.set_error(&id, &text);
             }
-            json!({"ok": false, "latencyMs": latency, "error": text})
+            reason::failure(latency, &text)
         }
-        Err(_) => json!({"ok": false, "latencyMs": latency, "error": "timed out after 30 s"}),
+        Err(_) => reason::failure(latency, "timed out after 30 s"),
     };
     Ok(super::ok_json(body))
 }

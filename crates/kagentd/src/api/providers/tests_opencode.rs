@@ -87,3 +87,19 @@ fn no_key_is_in_what_the_api_shows() {
     let text = serde_json::to_string(&json!({"providers": s.masked(), "models": model_lists(&s)})).unwrap();
     assert!(!text.contains("sk-test"), "the key never leaves the daemon");
 }
+
+#[test]
+fn a_model_a_test_unlocked_is_locked_again_in_the_lists_and_the_role_check_when_it_stops_answering() {
+    let (_d, s) = opencode();
+    remember_free_answer(&s, "opencode", "big-pickle", true);
+    assert!(check_model_roles(&s, &json!({"chatModel": "opencode::big-pickle"})).is_ok());
+    // The client's 403 (a turn or a test) sets `freeAnswered: false`, which is what `remember_free_answer(.., false)` does.
+    remember_free_answer(&s, "opencode", "big-pickle", false);
+    let why = check_model_roles(&s, &json!({"chatModel": "opencode::big-pickle"})).err().map(|e| e.2).expect("refused again");
+    assert!(why.contains("free only inside OpenCode"), "{why}");
+    let lists = model_lists(&s);
+    let big = lists["chat"].as_array().unwrap().iter().find(|m| m["id"] == "big-pickle").unwrap();
+    assert_eq!((big["locked"].clone(), big["lockedReason"].clone()), (json!(true), json!("free only inside OpenCode")));
+    // A test that answers the refusal says the same, with the code of an unavailable model.
+    assert_eq!(reason::code_of(&format!("{}: this free model answers only from OpenCode's own client, other clients get HTTP 403", kagent_providers::store::FREE_LOCKED)), "model_unavailable");
+}

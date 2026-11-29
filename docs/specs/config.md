@@ -338,6 +338,13 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 (`null` instead removes that tool's override, which a merge cannot do).
 `toolGroups: []` means all groups.
 
+`knownToolGroups` is the list of default tool groups the file has seen. At every load a default group that is not in it is switched on once
+(added to `toolGroups`, unless that is `[]`) and written into it; a group in it that `toolGroups` lacks was switched off by the owner and stays
+off. A file with no such key (written before it existed) is taken to have seen the nine original groups. A new file is written with every
+current default group already seen, so a group the owner switches off before the first migration is not switched on again. A group added to
+the defaults later (`coders`) therefore arrives in an old file as one switch-on and never again. `calendar` and `router` are not defaults:
+the first is added when the calendar connects, the second is the owner's choice.
+
 ### Hook (in `hooks.events.<Event>[]`)
 
 ```json

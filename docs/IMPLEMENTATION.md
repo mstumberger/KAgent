@@ -3643,6 +3643,28 @@ Stages V1 and V3 of `plans/voice-providers.md` and T2 of `plans/telegram.md` (bo
 - **Files**: `live/pipeline/` is `mod`, `vad`, `speak`, `gate`, `voice`, `timing`, `tests`; `speech/` is `mod`, `keys`, `http`, `fake`, `tests`; `bots/voice_io.rs`;
   `web/src/settings/speech/` and `web/src/settings/sections/Speech.tsx`; `scripts/test-speech-web.py`, `scripts/test-pipeline.py`.
 
+### Session 2026-11-29 (v0.0.3: the result of testing a model, tool groups added later, a free model that stops answering; `specs/models.md` sections 15 and 17, `notices.md` section 4)
+
+Seven commits on `v0.0.3`. Decisions:
+
+- **The reason is decided by the daemon** (`api/providers/reason.rs`) from the failure text the client writes: the HTTP status it names first (401 and 403
+  `auth`, 404 `model_not_found`, 402 and 429 `rate_limit`, 503 `model_unavailable`, other 5xx `server`), then words, then `unknown`. `no_endpoint` is answered
+  before any request; the free-model refusal is `model_unavailable` with its own sentence. The old string `error` is gone (its only readers were the two Test
+  buttons); the plan's "kept for one version" was dropped because nothing else reads it.
+- **One toast through two additions to the stack**: `pending` (spinner, no timeout, not logged) and `replace` (the open toast of the key, whatever its kind, becomes
+  the new one with count 1); an `error` toast with `ms` goes after that time (the 8 s of a failure). Every other toast is unchanged (work 233 and sidebar 168 pass).
+  The marks and the running set live in a small store of the page (`modelTest.ts`), so they last until a reload and nothing is saved.
+- **Test does not go through `run`** (which disables every button of the section): a test runs by itself, so other models stay testable.
+- **Test all** tests enabled chat models (not live-only, not embedding) one at a time, asks first with the request count (a `Confirm`), Stop ends it after the
+  running request, one summary toast (an error toast when any failed). It reloads the lists once at the end.
+- **Tool groups**: the `knownToolGroups` mechanism already switched `coders` on in an old file (tests added for each default group, for a file with no list and
+  for a group the owner had removed). The real defect was a NEW file: `defaults()` wrote an empty list, so the next load took the file for the original nine and
+  switched on again a group the owner had switched off before that load. A new file now lists every default group as seen. `calendar` and `router` are not
+  defaults on purpose. If the owner's file still lacks `coders`, it was edited or written by something else: `knownToolGroups` and `toolGroups` in it tell which.
+- **A free model refused again**: the client sets `freeAnswered: false` at the 403, so a turn and a test lock it alike. The loop sends such a failure to the fallback
+  at once (no compaction first, the same 403 would come back), with its own notice sentence.
+- **Not verified**: a real provider's answer for each code (the fixtures are from documentation, not recorded), a real OpenCode 403 after a 200.
+
 ## F. Progress
 
 - [x] S0 compile drafts

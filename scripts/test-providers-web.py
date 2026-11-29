@@ -7,6 +7,7 @@ hook) so a check can say what the daemon holds. Every wait is an `until`. Screen
 repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import asyncio, json, re, sys
 import picker_web_lib as lib
+import models_test_checks as mtc
 from picker_web_lib import Env, calls, dd_set, dd_values, report
 
 SHOTS = "/tmp/kagent-providers-shots"
@@ -71,7 +72,7 @@ def test_route(method, path, body):
             m["locked"] = False
             m["details"]["freeAnswered"] = True
             return 200, {"ok": True, "latencyMs": 80, "reply": "OK", "unlocked": True}
-        return 200, {"ok": False, "latencyMs": 50, "error": "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403"}
+        return 200, {"ok": False, "latencyMs": 50, "error": {"code": "model_unavailable", "message": "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403"}}
     return None
 
 
@@ -262,6 +263,8 @@ async def main():
             await chooser_checks(env, results, theme)
             await credit_checks(env, results, theme)
             await cost_checks(env, results, theme)
+            await mtc.toast_checks(env, results, theme, sys.modules[__name__])
+            await mtc.all_checks(env, results, theme, sys.modules[__name__])
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:
