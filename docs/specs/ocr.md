@@ -397,8 +397,8 @@ desktop tool that clicks because it needs the screen's capture, its lock and car
 the click tool, which asks as every click does. `find` NEVER clicks. The answer is the fence and up to 5 boxes, best first:
 `{text, x, y, width, height, confidence}` in SCREEN coordinates (integer pixels, the origin is the top left of the desktop), of the lines, or the
 part of a line that holds the text (case-insensitive; a box of a part of a line is estimated from the characters' share of the line's width). Order: a line that is
-exactly the text, then the shorter line, then higher confidence. The tool description says: "to click, pass the centre of a box to the click tool; this
-call never clicks".
+exactly the text, then a whole word ("Save" in "Save as...") before the end of another word ("Unsaved"), then the shorter line, then higher confidence. The tool description
+says that find never clicks and that a box's centre goes to the click tool.
 
 The box of an OCR page is in the engine's units (`lit`: points of a page it made from the picture; Tesseract: pixels), so a box is scaled by
 `image width / page width` first. Then the origin of the capture is added: a window capture starts at the window's frame, found with `xdotool
@@ -425,8 +425,8 @@ Markdown. The checkbox "I have read the licence" works as before. A failed fetch
 The rules in each of the three parts: the lock screen and an open card of the same session (and not another session's) are refused; the capture folder is
 empty after every call; an injection text on the screen arrives behind the fence; the asking with a local and a not local Brain and an unknown one; the
 group `media` off refuses `read_text` at execution; `find` boxes in screen coordinates with a window offset (the fake window seam), the scale of `lit`
-points, the order and the cap of 5, an unknown origin; the licence route against a fake host on loopback. Gated (`KAGENT_IT_OCR=1`): one text-goal look of a
-watch on a bench image through the fake screenshot seam with the real engines.
+points, the order and the cap of 5, an unknown origin; the licence route against a fake host on loopback. Gated (`KAGENT_IT_OCR=1`, `tests_real.rs`): one text-goal look of a
+watch on a bench image through the fake screenshot seam with the real engines (it ran: 'Compiling demo' met on the first look, no model, no frame left).
 
 ### 11.7 Not built (O4 remains)
 
