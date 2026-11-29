@@ -187,3 +187,19 @@
     justify-content: flex-start;
   }
 }
+
+.lm-gpus {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 220px;
+  max-width: 100%;
+}
+
+.lm-sum {
+  overflow-wrap: anywhere;
+}
+
+.lm-place {
+  margin: 2px 0 0;
+}

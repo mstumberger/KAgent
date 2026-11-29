@@ -7,6 +7,7 @@ pub mod fit;
 pub mod http;
 pub mod manage;
 pub mod ollama;
+pub mod placement;
 pub mod pull;
 pub mod tool;
 pub mod vision;
@@ -58,6 +59,23 @@ pub enum Hardware {
     Probe,
     #[cfg_attr(not(test), allow(dead_code))] // built by the tests
     Fixed { gpu: Option<Gpu>, ram_total_mb: u64 },
+    /// Several cards, and free RAM of its own (tests).
+    #[cfg_attr(not(test), allow(dead_code))] // built by the tests
+    FixedMany { gpus: Vec<Gpu>, ram_total_mb: u64, ram_free_mb: u64 },
+}
+
+/// What the probes saw: every card, and the RAM.
+pub struct Machine {
+    pub gpus: Vec<Gpu>,
+    pub ram_total_mb: u64,
+    pub ram_free_mb: u64,
+}
+
+impl Machine {
+    /// The card with the most memory.
+    pub fn largest(&self) -> Option<Gpu> {
+        gpu::largest(&self.gpus)
+    }
 }
 
 /// Where the free disk space comes from: `df` on Ollama's model folder, or a fixed value (tests).
@@ -114,10 +132,12 @@ impl LocalModels {
         self.ollama_providers().into_iter().next()
     }
 
-    async fn machine(&self) -> (Option<Gpu>, u64) {
+    /// The cards and the RAM now (read at every call: a card plugged in shows at the next look).
+    pub(crate) async fn machine(&self) -> Machine {
         match &self.hardware {
-            Hardware::Probe => (gpu::probe().await, gpu::ram_total_mb()),
-            Hardware::Fixed { gpu, ram_total_mb } => (gpu.clone(), *ram_total_mb),
+            Hardware::Probe => Machine { gpus: gpu::probe_all().await, ram_total_mb: gpu::ram_total_mb(), ram_free_mb: gpu::ram_available_mb() },
+            Hardware::Fixed { gpu, ram_total_mb } => Machine { gpus: gpu.iter().cloned().collect(), ram_total_mb: *ram_total_mb, ram_free_mb: *ram_total_mb },
+            Hardware::FixedMany { gpus, ram_total_mb, ram_free_mb } => Machine { gpus: gpus.clone(), ram_total_mb: *ram_total_mb, ram_free_mb: *ram_free_mb },
         }
     }
 
@@ -147,7 +167,13 @@ impl LocalModels {
 
     /// `GET /api/local-models` (local-models.md section 1).
     pub async fn view(&self) -> Value {
-        let (gpu, ram) = self.machine().await;
+        self.view_with(false).await
+    }
+
+    /// The same; `offload`: the owner allows any model to be placed partly in RAM (section 8).
+    pub async fn view_with(&self, offload: bool) -> Value {
+        let machine = self.machine().await;
+        let (gpu, ram) = (machine.largest(), machine.ram_total_mb);
         let base = self.base();
         let (tags, version) = tokio::join!(ollama::tags(&base), ollama::version(&base));
         let reachable = tags.is_ok();
@@ -179,6 +205,8 @@ impl LocalModels {
                     "id": e.id, "name": e.name, "jobs": e.jobs, "sizeMb": e.size_mb, "vramMb": e.vram_mb, "context": e.context,
                     "tools": e.tools, "languages": e.languages, "note": e.note, "engine": e.engine,
                     "downloadable": e.downloadable(), "fit": f, "fitNote": fit::in_use_note(e.vram_mb, gpu.as_ref()),
+                    "sparse": placement::is_sparse(&e.id, None),
+                    "placement": placement::place(e.vram_mb, &machine.gpus, machine.ram_free_mb, ram, (offload || placement::is_sparse(&e.id, None)) && e.downloadable()),
                     "recommendedFor": Job::ALL.iter().filter(|j| picks.get(j) == Some(&e.id)).collect::<Vec<_>>(),
                     "installed": have.is_some(), "installedId": have.map(|i| i.id.clone()),
                     "ref": r, "usedFor": r.as_deref().map(|r| self.named_as(r)).unwrap_or_default(),
@@ -189,7 +217,10 @@ impl LocalModels {
         json!({
             "ollama": {"reachable": reachable, "version": version, "baseUrl": base},
             "gpu": gpu,
+            "gpus": machine.gpus,
+            "vramSumMb": machine.gpus.iter().map(|g| g.vram_total_mb).sum::<u64>(),
             "ramTotalMb": ram,
+            "ramFreeMb": machine.ram_free_mb,
             "installed": installed,
             "recommended": recommended,
             "pulls": self.pull_rows(),
