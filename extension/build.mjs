@@ -2,9 +2,10 @@
 // Builds the extension into extension/dist (docs/specs/extension.md section 8.2) with what web/ already has: Vite (its JavaScript API) for
 // the bundles and tsc for the type check. Nothing is installed and nothing is downloaded.
 //
-//   node extension/build.mjs [--out <dir>] [--daemon <origin>] [--check] [--tests]
+//   node extension/build.mjs [--out <dir>] [--daemon <origin>] [--host <origin>] [--check] [--tests]
 //
-// --daemon is for tests only: it names the stand-in daemon's address (one more host permission, and the address the worker calls).
+// --daemon and --host are for tests only: the stand-in daemon's address (one more host permission, and the address the worker calls) and the
+// address of the fixture pages (one more host permission, so the content script can be injected without a click on a menu).
 // --check runs `tsc --noEmit` and stops. --tests also writes tests/dist/markdown.js, the converter as a module for the headless suite.
 
 import { spawnSync } from "node:child_process";
@@ -69,9 +70,10 @@ for (const f of ["panel/panel.html", "panel/panel.css", "options/options.html", 
 }
 
 const manifest = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8"));
-if (daemon !== DEFAULT_DAEMON) {
-  if (!/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(daemon)) throw new Error("--daemon is http://127.0.0.1:<port>");
-  manifest.host_permissions = [...manifest.host_permissions, `${daemon}/*`];
+for (const extra of [daemon !== DEFAULT_DAEMON ? daemon : "", value("--host", "")]) {
+  if (!extra) continue;
+  if (!/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(extra)) throw new Error("--daemon and --host are http://127.0.0.1:<port>");
+  manifest.host_permissions = [...manifest.host_permissions, `${extra}/*`];
 }
 writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 

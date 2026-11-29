@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Picker fixture page</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 0; padding: 20px; }
+  article { max-width: 640px; }
+  td, th { border: 1px solid #999; padding: 4px 10px; }
+  pre { background: #eee; padding: 8px; }
+</style>
+</head>
+<body>
+<article id="art">
+  <h1 id="h">The fixture article</h1>
+  <p id="p1">First paragraph with <b>bold</b> words and a <a href="/somewhere">link</a>.</p>
+  <p id="p2">Second paragraph, the one the picker takes first.</p>
+  <table id="t"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody><tr><td id="cell">alpha</td><td>1</td></tr><tr><td>beta</td><td>2</td></tr></tbody></table>
+  <pre id="code"><code class="language-js">const x = 1;</code></pre>
+  <img id="img" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="dot" width="40" height="40">
+  <p id="p3">Text to select: the quick brown fox jumps over the lazy dog.</p>
+</article>
+<script>
+  // What a hostile page does: counts clicks, looks for anything the extension drew, tries to reach into it.
+  window.__clicks = 0;
+  window.__seen = [];
+  document.addEventListener("click", () => { window.__clicks += 1; });
+  window.__probe = () => {
+    const out = { hosts: 0, shadow: 0, inner: 0, keys: [] };
+    for (const el of document.querySelectorAll("*")) {
+      if (/2147483647/.test(el.getAttribute("style") || "")) {
+        out.hosts += 1;
+        if (el.shadowRoot) out.shadow += 1;
+        out.inner += el.querySelectorAll("*").length;
+      }
+    }
+    try { out.keys = Object.keys(window).filter((k) => /kagent|paired|capture|kc_/i.test(k) || /^kc_/.test(String(window[k]))); } catch (e) {}
+    return out;
+  };
+</script>
+</body>
+</html>
