@@ -38,8 +38,8 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         // has one, is then answered by that voice, not by a click.
         st.agent.prime_call(&call).await;
         // "Look at my screen" (vision.md section 3): the frame goes to this session, not to a vision model.
-        let is_screen = c.name == "screen";
-        let _frame_goes_here = is_screen.then(|| look::register(&call.id, tool_tx.clone()));
+        let is_screen = look::is_look(&c.name, &c.args);
+        let _frame_goes_here = (c.name == "screen").then(|| look::register(&call.id, tool_tx.clone()));
         if let Some((assessment, ask)) = st.agent.voice_gate(&session, &call) {
             let refuse = |state: &str, response: Value| {
                 calls.finish(&call.id);

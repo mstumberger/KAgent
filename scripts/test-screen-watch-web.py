@@ -137,6 +137,25 @@ async def main():
         await page.until(f"!document.querySelector('{CHIP}')", "the chip gone after the page read the daemon again", seconds=40)
         results["a missed end: the page reads the daemon again and the chip goes"] = True
 
+        # ---- a text watch (O3): the popover says it reads the text and shows the matcher
+        for theme in ("dark", "light"):
+            t = f"{theme}/text"
+            await show(theme, "text-chip", watch=running(goal="tell me when it says 'Finished'", kind="text", matcher={"type": "contains", "text": "Finished"}, lastNote="not seen yet"))
+            await page.until(f"!!document.querySelector('{CHIP}')", "the chip of a text watch")
+            await page.click(f"{CHIP} button")
+            text = await page.js(f"document.querySelector('{POP}').textContent")
+            results[f"{t}: the popover says it reads the text, no model, and shows the matcher"] = "reads the text, no model" in text and 'the words "Finished" appear' in text
+            results[f"{t}: the last note is the line or not seen yet"] = "not seen yet" in text
+            await page.shot(f"text-popover-{theme}")
+            await show(theme, "text-chip2", watch=running(kind="text", matcher={"type": "number", "label": "Progress", "op": "over", "value": 90}, lastNote="Progress: 42"))
+            await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
+            await page.click(f"{CHIP} button")
+            results[f"{t}: a number matcher is told in words"] = 'the number after "Progress" is over 90' in await page.js(f"document.querySelector('{POP}').textContent")
+            await show(theme, "picture-chip", watch=running())
+            await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
+            await page.click(f"{CHIP} button")
+            results[f"{theme}/picture: a picture watch does not say it reads the text"] = "reads the text" not in await page.js(f"document.querySelector('{POP}').textContent")
+
         # ---- the card on Desktop and apps
         for theme in ("dark", "light"):
             for (w, h) in ((1200, 820), (340, 460)):

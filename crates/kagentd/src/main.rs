@@ -320,7 +320,8 @@ async fn run() -> anyhow::Result<()> {
     let browser = Arc::new(browser::Browser::from_settings(&paths.data, &settings));
     registry.register(browser.clone());
     let settings_cell = Arc::new(std::sync::OnceLock::new());
-    registry.register(Arc::new(screen::Screen::new(providers.clone(), settings_cell.clone(), &paths.data)));
+    let read_text_cell: ocr::tool::ReadTextCell = Default::default();
+    registry.register(Arc::new(screen::Screen::new(providers.clone(), settings_cell.clone(), &paths.data, read_text_cell.clone())));
     // The web tools (web.md): they read settings.search from the same cell.
     let web = Arc::new(web::Web::new(settings_cell.clone(), &paths.config, &paths.data, events.clone()));
     // A reader browser left by a daemon that crashed holds the profile: end it before anything is read (web.md section 8).
@@ -356,7 +357,6 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(media::image::CreateImage::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::CreateAudio::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::Transcribe::new(media_cell.clone())));
-    let read_text_cell: ocr::tool::ReadTextCell = Default::default();
     registry.register(Arc::new(ocr::tool::ReadText::new(read_text_cell.clone())));
     // Memory (memory.md): one store for the prompt, the tools and the API. The tools read the
     // settings from the cell the screen tool uses, set once the settings are loaded.
@@ -620,11 +620,15 @@ async fn run() -> anyhow::Result<()> {
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
-    let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())? });
+    let open_cards: Arc<dyn Fn(&str) -> usize + Send + Sync> = {
+        let agent = agent.clone();
+        Arc::new(move |session: &str| screen::live::open_cards(agent.broker().pending().iter().map(|a| a.session_id.as_str()), session))
+    };
+    let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())?, providers: providers.clone(), open_cards });
     let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())), Arc::new(training::host::RealHost { models: local_models.clone() }));
     training.restore();
     let screen_watch = screen_watch::ScreenWatch::new(
-        Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
+        Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone(), ocr: ocr.clone() }),
         events.clone(),
         Some(&paths.data),
     );

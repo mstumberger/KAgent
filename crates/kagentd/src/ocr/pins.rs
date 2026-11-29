@@ -24,12 +24,14 @@ pub struct Pins {
     pub model_files: Vec<Pin>,
     pub tessdata_url: String,
     pub tessdata: Vec<Pin>,
+    /// Where the full licence is read before the package is on disk (ocr.md section 11.5).
+    pub licence_url: String,
 }
 
 impl Pins {
     pub fn real() -> Self {
         let own = |t: &[(&str, u64, &str)]| t.iter().map(|(n, s, h)| Pin::new(n, *s, h)).collect::<Vec<_>>();
-        Self { lit_url: LIT_URL.into(), lit_version: LIT_VERSION.into(), tarball: Pin::new(LIT_TARBALL.0, LIT_TARBALL.1, LIT_TARBALL.2), model_files: own(MODEL_FILES), tessdata_url: TESSDATA_URL.into(), tessdata: own(TESSDATA) }
+        Self { lit_url: LIT_URL.into(), lit_version: LIT_VERSION.into(), tarball: Pin::new(LIT_TARBALL.0, LIT_TARBALL.1, LIT_TARBALL.2), model_files: own(MODEL_FILES), tessdata_url: TESSDATA_URL.into(), tessdata: own(TESSDATA), licence_url: LICENCE_URL.into() }
     }
 }
 
@@ -42,6 +44,8 @@ pub const LIT_VERSION: &str = "2.21.4";
 pub const MODEL_NAME: &str = "ocria-nano";
 pub const MODEL_SPEC: &str = "ocria-nano@1.0.0";
 pub const MODEL_PAGE: &str = "https://huggingface.co/llamaindex/OCRia-nano-1";
+/// The licence file of the model: the one address of the Hub the OCR client may fetch (`hub/hosts.rs`).
+pub const LICENCE_URL: &str = "https://huggingface.co/llamaindex/OCRia-nano-1/resolve/main/LICENSE";
 
 pub const MODEL_FILES: &[(&str, u64, &str)] = &[
     ("det.meta.json", 17, "ada6b3c5de0800eb43fa81dbec714d47cd2a712a22952ef23cf38c805b27350e"),

@@ -14,6 +14,10 @@ use crate::web::{Egress, EgressRefusal};
 /// The domains of the Hub, and of GitHub's release files (the OCR helper and the language data of ocr.md section 10.3).
 pub const HUB_DOMAINS: &[&str] = &["huggingface.co", "hf.co"];
 pub const GITHUB_DOMAINS: &[&str] = &["github.com", "githubusercontent.com"];
+/// The one file of the Hub the OCR client may fetch besides GitHub's release files: the licence of the model (ocr.md section 11.5). The
+/// host and this exact path, no query, nothing else of `huggingface.co`.
+pub const LICENCE_HOST: &str = "huggingface.co";
+pub const LICENCE_PATH: &str = "/llamaindex/OCRia-nano-1/resolve/main/LICENSE";
 
 /// Whether `host` is one of `domains` or a subdomain of one.
 pub fn host_in(host: &str, domains: &[&str]) -> bool {
@@ -57,9 +61,10 @@ impl Egress for HubEgress {
         let parsed = reqwest::Url::parse(url.trim()).map_err(|_| EgressRefusal::Scheme(url.chars().take(80).collect()))?;
         let host = parsed.host_str().unwrap_or_default().to_string();
         let local = self.loopback && host == "127.0.0.1" && parsed.scheme() == "http";
-        if !local {
+        let licence = self.domains == GITHUB_DOMAINS && parsed.scheme() == "https" && host.eq_ignore_ascii_case(LICENCE_HOST) && parsed.path() == LICENCE_PATH && parsed.query().is_none() && parsed.port().is_none() && parsed.username().is_empty();
+        if !local && !licence {
             if !host_in(&host, self.domains) {
-                let reach = if self.domains == GITHUB_DOMAINS { "OCR files come from github.com and githubusercontent.com (and their subdomains) only" } else { "the model library reaches huggingface.co and hf.co (and their subdomains) only" };
+                let reach = if self.domains == GITHUB_DOMAINS { "OCR files come from github.com and githubusercontent.com (and their subdomains) only, and the licence of the model from its one address on huggingface.co" } else { "the model library reaches huggingface.co and hf.co (and their subdomains) only" };
                 let kind = if self.domains == GITHUB_DOMAINS { "a GitHub" } else { "a Hugging Face" };
                 return Err(EgressRefusal::NotAllowed(format!("\"{host}\" is not {kind} host: {reach}")));
             }
@@ -84,6 +89,30 @@ mod tests {
         for bad in ["huggingface.co.evil.example", "evilhuggingface.co", "nothf.co", "hf.co.example.com", "huggingface.com", "example.com", "127.0.0.1", "localhost", "", "hf.co@evil.com"] {
             assert!(!host_allowed(bad), "{bad}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_ocr_client_may_fetch_one_file_of_the_hub_and_nothing_else_of_it() {
+        let e = HubEgress::github(Arc::new(Unchecked));
+        let url = format!("https://{LICENCE_HOST}{LICENCE_PATH}");
+        assert!(e.admit(&url).await.is_ok());
+        assert!(e.admit("https://github.com/run-llama/liteparse/releases/download/x/lit.tar.gz").await.is_ok());
+        for bad in [
+            "https://huggingface.co/llamaindex/OCRia-nano-1/resolve/main/LICENSE?download=true",
+            "https://huggingface.co/llamaindex/OCRia-nano-1/resolve/main/det.onnx",
+            "https://huggingface.co/llamaindex/OCRia-nano-1",
+            "https://huggingface.co/api/models",
+            "https://huggingface.co/llamaindex/OCRia-nano-1/resolve/main/LICENSE/../det.onnx",
+            "http://huggingface.co/llamaindex/OCRia-nano-1/resolve/main/LICENSE",
+            "https://hf.co/llamaindex/OCRia-nano-1/resolve/main/LICENSE",
+            "https://cdn-lfs.huggingface.co/llamaindex/OCRia-nano-1/resolve/main/LICENSE",
+            "https://huggingface.co:8443/llamaindex/OCRia-nano-1/resolve/main/LICENSE",
+            "https://evil.example/llamaindex/OCRia-nano-1/resolve/main/LICENSE",
+        ] {
+            assert!(e.admit(bad).await.is_err(), "{bad}");
+        }
+        // The model library's own client does not get the extra rule: it already reaches the Hub as a whole.
+        assert!(HubEgress::new(Arc::new(Unchecked)).admit(&url).await.is_ok());
     }
 
     #[tokio::test]

@@ -25,7 +25,9 @@ pub fn spoken(text: &str) -> String {
 }
 
 pub async fn tell(d: &dyn Deliver, watch: &Watch, text: &str) {
-    if let Err(e) = d.session_message(&watch.session_id, Message::assistant(text, Vec::new()).with_via(Via::Watch)).await {
+    // The notes of a text watch are lines read from the screen: in the session, where a model reads them, they sit behind the fence.
+    let stored = if watch.kind == super::Kind::Text { format!("{}\n{text}", crate::ocr::screen::UNTRUSTED_SCREEN) } else { text.to_string() };
+    if let Err(e) = d.session_message(&watch.session_id, Message::assistant(stored, Vec::new()).with_via(Via::Watch)).await {
         tracing::warn!("screen watch: the message could not be stored in the session: {e}");
     }
     let mut channels = Vec::new();

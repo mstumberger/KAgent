@@ -534,6 +534,8 @@ def stub(method, path, body):
                        "memoryMiB": {"total": 1, "available": 1, "swapTotal": 0, "swapFree": 0}, "temperatures": [], "battery": None})
     if method == "GET" and path == "/api/local-models":
         return j(200, {"ollama": {"reachable": False, "version": None, "baseUrl": "http://127.0.0.1:11434"}, "gpu": None, "ramTotalMb": 0, "installed": [], "recommended": [], "pulls": []})
+    if method == "GET" and path == "/api/local-models/hub/token":
+        return j(200, {"set": False})
     return j(404, {"error": {"code": "not_found", "message": f"{path} (stub)"}})
 
 

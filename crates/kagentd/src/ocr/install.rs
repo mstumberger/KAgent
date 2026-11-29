@@ -22,6 +22,8 @@ use crate::local_models::LocalModels;
 pub const GROUP: &str = "ocr";
 /// The model package's own licence, in one sentence of ours (the text is the file `LICENSE` of the package).
 pub const LICENCE_SUMMARY: &str = "OCRia-nano-1 is not open source: it is free for personal use and research, and for commercial use only under 2 million USD of revenue and funding; anything that competes with LlamaParse is excluded; its output may not train another model; the publisher may restrict it later. KAgent downloads it from the publisher when you click, and never bundles it.";
+/// The licence text is cut here (bytes).
+pub const LICENCE_CAP: usize = 200 * 1024;
 const PULL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const TOP: &str = "lit-linux-x64";
 
@@ -254,6 +256,21 @@ impl Ocr {
         Some(text.chars().take(100_000).collect())
     }
 
+    /// `GET /api/ocr/licence` (ocr.md section 11.5): the licence in full, as plain text. The file of the package when it is on disk; else the
+    /// publisher's file, fetched through the restricted client, only because the owner clicked. At most 200 KB.
+    pub async fn licence(&self) -> Result<(String, &'static str), super::OcrError> {
+        use super::OcrError::Failed;
+        if let Some(text) = self.licence_text() {
+            return Ok((cut_licence(text), "installed"));
+        }
+        let lm = self.lm().map_err(|_| Failed("downloads are not ready yet".into()))?;
+        match lm.external.get_text_at(&self.loc.pins.licence_url, LICENCE_CAP).await {
+            Ok(Some((text, cut))) => Ok((if cut { format!("{text}\n[the licence is longer: the rest is on the model page]") } else { text }, "huggingface")),
+            Ok(None) => Err(Failed("the publisher's page has no licence file at the expected address: read it on the model page".into())),
+            Err(e) => Err(Failed(format!("the licence could not be fetched ({e}): read it on the model page"))),
+        }
+    }
+
     /// `GET /api/ocr`.
     pub async fn view(&self) -> Value {
         let ocria_installed = self.ocria_installed();
@@ -306,4 +323,16 @@ impl Ocr {
             },
         })
     }
+}
+
+/// At most `LICENCE_CAP` bytes, cut on a character.
+fn cut_licence(text: String) -> String {
+    if text.len() <= LICENCE_CAP {
+        return text;
+    }
+    let mut end = LICENCE_CAP;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
 }

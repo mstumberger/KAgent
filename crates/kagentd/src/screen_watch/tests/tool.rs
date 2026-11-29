@@ -24,6 +24,7 @@ async fn run(t: &ScreenWatchTool, input: Value) -> (bool, String) {
 
 #[test]
 fn the_summary_names_the_window_or_the_monitor_the_minutes_and_the_goal() {
+    let _seams = crate::seams::test_guard();
     let r = rig();
     let t = tool(&r);
     std::env::set_var("KAGENT_FAKE_WINDOW", "0x0460000a konsole: cargo build");
