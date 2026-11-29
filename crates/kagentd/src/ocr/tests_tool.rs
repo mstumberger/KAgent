@@ -45,7 +45,8 @@ async fn rig(lit_output: Option<&str>) -> Rig {
     let sessions = kagent_core::session::SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = sessions.create("t").await.unwrap().id;
     let cell: ReadTextCell = Default::default();
-    let _ = cell.set(Deps { ocr, sessions: sessions.clone() });
+    let providers = Arc::new(kagent_providers::ProviderStore::load(dir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
+    let _ = cell.set(Deps { ocr, sessions: sessions.clone(), providers, open_cards: Arc::new(|_| 0) });
     Rig { dir, cell, sessions, session }
 }
 
