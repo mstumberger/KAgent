@@ -21,6 +21,7 @@ import Telegram from "./sections/Telegram";
 import CalendarSection from "./sections/Calendar";
 import LocalModels from "./sections/LocalModels";
 import Mcp from "./sections/Mcp";
+import ImportGuide from "./sections/Import";
 
 export type SectionGroup = "Basics" | "Agent capabilities" | "Channels";
 
@@ -205,6 +206,15 @@ export const SECTIONS: Section[] = [
     keywords: ["mcp", "model context protocol", "server", "tools", "stdio", "plugin", "extension", "jira", "github"],
     icon: "terminal",
     component: Mcp,
+  },
+  {
+    id: "import",
+    title: "Import",
+    group: "Agent capabilities",
+    description: "Bring your past sessions of Claude Code and ZCode into KAgent as conversations, in the folders they belong to.",
+    keywords: ["import", "migrate", "migration", "claude code", "zcode", "sessions", "history", "conversations", "projects"],
+    icon: "box",
+    component: ImportGuide,
   },
   {
     id: "telegram",

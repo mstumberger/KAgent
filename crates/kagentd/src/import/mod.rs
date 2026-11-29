@@ -6,11 +6,10 @@ mod build;
 pub mod claude;
 pub mod cli;
 pub mod core;
+pub mod http;
 mod lines;
 pub mod model;
 pub mod redact;
-// Used by the routes of the guide (the commit after).
-#[allow(dead_code)]
 pub mod scan;
 pub mod sources;
 #[cfg(test)]
