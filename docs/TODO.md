@@ -19,13 +19,13 @@ first three are done first.
 - [x] Notes from the daemon into a running turn: the owner changed a setting or the
   Brain, a newer owner message replaces the current task, a file changed since it was
   read, the todo list has open items.
-- [ ] Fewer tools in front of the model: a small core set always declared, the rest
+- [x] Fewer tools in front of the model: a small core set always declared, the rest
   listed by name with one line each and loaded on request; enforced at execution.
-- [ ] Long work lives on disk: a long turn keeps its task state in a file it re-reads
+- [x] Long work lives on disk: a long turn keeps its task state in a file it re-reads
   after compaction or a restart.
-- [ ] A fixed template for a worker's brief: goal, what done means, constraints, what
+- [x] A fixed template for a worker's brief: goal, what done means, constraints, what
   to return.
-- [ ] Recorded sessions as tests: a real transcript is replayed against a scripted
+- [x] Recorded sessions as tests: a real transcript is replayed against a scripted
   model as a regression test.
 - [ ] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it

@@ -615,3 +615,11 @@ No answer carries a key, not even masked. Changes to earlier answers (additions 
   that does not exist, a route that a model setting still names, or a model setting (`chatModel`, `fallbackModel`, `fastModel`, `visionModel`) that names a route
   that does not exist or has the other job; `liveModel` cannot be a route.
 - `PUT /api/settings {"usage": {"reservePct": 0..50}}`: the reserve for unattended work (`usage.md` section 12).
+
+## 15. The task file and recordings (v0.0.3)
+
+- `GET /api/sessions/:id/task`: `{text, goal, updatedAt}`; the text is empty without a file; 404 for an unknown session.
+- Event `taskUpdated {sessionId, text}` (empty text: the file was removed).
+- `PUT /api/sessions/:id/recording {on}`: the meta; `GET /api/sessions/:id/recording[?confirm=owner-text]`: the redacted recording
+  (`kagent-recording`, version 1); without `confirm` the owner's own words read `[owner text withheld]`; 404 while nothing was recorded.
+- `kagentd replay <file>` prints what the loop does with a recording.
