@@ -6,9 +6,16 @@ import { events } from "../../events";
 import type { SectionProps } from "../registry";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
-import { localModelsApi, type LocalModelsView, type Recommended } from "../local-models/api";
+import { localModelsApi, size, type LocalModelsView, type Recommended } from "../local-models/api";
 import Group from "../local-models/Group";
 import { JOBS } from "../local-models/jobs";
+import Library, { type LibraryActions } from "../local-models/Library";
+import Downloads, { type DownloadActions } from "../local-models/Downloads";
+import Find, { type FindActions, type FindState } from "../local-models/Find";
+import { hubApi, picksApi, type Pick, type RepoView } from "../local-models/hub-api";
+import ModelDialog from "../local-models/ModelDialog";
+import Picks, { type PicksActions } from "../local-models/Picks";
+import { downloadsApi, libraryApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import type { Actions } from "../local-models/Row";
 import "../local-models/local-models.css";
@@ -21,29 +28,48 @@ export default function LocalModels({ title, description }: SectionProps) {
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Recommended | null>(null);
+  const [offload, setOffload] = useState(false);
+  const [lib, setLib] = useState<LibraryView | null>(null);
+  const [downloads, setDownloads] = useState<Download[]>([]);
+  const [deleting, setDeleting] = useState<LibraryFile | null>(null);
+  const dlIds = useRef<string[]>([]);
+  const [find, setFind] = useState<FindState>({ q: "", sort: "downloads", hits: [], next: null, searched: false, error: null, loading: false });
+  const [tokenSet, setTokenSet] = useState(false);
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const [openRepo, setOpenRepo] = useState<{ id: string; view: RepoView | null; error: string | null } | null>(null);
   const known = useRef<string[]>([]);
 
   const read = useCallback(async () => {
     try {
-      const next = await localModelsApi.view();
+      const next = await localModelsApi.view(offload);
       known.current = next.pulls.map((p) => p.id);
       setView(next);
+      setLib(await libraryApi.view(offload).catch(() => null));
+      setDownloads(await downloadsApi.list().catch(() => []));
+      setPicks(await picksApi.list(offload).catch(() => []));
       setLoadError(null);
     } catch (e) {
       setLoadError(reason(e));
     }
-  }, []);
+  }, [offload]);
 
   // The machine when the page opens; the downloads as the daemon reports them, and the whole
   // answer again when a download is over (the installed models changed).
   useEffect(() => {
     let open = true;
     const load = () =>
-      localModelsApi.view().then(
-        (next) => {
+      localModelsApi.view(offload).then(
+        async (next) => {
+          const files = await libraryApi.view(offload).catch(() => null);
+          const dl = await downloadsApi.list().catch(() => [] as Download[]);
+          const mine = await picksApi.list(offload).catch(() => [] as Pick[]);
           if (!open) return;
+          setPicks(mine);
+          dlIds.current = dl.map((d) => d.id);
+          setDownloads(dl);
           known.current = next.pulls.map((p) => p.id);
           setView(next);
+          setLib(files);
           setLoadError(null);
         },
         (e) => {
@@ -52,7 +78,18 @@ export default function LocalModels({ title, description }: SectionProps) {
       );
     void load();
     const off = events.on((ev) => {
+      if (ev.type === "modelDownloadsChanged" && open) {
+        // A download that left the list is a file in the library (or a cancelled one): read the library again.
+        const ids = ev.downloads.map((d) => d.id);
+        const ended = dlIds.current.some((id) => !ids.includes(id));
+        dlIds.current = ids;
+        setDownloads(ev.downloads);
+        if (ended) void load();
+        return;
+      }
       if (ev.type !== "localModelsChanged" || !open) return;
+      // A server started, stopped or measured while no pull runs: the library and the machine again.
+      if (ev.pulls.length === 0 && known.current.length === 0) void load();
       const ids = ev.pulls.map((p) => p.id);
       const ended = known.current.some((id) => !ids.includes(id));
       known.current = ids;
@@ -63,7 +100,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       open = false;
       off();
     };
-  }, []);
+  }, [offload]);
 
   /** One action of the page: a failure goes to the header. */
   const act = async (what: string, run: () => Promise<unknown>, done?: string) => {
@@ -85,6 +122,83 @@ export default function LocalModels({ title, description }: SectionProps) {
     cancel: (id) => void act("Cancel", () => localModelsApi.cancel(id)),
     remove: (m) => setRemoving(m),
     use: (setting, ref) => void act("Saving", async () => void (await save(setting, ref)), setting === "visionModel" ? "Vision model set" : setting === "chatModel" ? "Brain set" : "Fallback set"),
+  };
+
+  useEffect(() => {
+    void hubApi.tokenSet().then(setTokenSet, () => setTokenSet(false));
+  }, []);
+
+  const runSearch = async (q: string, sort: "downloads" | "recent", cursor: string | null) => {
+    setFind((f) => ({ ...f, q, sort, loading: true, error: null }));
+    try {
+      const r = await hubApi.search(q, sort, cursor);
+      setFind((f) => ({ ...f, hits: cursor ? [...f.hits, ...r.items] : r.items, next: r.next, searched: true, loading: false }));
+    } catch (e) {
+      setFind((f) => ({ ...f, hits: cursor ? f.hits : [], next: null, searched: true, loading: false, error: reason(e) }));
+    }
+  };
+
+  const open = async (id: string) => {
+    setOpenRepo({ id, view: null, error: null });
+    try {
+      const view = await hubApi.repo(id, offload);
+      setOpenRepo((o) => (o && o.id === id ? { id, view, error: null } : o));
+    } catch (e) {
+      setOpenRepo((o) => (o && o.id === id ? { id, view: null, error: reason(e) } : o));
+    }
+  };
+
+  const findActions: FindActions = {
+    search: (q, sort) => void runSearch(q, sort, null),
+    more: () => void runSearch(find.q, find.sort, find.next),
+    open: (id) => void open(id),
+    addToList: (id) => void act("Add to my list", () => picksApi.add(id), "Added to your list"),
+    inList: (id) => picks.some((p) => p.repo === id),
+    tokenSet,
+    busy,
+    saveToken: (token) =>
+      void act("Saving the token", async () => {
+        await hubApi.saveToken(token);
+        setTokenSet(true);
+      }, "Token saved"),
+    clearToken: () =>
+      void act("Removing the token", async () => {
+        await hubApi.clearToken();
+        setTokenSet(false);
+      }, "Token removed"),
+  };
+
+  const picksActions: PicksActions = {
+    busy,
+    open: (repo) => void open(repo),
+    note: (repo, note) => void act("Saving the note", () => picksApi.note(repo, note)),
+    remove: (repo) => void act("Remove", () => picksApi.remove(repo), "Taken off your list"),
+    seed: () =>
+      void act("Add the suggestions", async () => {
+        const r = await picksApi.seed();
+        report(`${r.added} models added to your list`);
+      }),
+  };
+
+  const libraryActions: LibraryActions = {
+    busy,
+    saveDir: (dir) => void act("Saving the folder", async () => void (await save("models", { dir })), "Folder for models saved"),
+    add: (path) => void act("Add from disk", () => libraryApi.add(path), "Added from disk"),
+    forget: (path) => void act("Forget", () => libraryApi.forget(path), "Taken off the list"),
+    remove: (f) => setDeleting(f),
+    register: (path) => void act("Register with Ollama", async () => void (await libraryApi.register(path)), "Registered with Ollama"),
+    unregister: (path) => void act("Unregister", () => libraryApi.unregister(path), "Removed from Ollama"),
+    serve: (path) => void act("Start llama-server", () => libraryApi.serve(path, offload), "llama-server is starting"),
+    stop: () => void act("Stop", () => libraryApi.stop(), "llama-server stopped"),
+    measure: (path) => void act("Measure speed", () => libraryApi.measure(path), "Speed measured"),
+  };
+
+  const downloadActions: DownloadActions = {
+    busy,
+    start: (repo, file) => void act("Download", () => downloadsApi.start(repo, file), "Download started"),
+    pause: (id) => void act("Pause", () => downloadsApi.pause(id)),
+    resume: (id) => void act("Resume", () => downloadsApi.resume(id)),
+    cancel: (id) => void act("Cancel", () => downloadsApi.cancel(id)),
   };
 
   const refresh = (
@@ -109,7 +223,11 @@ export default function LocalModels({ title, description }: SectionProps) {
       )}
       {view?.ollama.reachable && (
         <>
-          <Machine view={view} />
+          <Machine view={view} offload={offload} onOffload={setOffload} />
+          <Picks picks={picks} actions={picksActions} />
+          <Find st={find} actions={findActions} />
+          <Downloads downloads={downloads} actions={downloadActions} />
+          {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} ollamaUp={view.ollama.reachable} />}
           {JOBS.map((j) => (
             <Group key={j.job} {...j} view={view} actions={actions} />
           ))}
@@ -130,6 +248,36 @@ export default function LocalModels({ title, description }: SectionProps) {
             )}
           </GroupCard>
         </>
+      )}
+      {openRepo && (
+        <ModelDialog
+          repo={openRepo.view}
+          error={openRepo.error}
+          actions={{
+            busy,
+            close: () => setOpenRepo(null),
+            inList: picks.some((p) => p.repo === openRepo.id),
+            addToList: (repo, file) => void act("Add to my list", () => picksApi.add(repo, file ?? undefined), "Added to your list"),
+            download: (repo, file) => {
+              setOpenRepo(null);
+              void act("Download", () => downloadsApi.start(repo, file), "Download started");
+            },
+          }}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete ${deleting.name}?`}
+          body={`${deleting.name} (${size(deleting.sizeMb)}) is deleted from ${deleting.path}. You can download it again later.`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => {
+            const f = deleting;
+            setDeleting(null);
+            void act("Delete", () => libraryApi.remove(f.path, f.sizeMb), `${f.name} deleted`);
+          }}
+        />
       )}
       {removing && (
         <Confirm

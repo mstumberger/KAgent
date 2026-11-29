@@ -4,42 +4,14 @@
 The mock and the page driver are picker_web_lib.py (its local models routes answer the view, a download, a cancel, a removal and
 the "Use for ..." save). Checks: each fit chip, the Recommended badge, a running download with progress, Cancel, a failed one
 with Retry, Remove, "Use for vision", the no-GPU state and the no-Ollama state; dark and light at 1200x820 and 700x500. Screenshots
-go to /tmp/kagent-s47-shots/. Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere,
+go to /tmp/kagent-s47-shots/ (the library, the Hub and the runtimes are in test-library-web.py). Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere,
 so the owner's web/dist is left alone)."""
 import asyncio, json, sys
 from picker_web_lib import Env, calls, configure, local, report
+from library_web_lib import CARDS, FITS, HASH, RECOMMENDED, SHIPPED, build, btn, got, place, press, row
+
 
 SHOTS = "/tmp/kagent-s47-shots"
-SHIPPED = json.load(open("config/local-models.json"))["models"]
-HASH = "&view=settings&section=local-models"
-FITS = {"qwen2.5:7b-instruct": "fits", "llama3.1:8b": "fits", "qwen2.5:14b-instruct": "tight", "gemma3:4b": "fits", "gemma3:12b": "tight", "llama3.2-vision:11b": "tight",
-        "nomic-embed-text": "fits", "bge-m3": "fits", "whisper-large-v3-turbo": "fits", "whisper-small": "fits"}
-RECOMMENDED = {"llama3.1:8b": ["chat"], "gemma3:4b": ["vision"], "bge-m3": ["embedding"]}
-GIB = 1024
-
-
-def build(fits=FITS, gpu="rtx", reachable=True, installed=(), used=None, pulls=(), recommended=RECOMMENDED, others=()):
-    """The view of GET /api/local-models for the shipped list: `installed` are ids, `used` maps an id to the settings that name it."""
-    used = used or {}
-    rec = []
-    for e in SHIPPED:
-        have = e["id"] in installed
-        rec.append(dict(e, downloadable=e["engine"] == "ollama", fit=fits[e["id"]], fitNote=("2738 MB are in use by other programs at the moment" if gpu == "rtx" and e["vramMb"] > 9550 else None),
-                        recommendedFor=recommended.get(e["id"], []) if gpu else [], installed=have, installedId=e["id"] if have else None,
-                        ref=f"ollama::{e['id']}" if have else None, usedFor=used.get(e["id"], [])))
-    machine = {"rtx": {"name": "NVIDIA GeForce RTX 3060", "vramTotalMb": 12288, "vramFreeMb": 9550, "source": "nvidia-smi"},
-               "small": {"name": "NVIDIA GeForce GTX 1650", "vramTotalMb": 4096, "vramFreeMb": 3900, "source": "nvidia-smi"}}.get(gpu)
-    return {"ollama": {"reachable": reachable, "version": "0.9.1" if reachable else None, "baseUrl": "http://127.0.0.1:11434"}, "gpu": machine, "ramTotalMb": 64000 if gpu else 16000,
-            "installed": [{"id": i, "sizeMb": 3300, "jobs": [], "listed": True, "ref": f"ollama::{i}", "usedFor": used.get(i, [])} for i in installed] + [{"id": o, "sizeMb": 4100, "jobs": [], "listed": False, "ref": None, "usedFor": []} for o in others],
-            "recommended": rec, "pulls": list(pulls)}
-
-
-def row(group, mid):
-    return f"document.querySelector('[aria-label=\"{group}\"] .lm-row[data-id=\"{mid}\"]')"
-
-
-def btn(group, mid, text):
-    return f"[...{row(group, mid)}.querySelectorAll('button')].find(b => b.textContent.startsWith({json.dumps(text)}))"
 
 
 async def main():
@@ -88,6 +60,17 @@ async def main():
             t = f"{theme}/no GPU"
             results[f"{t}: the card says no graphics card was found"] = await page.js("document.body.textContent.includes('No graphics card found: models run on the processor and are slow.')")
             results[f"{t}: a model that fits RAM is a Slow chip"] = await page.js(f"{row('Chat', 'llama3.1:8b')}.dataset.fit === 'slow' && {row('Chat', 'llama3.1:8b')}.querySelector('.ui-badge').textContent === 'Slow'")
+
+            # ---- two 8 GB cards: both listed with their total, what only fits across both says so and can be downloaded
+            two = dict(FITS, **{"qwen2.5:7b-instruct": "fits", "llama3.1:8b": "fits", "qwen2.5:14b-instruct": "tooBig", "gemma3:12b": "tooBig", "llama3.2-vision:11b": "tooBig", "gemma3:4b": "fits"})
+            await show(theme, "two", build(fits=two, gpu="two"))
+            t = f"{theme}/two cards"
+            results[f"{t}: the machine card lists both cards and their total"] = await page.js("(() => { const t = document.body.textContent; return t.includes('Graphics cards (2)') && t.includes('NVIDIA GeForce RTX 3070') && t.includes('NVIDIA GeForce RTX 3060') && t.includes('All cards together: 16.0 GB'); })()")
+            results[f"{t}: each card has its own bar"] = await page.js("document.querySelectorAll('.lm-gpus .lm-gpu').length === 2 && document.querySelectorAll('.lm-gpus .lm-bar').length === 2")
+            results[f"{t}: a model that fits only across both says so and can be downloaded"] = await page.js(f"(() => {{ const r = {row('Chat', 'qwen2.5:14b-instruct')}; const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Download'); return r.querySelector('[data-place=allCards]').textContent.includes('Split across 2 cards') && !!b && b.disabled === false; }})()")
+            results[f"{t}: a model that fits one card has no placement line"] = await page.js(f"!{row('Chat', 'llama3.1:8b')}.querySelector('.lm-place')")
+            results[f"{t}: the offload switch is there and off"] = await page.js("(() => { const s = [...document.querySelectorAll('.ui-row')].find(r => r.textContent.includes('Offload to RAM')); return !!s && s.querySelector('input[type=checkbox]') !== null && !s.querySelector('input[type=checkbox]').checked; })()")
+            await page.shot(f"two-{theme}-1200x820")
 
             # ---- no Ollama: how to start it, and nothing else
             await show(theme, "noollama", build(reachable=False))

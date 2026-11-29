@@ -20,11 +20,21 @@ pub struct Gpu {
 /// The arguments of `nvidia-smi` that answer section 1 (one line per card).
 pub const NVIDIA_ARGS: [&str; 2] = ["--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"];
 
+/// The card with the most memory (the first on a tie).
+pub fn largest(cards: &[Gpu]) -> Option<Gpu> {
+    cards.iter().fold(None::<&Gpu>, |best, g| if best.is_none_or(|b| g.vram_total_mb > b.vram_total_mb) { Some(g) } else { best }).cloned()
+}
+
 /// `nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits`.
 /// A card that does not report its memory (`N/A`, `[N/A]`) is skipped; several cards give
 /// the one with the most memory.
 pub fn parse_nvidia_smi(out: &str) -> Option<Gpu> {
-    let mut best: Option<Gpu> = None;
+    largest(&parse_nvidia_smi_all(out))
+}
+
+/// Every card of that output, in the order `nvidia-smi` printed them (local-models.md section 8).
+pub fn parse_nvidia_smi_all(out: &str) -> Vec<Gpu> {
+    let mut all: Vec<Gpu> = Vec::new();
     for line in out.lines() {
         let parts: Vec<&str> = line.rsplitn(3, ',').collect();
         if parts.len() != 3 {
@@ -35,12 +45,9 @@ pub fn parse_nvidia_smi(out: &str) -> Option<Gpu> {
         if name.is_empty() || total == 0 {
             continue;
         }
-        let gpu = Gpu { name: name.to_string(), vram_total_mb: total, vram_free_mb: total.saturating_sub(used), source: "nvidia-smi".into() };
-        if best.as_ref().is_none_or(|b| gpu.vram_total_mb > b.vram_total_mb) {
-            best = Some(gpu);
-        }
+        all.push(Gpu { name: name.to_string(), vram_total_mb: total, vram_free_mb: total.saturating_sub(used), source: "nvidia-smi".into() });
     }
-    best
+    all
 }
 
 /// What `/sys/class/drm/card*/device/` holds for one card.
@@ -58,6 +65,11 @@ pub struct DrmCard {
 
 /// AMD cards (vendor 0x1002) with a `mem_info_vram_total`; the largest.
 pub fn pick_amd(cards: &[DrmCard]) -> Option<Gpu> {
+    largest(&pick_amd_all(cards))
+}
+
+/// Every AMD card (vendor 0x1002) with a `mem_info_vram_total`, in the order of the folders.
+pub fn pick_amd_all(cards: &[DrmCard]) -> Vec<Gpu> {
     cards
         .iter()
         .filter(|c| c.vendor.trim().eq_ignore_ascii_case("0x1002"))
@@ -70,7 +82,14 @@ pub fn pick_amd(cards: &[DrmCard]) -> Option<Gpu> {
             let name = if c.product.trim().is_empty() { "AMD graphics card".to_string() } else { c.product.trim().to_string() };
             Some(Gpu { name, vram_total_mb: total, vram_free_mb: total.saturating_sub(used), source: "sysfs".into() })
         })
-        .max_by_key(|g| g.vram_total_mb)
+        .collect()
+}
+
+/// The cards of both probes, NVIDIA first (a machine with both lists both).
+pub fn combine(nvidia_out: &str, drm: &[DrmCard]) -> Vec<Gpu> {
+    let mut all = parse_nvidia_smi_all(nvidia_out);
+    all.extend(pick_amd_all(drm));
+    all
 }
 
 fn read_card(dir: &Path) -> DrmCard {
@@ -97,26 +116,39 @@ pub fn parse_meminfo_total_mb(text: &str) -> Option<u64> {
     Some(kb / 1024)
 }
 
+/// `MemAvailable` of `/proc/meminfo` in MB: what a program can still get without swapping.
+pub fn parse_meminfo_available_mb(text: &str) -> Option<u64> {
+    let kb = text.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?.split_whitespace().next()?.parse::<u64>().ok()?;
+    Some(kb / 1024)
+}
+
+pub fn ram_available_mb() -> u64 {
+    parse_meminfo_available_mb(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default()).unwrap_or(0)
+}
+
 pub fn ram_total_mb() -> u64 {
     parse_meminfo_total_mb(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default()).unwrap_or(0)
 }
 
-/// This machine's graphics card: NVIDIA first, then AMD, else none (CPU inference).
-/// `KAGENT_GPU=none` forces none (tests and a machine whose card must not be used).
-pub async fn probe() -> Option<Gpu> {
+/// Every graphics card of this machine, NVIDIA first, then AMD; empty means none (CPU inference).
+/// `KAGENT_GPU=none` forces none (tests and a machine whose card must not be used). Read at every
+/// call, so a card plugged in or removed shows at the next look.
+pub async fn probe_all() -> Vec<Gpu> {
     if std::env::var("KAGENT_GPU").is_ok_and(|v| v == "none") {
-        return None;
+        return Vec::new();
     }
     let run = crate::footprint::tokio_command("nvidia-smi").args(NVIDIA_ARGS).kill_on_drop(true).output();
-    if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(5), run).await {
-        if o.status.success() {
-            if let Some(g) = parse_nvidia_smi(&String::from_utf8_lossy(&o.stdout)) {
-                return Some(g);
-            }
-        }
-    }
+    let nvidia = match tokio::time::timeout(Duration::from_secs(5), run).await {
+        Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+        _ => String::new(),
+    };
     let cards = tokio::task::spawn_blocking(|| read_drm(Path::new("/sys/class/drm"))).await.unwrap_or_default();
-    pick_amd(&cards)
+    combine(&nvidia, &cards)
+}
+
+/// This machine's largest graphics card, or none.
+pub async fn probe() -> Option<Gpu> {
+    largest(&probe_all().await)
 }
 
 #[cfg(test)]
@@ -193,6 +225,42 @@ mod tests {
         let g = pick_amd(&cards).unwrap();
         assert_eq!((g.vram_total_mb, g.vram_free_mb), (4096, 3072));
         assert!(read_drm(&d.path().join("missing")).is_empty());
+    }
+
+    // Written from the documented format: three NVIDIA cards (one without reporting), in print order.
+    const THREE: &str = "NVIDIA GeForce RTX 3060, 12288, 2738\nNVIDIA Tegra Orin, [N/A], [N/A]\nNVIDIA GeForce RTX 3060, 12288, 100\n";
+
+    #[test]
+    fn every_card_in_print_order() {
+        let all = parse_nvidia_smi_all(TWO);
+        assert_eq!(all.iter().map(|g| (g.name.as_str(), g.vram_total_mb, g.vram_free_mb)).collect::<Vec<_>>(), vec![("NVIDIA GeForce RTX 3060", 12288, 9550), ("NVIDIA GeForce RTX 4090", 24564, 24052)]);
+        assert_eq!(parse_nvidia_smi_all(ONE).len(), 1);
+        let three = parse_nvidia_smi_all(THREE);
+        assert_eq!(three.len(), 2, "the card without memory reporting is skipped");
+        assert_eq!((three[0].vram_free_mb, three[1].vram_free_mb), (9550, 12188));
+        assert!(parse_nvidia_smi_all("").is_empty());
+        assert_eq!(largest(&three).unwrap().vram_free_mb, 9550, "the first of two equal cards");
+    }
+
+    #[test]
+    fn mixed_cards_nvidia_first_then_amd() {
+        let gib = 1024u64 * 1024 * 1024;
+        let drm = vec![
+            DrmCard { vendor: "0x10de\n".into(), product: String::new(), vram_total: None, vram_used: None },
+            DrmCard { vendor: "0x1002\n".into(), product: "Radeon RX 7600\n".into(), vram_total: Some(8 * gib), vram_used: Some(gib) },
+        ];
+        let all = combine(ONE, &drm);
+        assert_eq!(all.iter().map(|g| (g.name.as_str(), g.source.as_str())).collect::<Vec<_>>(), vec![("NVIDIA GeForce RTX 3060", "nvidia-smi"), ("Radeon RX 7600", "sysfs")]);
+        assert_eq!(largest(&all).unwrap().name, "NVIDIA GeForce RTX 3060");
+        assert_eq!(combine("", &drm).len(), 1, "AMD alone");
+        assert!(combine("", &[]).is_empty(), "no card at all");
+        assert_eq!(pick_amd_all(&[drm[1].clone(), drm[1].clone()]).len(), 2, "two AMD cards");
+    }
+
+    #[test]
+    fn available_memory() {
+        assert_eq!(parse_meminfo_available_mb("MemTotal: 65536000 kB\nMemFree: 1 kB\nMemAvailable:   32768000 kB\n"), Some(32000));
+        assert_eq!(parse_meminfo_available_mb("MemTotal: 1 kB\n"), None);
     }
 
     #[test]

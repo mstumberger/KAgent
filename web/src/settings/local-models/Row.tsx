@@ -23,7 +23,9 @@ const USED: Record<string, string> = { chatModel: "Brain", fastModel: "fast mode
 /** Why Download is not offered, or null. */
 function cannotDownload(m: Recommended, view: LocalModelsView): string | null {
   if (!view.ollama.reachable) return "Start Ollama first";
-  if (m.fit === "tooBig") return view.gpu ? `Needs about ${size(m.vramMb)} of graphics memory; this card has ${size(view.gpu.vramTotalMb)}` : `Needs about ${size(m.vramMb)}; this machine has ${size(view.ramTotalMb)} of RAM`;
+  // Several cards or RAM can hold what one card cannot (local-models.md section 8).
+  const placed = m.placement && ["allCards", "offload"].includes(m.placement.class);
+  if (m.fit === "tooBig" && !placed) return view.gpu ? `Needs about ${size(m.vramMb)} of graphics memory; this card has ${size(view.gpu.vramTotalMb)}` : `Needs about ${size(m.vramMb)}; this machine has ${size(view.ramTotalMb)} of RAM`;
   return null;
 }
 
@@ -83,6 +85,7 @@ export default function Row({ m, job, view, actions }: { m: Recommended; job: Jo
         </div>
         <p className="hint lm-note">{m.note}</p>
         {m.fitNote && m.fit !== "fits" && <p className="hint lm-fitnote">{m.fitNote}</p>}
+        {m.placement && ["allCards", "offload"].includes(m.placement.class) && m.placement.note && <p className="hint lm-place" data-place={m.placement.class}>{m.placement.note}</p>}
         {pull?.state === "failed" && <p className="lm-error" role="alert">Download failed: {pull.error}</p>}
       </div>
       <div className="lm-side">

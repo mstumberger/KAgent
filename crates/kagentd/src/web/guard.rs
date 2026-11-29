@@ -25,6 +25,8 @@ pub enum Refusal {
     Address(IpAddr),
     /// The name has no address, or the lookup failed.
     Resolve(String),
+    /// A host the caller allows no request to (the model library reaches the Hub's hosts only).
+    NotAllowed(String),
 }
 
 impl std::fmt::Display for Refusal {
@@ -37,6 +39,7 @@ impl std::fmt::Display for Refusal {
             Self::Name(name) => write!(f, "\"{name}\" is a name of a local network{LOCAL}"),
             Self::Address(ip) => write!(f, "\"{ip}\" is a local or private address{LOCAL}"),
             Self::Resolve(what) => write!(f, "the host could not be resolved: {what}"),
+            Self::NotAllowed(what) => write!(f, "{what}"),
         }
     }
 }

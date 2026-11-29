@@ -3900,6 +3900,69 @@ Items: "Footprint" (R1, R2, R3; R4, R5 and R6 are not built) and "A Disk page" o
 - **Not built / not verified**: A4, A5; the lock after a flood (the counters are the limit); the owner's opt-in "undo my own change without asking"; the desktop notification card; the window is not opened when hidden; no real outside agent, no real voice or Telegram session was used (cards were checked by their text and the broker); the Gemini live announcement.
 - **Counts**: `cargo test --workspace` 1872 -> 1937 (agent_api 54, mcp process 4, client 4 in each of two binaries); `scripts/test-agent-cli.py` 27 checks; `scripts/test-agents-web.py` 31 (three runs in a row); sidebar 168, shell 122, work 233, tickets 89, extension 23 pass.
 
+### 2026-11-29 - The model library, M1 to M3 (`plans/model-library.md`, local; spec `specs/local-models.md` sections 8 to 17)
+
+Built on `v0.0.3-b`, eight commits: the spec; every card and three ways a model fits; a folder for models and files added from
+disk; downloads with resume and checksum; search of the Hub and the model dialog; the owner's own list; registration with Ollama
+and a llama-server on demand; this log.
+
+- **Cards and fit.** `platform::gpu::probe_all` reads every card (NVIDIA first, then AMD; samples for one, two, mixed, a card
+  without memory reporting, none); `placement::place` is the pure rule (one card: size + 10 % within the largest card minus 1 GB;
+  all cards: the sum minus 1 GB per card; offload: the rest in RAM, free RAM minus 4 GB, only for a sparse model or when the owner
+  switches it on; else `tooBig` with "would fit with offload" and what it costs). A card plugged in shows at the next look.
+- **Folder.** `settings.models.dir` (protected, `~/models` by default, layout `<dir>/<author>/<repo>/<file>`, every part checked
+  against `..` and odd characters); nothing is created before a download. The GGUF header is read by a pure parser over the first
+  8 MB (a hand-made 527-byte fixture, a file cut at every length, a zip, version 1).
+- **Downloads.** Through `web::Transport` behind a host allow-list (`huggingface.co`, `hf.co` and their subdomains, https only: the
+  Hub's file hosts are the Xet bridge `cas-bridge.xethub.hf.co` and `cdn-lfs*.huggingface.co` / `cdn-lfs*.hf.co`, which `/resolve/`
+  redirects to; the web guard still applies to each hop; the token goes to `huggingface.co` itself only). Free space (size + 10 %)
+  is checked before any byte, `Range` resumes, the SHA-256 the Hub publishes is checked at the end (a mismatch deletes the file),
+  two at a time, state in `downloads.json` and every row `paused` after a restart. `start_download` is called by its route only
+  (a test walks the sources), the `settings` tool cannot reach `models`.
+- **Search and dialog.** Recorded Hub answers (`hub/fixtures/`, trimmed, marked recorded 2026-11-29); the card is text in a `<pre>`,
+  never given to a tool or a prompt (a test walks the sources); licences that are non-commercial, unknown or gated warn; one file
+  is recommended per machine; split sets and files without a checksum are listed and not downloadable.
+- **Owner's list.** `<config>/models/picks.json`, a button that fills it from `config/model-picks.seed.json` (the verification below);
+  the note about refusals removed is shown once in the page.
+- **Runtimes.** Ollama: a Modelfile (`FROM <path>`) and `/api/create` with the roles of the header; if a version of Ollama does not take
+  a Modelfile over the API, the row shows its error and the exact `ollama create` command (not run). llama-server: found on PATH,
+  `--help` probed for each option (names from documentation), started in a scope with the allow-listed environment of the coders,
+  stopped idle, by the owner and at shutdown, a crashed daemon's leftover stopped at the next start; it is not installed on this
+  machine, so everything was built against a shell-script fake. Speed: the usage module tells the library of each counted answer,
+  and a registered model without a measurement gets one short generation (Ollama `eval_count`/`eval_duration`, llama.cpp timings).
+- **Decisions.** "On demand" is the owner's click on a file, not a start inside a provider call. The measurement is one extra short
+  generation after the first real answer, not the answer's own timing (the provider client does not carry timings; that would touch
+  `kagent-providers`). Registered Ollama names are `kagent/<file stem>`. `PUT` (not `PATCH`) saves a note. The four models the paste
+  lists as not fitting exist on the Hub and are not added (their files are split sets).
+- **Verification of the owner's list (2026-11-29, 35 unauthenticated GET requests to `https://huggingface.co/api/...`: 17 searches,
+  18 repository lookups with `?blobs=true`; no weight file).** Rules and the entries that were not found are in `specs/local-models.md`
+  section 17. Sizes in GiB; "none fits" means no file passes the rule for that machine.
+
+| Plan entry | Repository found | Licence | File for one 12 GB card | File for two 12 GB cards |
+|---|---|---|---|---|
+| C. Gemma 4 12B QAT Heretic | `mradermacher/gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3-i1-GGUF` | apache-2.0 | `gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3.i1-Q4_1.gguf`, 7.1 GiB | `gemma-4-12B-it-qat-q4_0-unquantized-uncensored-heretic-v3.i1-Q4_1.gguf` (same file), 7.1 GiB |
+| D. Llama 3.1 8B Abliterated | `mradermacher/Llama-3.1-8B-Instruct-abliterated-bf16-public-i1-GGUF` | llama3.1 | `Llama-3.1-8B-Instruct-abliterated-bf16-public.i1-Q6_K.gguf`, 6.1 GiB | `Llama-3.1-8B-Instruct-abliterated-bf16-public.i1-Q6_K.gguf` (same file), 6.1 GiB |
+| E. GLM-4.7-Flash abliterated 12GB quants | `cognitivers/GLM-4.7-Flash-abliterated-12GB-GGUF` | mit | none fits | `GLM-4.7-Flash-abliterated.Q4_K-SPLIT.gguf`, 16.9 GiB |
+| F. Qwen3-VL-8B-GLM-4.7-Flash-Heretic | `mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF` | apache-2.0 | `Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q8_0.gguf`, 8.1 GiB | `Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q8_0.gguf` (same file), 8.1 GiB |
+| G. Gemma 4 26B-A4B (mradermacher) | `mradermacher/gemma-4-26B-A4B-it-ultra-uncensored-heretic-i1-GGUF` | apache-2.0 | `gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-Q2_K_S.gguf`, 9.9 GiB | `gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-Q5_K_M.gguf`, 17.8 GiB |
+| H. Qwen3-Coder-30B-A3B-IT-Heretic (TitleOS) | `TitleOS/Qwen3-Coder-30B-A3B-IT-Heretic-Q5_K_S-GGUF` | apache-2.0 | none fits | `qwen3-coder-30b-a3b-it-heretic-q5_k_s.gguf`, 19.6 GiB |
+| I. Huihui-Qwen3.8-27B-abliterated-GGUF | `huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF` | apache-2.0 | `Huihui-Qwen3.8-27B-abliterated-Swift-1.5-GSQ-RCO-IQ3_XXS-mtp.gguf`, 9.7 GiB | `Huihui-Qwen3.8-27B-abliterated-Q4_K_L.gguf`, 19.5 GiB |
+| J. Gemma 4 31B Heretic | `mradermacher/gemma-4-31B-it-ARA-heretic-GGUF` | apache-2.0 | none fits | `gemma-4-31B-it-ARA-heretic.Q5_K_S.gguf`, 19.8 GiB |
+| K. Gemma 4 26B-A4B Heretic/QAT | `llmfan46/gemma-4-26B-A4B-it-ultra-uncensored-heretic-GGUF` | apache-2.0 | none fits | `gemma-4-26B-A4B-it-ultra-uncensored-heretic-Q5_K_M.gguf`, 17.8 GiB |
+| L. Dolphin-Mistral 24B | `bartowski/cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-GGUF` | apache-2.0 | `cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-IQ3_M.gguf`, 9.9 GiB | `cognitivecomputations_Dolphin-Mistral-24B-Venice-Edition-Q6_K_L.gguf`, 18.3 GiB |
+| M. huihui_ai/glm-4.7-flash-abliterated | `mradermacher/Huihui-GLM-4.7-Flash-abliterated-GGUF` | mit | none fits | `Huihui-GLM-4.7-Flash-abliterated.Q5_K_M.gguf`, 19.8 GiB |
+
+  Not found under this name: A "Gemma 4 Abliterated 9B" (searched `gemma-4-9b-abliterated`; only Gemma 2 9B exists), B "Qwen 3.6 14B
+  Abliterated" (searched `qwen3-14b-abliterated`; the Hub has Qwen3-14B abliterated, a different name). Found, not added: Qwen3-Coder-Next
+  (`unsloth/Qwen3-Coder-Next-GGUF`, smallest set 17.6 GiB, so "does not fit" is not confirmed), GLM-4.5-Air Derestricted
+  (`bartowski/ArliAI_GLM-4.5-Air-Derestricted-GGUF`), GLM 5.x (`unsloth/GLM-5.3-GGUF`, smallest set 201.8 GiB), DeepSeek-V4.1-Flash
+  (`unsloth/DeepSeek-V4.1-Flash-1017-GGUF`).
+- **Not verified.** No model was downloaded, registered with a real Ollama or run; no real `llama-server` exists here, so the option names
+  are from documentation and the fake's help is written from the documented format; `ollama create` through the API was never tried
+  against a real Ollama; the keyring path of the token (tests use the 0600 file); the owner's checks with the real Hub, Ollama and cards.
+- **Counts.** `cargo test --workspace` 1937 -> 2031; `scripts/test-local-models-web.py` 68, `scripts/test-library-web.py` 70 (three runs
+  in a row each), sidebar 168, shell 122, work 233; `tsc` clean, `npm run lint` its 8 old warnings.
+
 ## F. Progress
 
 - [x] S0 compile drafts
