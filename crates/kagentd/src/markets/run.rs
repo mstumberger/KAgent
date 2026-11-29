@@ -47,6 +47,11 @@ impl Markets {
                 }
             }
         }
+        for id in self.poll_prices().await {
+            if !changed.contains(&id) {
+                changed.push(id);
+            }
+        }
         let _ = self.store.prune(self.clock.now());
         changed
     }
