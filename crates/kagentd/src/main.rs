@@ -342,6 +342,8 @@ async fn run() -> anyhow::Result<()> {
     // Models that make pictures and speech (media.md): the tools find the services once they exist.
     let media_cell: media::MediaCell = Default::default();
     registry.register(Arc::new(media::image::CreateImage::new(media_cell.clone())));
+    registry.register(Arc::new(media::audio::CreateAudio::new(media_cell.clone())));
+    registry.register(Arc::new(media::audio::Transcribe::new(media_cell.clone())));
     // Memory (memory.md): one store for the prompt, the tools and the API. The tools read the
     // settings from the cell the screen tool uses, set once the settings are loaded.
     let memory = Arc::new(
@@ -399,7 +401,7 @@ async fn run() -> anyhow::Result<()> {
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
     speech.load_keys().await;
-    let _ = media_cell.set(media::Media::new(providers.clone(), settings_arc.clone(), SessionStore::new(paths.sessions())?, usage.clone(), web.transport.clone()));
+    let _ = media_cell.set(media::Media::new(providers.clone(), settings_arc.clone(), SessionStore::new(paths.sessions())?, usage.clone(), speech.clone(), web.transport.clone()));
     let tickets = tickets::Tickets::new(paths.data.join("tickets"), events.clone());
     let _ = tickets_cell.set(tickets.clone());
     // Hooks (hooks.md): the owner's own commands at the points of the agent's life. The agent

@@ -2,12 +2,15 @@
 //! share and the cell the daemon fills once everything exists. Every result is an Artifact of the conversation; nothing here sends a
 //! file anywhere.
 
+pub mod audio;
 pub mod fetch;
 pub mod image;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_audio;
 
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -19,6 +22,7 @@ use kagent_providers::usage::UsageSink;
 use kagent_providers::ProviderStore;
 
 use crate::settings::Settings;
+use crate::speech::Speech;
 use crate::usage::UsageHub;
 use crate::web::transport::Transport;
 
@@ -30,6 +34,8 @@ pub struct Media {
     pub settings: Arc<RwLock<Settings>>,
     pub sessions: SessionStore,
     pub usage: Arc<UsageHub>,
+    /// The speech providers of `voice-providers.md`: `create_audio` and `transcribe` go through them.
+    pub speech: Arc<Speech>,
     /// The web tools' transport: a URL in an answer of an image provider is fetched through its guard.
     pub transport: Transport,
     /// For the requests to a provider: no redirect, so a key in a header never travels to another host.
@@ -37,9 +43,9 @@ pub struct Media {
 }
 
 impl Media {
-    pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, transport: Transport) -> Arc<Self> {
+    pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, sessions: SessionStore, usage: Arc<UsageHub>, speech: Arc<Speech>, transport: Transport) -> Arc<Self> {
         let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
-        Arc::new(Self { providers, settings, sessions, usage, transport, http })
+        Arc::new(Self { providers, settings, sessions, usage, speech, transport, http })
     }
 
     /// `imageModel` of the settings: a model ref, or empty.

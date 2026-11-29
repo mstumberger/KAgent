@@ -57,10 +57,11 @@ pub async fn rig_at(base: Option<String>, key: &str, egress: Arc<dyn crate::web:
     let settings = Arc::new(RwLock::new(settings));
     let (events, _rx) = tokio::sync::broadcast::channel(16);
     let usage = crate::usage::UsageHub::open(dir.path(), providers.clone(), settings.clone(), events);
+    let speech = crate::speech::Speech::new(settings.clone(), usage.clone(), dir.path().join("config"));
     let sessions = kagent_core::session::SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = sessions.create("t").await.unwrap().id;
     let transport = Transport { egress, user_agent: "test".into(), accept: "*/*".into(), timeout: std::time::Duration::from_secs(5) };
-    let media = Media::new(providers, settings, sessions, usage, transport);
+    let media = Media::new(providers, settings, sessions, usage, speech, transport);
     let cell: MediaCell = Arc::new(OnceLock::new());
     let _ = cell.set(media.clone());
     Rig { _dir: dir, media, cell, session, fake }
