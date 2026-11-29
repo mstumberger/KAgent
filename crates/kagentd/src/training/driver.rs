@@ -44,16 +44,16 @@ pub(crate) async fn drive(hub: Arc<Training>, live: Arc<Live>, id: String) {
                 }
             },
             StageEnd::Halt => {
-                if live.cancelled.load(Ordering::SeqCst) {
-                    hub.update(&id, |s| {
-                        s.state = RunState::Cancelled;
-                        s.pause = None;
-                    });
-                } else {
-                    let why = live.why.lock().unwrap().clone().unwrap_or_else(|| Pause::new("owner", "paused"));
-                    set_paused(&hub, &id, stage, why);
-                }
+                halted(&hub, &live, &id, stage);
                 return;
+            }
+            StageEnd::Pause(p) if p.is_automatic() => {
+                // The night starts or the card is free: it goes on by itself (the owner chose that at Start).
+                set_paused(&hub, &id, stage, p);
+                if !wait_open(&hub, &live, &id, stage).await {
+                    halted(&hub, &live, &id, stage);
+                    return;
+                }
             }
             StageEnd::Pause(p) => {
                 set_paused(&hub, &id, stage, p);
@@ -68,6 +68,41 @@ pub(crate) async fn drive(hub: Arc<Training>, live: Arc<Live>, id: String) {
                 });
                 hub.notify(&id, "error", format!("The training run {id} failed: {message}"));
                 return;
+            }
+        }
+    }
+}
+
+fn halted(hub: &Training, live: &Live, id: &str, stage: Stage) {
+    if live.cancelled.load(Ordering::SeqCst) {
+        hub.update(id, |s| {
+            s.state = RunState::Cancelled;
+            s.pause = None;
+        });
+    } else {
+        let why = live.why.lock().unwrap().clone().unwrap_or_else(|| Pause::new("owner", "paused"));
+        set_paused(hub, id, stage, why);
+    }
+}
+
+/// Wait while the gate of `stage` is closed; false when the run was halted meanwhile.
+async fn wait_open(hub: &Arc<Training>, live: &Arc<Live>, id: &str, stage: Stage) -> bool {
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep(hub.timing.poll) => {}
+            _ = live.halt.cancelled() => return false,
+        }
+        let closed = match (hub.store.config(id), stage) {
+            (Some(config), s) if super::trainer::uses_card(s) => match super::students::find(&config.student) {
+                Some(student) => hub.gate(&config, &student, false).await,
+                None => None,
+            },
+            _ => None,
+        };
+        match closed {
+            None => return true,
+            Some(p) => {
+                hub.update(id, |s| s.pause = Some(p));
             }
         }
     }
@@ -89,6 +124,7 @@ async fn run_stage(hub: &Arc<Training>, live: &Arc<Live>, id: &str, stage: Stage
             Err(e) => StageEnd::Fail(e),
         },
         Stage::Validating => super::validate::run(hub, live, id).await,
+        Stage::Training => super::trainer::run(hub, live, id).await,
         _ => StageEnd::Done,
     }
 }

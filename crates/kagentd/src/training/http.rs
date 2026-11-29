@@ -34,6 +34,28 @@ pub async fn teacher(State(st): State<Arc<AppState>>, axum::extract::Query(q): a
     Ok(ok_json(json!({"teacher": info, "priced": info.pricing.per_million.is_some() || info.local, "terms": info.terms()})))
 }
 
+/// `POST /api/training/estimate {config}`: time, cost and disk of a config, and what in it would be refused.
+pub async fn estimate(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let config: RunConfig = serde_json::from_value(body.get("config").cloned().unwrap_or(body)).map_err(|e| bad_request(format!("not a run config: {e}")))?;
+    let mut problems: Vec<String> = config.validate().err().into_iter().collect();
+    let info = (st.training.teachers)(&config.teacher).map_err(|e| bad_request(format!("the teacher cannot be used: {e}")))?;
+    problems.extend(super::budget::check_config(&config.budget, &info.pricing).err());
+    let student = super::students::find(&config.student).ok_or_else(|| bad_request(format!("{} is not in the list of bases", config.student)))?;
+    Ok(ok_json(json!({"estimate": super::estimate::estimate(&config, &info, &student), "problems": problems, "terms": info.terms()})))
+}
+
+/// `POST /api/training/env/setup`: the owner's click on "Set up the training environment".
+pub async fn env_setup(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    st.training.setup_env().map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"env": st.training.env_view()}))).into_response())
+}
+
+/// `DELETE /api/training/env/setup`: stop the setup.
+pub async fn env_cancel(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    st.training.cancel_setup().map_err(http_error)?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"env": st.training.env_view()}))).into_response())
+}
+
 /// `POST /api/training/runs {config}`: 201 with the run.
 pub async fn start(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let config: RunConfig = serde_json::from_value(body.get("config").cloned().unwrap_or(body)).map_err(|e| bad_request(format!("not a run config: {e}")))?;

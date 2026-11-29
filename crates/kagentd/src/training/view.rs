@@ -11,6 +11,8 @@ impl Training {
     pub async fn overview(&self) -> Value {
         let cfg = self.settings.read().unwrap().training_config();
         let env = self.validator_env().await;
+        let (loaded, vram, now) = (self.host.loaded().await, self.host.vram().await, self.host.now());
+        let card = vram.map(|(total, free)| kagent_core::platform::gpu::Gpu { name: "card".into(), vram_total_mb: total, vram_free_mb: free, source: "probe".into() });
         json!({
             "settings": cfg,
             "validator": {
@@ -21,6 +23,9 @@ impl Training {
                 "requireClippy": env.require_clippy,
             },
             "window": {"from": cfg.window_from, "to": cfg.window_to},
+            "students": super::students::view(card.as_ref()),
+            "env": self.env_view(),
+            "card": {"loaded": loaded, "vramTotalMb": vram.map(|v| v.0), "vramFreeMb": vram.map(|v| v.1), "now": now, "inWindow": super::card::in_window(now, &cfg.window_from, &cfg.window_to)},
             "runs": self.summaries(),
             "going": self.live_id(),
         })

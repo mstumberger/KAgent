@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "students": [
+    {"id": "qwen2.5-coder-1.5b", "name": "Qwen2.5 Coder 1.5B Instruct", "hf": "unsloth/Qwen2.5-Coder-1.5B-Instruct-bnb-4bit", "ollama": "qwen2.5-coder:1.5b", "params": "1.5B", "needMb": 3000, "downloadGb": 1.5, "ggufGb": 1.1, "template": "chatml", "tiny": true, "note": "Small: for trying the pipeline, not for a result you will keep."},
+    {"id": "qwen2.5-coder-7b", "name": "Qwen2.5 Coder 7B Instruct", "hf": "unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit", "ollama": "qwen2.5-coder:7b", "params": "7B", "needMb": 7800, "downloadGb": 5.5, "ggufGb": 4.7, "template": "chatml", "tiny": false, "note": "The first choice: a coder model that trains comfortably on 12 GB."},
+    {"id": "qwen3-8b", "name": "Qwen3 8B", "hf": "unsloth/Qwen3-8B-bnb-4bit", "ollama": "qwen3:8b", "params": "8B", "needMb": 8800, "downloadGb": 6.2, "ggufGb": 5.2, "template": "chatml", "tiny": false, "note": "A general model that codes well; it thinks before it answers."},
+    {"id": "llama-3.1-8b", "name": "Llama 3.1 8B Instruct", "hf": "unsloth/Meta-Llama-3.1-8B-Instruct-bnb-4bit", "ollama": "llama3.1:8b", "params": "8B", "needMb": 8800, "downloadGb": 5.7, "ggufGb": 4.9, "template": "llama3", "tiny": false, "note": "A general model; weaker at code than the coder models of its size."},
+    {"id": "qwen2.5-coder-14b", "name": "Qwen2.5 Coder 14B Instruct", "hf": "unsloth/Qwen2.5-Coder-14B-Instruct-bnb-4bit", "ollama": "qwen2.5-coder:14b", "params": "14B", "needMb": 11300, "downloadGb": 9.5, "ggufGb": 9.0, "template": "chatml", "tiny": false, "note": "The strongest base that can be trained here, and tight on 12 GB: nothing else may use the card."}
+  ]
+}

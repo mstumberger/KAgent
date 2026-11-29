@@ -6,17 +6,24 @@
 #![allow(dead_code)]
 
 pub mod budget;
+pub mod card;
 pub mod control;
 mod driver;
+pub mod estimate;
 mod generate;
+pub mod host;
 pub mod http;
 pub mod prompts;
+pub mod pyenv;
+pub mod register;
 pub mod rust_check;
 pub mod sandbox;
 pub mod settings;
 pub mod store;
+pub mod students;
 pub mod taxonomy;
 pub mod teacher;
+mod trainer;
 pub mod types;
 mod validate;
 pub mod view;
@@ -45,7 +52,7 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { poll: Duration::from_secs(15) }
+        Self { poll: if cfg!(test) { Duration::from_millis(30) } else { Duration::from_secs(15) } }
     }
 }
 
@@ -68,6 +75,12 @@ pub struct Training {
     pub(crate) providers: Arc<ProviderStore>,
     /// The model calls of the teacher: the daemon's own client (limits, usage and cost count), a scripted one in the tests.
     pub(crate) client: Arc<dyn ModelClient>,
+    /// The local runtime: what is loaded, the card, the clock, the models folder, registering a model.
+    pub(crate) host: Arc<dyn host::Host>,
+    /// Tests: the command that stands for the trainer's script (a fake that writes checkpoints on a schedule).
+    pub(crate) trainer: Mutex<Option<Vec<String>>>,
+    /// The setup of the training environment (a job of its own).
+    pub(crate) setup: Mutex<pyenv::Setup>,
     /// What is known about a teacher ref: its tools, its place, its price.
     pub(crate) teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
     pub(crate) events: broadcast::Sender<AgentEvent>,
@@ -84,10 +97,10 @@ pub struct Training {
 }
 
 impl Training {
-    pub fn new(data: &Path, settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, events: broadcast::Sender<AgentEvent>, client: Arc<dyn ModelClient>) -> Arc<Self> {
+    pub fn new(data: &Path, settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, events: broadcast::Sender<AgentEvent>, client: Arc<dyn ModelClient>, host: Arc<dyn host::Host>) -> Arc<Self> {
         let known = providers.clone();
         let teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync> = Arc::new(move |r| teacher::lookup(&known, r));
-        Self::build(data, settings, providers, events, client, teachers)
+        Self::build(data, settings, providers, events, client, teachers, host)
     }
 
     pub(crate) fn build(
@@ -97,8 +110,9 @@ impl Training {
         events: broadcast::Sender<AgentEvent>,
         client: Arc<dyn ModelClient>,
         teachers: Arc<dyn Fn(&str) -> Result<teacher::TeacherInfo, String> + Send + Sync>,
+        host: Arc<dyn host::Host>,
     ) -> Arc<Self> {
-        Arc::new(Self { store: Store::new(data), settings, providers, client, teachers, events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default(), validator: Mutex::new(None), probes: sandbox::Cached::new(), #[cfg(test)] stop_after: Mutex::new(None) })
+        Arc::new(Self { store: Store::new(data), settings, providers, client, teachers, host, trainer: Mutex::new(None), setup: Mutex::new(pyenv::Setup::default()), events, states: Mutex::new(HashMap::new()), live: Mutex::new(None), timing: Timing::default(), validator: Mutex::new(None), probes: sandbox::Cached::new(), #[cfg(test)] stop_after: Mutex::new(None) })
     }
 
     /// A run that was live when the daemon stopped comes back paused: nothing starts again without a click.
@@ -172,8 +186,12 @@ impl Training {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_env;
+#[cfg(test)]
 mod tests_generate;
 #[cfg(test)]
 mod tests_sandbox;
+#[cfg(test)]
+mod tests_train;
 #[cfg(test)]
 mod tests_validate;
