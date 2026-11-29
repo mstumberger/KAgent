@@ -7,6 +7,7 @@ import { Badge, Confirm, Toggle, type BadgeTone } from "../../ui";
 import Dropdown from "../../Dropdown";
 import { Logo } from "./Catalog";
 import ModelList from "./ModelList";
+import { testModel } from "./modelTest";
 import UsageBlock from "./UsageBlock";
 import { apiFormatOptions, type Run } from "./present";
 import { statusOf, STATUS_LABEL, type Status } from "./shared";
@@ -34,6 +35,7 @@ export default function ProviderCard({
   const [key, setKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
   // Escape puts a field back; the blur that follows must not save it.
   const skip = useRef(false);
@@ -50,6 +52,16 @@ export default function ProviderCard({
     } catch (e) {
       setNote({ text: `Not saved: ${e instanceof Error ? e.message : String(e)}`, failed: true });
       return false;
+    }
+  };
+  /** The same toast as a model's, named by the provider alone (models.md section 17). */
+  const test = async () => {
+    setTesting(true);
+    try {
+      const r = await testModel(p);
+      if (r.unlocked || !r.ok) reload();
+    } finally {
+      setTesting(false);
     }
   };
   const saveKey = async () => {
@@ -139,16 +151,8 @@ export default function ProviderCard({
           )}
         </label>
         <div className="row">
-          <button
-            disabled={busy}
-            onClick={() =>
-              void run("Test connection", async () => {
-                const r = await api.post<TestResult>(`/api/providers/${p.id}/test`, {});
-                if (!r.ok) throw new Error(r.error?.message || r.error?.code || "no reply");
-                return `Connected in ${r.latencyMs} ms`;
-              })
-            }
-          >
+          <button disabled={busy || testing} aria-busy={testing} onClick={() => void test()}>
+            {testing && <span className="spinner" aria-hidden="true" />}
             Test connection
           </button>
           <button disabled={busy} onClick={() => void run("Fetch models", async () => void (await api.post(`/api/providers/${p.id}/fetch-models`)))}>
@@ -187,4 +191,3 @@ export default function ProviderCard({
   );
 }
 
-type TestResult = { ok: boolean; latencyMs: number; error?: { code: string; message: string } };

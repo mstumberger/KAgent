@@ -7,6 +7,7 @@ hook) so a check can say what the daemon holds. Every wait is an `until`. Screen
 repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import asyncio, json, re, sys
 import picker_web_lib as lib
+import models_test_checks as mtc
 from picker_web_lib import Env, calls, dd_set, dd_values, report
 
 SHOTS = "/tmp/kagent-providers-shots"
@@ -262,6 +263,7 @@ async def main():
             await chooser_checks(env, results, theme)
             await credit_checks(env, results, theme)
             await cost_checks(env, results, theme)
+            await mtc.toast_checks(env, results, theme, sys.modules[__name__])
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

@@ -18,17 +18,18 @@ function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
   const text = useRef<HTMLSpanElement>(null);
   // Hover or focus holds the timer; a new count or text starts it again.
   useEffect(() => {
-    if (toast.kind === "error" || held) return;
+    // An error stays until closed unless it names its time (the failure of a model test); a pending toast waits for its answer.
+    if ((toast.kind === "error" && toast.ms == null) || toast.pending || held) return;
     const timer = setTimeout(() => dismiss(toast.id), toast.ms ?? INFO_MS);
     return () => clearTimeout(timer);
-  }, [toast.id, toast.kind, toast.at, toast.ms, held]);
+  }, [toast.id, toast.kind, toast.at, toast.ms, toast.pending, held]);
   useLayoutEffect(() => {
     const el = text.current;
     if (el && !more) setClipped(el.scrollHeight > el.clientHeight + 1);
   }, [toast.text, more]);
   return (
     <div
-      className={`toast ${toast.kind}`}
+      className={`toast ${toast.kind}${toast.pending ? " pending" : ""}`}
       role={toast.kind === "error" ? "alert" : "status"}
       data-key={toast.key ?? undefined}
       onMouseEnter={() => setHeld(true)}
@@ -42,10 +43,11 @@ function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
       }}
     >
       <span className="toast-icon" aria-hidden="true">
-        <Icon name={ICON[toast.kind]} size={14} />
+        {toast.pending ? <span className="spinner" data-testid="spinner" /> : <Icon name={ICON[toast.kind]} size={14} />}
       </span>
       <div className="toast-body">
         <span ref={text} className={`toast-text${more ? " all" : ""}`}>{toast.text}</span>
+        {toast.detail && <span className="toast-detail">{toast.detail}</span>}
         <div className="toast-meta">
           {toast.count > 1 && <span className="toast-count" title={`${toast.count} times`}>x{toast.count}</span>}
           <time dateTime={new Date(toast.at).toISOString()}>{time(toast.at)}</time>

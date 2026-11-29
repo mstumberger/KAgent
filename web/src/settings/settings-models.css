@@ -179,3 +179,5 @@ input.pv-title-input:focus {
 .pv-notused p {
   margin: 6px 0;
 }
+/* The Test button while its own test runs (models.md section 17). */
+.pv-test .spinner, .pv-models-head .spinner { width: 9px; height: 9px; border-width: 1.5px; margin-right: 5px; vertical-align: -1px; }
