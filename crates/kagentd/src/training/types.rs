@@ -188,6 +188,9 @@ pub struct Counts {
     /// The lines of `train.jsonl` and `heldout.jsonl` once validation is done.
     pub train_accepted: u32,
     pub heldout_accepted: u32,
+    /// The answers checked so far, and how many there will be (two models, every task).
+    pub evaluated: u32,
+    pub to_evaluate: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

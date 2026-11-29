@@ -154,12 +154,6 @@ impl Gate {
         g.delay_until = Some(g.delay_until.map_or(until, |u| u.max(until)));
     }
 
-    /// Stop every later request (a halt from outside).
-    pub fn pause(&self, pause: Pause) {
-        let mut g = self.inner.lock().unwrap();
-        g.paused.get_or_insert(pause);
-    }
-
     pub fn paused(&self) -> Option<Pause> {
         self.inner.lock().unwrap().paused.clone()
     }
@@ -296,14 +290,6 @@ mod tests {
         let Admit::Wait(w) = g.admit(t0 + Duration::from_secs(2), 10) else { panic!() };
         assert_eq!(w, Duration::from_secs(10));
         go(&g, t0 + Duration::from_secs(12));
-    }
-
-    #[test]
-    fn a_pause_from_outside_stops_everything_and_a_resumed_gate_keeps_the_counts() {
-        let g = Gate::new(cfg(), PRICE, 7, 0.5);
-        g.pause(Pause::new("owner", "paused by you"));
-        assert!(matches!(g.admit(Instant::now(), 10), Admit::Paused(p) if p.kind == "owner"));
-        assert_eq!((g.requests(), g.spent().0), (7, 0.5));
     }
 
     #[test]

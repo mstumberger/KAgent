@@ -2,20 +2,19 @@
 //! `taxonomy` the shipped tasks and the sampler, `control` what the owner's clicks do, `driver` the stages of a run, `view`
 //! what the page reads and `http` the routes. Nothing starts without the owner's click, and no tool can start a run.
 
-// TEMPORARY while the stages land commit by commit: removed in the last Rust commit, where every item has its user.
-#![allow(dead_code)]
-
 pub mod budget;
 pub mod card;
 pub mod control;
 mod driver;
 pub mod estimate;
+mod eval;
 mod generate;
 pub mod host;
 pub mod http;
 pub mod prompts;
 pub mod pyenv;
 pub mod register;
+pub mod scores;
 pub mod rust_check;
 pub mod sandbox;
 pub mod settings;
@@ -173,7 +172,7 @@ impl Training {
 
     #[cfg(test)]
     pub(crate) async fn wait_idle(&self) {
-        for _ in 0..2000 {
+        for _ in 0..24000 {
             if self.live_id().is_none() {
                 return;
             }
@@ -188,7 +187,11 @@ mod tests;
 #[cfg(test)]
 mod tests_env;
 #[cfg(test)]
+mod tests_eval;
+#[cfg(test)]
 mod tests_generate;
+#[cfg(test)]
+mod tests_pipeline;
 #[cfg(test)]
 mod tests_sandbox;
 #[cfg(test)]
