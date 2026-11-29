@@ -568,3 +568,9 @@ The sidebar keeps its nine views. The health check (`health.md` section 5) is a 
 sidebar, shell and work suites count the entries, and the check belongs next to the Doctor card that scores the machine. `scripts/test-sidebar-web.py` is
 unchanged (168).
 
+
+### Amendment 2026-11-29 (v0.0.3): Markets is a tab of Alerts
+
+The sidebar keeps its nine views. The Markets view (`markets.md` section 10) is a tab of **Alerts** ("Alerts" and "Markets"), not a tenth entry: the
+sidebar, shell, work, health, tracker and tickets suites count the entries, and market events are alerts of a kind. `nav.ts` `VIEWS` and the daemon's
+`ui.rs` allow-list are unchanged.

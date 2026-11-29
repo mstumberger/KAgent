@@ -67,6 +67,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/mcp-client.md` | KAgent as an MCP client: servers as local commands, their tools through the permission engine (v0.0.3) |
 | `docs/specs/import.md` | import of past sessions of other agents as conversations (v0.0.3) |
 | `docs/specs/routes.md` | routes (an ordered list of models for a job), rotation on a limit, named credentials, the reserve for unattended work (v0.0.3) |
+| `docs/specs/markets.md` | market watch: feeds, watchlist, prices, classification, urgency rules, alerts, the `market` tool (F1 to F3) |
 | `docs/milestones/v0.0.2.md` | the current milestone: scope, order, open items |
 | `docs/TODO.md` | everything planned beyond the current milestone, one list |
 | `GLOSSARY.md` | the project's words (Owner, Brain, Watcher, Screen watch...) |
