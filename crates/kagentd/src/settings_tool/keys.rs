@@ -72,6 +72,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "markets",
     // local-models.md section 9: where downloaded models are written; the owner picks the folder on the screen.
     "models",
+    // training.md section 1: a run spends money, executes model-written code and holds the card; the owner starts it and sets its limits on the screen.
+    "training",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -135,6 +137,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
         ("ocr", section::<crate::ocr::settings::OcrSection>(s, "ocr")),
         ("vision", section::<crate::ocr::settings::VisionSection>(s, "vision")),
+        ("training", section::<crate::training::settings::TrainingSection>(s, "training")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {
