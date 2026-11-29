@@ -4,12 +4,15 @@
 #![allow(dead_code)]
 
 pub mod alphavantage;
+pub mod classify;
 pub mod cluster;
+pub mod enrich;
 pub mod feed_parse;
 pub mod feeds;
 pub mod fetch;
 pub mod kraken;
 pub mod matching;
+pub mod model;
 pub mod pipeline;
 pub mod poll;
 pub mod prices;
@@ -17,6 +20,7 @@ pub mod run;
 pub mod settings;
 pub mod store;
 pub mod store_prices;
+pub mod tape;
 pub mod thresholds;
 pub mod types;
 pub mod urgency;
@@ -28,7 +32,7 @@ pub use settings::MarketsSection;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::settings::Settings;
 use store::Store;
@@ -57,11 +61,17 @@ pub struct Markets {
     pub(crate) ledgers: Mutex<HashMap<String, prices::Ledger>>,
     /// Per source: failures in a row, when to try again, what it said.
     pub(crate) source_state: Mutex<HashMap<String, poll::SourceState>>,
+    /// The model that labels headlines (markets.md section 6); set once by the daemon.
+    pub(crate) model: OnceLock<Arc<dyn classify::ModelPort>>,
 }
 
 impl Markets {
     pub fn new(settings: Arc<RwLock<Settings>>, store: Arc<Store>, config_dir: PathBuf, reader: fetch::Reader, clock: Arc<dyn Clock>, sources: Vec<Arc<dyn prices::PriceSource>>) -> Arc<Self> {
-        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()) })
+        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new() })
+    }
+
+    pub fn set_model(&self, model: Arc<dyn classify::ModelPort>) {
+        let _ = self.model.set(model);
     }
 
     pub fn config(&self) -> MarketsSection {
