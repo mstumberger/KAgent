@@ -125,6 +125,7 @@ anchored, case-insensitive.
 | `reasoningLevels` | string[] | [] (no reasoning option) |
 | `reasoningPatches` | map level -> JSON object merged into the request body | per-API default (below) |
 | `supportsLive` | bool | false |
+| `supportsJsonSchema` | bool | false |
 | `liveProtocol` | `gemini-live` \| `openai-realtime` | none |
 | `requestPatch` | JSON object always merged into the body | {} |
 | `roles` | string[] subset of `chat, fast, live, vision, embedding` | `["chat"]`, live models `["live"]` |
@@ -308,7 +309,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
   "skills": {"disabled": [], "indexBudgetChars": 3000},
   "memory": {"enabled": true, "recallCount": 3, "recallChars": 1500, "embeddingModel": ""},
   "compaction": {"enabled": true, "thresholdPct": 80},
-  "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10, "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""},
+  "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10, "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""},
   "browser": {"port": 9333, "binary": "", "backend": "own", "attachProfile": "", "attachTrust": "strict"},
   "tasks": {"onApproval": "deny", "deliver": ["desktop", "session"], "timeoutMin": 30, "maxConcurrent": 2},
   "telegram": {"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true, "voiceReplies": "whenSpoken"},
@@ -327,6 +328,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 | `memory.recallCount` | 0..8; `memory.recallChars` 0..8000 |
 | `compaction.thresholdPct` | 50..95 |
 | `voice.brain` | `live` (the default) \| `auto` \| `routed` (`voice.md`); `voice.toolGroups` = groups declared to the live model in `live` and `auto` (unknown names are refused with 400 and on load; `[]` is no tools); existing keys `voice.hotkey`, `voice.orbTheme` stay untouched |
+| `voice.announceCards` | default true: a card raised by another origin (an outside coding agent, a subagent, a workflow worker, a scheduled task) is said once in an open `live` or `auto` voice session and answered by voice by its id (`voice.md` section 12, amendment 2026-11-29); false: nothing is said and such a card is answered on the screen only. A free key of the `settings` tool |
 | `voice.listenOnStart` | default false: after login the daemon opens its window and a live session starts by itself (`voice.md` section 14); `voice.listenOnStartIdleMinutes` 1..120, default 10: such a session ends after this long without speech (else 400, and refused on load). Both are protected keys of the `settings` tool |
 | `voice.volume` | 0..100, default 100: the loudness of KAgent's own speech, the playback gain of the page (`voice-control.md` section 2); not the system volume (that is the `audio` tool). Above 100 is refused with 400 |
 | `browser.backend` | `own` \| `attach`; `browser.attachProfile` = user data dir of the browser to attach to, empty = first found (`browser.md`); it must be an absolute path or start with `~/` (else 400, and refused on load); `browser.attachTrust` `strict` \| `normal` |

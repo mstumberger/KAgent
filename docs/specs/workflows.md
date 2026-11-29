@@ -102,8 +102,43 @@ The planner's last message must hold one fenced `json` block:
   characters: a key of an outside tracker, shown next to the task. `doneWhen` and `dependsOn` are accepted too. Fields that are
   not listed are ignored (a model's plan is not a config file).
 - The last block of the message wins. A malformed plan (no block, invalid JSON, a rule above) is sent back **once** to the same
-  planner session with every problem listed and "Return the plan as the JSON block described"; a second malformed plan fails the
+  planner session with every problem listed (the parser's own text, quoted); a second malformed plan fails the
   run: state `failed`, reason `the planner did not return a valid plan: <first problem>`.
+
+#### The output contract (v0.0.3, 2026-11-29)
+
+A small local model (`qwen2.5:7b-instruct`) gave a usable first answer in about 1 run of 3. Measured over 10 gated runs the plan itself
+was valid whenever the model wrote one; what failed was the planner calling `ask` instead of planning (3 of 10, up to 66 calls of it in
+one answer, a run of 60 s) and, in 5 of 10, an answer that was only a tool call before the plan. The contract, in the order of what
+fixes a cause:
+
+1. **A shorter brief with one worked example.** The planner's brief shows one complete plan of two tasks, marked "an example of the
+   form only", and says: decide from what you read and write assumptions into the descriptions; ask the owner only when the job
+   cannot be planned at all, one question once.
+2. **A tolerant reader** (`plan::json_block`): the JSON is the last fenced block marked `json` in any case, else the last fenced block
+   that is an object, else, with no fence, the last balanced `{...}` of the message (strings and escapes respected). So a fence
+   without a language, a fence never closed, a sentence before or after the object, or no fence at all are read. Nothing inside is
+   repaired or defaulted: cut-off JSON, a wrong shape, an empty `tasks`, a duplicate id, a missing `done_when`, a dependency on
+   nothing, a cycle are refused with the list of problems, with or without a fence.
+3. **One repair request** when the first answer is refused (the pass above). It quotes the parser's problems, asks for the plan only
+   as one JSON object, and is held to the plan's JSON schema (`plan::schema()`) with **no tools declared**: a provider that is held to
+   a schema cannot also call tools (measured: with both, the model skips the tool calls and writes a plan at once), so only this pass
+   is constrained and the planner's first turn, which reads the project, is free. The hold is lifted when the pass ends.
+4. **Constrained output per provider format**, sent as `ModelOptions.response_schema` (never read from or written to a file):
+   Ollama (`/api/chat`) gets `format: <schema>`; an OpenAI-compatible model (chat completions `response_format`
+   `{"type":"json_schema","json_schema":{"name":"answer","schema":...}}`, responses `text.format`) gets it **only when its config says
+   `supportsJsonSchema: true`** (model config, default false, `config.md` model fields: the model answers to a JSON schema as `response_format`); Anthropic and Gemini bodies are not changed (no
+   field is sent that a provider might refuse). The schema asks for `summary` and `tasks` (1 to 30; each with `id`, `title`,
+   `description`, `done_when` 1 to 8, `depends_on`, `files`); what a schema cannot say (unique ids, no cycle, line lengths) stays with
+   the parser, which still checks the constrained answer.
+5. **The questions of a planner are bounded** (`mailbox.rs`): the same question twice in a run is refused ("you asked this already",
+   with the answer when there is one), a second question while one is open is refused ("one question at a time"), and a planner that
+   asked 3 questions in the run is told to decide and write the plan. A refused question is not recorded and does not reach the owner.
+
+The repair request is one more model request of the planner's session (it shows in the usage counters like any request). Tests:
+`plan.rs` (every accepted variation, every refusal, the schema), `adapters/schema_tests.rs` (the body of each provider format), the
+workflow suite (a refused answer is repaired once with the schema and no tools; an answer with a trailing sentence needs no repair;
+the planner is free again after the pass; the question limits), and the gated planner test, which prints each answer.
 - Without a planner step the plan is one task: id `T1`, title the first line of the goal, description the goal, `done_when`
   ["the goal is met"].
 - The plan is saved as `<data>/runs/<runId>/plan.json` and as `plan.md` beside it.
