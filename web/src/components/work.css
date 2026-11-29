@@ -183,3 +183,10 @@ main { position: relative; }
 .worker-tell-buttons { display: flex; flex-direction: column; gap: 4px; }
 .worker-tell-buttons button { padding: 3px 10px; font-size: 12px; }
 .worker-tell-error { margin: 0; }
+
+/* "Where it is" (agent-loop.md E.5): the task file of a running long turn, read-only. */
+.work-where { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ink); padding: 4px 2px; }
+.work-where .where-label { color: var(--dim); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; margin-right: 4px; }
+.work-where ul { margin: 2px 0 0; padding-left: 16px; }
+.work-where li { overflow-wrap: anywhere; }
+.cap-where { color: var(--dim); }

@@ -589,7 +589,7 @@ redacted like the rest of the file.
 
 ### E.5 The screen: "Where it is"
 
-`GET /api/sessions/:id/task` answers `{text, goal, updatedAt}` or 404 when there is no file. The event `taskUpdated
+`GET /api/sessions/:id/task` answers `{text, goal, updatedAt}`; with no file the text is empty (a 404 would be a console error in the browser on every opened session) and an unknown session is 404. The event `taskUpdated
 {sessionId, text}` is sent when the file is written. The work panel (`work-windows.md`) shows, for a session whose turn is
 running and that has a file, a small read-only block "Where it is": the goal, the counts (done, in progress, left), the
 open items and the notes; nothing to click. It is hidden when there is no file or no running turn.

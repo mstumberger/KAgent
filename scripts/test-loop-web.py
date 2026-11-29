@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""agent-loop.md B.1 and C.1: the tool card labels the five result kinds, and a note of the daemon is dimmed.
+"""agent-loop.md B.1 and C.1: the tool card labels the five result kinds, and a note of the daemon is dimmed. Also E.5:
+the block "Where it is" of the work panel (the task file of a running long turn, read-only).
 
 The mock and the page driver are picker_web_lib.py. A session of stored messages holds a tool result of each kind
 (ok, error, `not done`, `shown`, `partly done`) and a note message (`via: "note"`); the checks read the card labels and
@@ -11,6 +12,18 @@ import picker_web_lib as lib
 from picker_web_lib import Env, report
 
 CFG = dict(sessions={"s1": {"title": "Results", "updatedAt": "2026-11-28T09:00:00Z"}})
+TASK = {"text": ""}
+TASK_TEXT = "# Where it is\nGoal: clear the old logs\n## Done\n1. read_file /var/log/a: ok - 3 lines\n2. read_file /var/log/b: ok - 9 lines\n3. shell df -h: ok - 12G free\n## In progress\n- delete the oldest log\n## Left\n- report what was freed\n- tell the owner\n## Decisions and notes\n- kept the logs of this week because the owner may need them\n## Files touched\n- (none)\n"
+
+
+def task_route(method, path, body):
+    """`GET /api/sessions/:id/task`: the task file of s1; an empty text while it has none."""
+    if method == "GET" and path == "/api/sessions/s1/task":
+        return 200, {"text": TASK["text"], "goal": "clear the old logs" if TASK["text"] else "", "updatedAt": None}
+    return None
+
+
+lib.ROUTES.append(task_route)
 CALL = lambda i, name: {"id": f"c{i}", "name": name, "input": {}}
 HISTORY = [
     {"role": "user", "content": "show me the settings"},
@@ -41,11 +54,43 @@ async def checks(env, results, theme, label):
     await page.shot(f"results-{t.replace(' ', '-')}")
     await streaming(page, results, t)
     await new_build(page, results, t)
+    await where_it_is(env, results, theme, label)
 
 
 EMIT = "window.__emit(%s)"
 USER = "[...document.querySelectorAll('.bubble.user')].map(b => b.textContent.trim())"
 ANSWERS = "[...document.querySelectorAll('.bubble.assistant')].map(b => b.textContent.trim())"
+
+
+WHERE = "document.querySelector('[data-testid=where-it-is]')"
+SECTIONS = "[...document.querySelectorAll('.work-section')].map(x => x.dataset.section)"
+
+
+async def where_it_is(env, results, theme, label):
+    """The task file of a running long turn is a read-only block of the work panel; nothing shows while no turn runs."""
+    page, t = env.page, f"{label} {theme}"
+    TASK["text"] = TASK_TEXT
+    await env.open(theme, messages={"s1": HISTORY}, **CFG)
+    await page.until("document.querySelectorAll('.tool-card').length === 5", "the session")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a task file with no running turn shows nothing of it"] = await page.js("!document.querySelector('.work-capsule') && !" + WHERE)
+    emit = lambda ev: page.js(EMIT % json.dumps(dict(ev, sessionId="s1")))
+    await emit({"type": "turnStarted", "turnId": "t7"})
+    await page.until("!!document.querySelector('.work-capsule')", "the capsule of a running turn with a task file")
+    results[f"{t}: the capsule counts the steps done and says where it is"] = await page.js("document.querySelector('.cap-where b').textContent") == "3" and "where it is: 3 steps done" in await page.js("document.querySelector('.work-capsule').getAttribute('aria-label')")
+    await page.click(".work-capsule")
+    await page.until(f"!!{WHERE}", "the block Where it is")
+    results[f"{t}: the panel has the block 'Where it is' with the goal, the open items, the last steps and the notes"] = await page.js(f"(() => {{ const x = {WHERE}.textContent; return x.includes('clear the old logs') && x.includes('delete the oldest log') && x.includes('report what was freed') && x.includes('shell df -h') && x.includes('kept the logs of this week'); }})()")
+    results[f"{t}: its header counts what is done and what is open"] = await page.js("document.querySelector('[data-section=where] .work-section-count').textContent") == "3 done, 3 open"
+    results[f"{t}: the block is read-only: no button, no input, no link in it"] = await page.js(f"{WHERE}.querySelectorAll('button, input, textarea, a, [contenteditable]').length") == 0
+    await page.shot(f"where-{t.replace(' ', '-')}")
+    await emit({"type": "taskUpdated", "text": "# Where it is\nGoal: clear the old logs\n## Done\n1. shell df -h: ok - 40G free\n## In progress\n- (nothing open)\n## Left\n- (nothing open)\n## Decisions and notes\n- (none)\n## Files touched\n- (none)\n"})
+    await page.until("document.querySelector('[data-section=where] .work-section-count').textContent === '1 done, 0 open'", "the block follows the event")
+    results[f"{t}: a task update rewrites the block"] = "40G free" in await page.js(f"{WHERE}.textContent")
+    await emit({"type": "turnFinished", "turnId": "t7", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
+    await asyncio.sleep(0.4)
+    results[f"{t}: the block is gone when the turn is over"] = await page.js("!" + WHERE + " && !document.querySelector('.cap-where')")
+    TASK["text"] = ""
 
 
 async def new_build(page, results, t):

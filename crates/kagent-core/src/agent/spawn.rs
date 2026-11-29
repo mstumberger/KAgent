@@ -87,6 +87,7 @@ impl Agent {
             }
         };
         let text = std::mem::take(&mut *cell.text.lock().unwrap());
+        self.finish_task(session_id, state, status == TurnStatus::Completed).await;
         let _ = self.events.send(AgentEvent::TurnFinished {
             session_id: session_id.into(),
             turn_id: turn_id.into(),

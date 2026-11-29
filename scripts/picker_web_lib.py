@@ -639,6 +639,9 @@ class Mock(BaseHTTPRequestHandler):
                 CALLS.append(f"POST {path} {json.dumps(body)}")
                 m["planning"] = bool(body["active"])
                 return self.send(200, {"planning": m["planning"]})
+        # The task file of a conversation (agent-loop.md E.5): none, unless a suite's own route says otherwise (ROUTES come first).
+        if method == "GET" and re.fullmatch(r"/api/sessions/[^/]+/task", path):
+            return self.send(200, {"text": "", "goal": "", "updatedAt": None})
         mb = re.fullmatch(r"/api/background/([^/]+)/(output|stop)", path)
         if mb:
             found = next((t for ts in TASKS.values() for t in ts if t["id"] == mb.group(1)), None)

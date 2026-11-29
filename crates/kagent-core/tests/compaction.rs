@@ -182,7 +182,9 @@ async fn a_history_that_overflows_a_32k_window_is_summarized_once_and_the_reques
 
     // The session file is unchanged by the compaction; the meta holds the summary.
     let stored = r.store.load_messages(&r.session).await.unwrap();
-    assert_eq!(stored.len(), 64, "60 before, then the question, the step with the tool call, its result and the answer: the compaction adds nothing");
+    // The compaction makes the task file (agent-loop.md E.2) and the next request carries it as ONE note (E.3): the one message more.
+    assert_eq!(stored.len(), 65, "60 before, then the question, the step with the tool call, its result and the answer, and the note of the task file");
+    assert_eq!(stored.iter().filter(|m| m.via == kagent_core::protocol::Via::Note).count(), 1);
     assert!(stored.iter().all(|m| !m.content.contains("SUMMARY") && !m.content.starts_with("Conversation so far")), "the synthetic message is never written");
     assert_eq!(r.store.meta(&r.session).await.unwrap().summary.as_deref(), Some(SUMMARY_TEXT));
     assert_eq!(r.summary_upto().await, Some(14));
@@ -350,7 +352,7 @@ async fn a_compaction_by_hand_summarizes_everything_before_the_last_user_message
 
     // Again: the old summary and what came after it go into the new one.
     let view = r.agent.compact(&r.session).await.unwrap();
-    assert_eq!((view.summary.as_str(), view.kept_messages, r.summary_upto().await), ("SUMMARY, again", 2, Some(4)));
+    assert_eq!((view.summary.as_str(), view.kept_messages, r.summary_upto().await), ("SUMMARY, again", 3, Some(4)), "the two messages of the last turn, and the note of the task file the first compaction gave (agent-loop.md E.3)");
     let seen = r.seen();
     let summary = seen.iter().rev().find(|s| s.summary).unwrap();
     assert!(summary.messages[0].content.starts_with("Summary of the earlier conversation:\nSUMMARY"), "the old summary is the first message of the request");

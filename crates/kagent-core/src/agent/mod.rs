@@ -31,6 +31,7 @@ mod picker;
 pub mod project;
 pub mod routes;
 mod spawn;
+pub mod task_file;
 mod turn;
 pub mod vision;
 
@@ -217,6 +218,12 @@ impl Agent {
             self.notes.push(session_id, notes::NoteKind::File, &path, notes::file_changed(&path));
         }
         self.notes.brain_check(session_id, model_ref);
+        // The task file, after a compaction and at the start of a continued turn (agent-loop.md E.3).
+        if state.task_note_due.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if let Some(file) = self.task_text(session_id).await {
+                self.notes.push(session_id, notes::NoteKind::Task, "", task_file::note_text(&file));
+            }
+        }
         let open: Vec<String> = state.meta.lock().await.todo.iter().filter(|t| t.status != crate::todo::TodoStatus::Completed).map(|t| t.content.clone()).collect();
         self.notes.todo_check(session_id, &open);
         // The owner's messages to a worker come first, as their own message (steering.md section 3).
@@ -267,6 +274,11 @@ impl Agent {
         let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
         self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
         let mut iteration = 0usize;
+        // A turn that went on from a task file (a restart, a cancel, open items) is given the file at its first request.
+        if state.meta.lock().await.task.is_some() {
+            state.task_note_due.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let mut turn_calls = 0usize;
         loop {
             if cancel.is_cancelled() {
                 return Ok(());
@@ -284,6 +296,7 @@ impl Agent {
             self.push_messages(session_id, state, steering).await?;
             config.system_prompt.push_str(&late);
             self.push_messages(session_id, state, self.hook_messages(session_id, &mut hook_budget)).await?;
+            self.keep_task(session_id, state, turn_calls, false).await;
             self.push_notes(session_id, state, &config.model_ref).await?;
 
             iteration += 1;
@@ -408,6 +421,7 @@ impl Agent {
             }
             let results = self.execute_calls_from(session_id, turn_id, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
             self.push_messages(session_id, state, results).await?;
+            turn_calls += calls.len();
             self.notes.count_calls(session_id, &calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
             self.found_by_call(session_id, &calls);
         }

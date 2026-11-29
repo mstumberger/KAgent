@@ -33,6 +33,8 @@ pub enum NoteKind {
     Todo,
     /// The Brain's model changed.
     Brain,
+    /// The task file of the conversation (agent-loop.md E.3): after a compaction and at the start of a continued turn.
+    Task,
     /// The owner's message to a subagent (steering.md section 3): delivered at its next model request as
     /// `[from the owner] ...`, never expires, is not counted in `MAX_PER_REQUEST` and is not an approval.
     Steer,
@@ -82,7 +84,7 @@ impl Notes {
     pub fn push(&self, session: &str, kind: NoteKind, key: &str, text: String) {
         let mut all = self.sessions.lock().unwrap();
         let s = all.entry(session.to_string()).or_default();
-        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain) {
+        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task) {
             s.pending.retain(|n| !(n.kind == kind && n.key == key));
         }
         let queued_at = s.request;

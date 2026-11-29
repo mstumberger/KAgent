@@ -104,6 +104,8 @@ impl Agent {
     /// Ask the summarizer and store its answer as the summary of the first `upto` stored
     /// messages, written before any request uses it.
     async fn summarize_into(&self, session_id: &str, state: &SessionState, brain: &str, model_ref: &str, old: Option<&str>, messages: &[Message], upto: usize, cancel: &CancellationToken) -> anyhow::Result<String> {
+        // Before the summary replaces the history, the task file holds where the work stands (agent-loop.md E.2).
+        self.keep_task(session_id, state, 0, true).await;
         // The images of what is summarized become their descriptions, made now when there is none.
         let mut messages = messages.to_vec();
         self.imageless(session_id, &mut messages, brain, cancel).await;
@@ -117,8 +119,9 @@ impl Agent {
                 return Err(e.context(format!("summary of session {session_id} not stored")));
             }
         }
-        // What was found with `tool_search` may be found again (agent-loop.md D.2).
+        // What was found with `tool_search` may be found again (agent-loop.md D.2); the model gets the task file next (E.3).
         self.clear_found(session_id);
+        state.task_note_due.store(true, Ordering::Relaxed);
         // The next prompt is not the one the provider last counted.
         state.last_input_tokens.store(0, Ordering::Relaxed);
         Ok(text)

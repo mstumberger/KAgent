@@ -1,59 +1,14 @@
 //! The secret guard (memory.md section 4): `memory_save`, and the API with it, refuse
 //! content that looks like a secret.
 
-use std::sync::OnceLock;
-
-use regex::Regex;
-
 /// The error of a refused save.
 pub const REFUSED: &str = "do not store secrets in memory";
 
-static MARKERS: OnceLock<Regex> = OnceLock::new();
-static RUN: OnceLock<Regex> = OnceLock::new();
-static URL: OnceLock<Regex> = OnceLock::new();
-
-/// What marks a secret: an API key, an AWS access key id, a GitHub or Slack token, a PEM
-/// block, or a named secret (`password: ...`, `token = ...`) followed by 8 or more
-/// characters without a space. A key starts at a word boundary, so "task-list" is no key;
-/// `sk-` also stands for the `sk_live_` and `sk_test_` keys.
-fn markers() -> &'static Regex {
-    MARKERS.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:sk[-_][a-z0-9_-]{8,}|akia[a-z0-9]{8,}|ghp_[a-z0-9]{8,}|xox[abprs]-[a-z0-9-]{8,}|(?:password|token|secret|api[_-]?key)s?\s*[:=]\s*\S{8,})|-----BEGIN")
-            .expect("a valid pattern")
-    })
-}
-
-fn label(found: &str) -> &'static str {
-    let found = found.to_ascii_lowercase();
-    if found.starts_with("sk") {
-        "an API key"
-    } else if found.starts_with("akia") {
-        "an AWS access key id"
-    } else if found.starts_with("ghp_") {
-        "a GitHub token"
-    } else if found.starts_with("xox") {
-        "a Slack token"
-    } else if found.starts_with("-----begin") {
-        "a private key block"
-    } else {
-        "a password or token with its value"
-    }
-}
-
-/// What in `text` looks like a secret, or `None`. Besides the markers: a run of 32 or
-/// more hex or base64 characters, outside a web address (a long path of one is no key).
+/// What in `text` looks like a secret, or `None`: an API key, an AWS access key id, a GitHub or Slack token, a PEM block, a
+/// named secret (`password: ...`) with 8 or more characters, or a run of 32 or more key-like characters outside a web
+/// address. The rules are `kagent_core::secrets` (the task file and the recordings use them too).
 pub fn find_secret(text: &str) -> Option<&'static str> {
-    if let Some(found) = markers().find(text) {
-        return Some(label(found.as_str()));
-    }
-    let run = RUN.get_or_init(|| Regex::new(r"[A-Za-z0-9+/=]{32,}").expect("a valid pattern"));
-    let url = URL.get_or_init(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9+.-]*://").expect("a valid pattern"));
-    text.split_whitespace()
-        .any(|token| {
-            let bare = token.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
-            !url.is_match(bare) && run.is_match(token)
-        })
-        .then_some("a long run of key-like characters")
+    kagent_core::secrets::find_secret(text)
 }
 
 /// For the table of the tests: whether `find_secret` finds anything.

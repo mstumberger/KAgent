@@ -12,6 +12,7 @@ pub mod platform;
 pub mod protocol;
 pub mod safety;
 pub mod scheduler;
+pub mod secrets;
 pub mod session;
 pub mod skills;
 pub mod todo;

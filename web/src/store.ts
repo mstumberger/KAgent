@@ -43,6 +43,8 @@ export interface Store {
   composerDraft: string;
   /** Each session's todo list (plan-todo.md section 1): from the session's meta, then from `todoUpdated` and the answers of the panel. */
   todos: Record<string, TodoItem[]>;
+  /** Each session's task file, "Where it is" (agent-loop.md E.5): read when a session opens, then from `taskUpdated`. */
+  taskText: Record<string, string>;
   /** Each session's plan-mode flag (plan-todo.md section 2): from the session's meta, then from `planUpdated` and the answers of the plan route. */
   planning: Record<string, boolean>;
   /** Each session's subagents (agents.md section 6): from `subagentUpdated`, in the order they were started. */
@@ -91,6 +93,7 @@ let store: Store = {
   skillsTick: 0,
   composerDraft: "",
   todos: {},
+  taskText: {},
   planning: {},
   children: {},
   metas: {},
@@ -159,6 +162,13 @@ export async function openSession(id: string) {
   // The session's todo list comes with its meta (plan-todo.md section 1), as does what
   // tells the session of a subagent (agents.md section 6).
   patch({ messages: { ...store.messages, [id]: s.messages }, todos: { ...store.todos, [id]: s.meta.todo ?? [] }, planning: { ...store.planning, [id]: s.meta.planning ?? false }, metas: { ...store.metas, [id]: s.meta } });
+  void loadTaskText(id);
+}
+
+/** The task file of a session (`GET /api/sessions/:id/task`); a session without one has the empty text. */
+export async function loadTaskText(id: string) {
+  const text = await api.get<{ text: string }>(`/api/sessions/${id}/task`).then((r) => r.text, () => "");
+  patch({ taskText: { ...store.taskText, [id]: text } });
 }
 
 /** A new session, in folder `project` when given (sidebar.md section 5.2); it opens in the chat. */
