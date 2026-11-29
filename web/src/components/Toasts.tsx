@@ -3,6 +3,7 @@
 // key is one toast with a count. Escape closes the focused one.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./Icon";
+import { countRender } from "../perfCount";
 import { api } from "../api";
 import { dismiss, dismissAll, INFO_MS, notify, SHOWN, useToasts, type Toast } from "./toasts";
 import { openSession, setView, useStore } from "../store";
@@ -124,6 +125,7 @@ function ToastItem({ toast, open }: { toast: Toast; open: boolean }) {
 export default function Toasts({ compact = false }: { compact?: boolean }) {
   const toasts = useToasts();
   const s = useStore();
+  countRender("Toasts");
   const [all, setAll] = useState(false);
   const [top, setTop] = useState(8);
   // Under the title bar of the full window; at the top of the widget (which has none).

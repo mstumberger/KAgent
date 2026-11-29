@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Message } from "../../api";
 import { stopSubagent, useStore } from "../../store";
+import { useStreamText } from "../../stream";
 import { agentCards, elapsedOf } from "../agents";
 import Icon from "../Icon";
 import { Bubble } from "../transcript";
@@ -18,7 +19,7 @@ const NO_CHILDREN: never[] = [];
 export default function SubagentPane({ tab }: { tab: SideTab }) {
   const s = useStore();
   const messages = s.messages[tab.sessionId] ?? NO_MESSAGES;
-  const streaming = s.streaming[tab.sessionId];
+  const streaming = useStreamText(tab.sessionId);
   const running = s.running.has(tab.sessionId);
   const owner = s.messages[tab.owner] ?? NO_MESSAGES;
   const events = s.children[tab.owner] ?? NO_CHILDREN;
@@ -60,7 +61,7 @@ export default function SubagentPane({ tab }: { tab: SideTab }) {
       <div className="pane-scroll messages" ref={ref} onScroll={onScroll} data-following={following}>
         {messages.length === 0 && <div className="work-empty">No messages yet</div>}
         {messages.map((m, i) => (
-          <Bubble key={i} m={m} streaming={i === messages.length - 1 && running ? streaming : undefined} />
+          <Bubble key={i} m={m} streaming={i === messages.length - 1 && running ? streaming || undefined : undefined} />
         ))}
         {running && streaming && messages[messages.length - 1]?.role === "user" && <Bubble m={{ role: "assistant", content: "" }} streaming={streaming} />}
       </div>

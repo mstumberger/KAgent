@@ -17,6 +17,7 @@ import WatchChip from "./components/WatchChip";
 import TrackerChip from "./components/TrackerChip";
 import SidePane from "./components/work/SidePane";
 import { usePane } from "./components/work/state";
+import { countRender } from "./perfCount";
 import { voice } from "./voice/controller";
 import { startIfAsked } from "./voice/listenStart";
 import { useVoice } from "./voice/useVoice";
@@ -65,6 +66,7 @@ function setCompactInUrl(compact: boolean) {
 
 export default function App() {
   const s = useStore();
+  countRender("App");
   const narrow = useNarrow();
   const pane = usePane();
   const [compact, setCompact] = useState(initialCompact);

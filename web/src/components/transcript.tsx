@@ -1,10 +1,11 @@
 // The messages of a conversation as the transcript draws them: a bubble per message, a card per
 // tool result. Chat and the side pane of a subagent (components/work/SubagentPane.tsx) both draw them.
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { Message } from "../api";
 import Markdown from "./Markdown";
 import { AgentNote } from "./AgentsCard";
 import MessageImages from "./MessageImages";
+import { countRender } from "../perfCount";
 import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
 
 export function ToolCard({ m }: { m: Message }) {
@@ -39,7 +40,9 @@ function DaemonNote({ m }: { m: Message }) {
   );
 }
 
-export function Bubble({ m, streaming, thinking, sessionId }: { m: Message; streaming?: string; thinking?: string; sessionId?: string | null }) {
+/** Memoised by its props: a stored message is drawn once and again only when its object changes (ui-performance.md section 3.1). */
+export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }: { m: Message; streaming?: string; thinking?: string; sessionId?: string | null }) {
+  countRender("Bubble");
   if (m.role === "tool") return <ToolCard m={m} />;
   const isUser = m.role === "user";
   const via = (m as { via?: string }).via;
@@ -64,7 +67,7 @@ export function Bubble({ m, streaming, thinking, sessionId }: { m: Message; stre
         </details>
       )}
       {images.length > 0 && <MessageImages sessionId={sessionId ?? null} images={images} />}
-      {(text || images.length === 0) && <div className="content">{isUser ? text : text ? <Markdown text={text} /> : <span className="typing" aria-label="working" />}</div>}
+      {(text || images.length === 0) && <div className="content">{isUser ? text : text ? <Markdown text={text} live={streaming !== undefined} /> : <span className="typing" aria-label="working" />}</div>}
     </div>
   );
-}
+});

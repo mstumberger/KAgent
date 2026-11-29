@@ -3,6 +3,7 @@
 import { api, type StateView } from "./api";
 import { quiet } from "./router/quiet";
 import { events, type AgentEvent } from "./events";
+import { appendReasoning, appendText, clearStream, clearText } from "./stream";
 import { notify, pushNotice } from "./components/toasts";
 import { refreshWatch } from "./screenWatch";
 import { refreshTracker } from "./tracker";
@@ -16,14 +17,12 @@ export function handleEvent(ev: AgentEvent) {
   switch (ev.type) {
     case "messageAppended": {
       const list = getStore().messages[ev.sessionId] ?? [];
-      set({
-        messages: { ...getStore().messages, [ev.sessionId]: [...list, ev.message] },
-        streaming: { ...getStore().streaming, [ev.sessionId]: "" },
-      });
+      clearText(ev.sessionId);
+      set({ messages: { ...getStore().messages, [ev.sessionId]: [...list, ev.message] } });
       break;
     }
     case "reasoningDelta": {
-      set({ reasoning: { ...getStore().reasoning, [ev.sessionId]: (getStore().reasoning[ev.sessionId] ?? "") + ev.text } });
+      appendReasoning(ev.sessionId, ev.text);
       break;
     }
     case "alertRaised":
@@ -41,7 +40,7 @@ export function handleEvent(ev: AgentEvent) {
       set({ changesTick: getStore().changesTick + 1 });
       break;
     case "textDelta": {
-      set({ streaming: { ...getStore().streaming, [ev.sessionId]: (getStore().streaming[ev.sessionId] ?? "") + ev.text } });
+      appendText(ev.sessionId, ev.text);
       break;
     }
     case "turnStarted": {
@@ -53,7 +52,8 @@ export function handleEvent(ev: AgentEvent) {
     case "turnFinished": {
       const running = new Set(getStore().running);
       running.delete(ev.sessionId);
-      set({ running, streaming: { ...getStore().streaming, [ev.sessionId]: "" }, reasoning: { ...getStore().reasoning, [ev.sessionId]: "" } });
+      clearStream(ev.sessionId);
+      set({ running });
       // A failed turn otherwise leaves the chat silent.
       if (ev.status === "failed" && ev.error) notify(`Turn failed: ${ev.error.slice(0, 300)}`, "error", ev.sessionId);
       // Reload the finished history of the open chat. Another session's turn (a subagent's,

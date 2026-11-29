@@ -130,3 +130,6 @@
   border: 1px solid var(--rim-strong);
   color: var(--ink);
 }
+
+/* The size of a picture is known before it is loaded: the placeholder and the picture are the same size, so nothing below moves. */
+.msg-image img, .msg-image-wait { max-height: 320px; }

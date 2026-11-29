@@ -124,3 +124,10 @@
 .pv-title {
   min-width: 0;
 }
+
+/* A long conversation draws only what is near the screen (ui-performance.md section 4). The items carry their own space below them
+   (the gap of the list is off), so the spacers that stand for the items not drawn are exact. */
+.messages.windowed { gap: 0; overflow-anchor: none; }
+.messages.windowed > * { margin-bottom: 16px; }
+.messages.windowed > .msg-pad { margin-bottom: 0; }
+.msg-slot { display: flex; flex-direction: column; gap: 16px; }

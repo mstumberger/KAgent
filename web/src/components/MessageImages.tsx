@@ -11,7 +11,7 @@ function Thumb({ sessionId, image, onOpen }: { sessionId: string | null; image: 
   const url = useImageUrl(sessionId, image.id);
   return (
     <button type="button" className="msg-image" aria-label={`Open image ${image.width} by ${image.height}`} disabled={!url} onClick={() => url && onOpen(url)}>
-      {url ? <img src={url} alt={image.description ?? "attached image"} style={{ width: Math.min(320, image.width) }} /> : <span className="msg-image-wait" style={{ width: Math.min(320, image.width) }} />}
+      {url ? <img src={url} alt={image.description ?? "attached image"} width={image.width} height={image.height} style={{ width: Math.min(320, image.width), aspectRatio: `${image.width} / ${image.height}` }} /> : <span className="msg-image-wait" style={{ width: Math.min(320, image.width), aspectRatio: `${image.width} / ${image.height}` }} />}
     </button>
   );
 }
