@@ -33,6 +33,7 @@ fn the_tables_are_read_whole() {
     for sentinel in ["/state", "/settings", "/approvals/{id}", "/ui/tools/{name}/call", "/stop-all", "/agent-tokens", "/agent-tokens/{id}"] {
         assert!(paths.iter().any(|p| p == sentinel), "{sentinel}");
     }
+    assert!(!paths.iter().any(|p| p == "/tools/{name}/call"), "the owner's full tool route for MCP is gone");
     assert!(!paths.iter().any(|p| p.starts_with("/agent/")), "the agent routes are mounted outside the owner's table");
     // Outside the table: the calendar callback, `/ws` and `/live` (their own token checks). A new route outside it must be listed here.
     assert_eq!(all, paths.len() + 3, "a route was added to server.rs outside the table: decide what an agent token may do there");

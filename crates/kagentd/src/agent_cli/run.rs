@@ -8,16 +8,16 @@ use super::args::{Cmd, Parsed};
 use super::client::{Client, Reply};
 use super::{exit, render};
 
-/// The longest one request waits at the daemon for the owner's answer.
-const SLICE: u64 = 25;
+/// The longest one request of the command waits at the daemon for the owner's answer.
+pub const SLICE: u64 = 25;
 
-/// `apply` until the owner answered or `wait` seconds passed. `progress` is told how long it has waited, about every 25 seconds.
+/// `apply` until the owner answered or `wait` seconds passed. `progress` is told how long it has waited, about every `slice` seconds.
 /// The bool: whether it waited at all.
-pub async fn apply_waiting(c: &Client, id: &str, wait: u64, mut progress: impl FnMut(u64)) -> (Reply, bool) {
+pub async fn apply_waiting(c: &Client, id: &str, wait: u64, slice: u64, mut progress: impl FnMut(u64)) -> (Reply, bool) {
     let start = Instant::now();
     loop {
         let left = wait.saturating_sub(start.elapsed().as_secs());
-        let reply = c.post("/api/agent/apply", &json!({"proposalId": id, "waitSec": left.min(SLICE)})).await;
+        let reply = c.post("/api/agent/apply", &json!({"proposalId": id, "waitSec": left.min(slice)})).await;
         let pending = reply.status == 200 && reply.body["data"]["status"] == "pending_approval";
         if !pending || start.elapsed() >= Duration::from_secs(wait) {
             return (reply, wait > 0);
@@ -38,7 +38,7 @@ pub async fn run(parsed: Parsed, c: &Client, as_json: bool, mut progress: impl F
         Cmd::Changes { limit } => c.get(&format!("/api/agent/changes?limit={limit}")).await,
         Cmd::Propose { calls, reason } => c.post("/api/agent/propose", &json!({"reason": reason, "calls": calls})).await,
         Cmd::Apply { id, wait } => {
-            let (r, w) = apply_waiting(c, &id, wait, |s| progress(format!("waiting for the owner to approve in KAgent ({s}s)"))).await;
+            let (r, w) = apply_waiting(c, &id, wait, SLICE, |s| progress(format!("waiting for the owner to approve in KAgent ({s}s)"))).await;
             waited = w;
             r
         }
@@ -47,7 +47,7 @@ pub async fn run(parsed: Parsed, c: &Client, as_json: bool, mut progress: impl F
             match made.body["data"]["proposalId"].as_str().map(str::to_string) {
                 Some(id) if made.status == 200 => {
                     progress(format!("proposal {id}: the owner is asked in KAgent"));
-                    let (r, w) = apply_waiting(c, &id, wait, |s| progress(format!("waiting for the owner to approve in KAgent ({s}s)"))).await;
+                    let (r, w) = apply_waiting(c, &id, wait, SLICE, |s| progress(format!("waiting for the owner to approve in KAgent ({s}s)"))).await;
                     waited = w;
                     r
                 }

@@ -19,6 +19,8 @@ mod tests;
 #[cfg(test)]
 mod tests_cli;
 #[cfg(test)]
+mod tests_mcp;
+#[cfg(test)]
 mod tests_never;
 #[cfg(test)]
 mod tests_propose;
