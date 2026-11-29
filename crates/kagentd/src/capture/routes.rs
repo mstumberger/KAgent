@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::auth::{capture_auth, Authed, PairOrigin};
+use super::input::CaptureIn;
 use super::keys::PairError;
 use super::Capture;
 use crate::server::{bad_request, ApiResult, HttpError};
@@ -83,15 +84,21 @@ async fn projects(Extension(cap): Extension<Arc<Capture>>) -> ApiResult<Response
     Ok(Json(json!({"projects": names, "inbox": "Inbox", "brain": cap.world.brain()})).into_response())
 }
 
-/// `POST /api/capture`: the actions of section 6.3 (built in the next commit: the door is what this one is about).
-async fn capture(Extension(cap): Extension<Arc<Capture>>, Extension(Authed(key)): Extension<Authed>, _body: Bytes) -> ApiResult<Response> {
+/// `POST /api/capture`: the actions of section 6.3. 201 for a new capture, 200 for a retry of one (same `clientId`).
+async fn capture(Extension(cap): Extension<Arc<Capture>>, Extension(Authed(key)): Extension<Authed>, body: Bytes) -> ApiResult<Response> {
     if let Err(secs) = cap.rate.take(&key.id, Instant::now()) {
         return Ok(rate_limited(secs, "30 captures a minute"));
     }
-    Err(HttpError(StatusCode::NOT_IMPLEMENTED, "not_built", "captures are not built yet".into()))
+    let input: CaptureIn = parse(&body, "a capture is {kind, title, url, selection?, markdown?, blocks?, note?, project?, labels?, action?}")?;
+    let checked = input.check()?;
+    let (item, fresh) = super::act::run(&cap, &key, checked).await?;
+    Ok((if fresh { StatusCode::CREATED } else { StatusCode::OK }, Json(super::act::answer(&item))).into_response())
 }
 
-/// `GET /api/capture/:id`: what this key created.
-async fn state(Extension(_cap): Extension<Arc<Capture>>, Extension(Authed(_key)): Extension<Authed>, axum::extract::Path(_id): axum::extract::Path<String>) -> ApiResult<Response> {
-    Err(crate::server::not_found("no such capture"))
+/// `GET /api/capture/:id`: what this key created; another key's capture is 404.
+async fn state(Extension(cap): Extension<Arc<Capture>>, Extension(Authed(key)): Extension<Authed>, axum::extract::Path(id): axum::extract::Path<String>) -> ApiResult<Response> {
+    match cap.items.get(&key.id, &id) {
+        Some(item) => Ok(Json(super::act::state(&cap, &item)).into_response()),
+        None => Err(crate::server::not_found("no such capture")),
+    }
 }

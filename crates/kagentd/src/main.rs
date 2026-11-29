@@ -459,9 +459,15 @@ async fn run() -> anyhow::Result<()> {
     tickets.attach(&agent);
     let capture = capture::Capture::new(
         paths.config.join("capture-keys.json"),
-        settings_arc.clone(),
-        events.clone(),
-        Arc::new(capture::world::DaemonWorld { tickets: tickets.clone(), settings: settings_arc.clone(), providers: providers.clone() }),
+        paths.data.join("capture-items.json"),
+        capture::Deps {
+            settings: settings_arc.clone(),
+            events: events.clone(),
+            world: Arc::new(capture::world::DaemonWorld { tickets: tickets.clone(), settings: settings_arc.clone(), providers: providers.clone() }),
+            tickets: tickets.clone(),
+            memory: memory.clone(),
+            agent: agent.clone(),
+        },
     );
     plan_access.attach(&agent);
     // Subagents (agents.md): the profiles, the model windows, the background tasks and the limit.

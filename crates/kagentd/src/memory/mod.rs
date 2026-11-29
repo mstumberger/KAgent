@@ -144,9 +144,19 @@ impl Memory {
         self.superseded_by.as_deref().is_some_and(|s| !s.is_empty()) || self.valid_until.is_some_and(|d| d <= today)
     }
 
-    /// Written by the agent and not seen by the owner.
+    /// Written by the agent, or captured from a page, and not seen by the owner.
     pub fn unreviewed(&self) -> bool {
-        self.source == MemorySource::Agent && !self.reviewed
+        matches!(self.source, MemorySource::Agent | MemorySource::Capture) && !self.reviewed
+    }
+
+    /// A page the owner captured and has not accepted (extension.md section 7): a file, but not a memory yet.
+    pub fn candidate(&self) -> bool {
+        self.source == MemorySource::Capture && !self.reviewed
+    }
+
+    /// Whether recall, search, the index and the vocabulary may use it: current, and not a candidate.
+    pub fn recalled(&self, today: NaiveDate) -> bool {
+        !self.superseded(today) && !self.candidate()
     }
 }
 

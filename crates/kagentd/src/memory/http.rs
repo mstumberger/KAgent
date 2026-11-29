@@ -179,6 +179,10 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
         }
         if let Some(r) = reviewed {
             m.reviewed = r;
+            // Accepting a candidate of the browser extension makes it the owner's (extension.md section 7).
+            if r && m.source == MemorySource::Capture {
+                m.source = MemorySource::User;
+            }
         }
         Ok(())
     })

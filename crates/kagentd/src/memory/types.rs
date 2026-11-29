@@ -60,6 +60,8 @@ pub enum MemorySource {
     User,
     /// The agent; `reviewed` says whether the owner has seen it.
     Agent,
+    /// A page the owner captured with the browser extension (extension.md section 7): a candidate until the owner accepts it.
+    Capture,
 }
 
 impl MemorySource {
@@ -67,6 +69,7 @@ impl MemorySource {
         match value.trim() {
             "user" => Some(Self::User),
             "agent" => Some(Self::Agent),
+            "capture" => Some(Self::Capture),
             _ => None,
         }
     }
@@ -75,6 +78,7 @@ impl MemorySource {
         match self {
             Self::User => "user",
             Self::Agent => "agent",
+            Self::Capture => "capture",
         }
     }
 }
