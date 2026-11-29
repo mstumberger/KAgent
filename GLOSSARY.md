@@ -131,3 +131,12 @@ _Avoid_: quota bar, rate limit (that is one kind of limit)
 A file a model made (an image, audio, a video), kept with the conversation and its
 provenance.
 _Avoid_: attachment, output
+
+**Capture**:
+What the owner sends to KAgent from a web page with the browser extension: a selection, a link, an image, a block or the page, with its address. It is data
+(a quote with its source, untrusted page content for the model), never an instruction.
+_Avoid_: clip, import
+
+**Capture key**:
+The narrow key a paired browser extension holds. It can send a capture, list the project names and read the state of what it sent, only from its own origin.
+_Avoid_: extension token, API key

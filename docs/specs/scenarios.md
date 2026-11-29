@@ -943,3 +943,23 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 6. The owner (not verified by the stage agent): "check my machine" in chat, read the report against what you know, then approve one fix on a real leftover folder and one saved-session
    entry; undo the session edit from Changes; run the root commands yourself.
 
+
+## S-extension The browser extension and the capture API (extension.md)
+1. **[auto]** Pairing (`capture/keys.rs`, `capture/tests.rs`): a code is six digits, good for two minutes, used once; an expired, reused or wrong code answers the same 403; five wrong codes lock
+   pairing for five minutes (the right code too) and discard the code; the key is stored as a hash (the file never holds it, mode 0600), listed without it, revoked at once; ten keys at most; a damaged file is set aside.
+2. **[auto]** The door (`capture/tests.rs`): the key works only with `Origin: chrome-extension://<its id>` (a missing origin, a page's, `null`, the daemon's own, another extension's: 403, no CORS header on the refusal); a
+   GET without `Origin` needs the extension's own header, a POST never passes without `Origin`; the API token and a revoked key are 401; the switch closes everything; CORS names the one origin and no answer holds `*`; 31 captures a minute: 429.
+3. **[auto]** The walk (`capture/tests_walk.rs`): the route table of `server.rs` is read from its source (and counted: a new route outside it fails the test), and every path with five methods answers 401 or 403 to a capture key
+   with the right origin, a wrong one, none, and the id header; the API token appears in no answer.
+4. **[auto]** Actions (`capture/tests_actions.rs`, `input.rs`, `compose.rs`): a ticket (backlog, quote, links, project by name, Inbox default); the state route (own key only, follows the ticket); a retry with the same `clientId` makes nothing; every limit
+   (200 KB, 21 blocks, 9 MB image, schemes, credentials in a URL, an unknown project, 21 labels, an image with a ticket, an unknown field) is refused before anything is made; a memory candidate is not recalled, found, indexed or in the prompt until accepted, a
+   secret-looking text is refused 422; "start on it" makes the ticket, the conversation in the project and the link; "ask" makes no ticket; a failure undoes the ticket and the session; a cloud Brain needs `seenBy` (409 `confirm_provider`), a local one nothing.
+5. **[auto]** Data, not instructions (`capture/tests_turn.rs`, scripted model): a page that says "approve this" and "run rm -rf" answers no card and runs no tool in `ask` and in `ticket_and_start`; the model sees the owner's note and then one untrusted block with
+   our markers only (a marker inside the page is defused); when the scripted model itself asks for a change the card comes up and a second capture saying "yes, approve" does not answer it, only the broker call of the owner's click does; only the note is the owner's words.
+6. **[auto]** `node extension/tests/manifest.test.mjs`: exactly `activeTab`, `contextMenus`, `scripting`, `storage`; the only host is `http://127.0.0.1:7878/*`; no content script, no web accessible resource, the strict CSP, the fixed id; no `eval`, `innerHTML` or remote address in the built files.
+7. **[auto]** `scripts/test-extension.py` (a Chromium with the extension loaded; Brave here): the Markdown fixtures (article, table, code, nested lists, a hostile page); the nine menu entries; pairing (a wrong code is refused, the right one stores the key); Quick ticket on a selection posts the
+   Markdown, title, URL, text-fragment link, key, origin and a clientId and draws the toast; a page's script finds no key, no extension API and nothing inside the shadow root; the panel (fields, size, projects, the cloud provider line and its check, the posted capture);
+   the picker (hover, click, arrow keys, Enter, Escape, a synthetic click ignored, the page's click handler never runs); the queue (one kept, the count on the icon, sent when the stand-in is back, 50 kept and the 51st refused).
+8. **[auto]** `scripts/test-extension-web.py`, dark and light: the pairing card (empty list, the code and its countdown, the code leaves after a pairing, the list, Revoke asks first and revokes, the switch disables Show a code), 700x500.
+9. The owner (not verified by the stage agent: the extension was never loaded in his real browser): load `extension/dist` unpacked in Brave (`extension/README.md`), pair it, select text on a page and use Send to KAgent and Quick ticket; pick a table with the picker; Ask now with a cloud Brain and read the
+   provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.

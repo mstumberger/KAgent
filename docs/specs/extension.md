@@ -77,7 +77,11 @@ over the whole route table (section 10). The daemon's API token is never accepte
 2. `settings.extension.enabled` (else 403 `disabled`).
 3. `Authorization: Bearer kc_...`: hash it and compare with every stored hash in constant time (no key: 401 `unauthorized`).
 4. `Origin` must be exactly `chrome-extension://<the extensionId stored with that key>`: a missing `Origin`, a web page's origin
-   (`https://example.com`, `null`, `http://127.0.0.1:7878`), another extension's origin: 403 `origin_refused`.
+   (`https://example.com`, `null`, `http://127.0.0.1:7878`), another extension's origin: 403 `origin_refused`. **One exception, found by
+   testing in a real browser:** Chrome sends no `Origin` with an extension's own **GET** (it does with a POST). A GET without `Origin` is accepted
+   when it carries `X-KAgent-Extension: <the extension id of the key>`; an `Origin` that is there must still be the right one, and a POST
+   without `Origin` is refused whatever headers it has. A web page cannot send that header: a custom header needs a CORS preflight, the
+   preflight is answered for the paired extension's origin only, and `no-cors` requests cannot carry custom headers.
 5. The rate limit (section 6.1): 429.
 
 ### 4.2 CORS
@@ -85,7 +89,7 @@ over the whole route table (section 10). The daemon's API token is never accepte
 The extension's service worker, with the host permission, needs no CORS. The preflight and the headers exist for completeness and
 for the extension's pages: `OPTIONS` on a capture route answers 204 with `Access-Control-Allow-Origin: <that origin>` only when the
 origin is a well-formed `chrome-extension://<32 letters a-p>` of a paired key (for `/pair`: any well-formed one), `Vary: Origin`,
-`Access-Control-Allow-Headers: authorization, content-type`, `Access-Control-Allow-Methods: GET, POST, OPTIONS`, max-age 600. A
+`Access-Control-Allow-Headers: authorization, content-type, x-kagent-extension`, `Access-Control-Allow-Methods: GET, POST, OPTIONS`, max-age 600. A
 capture answer carries `Access-Control-Allow-Origin` with the origin of the checked request. **No other route has a CORS header,
 and no answer anywhere has `*`** (a test greps every answer of the walk and of the capture routes).
 
@@ -125,7 +129,7 @@ queue with the message, and the owner opens the panel.
 ```json
 {"kind": "selection|link|image|page|blocks", "title": "...", "url": "https://...", "selection": "plain text",
  "markdown": "...", "blocks": [{"tag": "table", "text": "...", "markdown": "..."}], "fragmentUrl": "https://...#:~:text=...",
- "imageUrl": "https://...", "image": {"dataBase64": "..."}, "note": "the owner's words", "project": "kagent",
+ "linkUrl": "https://...", "imageUrl": "https://...", "image": {"dataBase64": "..."}, "note": "the owner's words", "project": "kagent",
  "labels": ["web"], "action": "ticket|ticket_and_start|ask|remember", "seenBy": "providerId", "clientId": "uuid"}
 ```
 
@@ -247,7 +251,7 @@ extension/src/background/{index.ts (menus, messages, badge), menus.ts, queue.ts,
 extension/src/content/{index.ts (the entry), selection.ts, markdown.ts, picker.ts, overlay.ts (the closed shadow root), toast.ts}
 extension/src/panel/{panel.html, panel.ts, panel.css}   extension/src/options/{options.html, options.ts, options.css}
 extension/src/shared/{types.ts (the messages), limits.ts}
-extension/tests/{markdown.test.ts, fixtures/*.html, manifest.test.mjs}
+extension/tests/{harness.html (the Markdown fixtures in a page), fixtures/*.html and *.md, pages/picker.html, manifest.test.mjs}
 ```
 
 Files stay under ~400 lines.
@@ -260,8 +264,12 @@ Files stay under ~400 lines.
   world) and asks it for the capture (`kind`, the selection as text and Markdown, the text-fragment link, the link's or image's address).
 - The toolbar button and `Alt+Shift+K` open the panel for the page (title and URL, and the current selection if there is one) and
   have the entry **Pick a part of the page**, which injects the content script and starts the picker.
-- **The calls** (`daemon.ts`): `fetch` to the daemon's origin with the key as a bearer; never `credentials: include`; a request times
-  out after 10 s. `pair`, `projects`, `send`, `state`.
+- **The calls** (`daemon.ts`): `fetch` to the daemon's origin with the key as a bearer and `X-KAgent-Extension` (section 4.1); never
+  `credentials: include`, no redirects; a request times out after 10 s. `pair`, `projects`, `send`. The panel reads the state of a send
+  from the answer; `GET /api/capture/:id` is for the extension's later use (the toast does not need it).
+- **Messages to the worker**: `send`, `projects`, `pair`, `unpair`, `status`, `startPicker`, `flush` and `menu` come from the extension's own pages
+  only (the sender's address is under `chrome-extension://<id>/`); `picked` and `pickCancelled` only from a content script of a tab. `menu` runs
+  what a click on an entry runs; the headless test uses it because a native menu cannot be clicked from outside.
 - **The queue** (`queue.ts`): a capture that cannot be sent because the daemon does not answer (network error, 5xx, timeout) is kept in
   `chrome.storage.local` (**at most 50**; the 51st is refused with a notification "queue full: 50 captures wait for KAgent") and tried
   again when the worker starts, every minute while the queue is not empty (`chrome.alarms` is not a permission we have: the worker uses
@@ -289,9 +297,11 @@ Files stay under ~400 lines.
   sending anything and removes every listener and the overlay). Each block gives `{tag, text, markdown}` (text capped at 50 000 characters).
   The result goes to the panel as `blocks`.
 - **The toast**: after a send, the worker tells the content script of the tab "KA-31 created" (or the conversation's or the memory's
-  words) and the link to open it in KAgent; drawn in the closed shadow root for 6 seconds; the link opens the address in a new tab. A tab
-  where the script is not injected (a `chrome://` page) shows a browser notification instead (the toast needs no permission beyond `activeTab`;
-  the notification does not: the worker falls back to the badge text "OK" for 3 seconds).
+  words) and the link to open it in KAgent; drawn in the closed shadow root for 6 seconds; the link opens the address in a new tab, and is
+  drawn only for an address under the daemon's own origin. A tab where the script cannot be reached shows the badge text "OK" for 3 seconds
+  (no notification permission is asked for). A page the script cannot be put into (`chrome://`, the store) shows "!" on the badge.
+- **The image itself**: "Send image to KAgent" asks the content script for the pixels of the clicked `<img>` through a canvas; the browser lets
+  that script read them only for an image of the same origin or one served with CORS, so otherwise only the address is kept (the panel says so).
 
 ### 8.6 The panel and the options
 
@@ -330,12 +340,21 @@ scripted model itself calls a changing tool, the card appears and stays pending 
 owner's words; the first message holds the untrusted markers and a marker inside the page text is defused; the cloud provider needs
 `seenBy`.
 
-Extension (`extension/tests/`): the Markdown converter on fixture HTML (an article, a table, a code block, nested lists, a `<script>` and an
-`onerror` attribute that must come out as inert text or be dropped), the manifest test (the permissions exactly, the CSP, no content scripts).
+Extension (`extension/tests/`): the Markdown converter on fixture HTML (an article, a table, a code block, nested lists, a hostile page with a
+`<script>`, an `onerror`, a `javascript:` link, an iframe, an svg `onload`: all dropped or plain text), run in the browser by the headless suite
+(the converter needs a DOM and none is installed for node); `node extension/tests/manifest.test.mjs` (the permissions exactly, the only host, the
+CSP, the fixed id, no content script, and no `eval`, `innerHTML` or remote address in the built files) and `node extension/build.mjs --check`
+(`tsc --noEmit`, strict).
 
-Headless (`scripts/test-extension.py`): Chrome with `--headless=new --load-extension=<the build>` against a stand-in daemon on a spare port:
-the menu entries exist, a selection becomes a capture with its Markdown and URL, the picker takes a block of a fixture page, the queue holds a
-capture while the stand-in is down and sends it after, a page's script cannot read the key or the shadow root.
+Headless (`scripts/test-extension.py`, helpers in `scripts/extension_lib.py`): a Chromium with `--headless=new --load-extension=<the build>` against
+a stand-in daemon on a spare port: the Markdown fixtures, the menu entries exist, pairing with a code, a selection becomes a capture with its
+Markdown and URL and a text-fragment link, the panel (fields, the cloud provider line and its check), the picker takes blocks of a fixture page
+(arrow keys, Enter, Escape, a synthetic click is ignored), the queue holds a capture while the stand-in is down and sends it after (50 kept, the
+51st refused), a page's script cannot read the key, the extension API or the shadow root. **Branded Google Chrome 137 and later ignores
+`--load-extension`; Brave does not, so the suite uses Brave** (then `chromium`, then Chrome, whose loading check would fail and say so). The
+test build is `node extension/build.mjs --daemon http://127.0.0.1:<port> --host http://127.0.0.1:<port>`: the stand-in's address and the fixture
+pages' address are the only extra host permissions, never in a release build. No network: the browser is started with background networking,
+component updates, sync and pings off, and a fresh profile that is removed at the end.
 
 Web (`scripts/test-extension-web.py`): the pairing card and the list of keys in dark and light (code, countdown, revoke, the switch).
 
