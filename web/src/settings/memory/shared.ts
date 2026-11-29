@@ -30,9 +30,14 @@ export function state(m: Pick<MemoryView, "validUntil" | "supersededBy">, today 
   return m.validUntil && m.validUntil <= today ? "forgotten" : null;
 }
 
-/** Written by the agent and not yet seen by the owner: what waits for a review. */
+/** Written by the agent, or captured from a page, and not yet seen by the owner: what waits for a review. */
 export function needsReview(m: Pick<MemoryView, "source" | "reviewed" | "validUntil" | "supersededBy">, today = localDay()): boolean {
-  return m.source === "agent" && !m.reviewed && state(m, today) === null;
+  return (m.source === "agent" || m.source === "capture") && !m.reviewed && state(m, today) === null;
+}
+
+/** Captured from a page with the browser extension and not accepted: not a memory yet, never recalled (extension.md section 7). */
+export function isCandidate(m: Pick<MemoryView, "source" | "reviewed">): boolean {
+  return m.source === "capture" && !m.reviewed;
 }
 
 export function inFilter(m: MemoryView, f: Filter): boolean {

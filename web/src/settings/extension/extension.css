@@ -1,0 +1,45 @@
+/* The "Pair an extension" card of Settings -> Browser. Shared controls keep their rules in controls.css. */
+.ext-code {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0;
+}
+
+.ext-code-digits {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 30px;
+  letter-spacing: 0.18em;
+  color: var(--ink);
+}
+
+.ext-keys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ext-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+}
+
+.ext-key-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ext-key-text code {
+  overflow-wrap: anywhere;
+}
