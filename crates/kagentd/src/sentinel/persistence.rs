@@ -10,6 +10,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+use super::scan_gate::{self, Decision};
 use crate::watch::{AlertManager, Hit, Severity};
 
 /// item id ("kind:detail") -> content hash ("" when only existence matters).
@@ -40,7 +41,8 @@ fn files_in(dir: &Path, kind: &str, recursive: bool, snap: &mut Snapshot) {
     }
 }
 
-pub fn take(home: &Path, with_suid: bool) -> Snapshot {
+/// `suid_roots`: the folders to walk for setuid programs now (none: the items of the last walk are the caller's to carry over).
+pub fn take(home: &Path, suid_roots: &[&str]) -> Snapshot {
     let mut s = Snapshot::new();
     for line in std::fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap_or_default().lines() {
         let l = line.trim();
@@ -71,39 +73,29 @@ pub fn take(home: &Path, with_suid: bool) -> Snapshot {
     let taint = std::fs::read_to_string("/proc/sys/kernel/tainted").unwrap_or_default().trim().parse::<u64>().unwrap_or(0);
     // Bits 12 (O, out-of-tree) and 13 (E, unsigned) mark foreign kernel code.
     s.insert("taint:foreign_modules".into(), ((taint >> 12) & 0b11).to_string());
-    if with_suid {
-        for l in suid_scan() {
+    if !suid_roots.is_empty() {
+        for l in suid_scan(suid_roots) {
             s.insert(format!("suid:{l}"), String::new());
         }
     }
     s
 }
 
-/// The `find` of setuid-root programs. It walks all of `/usr`, `/opt` and `/home`
-/// (millions of entries on one filesystem: a full core for seconds), so it runs at idle
-/// CPU and IO priority; without `nice`/`ionice` it runs as it is.
-const SUID_FIND: [&str; 11] = ["find", "/usr", "/opt", "/home", "-xdev", "-user", "root", "-perm", "-4000", "-type", "f"];
-
-fn suid_scan() -> Vec<String> {
-    let gentle = kagent_core::footprint::std_command("nice").args(["-n", "19", "ionice", "-c", "3"]).args(SUID_FIND).output();
+/// The `find` of setuid-root programs under `roots`. It walks millions of entries on one filesystem: a full core for
+/// seconds and gigabytes of page cache, so it runs at idle CPU and IO priority (`nice`, `ionice -c 3`); without them it
+/// runs as it is. When it runs is `scan_gate`'s decision.
+fn suid_scan(roots: &[&str]) -> Vec<String> {
+    let find: Vec<&str> = std::iter::once("find").chain(roots.iter().copied()).chain(["-xdev", "-user", "root", "-perm", "-4000", "-type", "f"]).collect();
+    kagent_core::footprint::note_spawn("find");
+    let gentle = std::process::Command::new("nice").args(["-n", "19", "ionice", "-c", "3"]).args(&find).output();
     let out = match gentle {
         Ok(o) if o.status.success() || !o.stdout.is_empty() => o,
-        _ => match kagent_core::footprint::std_command(SUID_FIND[0]).args(&SUID_FIND[1..]).output() {
+        _ => match std::process::Command::new(find[0]).args(&find[1..]).output() {
             Ok(o) => o,
             Err(_) => return Vec::new(),
         },
     };
     String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
-}
-
-/// Whether round `round` scans for setuid programs: hourly, but not in the first
-/// round of a start (a boot is busy enough), unless there is no baseline yet: the
-/// first baseline must hold them, or every one would later read as new.
-fn suid_round(round: u64, has_baseline: bool) -> bool {
-    if !has_baseline {
-        return true;
-    }
-    round % 6 == 3
 }
 
 /// Added or changed items -> hits. Removals are not intrusions (uninstalls).
@@ -161,19 +153,47 @@ pub fn baseline_path(data: &Path) -> PathBuf {
 }
 
 pub fn rebaseline(data: &Path, home: &Path) -> anyhow::Result<usize> {
-    let snap = take(home, true);
+    let all = Decision { usr: true, home: true };
+    let snap = take(home, &all.roots());
+    let mut state = scan_gate::State::load(&state_path(data));
+    state.record(all, &scan_gate::read_inputs(), chrono::Utc::now().timestamp());
+    state.save(&state_path(data));
     std::fs::create_dir_all(baseline_path(data).parent().unwrap())?;
     std::fs::write(baseline_path(data), serde_json::to_vec_pretty(&snap)?)?;
     Ok(snap.len())
 }
 
+pub fn state_path(data: &Path) -> PathBuf {
+    data.join("sentinel/scan-state.json")
+}
+
+/// The baseline's setuid items of the walks that did not run now, added to a snapshot: the diff then reports only what a walk saw.
+pub fn carry_over(now: &mut Snapshot, base: &Snapshot, walked: Decision) {
+    for (k, v) in base {
+        let Some(path) = k.strip_prefix("suid:") else { continue };
+        let walked_here = if scan_gate::is_home_item(path) { walked.home } else { walked.usr };
+        if !walked_here {
+            now.insert(k.clone(), v.clone());
+        }
+    }
+}
+
 pub async fn watch(data: PathBuf, home: PathBuf, alerts: Arc<AlertManager>, cancel: CancellationToken) -> anyhow::Result<()> {
-    let mut round = 0u64;
+    let first_scan = crate::startup_order::delay("first-scan");
     loop {
         let base: Option<Snapshot> = std::fs::read(baseline_path(&data)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        let with_suid = suid_round(round, base.is_some());
-        let h = home.clone();
-        let now = tokio::task::spawn_blocking(move || take(&h, with_suid)).await?;
+        let mut state = scan_gate::State::load(&state_path(&data));
+        let inputs = scan_gate::read_inputs();
+        let now_secs = chrono::Utc::now().timestamp();
+        // No walk of the file system before the first-scan delay; a first baseline waits for it (it must hold the setuid programs).
+        let early = crate::startup_order::since_start() < first_scan;
+        let decision = if early { Decision::default() } else { state.decide(&inputs, now_secs, base.is_some()) };
+        if early && base.is_none() {
+            tokio::select! { _ = tokio::time::sleep(first_scan.saturating_sub(crate::startup_order::since_start())) => {}, _ = cancel.cancelled() => return Ok(()) }
+            continue;
+        }
+        let (h, roots) = (home.clone(), decision.roots());
+        let mut now = tokio::task::spawn_blocking(move || take(&h, &roots)).await?;
         match base {
             None => {
                 std::fs::create_dir_all(baseline_path(&data).parent().unwrap())?;
@@ -181,12 +201,16 @@ pub async fn watch(data: PathBuf, home: PathBuf, alerts: Arc<AlertManager>, canc
                 tracing::info!("persistence baseline taken ({} items)", now.len());
             }
             Some(base) => {
-                for hit in diff(&base, &now, with_suid) {
+                carry_over(&mut now, &base, decision);
+                for hit in diff(&base, &now, true) {
                     alerts.hit(hit);
                 }
             }
         }
-        round += 1;
+        if decision.any() {
+            state.record(decision, &inputs, now_secs);
+            state.save(&state_path(&data));
+        }
         tokio::select! { _ = tokio::time::sleep(Duration::from_secs(600)) => {}, _ = cancel.cancelled() => return Ok(()) }
     }
 }
@@ -219,10 +243,25 @@ mod tests {
     }
 
     #[test]
-    fn the_suid_scan_is_hourly_but_not_at_start() {
-        let rounds: Vec<u64> = (0..13).filter(|r| suid_round(*r, true)).collect();
-        assert_eq!(rounds, [3, 9], "every sixth 10-minute round, the first half an hour in");
-        assert!(suid_round(0, false), "the first baseline holds the setuid programs");
+    fn items_of_a_walk_that_did_not_run_are_carried_over_from_the_baseline() {
+        let mut base = Snapshot::new();
+        base.insert("suid:/usr/bin/sudo".into(), String::new());
+        base.insert("suid:/home/me/odd".into(), String::new());
+        base.insert("shell_rc:/h/.bashrc".into(), "a".into());
+        // Only /usr was walked: it found sudo and a new program; /home keeps the baseline's item.
+        let mut now = Snapshot::new();
+        now.insert("suid:/usr/bin/sudo".into(), String::new());
+        now.insert("suid:/usr/bin/new".into(), String::new());
+        carry_over(&mut now, &base, Decision { usr: true, home: false });
+        assert!(now.contains_key("suid:/home/me/odd") && !now.contains_key("shell_rc:/h/.bashrc"));
+        let hits = diff(&base, &now, true);
+        assert_eq!(hits.len(), 1, "{:?}", hits.iter().map(|h| &h.key).collect::<Vec<_>>());
+        assert!(hits[0].title.contains("/usr/bin/new"));
+        // No walk at all: nothing new, nothing lost.
+        let mut none = Snapshot::new();
+        carry_over(&mut none, &base, Decision::default());
+        assert_eq!(none.len(), 2);
+        assert!(diff(&base, &none, true).is_empty());
     }
 
     #[test]
@@ -233,7 +272,7 @@ mod tests {
         std::fs::create_dir_all(home.path().join(".config/systemd/user")).unwrap();
         std::fs::write(home.path().join(".config/systemd/user/x.service"), "[Service]\nExecStart=/tmp/x\n").unwrap();
         std::fs::write(home.path().join(".config/systemd/user/kagent-heartbeat.timer"), "x").unwrap();
-        let s = take(home.path(), false);
+        let s = take(home.path(), &[]);
         assert_eq!(s.keys().filter(|k| k.starts_with("authorized_key:")).count(), 1);
         assert!(s.keys().any(|k| k.ends_with("x.service")));
         assert!(!s.keys().any(|k| k.contains("kagent")), "own files ignored");

@@ -68,6 +68,7 @@ mod skills_import;
 mod skills_sources;
 mod skills_sources_api;
 mod startup;
+mod startup_order;
 mod runs;
 mod coders;
 mod subagents;
@@ -159,6 +160,7 @@ pub struct AppState {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
+    startup_order::mark_start();
     let arg = std::env::args().nth(1).unwrap_or_else(|| "serve".into());
     match arg.as_str() {
         "serve" => {
