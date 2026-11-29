@@ -68,6 +68,15 @@ pub fn valid_repo_id(id: &str) -> bool {
     matches!(id.split_once('/'), Some((a, r)) if ok(a) && ok(r) && !r.contains('/') && !a.starts_with('.') && !r.starts_with('.'))
 }
 
+/// A repository from a link (`https://huggingface.co/author/repo/tree/main`) or `author/repo`.
+pub fn repo_from_input(input: &str) -> Option<String> {
+    let t = input.trim();
+    let path = ["https://huggingface.co/", "http://huggingface.co/", "https://hf.co/", "huggingface.co/"].iter().find_map(|p| t.strip_prefix(p)).unwrap_or(t);
+    let mut parts = path.split(['/', '?', '#']);
+    let id = format!("{}/{}", parts.next()?, parts.next()?);
+    valid_repo_id(&id).then_some(id)
+}
+
 /// `-00001-of-00004` at the end of a stem: `(stem without it, part, total)`.
 pub fn split_part(name: &str) -> Option<(String, u32, u32)> {
     let stem = name.strip_suffix(".gguf").or_else(|| name.strip_suffix(".GGUF"))?;
@@ -99,6 +108,11 @@ pub fn quantisation_of(name: &str) -> Option<String> {
         i += 1;
     }
     found
+}
+
+/// Whether a quantisation is a full-precision one (never recommended).
+pub fn is_full_precision(quant: Option<&str>) -> bool {
+    quant.is_some_and(|q| matches!(q, "F16" | "BF16" | "F32"))
 }
 
 fn text(v: &Value, key: &str) -> Option<String> {
@@ -201,6 +215,7 @@ mod tests {
         assert_eq!(q("GLM-4.7-Flash-abliterated.Q4_K-SPLIT.gguf").as_deref(), Some("Q4_K"));
         assert_eq!(q("Qwen3-8B.gguf"), None, "Qwen3 is not a quantisation");
         assert_eq!(q("model-Q8_0-00001-of-00003.gguf").as_deref(), Some("Q8_0"));
+        assert!(is_full_precision(Some("BF16")) && !is_full_precision(Some("Q8_0")) && !is_full_precision(None));
     }
 
     #[test]
@@ -237,5 +252,11 @@ mod tests {
         for bad in ["", "a", "a/", "/b", "a/b/c", "../b", "a/..", "a b/c", ".a/b", "a/b;c"] {
             assert!(!valid_repo_id(bad), "{bad}");
         }
+        assert_eq!(repo_from_input("https://huggingface.co/unsloth/Qwen3-GGUF/tree/main").as_deref(), Some("unsloth/Qwen3-GGUF"));
+        assert_eq!(repo_from_input("  unsloth/Qwen3-GGUF ").as_deref(), Some("unsloth/Qwen3-GGUF"));
+        assert_eq!(repo_from_input("https://huggingface.co/unsloth/Qwen3-GGUF?x=1").as_deref(), Some("unsloth/Qwen3-GGUF"));
+        assert_eq!(repo_from_input("qwen coder"), None);
+        assert_eq!(repo_from_input("https://evil.example/a/b"), None);
+
     }
 }

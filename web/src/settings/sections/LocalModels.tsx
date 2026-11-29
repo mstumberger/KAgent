@@ -11,6 +11,9 @@ import Group from "../local-models/Group";
 import { JOBS } from "../local-models/jobs";
 import Library, { type LibraryActions } from "../local-models/Library";
 import Downloads, { type DownloadActions } from "../local-models/Downloads";
+import Find, { type FindActions, type FindState } from "../local-models/Find";
+import { hubApi, type RepoView } from "../local-models/hub-api";
+import ModelDialog from "../local-models/ModelDialog";
 import { downloadsApi, libraryApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import type { Actions } from "../local-models/Row";
@@ -29,6 +32,9 @@ export default function LocalModels({ title, description }: SectionProps) {
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [deleting, setDeleting] = useState<LibraryFile | null>(null);
   const dlIds = useRef<string[]>([]);
+  const [find, setFind] = useState<FindState>({ q: "", sort: "downloads", hits: [], next: null, searched: false, error: null, loading: false });
+  const [tokenSet, setTokenSet] = useState(false);
+  const [openRepo, setOpenRepo] = useState<{ id: string; view: RepoView | null; error: string | null } | null>(null);
   const known = useRef<string[]>([]);
 
   const read = useCallback(async () => {
@@ -111,6 +117,48 @@ export default function LocalModels({ title, description }: SectionProps) {
     use: (setting, ref) => void act("Saving", async () => void (await save(setting, ref)), setting === "visionModel" ? "Vision model set" : setting === "chatModel" ? "Brain set" : "Fallback set"),
   };
 
+  useEffect(() => {
+    void hubApi.tokenSet().then(setTokenSet, () => setTokenSet(false));
+  }, []);
+
+  const runSearch = async (q: string, sort: "downloads" | "recent", cursor: string | null) => {
+    setFind((f) => ({ ...f, q, sort, loading: true, error: null }));
+    try {
+      const r = await hubApi.search(q, sort, cursor);
+      setFind((f) => ({ ...f, hits: cursor ? [...f.hits, ...r.items] : r.items, next: r.next, searched: true, loading: false }));
+    } catch (e) {
+      setFind((f) => ({ ...f, hits: cursor ? f.hits : [], next: null, searched: true, loading: false, error: reason(e) }));
+    }
+  };
+
+  const open = async (id: string) => {
+    setOpenRepo({ id, view: null, error: null });
+    try {
+      const view = await hubApi.repo(id, offload);
+      setOpenRepo((o) => (o && o.id === id ? { id, view, error: null } : o));
+    } catch (e) {
+      setOpenRepo((o) => (o && o.id === id ? { id, view: null, error: reason(e) } : o));
+    }
+  };
+
+  const findActions: FindActions = {
+    search: (q, sort) => void runSearch(q, sort, null),
+    more: () => void runSearch(find.q, find.sort, find.next),
+    open: (id) => void open(id),
+    tokenSet,
+    busy,
+    saveToken: (token) =>
+      void act("Saving the token", async () => {
+        await hubApi.saveToken(token);
+        setTokenSet(true);
+      }, "Token saved"),
+    clearToken: () =>
+      void act("Removing the token", async () => {
+        await hubApi.clearToken();
+        setTokenSet(false);
+      }, "Token removed"),
+  };
+
   const libraryActions: LibraryActions = {
     busy,
     saveDir: (dir) => void act("Saving the folder", async () => void (await save("models", { dir })), "Folder for models saved"),
@@ -150,6 +198,7 @@ export default function LocalModels({ title, description }: SectionProps) {
       {view?.ollama.reachable && (
         <>
           <Machine view={view} offload={offload} onOffload={setOffload} />
+          <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           {lib && <Library lib={lib} actions={libraryActions} />}
           {JOBS.map((j) => (
@@ -172,6 +221,20 @@ export default function LocalModels({ title, description }: SectionProps) {
             )}
           </GroupCard>
         </>
+      )}
+      {openRepo && (
+        <ModelDialog
+          repo={openRepo.view}
+          error={openRepo.error}
+          actions={{
+            busy,
+            close: () => setOpenRepo(null),
+            download: (repo, file) => {
+              setOpenRepo(null);
+              void act("Download", () => downloadsApi.start(repo, file), "Download started");
+            },
+          }}
+        />
       )}
       {deleting && (
         <Confirm
