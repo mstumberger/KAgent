@@ -24,6 +24,9 @@ pub struct VoiceSection {
     pub vocabulary: bool,
     /// Pause media players while a voice session is open.
     pub pause_media: bool,
+    /// A card raised by another origin (an outside agent, a subagent, a workflow worker, a scheduled task) is said in an open `live` or
+    /// `auto` session and answered by voice, by its id (voice.md section 12, amendment 2026-11-29). Off: said never, answered on the screen.
+    pub announce_cards: bool,
     /// 0..=100: the loudness of KAgent's speech (the page's playback gain), not the system volume.
     pub volume: u8,
     /// After login the daemon opens its window and a live session starts by itself (voice.md section 14). Protected key.
@@ -63,6 +66,7 @@ impl Default for VoiceSection {
             context: true,
             vocabulary: true,
             pause_media: true,
+            announce_cards: true,
             volume: 100,
             listen_on_start: false,
             listen_on_start_idle_minutes: 10,
@@ -158,13 +162,22 @@ mod tests {
         s.patch(json!({"voice": {"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false}})).unwrap();
         let v = s.voice_config();
         assert_eq!((v.brain, v.tool_groups.clone(), v.context, v.vocabulary, v.pause_media), (VoiceBrain::Auto, vec!["tasks".to_string()], false, false, true));
-        assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10,
+        assert_eq!(serde_json::to_value(&v).unwrap(), json!({"brain": "auto", "toolGroups": ["tasks"], "context": false, "vocabulary": false, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10,
             "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""}), "the names of config.md section 11");
         // The speech settings are read back as they were set (voice-providers.md section 4).
         s.patch(json!({"voice": {"engine": "pipeline", "sttProvider": "groq", "sttModel": "whisper-large-v3", "ttsProvider": "local", "ttsModel": "kokoro", "ttsVoice": "af_heart", "ttsUrl": "http://127.0.0.1:8880/v1"}})).unwrap();
         let v = s.voice_config();
         assert_eq!((v.engine, v.stt_provider.as_str(), v.stt_model.as_str(), v.tts_provider.as_str(), v.tts_model.as_str(), v.tts_voice.as_str(), v.tts_url.as_str()), (VoiceEngine::Pipeline, "groq", "whisper-large-v3", "local", "kokoro", "af_heart", "http://127.0.0.1:8880/v1"));
         assert!(s.patch(json!({"voice": {"engine": "both"}})).is_err(), "an unknown engine is refused");
+    }
+
+    #[test]
+    fn announcing_cards_is_on_unless_the_owner_turns_it_off() {
+        let mut s = Settings::defaults();
+        assert!(s.voice_config().announce_cards);
+        s.patch(json!({"voice": {"announceCards": false}})).unwrap();
+        assert!(!s.voice_config().announce_cards);
+        assert!(s.patch(json!({"voice": {"announceCard": true}})).is_err(), "a typo is refused");
     }
 
     #[test]

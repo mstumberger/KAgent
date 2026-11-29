@@ -7,6 +7,7 @@
 //! session resumption handles. Who thinks is `voice.brain` (voice.md): `brain.rs` has
 //! the `think` call, `context.rs` what the live model is told, `instruction.rs` its text.
 
+mod announce;
 pub mod approve;
 pub mod brain;
 mod confirm;
@@ -115,6 +116,10 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     let calls = Arc::new(brain::Calls::default());
     calls.declare(&tools);
     let voice_cards = Arc::new(approve::VoiceCards::new());
+    // A card another origin raised (an outside agent, a subagent, a workflow worker, a task) is said at a pause (voice.md section 12).
+    let announce = announce::Announce::start(st.clone(), session.clone());
+    let mut announce_tick = tokio::time::interval(Duration::from_millis(300));
+    let mut last_audio = std::time::Instant::now() - announce::QUIET_FOR;
     // Calls the engine would ask about are asked out loud first (voice.md section 12).
     let voice_confirm = Arc::new(confirm::VoiceConfirm::default());
     let repeats = Arc::new(confirm::Repeats::default());
@@ -209,6 +214,14 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                     }
                     if !send_up(&mut up_tx, UpMsg::Ping(Vec::new().into())).await {
                         continue 'conn;
+                    }
+                }
+                _ = announce_tick.tick(), if set_up => {
+                    let quiet = last_speech.elapsed() >= announce::QUIET_FOR && last_audio.elapsed() >= announce::QUIET_FOR;
+                    if let Some(text) = announce.next_say(&st, quiet) {
+                        if !send_up(&mut up_tx, UpMsg::Text(protocol::say_frame(&text).to_string().into())).await {
+                            continue 'conn;
+                        }
                     }
                 }
                 b = b_rx.next() => match b {
@@ -313,6 +326,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 status(&out, &st, &session, "live", detail);
                             }
                             ServerEvent::Audio { data, rate } => {
+                                last_audio = std::time::Instant::now();
                                 st.levels.feed_pcm16(Who::Assistant, &protocol::decode_pcm16(&data));
                                 let _ = out.send(json!({"type": "audio", "data": data, "rate": rate}));
                             }

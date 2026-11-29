@@ -151,25 +151,26 @@ impl VoiceCards {
     }
 }
 
-/// Whether only an explicit approve/confirm word answers the card: a root or destructive action, and the request of an outside agent
-/// (a casual "yes" meant for something else must not approve it).
+/// Whether only an explicit approve/confirm word answers the card: a root or destructive action.
 pub fn strong(request: &ApprovalRequest) -> bool {
-    request.privileged || request.destructive || request.agent.is_some()
+    request.privileged || request.destructive
 }
 
-/// The action word that counts with a yes for a strong card: its summary, but never for an outside agent's request (only "approve"
-/// or "confirm" answers that one).
+/// The action word that counts with a yes for a strong card: its summary, but never for a card of another origin (only "approve" or
+/// "confirm" answers that one: its summary is the other program's words).
 pub fn action_of(request: &ApprovalRequest) -> &str {
-    if request.agent.is_some() {
+    if request.agent.is_some() || request.session_id.starts_with("agent:") {
         ""
     } else {
         &request.summary
     }
 }
 
-/// The cards that wait in a session, and the requests of outside agents (they belong to no session of the owner's).
+/// The cards the owner's words may answer in a session: its own, and the one card of another origin that the session said last
+/// (`announce.rs`). A card of another origin that was not said is never offered the owner's words: not by "yes", not by "approve".
 pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
-    st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || a.agent.is_some()).collect()
+    let said = super::announce::announced_card(session);
+    st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || said.as_deref() == Some(a.request_id.as_str())).collect()
 }
 
 /// Resolve a waiting card with the user's answer, as a click on it would. False when
@@ -239,10 +240,13 @@ mod tests {
             preview: None,
             agent: Some(kagent_core::permission::AgentAsk { name: "claude-code".into(), reason: "x".into(), token_id: String::new(), proposal_id: String::new() }),
         };
-        assert!(strong(&agent_card) && action_of(&agent_card).is_empty());
+        // A card of another origin is answered only once it was said, so a plain yes answers it; its summary is never the action word.
+        assert!(!strong(&agent_card) && action_of(&agent_card).is_empty());
         let c = Card::of(&agent_card);
-        assert!(!c.answers("yes") && !c.answers("yes agent") && !c.answers("ok go ahead"), "a casual yes does not approve an outside agent's request");
-        assert!(c.answers("confirm") && c.answers("I approve") && c.answers("no"));
+        assert!(c.answers("yes") && c.answers("ok go ahead") && c.answers("no") && c.answers("stop"));
+        assert!(!c.answers("yes agent please restart the nginx service and then the database too"), "a long utterance is a new request");
+        let root = Card { strong: true, summary: String::new() };
+        assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
         let card = Card { strong: false, summary: "send the message".into() };
         assert!(card.answers("stop the music") && card.answers("stop"));
     }
