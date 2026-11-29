@@ -252,7 +252,7 @@ impl LocalModels {
                 p.api.base_url = base.clone();
                 p.enabled = true;
                 if !p.models.iter().any(|m| m.id == alias) {
-                    p.models.push(ModelEntry { id: alias.to_string(), name: alias.to_string(), enabled: true, roles: if chat { vec!["chat".into()] } else { Vec::new() }, smart: true, config: Default::default(), api_type: None, details: None });
+                    p.models.push(ModelEntry { id: alias.to_string(), name: alias.to_string(), enabled: true, roles: if chat { vec!["chat".into()] } else { Vec::new() }, smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: true });
                 }
                 if let Some(row) = p.models.iter_mut().find(|m| m.id == alias) {
                     row.enabled = true;
