@@ -10,6 +10,7 @@ use tokio::io::AsyncWriteExt;
 use crate::protocol::{Message, Role};
 use crate::util::truncate_str;
 
+pub mod artifacts;
 pub mod images;
 pub mod imported;
 
@@ -275,6 +276,7 @@ impl SessionStore {
         let _ = tokio::fs::remove_file(self.meta_path(id)).await;
         let _ = tokio::fs::remove_file(self.task_path(id)).await;
         self.remove_images(id).await;
+        self.remove_artifacts(id).await;
         Ok(())
     }
 }
