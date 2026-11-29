@@ -1,0 +1,1 @@
+Open the settings and choose a folder for the downloaded files. The build finished without errors and all tests passed. Documents are read on this machine and the text never leaves it.

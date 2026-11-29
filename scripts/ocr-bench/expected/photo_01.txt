@@ -1,0 +1,1 @@
+The backup of the home folder is scheduled for every Sunday at 03:30. Select a model from the list or type its name to search for it. The build finished without errors and all tests passed.

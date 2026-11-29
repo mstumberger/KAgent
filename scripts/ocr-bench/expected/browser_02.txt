@@ -1,0 +1,6 @@
+https://example.org/docs/notes
+Backup and restore
+The build finished without errors and all tests passed. Open the settings and choose a folder for the downloaded files.
+The backup of the home folder is scheduled for every Sunday at 03:30. Warning: the certificate expires in 14 days, renew it before 2027-01-15.
+Read the full documentation
+Download

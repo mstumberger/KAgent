@@ -1,0 +1,8 @@
+1 export function clamp(value: number, min: number, max: number): number {
+2   if (value < min) return min;
+3   if (value > max) return max;
+4   return value;
+5 }
+6
+7 const items = [3, 14, 15, 92, 65];
+8 console.log(items.map((x) => clamp(x, 10, 60)));

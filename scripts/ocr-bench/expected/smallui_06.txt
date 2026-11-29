@@ -1,0 +1,5 @@
+CPU 23%
+Memory 5.1 GiB of 62 GiB
+Swap 0 B
+Disk read 1.2 MB/s
+Disk write 0.4 MB/s

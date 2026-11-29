@@ -1,0 +1,6 @@
+Sound settings
+Output device Off
+Input device Off
+Master volume On
+Mute when locked Default
+OK Cancel

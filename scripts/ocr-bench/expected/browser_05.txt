@@ -1,0 +1,6 @@
+https://example.org/docs/setup
+Getting started
+Select a model from the list or type its name to search for it. Open the settings and choose a folder for the downloaded files.
+Please check that the cable is plugged in and the router is switched on. Documents are read on this machine and the text never leaves it.
+Read the full documentation
+Download

@@ -1,0 +1,2 @@
+Select a model from the list or type its name to search for it. Version 4.12.7 fixes a crash that happened when the window was resized. Temperature readings are stored once a minute and kept for thirty days. Documents are read on this machine and the text never leaves it.
+Each task runs in its own scope and stops when the owner says so. Network traffic stayed below two megabits per second all afternoon. The report lists every package that was updated during the night. Documents are read on this machine and the text never leaves it.
