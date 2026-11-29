@@ -43,19 +43,21 @@ in `PATH` first; absent means "not available here". Package managers come from `
 | Crash reports | `/var/crash/*.crash` (name, size, mtime, owner uid); apport names the program in the file name | `parse_crash_name` |
 | Failed units | `systemctl --failed --no-legend --plain` and the same with `--user` | `parse_failed_units` |
 | Disk: journals | `journalctl --disk-usage` | `parse_journal_usage` |
-| Disk: core dumps | the size of `/var/lib/systemd/coredump` | folder walk |
 | Disk: package cache | apt `/var/cache/apt/archives`, dnf `/var/cache/libdnf5` or `/var/cache/dnf`, pacman `/var/cache/pacman/pkg` | folder walk |
 | Disk: containers | `docker system df --format '{{json .}}'` or `podman system df --format json`, only when installed | `parse_docker_df`, `parse_podman_df` |
 | Disk: trash, known caches | `~/.local/share/Trash`, the allow-list of section 6 | folder walk |
 | Disk: largest folders | the children of the home, depth 2, a 12 s limit; a cut result says "partial: time limit" | folder walk with a deadline |
-| Memory | RAM-backed folders (`/tmp`, `/dev/shm`, `/run/user/<uid>`): entries by owner and name prefix, size, and whether a live process holds each (`/proc/<pid>/{cwd,exe,fd/*}` and the file paths in `/proc/<pid>/maps`); `/proc/meminfo` (`parse_meminfo`) for RAM and swap; the largest processes by RSS (`/proc/<pid>/status`) | `parse_meminfo`, `parse_status_rss`, `holds` |
-| Session | `~/.config/autostart/*.desktop` (`parse_desktop`), the KDE saved session `~/.config/session/*` (`parse_session_groups`, restart commands) and `ksmserverrc` mode; GNOME `~/.config/gnome-session/saved-session` | pure parsers |
-| KAgent's own | `/tmp/kagent-*` and test-browser profiles in a RAM-backed folder; the change journal's old entries (older than 180 days, from the journal's own folder) | name patterns |
+| Core dumps | the `size` and `corefile` of the `coredumpctl` rows (the dump folder is root-only, so it is not read) | `parse_coredumps` |
+| Memory | RAM-backed folders (`/tmp`, `/dev/shm`, `/run/user/<uid>`, only those that `/proc/self/mounts` lists as `tmpfs` or `ramfs`: a `/tmp` on disk is not scanned, its leftovers could only go to the trash, and the trash is on another filesystem): entries by owner and name prefix, size, and whether a live process holds each (`/proc/<pid>/{cwd,exe,fd/*}` and the file paths in `/proc/<pid>/maps`); `/proc/meminfo` (`parse_meminfo`) for RAM and swap; the largest processes by RSS (`/proc/<pid>/status`) | `parse_meminfo`, `parse_status_rss`, `holds` |
+| Session | `~/.config/autostart/*.desktop` (`parse_desktop`) and the KDE saved session `~/.config/session/*` (`parse_session_groups`, restart commands). GNOME's saved session is not read yet (`TODO.md`) | pure parsers |
+| KAgent's own | `kagent-*` in a RAM-backed folder (test-browser profiles are in the RAM row); the change journal's old entries (older than 180 days, from the journal's own folder) | name patterns |
 
 Collectors never run a cleaning command. `du`, `find` and `rm` are not used: sizes come from a folder walk that never follows a
 symlink and never crosses into another filesystem.
 
 ## 3. Causes (explain)
+
+Core dumps are counted inside the crash cause of their program (and `crash:other`), which carries the root commands that remove them; there is no separate card for the dump folder.
 
 `group_causes(&Facts, &Env) -> Vec<Cause>`. A cause has: `id`, `title`, `area`, `count`, `bytes`, `confidence` (`high`, `medium`,
 `low`), `summary` (one sentence), `evidence` (`{command, count, note}` rows: the commands that ran and what they counted), `items` (a
@@ -64,10 +66,9 @@ not listed. Ids are stable: they are what `fix` takes.
 
 | Id | Cause | Confidence |
 |---|---|---|
-| `crash:<program>` | one program crashed 3 times or more in 30 days (count and size in 7 and 30 days, signal, first and last time, the pattern: at login (within 3 minutes after the session start, at least 3 of the crashes), at boot, or one parent) with the saved-session and autostart entries that restore it (an entry matches when its command has the crashed program's file name or lives in the same folder) | high with a pattern, else medium |
+| `crash:<program>` | one program crashed 3 times or more in 30 days (count in 7 and 30 days, the size of its kept dumps, signal, first and last time, the pattern: bursts of 3 or more crashes within 3 minutes, at least 2 bursts covering 80 percent of the crashes, said as "right after login or boot"; "one parent" is not read yet) with the saved-session and autostart entries that restore it (an entry matches when its command has the crashed program's file name or lives in the same folder) | high with a pattern, else medium |
 | `crash:other` | the crashes of programs that crashed once or twice: "one-offs without a pattern" | low |
 | `units:system`, `units:user` | failed units, since when | high |
-| `disk:coredumps` | dumps in `/var/lib/systemd/coredump`, size, oldest | high |
 | `disk:crash-reports` | `/var/crash` | high |
 | `disk:journal` | journals over 500 MB | high |
 | `disk:pkgcache` | package cache over 500 MB | high |
@@ -77,7 +78,7 @@ not listed. Ids are stable: they are what `fix` takes.
 | `disk:home` | the largest folders under the home, when none of the above explains them | low |
 | `ram:leftovers` | folders in a RAM-backed path that match a known leftover pattern, by owner and prefix, with whether a process holds each | high when none is held |
 | `mem:pressure` | available RAM under 20 percent or swap used over 25 percent: the largest processes | medium |
-| `kagent:temp` | KAgent's own temp folders and test-browser profiles | high |
+| `kagent:temp` | KAgent's own temp folders (`kagent-*`) in a RAM-backed folder; test-browser profiles (`puppeteer_dev_*`, `playwright_*`, `.org.chromium.*`) are in `ram:leftovers` | high |
 | `kagent:journals` | change-journal entries older than 180 days | high |
 
 The crash group for the 2026-11-28 triage (fixture `samples::TRIAGE`): one program, 285 aborts (signal 6), each dump 112 MB (the
@@ -103,8 +104,8 @@ The commands (`health/rootcmds.rs`), per package manager where it differs:
 | journals | `sudo journalctl --vacuum-size=500M` |
 | package cache | apt `sudo apt-get clean`, dnf `sudo dnf clean packages`, pacman `sudo paccache -rk2` (or `sudo pacman -Sc`) |
 | crash reports of another owner | `sudo find /var/crash -type f -mtime +7 -delete` |
-| container build cache | `docker builder prune` (podman: `podman system prune`) |
-| dangling images | `docker image prune` (podman: `podman image prune`) |
+| container build cache | `docker builder prune` |
+| dangling images | `docker image prune` (podman: `podman image prune`; podman has no build cache command here) |
 | trash | `gio trash --empty` |
 
 Containers: only the build cache and dangling images are offered, and always as owner commands. No command mentions a volume, `-a`,
@@ -142,13 +143,13 @@ Doctor card keeps its name; the tab is "Health check".)
   `no_root` a **Fix...** button (it runs the tool through `POST /api/ui/tools/health/call`; the approval card appears as for any call),
   for `owner_command` the commands in a code block each with **Copy**, for `not_fixable` the reason. The result of a fix replaces
   the card's text with the re-check.
-- Routes: `GET /api/health` (the last report or `null`), `POST /api/health/scan` (scans and returns the report). `api.md` section 8.
+- Routes: `GET /api/health` (`{report, scanning}`; the report is `null` before the first scan of this daemon run), `POST /api/health/scan` (one scan at a time; returns `{report}`). The last report is kept in memory: a restart of the daemon forgets it. After a fix the re-checked causes replace those of the last report. `api.md` section 14.
 
 ## 6. What is never touched (each enforced in `health/guard.rs`, each with a test)
 
 1. **No root is ever run.** The fix module has no privileged exec; its only command runner refuses `sudo`, `pkexec`, `doas`, `su` and
    `run0` as the program or as the first word after `nice`/`env`; the root commands exist only as strings (`OwnerCmd`). A test scans
-   the module sources for `.privileged(`.
+   the module sources for `.privileged(` and for any other way to start a program.
 2. **A folder a live process holds** (cwd, executable, an open file, a mapped file, in or below the folder) is not planned and is
    checked again at execution.
 3. **Under the home only the allow-list is removed**: `~/.cache/{thumbnails,pip,yarn,go-build,mesa_shader_cache,fontconfig}`,
@@ -168,4 +169,4 @@ Doctor card keeps its name; the tab is "Health check".)
 Parsers on recorded samples (apt, dnf and pacman machines, no `coredumpctl`, no container tool, an empty result, the triage);
 grouping and its words; actions per package manager; every rule of section 6 on temporary folders the test makes (`tempfile`);
 backup and undo through `run_undo`; the tool's assessment (read-only for scan and explain, `always_ask` for fix, never "all");
-`scripts/test-health-web.py` (dark and light). Nothing runs a real cleanup; `scenarios.md` S-health.
+`scripts/test-health-web.py` (dark and light, 33 checks). Nothing runs a real cleanup; `scenarios.md` S-health.

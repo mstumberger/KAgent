@@ -668,3 +668,18 @@ is for the prompt's size only: a call to a tool that is not declared but exists,
 assessment and card. The live voice model keeps its own set and is never offered `tool_search`. `todo_write` has an optional `note`
 (300 characters) that goes into the task file (`agent-loop.md` E.4). `agent_run` and `coder_run` take a brief (`done_when` needed,
 `known`, `constraints`; `agent_run` also `budget_calls`, `budget_minutes`), `agent-loop.md` F.
+## 33. Health check and cleanup (group `system`; v0.0.3, C1 and C2)
+
+Spec: `health.md`.
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `health` | `scan` and `explain`: RO. `fix`: MUT, `destructive`, `always_ask` (every mode, from chat, voice, Telegram and an outside agent; never a stored rule; not privileged) | `{action: scan | explain | fix, id?, files?}` | `scan`: collectors (read-only commands through the exec helper, niced, with a timeout and an output cap) and the report grouped by cause, each with evidence, a confidence and its actions of three kinds (no root, commands for the owner, not fixable). `explain`: one cause by id, or the last scan. `fix`: ONE cause (`id`; `all`, `*` and an empty id are `not_done`), only its no-root part, then the re-check |
+
+- A collector whose program is missing says `not available here: <program> is not installed`; it is never an error and never an empty success.
+- The approval card of `fix` (`preview`) lists each item, the space freed and moved to the trash, what is kept and the root commands that are NOT run.
+- Each change is a journal entry (`tool: "health"`): an edited or removed file gets a copy next to it (`<name>.kagent-bak-<time>`) and `restore_file`; a folder moved to the
+  trash gets `restore_moved` (`undo_change` moves it back, never over something that is there); a deletion in a RAM-backed folder and a `systemctl --user reset-failed`
+  have no undo and the card says so.
+- Result: `ok` when all is done and confirmed; `partial` with "not yet confirmed" (a saved session or autostart entry applies at the next login) or skipped items; `not_done`
+  when nothing was changed. The tool never runs `sudo`, `pkexec` or any root program (`health.md` section 6).
