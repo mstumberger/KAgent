@@ -15,6 +15,7 @@ mod background_api;
 mod compact_api;
 mod credentials_api;
 mod rounded;
+mod routes;
 mod tasks;
 mod todo_api;
 mod screen;
@@ -107,6 +108,8 @@ pub struct AppState {
     pub local_models: Arc<local_models::LocalModels>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
+    /// The routes (routes.md): which models a turn may use now.
+    pub routes: Arc<routes::RouteBook>,
     /// The voice providers (voice-providers.md): speech to text and text to speech, their keys and counters.
     pub speech: Arc<speech::Speech>,
     /// Workflow runs (workflows.md): the engine, the definitions, behind `/api/runs` and the `workflow_*` tools.
@@ -355,6 +358,9 @@ async fn run() -> anyhow::Result<()> {
     let usage = usage::UsageHub::open(&paths.data, providers.clone(), settings_arc.clone(), events.clone());
     usage.refresh_credits_in_background();
     let _ = usage_cell.set(usage.clone());
+    // Routes (routes.md): `route::<name>` resolves in the providers, and the loop walks the entries of a turn.
+    let route_book = routes::RouteBook::new(settings_arc.clone(), providers.clone());
+    route_book.install();
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
     speech.load_keys().await;
@@ -431,6 +437,7 @@ async fn run() -> anyhow::Result<()> {
         },
     });
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
+    agent.set_routes(route_book.clone());
     mcp.start_all();
     todo_access.attach(&agent);
     tickets.attach(&agent);
@@ -545,6 +552,7 @@ async fn run() -> anyhow::Result<()> {
         calendar,
         local_models,
         usage,
+        routes: route_book,
         speech,
         tickets,
         runs,

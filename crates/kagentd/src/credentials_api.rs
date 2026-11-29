@@ -49,7 +49,7 @@ pub async fn add_credential(State(st): State<Arc<AppState>>, Path(id): Path<Stri
 }
 
 pub async fn remove_credential(State(st): State<Arc<AppState>>, Path((id, name)): Path<(String, String)>) -> ApiResult<Response> {
-    let in_use: Vec<String> = Vec::new();
+    let in_use = crate::routes::settings::using(&st.settings.read().unwrap(), &id, &name);
     Ok(Json(remove(&st.providers, &id, &name, &in_use)?).into_response())
 }
 

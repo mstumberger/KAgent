@@ -1,12 +1,14 @@
 //! The loop's side of compaction: the history of the next request (summarized, or
 //! trimmed when a summary cannot be made), a compaction by hand, and the capacity path.
 
+use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::notice::{provider_key, provider_of, ErrorClass};
 use crate::agent::state::SessionState;
+use crate::agent::routes::RouteStep;
 use crate::agent::{Agent, AgentConfig};
 use crate::compact::{before_last_user, without_notes, is_capacity_error, is_unreachable_error, should_compact, stored_index, summarize, summary_message, CompactError, CompactView, CompactionConfig, History, Plan, Step, Trigger, MIN_MANUAL_MESSAGES};
 use crate::context::{self, sanitize_history, HistorySummary};
@@ -121,15 +123,32 @@ impl Agent {
     }
 
     /// Compaction.md section 1, third bullet: compact once and retry the same model
-    /// once; only then switch to `fallbackModel`. With compaction switched off, or
-    /// nothing to summarize, or a summary that fails: the fallback at once.
-    pub(crate) async fn on_capacity_error(&self, session_id: &str, state: &SessionState, config: &mut AgentConfig, error: &anyhow::Error, recompacted: bool, fell_back: bool, cancel: &CancellationToken) -> Step {
+    /// once; only then move to the next model of the walk (`fallbackModel`, or the next entry of a route,
+    /// routes.md section 3). With compaction switched off, or nothing to summarize, or a summary that fails: the next at once.
+    /// An entry that is left (or ends the turn) in a way that is the provider's, not the request's, cools down.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn on_capacity_error(&self, session_id: &str, turn_id: &str, state: &SessionState, config: &mut AgentConfig, walk: &mut VecDeque<RouteStep>, error: &anyhow::Error, recompacted: bool, cancel: &CancellationToken) -> Step {
+        let failed = config.model_ref.clone();
+        let step = self.capacity_step(session_id, state, config, walk, error, recompacted, cancel).await;
+        if step != Step::Retry {
+            let text = format!("{error:#}");
+            let provider_side = is_capacity_error(&text) || is_unreachable_error(&text) || is_relocked_error(&text);
+            if let (true, Some(routes)) = (provider_side, self.routes()) {
+                let moved_to = (step == Step::Fallback).then(|| config.model_ref.as_str());
+                routes.failed(session_id, turn_id, &failed, ErrorClass::of(&text).name(), moved_to);
+            }
+        }
+        step
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn capacity_step(&self, session_id: &str, state: &SessionState, config: &mut AgentConfig, walk: &mut VecDeque<RouteStep>, error: &anyhow::Error, recompacted: bool, cancel: &CancellationToken) -> Step {
         let text = format!("{error:#}");
         // A provider that cannot be reached at all: compacting would not help, the fallback is the way out. So it is for a free model
         // that stopped answering (it is locked again, models.md section 15): the same 403 would come back.
         if (is_unreachable_error(&text) && !is_capacity_error(&text)) || is_relocked_error(&text) {
-            if !fell_back && !config.fallback_model_ref.is_empty() && config.fallback_model_ref != config.model_ref {
-                self.switch_to_fallback(session_id, config, error);
+            if !walk.is_empty() {
+                self.switch_to_fallback(session_id, config, walk, error);
                 return Step::Fallback;
             }
             return Step::Fail;
@@ -147,24 +166,25 @@ impl Agent {
                 Err(e) => tracing::warn!(session_id, "history not summarized before the retry: {e}"),
             }
         }
-        if !fell_back && !config.fallback_model_ref.is_empty() && config.fallback_model_ref != config.model_ref {
-            self.switch_to_fallback(session_id, config, error);
+        if !walk.is_empty() {
+            self.switch_to_fallback(session_id, config, walk, error);
             return Step::Fallback;
         }
         Step::Fail
     }
 
-    /// The rest of the turn goes to `fallbackModel`: the chat model is overloaded or out of quota (429/503), or its key is broken.
-    fn switch_to_fallback(&self, session_id: &str, config: &mut AgentConfig, error: &anyhow::Error) {
-        tracing::warn!(session_id, "chat model {} unavailable ({error:#}); falling back to {}", config.model_ref, config.fallback_model_ref);
+    /// The rest of the turn goes to the next model of the walk: the chat model is overloaded or out of quota (429/503), or its key is broken.
+    fn switch_to_fallback(&self, session_id: &str, config: &mut AgentConfig, walk: &mut VecDeque<RouteStep>, error: &anyhow::Error) {
+        let Some(next) = walk.pop_front() else { return };
+        tracing::warn!(session_id, "chat model {} unavailable ({error:#}); falling back to {}", config.model_ref, next.model_ref);
         let error_text = format!("{error:#}");
         let provider = provider_of(&config.model_ref);
         let key = provider_key(provider, ErrorClass::of(&error_text));
         self.failing.failed(&config.model_ref, key.clone());
-        let _ = self.events.send(AgentEvent::keyed_notice("warn", fallback_notice(&config.model_ref, &config.fallback_model_ref, &error_text), key).in_session(session_id));
-        config.model_ref = config.fallback_model_ref.clone();
-        config.context_tokens = config.fallback_context_tokens;
-        config.options.max_output_tokens = config.fallback_max_output;
+        let _ = self.events.send(AgentEvent::keyed_notice("warn", fallback_notice(&config.model_ref, &next.model_ref, &error_text), key).in_session(session_id));
+        config.model_ref = next.model_ref;
+        config.context_tokens = next.context_tokens;
+        config.options.max_output_tokens = next.max_output_tokens;
         // The level of the choice goes only to a model that offers it (picker.md section 4.2).
         self.level_for_fallback(config);
     }

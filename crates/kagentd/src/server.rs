@@ -215,6 +215,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/telegram/pairing", delete(crate::bots::http::unpair))
         .route("/telegram/test", post(crate::bots::http::test_message))
         .route("/usage", get(crate::usage::http::get))
+        .route("/routes", get(crate::routes::http::get))
+        .route("/routes/log", get(crate::routes::http::log))
         .route("/workflows", get(crate::runs::http::workflows))
         .route("/runs", get(crate::runs::http::list).post(crate::runs::http::post))
         .route("/runs/{id}", get(crate::runs::http::get))
