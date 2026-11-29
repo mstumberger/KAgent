@@ -52,6 +52,15 @@ def build(fits=FITS, gpu="rtx", reachable=True, installed=(), used=None, pulls=(
             "recommended": rec, "pulls": list(pulls)}
 
 
+async def got(call, seconds=10):
+    """Wait until the mock saw `call` (a line of CALLS)."""
+    for _ in range(seconds * 10):
+        if call in calls():
+            return
+        await asyncio.sleep(0.1)
+    raise RuntimeError(f"timeout: the mock never saw {call!r}; saw {calls()[-5:]}")
+
+
 def row(group, mid):
     return f"document.querySelector('[aria-label=\"{group}\"] .lm-row[data-id=\"{mid}\"]')"
 
@@ -179,10 +188,37 @@ async def main():
         await page.until(f"!!{btn('Chat', 'qwen2.5:7b-instruct', 'Download')}", "the row offers Download after Remove")
         results["remove: the confirmed removal deletes the model by id"] = "DELETE /api/local-models/qwen2.5%3A7b-instruct" in calls()
 
+        # ---- the library: the folder, files with their headers, Add from disk, Forget
+        files = [{"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf", "name": "qwen3-coder-q4.gguf", "sizeMb": 18000, "source": "downloaded", "header": {"version": 3, "architecture": "qwen3moe", "name": "Qwen3 Coder", "sizeLabel": "30B-A3B", "parameters": 30532122624, "quantisation": "Q4_K_M", "contextLength": 262144, "blockCount": 48, "expertCount": 128, "hasChatTemplate": True, "partial": False}, "headerError": None, "sizeLabel": "30B-A3B", "roles": ["chat"], "hasProjector": False, "sparse": True, "placement": place(19800, CARDS["rtx"], True) | {"class": "offload", "note": "About 8.5 GB stay in RAM and 11.0 GB on the cards: slower"}},
+                 {"path": "/mnt/old/broken.gguf", "name": "broken.gguf", "sizeMb": 1, "source": "disk", "header": None, "headerError": "not a GGUF file (it does not start with GGUF)", "sizeLabel": None, "roles": ["chat"], "hasProjector": False, "sparse": False, "placement": place(10, CARDS["rtx"])}]
+        lib = {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": True, "freeMb": 61704}, "added": ["/mnt/old/broken.gguf"], "files": files}
+        for theme in ("dark", "light"):
+            await show(theme, "library", dict(build(), library=lib))
+            t = f"{theme}/library"
+            results[f"{t}: the folder and its free space are shown"] = await page.js("(() => { const t = document.body.textContent; return t.includes('Folder for models') && t.includes('60.3 GB free on its disk') && document.querySelector('input[aria-label=\"Folder for models\"]').placeholder.includes('/home/me/models'); })()")
+            results[f"{t}: a file shows what its header says"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const t = r.textContent; return t.includes('Q4_K_M') && t.includes('30B-A3B') && t.includes('qwen3moe') && t.includes('262,144') && t.includes('Sparse') && r.dataset.place === 'offload'; })()")
+            results[f"{t}: a damaged file is listed with the reason and Forget"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"broken.gguf\"]'); return r.textContent.includes('not a GGUF file') && r.textContent.includes('From disk') && [...r.querySelectorAll('button')].some(b => b.textContent === 'Forget'); })()")
+            results[f"{t}: a downloaded file has no Forget"] = await page.js("![...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].some(b => b.textContent === 'Forget')")
+            await page.shot(f"library-{theme}-1200x820")
+        await page.js("(() => { const i = document.querySelector('input[aria-label=\"Path to add\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '/data/models/x.gguf'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Add' && !b.disabled)", "Add enabled after typing a path")
+        await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Add').click()")
+        await got('POST /api/local-models/library/add {"path": "/data/models/x.gguf"}')
+        results["library: Add posts the typed path"] = 'POST /api/local-models/library/add {"path": "/data/models/x.gguf"}' in calls()
+        await page.js("[...document.querySelector('.lm-file[data-file=\"broken.gguf\"]').querySelectorAll('button')].find(b => b.textContent === 'Forget').click()")
+        await page.until("!document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "the forgotten file leaves the list")
+        results["library: Forget deletes the path from the list"] = 'DELETE /api/local-models/library/add {"path": "/mnt/old/broken.gguf"}' in calls()
+        await page.js("(() => { const i = document.querySelector('input[aria-label=\"Folder for models\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '/data/ai'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Save folder' && !b.disabled)", "Save folder enabled")
+        await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save folder').click()")
+        await got('PUT /api/settings {"models": {"dir": "/data/ai"}}')
+        results["library: Save folder puts models.dir to the settings"] = 'PUT /api/settings {"models": {"dir": "/data/ai"}}' in calls()
+
         # ---- narrow
         for theme in ("dark", "light"):
-            await show(theme, "narrow", build(installed=["qwen2.5:7b-instruct"], pulls=[{"id": "gemma3:4b", "state": "pulling", "doneMb": 900, "totalMb": 3300}]), w=700, h=500)
+            await show(theme, "narrow", dict(build(installed=["qwen2.5:7b-instruct"], pulls=[{"id": "gemma3:4b", "state": "pulling", "doneMb": 900, "totalMb": 3300}]), library=lib), w=700, h=500)
             results[f"{theme}/700x500: no horizontal scroll"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
+            results[f"{theme}/700x500: the library card stays inside the page"] = await page.js("[...document.querySelectorAll('.lm-file, .lm-dir')].every(r => r.getBoundingClientRect().right <= window.innerWidth + 1)")
             results[f"{theme}/700x500: rows stay inside the page"] = await page.js("[...document.querySelectorAll('.lm-row')].every(r => r.getBoundingClientRect().right <= window.innerWidth + 1)")
 
         results["no console errors"] = not page.errors

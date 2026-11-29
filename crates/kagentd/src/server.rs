@@ -249,6 +249,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tickets", get(crate::tickets::http::get).post(crate::tickets::http::post))
         .route("/tickets/{key}", put(crate::tickets::http::put).delete(crate::tickets::http::delete))
         .route("/local-models", get(crate::local_models::http::get))
+        .route("/local-models/library", get(crate::local_models::library_http::list))
+        .route("/local-models/library/add", post(crate::local_models::library_http::add).delete(crate::local_models::library_http::forget))
         .route("/local-models/pull", post(crate::local_models::http::pull))
         .route("/local-models/pull/{id}", delete(crate::local_models::http::cancel))
         .route("/local-models/{id}", delete(crate::local_models::http::remove))
