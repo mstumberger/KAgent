@@ -343,15 +343,15 @@ mod tests {
     }
 
     #[test]
-    fn tools_declare_is_all_unless_core_is_set_and_a_wrong_value_is_refused() {
+    fn tools_declare_is_core_unless_all_is_set_and_a_wrong_value_is_refused() {
         use kagent_core::agent::declare::Declare;
         let mut s = Settings::defaults();
-        assert_eq!(s.declare_mode(), Declare::All, "a missing section declares everything");
-        s.patch(serde_json::json!({"tools": {"declare": "core"}})).unwrap();
-        assert_eq!(s.declare_mode(), Declare::Core);
+        assert_eq!(s.declare_mode(), Declare::Core, "a missing section is the default: core (agent-loop.md D.6)");
+        s.patch(serde_json::json!({"tools": {"declare": "all"}})).unwrap();
+        assert_eq!(s.declare_mode(), Declare::All);
         assert!(s.patch(serde_json::json!({"tools": {"declare": "some"}})).is_err());
-        assert!(s.patch(serde_json::json!({"tools": {"declar": "all"}})).unwrap_err().contains("declare"), "a typo is named");
-        assert_eq!(s.declare_mode(), Declare::Core, "a refused patch changes nothing");
+        assert!(s.patch(serde_json::json!({"tools": {"declar": "core"}})).unwrap_err().contains("declare"), "a typo is named");
+        assert_eq!(s.declare_mode(), Declare::All, "a refused patch changes nothing");
     }
 
     #[test]

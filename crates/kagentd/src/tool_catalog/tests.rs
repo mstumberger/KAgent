@@ -123,6 +123,10 @@ async fn measure_declarations() {
             println!("window {window:>6} | {label:<13} {:>3} tools {:>6} tokens", specs.len(), tokens(&specs));
         }
     }
+    let kept = agent.request_tools(&session, "What is in the file /etc/hostname?", 16_384);
+    let mut groups: Vec<&str> = kept.iter().map(|t| kagent_core::tools::group_of(&t.name)).collect();
+    groups.dedup();
+    println!("groups kept at 16384 for a file question with `all`: {groups:?}; read_file declared: {}, settings declared: {}", kept.iter().any(|t| t.name == "read_file"), kept.iter().any(|t| t.name == "settings"));
     let rows = |mcp: bool, mode: &str, i: usize| table.iter().filter(|(l, _, _)| l.starts_with(&format!("{} {mode}", if mcp { "with 12 MCP tools" } else { "no MCP tools" }))).nth(i).cloned().unwrap();
     assert!(rows(false, "core", 0).1 < rows(false, "all ", 0).1 / 2, "core declares under half of the tools of a plain question");
     assert!(rows(true, "core", 0).2 < rows(true, "all ", 0).2, "and fewer tokens with MCP tools");

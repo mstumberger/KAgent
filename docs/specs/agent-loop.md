@@ -367,12 +367,13 @@ D declares a small core set and lets the model find the rest.
 
 ### D.1 What is declared
 
-`tools.declare` (config.md section 11.20) is `all` or `core`:
+`tools.declare` (config.md section 11.20) is `all` or `core`; the default is `core` (D.6 says why):
 
 - `all`: every enabled tool is declared, as before (the groups and the window cut still apply).
 - `core`: a model request declares, in the registry's order: the **core set**, then the tools **found** in this
-  conversation (D.2), then the groups the latest owner message **hints** (`context::hinted_groups`, the same words as
-  before: hinted groups count as found for that request). The window cut (`budget_tools`) is applied after that, as before.
+  conversation (D.2), then the groups the latest owner message **hints** (`context::hinted_groups`: the words of before,
+  and, added with D, words for the services, web, kernel, system, hardware, memory, files and skills groups and for
+  tickets; hinted groups count as found for that request). The window cut (`budget_tools`) is applied after that, as before.
   The system prompt says so (D.5).
 - The live voice model keeps its own fixed set (`voice.md` section 6); `tools.declare` does not touch it, and `tool_search`
   is not offered to it.
@@ -411,7 +412,8 @@ ranked function (`discover::rank`, tested on the daemon's real registry):
 
 The tools it returned are **declared for the rest of that turn and for the next turns of the conversation until a
 compaction** (`Agent` keeps a set of found names per session; `compact` clears it; at most 40 are kept, the oldest go
-first). A tool the model calls by its exact name counts as found too (declared from the next request on).
+first). A tool the model calls by its exact name counts as found too (declared from the next request on). The tools of an MCP
+server are searched like the others (group `mcp__<server>`); they are never core.
 
 ### D.3 Enforced, not hidden
 
@@ -426,28 +428,93 @@ group is off, or that a subagent's profile refuses, is refused when it runs, as 
 daemon registers, MCP tools added from a fake source), prints the numbers and asserts only that `core` is smaller than
 `all`. Tokens are the loop's own estimate (declaration characters over 3, `CHARS_PER_TOKEN`).
 
-(The numbers are recorded in the commit that measures them.)
+Window not cut (a window of 131072 tokens), the owner's default tool groups (`DEFAULT_TOOL_GROUPS`: no `calendar`, no
+`router`), 88 built-in tools; "MCP" is a fake source of 12 tools of two servers (a filesystem one and a tracker):
+
+| Request (its hinted groups) | `all`: tools / tokens | `core`: tools / tokens | `all` + MCP | `core` + MCP |
+|---|---|---|---|---|
+| "why is my machine slow" (none) | 88 / 18064 | 13 / 2555 | 100 / 19329 | 13 / 2555 |
+| "pause the music" (desktop) | 88 / 18064 | 35 / 7949 | 100 / 19329 | 35 / 7949 |
+| "what is on my calendar tomorrow" (tasks, calendar) | 88 / 18064 | 14 / 3313 | 100 / 19329 | 14 / 3313 |
+| "install nginx" (change) | 88 / 18064 | 17 / 3024 | 100 / 19329 | 17 / 3024 |
+
+(The hint words of the services, web, kernel, system, hardware, memory, files and skills groups came after this table was
+taken; they add one group to a request that names it, as "desktop" does here.) MCP tools are never core and never hinted, so
+`core` is the same with or without them: the saving grows with the number of servers.
+
+What the window cut (`budget_tools`, 0.35 of the window) saved before `core`, with `all`: the cut only works on a small
+window, and it cuts by group order, not by what the request needs:
+
+| Window (tokens) | no hint: tools / tokens | "pause the music": tools / tokens |
+|---|---|---|
+| 4096 | 10 / 1366 | 22 / 5393 (the first group is kept even over the share) |
+| 8192 | 23 / 2758 | 22 / 5393 |
+| 16384 | 33 / 5636 | 24 / 5633 |
+| 32768 | 58 / 11271 | 55 / 11254 |
+| 131072 | 88 / 18064 | 88 / 18064 |
+
+So with `all` a 16k window drops 55 of 88 tools by group order. For "What is in the file /etc/hostname?" neither `read_file`
+(group files) nor `settings` (group agent) is declared (printed by the same test).
 
 ### D.5 The prompt
 
-In `core` the line "Available tools" is replaced by: the core names, then "Other tools (names only; `tool_search`
-declares the ones you need, and you may also call one by its exact name): ..." with every other enabled tool's name. A
-working rule says when to search: "A tool you need is not declared: `tool_search` with two or three words." (no "never"
-or "always": the rules table needs no row.) In `all` the prompt is as before.
+In `core` the line "Available tools" becomes "Available tools (declared now): <the core names>." and, when other tools are
+enabled, "More tools exist for: <topics>. You cannot call them until you find them: call `tool_search` with two or three
+words (for example `service status`); the tools it finds are declared and you call them next." The topics are words per
+group (`GROUP_TOPICS` in `prompt.rs`: "services and units, boot and logs", "packages, undo and changes", the tools of an MCP
+server by its name). **The other tools are not named**: the gated run showed that a small model that sees a name calls it
+at once, and the server drops a call to a tool that is not declared, which ends the turn with no answer. The sentence has no
+never or always, so the rules table needs no row. In `all` the prompt is as before. (The loop still runs a call to an
+undeclared tool by its exact name, D.3: that is for a model that knows a name from earlier in the conversation.)
 
 ### D.6 The gated run
 
-`KAGENT_IT=1 cargo test -p kagentd tool_declare_gated -- --nocapture` runs eight requests on the local model
+`KAGENT_IT=1 cargo test -p kagentd tool_declare_gated -- --nocapture` runs nine requests on the local model
 (`qwen2.5:7b-instruct`) with the real registry, once with `all` and once with `core`, each in a fresh session with the
 tools stubbed (a stub returns a fixed result and never touches the machine). Per request it records: whether the first
 tool the model called is a right one, the number of model requests the turn took, the prompt tokens (the provider's
-count, summed), and whether the turn ended with an answer. The eight: a file question, a service question, a package
-question, a web question, a ticket, a settings change, a multi-step job, and one that needs no tool.
+count, summed), and whether the turn ended with an answer. The nine: a file question, a service question, a package
+question, a web question, a ticket, a settings change, a multi-step job, one that needs no tool, and one whose words hint no group.
 
-(The table is recorded in the commit that runs it.)
+Run on 2026-11-29, `qwen2.5:7b-instruct` in the local Ollama, window 16384 (`num_ctx`), temperature 0, the daemon's real
+prompt (`tool_catalog/gated.rs`), every tool stubbed. "Right" means a tool of the wanted set was called (for the request that
+needs no tool: none was). Prompt tokens are the provider's count, summed over the requests of the turn.
 
-The default is decided from the two tables: `core` becomes the default only if the small local model is not worse with it
-(right tool, requests, tokens); otherwise `all` stays and `core` is opt-in.
+| Request | `all`: right / model requests / prompt tokens | `core`: right / requests / tokens | `core`: first tool |
+|---|---|---|---|
+| file: "What is in the file /etc/hostname?" | no (empty answer) / 2 / 11118 | yes / 2 / 6565 | read_file |
+| service: "Is the ssh service running?" | yes / 2 / 11169 | yes / 2 / 6991 | systemd |
+| package: "Is the package nginx installed?" | yes / 5 / 28448 | yes / 2 / 7206 | package |
+| web: "Search the web for the latest stable Linux kernel version." | yes / 2 / 11192 | yes / 7 / 29680 | web_search |
+| ticket: "Add a ticket to review the backup script." | yes / 2 / 11148 | yes / 2 / 11011 | tickets |
+| settings: "Set your speaking voice to Puck." | no (empty answer) / 2 / 11114 | yes / 2 / 6561 | settings |
+| multi-step: disk, memory, failed services, summarise | yes / 2 / 11282 | yes / 2 / 7990 | disk_info |
+| no tool: "What is 12 times 12?" | yes / 1 / 5559 | yes / 1 / 3254 | - |
+| no hint: "Show me the recent alerts." | yes / 2 / 11159 | no (used `journal`) / 2 / 6576 | journal |
+| **Total** | **7 of 9 / 20 / 112189** | **8 of 9 / 22 / 85834** | |
+
+What it showed:
+
+- `all` fails on the file and the settings request because the window cut dropped their groups: the model asks for a tool
+  it was not shown, the server drops the call, and the turn ends with no answer (twice, then `NO_ANSWER`).
+- The first `core` run (names of the other tools in the prompt, no hint words for services, web or tickets) failed 4 of 8:
+  a small model that sees a tool's NAME calls it directly, and Ollama drops a call to a tool that is not declared (the
+  answer is empty). Two changes fixed it: the prompt no longer names the other tools (it names what they are about), and the
+  hint words (D.1) declare the group a request names. After them: 8 of 9.
+- The 7B model never called `tool_search` in the nine requests (it picked a declared tool or a hinted one). The one request
+  with no hint word went to `journal`. So the search path is verified by the scripted-model tests and the ranking
+  test on the real registry, not by this model; the benefit measured here comes from the small set and the hint words.
+- `core` sends 24 percent fewer prompt tokens over the nine requests (85834 against 112189), and 3254 against 5559 for a
+  request that needs no tool.
+
+The numbers of one run of a 7B model at temperature 0 are an indication, not a proof; the gated test prints the table, and
+`KAGENT_DECLARE_ONLY=all|core` runs one half.
+
+**The default is `core`.** The small local model was not worse with it (8 of 9 right against 7 of 9, 22 requests against
+20, 24 percent fewer prompt tokens), and `all` fails on a 16k window for the reason above. Not verified: a large cloud model
+with `core` (no network in the tests; such a model searches by itself, and a request that hints its group needs no search),
+and the 7B model's use of `tool_search`. `all` stays available (`tools.declare` or Settings), and a model that does worse
+with `core` is a reason to change the default back.
 
 ## E. Long work lives on disk
 

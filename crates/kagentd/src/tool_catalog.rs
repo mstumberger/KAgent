@@ -12,6 +12,11 @@ use crate::{browser, calendar, local_models, memory, net, screen, screen_watch, 
 
 /// Every tool of the daemon, built on `dir`. The handles that need a running daemon stay empty (their tools exist all the same).
 pub fn full_registry(dir: &std::path::Path) -> ToolRegistry {
+    full_registry_with(dir, &Default::default())
+}
+
+/// `full_registry` with the handle of `tool_search` the caller attaches to its agent.
+pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::discover::SearchAccess) -> ToolRegistry {
     let (events, _) = tokio::sync::broadcast::channel(16);
     let (config, data) = (dir.join("config"), dir.join("data"));
     std::fs::create_dir_all(&config).unwrap();
@@ -42,7 +47,7 @@ pub fn full_registry(dir: &std::path::Path) -> ToolRegistry {
     registry.register(Arc::new(kagent_core::plan::PlanExit::new(plan, data.join("plans"))));
     kagent_core::tools::agents::AgentAccess::default().register(&mut registry);
     kagent_core::tools::workflow::WorkflowAccess::default().register(&mut registry);
-    kagent_core::tools::discover::SearchAccess::default().register(&mut registry);
+    search.register(&mut registry);
     let background = kagent_core::tools::background::Background::shared();
     registry.register(Arc::new(kagent_core::tools::tasktools::TaskOutput::new(background.clone())));
     registry.register(Arc::new(kagent_core::tools::tasktools::TaskStop::new(background)));
@@ -127,5 +132,7 @@ impl ToolSource for FakeMcp {
     async fn stop_all(&self) {}
 }
 
+#[cfg(test)]
+mod gated;
 #[cfg(test)]
 mod tests;

@@ -110,18 +110,56 @@ fn zone_name() -> String {
         .unwrap_or_else(|| "local zone".into())
 }
 
-/// The tools line of the prompt: every name, or (`core`) the declared core and the names of the rest (agent-loop.md D.5).
+/// What each tool group is about, in words a model searches with (agent-loop.md D.5). A group missing here is named by its id.
+const GROUP_TOPICS: [(&str, &str); 17] = [
+    ("system", "processes, disks and the network"),
+    ("kernel", "the kernel and its modules"),
+    ("services", "services and units, boot and logs"),
+    ("hardware", "hardware, power, audio and bluetooth state, disk health"),
+    ("tasks", "scheduled tasks and reminders"),
+    ("agent", "plans, subagents, background tasks, workflows, tickets, usage and local models"),
+    ("coders", "coding agents"),
+    ("memory", "memories and past conversations"),
+    ("files", "writing and editing files"),
+    ("web", "the web: search and pages"),
+    ("calendar", "the calendar, events and places"),
+    ("security", "alerts and intrusions"),
+    ("change", "packages, undo and changes"),
+    ("desktop", "windows, media, volume, bluetooth, wifi, clipboard, screen, browser, notifications, messages, the terminal"),
+    ("trace", "tracing what a program does"),
+    ("router", "the router and the devices on the LAN"),
+    ("skills", "saving and deleting skills"),
+];
+
+/// The tools line of the prompt: every name, or (`core`) the declared core and what else can be found (agent-loop.md D.5).
+/// The other tools are not named: a small model that sees a name calls it, and a server drops a call to a tool that is not declared.
 fn tools_line(p: &PromptInput) -> String {
     if !p.declare_core {
         return format!("Available tools: {}.", p.tool_names.join(", "));
     }
     let core = kagent_core::tools::discover::CORE_TOOLS;
-    let (declared, rest): (Vec<&String>, Vec<&String>) = p.tool_names.iter().partition(|n| core.contains(&n.as_str()));
-    let mut line = format!("Available tools (declared now): {}.", declared.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", "));
-    if !rest.is_empty() {
+    let declared: Vec<&str> = p.tool_names.iter().map(String::as_str).filter(|n| core.contains(n)).collect();
+    let mut topics: Vec<String> = Vec::new();
+    let mut groups: Vec<&str> = Vec::new();
+    for name in p.tool_names.iter().filter(|n| !core.contains(&n.as_str())) {
+        let group = kagent_core::tools::group_of(name);
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+    }
+    groups.sort_by_key(|g| kagent_core::context::GROUP_PRIORITY.iter().position(|p| p == g).unwrap_or(usize::MAX));
+    for group in groups {
+        match GROUP_TOPICS.iter().find(|(g, _)| *g == group) {
+            Some((_, words)) => topics.push((*words).to_string()),
+            None if group.starts_with(kagent_core::tools::MCP_PREFIX) => topics.push(format!("the tools of {}", group.trim_start_matches(kagent_core::tools::MCP_PREFIX))),
+            None => topics.push(group.to_string()),
+        }
+    }
+    let mut line = format!("Available tools (declared now): {}.", declared.join(", "));
+    if !topics.is_empty() {
         line.push_str(&format!(
-            "\nOther tools (names only; `tool_search` with two or three words declares the ones you need, and you may call one by its exact name): {}.",
-            rest.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")
+            "\nMore tools exist for: {}. You cannot call them until you find them: call `tool_search` with two or three words (for example `service status`); the tools it finds are declared and you call them next.",
+            topics.join("; ")
         ));
     }
     line
@@ -322,9 +360,10 @@ mod tests {
         assert!(all.contains("Available tools: system_info, tool_search, calendar_events, package.\n"), "{all}");
         let core = build(&PromptInput { tool_names: &tools, declare_core: true, ..input(&machine()) });
         assert!(core.contains("Available tools (declared now): system_info, tool_search.\n"), "{core}");
-        assert!(core.contains("Other tools (names only; `tool_search` with two or three words declares the ones you need, and you may call one by its exact name): calendar_events, package.\n"), "{core}");
+        assert!(core.contains("More tools exist for: the calendar, events and places; packages, undo and changes. You cannot call them until you find them: call `tool_search` with two or three words"), "{core}");
+        assert!(!core.contains("calendar_events"), "the other tools are not named: a model that sees a name calls it");
         let few: Vec<String> = vec!["system_info".into(), "tool_search".into()];
-        assert!(!build(&PromptInput { tool_names: &few, declare_core: true, ..input(&machine()) }).contains("Other tools"), "nothing to name, nothing said");
+        assert!(!build(&PromptInput { tool_names: &few, declare_core: true, ..input(&machine()) }).contains("More tools exist for"), "nothing to find, nothing said");
     }
 
     #[test]
