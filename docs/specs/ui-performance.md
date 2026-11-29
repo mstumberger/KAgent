@@ -95,4 +95,20 @@ streaming bubble's subtree renders; heap growth after the stream and a forced ga
 
 ## 6. Numbers
 
-(filled in by the measurements: "before" in the first run on the code as it was, "after" at the end.)
+Machine of the measurements: the owner's laptop, headless Chrome, with another worker building and testing in a second checkout
+(so the timings move by a factor of two between runs). "Before" is the code of commit 8b6e260 plus the render counter, three runs.
+
+| Measure | Before (3 runs) | After | Budget |
+|---|---|---|---|
+| first render of 400 messages (ms) | 206, 396, 386 | | |
+| script + layout per streamed piece, median (ms) | 7.2, 5.9, 6.4 | | |
+| long tasks over 50 ms during the stream | 0, 4, 0 (longest 69 ms) | | |
+| frames over 25 ms during the stream | 1, 22, 0 | | |
+| heap growth after the stream and a GC (MB) | 0.4 | | |
+| DOM elements of the conversation | 4616 | | |
+| switch away / back (ms) | 10-19 / 55-62 | | |
+| renders per piece | App 1, Chat 1, Sidebar 1, WorkPanel 1, Toasts 1, Bubble 402, Markdown 151 | | |
+
+On this machine the cost of a piece is already small (a fast CPU, 400 messages of which 151 have markdown): the work per piece
+grows with the length of the conversation (402 bubbles drawn again per piece, 151 markdown parses), the number of pieces per
+second and a slower machine. The renders per piece are what the budget fixes exactly.

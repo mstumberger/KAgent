@@ -5,6 +5,7 @@ import type { Message } from "../api";
 import Markdown from "./Markdown";
 import { AgentNote } from "./AgentsCard";
 import MessageImages from "./MessageImages";
+import { countRender } from "../perfCount";
 import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
 
 export function ToolCard({ m }: { m: Message }) {
@@ -40,6 +41,7 @@ function DaemonNote({ m }: { m: Message }) {
 }
 
 export function Bubble({ m, streaming, thinking, sessionId }: { m: Message; streaming?: string; thinking?: string; sessionId?: string | null }) {
+  countRender("Bubble");
   if (m.role === "tool") return <ToolCard m={m} />;
   const isUser = m.role === "user";
   const via = (m as { via?: string }).via;
