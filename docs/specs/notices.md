@@ -83,3 +83,10 @@ Two more optional fields of the notice, so every toast above looks and behaves a
   refusal is a notice of its own while the toast stays. The question "You seem to be on KA-31 now. Switch the timer?" (key `tracker:switch`) has Switch, Stay and
   Not work; a break reminder (key `tracker:break:<rule>`) has Done, Snooze 10 min and Not now.
 - `ms`: how long the toast stays, as the page's own `ms` (an info toast has 6 s without it). The question stays 10 minutes, a reminder 2 minutes.
+
+## 6. The status line of a turn is drawn in the chat (v0.0.3, 2026-11-30)
+
+The notice with the key `turn:<turnId>:status` ("Google Gemini answered 503: asking again (2 of 3)") is not a toast any more: the store keeps the
+latest one of the running turn, and the place where the answer will appear shows it under "Waiting for <model>... <n> s" (`api.md` section 21). It
+ends with the first `textDelta`, `reasoningDelta` or tool call and with `turnFinished`. The page ignores such a notice for the toasts, and it stays
+in the daemon's log. The end of a turn that failed is drawn by the chat from `lastTurn`, not by a toast.

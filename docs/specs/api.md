@@ -824,3 +824,25 @@ included; an agent token is refused (401) by every other route (the walk test `a
 | POST `/api/agent/undo` | `{changeId, reason?}` | a proposal of `undo_change` for a change made through this token (404 for any other) |
 
 Limits per token: 60 requests a minute, 4 calls at once, 16 KiB of output an answer, 256 KiB a minute (429 with `Retry-After`).
+
+## 21. The end of a turn is part of the conversation (v0.0.3, 2026-11-30)
+
+A turn that ended without an answer must leave a trace in the conversation, also after a reload (2026-11-29: two messages of the owner and nothing else).
+
+- `SessionMeta.lastTurn` (in the meta file, written atomically like every other meta field; returned by `GET /api/sessions/:id` and in the list):
+  `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at}`.
+  `model` is the reference of the model that was asked last, `at` the time of the end (of the start, while `running`).
+  `error` is plain text: redacted with the daemon's redactor and cut at 300 characters. `class` is `ErrorClass::of(error)` and only on `failed`.
+- It is NOT a message: it never goes to a model, is not counted in `messageCount` and compaction ignores it. A new turn replaces it at its start
+  (`running`), and its end replaces that. `running` is never drawn; it exists so a restart can tell a turn that was cut off.
+- At the start of the daemon, every conversation whose `lastTurn` is `running` gets `failed` with the error "the daemon was restarted while
+  this turn ran" (`Agent::mark_interrupted_turns`, before the server listens).
+- `POST /api/sessions/:id/retry` (no body): starts a turn on the stored history without appending a message. `{status: "started", turnId}`;
+  409 `conflict` while a turn runs, 400 `invalid_input` when the history does not end where a model can go on: it ends with the owner's message,
+  or with tool calls and their results of a turn that was cut off; it is 400 for an empty history and when the last message is an answer; 404
+  unknown session; 409 for the session of a subagent. The messages stay as they are (the owner's message is not copied).
+- The chat draws `lastTurn` under the last message when its status is `failed` ("No answer: <error>", the model's name, "Try again" and
+  "Choose another model") or `cancelled` ("Stopped." and "Try again"). Text only, never Markdown or HTML. `turnFinished` makes the page set the
+  same value at once; `turnStarted` clears it.
+- Waiting (`ui-performance.md` section 5): from `turnStarted` to the first `textDelta`, `reasoningDelta` or tool call the stream place shows
+  "Waiting for <model>... <n> s" and the latest notice with the key `turn:<turnId>:status`, and "Stop" after 20 s.
