@@ -85,6 +85,8 @@ pub struct ModelRequest {
 pub enum ModelDelta {
     Text(String),
     Reasoning(String),
+    /// What the client is doing while no answer comes (a retry of a busy provider): shown to the owner, never part of the answer.
+    Status(String),
 }
 
 #[derive(Debug, Clone, Default)]
