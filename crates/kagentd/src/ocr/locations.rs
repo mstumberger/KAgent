@@ -1,6 +1,7 @@
 //! Where the helper programs and their files are (ocr.md section 10.3), and the test seam `KAGENT_FAKE_OCR`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::pins;
 
@@ -17,6 +18,8 @@ pub struct Locations {
     /// The `tesseract` program, found on the PATH.
     pub tesseract: Option<PathBuf>,
     pub fake: bool,
+    /// What is downloaded and how it is checked.
+    pub pins: Arc<pins::Pins>,
 }
 
 impl Locations {
@@ -28,6 +31,7 @@ impl Locations {
             tessdata: root.join("tessdata"),
             tesseract: kagent_core::tools::xdg::which("tesseract"),
             fake: false,
+            pins: Arc::new(pins::Pins::real()),
         }
     }
 
@@ -41,7 +45,7 @@ impl Locations {
 
     /// `lit` and `tesseract` are the programs in `dir`; nothing is looked up on the machine.
     pub fn fake(dir: &Path) -> Self {
-        Self { root: dir.to_path_buf(), lit: dir.join("lit"), models: dir.join("models"), tessdata: dir.join("tessdata"), tesseract: Some(dir.join("tesseract")).filter(|p| p.is_file()), fake: true }
+        Self { root: dir.to_path_buf(), lit: dir.join("lit"), models: dir.join("models"), tessdata: dir.join("tessdata"), tesseract: Some(dir.join("tesseract")).filter(|p| p.is_file()), fake: true, pins: Arc::new(pins::Pins::real()) }
     }
 
     pub fn model_dir(&self) -> PathBuf {
@@ -50,12 +54,12 @@ impl Locations {
 
     /// The helper program is there and every file of the model package has the size it should (the sums were checked at the install).
     pub fn ocria_installed(&self) -> bool {
-        self.lit.is_file() && (self.fake || pins::MODEL_FILES.iter().all(|f| std::fs::metadata(self.model_dir().join(f.name)).is_ok_and(|m| m.len() == f.size)))
+        self.lit.is_file() && (self.fake || self.pins.model_files.iter().all(|f| std::fs::metadata(self.model_dir().join(&f.name)).is_ok_and(|m| m.len() == f.size)))
     }
 
     /// KAgent's own `eng` and `slv` files are both there.
     pub fn own_tessdata(&self) -> bool {
-        self.fake && self.tessdata.join("slv.traineddata").is_file() || pins::TESSDATA.iter().all(|f| std::fs::metadata(self.tessdata.join(f.name)).is_ok_and(|m| m.len() == f.size))
+        self.fake && self.tessdata.join("slv.traineddata").is_file() || self.pins.tessdata.iter().all(|f| std::fs::metadata(self.tessdata.join(&f.name)).is_ok_and(|m| m.len() == f.size))
     }
 }
 

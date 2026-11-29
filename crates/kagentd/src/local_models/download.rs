@@ -50,6 +50,9 @@ pub struct DownloadRow {
     pub state: DlState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Set for a download that is not a file of a Hub repository (the OCR files, `download_url.rs`): the address, on GitHub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,7 +240,7 @@ impl LocalModels {
                 )));
             }
         }
-        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None };
+        let row = DownloadRow { id: id.clone(), repo: repo.into(), file: file.into(), dest: dest.to_string_lossy().into_owned(), size_bytes: hub_file.size_bytes, sha256: sha, done_bytes: have, state: DlState::Queued, error: None, url: None };
         self.downloads.lock().unwrap().rows.push(row.clone());
         self.persist_downloads();
         self.emit_downloads();

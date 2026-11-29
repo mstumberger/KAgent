@@ -4,7 +4,8 @@
 //! to Ollama, `http.rs` the routes and `tool.rs` the `local_models` tool.
 
 pub mod download;
-mod download_run;
+pub(crate) mod download_run;
+pub mod download_url;
 pub mod download_http;
 pub mod fit;
 pub mod gguf;
@@ -140,6 +141,10 @@ pub struct LocalModels {
     pub(crate) dirs: Dirs,
     /// The Hugging Face Hub (section 10); a fake in the tests.
     pub(crate) hub: hub::Hub,
+    /// GitHub's release files (the OCR helper and language data): downloads that carry a `url`.
+    pub(crate) external: hub::Hub,
+    /// Called with the row of every download that finished and passed its checksum.
+    pub(crate) done_hook: Mutex<Option<download_url::DoneHook>>,
     pub(crate) downloads: Mutex<download::Downloads>,
     /// The llama-server of section 13: its settings (tests change them) and the one that runs.
     pub(crate) llama: llama_server::Runtime,
@@ -160,7 +165,7 @@ pub struct LocalModels {
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), done_hook: Mutex::new(None), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default.

@@ -6,14 +6,19 @@
 #![allow(dead_code)]
 
 pub mod lang;
+pub mod http;
+pub mod install;
 pub mod lit;
 pub mod locations;
 pub mod pins;
 pub mod run;
 pub mod settings;
 pub mod tesseract;
+pub mod unpack;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_install;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
@@ -101,9 +106,14 @@ pub trait OcrEngine: Send + Sync {
 
 pub struct Ocr {
     pub(crate) loc: Locations,
-    settings: Arc<RwLock<Settings>>,
+    pub(crate) settings: Arc<RwLock<Settings>>,
     /// The languages `tesseract --list-langs` gave, and when.
     langs: Mutex<Option<(Instant, Vec<String>)>>,
+    /// The version line of the system's Tesseract, asked once.
+    version: Mutex<Option<Option<String>>>,
+    /// The downloads and the events, once the daemon has made them (`connect`).
+    pub(crate) link: std::sync::OnceLock<install::Link>,
+    pub(crate) phase: Mutex<install::Phase>,
 }
 
 impl Ocr {
@@ -112,7 +122,7 @@ impl Ocr {
     }
 
     pub fn with_locations(loc: Locations, settings: Arc<RwLock<Settings>>) -> Arc<Self> {
-        Arc::new(Self { loc, settings, langs: Mutex::new(None) })
+        Arc::new(Self { loc, settings, langs: Mutex::new(None), version: Mutex::new(None), link: Default::default(), phase: Mutex::new(install::Phase::Idle) })
     }
 
     pub fn engine_setting(&self) -> Engine {
@@ -236,4 +246,29 @@ pub fn plain(page: &Page) -> String {
         out.push_str(&format!("\n({HARD_TO_READ})"));
     }
     out
+}
+
+/// The type of an image by its first bytes: PNG, JPEG or WebP, else `None`.
+pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
+    match image::guess_format(bytes).ok()? {
+        image::ImageFormat::Png => Some("image/png"),
+        image::ImageFormat::Jpeg => Some("image/jpeg"),
+        image::ImageFormat::WebP => Some("image/webp"),
+        _ => None,
+    }
+}
+
+impl Ocr {
+    /// The version of the system's Tesseract (`5.5.0`), asked once; `None` when it is not there or does not say.
+    pub async fn tesseract_version(&self) -> Option<String> {
+        if let Some(v) = self.version.lock().unwrap().clone() {
+            return v;
+        }
+        let v = match &self.loc.tesseract {
+            Some(path) => Program::new(path).arg("--version").run_with(Duration::from_secs(5), 64 * 1024).await.ok().and_then(|o| String::from_utf8_lossy(&o).lines().next().and_then(|l| l.strip_prefix("tesseract ")).map(|v| v.trim().to_string())),
+            None => None,
+        };
+        *self.version.lock().unwrap() = Some(v.clone());
+        v
+    }
 }
