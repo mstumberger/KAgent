@@ -49,6 +49,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Basics | `models` | Models | The Providers page as it is (provider list, catalog, models, roles) plus "Roles" (fallback, vision, fast) and "Advanced" (reasoning level, max output tokens, temperature, max iterations, approval timeout) | S19 |
 | Basics | `local-models` | Local models | `local-models.md` section 4: the machine, the recommended models per job, downloads through Ollama (after Models) | S47 |
 | Basics | `usage` | Usage | `usage.md` section 13: the range, the totals, the bars by day, the table by provider and model, the limits now, the export (v0.0.3, after Local models) | P4 |
+| Basics | `training` | Training | `training.md` section 15: the runs, "New run" in five steps, a run's page, the sandbox and the environment, the night window, the default teacher | v0.0.3 |
 | Basics | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
 | Basics | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
 | Basics | `desktop` | Desktop and apps | Editor, project folders | S19 |
@@ -406,3 +407,16 @@ expiry, **Make a token**; the token is shown once with the file and the MCP line
 the agent's words as plain text marked "The agent says"); **What agents may do** (`settings.agents.allow`, the default of every token); **Recent requests**. The agent's approval card
 (`components/Approvals.tsx`) says "<name> is an agent outside KAgent", lists what will run, puts the reason in a box marked "The agent says (its own words, not KAgent's)" (text only: no
 markdown, no link) and has no "Always" and no "This session". Verified by `scripts/test-agents-web.py` (dark and light, 1200x820 and 700x500).
+
+## 14. The Training page (v0.0.3, `training.md`)
+
+Section `training`, group Basics, after Markets (`sections/Training.tsx`; one file per piece under `settings/training/`: `Machine`, `Runs`, `NewRun`, `RunPage`, `LossCurve`,
+`presets.ts`, `api.ts`, `training.css`). The deep link is `#view=settings&section=training`; `ui show` takes the same id (24 sections). The page reads `GET /api/training` on open,
+every 3 s while a run goes or the environment is being made, and a run's page every 2 s. List mode: the **Runs** card (New run, Try the pipeline, the rows with state and counts),
+the **Default teacher** card (the chooser, saved in `settings.training`), **The machine** (sandbox mechanism or what is missing, the Rust toolchain and clippy, the training
+environment with its one button), and **Night window** (two times and Save window). New run: five steps (area and sources; teacher with the terms sentence for a hosted one only,
+and the budget; the students filtered by the card with their fit; the name; when; a summary with the estimate and the refusals) and Start. The teacher chooser sits in a `Row`,
+not a `Field` (a `<label>` would forward a click inside the chooser to its button). A run's page: Pause, Resume (not for a `window` or `card` pause), Cancel and Remove (both ask),
+the counts and the reasons, the loss curve (SVG), the before and after table, the files, and "Use this model for..." for an offered model. Verified by `scripts/test-training-web.py`
+(95 checks, dark and light, 1200x820 and 700x500, a mocked API on `picker_web_lib.py`).
+

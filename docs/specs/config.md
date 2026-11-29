@@ -657,3 +657,14 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - `vision.images`: `picture` (default), `textFirst` or `textOnly`; the `settings` tool may set `textOnly` and may not change it away from it.
 - `<data>/ocr/lit/` (the helper), `<data>/ocr/models/ocria-nano/` (the model package), `<data>/ocr/tessdata/` (`eng` and `slv`), `<data>/ocr/tmp/` (an image while it is read, removed after). Sums and sizes are pinned in `ocr/pins.rs`.
 
+## 24. Training: training/ and settings.training (v0.0.3, `training.md`)
+
+`<data>/training/`: one folder per run `r-<yyyymmdd>-<hhmmss>-<4 hex>/` (`config.json`, `state.json`, `plan.json`, `samples.jsonl`, `attempts.jsonl`, `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`,
+`loss.jsonl`, `eval_rows.jsonl`, `eval.json`, `log.txt`, `train_config.json`, `train_qlora.py`, `pause`, `checkpoints/`, `out/`), the Python environment `env/` (with `ready.json`
+when complete), `cache/` (the pip and Hugging Face caches and one cargo target folder per validator slot) and `work/` (a private folder per check, removed at its end). Every
+file is written to a temporary name and renamed; a line of a `.jsonl` that does not parse is skipped. A trained model is under `models.dir`: `trained/<name>-v<N>/` with the
+GGUF, the `adapter/` and `trained.json` (`{name, version, label, teacher, student, run, samples, scores, offered, trainedAt}`).
+
+`settings.training` (a protected key: the agent cannot change it; unknown keys are refused): `defaultTeacher` (a model ref, default empty), `windowFrom` and `windowTo` (`HH:MM`,
+default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClippy` (default true), `compileSec` (10 to 3600, default 180), `testSec` (2 to 600, default 30), `memoryMb`
+(512 to 65536, default 6144), `tasksMax` (16 to 4096, default 256), `python` (default `python3`).

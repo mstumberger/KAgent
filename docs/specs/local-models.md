@@ -416,3 +416,11 @@ files are split sets, which this version does not download, so they are not sugg
 Where the paste named a repository on Ollama (`mannix/llama3.1-8b-abliterated`, `huihui_ai/glm-4.7-flash-abliterated`)
 the Hub's repository of the same name is taken (D, M); the choice among several matches is the owner's to confirm.
 The speed and score claims of the paste are not copied: a row says "speed: not measured yet".
+
+## 18. A model trained here (v0.0.3, `training.md` sections 11 and 12)
+
+A model the Training page made is kept as a file under `models.dir/trained/<name>-v<N>/<name>-v<N>.gguf`, with `adapter/` and `trained.json` next to it; the library scan finds it
+like any other file (depth 3), and `GET /api/local-models/library` gives its row `trained: {name, version, label, teacher, student, run, samples, scores, offered, trainedAt}`
+(null for every other file), which the page shows as "trained here" with its teacher, student, counts and scores. It is registered with the runtime (`register_ollama`, under
+`kagent/<name>-v<N>`) for the evaluation, and stays registered only when it beats its base by the rule of `training.md` section 12; otherwise it is unregistered and the file stays.
+

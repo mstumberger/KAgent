@@ -25,9 +25,9 @@ the student before and after, and offers the new model for a job only when it is
 
 | Path | What |
 |---|---|
-| `r-<yyyymmdd>-<hhmmss>-<4 hex>/` | one run: `config.json`, `state.json`, `plan.json` (the drawn cells), `samples.jsonl`, `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`, `loss.jsonl`, `eval.json`, `log.txt`, `train_config.json`, `train_qlora.py`, `pause` (flag), `checkpoints/`, `out/` |
+| `r-<yyyymmdd>-<hhmmss>-<4 hex>/` | one run: `config.json`, `state.json`, `plan.json` (the first cells drawn), `samples.jsonl`, `attempts.jsonl` (every cell asked, kept or dropped, for resume), `verdicts.jsonl`, `train.jsonl`, `heldout.jsonl`, `loss.jsonl`, `eval_rows.jsonl` (every checked answer), `eval.json`, `log.txt`, `train_config.json`, `train_qlora.py`, `pause` (flag), `checkpoints/`, `out/` |
 | `env/` | the Python environment of the trainer (section 9), `env/ready.json` when it is complete |
-| `cache/target-<n>/` | the shared, pre-built cargo target directories of the validator, one per validator slot |
+| `cache/` | `target-<n>/`: the shared cargo target directories of the validator, one per validator slot; `pip/` and `hf/`: the caches of the setup and of the trainer |
 | `work/` | private folders of the sandbox, one per check, removed at the end |
 
 A file is written to a temporary name and renamed. A line of a `.jsonl` file that does not parse is skipped, never fatal.
@@ -47,6 +47,8 @@ Under `models.dir` (`local-models.md`): `trained/<name>-v<N>/` holds `<name>-v<N
 | `when` | `now` or `window` |
 | `seed` | the sampler's seed; a run with the same seed and taxonomy draws the same cells |
 | `tryPipeline` | the tiny run of section 13: never offered, only exercises every step |
+
+At Start a run needs the training section's validator to exist or it pauses at the validating stage (`sandbox`); a hosted teacher needs a cap (section 5). Training needs at least 20 accepted samples of the train concepts (5 for a try of the pipeline), else the run fails and says how many passed.
 
 **States**: `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed`, `cancelled`. `state.json`
 also keeps `stage` (the stage a paused or failed run continues at), `pause` (`{kind, message}`), `error`, the counts
@@ -181,8 +183,9 @@ and `windowTo` (`HH:MM`, default `23:00` and `07:00`; equal values mean all day)
 ## 8. Students
 
 `training/data/students.json` (shipped): per base `{id, name, hf, ollama, needMb, params, note}` where `needMb` is the
-memory QLoRA needs at 4 bit with 2048 tokens: `qwen2.5-coder-1.5b` (3000, the pipeline test), `qwen2.5-coder-7b` (7500),
-`qwen3-8b` (8500), `llama-3.1-8b` (8500), `qwen2.5-coder-14b` (11300, "tight on 12 GB"). `GET /api/training` filters them by the
+memory QLoRA needs at 4 bit with 2048 tokens: `qwen2.5-coder-1.5b` (3000, the pipeline test), `qwen2.5-coder-7b` (7800),
+`qwen3-8b` (8800), `llama-3.1-8b` (8800), `qwen2.5-coder-14b` (11300, "tight on 12 GB"). Each also names its Hugging Face repository, its tag in the local runtime, its chat template
+family (where the assistant's turn starts, for the loss) and the sizes of its download and its GGUF. `GET /api/training` filters them by the
 GPU probe (`platform::gpu`, the largest card): `fits` when `needMb <= 80 %` of its memory, `tight` up to 100 %, else not offered
 (with its reason). No card: none is offered. `ollama` is the tag the base is known by in the local runtime (the evaluation needs it installed there).
 
@@ -245,7 +248,7 @@ registration, evaluation) and is never offered. It is the page's first-use path.
 All under `/api/training`: `GET /` (settings view, sandbox probe, toolchain, environment, students with fit, the card, the window, runs
 summaries), `POST /estimate {config}` (time, cost, disk), `POST /runs {config}` (validates, creates, starts: 201), `GET /runs/<id>`
 (the run in full: counts, reasons, loss curve, evaluation, files), `POST /runs/<id>/pause`, `/resume {budget?}`, `/cancel`, `DELETE /runs/<id>` (a finished run's folder),
-`POST /runs/<id>/use {job}`, `POST /env/setup`, `DELETE /env/setup` (cancel). Refusals: 400 invalid, 404 unknown, 409 another run is active or a wrong state.
+`POST /runs/<id>/use {job}`, `GET /teacher?ref=` (tools, place, price, the terms line), `POST /env/setup`, `DELETE /env/setup` (cancel). Refusals: 400 invalid, 404 unknown, 409 another run is active or a wrong state.
 
 ## 15. The page
 
@@ -266,4 +269,4 @@ mechanism; a missing toolchain is skipped; the offer rule on fixed numbers; prot
 
 Teacher refs, not vendors; a pause on a `window` or `card` is the only automatic continue; a run that was live when the daemon stopped comes back
 paused; the margins of section 12 are 20 tasks, 5 points and 10 points; the evaluation registers the model for the measure and
-unregisters it when it is not offered; open: a coder profile as a job, and the real trainer, which has not been run.
+unregisters it when it is not offered; the held-out set and the general tasks are answered by the base and the trained model one after the other, one request at a time (the card is one); a dollar estimate before a request is the price on the prompt and on the output cap, so a cap is a true bound when the price is listed (and 1.5 times the largest answer so far when only reported costs exist); open: a coder profile as a job, and the real trainer, which has not been run.
