@@ -21,7 +21,7 @@ pub mod vision;
 #[cfg(test)]
 mod gated;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::{Arc, Mutex};
 
