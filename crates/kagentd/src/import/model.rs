@@ -32,6 +32,7 @@ impl Source {
         }
     }
 
+    #[allow(dead_code)]
     pub const ALL: [Source; 2] = [Self::Claude, Self::Zcode];
 }
 

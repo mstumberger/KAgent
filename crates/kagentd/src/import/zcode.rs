@@ -98,9 +98,13 @@ pub fn failure(e: &rusqlite::Error) -> String {
     }
 }
 
-/// `count`, the oldest and the newest of the sessions (the only thing the first step of the guide asks).
-pub fn count(conn: &Connection) -> Result<(usize, Option<i64>, Option<i64>), String> {
-    conn.query_row("select count(*), min(time_created), max(time_updated) from session where parent_id is null and time_deleted is null", [], |r| Ok((r.get::<_, i64>(0)? as usize, r.get(1)?, r.get(2)?))).map_err(|e| failure(&e))
+/// The sessions of each folder: `(directory, count, oldest, newest)`, subagents and deleted ones left out.
+pub fn by_directory(conn: &Connection) -> Result<Vec<(String, usize, Option<i64>, Option<i64>)>, String> {
+    let mut stmt = conn
+        .prepare("select directory, count(*), min(time_created), max(time_updated) from session where parent_id is null and time_deleted is null group by directory order by max(time_updated) desc")
+        .map_err(|e| failure(&e))?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?, r.get(3)?))).map_err(|e| failure(&e))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| failure(&e))
 }
 
 /// The sessions, the newest first (subagent rows included, marked).
@@ -180,7 +184,11 @@ mod tests {
         assert_eq!(all.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["ses_2", "ses_sub", "ses_1", "ses_gone"], "the newest first");
         assert_eq!(all.iter().filter(|s| s.subagent).count(), 1);
         assert!(all.iter().find(|s| s.id == "ses_gone").unwrap().deleted);
-        assert_eq!(count(&conn).unwrap(), (2, Some(1_700_000_000_000), Some(1_700_000_900_000)), "subagents and deleted ones are not counted");
+        assert_eq!(
+            by_directory(&conn).unwrap(),
+            [("/home/me/code/other".to_string(), 1, Some(1_700_000_600_000), Some(1_700_000_900_000)), ("/home/me/code/parser".to_string(), 1, Some(1_700_000_000_000), Some(1_700_000_500_000))],
+            "per folder, the newest first; subagents and deleted ones are not counted"
+        );
         assert_eq!(message_count(&conn, "ses_1").unwrap(), 3);
     }
 
@@ -230,7 +238,7 @@ mod tests {
         writer.execute_batch("pragma journal_mode = delete; begin exclusive;").unwrap();
         let busy = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         busy.busy_timeout(Duration::from_millis(50)).unwrap();
-        let err = count(&busy).unwrap_err();
+        let err = by_directory(&busy).unwrap_err();
         assert_eq!(err, "database is locked", "{err}");
         drop(writer);
     }

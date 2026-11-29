@@ -16,7 +16,15 @@ use crate::protocol::{AgentEvent, Message};
 async fn history_of(state: &SessionState) -> (Vec<Message>, Option<(String, usize)>) {
     let stored = state.messages.lock().await.clone();
     let meta = state.meta.lock().await;
-    (stored, meta.summary.clone().filter(|s| !s.trim().is_empty()).map(|text| (text, meta.summary_upto.unwrap_or(0))))
+    let summary = meta.summary.clone().filter(|s| !s.trim().is_empty()).map(|text| (text, meta.summary_upto.unwrap_or(0)));
+    // An imported conversation that was never compacted: its first messages are the quote of another tool's history, one message
+    // that says it is data (import.md section 3), never the raw foreign messages and never the system prompt.
+    let quote = || {
+        let imported = meta.imported.as_ref().filter(|i| i.messages > 0 && i.messages <= stored.len())?;
+        Some((crate::session::imported::quote(&stored[..imported.messages], &imported.label), imported.messages))
+    };
+    let summary = summary.or_else(quote);
+    (stored, summary)
 }
 
 impl Agent {
