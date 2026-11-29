@@ -560,3 +560,33 @@ change of a run or one of its tasks (a worker's start or end, a round, a questio
 `state` is `planning`, `awaiting_approval`, `working`, `paused`, `done`, `stopped` or `failed`. The workers are subagents of the run's own
 session (origin `run`, hidden from the session list): `subagentUpdated` with that session id carries their progress, and
 `GET /api/sessions/:runSession/subagents[/:child]` and `POST /api/agents/:id/message` (section 12) steer them.
+
+## 14. MCP servers and import (v0.0.3)
+
+Specs: `mcp-client.md`, `import.md`. All under `/api`, bearer token like the rest.
+
+### MCP servers (Settings -> MCP servers)
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/mcp` | | `{enabled, error, servers: [{name, command, args, env (names), cwd, enabled, state: off\|idle\|starting\|running\|failed, error, tools: [{name, fullName, description, enabled, readOnly, readOnlyHint, destructiveHint, changed, acceptedDescription, refused}], log (last 40 lines)}]}` |
+| `POST /api/mcp/servers` | `{name, command, args?, env?: {NAME: value}, cwd?}` | 201 and the view; 400 for a bad name, command, variable name or folder, or a name in use. The values go to `mcp.secret` and are never sent back |
+| `PUT /api/mcp/servers/:name` | `{enabled}` | the view |
+| `DELETE /api/mcp/servers/:name` | | 204; the process ends, the values and the log go |
+| `POST /api/mcp/servers/:name/restart` | | `{ok, error, view}`: the count of restarts is cleared |
+| `PUT /api/mcp/servers/:name/tools/:tool` | `{enabled?, readOnly?}` | the view; `enabled: true` accepts the description as listed now; 400 for a tool that is not listed or whose name is refused |
+
+The master switch is `PUT /api/settings {"mcp": {"enabled": bool}}`. Events: a `notice` with key `mcp:<server>:failed` when a server
+is cut off, and `mcp:<server>:<tool>` when a tool's description changed (the tool is then off).
+
+### Import (Settings -> Import)
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/import/scan` | | `{sources: [{source: claude\|zcode, label, found, error, sessions, bytes, first, last, projects: [{key, folder, exact, sessions, bytes, first, last, isProject}]}]}`: counted from file names and one query, no session read |
+| `POST /api/import/jobs` | `{source, since?: "7d"\|"30d"\|"8w"\|"all", projects?: [key], dryRun?, createProjects?}` | 202 `{id}`; 409 while a job runs; 400 for another source or period |
+| `GET /api/import/jobs/:id` | | `{id, dryRun, source, state: running\|done\|failed, done, total, filtered, results: [{source, sourceId, title, folder, status: imported\|updated\|skipped\|failed, reason, messages, badLines, cutMessages, sessionId, project}], error}`; sessions a filter left out are counted in `filtered`, not listed |
+
+A job is one task of the daemon; the last six are kept in memory. A real job sends `sessionMetaChanged` for each conversation it
+made or updated. The session meta of an imported conversation has `imported: {source, sourceId, label, messages, importedAt}`.
+
