@@ -8,7 +8,8 @@ out=$(mktemp -d "$(pwd)/.md-test.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 cat > "$out/entry.tsx" <<'TSX'
 import { renderToStaticMarkup } from "react-dom/server";
-import Markdown, { parseBlocks } from "../src/components/Markdown";
+import Markdown from "../src/components/Markdown";
+import { parseBlocks } from "../src/components/markdownParse";
 import { cachedBlock, cacheSize, splitBlocks } from "../src/components/markdownBlocks";
 
 const answer = [

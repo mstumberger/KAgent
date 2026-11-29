@@ -20,7 +20,13 @@ export function useStick<T extends HTMLElement>() {
       if (!frame) frame = requestAnimationFrame(read);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    // The area changes size (the window, the composer growing): the end stays the end for an owner who is at it.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (stuck.current) el.scrollTop = el.scrollHeight;
+    });
+    resized?.observe(el);
     return () => {
+      resized?.disconnect();
       el.removeEventListener("scroll", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
