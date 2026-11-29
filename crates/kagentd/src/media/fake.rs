@@ -30,6 +30,8 @@ pub struct Script {
     pub images: (u16, String),
     pub stt: (u16, String),
     pub tts: (u16, Vec<u8>),
+    /// A server with no MP3: a `mp3` speech request gets a 400, the others the audio.
+    pub refuse_mp3: bool,
 }
 
 #[derive(Clone)]
@@ -68,6 +70,9 @@ async fn answer(State(f): State<Fake>, uri: Uri, headers: HeaderMap, body: Bytes
         return (StatusCode::from_u16(status).unwrap(), text).into_response();
     }
     if path.ends_with("/audio/speech") {
+        if script.refuse_mp3 && String::from_utf8_lossy(&body).contains("\"mp3\"") {
+            return (StatusCode::BAD_REQUEST, r#"{"error":{"message":"unsupported response_format mp3"}}"#).into_response();
+        }
         let (status, audio) = script.tts.clone();
         return (StatusCode::from_u16(status).unwrap(), audio).into_response();
     }
@@ -88,6 +93,7 @@ impl Fake {
                 images: (200, b64_answer(1, 64, 48)),
                 stt: (200, r#"{"language":"english","duration":2.0,"text":"open the browser","segments":[{"avg_logprob":-0.2,"no_speech_prob":0.01}]}"#.into()),
                 tts: (200, b"ID3\x03\0\0\0\0\0\0fake mp3 bytes".to_vec()),
+                refuse_mp3: false,
             })),
         };
         let app = Router::new().fallback(answer).with_state(fake.clone());
