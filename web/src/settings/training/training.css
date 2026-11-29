@@ -1,0 +1,298 @@
+/* The Training section: the runs, the steps of a new run, a run's page. Shared controls keep their rules in controls.css. */
+.tr-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tr-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.tr-times input {
+  width: 90px;
+}
+
+.tr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.tr-grid input {
+  width: 100%;
+}
+
+.tr-tail {
+  max-height: 180px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tr-terms {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--signal) 50%, transparent);
+  border-radius: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the steps */
+.tr-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.tr-steps li.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tr-steps li.done {
+  color: var(--ok);
+}
+
+.tr-steps li span {
+  display: inline-block;
+  min-width: 18px;
+  text-align: center;
+  border: 1px solid var(--rim);
+  border-radius: 999px;
+}
+
+.tr-nav {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+
+.tr-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.tr-check.tr-off {
+  opacity: 0.6;
+}
+
+.tr-students {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.tr-student {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+}
+
+.tr-student.off {
+  opacity: 0.55;
+}
+
+.tr-student-name {
+  color: var(--ink);
+}
+
+.tr-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.tr-summary dt {
+  color: var(--dim);
+}
+
+.tr-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the runs */
+.tr-runs {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tr-run-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.tr-run-row:hover {
+  border-color: var(--rim-strong);
+}
+
+.tr-run-name {
+  font-weight: 600;
+}
+
+.tr-run-head {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tr-run-head h3 {
+  margin: 0;
+}
+
+.tr-grow {
+  flex: 1;
+}
+
+.tr-pause {
+  margin: 8px 0;
+  color: var(--signal);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.tr-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.tr-counts dt {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.tr-counts dd {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.tr-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.tr-reasons h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.tr-reasons ul {
+  margin: 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+
+.tr-curve {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  margin-top: 8px;
+}
+
+.tr-axis {
+  stroke: var(--rim-strong);
+  stroke-width: 1;
+}
+
+.tr-line {
+  stroke: var(--accent, var(--ink));
+  stroke-width: 1.8;
+}
+
+.tr-dot {
+  fill: var(--accent, var(--ink));
+}
+
+.tr-tick {
+  fill: var(--dim);
+  font-size: 10px;
+}
+
+.tr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.tr-table th,
+.tr-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rim);
+}
+
+.tr-table .tr-total td {
+  font-weight: 600;
+}
+
+.tr-offer {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.tr-offer.ok b {
+  color: var(--ok);
+}
+
+.tr-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+}
+
+.tr-run progress {
+  width: 100%;
+  max-width: 560px;
+}

@@ -779,6 +779,30 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
   else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses.
 - `GET /api/models` has `image` and the fields `makes`, `accepts`, `imagePrice`; `GET /api/providers` the capability fields of `models.md` section 19;
   `PUT /api/settings` takes `imageModel`.
+## 19b. Training (v0.0.3, `training.md` section 14)
+
+The owner's routes (the API token); no tool of the agent calls them. Errors as in section 1: 400 `invalid_input` (a config that breaks a rule: the message names it),
+404 `not_found`, 409 `conflict` (another run is going, a state that does not allow it), 502 where the local runtime answers an error.
+
+| Route | Body / query | Answer |
+|---|---|---|
+| GET `/api/training` | | `{settings, window: {from, to}, validator: {available, sandbox: {mechanism, scope, tried[], missing}, cargo: {path, clippy} \| null, cargoMissing, requireClippy}, taxonomy, students: [{student, fit, offered, fitNote}], env, card: {loaded[], vramTotalMb, vramFreeMb, now, inWindow}, runs: [RunSummary], going}` |
+| GET `/api/training/teacher` | `?ref=<provider>::<model>` | `{teacher: {modelRef, name, tools, local}, priced, terms}`; `terms` (the one sentence) only for a hosted teacher; 400 for a ref that cannot be used |
+| POST `/api/training/estimate` | `{config}` | `{estimate: {requests, costUsd \| null, minutes: {generate, validate, train, evaluate, total}, diskGb, notes[]}, problems[], terms}` |
+| POST `/api/training/runs` | `{config}` | 201 `{run}`: makes the folder and starts the run; 409 while another is going |
+| GET `/api/training/runs/:id` | | `{run}`: the summary and `config`, `train {step, total, loss, checkpoint}`, `loss[{step, loss}]`, `eval`, `log[]`, `files[{name, bytes, dir}]`, `topRejections[]`, `topDropped[]` |
+| POST `/api/training/runs/:id/pause` | | 202; the run stops starting work and pauses (kind `owner`), a training one at its next checkpoint |
+| POST `/api/training/runs/:id/resume` | `{budget?}` | 202 `{run}`; a paused run that does not continue by itself, or a failed one; a larger `budget` after a cap |
+| POST `/api/training/runs/:id/cancel` | | 202; the process groups end, the files stay |
+| DELETE `/api/training/runs/:id` | | 204; the folder of a run that is not going |
+| POST `/api/training/runs/:id/use` | `{job: "fast" \| "subagent:<profile>"}` | `{job, model, name}`; only for an offered model; `coder:<profile>` is 400 (no model setting) |
+| POST `/api/training/env/setup` | | 202 `{env}`: the click that makes the Python environment; 409 when it is ready or running |
+| DELETE `/api/training/env/setup` | | 202: stops the setup |
+
+`RunConfig` is `{name, language: "rust", sources: ["taxonomy"], teacher, budget: {samples, maxUsd, maxRequests, requestsPerMinute, concurrency}, student, when: "now" \| "window", seed, tryPipeline}`;
+unknown keys are refused. A run's `state` is `generating`, `validating`, `training`, `evaluating`, `done`, `paused`, `failed` or `cancelled`; `pause` is `{kind, message}`
+with `kind` one of `owner`, `budget-dollars`, `budget-requests`, `restart`, `environment`, `window`, `card`, `sandbox`.
+
 ## 20. The agent routes (v0.0.3, `agent-integration.md` section 3)
 
 Their own door, mounted beside the nested API: `Authorization: Bearer <agent token>` (`at_...`), and nothing else is accepted there, the owner's token

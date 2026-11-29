@@ -1,0 +1,81 @@
+//! What a run asks of the machine's local runtime (training.md sections 10 and 11): what is loaded, the card's memory, the clock, the folder
+//! of models, and registering a model. The daemon's is over `LocalModels`; the tests use a fake of each.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Local};
+use kagent_core::platform::gpu;
+
+use crate::local_models::LocalModels;
+
+#[async_trait]
+pub trait Host: Send + Sync {
+    /// The names of the models loaded in the local runtime now.
+    async fn loaded(&self) -> Vec<String>;
+    /// The largest card's memory, total and free (MB).
+    async fn vram(&self) -> Option<(u64, u64)>;
+    fn now(&self) -> DateTime<Local>;
+    fn models_dir(&self) -> PathBuf;
+    /// Register a model file with the runtime under `name`; the name it has there, and the model ref the providers know it by.
+    async fn register(&self, path: &Path, name: &str) -> Result<Registered, String>;
+    async fn unregister(&self, path: &Path) -> Result<(), String>;
+    /// The model ref of a model that is already in the runtime (the base of the evaluation), when the providers have it.
+    fn ref_of(&self, runtime_id: &str) -> Option<String>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registered {
+    pub name: String,
+    pub model_ref: String,
+}
+
+pub struct RealHost {
+    pub models: Arc<LocalModels>,
+}
+
+#[async_trait]
+impl Host for RealHost {
+    async fn loaded(&self) -> Vec<String> {
+        let mut names = crate::local_models::ollama::loaded_names(&self.models.base()).await;
+        if let Some(path) = self.models.server_view().get("path").and_then(|p| p.as_str()) {
+            names.push(format!("llama-server: {path}"));
+        }
+        names
+    }
+
+    async fn vram(&self) -> Option<(u64, u64)> {
+        gpu::largest(&gpu::probe_all().await).map(|g| (g.vram_total_mb, g.vram_free_mb))
+    }
+
+    fn now(&self) -> DateTime<Local> {
+        Local::now()
+    }
+
+    fn models_dir(&self) -> PathBuf {
+        self.models.models_dir()
+    }
+
+    async fn register(&self, path: &Path, name: &str) -> Result<Registered, String> {
+        let raw = path.display().to_string();
+        let registered = match self.models.register_ollama(&raw, Some(name)).await {
+            Ok(n) => n,
+            Err(crate::local_models::pull::Refusal::Conflict(m)) if m.contains("already registered") => self.models.ollama_name_of(&raw).ok_or(m)?,
+            Err(e) => return Err(format!("{e:?}")),
+        };
+        let model_ref = self.models.model_ref(&registered).ok_or_else(|| format!("the providers do not list {registered}"))?;
+        Ok(Registered { name: registered, model_ref })
+    }
+
+    async fn unregister(&self, path: &Path) -> Result<(), String> {
+        match self.models.unregister_ollama(&path.display().to_string()).await {
+            Ok(()) | Err(crate::local_models::pull::Refusal::Missing(_)) => Ok(()),
+            Err(e) => Err(format!("{e:?}")),
+        }
+    }
+
+    fn ref_of(&self, runtime_id: &str) -> Option<String> {
+        self.models.ollama_providers().iter().find_map(|p| p.models.iter().find(|m| crate::local_models::ollama::same_id(runtime_id, &m.id) || crate::local_models::ollama::same_id(&m.id, runtime_id)).map(|m| format!("{}::{}", p.id, m.id)))
+    }
+}

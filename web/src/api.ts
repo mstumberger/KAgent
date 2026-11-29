@@ -305,6 +305,8 @@ export interface Settings {
     switch?: { ask?: boolean; afterMin?: number; everyMin?: number; notificationOnly?: boolean; spoken?: boolean };
     breaks?: { stretch?: { on: boolean; min: number }; eyes?: { on: boolean; min: number }; lunch?: boolean; lunchFrom?: string; endOfDay?: boolean; spoken?: boolean };
   };
+  /** settings.training (training.md section 7): the teacher a new run starts with, the night window, the validator's switches. */
+  training?: { defaultTeacher?: string; windowFrom?: string; windowTo?: string; requireClippy?: boolean; cargo?: string };
   /** settings.markets (markets.md): off until the owner switches it on, here. The stock key is not here. */
   markets?: {
     enabled?: boolean;

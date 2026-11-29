@@ -364,3 +364,17 @@ async fn vision_images_can_be_set_to_text_only_but_only_the_screen_changes_it_ba
     assert!(!run(&t, json!({"action": "set", "changes": {"vision.images": "textFirst"}})).await.is_error);
     assert!(!keys::is_protected("vision.images"), "the key is free; only the direction is a rule");
 }
+
+#[tokio::test]
+async fn the_agent_cannot_change_what_a_training_run_spends_executes_or_holds() {
+    let h = host();
+    let t = tool(&h);
+    for key in ["training", "training.defaultTeacher", "training.windowFrom", "training.cargo", "training.requireClippy", "training.python"] {
+        assert!(keys::is_protected(key), "{key}");
+        let out = run(&t, json!({"action": "set", "changes": {key: "x"}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+    }
+    let group = run(&t, json!({"action": "set", "changes": {"training": {"requireClippy": false}}})).await;
+    assert!(group.is_error, "{}", group.content);
+    assert!(h.settings().training_config().require_clippy, "it stayed on");
+}

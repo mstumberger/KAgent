@@ -258,6 +258,7 @@ impl LocalModels {
                     "needsLlama": matches!(place.class, placement::Class::AllCards | placement::Class::Offload),
                     "serving": server.as_ref().filter(|s| s["path"] == path_text.as_str()),
                     "measured": self.measured_of(&path_text),
+                    "trained": crate::training::register::provenance_of(&f.path),
                 })
             })
             .collect();

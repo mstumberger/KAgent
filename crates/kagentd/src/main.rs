@@ -10,6 +10,7 @@ mod cli;
 mod bots;
 mod calendar;
 mod local_models;
+mod training;
 mod markets;
 mod tracker;
 mod usage;
@@ -129,6 +130,8 @@ pub struct AppState {
     pub local_models: Arc<local_models::LocalModels>,
     /// Local OCR (ocr.md section 10): the engines, their install and the read.
     pub ocr: Arc<ocr::Ocr>,
+    /// Training a local model (training.md): the runs, behind `/api/training`; started by the owner's click only.
+    pub training: Arc<training::Training>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
     /// The routes (routes.md): which models a turn may use now.
@@ -618,6 +621,8 @@ async fn run() -> anyhow::Result<()> {
     ocr.connect(local_models.clone(), events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
     let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())? });
+    let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())), Arc::new(training::host::RealHost { models: local_models.clone() }));
+    training.restore();
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
         events.clone(),
@@ -666,6 +671,7 @@ async fn run() -> anyhow::Result<()> {
         calendar,
         local_models,
         ocr,
+        training,
         usage,
         routes: route_book,
         speech,
