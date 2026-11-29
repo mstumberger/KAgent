@@ -32,6 +32,10 @@ export interface Toast {
   ms: number | null;
   /** Called once when the toast ends by its time or by being closed, not when its local button was pressed (a delete is done then). */
   onEnd: (() => void) | null;
+  /** Waiting for an answer (notices.md section 4): a spinner, no timeout, not in the Activity log. */
+  pending: boolean;
+  /** A second, smaller line under the text. */
+  detail: string | null;
 }
 
 /** A button of a notice that runs code of the page. */
@@ -51,6 +55,10 @@ export interface Notice {
   local?: LocalAction | null;
   ms?: number | null;
   onEnd?: (() => void) | null;
+  pending?: boolean;
+  /** The notice takes the place of the open toast of its key, whatever that toast's kind (a pending toast that gets its answer). */
+  replace?: boolean;
+  detail?: string | null;
 }
 
 /** An `info` or `recovery` toast closes after this long (notices.md section 2). */
@@ -120,19 +128,21 @@ export function pushNotice(n: Notice) {
   const kind = kindOf(n);
   const key = n.key || null;
   const at = Date.now();
-  record(n, kind, key, at);
+  if (!n.pending) record(n, kind, key, at);
   // A recovery closes the open error toast of its key, then shows itself.
   let list = kind === "recovery" && key ? toasts.filter((t) => !(t.key === key && t.kind === "error")) : toasts;
-  const same = key ? list.find((t) => t.key === key && t.kind === kind) : undefined;
-  if (same) {
+  const same = key ? list.find((t) => t.key === key && (n.replace || t.kind === kind)) : undefined;
+  if (same && n.replace) {
+    list = [{ ...same, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null, pending: !!n.pending, detail: n.detail ?? null }, ...list.filter((t) => t !== same)];
+  } else if (same) {
     const merged = { ...same, count: same.count + 1, text: n.text, at, sessionId: n.sessionId ?? same.sessionId, action: n.action ?? same.action, local: n.local ?? same.local, ms: n.ms ?? same.ms, onEnd: n.onEnd ?? same.onEnd };
     list = [merged, ...list.filter((t) => t !== same)];
   } else {
-    list = [{ id: next++, key, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null }, ...list];
+    list = [{ id: next++, key, level: n.level ?? "info", kind, text: n.text, count: 1, at, sessionId: n.sessionId ?? null, action: n.action ?? null, local: n.local ?? null, ms: n.ms ?? null, onEnd: n.onEnd ?? null, pending: !!n.pending, detail: n.detail ?? null }, ...list];
   }
   set(list);
   // An error is said once per key in a live session, by the status line of the voice.
-  if (kind === "error" && key && !said.has(key) && voice.active) {
+  if (kind === "error" && key && !n.replace && !said.has(key) && voice.active) {
     said.add(key);
     voice.say(n.text);
   }
@@ -149,6 +159,12 @@ export function dismiss(id: number, ended = true) {
   const gone = toasts.find((t) => t.id === id);
   set(toasts.filter((t) => t.id !== id));
   if (ended) gone?.onEnd?.();
+}
+
+/** Close the open toast of a key (its `onEnd` runs, as for a close button). */
+export function dismissKey(key: string) {
+  const open = toasts.find((t) => t.key === key);
+  if (open) dismiss(open.id);
 }
 
 export function dismissAll() {

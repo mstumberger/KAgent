@@ -8,9 +8,8 @@ import { Badge, Confirm, Toggle } from "../../ui";
 import { useDragList } from "../../dragList";
 import ModelDialog from "./ModelDialog";
 import NotUsed from "./NotUsed";
+import { testModel, useRunning } from "./modelTest";
 import { bareId, contextLabel, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
-
-type TestResult = { ok: boolean; latencyMs: number; error?: { code: string; message: string }; reply?: string; unlocked?: boolean };
 
 export default function ModelList({
   p,
@@ -27,6 +26,7 @@ export default function ModelList({
   run: Run;
   reload: () => void;
 }) {
+  const testing = useRunning();
   const [filter, setFilter] = useState("");
   const [onlyEnabled, setOnlyEnabled] = useState(p.models.length > 15);
   const [askDelete, setAskDelete] = useState<ModelRow | null>(null);
@@ -122,18 +122,18 @@ export default function ModelList({
               <span className="spacer" />
               {!liveOnly && m.details?.kind !== "embedding" && (
                 <button
-                  className="pv-mini"
-                  disabled={busy}
+                  className="pv-mini pv-test"
+                  disabled={busy || testing.has(ref)}
+                  aria-busy={testing.has(ref)}
                   onClick={() =>
-                    void run("Test", async () => {
-                      const r = await api.post<TestResult>(`/api/providers/${p.id}/test`, { modelId: m.id });
-                      if (!r.ok) throw new Error(r.error?.message || r.error?.code || "no reply");
-                      // A free model of OpenCode that answered can be used from now on (it is remembered for the model).
-                      if (r.unlocked) reload();
-                      return `${bareId(m.id)}: ${r.latencyMs} ms, "${(r.reply ?? "").slice(0, 60)}"${r.unlocked ? ". It answered: it can be used now." : ""}`;
+                    // Its own toast shows the result (models.md section 17): not `run`, which would hold every other button.
+                    void testModel(p, m.id).then((r) => {
+                      // A free model of OpenCode that answered can be used from now on (it is remembered for the model); a failure sets the card's last error.
+                      if (r.unlocked || !r.ok) reload();
                     })
                   }
                 >
+                  {testing.has(ref) && <span className="spinner" aria-hidden="true" />}
                   Test
                 </button>
               )}

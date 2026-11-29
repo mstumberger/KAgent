@@ -89,3 +89,9 @@
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 /* The button of a notice (a human check: "Open it"). */
 .toast-action { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--ice); color: var(--ice); }
+/* A notice that waits for its answer (notices.md section 4), and the same ring on a button that waits. */
+.spinner { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spinner-turn 0.8s linear infinite; }
+.toast.pending .toast-icon { color: var(--ice); }
+.toast-detail { color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
+@keyframes spinner-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
