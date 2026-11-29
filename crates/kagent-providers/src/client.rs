@@ -178,7 +178,12 @@ impl ProvidersClient {
                     self.observe(&resolved, status.as_u16(), &headers, &detail);
                     if status.as_u16() == 403 && resolved.model.details.as_ref().is_some_and(|d| d.gated) {
                         // OpenCode's free models answer only inside its own client: the reason is that, never a bad key
-                        // (and nothing here poses as that client).
+                        // (and nothing here poses as that client). A model a test had unlocked is locked again: it stopped answering.
+                        let _ = self.store.update(&resolved.provider.id, |p| {
+                            if let Some(d) = p.models.iter_mut().find(|m| m.id == resolved.model.id).and_then(|m| m.details.as_mut()) {
+                                d.free_answered = Some(false);
+                            }
+                        });
                         anyhow::bail!("{}: this free model answers only from OpenCode's own client, other clients get HTTP 403 (it was not tried as another product)", crate::store::FREE_LOCKED);
                     }
                     if status.as_u16() == 402 && crate::usage::credit::has_credit(&resolved.provider) {

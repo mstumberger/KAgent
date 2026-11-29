@@ -102,3 +102,26 @@ async fn an_error_of_the_class_other_and_a_break_in_the_answer_stay_without_fall
         assert_eq!(r.model.model_refs.lock().unwrap().len(), 1, "{error}: no fallback");
     }
 }
+
+/// v0.0.3: a free model of OpenCode that stopped answering (its 403 locks it again) is a provider failure like any other: the fallback
+/// takes the turn at once (no compaction first, the same 403 would come back) and the notice says why.
+#[tokio::test]
+async fn a_free_model_that_is_refused_again_falls_back_and_says_why() {
+    let refused = "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403 (it was not tried as another product)";
+    let mut r = rig_of(vec![Err(refused.into()), ok()]).await;
+    let notices = turn(&mut r, "hi").await;
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].1, "fake::test is free only inside OpenCode (locked again; Test it in Settings -> Models) - answering with fake::backup");
+    assert_eq!(r.model.model_refs.lock().unwrap().len(), 2, "the fallback answered");
+}
+
+#[tokio::test]
+async fn a_refused_free_model_with_no_fallback_fails_the_turn_with_that_reason() {
+    let refused = "free only inside OpenCode: this free model answers only from OpenCode's own client, other clients get HTTP 403";
+    let cfg = AgentConfig { fallback_model_ref: String::new(), ..common::config() };
+    let r = rig_with(ScriptedModel::scripted(vec![Err(refused.into())]), Arc::new(Mutex::new(Spans::default())), cfg).await;
+    let SendOutcome::Started { handle, .. } = r.agent.send(&r.session, "hi".into(), Default::default()).await.unwrap() else { panic!("a turn starts") };
+    let done = handle.wait().await;
+    assert_eq!(done.status, TurnStatus::Failed);
+    assert_eq!(r.model.model_refs.lock().unwrap().len(), 1, "nothing to fall back to");
+}
