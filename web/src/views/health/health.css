@@ -1,0 +1,27 @@
+/* The Health check tab of System (docs/specs/health.md section 5). */
+.hc { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.hc-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hc-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.hc-head h3 { margin: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.hc-size { font-weight: 700; }
+.hc-count, .hc-conf { color: var(--muted); font-size: 12.5px; }
+.hc-conf-high { color: var(--ok); }
+.hc-conf-low { color: var(--muted); }
+.hc-summary { margin: 8px 0; overflow-wrap: anywhere; }
+.hc-evidence { margin: 0 0 8px; padding-left: 18px; font-size: 12.5px; }
+.hc-evidence code, .hc-cmd code, .hc-unavailable code { overflow-wrap: anywhere; }
+.hc-items { margin: 6px 0; font-size: 12.5px; }
+.hc-items ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.hc-fix { align-self: flex-start; }
+.hc-action { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.hc-cmd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; }
+.hc-cmd pre { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hc-cmd .hint { grid-column: 1 / -1; }
+.hc-cmd-side { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.hc-root { color: var(--danger); font-size: 12px; }
+.hc-result { margin: 10px 0 0; padding: 10px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.hc-error { color: var(--danger); }
+.hc-state { color: var(--muted); }
+.sys-tabs { display: flex; gap: 4px; margin: 4px 0 8px; border-bottom: 1px solid var(--border); }
+.sys-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.sys-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }

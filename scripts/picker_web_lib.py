@@ -228,6 +228,26 @@ def ticket(key, title, state="todo", project="/home/me/code/kagent", **extra):
     return t
 
 
+def health_route(method, path, body):
+    """The health routes of the mock (health.md section 5): CFG["health"] is the report, CFG["health_scan"] the one a scan gives, CFG["health_fix"]
+    the answer of a fix (`output`, and `after`, the report once it ran). Every POST is in CALLS."""
+    if path == "/api/health" and method == "GET":
+        return 200, {"report": CFG.get("health"), "scanning": False}
+    if path == "/api/health/scan" and method == "POST":
+        CALLS.append("POST /api/health/scan")
+        if CFG.get("health_scan_delay"):
+            time.sleep(CFG["health_scan_delay"])
+        CFG["health"] = CFG.get("health_scan") or CFG.get("health")
+        return 200, {"report": CFG.get("health")}
+    if path == "/api/ui/tools/health/call" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        fix = CFG.get("health_fix") or {}
+        if fix.get("after"):
+            CFG["health"] = fix["after"]
+        return 200, {"status": fix.get("status", "ok"), "output": fix.get("output", "done"), "durationMs": 5}
+    return None
+
+
 def tickets_route(method, path, body):
     """The tickets routes of the mock: None when the path is not one, else (status, body). Every change is in CALLS."""
     err = lambda status, message: (status, {"error": {"code": "invalid_input" if status == 400 else "not_found", "message": message}})
@@ -611,6 +631,10 @@ class Mock(BaseHTTPRequestHandler):
             for tid, fields in body.get("tasks", {}).items():
                 next(t for t in r["tasks"] if t["id"] == tid).update(fields)
             return self.send(200, {"ok": True})
+        if path.startswith(("/api/health", "/api/ui/tools/health/")):
+            out = health_route(method, path, body)
+            if out:
+                return self.send(out[0], out[1], "application/json")
         if path.startswith("/api/tickets"):
             out = tickets_route(method, path, body)
             if out:
