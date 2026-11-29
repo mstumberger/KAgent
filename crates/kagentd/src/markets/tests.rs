@@ -36,7 +36,7 @@ pub async fn rig(routes: &[(&str, Reply)]) -> Rig {
     let settings = Arc::new(RwLock::new(Settings::defaults()));
     let clock = Arc::new(FakeClock(AtomicI64::new(T0)));
     let transport = Transport { egress: fake.egress(), user_agent: "KAgent/test".into(), accept: "application/rss+xml".into(), timeout: Duration::from_secs(5) };
-    let markets = Markets::new(settings.clone(), Arc::new(Store::memory().unwrap()), dir.path().to_path_buf(), fetch::Reader { transport }, clock.clone());
+    let markets = Markets::new(settings.clone(), Arc::new(Store::memory().unwrap()), dir.path().to_path_buf(), fetch::Reader { transport }, clock.clone(), Vec::new());
     Rig { markets, clock, fake, dir, settings }
 }
 
