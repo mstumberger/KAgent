@@ -81,7 +81,7 @@ async fn a_live_look_sends_one_jpeg_frame_and_answers_ok() {
     let lock = dir.path().join("locked");
     std::env::set_var("KAGENT_FAKE_LOCKED", &lock);
     let providers = Arc::new(kagent_providers::ProviderStore::load(dir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
-    let screen = crate::screen::Screen::new(providers, Arc::new(OnceLock::new()), dir.path());
+    let screen = crate::screen::Screen::new(providers, Arc::new(OnceLock::new()), dir.path(), Default::default());
     let ctx = |call: &str| {
         let mut ctx = ToolContext::standalone(Duration::from_secs(30), 24_000);
         ctx.call_id = call.into();

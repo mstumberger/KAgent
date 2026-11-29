@@ -26,7 +26,7 @@ mod tests_turn;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]
-mod tests_screen;
+pub(crate) mod tests_screen;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};

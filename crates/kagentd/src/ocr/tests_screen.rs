@@ -15,19 +15,19 @@ use super::screen::UNTRUSTED_SCREEN;
 use super::tool::{Deps, ReadText, ReadTextCell};
 use super::*;
 
-pub(super) fn png() -> Vec<u8> {
+pub(crate) fn png() -> Vec<u8> {
     let img = image::RgbImage::from_fn(40, 30, |x, _| if x % 5 < 2 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) });
     let mut out = Vec::new();
     image::DynamicImage::ImageRgb8(img).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
     out
 }
 
-pub(super) fn lit_json(text: &str) -> String {
+pub(crate) fn lit_json(text: &str) -> String {
     json!({"total_pages": 1, "pages": [{"page": 1, "width": 40.0, "height": 30.0, "text": text, "text_items": [
         {"text": text, "x": 1.0, "y": 2.0, "width": 30.0, "height": 8.0, "font_name": "OCR", "font_size": 8.0, "confidence": 0.98}]}]}).to_string()
 }
 
-pub(super) struct Rig {
+pub(crate) struct Rig {
     pub dir: tempfile::TempDir,
     pub cell: ReadTextCell,
     pub session: String,
@@ -38,7 +38,7 @@ pub(super) struct Rig {
 }
 
 /// `brain`: the base URL of the provider of `chat_model`, or none.
-pub(super) async fn rig(lit_output: &str, brain: Option<&str>) -> Rig {
+pub(crate) async fn rig(lit_output: &str, brain: Option<&str>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let tools = dir.path().join("tools");
     std::fs::create_dir_all(&tools).unwrap();
@@ -96,7 +96,7 @@ impl Rig {
     }
 }
 
-pub(super) fn done() {
+pub(crate) fn done() {
     for v in ["KAGENT_FAKE_SCREENSHOT", "KAGENT_FAKE_LOCKED", "KAGENT_FAKE_WINDOW_AT", "KAGENT_FAKE_DESKTOP"] {
         std::env::remove_var(v);
     }

@@ -12,6 +12,7 @@ use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, Too
 use kagent_providers::ApiType;
 use serde_json::{json, Value};
 
+pub mod find;
 pub mod live;
 pub mod shot;
 
@@ -21,6 +22,8 @@ pub struct Screen {
     /// Set once the daemon's shared settings exist (tools are registered before).
     settings: Arc<std::sync::OnceLock<Arc<std::sync::RwLock<crate::settings::Settings>>>>,
     shots: std::path::PathBuf,
+    /// The OCR service, once the daemon has made it: `find` reads the screen with it.
+    ocr: crate::ocr::tool::ReadTextCell,
 }
 
 /// Capture argv for a target (pure, tested).
@@ -45,12 +48,14 @@ pub fn capture_argv(desktop: kagent_core::platform::Desktop, target: &str, out: 
 }
 
 impl Screen {
-    pub fn new(providers: Arc<kagent_providers::ProviderStore>, settings: Arc<std::sync::OnceLock<Arc<std::sync::RwLock<crate::settings::Settings>>>>, data: &std::path::Path) -> Self {
+    pub fn new(providers: Arc<kagent_providers::ProviderStore>, settings: Arc<std::sync::OnceLock<Arc<std::sync::RwLock<crate::settings::Settings>>>>, data: &std::path::Path, ocr: crate::ocr::tool::ReadTextCell) -> Self {
         Self {
             contract: ToolContract::read_only(
                 "screen",
-                "Look at the user's screen: takes a screenshot (target: window = the active window, monitor = the current monitor, desktop = everything) and asks a vision model `question` about it. Use when the user asks 'can you see it', 'what does this say', 'what is on my screen'. The image is sent to the vision model (asks first).",
+                "Look at the user's screen: takes a screenshot (target: window = the active window, monitor = the current monitor, desktop = everything) and asks a vision model `question` about it. Use when the user asks 'can you see it', 'what does this say', 'what is on my screen'. The image is sent to the vision model (asks first). With action find and `text` it instead returns up to 5 boxes {text, x, y, width, height, confidence} of the lines that hold that text, in screen coordinates, read on this machine: to click a label, pass the centre of a box to the click tool. find NEVER clicks; the click tool asks as every click does. When the Brain is not on this machine find asks first, like a look; never a locked screen or KAgent's own approval cards.",
                 json!({"type":"object","properties":{
+                    "action":{"type":"string","enum":["look","find"],"description":"look (default): ask the vision model about the screen. find: the boxes of `text` on the screen, for the click tool."},
+                    "text":{"type":"string","description":"find: the label or words to find (case-insensitive)."},
                     "target":{"type":"string","enum":["window","monitor","desktop"]},
                     "window":{"type":"string","description":"part of a window title to focus and capture (e.g. Signal); without it 'window' is whatever is focused, often KAgent itself"},
                     "question":{"type":"string","description":"what to look for; default: describe what is shown, including any visible text"}
@@ -61,6 +66,7 @@ impl Screen {
             providers,
             settings,
             shots: data.join("screenshots"),
+            ocr,
         }
     }
 
@@ -69,6 +75,28 @@ impl Screen {
     async fn capture(&self, target: &str, input: &Value, ctx: &ToolContext) -> anyhow::Result<Result<std::path::PathBuf, ToolOutput>> {
         let window = input.get("window").and_then(Value::as_str).unwrap_or("");
         Ok(shot::capture_file(&self.shots, target, window, ctx, 0).await.map_err(ToolOutput::error))
+    }
+
+    /// `action: find` (ocr.md section 11.3): the boxes of a text on the screen, in screen coordinates. It never clicks.
+    async fn find(&self, input: &Value, ctx: &ToolContext) -> ToolOutput {
+        let Some(deps) = self.ocr.get() else { return ToolOutput::error("reading the screen is not available yet") };
+        let text = input.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        if text.is_empty() {
+            return ToolOutput::not_done("find needs `text`: the label or words to find", "give {action: \"find\", text: \"Save\"}");
+        }
+        let target = match crate::ocr::screen::target_of(input, true) {
+            Ok(t) => t,
+            Err(out) => return out,
+        };
+        let window = input.get("window").and_then(Value::as_str).unwrap_or("");
+        let read = match crate::ocr::screen::read_screen(deps, target, window, ctx, &Default::default()).await {
+            Ok(r) => r,
+            Err(out) => return out,
+        };
+        match find::origin(target, read.size, ctx).await {
+            Ok(origin) => ToolOutput::ok(find::render(text, target, &find::boxes(&read.page, read.size, origin, text))),
+            Err(why) => ToolOutput::not_done(&why, "no box is given when the position is not known"),
+        }
     }
 
     /// The live model's look: capture, one JPEG frame (longest side 1024) to the live session, and the answer
@@ -97,6 +125,11 @@ impl Screen {
         let s = self.settings.get()?.read().unwrap();
         cloud_vision_model(&self.providers, &s)
     }
+}
+
+/// `{action: "find"}`: the boxes of a text, not a look of the vision model.
+fn is_find(input: &Value) -> bool {
+    input.get("action").and_then(Value::as_str) == Some("find")
 }
 
 /// The vision model that needs a key (an OpenAI-compatible cloud model): the same choice for the `screen`
@@ -130,11 +163,18 @@ impl Tool for Screen {
     }
     fn assess(&self, input: &Value) -> CallAssessment {
         let target = input.get("target").and_then(Value::as_str).unwrap_or("window");
+        if is_find(input) {
+            let text = input.get("text").and_then(Value::as_str).unwrap_or("").trim();
+            return crate::ocr::screen::assessment(&self.contract, self.ocr.get(), &format!("find \"{text}\" on the {target}"), format!("screen find {target}"));
+        }
         let model = self.vision_model().map(|r| format!("{}::{}", r.provider.id, r.model.id)).unwrap_or_else(|| "no vision model".into());
         CallAssessment::from_contract(&self.contract, format!("screenshot of the {target} sent to {model}"), format!("screen {target}"))
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         // A call of the live model: its frame goes to the live session (vision.md section 3).
+        if is_find(&input) {
+            return Ok(self.find(&input, &ctx).await);
+        }
         if let Some(sink) = live::sink_of(&ctx.call_id) {
             return self.look_live(&input, &ctx, sink).await;
         }
