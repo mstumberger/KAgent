@@ -561,3 +561,10 @@ the work panel and the widget's sheet of `work-windows.md`. `scripts/test-sideba
   at the foot of the list (Projects and Recent alike); the search leaves archived rows out unless its "Archived" filter button is pressed;
   **delete** hides the row, shows an Undo toast for 10 s, and the daemon deletes when the toast ends (`shell.md` section 5).
 - The widget's sessions sheet draws the same list, so it has the same menu.
+
+### Amendment 2026-11-29 (v0.0.3): the Health check is a tab of System
+
+The sidebar keeps its nine views. The health check (`health.md` section 5) is a tab of **System** ("Overview" and "Health check"), not a tenth entry: the
+sidebar, shell and work suites count the entries, and the check belongs next to the Doctor card that scores the machine. `scripts/test-sidebar-web.py` is
+unchanged (168).
+

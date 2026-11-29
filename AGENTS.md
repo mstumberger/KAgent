@@ -58,6 +58,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
 | `docs/specs/workflows.md` | workers and workflows: runs, the implement and review loop, the mailbox, the board (W1 to W3, v0.0.3) |
+| `docs/specs/health.md` | health check and cleanup: collectors, causes, fixes without root, what is never touched (C1, C2) |
 | `docs/specs/agent-loop.md` | the agent loop: enforced rules, tool results as messages, notes into a running turn (v0.0.3) |
 | `docs/specs/mcp-client.md` | KAgent as an MCP client: servers as local commands, their tools through the permission engine (v0.0.3) |
 | `docs/specs/import.md` | import of past sessions of other agents as conversations (v0.0.3) |

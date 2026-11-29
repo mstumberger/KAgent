@@ -14,6 +14,7 @@ pub mod exec;
 pub mod files;
 pub mod focus;
 pub mod hardware;
+pub mod health;
 pub mod kernel;
 pub mod media;
 pub mod message;
@@ -58,7 +59,7 @@ pub fn group_of(name: &str) -> &'static str {
         return mcp_group(name);
     }
     match name {
-        "system_info" | "process_list" | "process_signal" | "disk_info" | "network_info" | "what_changed" | "doctor" => "system",
+        "system_info" | "process_list" | "process_signal" | "disk_info" | "network_info" | "what_changed" | "doctor" | "health" => "system",
         "kernel_info" | "kernel_module" | "sysctl" => "kernel",
         "systemd" | "journal" | "boot_analysis" => "services",
         "read_file" | "list_dir" | "search_files" | "write_file" | "edit_file" => "files",
@@ -127,6 +128,7 @@ fn mcp_group(name: &str) -> &'static str {
 pub fn builtin_registry() -> crate::tool::ToolRegistry {
     let mut r = crate::tool::ToolRegistry::new();
     r.register(std::sync::Arc::new(sys::SystemInfo::new()));
+    r.register(std::sync::Arc::new(health::Health::new()));
     r.register(std::sync::Arc::new(sys::ProcessList::new()));
     r.register(std::sync::Arc::new(sys::ProcessSignal::new()));
     r.register(std::sync::Arc::new(sys::CommandReport::disk()));

@@ -167,6 +167,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/net/devices", get(crate::net::tools::http::devices))
         .route("/net/top", get(crate::net::tools::http::top))
         .route("/net/unblock", post(crate::net::tools::http::unblock))
+        .route("/health", get(crate::health_api::get_last))
+        .route("/health/scan", post(crate::health_api::post_scan))
         .route("/sentinel", get(crate::sentinel::http::status))
         .route("/sentinel/honeytokens", post(crate::sentinel::http::honeytokens))
         .route("/sentinel/rebaseline", post(crate::sentinel::http::rebaseline))

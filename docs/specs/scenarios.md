@@ -924,3 +924,22 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
     tail of its messages, and Stop.
 16. The owner (not verified by the stage agent): `implement-review-coder` on a small change in a test repository, with Claude Code as the
     implementer and a local reviewer.
+
+## S-health Health check and cleanup (health.md)
+1. **[auto]** Parsers on samples (`health/tests.rs`): `coredumpctl` (recorded on the owner's machine, plus the triage of 285 rows), failed units (with and without the bullet), journal
+   usage, docker and podman `system df`, meminfo, `/proc/<pid>/status`, maps, crash report names, the RAM mounts. Collectors on three machines (apt, dnf with podman, pacman without a
+   container tool), without `coredumpctl` ("coredumpctl is not installed", no value), with a failing command (its first line), with "No coredumps found." (a real empty answer).
+2. **[auto]** Grouping (`health/tests_group.rs`): the triage is ONE cause, `crash:jcef_helper`, 285 crashes, 285 x 112 MB, "signal 6 ABRT", "at every login", "5 bursts" and the 2
+   saved-session entries that restore it; one-offs are one low-confidence cause that is not fixable; an empty machine has no cause and no "not available" row; thresholds;
+   leftover folders split into free and held; the three kinds of action.
+3. **[auto]** Fixes (`health/tests_fix.rs`): the card lists what changes and changes nothing; the fix of the triage backs up each edited or removed file next to it, writes a journal
+   entry with an undo, says "not yet confirmed" and re-checks; `undo_change` restores both; a fix whose items are all refused is `not_done`; a cache goes to the trash and back,
+   never over an occupied place.
+4. **[auto]** What is never touched (`health/tests_never.rs`): nothing under the home but a known cache; a dump newer than 7 days only when that exact file is named; a folder a
+   live process holds (cwd or a mapped file) stays; a symlink, another owner's folder, an unknown name and a root that is not RAM are refused and nothing outside is touched; a
+   root program is refused by the runner and no module source can ask for root; the container cause has no no-root part and no command names a volume; there is no fix-all.
+5. **[auto]** `scripts/test-health-web.py`, dark and light: System opens on Overview and has the tab Health check; the states (never scanned, scanning, cards, nothing to fix, not
+   available here); the card (size, count, confidence, evidence); the three kinds of action; Copy; Fix posts the call for that one cause and the report is read again; 700x500.
+6. The owner (not verified by the stage agent): "check my machine" in chat, read the report against what you know, then approve one fix on a real leftover folder and one saved-session
+   entry; undo the session edit from Changes; run the root commands yourself.
+

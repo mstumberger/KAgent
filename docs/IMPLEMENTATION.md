@@ -3731,6 +3731,30 @@ Stage C1 of `plans/mcp-client.md` and stages M1 and M2 of `plans/importer.md` (l
 - **Not built**: `spread`, routes for the live model, a credential's own address, a route inside a route, storing the record, P6 and P7, U4 beyond OpenRouter's credit, Copilot.
 - **Not verified**: no request to any provider was made; the loop's walk ran on the scripted model and the fake clock; the gated run (`KAGENT_IT=1`) passed with
   no failure but whether Ollama answered was not checked. The daemon was not started: the owner's was running, so the web suites ran against the mock and the stand-in.
+### 2026-11-29 - Health check and cleanup, C1 and C2 (`plans/health-cleanup.md`, local; spec `docs/specs/health.md`)
+
+- **One module in the core** (`kagent_core::health`), not the daemon: the tool is registered in `builtin_registry`, so the owner's window, voice, Telegram and `kagentd mcp` all get it. The
+  daemon has two routes only (`health_api.rs`). Collectors take a `Runner` (a command in, `Ran::{Missing, Failed, Out}` out) so a test answers from a recorded sample; the real one
+  (`ExecRunner`) goes through `tools::exec` with `nice -n 19`, 20 s and 512 kB, and refuses any root program before it even looks for the program.
+- **Not available here is a state of a probe**, not an error: `Probe {command, value, unavailable}`. A probe nobody asked for (a fix re-checks one area) has no reason and is not listed.
+  `coredumpctl`'s exit 1 with "No coredumps found." is the one failure that is an answer.
+- **Sizes come from a walk** (`walk.rs`: symlinks never followed, no other filesystem, a deadline), not from `du`, so nothing outside the module is started and a cut walk says "partial".
+- **The three kinds of action are `no_root`, `owner_command` and `not_fixable`** (the plan said "needs root"): the container commands need no root but KAgent still does not run them, so the
+  kind is "the owner runs it". A cause may carry one of each. Core dumps are counted in the crash cause of their program (the dump folder is root-only; `coredumpctl` gives size and state).
+- **Crash pattern** is bursts, not a login time: 3 or more crashes within 3 minutes, at least 2 such bursts covering 80 percent of the crashes. A saved-session entry restores a program when its
+  command has the program's file name or lives in the same folder (the crash handler of the triage is a helper next to the crashing binary).
+- **RAM roots are those that are really RAM** (`/proc/self/mounts`: tmpfs, ramfs). A `/tmp` on disk (Debian, Ubuntu defaults) is not scanned: its leftovers could only be trashed, and the trash
+  is usually on another filesystem, so the move would be refused.
+- **Deletion rules**: caches under the home are a fixed list and go to the freedesktop trash (`trash.rs`, a move to another filesystem is refused, never copied); a RAM-backed leftover
+  must match a pattern, be the owner's folder, not a symlink, held by nobody, directly in the root - checked at the plan and again at execution, with the processes read again.
+  A user crash report is moved to the trash when it is the owner's and older than 7 days, or named in `files`.
+- **Undo**: `restore_file` for edits and removed files (the copy next to the file, `<name>.kagent-bak-<time>`); a new `restore_moved` for the trash; none for a RAM deletion and for
+  `reset-failed` (a display flag), and the card says so. `reversible: false` is shown on the card.
+- **The saved session** is KDE's `~/.config/session/*` groups (removed and renumbered, `count=` set) and the autostart files; GNOME's `saved-session` and "one parent" crash patterns are not read.
+- **The view is a tab of System**, not a tenth sidebar entry (the sidebar, shell and work suites count entries). `picker_web_lib.py` has the health routes of the mock.
+- **Not built**: C3 (the weekly task, thresholds, notices), history of past runs, trend, old kernels, flatpak and snap leftovers, browser caches, the last report across a daemon restart.
+- **Not verified**: no real scan result was acted on and no real cleanup ran; the container, podman and apt/dnf/pacman samples are written from the documented formats (the `coredumpctl` and
+  `systemctl --failed` ones were recorded on this machine); the approval card was not looked at in the live window.
 
 ## F. Progress
 
