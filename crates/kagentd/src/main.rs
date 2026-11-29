@@ -2,6 +2,9 @@
 //! subcommands arrive with their stages (S6 audit, S8 sudoers, S12 mcp).
 
 mod agent_api;
+// The client of the agent routes, shared with the `kagent` binary (used here by `kagentd mcp`).
+#[allow(dead_code)]
+mod agent_cli;
 mod api;
 mod cli;
 mod bots;

@@ -15,6 +15,8 @@ pub mod wrap;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_cli;
+#[cfg(test)]
 mod tests_read;
 #[cfg(test)]
 mod tests_walk;
