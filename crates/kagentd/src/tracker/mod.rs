@@ -1,0 +1,201 @@
+//! The time tracker (time-tracker.md): while the owner has switched it on, a sampler records which window has the focus into
+//! `<data>/tracker.sqlite`. `engine.rs` is one tick of it (the rules, over a `Source` that the tests script), `store.rs` the file,
+//! `source.rs` the desktop, `http.rs` the routes. Off by default; the agent can neither start nor read it.
+
+pub mod engine;
+pub mod http;
+pub mod scope;
+pub mod settings;
+pub mod source;
+pub mod store;
+
+#[cfg(test)]
+mod tests;
+
+use std::sync::{Arc, Mutex, RwLock};
+
+use chrono::{Local, NaiveDateTime};
+use kagent_core::protocol::AgentEvent;
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::sync::broadcast;
+
+use self::engine::{Engine, State};
+use self::source::Source;
+use self::store::Store;
+use crate::settings::Settings;
+
+/// What an activity is (time-tracker.md section 4): work, time outside work (no title), or an excluded application (no title).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Work,
+    Outside,
+    Excluded,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Work => "work",
+            Self::Outside => "outside",
+            Self::Excluded => "excluded",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Self {
+        match word {
+            "outside" => Self::Outside,
+            "excluded" => Self::Excluded,
+            _ => Self::Work,
+        }
+    }
+}
+
+/// One stored activity. Times are unix seconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub id: i64,
+    pub start: i64,
+    pub end: i64,
+    pub kind: Kind,
+    pub app: String,
+    pub title: String,
+    pub project: String,
+    pub folder: String,
+    pub branch: String,
+    /// Always empty in this item: a browser tab's URL needs the extension (time-tracker.md section 1, P7).
+    pub url: String,
+}
+
+/// What a sample says to store: the same thing seen twice is one activity.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Record {
+    pub kind: Option<Kind>,
+    pub app: String,
+    pub title: String,
+    pub project: String,
+    pub folder: String,
+    pub branch: String,
+}
+
+/// Redacts a title before it is stored (the daemon's redaction of secrets).
+pub type Redact = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+pub struct Tracker {
+    pub store: Arc<Store>,
+    settings: Arc<RwLock<Settings>>,
+    engine: tokio::sync::Mutex<Engine>,
+    state: Mutex<State>,
+    events: broadcast::Sender<AgentEvent>,
+    source: Arc<dyn Source>,
+    redact: Redact,
+}
+
+impl Tracker {
+    pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact) -> Arc<Self> {
+        let engine = Engine::new(store.clone());
+        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact })
+    }
+
+    /// `<data>/tracker.sqlite`; in memory (and a warning) when it cannot be opened.
+    pub fn open(data: &std::path::Path, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, redact: Redact) -> Arc<Self> {
+        let store = Store::open(&data.join("tracker.sqlite")).unwrap_or_else(|e| {
+            tracing::warn!("the time tracker keeps its activities in memory only: {e:#}");
+            Store::memory().expect("an in-memory database")
+        });
+        Self::new(Arc::new(store), settings, events, Arc::new(source::Desktop), redact)
+    }
+
+    pub fn config(&self) -> settings::TrackerSection {
+        self.settings.read().unwrap().tracker_config()
+    }
+
+    pub fn state(&self) -> State {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn changed(&self) {
+        let _ = self.events.send(AgentEvent::TrackerChanged);
+    }
+
+    /// One tick at `now` (unix seconds) and `local` (the wall clock): the state, told to the windows when it changed.
+    pub async fn step(&self, now: i64, local: NaiveDateTime) -> State {
+        let cfg = self.config();
+        let tick = self.engine.lock().await.tick(self.source.as_ref(), &cfg, now, local, self.redact.as_ref()).await;
+        let moved = {
+            let mut state = self.state.lock().unwrap();
+            let moved = *state != tick.state;
+            *state = tick.state.clone();
+            moved
+        };
+        if moved {
+            self.changed();
+        }
+        tick.state
+    }
+
+    /// The sampler: one tick every `sampleSec` seconds while the daemon runs. While it is off a tick costs nothing but this wake-up.
+    pub fn start(self: &Arc<Self>) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let now = chrono::Utc::now().timestamp();
+                me.step(now, Local::now().naive_local()).await;
+                let wait = if me.config().enabled { me.config().sample_sec } else { 5 };
+                tokio::time::sleep(std::time::Duration::from_secs(u64::from(wait))).await;
+            }
+        });
+    }
+
+    /// Pauses for `minutes`, or until resumed when none.
+    pub async fn pause(&self, minutes: Option<u32>) {
+        let now = chrono::Utc::now().timestamp();
+        self.engine.lock().await.pause(now, minutes);
+        *self.state.lock().unwrap() = State::Paused;
+        self.changed();
+    }
+
+    pub async fn resume(&self) {
+        self.engine.lock().await.resume();
+        self.changed();
+    }
+
+    /// The activities of a local day (`YYYY-MM-DD`, none: today), titles included: for the owner's own screen.
+    pub fn day(&self, date: Option<&str>) -> Result<Value, String> {
+        let (date, from, to) = day_bounds(date)?;
+        let activities = self.store.between(from, to).map_err(|e| e.to_string())?;
+        Ok(json!({"date": date, "activities": activities}))
+    }
+
+    /// The status as the window reads it: no title, no detail of what is open.
+    pub async fn view(&self) -> Value {
+        let cfg = self.config();
+        let now = chrono::Utc::now().timestamp();
+        let paused = self.engine.lock().await.paused_until(now);
+        let state = if cfg.enabled { self.state() } else { State::Off };
+        let reader = kagent_core::platform::active::reader();
+        json!({
+            "enabled": cfg.enabled,
+            "state": state.word(),
+            "reason": state.reason(),
+            "pausedUntil": paused.map(|p| if p == i64::MAX { Value::String("resumed".into()) } else { json!(p) }),
+            "support": {
+                "reader": match reader { kagent_core::platform::active::Reader::X11 => "x11", kagent_core::platform::active::Reader::GnomeWayland => "gnomeWayland", kagent_core::platform::active::Reader::None => "none" },
+                "note": if reader == kagent_core::platform::active::Reader::None { Value::String(kagent_core::platform::active::why_none(kagent_core::platform::desktop())) } else { Value::Null },
+            },
+        })
+    }
+}
+
+/// A local day as its date text and its unix bounds.
+pub fn day_bounds(date: Option<&str>) -> Result<(String, i64, i64), String> {
+    use chrono::{NaiveDate, TimeZone};
+    let day = match date {
+        Some(d) => NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| format!("date: YYYY-MM-DD, not '{d}'"))?,
+        None => Local::now().date_naive(),
+    };
+    let at = |d: NaiveDate| Local.from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap()).earliest().map(|t| t.timestamp()).ok_or_else(|| "no such local time".to_string());
+    Ok((day.format("%Y-%m-%d").to_string(), at(day)?, at(day.succ_opt().ok_or("no such day")?)?))
+}

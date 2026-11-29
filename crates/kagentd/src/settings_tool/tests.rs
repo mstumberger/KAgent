@@ -298,3 +298,26 @@ async fn the_mcp_section_is_changed_on_the_screen_only() {
     assert!(out.is_error && out.content.contains("changed on the screen only"), "{}", out.content);
     assert!(PROTECTED_KEYS.contains(&"mcp"));
 }
+
+#[tokio::test]
+async fn the_agent_cannot_switch_the_tracker_on_or_read_it() {
+    let h = host();
+    let t = tool(&h);
+    for key in ["tracker.enabled", "tracker.workFolders", "tracker.excludeApps", "tracker.keepDays", "tracker"] {
+        let out = run(&t, json!({"action": "set", "changes": {key: true}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+        assert!(keys::is_protected(key), "{key}");
+    }
+    assert!(!h.settings().tracker_config().enabled, "it stayed off");
+    // A group in one change cannot carry it past the check either.
+    let group = run(&t, json!({"action": "set", "changes": {"tracker": {"enabled": true}}})).await;
+    assert!(group.is_error && !h.settings().tracker_config().enabled, "{}", group.content);
+    // It is not shown by `get`, whole or by key.
+    let all = run(&t, json!({"action": "get"})).await;
+    let v: Value = serde_json::from_str(&all.content).unwrap();
+    assert!(v.get("tracker").is_none(), "{}", all.content);
+    for key in ["tracker", "tracker.enabled", "tracker.workFolders"] {
+        let one = run(&t, json!({"action": "get", "key": key})).await;
+        assert!(one.is_error && one.content.contains("screen only"), "{key}: {}", one.content);
+    }
+}
