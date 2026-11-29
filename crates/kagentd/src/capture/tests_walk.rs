@@ -25,7 +25,7 @@ fn table() -> (Vec<String>, usize) {
 fn the_table_is_read_whole() {
     let (paths, all) = table();
     assert!(paths.len() > 120, "{} paths", paths.len());
-    for sentinel in ["/state", "/settings", "/tickets/{key}", "/memory/{name}/forget", "/approvals/{id}", "/extension/keys/{id}", "/tools/{name}/call", "/stop-all"] {
+    for sentinel in ["/state", "/settings", "/tickets/{key}", "/memory/{name}/forget", "/approvals/{id}", "/extension/keys/{id}", "/ui/tools/{name}/call", "/stop-all"] {
         assert!(paths.iter().any(|p| p == sentinel), "{sentinel}");
     }
     // Outside the table: the calendar callback, `/ws` and `/live` (their own token checks). A new route outside it must be listed here.
