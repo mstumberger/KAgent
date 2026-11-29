@@ -14,11 +14,14 @@ pub mod pins;
 pub mod run;
 pub mod settings;
 pub mod tesseract;
+pub mod tool;
 pub mod unpack;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_tool;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
@@ -250,11 +253,14 @@ pub fn plain(page: &Page) -> String {
 
 /// The type of an image by its first bytes: PNG, JPEG or WebP, else `None`.
 pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
-    match image::guess_format(bytes).ok()? {
-        image::ImageFormat::Png => Some("image/png"),
-        image::ImageFormat::Jpeg => Some("image/jpeg"),
-        image::ImageFormat::WebP => Some("image/webp"),
-        _ => None,
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
     }
 }
 
