@@ -581,3 +581,17 @@ Daemon: each code from fixtures of each API family (401, a missing model, 429, 5
 a switched-off provider, the free-model refusal). Web (`scripts/test-providers-web.py`, dark and light): pending then success and then
 failure with each reason, the 8 s timeout, the key (the same model replaces, another adds), the spinner and the disabled button, the mark, Test
 all with a failing model in the middle and Stop.
+
+## 18. Routes and named credentials (v0.0.3, 2026-11-29)
+
+Spec: `routes.md`. Two additions to the model references of this document:
+
+- A model setting may hold **`route::<name>`** (`chatModel`, `fallbackModel`, `fastModel`, `visionModel`, a conversation's choice, a
+  profile's `model`; not `liveModel`). `resolve` and `usable` answer for the first entry that is usable now; the loop walks the
+  entries over the turn (`routes.md` section 3). Section 5 (the fallback) still holds for a plain `fallbackModel`: it is read as the
+  second entry of a route of two. Its notice names the credential when an entry has one.
+- A provider has **named credentials** (`routes.md` section 4): `providers.json` has `credentials`, a provider row has `credentials: [{name,
+  hasKey}]`, a concrete ref may be `<providerId>#<name>::<modelId>`, and `ProviderStore::resolve` then uses that key. The provider's
+  own `apiKey` stays its default. Deleting a provider deletes its credentials.
+- `kagent_providers::split_ref` is unchanged; `split_account("gemini#work") = ("gemini", Some("work"))`. A provider id never contains
+  `#` or `::`.

@@ -6,6 +6,7 @@ import { api, type ProviderView, type Settings, type Template } from "../../../a
 import { Badge, Confirm, Toggle, type BadgeTone } from "../../ui";
 import Dropdown from "../../Dropdown";
 import { Logo } from "./Catalog";
+import CredentialsBlock from "./CredentialsBlock";
 import ModelList from "./ModelList";
 import { testModel } from "./modelTest";
 import UsageBlock from "./UsageBlock";
@@ -169,6 +170,8 @@ export default function ProviderCard({
           {note.text}
         </div>
       )}
+
+      <CredentialsBlock p={p} reload={reload} />
 
       <UsageBlock p={p} />
 

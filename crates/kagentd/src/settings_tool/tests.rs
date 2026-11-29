@@ -154,6 +154,8 @@ const FREE_KEYS: &[&str] = &[
     "screenWatch.enabled", "screenWatch.defaultMinutes", "screenWatch.everySec",
     // The limits the owner types per provider (usage.md section 3.3): a number KAgent counts against, nothing more.
     "usage.knownLimits",
+    // usage.md section 12: how much of each limit unattended work leaves to the owner; raising it only keeps more for him.
+    "usage.reservePct",
 ];
 
 #[tokio::test]

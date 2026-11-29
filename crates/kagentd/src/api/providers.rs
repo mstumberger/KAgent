@@ -358,5 +358,19 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
 }
 
 pub async fn list_models(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    Ok(super::ok_json(model_lists(&st.providers)))
+    let mut lists = model_lists(&st.providers);
+    lists["routes"] = route_list(&st.settings.read().unwrap());
+    Ok(super::ok_json(lists))
+}
+
+/// The routes as `GET /api/models` lists them for the chooser (routes.md section 8): `{ref, name, job, entries: [{model, credential}]}`.
+pub fn route_list(settings: &Settings) -> Value {
+    Value::Array(
+        settings
+            .routing_config()
+            .routes
+            .into_iter()
+            .map(|(name, r)| json!({"ref": format!("route::{name}"), "name": name, "job": r.job, "entries": r.entries.iter().map(|e| json!({"model": e.model, "credential": e.credential})).collect::<Vec<_>>()}))
+            .collect(),
+    )
 }

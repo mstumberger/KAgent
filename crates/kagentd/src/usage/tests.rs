@@ -214,3 +214,27 @@ fn an_answer_that_reports_its_cost_and_billing_shows_on_the_view() {
     let o = row("ollama");
     assert!(o["today"]["costUsd"].is_null() && o["billedFrom"].is_null() && o["limits"].as_array().unwrap().is_empty(), "a provider that reports nothing shows nothing");
 }
+
+#[test]
+fn a_named_credential_is_counted_and_limited_apart_and_listed_after_its_provider() {
+    let (_d, hub, _rx) = hub();
+    hub.providers.add_credential("gemini", "work", "work-key-ZZZZ-9999").unwrap();
+    let t = at(2026, 11, 28, 9, 30);
+    hub.count_at(t, "gemini", "m", CallSource::Chat, &usage(10, 1));
+    hub.count_at(t, "gemini#work", "m", CallSource::Chat, &usage(500, 50));
+    hub.count_at(t, "gemini#work", "m", CallSource::Task, &usage(500, 50));
+    let v = hub.view_at(t);
+    let rows = v["providers"].as_array().unwrap();
+    assert_eq!(rows.iter().map(|p| p["id"].as_str().unwrap()).collect::<Vec<_>>(), ["gemini", "gemini#work", "ollama"]);
+    assert_eq!((rows[0]["today"]["requests"].as_u64(), rows[1]["today"]["requests"].as_u64(), rows[1]["account"].as_bool(), rows[1]["name"].as_str()), (Some(1), Some(2), Some(true), Some("Google Gemini (work)")));
+    assert!(!v.to_string().contains("ZZZZ"), "a name, never a key");
+    // A credential that was never used and has no limit has no row.
+    hub.providers.add_credential("gemini", "idle", "idle-key").unwrap();
+    assert_eq!(hub.view_at(t)["providers"].as_array().unwrap().len(), 3);
+    // A known limit of the provider is counted against each account on its own.
+    hub.settings.write().unwrap().patch(serde_json::json!({"usage": {"knownLimits": {"gemini": [{"window": "day", "unit": "requests", "total": 10}]}}})).unwrap();
+    let v = hub.view_at(t);
+    let used = |i: usize| v["providers"][i]["limits"][0]["used"].as_u64();
+    assert_eq!((used(0), used(1)), (Some(1), Some(2)));
+    assert_eq!(v["providers"].as_array().unwrap().len(), 4, "the idle credential has a row once it has a limit");
+}

@@ -42,7 +42,8 @@ impl UsageHub {
             return Vec::new();
         }
         let mut out = self.limits.limits(provider, at.with_timezone(&Utc));
-        let known = self.settings.read().unwrap().usage_config().known_limits.get(provider).cloned().unwrap_or_default();
+        // A named credential counts against the provider's known limits on its own (usage.md section 11).
+        let known = self.settings.read().unwrap().usage_config().known_limits.get(kagent_providers::split_account(provider).0).cloned().unwrap_or_default();
         out.extend(known.iter().map(|k| self.known_limit(provider, k, at)));
         out
     }
@@ -64,28 +65,36 @@ impl UsageHub {
     pub fn view_at(&self, at: DateTime<Local>) -> Value {
         let file = self.providers.providers();
         let known = self.settings.read().unwrap().usage_config().known_limits;
-        let rows: Vec<Value> = file
-            .order
-            .iter()
-            .filter_map(|id| file.providers.get(id))
-            .map(|p| {
-                let local = kagent_providers::is_local_url(&p.api.base_url);
-                let limits = self.provider_limits_at(&p.id, local, at);
-                json!({
-                    "id": p.id,
-                    "name": p.name,
-                    "local": local,
-                    "tightest": tightest(&limits),
-                    "limits": limits,
-                    "today": self.counters.totals(&p.id, Window::Day, at),
-                    "month": self.counters.totals(&p.id, Window::Month, at),
-                    "models": self.counters.per_model(&p.id, at),
-                    "knownLimits": known.get(&p.id).cloned().unwrap_or_default(),
-                    "billedFrom": self.billed.lock().unwrap().get(&p.id),
-                    "checkedAt": self.limits.checked(&p.id).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
-                })
+        let row = |id: &str, name: &str, local: bool, account: bool, base: &str| {
+            let limits = self.provider_limits_at(id, local, at);
+            json!({
+                "id": id,
+                "name": name,
+                "account": account,
+                "local": local,
+                "tightest": tightest(&limits),
+                "limits": limits,
+                "today": self.counters.totals(id, Window::Day, at),
+                "month": self.counters.totals(id, Window::Month, at),
+                "models": self.counters.per_model(id, at),
+                "knownLimits": known.get(base).cloned().unwrap_or_default(),
+                "billedFrom": self.billed.lock().unwrap().get(id),
+                "checkedAt": self.limits.checked(id).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
             })
-            .collect();
+        };
+        let mut rows: Vec<Value> = Vec::new();
+        for p in file.order.iter().filter_map(|id| file.providers.get(id)) {
+            let local = kagent_providers::is_local_url(&p.api.base_url);
+            rows.push(row(&p.id, &p.name, local, false, &p.id));
+            // One more row for each named credential that has been used or has a limit (usage.md section 11): a name, never a key.
+            for c in file.credentials.get(&p.id).into_iter().flatten() {
+                let account = format!("{}#{}", p.id, c.name);
+                let seen = self.counters.totals(&account, Window::Month, at).requests > 0 || !self.provider_limits_at(&account, local, at).is_empty();
+                if seen {
+                    rows.push(row(&account, &format!("{} ({})", p.name, c.name), local, true, &p.id));
+                }
+            }
+        }
         json!({ "providers": rows, "speech": self.speech_view_at(at) })
     }
 

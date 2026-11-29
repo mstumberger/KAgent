@@ -69,6 +69,8 @@ export function rolesInUse(ref: string, settings?: Settings): string[] {
 
 /** Why a model cannot take a text job, or null when it can: what the daemon decides for `usable` (models.md section 2). */
 export function unusableWhy(ref: string, providers: ProviderView[]): string | null {
+  // A route is judged entry by entry on its card (routes.md section 9).
+  if (ref.startsWith("route::")) return null;
   const [id, ...rest] = ref.split("::");
   const provider = providers.find((p) => p.id === id);
   const model = provider?.models.find((m) => m.id === rest.join("::"));

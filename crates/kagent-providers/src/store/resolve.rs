@@ -1,0 +1,84 @@
+//! Resolving a model ref: a plain one, one that names a credential, a route (routes.md section 2), and whether a text turn may use it.
+
+use super::{split_account, split_ref, ProviderStore, ResolvedModel, FREE_LOCKED};
+
+impl ProviderStore {
+    /// Resolve `"<providerId>::<modelId>"` into provider + model + full config. The provider part may name a credential
+    /// (`gemini#work::<model>`, routes.md section 4); a route ref (`route::<name>`) answers for its first entry that resolves.
+    pub fn resolve(&self, model_ref: &str) -> anyhow::Result<ResolvedModel> {
+        if let Some(entries) = self.route_entries(model_ref)? {
+            let mut first = None;
+            for r in &entries {
+                match self.resolve_one(r) {
+                    Ok(found) => return Ok(found),
+                    Err(e) => {
+                        first.get_or_insert(e);
+                    }
+                }
+            }
+            return Err(first.unwrap_or_else(|| anyhow::anyhow!("the route in '{model_ref}' has no entry")));
+        }
+        self.resolve_one(model_ref)
+    }
+
+    fn resolve_one(&self, model_ref: &str) -> anyhow::Result<ResolvedModel> {
+        let (part, mid) = split_ref(model_ref).ok_or_else(|| {
+            anyhow::anyhow!("model reference must be <providerId>::<modelId>, got '{model_ref}'")
+        })?;
+        let (pid, credential) = split_account(part);
+        let file = self.file.read().unwrap();
+        let provider = file
+            .providers
+            .get(pid)
+            .ok_or_else(|| anyhow::anyhow!("unknown provider '{pid}' in '{model_ref}'"))?;
+        let model = provider
+            .models
+            .iter()
+            .find(|m| m.id == mid)
+            .ok_or_else(|| anyhow::anyhow!("provider '{pid}' has no model '{mid}'"))?;
+        let config = self.configs(provider, model).1;
+        let mut provider = provider.clone();
+        if let Some(name) = credential {
+            let held = file.credentials.get(pid).and_then(|l| l.iter().find(|c| c.name == name)).ok_or_else(|| anyhow::anyhow!("provider '{pid}' has no credential '{name}'"))?;
+            provider.api_key = held.api_key.clone();
+        }
+        Ok(ResolvedModel { provider, model: model.clone(), config, credential: credential.map(str::to_string) })
+    }
+
+    /// The model a text turn may use: it exists, is enabled, has role `chat`, and its
+    /// provider is enabled (models.md section 2). `None` for anything else. A route: its first entry that can.
+    pub fn usable(&self, model_ref: &str) -> Option<ResolvedModel> {
+        if let Ok(Some(entries)) = self.route_entries(model_ref) {
+            return entries.iter().find_map(|r| self.usable_one(r));
+        }
+        self.usable_one(model_ref)
+    }
+
+    fn usable_one(&self, model_ref: &str) -> Option<ResolvedModel> {
+        let r = self.resolve_one(model_ref).ok()?;
+        (r.provider.enabled && r.model.enabled && r.model.roles.iter().any(|role| role == "chat") && !r.locked()).then_some(r)
+    }
+
+    /// Why `model_ref` cannot answer a text turn, or `None` when it can (it agrees with
+    /// `usable`): "unknown model", "provider switched off", "model switched off" or
+    /// "not a chat model" (picker.md section 3).
+    pub fn unusable(&self, model_ref: &str) -> Option<&'static str> {
+        match self.route_entries(model_ref) {
+            Ok(Some(entries)) => return if entries.iter().any(|r| self.usable_one(r).is_some()) { None } else { Some("no entry of the route can answer") },
+            Err(_) => return Some("unknown model"),
+            Ok(None) => {}
+        }
+        let Ok(r) = self.resolve_one(model_ref) else { return Some("unknown model") };
+        if !r.provider.enabled {
+            Some("provider switched off")
+        } else if !r.model.enabled {
+            Some("model switched off")
+        } else if !r.model.roles.iter().any(|role| role == "chat") {
+            Some("not a chat model")
+        } else if r.locked() {
+            Some(FREE_LOCKED)
+        } else {
+            None
+        }
+    }
+}

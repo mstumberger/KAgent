@@ -278,6 +278,14 @@ impl Settings {
                 }
             }
         }
+        // `{"routing": {"routes": {"name": null}}}` removes that route.
+        if let Some(held) = merged.get_mut("routing").and_then(|r| r.get_mut("routes")).and_then(Value::as_object_mut) {
+            for (name, value) in patch.get("routing").and_then(|r| r.get("routes")).and_then(Value::as_object).into_iter().flatten() {
+                if value.is_null() {
+                    held.remove(name);
+                }
+            }
+        }
         if let Value::Object(m) = &mut merged {
             m.remove("schemaVersion");
         }
@@ -287,6 +295,10 @@ impl Settings {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
         }
         next.validate_sections().map_err(|e| e.to_string())?;
+        // The model settings that name a route name one that exists, of the right job (routes.md section 1): only when this change touches them.
+        if ["routing", "chatModel", "fallbackModel", "fastModel", "visionModel", "liveModel"].iter().any(|k| patch.get(k).is_some()) {
+            crate::routes::settings::check_refs(&next).map_err(|e| format!("invalid settings: {e}"))?;
+        }
         *self = next;
         Ok(())
     }
@@ -332,7 +344,8 @@ impl Settings {
         self.section::<crate::coders::CodersSection>("coders")?.validate()?;
         self.section::<crate::hooks::config::HooksSection>("hooks")?.validate()?;
         self.section::<crate::runs::WorkflowsSection>("workflows")?.validate()?;
-        self.section::<crate::usage::settings::UsageSection>("usage")?.validate()
+        self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
+        self.section::<crate::routes::RoutingSection>("routing")?.validate()
     }
 
     /// settings.startWidget (default true): open the small widget when the daemon starts.

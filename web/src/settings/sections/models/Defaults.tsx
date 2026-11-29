@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import type { ProviderView } from "../../../api";
 import ChooserField from "../../../components/chooser/ChooserField";
 import type { PickerModel } from "../../../picker";
+import { withRoutes, type RouteListed } from "../../../routes";
 import { useStore } from "../../../store";
 import { Field, GroupCard, Row } from "../../ui";
 import { useDraft } from "../../useDraft";
@@ -21,7 +22,7 @@ const PICKS: Pick[] = [
   { label: "Vision", key: "visionModel", none: "(auto: the first Gemini flash model)", hint: 'Reads the screen for "what does this say?"' },
 ];
 
-export default function Defaults({ chat, providers }: { chat: PickerModel[]; providers: ProviderView[] }) {
+export default function Defaults({ chat, providers, routes = [] }: { chat: PickerModel[]; providers: ProviderView[]; routes?: RouteListed[] }) {
   const settings = useStore().state?.settings;
   const { save } = useSettingPatch();
   const [temperature, setTemperature, temperatureDirty] = useDraft({ value: settings?.options?.temperature ?? null });
@@ -33,11 +34,12 @@ export default function Defaults({ chat, providers }: { chat: PickerModel[]; pro
   };
 
   return (
-    <GroupCard title="Defaults" description="Which model does which job. Only a model with the chat role can be chosen; one that cannot be used says why.">
+    <GroupCard title="Defaults" description="Which model does which job. Only a model with the chat role can be chosen; one that cannot be used says why. A route (below) can be chosen like a model.">
       {PICKS.map(({ label, key, none, hint }) => {
         const current = settings?.[key] ?? "";
         // The vision job offers only models that read images (the daemon refuses the others).
-        const models = key === "visionModel" ? chat.filter((m) => m.config.supportsImage) : chat;
+        // A route of the job comes first (routes.md section 9): `vision` routes for the vision job, `chat` routes for the others.
+        const models = withRoutes(key === "visionModel" ? chat.filter((m) => m.config.supportsImage) : chat, routes, key === "visionModel" ? "vision" : "chat");
         const why = current ? unusableWhy(current, providers) : null;
         const keptHint = (ref: string) => unusableWhy(ref, providers) ?? (key === "visionModel" ? "does not read images" : "not in the list");
         return (

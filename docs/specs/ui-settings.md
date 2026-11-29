@@ -48,6 +48,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Basics | `appearance` | Appearance | Theme: auto (follows the system's light or dark setting; the default when the browser has no choice stored), dark or light. The switch at the foot of the sidebar goes through light, dark and auto. The page carries the theme in use as `data-theme` and the choice as `data-theme-pref` (`web/src/theme.ts`; v0.0.2) | S19 |
 | Basics | `models` | Models | The Providers page as it is (provider list, catalog, models, roles) plus "Roles" (fallback, vision, fast) and "Advanced" (reasoning level, max output tokens, temperature, max iterations, approval timeout) | S19 |
 | Basics | `local-models` | Local models | `local-models.md` section 4: the machine, the recommended models per job, downloads through Ollama (after Models) | S47 |
+| Basics | `usage` | Usage | `usage.md` section 13: the range, the totals, the bars by day, the table by provider and model, the limits now, the export (v0.0.3, after Local models) | P4 |
 | Basics | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
 | Basics | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
 | Basics | `desktop` | Desktop and apps | Editor, project folders | S19 |
@@ -325,3 +326,24 @@ Specs: `mcp-client.md` section 7, `import.md` section 6. Both are pages of the g
   "Open the first imported conversation". The chat shows a banner for an imported conversation (source, date, how many messages, that it
   is history and a new message is a normal turn).
 
+
+## 18. Routes, credentials and the Usage page (v0.0.3, 2026-11-29)
+
+Specs: `routes.md` section 9, `usage.md` section 13, `chooser.md` section 7.
+
+- **Settings -> Models** gets a card **Routes** after Defaults (`sections/models/RoutesCard.tsx`): a block for each route (name, job, `route::<name>`, Delete
+  route after a question) with its entries in order, each with the model and its provider (and the key's name), a state chip (ready, cooling, out, kept for you, no key,
+  switched off) with the reason in the daemon's words, a key by name when its provider holds some (a select: "Default key" and the names), Up, Down and Remove,
+  "Add a model..." (the chooser) and "New route" (a name, a job, a first model, Create route; a name that is held or has a bad character says so and Create stays
+  off). Each change is one `PUT /api/settings {"routing": ...}`. The card says the rule: it is for reliability and for keys that are the owner's; KAgent does not create
+  accounts or rotate identities to multiply a free quota. The menu has 21 pages.
+- The provider card gets **Credentials** (`CredentialsBlock.tsx`) before the Usage block: the names with "key stored", Remove (a question; a refusal that a route
+  names it is shown) and "Add credential", a dialog whose first line is the rule in one sentence, a name, a key (a password field) and Add credential. The key is sent once and
+  is nowhere on the page afterwards.
+- The known limits of the Usage block are editable in place: a total that is changed and left (or Enter) is saved with the rest of the provider's list when the list is valid;
+  a new row, a unit and a window still go with Save limits.
+- **Settings -> Usage** (`sections/Usage.tsx`, `settings/usage/`): the range (Today, 7 days, 30 days, Month with a picker of the last 13 months), the totals, the bars by day
+  (Requests or Tokens, stacked by who used it, plain SVG), the table, the limits now, Export CSV and Export JSON, and the loading, empty and error states. Deep link
+  `#view=settings&section=usage`, `/settings/usage`; `ui show` takes `usage`.
+- Verified by `scripts/test-routes-web.py` (105 checks) and `scripts/test-usage-page-web.py` (139 checks); screenshots in `/tmp/kagent-v003-routes-shots/` and
+  `/tmp/kagent-v003-usage-page-shots/`.
