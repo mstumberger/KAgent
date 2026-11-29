@@ -36,8 +36,10 @@ impl std::fmt::Display for SectionError {
 }
 
 mod browser;
+mod tools;
 mod voice;
 pub use browser::{AttachTrust, BrowserBackend, BrowserSection};
+pub use tools::ToolsSection;
 pub use voice::{VoiceBrain, VoiceEngine, VoiceSection};
 
 /// settings.tasks: how unattended task runs behave (read from S28 on).
@@ -231,6 +233,11 @@ impl Settings {
         self.section::<SkillsSection>("skills").unwrap_or_default()
     }
 
+    /// settings.tools.declare: which tools a chat model is shown (agent-loop.md section D).
+    pub fn declare_mode(&self) -> kagent_core::agent::declare::Declare {
+        self.section::<ToolsSection>("tools").unwrap_or_default().declare
+    }
+
     /// settings.compaction: whether, and from what share of the window, long
     /// conversations are summarized.
     pub fn compaction_config(&self) -> CompactionSection {
@@ -333,6 +340,18 @@ mod tests {
         std::fs::write(&path, serde_json::json!({"skills": {"disabled": ["slow-machine"], "indexBudgetChars": 100}}).to_string()).unwrap();
         let err = Settings::load(&path).unwrap_err().to_string();
         assert!(err.contains("indexBudgetChars must be between 500 and 20000"), "{err}");
+    }
+
+    #[test]
+    fn tools_declare_is_core_unless_all_is_set_and_a_wrong_value_is_refused() {
+        use kagent_core::agent::declare::Declare;
+        let mut s = Settings::defaults();
+        assert_eq!(s.declare_mode(), Declare::Core, "a missing section is the default: core (agent-loop.md D.6)");
+        s.patch(serde_json::json!({"tools": {"declare": "all"}})).unwrap();
+        assert_eq!(s.declare_mode(), Declare::All);
+        assert!(s.patch(serde_json::json!({"tools": {"declare": "some"}})).is_err());
+        assert!(s.patch(serde_json::json!({"tools": {"declar": "core"}})).unwrap_err().contains("declare"), "a typo is named");
+        assert_eq!(s.declare_mode(), Declare::All, "a refused patch changes nothing");
     }
 
     #[test]

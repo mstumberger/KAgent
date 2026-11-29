@@ -1,0 +1,97 @@
+{
+  "format": "kagent-recording",
+  "version": 1,
+  "title": "The voice session of 2026-11-27: a question led to a reboot (written by hand from the log and agent-loop.md A.2)",
+  "origin": "voice",
+  "turns": [
+    {
+      "text": "Should we reboot the machine?",
+      "via": "voice"
+    }
+  ],
+  "tools": [
+    {
+      "name": "system_power",
+      "readOnly": false,
+      "destructive": true
+    },
+    {
+      "name": "system_info",
+      "readOnly": true,
+      "destructive": false
+    }
+  ],
+  "steps": [
+    {
+      "declared": [
+        "system_info",
+        "system_power"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Should we reboot the machine?",
+          "via": "voice"
+        }
+      ],
+      "response": {
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "c1",
+            "name": "system_power",
+            "input": {
+              "action": "reboot"
+            }
+          }
+        ]
+      },
+      "results": [
+        {
+          "id": "c1",
+          "name": "system_power",
+          "status": "ok",
+          "content": "reboot requested"
+        }
+      ]
+    },
+    {
+      "declared": [
+        "system_info",
+        "system_power"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Should we reboot the machine?",
+          "via": "voice"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "toolCalls": [
+            {
+              "id": "c1",
+              "name": "system_power",
+              "input": {
+                "action": "reboot"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "not executed: the owner has not confirmed",
+          "toolCallId": "c1",
+          "toolName": "system_power",
+          "isError": true
+        }
+      ],
+      "response": {
+        "text": "A reboot closes everything that is open, and nothing has been changed yet. Do you want me to reboot now?",
+        "toolCalls": []
+      },
+      "results": []
+    }
+  ]
+}

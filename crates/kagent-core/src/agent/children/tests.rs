@@ -41,9 +41,9 @@ fn the_job_is_preceded_by_the_parents_digest_when_there_is_one() {
 fn render_says_how_a_child_is_and_what_it_answered() {
     // agents.md section 3: `[Agent "<description>" <done|failed|cancelled> in 42 s]`.
     let child = view(ChildStatus::Done);
-    let done = End { status: ChildStatus::Done, seconds: 42, output: "  The answer.  ".into(), error: None, detail: String::new() };
+    let done = End { status: ChildStatus::Done, seconds: 42, output: "  The answer.  ".into(), error: None, detail: String::new(), returned: None };
     assert_eq!(render(&child, Some(&done), 100), "[Agent \"disk usage\" done in 42 s]\nagent c1, profile disk-audit\nThe answer.\n");
-    let failed = End { status: ChildStatus::Failed, seconds: 3, output: String::new(), error: Some("no chat model selected".into()), detail: String::new() };
+    let failed = End { status: ChildStatus::Failed, seconds: 3, output: String::new(), error: Some("no chat model selected".into()), detail: String::new(), returned: None };
     assert_eq!(render(&child, Some(&failed), 100), "[Agent \"disk usage\" failed in 3 s]\nagent c1, profile disk-audit\nerror: no chat model selected\n");
     assert!(render(&child, Some(&End { output: String::new(), ..done.clone() }), 100).contains("(it gave no answer)"), "a child that ended without an answer says so");
     // The output is cut at the limit, in characters, and says where to get more.
@@ -61,7 +61,7 @@ fn render_says_how_a_child_is_and_what_it_answered() {
 #[test]
 fn a_subagent_has_its_groups_read_only_and_no_tools_over_subagents() {
     // A profile with groups keeps its tools and loses the tools over subagents.
-    let groups = Restriction { groups: Some(vec!["system".into(), "agent".into()]), read_only: false, child: true, worker: false };
+    let groups = Restriction { groups: Some(vec!["system".into(), "agent".into()]), read_only: false, child: true, worker: false, planner: false };
     for tool in ["system_info", "todo_write", "plan_exit", "task_output"] {
         assert!(groups.allows(tool), "{tool} is in its groups");
     }
@@ -82,6 +82,19 @@ fn a_subagent_has_its_groups_read_only_and_no_tools_over_subagents() {
 }
 
 #[test]
+fn a_planner_has_ask_but_neither_is_offered_nor_may_call_report_progress() {
+    let planner = Restriction { groups: None, read_only: true, child: true, worker: true, planner: true };
+    let implementer = Restriction { planner: false, ..planner.clone() };
+    assert!(planner.allows("ask") && !planner.allows("report_progress"), "the planner has no task to report on");
+    assert!(implementer.allows("ask") && implementer.allows("report_progress"));
+    let children = Children::default();
+    children.restrict("p", planner);
+    let call = crate::tool::CallAssessment::from_contract(&crate::tool::ToolContract::read_only("x", "x", json!({})), String::new(), String::new());
+    assert!(children.refusal("p", "report_progress", &call).is_some_and(|r| r.contains("write the plan")), "hidden and refused");
+    assert_eq!(children.refusal("p", "ask", &call), None);
+}
+
+#[test]
 fn the_turns_a_parent_ran_on_its_own_are_counted_from_the_end() {
     let m = |role: Role, text: &str, via: Via| match role {
         Role::Assistant => Message::assistant(text.to_string(), vec![]).with_via(via),
@@ -95,7 +108,7 @@ fn the_turns_a_parent_ran_on_its_own_are_counted_from_the_end() {
     assert_eq!(auto_turns(&with_owner), 0);
     assert_eq!(auto_turns(&[]), 0);
     // A task's result is delivered by the runner: its session is not woken.
-    let mut task = SessionMeta { id: "t".into(), title: String::new(), created_at: Utc::now(), updated_at: Utc::now(), message_count: 0, origin: SessionOrigin::Task, parent: None, summary: None, summary_upto: None, todo: Vec::new(), planning: false, approved_plan: None, model: None, reasoning_level: None, project: None, pinned: false, images_notice_shown: false, archived: false, renamed: false, coder: None, imported: None };
+    let mut task = SessionMeta { id: "t".into(), title: String::new(), created_at: Utc::now(), updated_at: Utc::now(), message_count: 0, origin: SessionOrigin::Task, parent: None, summary: None, summary_upto: None, todo: Vec::new(), planning: false, approved_plan: None, model: None, reasoning_level: None, project: None, pinned: false, images_notice_shown: false, archived: false, renamed: false, coder: None, imported: None, task: None, record_for_tests: false };
     assert!(!interactive(&task));
     task.origin = SessionOrigin::Chat;
     assert!(interactive(&task));

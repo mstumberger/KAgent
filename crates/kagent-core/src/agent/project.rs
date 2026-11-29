@@ -78,6 +78,18 @@ impl Agent {
         .await
     }
 
+    /// Switch "Record for tests" on or off for session `id` (agent-loop.md G.2). Off keeps what was recorded until the export or the
+    /// deletion of the conversation; a conversation of a subagent cannot record.
+    pub async fn set_record_for_tests(&self, id: &str, on: bool) -> anyhow::Result<SessionMeta> {
+        self.change_meta(id, |meta| {
+            if meta.origin == SessionOrigin::Subagent {
+                anyhow::bail!("the session of a subagent is not in the list: it cannot be recorded");
+            }
+            Ok(std::mem::replace(&mut meta.record_for_tests, on) != on)
+        })
+        .await
+    }
+
     /// The owner chose a title for session `id` (shell.md section 5): trimmed and joined on one line by the caller; the automatic titles never replace it.
     pub async fn set_title(&self, id: &str, title: &str) -> anyhow::Result<SessionMeta> {
         self.change_meta(id, |meta| {

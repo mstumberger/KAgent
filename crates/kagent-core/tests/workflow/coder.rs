@@ -117,6 +117,10 @@ async fn a_coder_implements_a_task_through_the_same_loop_and_its_card_shows_what
     // The job: the goal and the task, as a subagent implementer is given them, and the rules of a coder.
     let job = fake.started.lock().unwrap().remove(0);
     assert!(job.text.contains("build the thing") && job.text.contains("T1") && job.text.ends_with(kagent_core::agent::children::JOB_RULES), "{}", job.text);
+    // The coder step is briefed with the same template as every worker (agent-loop.md F.2): the task, what done means, the fixed
+    // shape of what to return, and then the rules of a coder.
+    assert!(job.text.contains("Goal: Your task T1: build the thing") && job.text.contains("What done means (each line is checkable):\n- ") && job.text.contains("End your final answer with these four parts"), "{}", job.text);
+    assert!(job.text.find("What to return:").unwrap() < job.text.find(kagent_core::agent::children::JOB_RULES).unwrap());
     assert_eq!((job.profile.name.as_str(), job.project.as_path()), ("claude-edit", std::fs::canonicalize(&w.project).unwrap().as_path()));
     // The coder is a worker of the run: a child of the run's session, shown with its tool, its action, its files and its tail.
     let workers = w.workers(&run.id);

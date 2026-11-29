@@ -11,12 +11,19 @@ mod speech;
 mod diff;
 mod gitref;
 mod tickets;
+#[cfg(test)]
+mod tool_catalog;
 mod background_api;
 mod compact_api;
 mod credentials_api;
 mod rounded;
 mod routes;
 mod tasks;
+mod task_api;
+mod recording_api;
+mod replay_cli;
+#[cfg(test)]
+mod replay_tests;
 mod todo_api;
 mod screen;
 mod screen_watch;
@@ -156,6 +163,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        "replay" => replay_cli::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         other => cli::run(other),
     }
 }
@@ -275,6 +283,9 @@ async fn run() -> anyhow::Result<()> {
     // Workflow runs (workflows.md): the tools reach the engine through this handle.
     let workflow_access = kagent_core::tools::workflow::WorkflowAccess::default();
     workflow_access.register(&mut registry);
+    // `tool_search` (agent-loop.md section D): finds the tools a model is not shown.
+    let search_access = kagent_core::tools::discover::SearchAccess::default();
+    search_access.register(&mut registry);
     let background = kagent_core::tools::background::Background::shared();
     registry.register(Arc::new(kagent_core::tools::tasktools::TaskOutput::new(background.clone())));
     registry.register(Arc::new(kagent_core::tools::tasktools::TaskStop::new(background)));
@@ -489,6 +500,15 @@ async fn run() -> anyhow::Result<()> {
             fast_model_ref: if providers_for_compaction.usable(&s.fast_model).is_some() { s.fast_model.clone() } else { String::new() },
         }
     }));
+
+    // "Record for tests" (agent-loop.md G.2): where the recordings of the conversations that switched it on are written.
+    agent.set_recorder(Arc::new(kagent_core::recording::Recorder::new(paths.data.join("recordings"))));
+    // Which tools a chat model is shown (agent-loop.md section D).
+    {
+        let settings = settings_arc.clone();
+        agent.set_declare_source(Arc::new(move || settings.read().unwrap().declare_mode()));
+    }
+    search_access.attach(&agent);
 
     // Who reads the images of a message (vision.md section 2).
     agent.set_vision_source(image_readers::source(settings_arc.clone(), providers.clone()));

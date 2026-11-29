@@ -7,6 +7,7 @@ pub mod background;
 pub mod change;
 pub mod coders;
 pub mod desktop;
+pub mod discover;
 pub mod display;
 pub mod editor;
 pub mod exec;
@@ -72,7 +73,7 @@ pub fn group_of(name: &str) -> &'static str {
         "coder_run" => "coders",
         "agent_run" | "agent_wait" | "agent_stop" | "agent_list" | "agent_tell" | "task_output" | "task_stop" => "agent",
         // Settings by chat or voice (tools.md section 19a, voice-control.md).
-        "settings" | "local_models" | "usage" | "tickets" => "agent",
+        "settings" | "local_models" | "usage" | "tickets" | "tool_search" => "agent",
         // Workflow runs (tools.md section 31, workflows.md section 5).
         "workflow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "report_progress" | "ask" => "agent",
         // Memory and earlier conversations (tools.md section 18).

@@ -34,6 +34,8 @@ export interface SessionMeta {
   archived?: boolean;
   /** The owner chose the title: the automatic ones do not replace it. */
   renamed?: boolean;
+  /** "Record for tests" is on for this conversation (agent-loop.md G.2). */
+  recordForTests?: boolean;
   /** The conversation was imported from another tool (import.md section 3): its first `messages` stored messages are the import. */
   imported?: { source: string; sourceId: string; label: string; messages: number; importedAt: string } | null;
 }
@@ -85,6 +87,16 @@ export function putTitle(id: string, title: string): Promise<SessionMeta> {
 /** Archive or unarchive a session; the answer is the meta. 409 while it runs. */
 export function putArchive(id: string, archived: boolean): Promise<SessionMeta> {
   return api.put(`/api/sessions/${id}/archive`, { archived });
+}
+
+/** Switch "Record for tests" (agent-loop.md G.2); the answer is the meta. */
+export function putRecording(id: string, on: boolean): Promise<SessionMeta> {
+  return api.put(`/api/sessions/${id}/recording`, { on });
+}
+
+/** The recording of a conversation, redacted; the owner's own words only with `ownerText` (the owner confirmed). 404 while nothing was recorded. */
+export function getRecording(id: string, ownerText: boolean): Promise<unknown> {
+  return api.get(`/api/sessions/${id}/recording${ownerText ? "?confirm=owner-text" : ""}`);
 }
 
 export function putPin(id: string, pinned: boolean): Promise<SessionMeta> {

@@ -55,6 +55,7 @@ impl TurnConfig {
             permission_mode: &mode,
             now: chrono::Local::now(),
             brain: &brain,
+            declare_core: s.declare_mode() == kagent_core::agent::declare::Declare::Core,
         });
         // The model's own output limit is the only source: `options.maxOutputTokens` is no longer read (models.md section 6).
         let fallback = self.providers.usable(&s.fallback_model);

@@ -128,6 +128,8 @@ pub fn select_tools(advertised: Vec<ToolSpec>, mode: VoiceBrain, groups: &[Strin
         out.extend(
             advertised
                 .into_iter()
+                // `tool_search` is for the chat model: the live model's set is fixed (agent-loop.md D.1).
+                .filter(|t| t.name != kagent_core::tools::discover::TOOL_NAME)
                 .filter(|t| t.name == SETTINGS_TOOL || t.name == SCREEN_TOOL || groups.iter().any(|g| g == kagent_core::tools::group_of(&t.name)))
                 .map(|t| if t.name == SCREEN_TOOL { crate::screen::live::live_spec() } else { t }),
         );
@@ -322,6 +324,18 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
 mod tests {
     use super::*;
     use kagent_core::protocol::Usage;
+
+    /// agent-loop.md D.1: the live model keeps its own fixed set; `tool_search` is for the chat model.
+    #[test]
+    fn tool_search_is_not_offered_to_the_live_model() {
+        let spec = |name: &str| ToolSpec { name: name.into(), description: "d".into(), input_schema: serde_json::json!({"type": "object"}) };
+        let advertised = vec![spec("todo_write"), spec("tool_search"), spec("settings")];
+        for mode in [VoiceBrain::Live, VoiceBrain::Auto] {
+            let tools = select_tools(advertised.clone(), mode, &["agent".to_string()]);
+            let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
+            assert!(names.contains(&"todo_write") && !names.contains(&"tool_search"), "{mode:?}: {names:?}");
+        }
+    }
 
     fn card(summary: &str, strong: bool) -> Card {
         Card { strong, summary: summary.into() }

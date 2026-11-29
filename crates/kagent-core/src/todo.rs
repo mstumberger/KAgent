@@ -192,7 +192,8 @@ impl TodoWrite {
                         "status":{"type":"string","enum":["pending","in_progress","completed"],"description":"default: pending"},
                         "priority":{"type":"string","enum":["high","medium","low"],"description":"default: medium"}
                     }}},
-                    "mode":{"type":"string","enum":["replace","add"],"description":"replace (default): the items are the whole list; add: they are put after the items already there"}
+                    "mode":{"type":"string","enum":["replace","add"],"description":"replace (default): the items are the whole list; add: they are put after the items already there"},
+                    "note":{"type":"string","maxLength":300,"description":"optional: a decision and why, or something to keep for later (kept in the task file of a long job)"}
                 }}),
             ),
             access,
@@ -206,6 +207,9 @@ struct WriteArgs {
     items: Vec<TodoItemInput>,
     #[serde(default)]
     mode: WriteMode,
+    /// A decision and why, or something to keep, for the task file (agent-loop.md E.4).
+    #[serde(default)]
+    note: Option<String>,
 }
 
 #[derive(Deserialize, Default, PartialEq, Eq)]
@@ -261,6 +265,11 @@ impl Tool for TodoWrite {
             WriteMode::Add => before.iter().map(TodoItemInput::from).chain(args.items).collect(),
         };
         let stored = agent.set_todo(&ctx.session_id, items).await.map_err(|e| explain(&e, &ctx.session_id));
+        if let (Ok(_), Some(note)) = (&stored, args.note.as_deref()) {
+            if let Err(e) = agent.add_task_note(&ctx.session_id, note).await {
+                tracing::warn!("task note not kept: {e:#}");
+            }
+        }
         Ok(match stored {
             Ok(items) => {
                 // An empty list is a clear the model asked for: nothing to warn about.

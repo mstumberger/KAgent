@@ -68,6 +68,6 @@ fn print_sudoers() {
 }
 
 pub fn usage() {
-    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp | import]");
+    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp | import | replay <recording.json>]");
     std::process::exit(2);
 }

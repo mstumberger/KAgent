@@ -1,7 +1,7 @@
 // The actions of the sidebar (sidebar.md section 5.6): the folder and the pin of a session,
 // the projects it offers, and its own state. It writes through the store's `patch` and is
 // read through `useStore`; what the browser remembers goes to `prefs.ts`.
-import { getProjects, putPin, putProject, type SessionMeta } from "../../sessionApi";
+import { getProjects, putPin, putProject, putRecording, type SessionMeta } from "../../sessionApi";
 import { applyMeta, deleteSession, getStore, newSession, openSession, patch, setView } from "../../store";
 import type { View } from "../../nav";
 import { notify } from "../toasts";
@@ -74,6 +74,15 @@ export async function setPinned(id: string, pinned: boolean) {
     applyMeta(id, await putPin(id, pinned));
   } catch (e) {
     notify(`${pinned ? "Not pinned" : "Not unpinned"}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Switch "Record for tests" for a conversation; a refusal is a notice. */
+export async function setRecording(id: string, on: boolean) {
+  try {
+    applyMeta(id, await putRecording(id, on));
+  } catch (e) {
+    notify(`Recording not changed: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
