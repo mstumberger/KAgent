@@ -320,7 +320,8 @@ async fn run() -> anyhow::Result<()> {
     let browser = Arc::new(browser::Browser::from_settings(&paths.data, &settings));
     registry.register(browser.clone());
     let settings_cell = Arc::new(std::sync::OnceLock::new());
-    registry.register(Arc::new(screen::Screen::new(providers.clone(), settings_cell.clone(), &paths.data)));
+    let read_text_cell: ocr::tool::ReadTextCell = Default::default();
+    registry.register(Arc::new(screen::Screen::new(providers.clone(), settings_cell.clone(), &paths.data, read_text_cell.clone())));
     // The web tools (web.md): they read settings.search from the same cell.
     let web = Arc::new(web::Web::new(settings_cell.clone(), &paths.config, &paths.data, events.clone()));
     // A reader browser left by a daemon that crashed holds the profile: end it before anything is read (web.md section 8).
@@ -356,7 +357,6 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(media::image::CreateImage::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::CreateAudio::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::Transcribe::new(media_cell.clone())));
-    let read_text_cell: ocr::tool::ReadTextCell = Default::default();
     registry.register(Arc::new(ocr::tool::ReadText::new(read_text_cell.clone())));
     // Memory (memory.md): one store for the prompt, the tools and the API. The tools read the
     // settings from the cell the screen tool uses, set once the settings are loaded.

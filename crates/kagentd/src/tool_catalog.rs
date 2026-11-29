@@ -54,7 +54,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     registry.register(Arc::new(browser::Browser::from_settings(&data, &settings)));
     let cell: web::SettingsCell = Arc::new(OnceLock::new());
     let _ = cell.set(Arc::new(RwLock::new(settings.clone())));
-    registry.register(Arc::new(screen::Screen::new(providers.clone(), cell.clone(), &data)));
+    registry.register(Arc::new(screen::Screen::new(providers.clone(), cell.clone(), &data, Default::default())));
     let web = Arc::new(web::Web::new(cell.clone(), &config, &data, events.clone()));
     registry.register(web.fetch_tool());
     registry.register(web.search_tool());

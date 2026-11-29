@@ -51,7 +51,6 @@ pub fn target_of(input: &Value, desktop: bool) -> Result<&'static str, ToolOutpu
 /// What a capture was read as: the page, and the size of the picture in pixels.
 pub struct Read {
     pub page: Page,
-    #[allow(dead_code)] // `screen find` reads it
     pub size: (u32, u32),
 }
 
