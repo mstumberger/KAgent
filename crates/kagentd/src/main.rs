@@ -616,6 +616,7 @@ async fn run() -> anyhow::Result<()> {
     let _ = local_models_cell.set(local_models.clone());
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
+    agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
     let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())? });
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),

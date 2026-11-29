@@ -11,6 +11,7 @@ pub mod install;
 pub mod lit;
 pub mod locations;
 pub mod pins;
+pub mod reader;
 pub mod run;
 pub mod settings;
 pub mod tesseract;
@@ -22,6 +23,8 @@ mod tests;
 mod tests_install;
 #[cfg(test)]
 mod tests_tool;
+#[cfg(test)]
+mod tests_turn;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
