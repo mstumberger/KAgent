@@ -6,13 +6,18 @@ import Markdown from "./Markdown";
 import { AgentNote } from "./AgentsCard";
 import MessageImages from "./MessageImages";
 import { countRender } from "../perfCount";
+import ArtifactCard from "./ArtifactCard";
+import "./artifact.css";
+import { splitMarkers } from "../artifacts";
 import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
 
-export function ToolCard({ m }: { m: Message }) {
+export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | null }) {
   const [open, setOpen] = useState(false);
   const kind = toolResultKind(m.content, m.isError);
+  // The files a tool made (media.md section 2): a card each under the call, always shown, never part of the output text.
+  const { markers, text } = splitMarkers(m.content);
   const isError = kind === "error";
-  return (
+  const card = (
     <div className={`tool-card ${isError ? "tool-error" : ""} tool-${kind} ${open ? "open" : ""}`}>
       <button className="tool-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`tool-mark ${kind === "ok" ? "ok" : kind === "error" ? "bad" : kind === "shown" ? "info" : "warn"}`} aria-hidden="true" />
@@ -20,7 +25,18 @@ export function ToolCard({ m }: { m: Message }) {
         <span className="tool-state">{TOOL_RESULT_LABEL[kind]}</span>
         <span className="tool-toggle">{open ? "hide output" : "output"}</span>
       </button>
-      {open && <pre className="tool-body">{m.content.slice(0, 4000)}</pre>}
+      {open && <pre className="tool-body">{text.slice(0, 4000)}</pre>}
+    </div>
+  );
+  if (markers.length === 0) return card;
+  return (
+    <div className="tool-with-artifacts">
+      {card}
+      <div className="tool-artifacts">
+        {markers.map((marker) => (
+          <ArtifactCard key={marker.id} sessionId={sessionId ?? null} marker={marker} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -43,7 +59,7 @@ function DaemonNote({ m }: { m: Message }) {
 /** Memoised by its props: a stored message is drawn once and again only when its object changes (ui-performance.md section 3.1). */
 export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }: { m: Message; streaming?: string; thinking?: string; sessionId?: string | null }) {
   countRender("Bubble");
-  if (m.role === "tool") return <ToolCard m={m} />;
+  if (m.role === "tool") return <ToolCard m={m} sessionId={sessionId} />;
   const isUser = m.role === "user";
   const via = (m as { via?: string }).via;
   // What a subagent or a background task reported to the session (agents.md sections 3 and 4):
