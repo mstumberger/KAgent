@@ -9,6 +9,7 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use walk::when;
 pub use settings::RoutingSection;
 
 use std::collections::{HashMap, VecDeque};
@@ -28,6 +29,20 @@ const COOL_MAX_SECS: i64 = 30 * 60;
 const LOG_MAX: usize = 500;
 
 pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
+/// Why an account is not asked now, from its limits (routes.md section 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    /// `out`, or `kept for you` (the reserve, for unattended work).
+    pub state: &'static str,
+    pub text: String,
+    pub until: Option<DateTime<Utc>>,
+}
+
+/// The limits' say: the usage hub.
+pub trait Gate: Send + Sync {
+    fn blocked(&self, account: &str, unattended: bool, now: DateTime<Utc>) -> Option<Blocked>;
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Cool {
@@ -54,6 +69,7 @@ pub struct RouteBook {
     cool: Mutex<HashMap<String, Cool>>,
     log: Mutex<VecDeque<Record>>,
     clock: Clock,
+    pub(super) gate: RwLock<Option<Arc<dyn Gate>>>,
 }
 
 impl RouteBook {
@@ -63,11 +79,16 @@ impl RouteBook {
 
     /// With a clock of its own (the tests', and nothing else).
     pub fn with_clock(settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, clock: Clock) -> Arc<Self> {
-        Arc::new(Self { settings, providers, cool: Mutex::new(HashMap::new()), log: Mutex::new(VecDeque::new()), clock })
+        Arc::new(Self { settings, providers, cool: Mutex::new(HashMap::new()), log: Mutex::new(VecDeque::new()), clock, gate: RwLock::new(None) })
     }
 
     pub(super) fn now(&self) -> DateTime<Utc> {
         (self.clock)()
+    }
+
+    /// The limits decide, from now on, which entries are out (U3).
+    pub fn set_gate(&self, gate: Arc<dyn Gate>) {
+        *self.gate.write().unwrap() = Some(gate);
     }
 
     /// Install the route source of the providers (routes.md section 2): `route::<name>` resolves to the entries as ordered now.

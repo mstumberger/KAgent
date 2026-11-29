@@ -2,6 +2,7 @@
 //! reports to, and the view behind `GET /api/usage`, here; the routes in `http.rs`.
 
 mod credit;
+mod gate;
 pub mod http;
 pub mod limits;
 pub mod settings;
@@ -13,6 +14,8 @@ mod view;
 mod tests;
 #[cfg(test)]
 mod tests_credit;
+#[cfg(test)]
+mod tests_gate;
 #[cfg(test)]
 mod tests_limits;
 #[cfg(test)]
