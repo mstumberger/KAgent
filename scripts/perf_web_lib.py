@@ -175,7 +175,8 @@ async def one_run(env):
     out["switch_away_ms"] = round(sw[0], 1)
     out["switch_back_ms"] = round(sw[1], 1)
     out["switch_back_settled_ms"] = round(sw[2], 1)
-    out["errors"] = [e for e in page.errors if "recording" not in e][:3]
+    # The pictures of the history are placeholders on purpose: the mock has no bytes for them (404).
+    out["errors"] = [e for e in page.errors if "recording" not in e and "/images/" not in e][:3]
     return out
 
 
