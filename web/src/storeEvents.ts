@@ -5,6 +5,7 @@ import { quiet } from "./router/quiet";
 import { events, type AgentEvent } from "./events";
 import { notify, pushNotice } from "./components/toasts";
 import { refreshWatch } from "./screenWatch";
+import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
 import { onBackgroundTask } from "./components/work/state";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
@@ -107,6 +108,9 @@ export function handleEvent(ev: AgentEvent) {
       // Only the daemon says whether a watch runs: any state but `watching` is the end.
       set({ watch: ev.watch && ev.watch.state === "watching" ? ev.watch : null });
       break;
+    case "trackerChanged":
+      void refreshTracker();
+      break;
     case "notice":
       pushNotice(ev);
       break;
@@ -134,6 +138,7 @@ export function init() {
   events.start(api.wsUrl);
   void refreshState();
   void refreshWatch();
+  void refreshTracker();
   void refreshSkills();
   void refreshModels(true);
   void readUsage();

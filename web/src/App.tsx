@@ -14,6 +14,7 @@ import ResizeEdges from "./components/ResizeEdges";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Toasts from "./components/Toasts";
 import WatchChip from "./components/WatchChip";
+import TrackerChip from "./components/TrackerChip";
 import SidePane from "./components/work/SidePane";
 import { usePane } from "./components/work/state";
 import { voice } from "./voice/controller";
@@ -164,6 +165,7 @@ export default function App() {
           </button>
         )}
         <WatchChip />
+        <TrackerChip />
         <VoiceChip />
       </header>
       <div className="shell">

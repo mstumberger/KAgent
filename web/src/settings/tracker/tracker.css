@@ -1,0 +1,86 @@
+/* The page "Time tracker" (time-tracker.md section 9). */
+.trk-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.trk-lines {
+  width: 100%;
+  min-height: 84px;
+  font-family: var(--mono, monospace);
+  font-size: 12.5px;
+  resize: vertical;
+}
+.trk-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.trk-days label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.trk-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.trk-times input {
+  width: 96px;
+}
+.trk-blocks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.trk-block > button.trk-head {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 96px 76px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 7px 10px;
+}
+.trk-block .trk-kind {
+  color: var(--dim);
+}
+.trk-ticket {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.trk-acts {
+  list-style: none;
+  margin: 4px 0 0 12px;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--rim-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.trk-act {
+  display: grid;
+  grid-template-columns: 96px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.trk-act .trk-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .trk-block > button.trk-head {
+    grid-template-columns: 1fr auto;
+  }
+  .trk-act {
+    grid-template-columns: 1fr auto;
+  }
+}
