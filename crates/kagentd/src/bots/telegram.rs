@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, SystemTime};
 
 use kagent_core::audit::AuditLog;
@@ -109,6 +109,8 @@ pub struct Bot {
     clock: Arc<dyn Clock>,
     config_dir: PathBuf,
     inner: Mutex<Inner>,
+    /// Market watch, when the daemon has it: the commands `/markets` and `/events` and the buttons of its alerts.
+    pub(super) markets: OnceLock<Arc<dyn crate::markets::port::MarketsPort>>,
 }
 
 impl Bot {
@@ -122,7 +124,12 @@ impl Bot {
             clock,
             config_dir,
             inner: Mutex::new(Inner { turns: RateLimiter::new(TURNS_PER_MINUTE, Duration::from_secs(60)), strangers: Some(strangers), ..Default::default() }),
+            markets: OnceLock::new(),
         })
+    }
+
+    pub fn set_markets(&self, port: Arc<dyn crate::markets::port::MarketsPort>) {
+        let _ = self.markets.set(port);
     }
 
     /// The audit log, the event stream and the redactor of the daemon.

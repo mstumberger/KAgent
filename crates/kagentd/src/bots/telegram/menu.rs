@@ -77,12 +77,24 @@ impl Bot {
             Command::Alerts => self.show_list(chat, "alerts", 0, None).await,
             Command::Tickets => self.show_list(chat, "tickets", 0, None).await,
             Command::Doctor => self.doctor_message(chat).await,
+            Command::Markets => self.market_message(chat, true).await,
+            Command::Events => self.market_message(chat, false).await,
             Command::Ticket(text) => self.add_ticket(chat, &text).await,
             Command::Unknown(name) => {
                 self.say(chat, &format!("I do not know /{name}.")).await;
                 self.show_menu(chat).await;
             }
         }
+    }
+
+    /// `/markets` and `/events`: what market watch says, or why it cannot (bots.md section 11).
+    async fn market_message(&self, chat: i64, watchlist: bool) {
+        let text = match self.markets.get() {
+            Some(port) if watchlist => port.watchlist_text(),
+            Some(port) => port.events_text(),
+            None => "Market watch is not running.".to_string(),
+        };
+        self.say(chat, &text).await;
     }
 
     async fn status_message(&self, chat: i64, paired: Option<&Pairing>) {

@@ -63,7 +63,7 @@ impl Env for RealEnv {
 }
 
 /// Plays raw 16-bit mono PCM on the default output: `paplay` (PulseAudio or PipeWire), else `aplay`.
-async fn play(pcm: &[u8], rate: u32) -> bool {
+pub(crate) async fn play(pcm: &[u8], rate: u32) -> bool {
     use tokio::io::AsyncWriteExt;
     let rate_arg = format!("--rate={rate}");
     let rate_plain = rate.to_string();

@@ -53,6 +53,7 @@ impl Markets {
                 changed.push(id);
             }
         }
+        self.announce().await;
         let _ = self.store.prune(self.clock.now());
         changed
     }

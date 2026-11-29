@@ -103,6 +103,9 @@ pub fn validate(rules: &[UrgencyRule]) -> Result<(), String> {
         if r.id.trim().is_empty() || r.id.len() > 40 || !seen.insert(r.id.clone()) {
             return Err(format!("rule id \"{}\" is empty, too long or repeated", r.id));
         }
+        if !super::guard::forbidden(&r.note).is_empty() {
+            return Err(format!("rule \"{}\": the note uses a word KAgent does not use (will, should buy, should sell, safe, guaranteed)", r.id));
+        }
         if r.note.len() > 200 || r.types.len() > 20 {
             return Err(format!("rule \"{}\": a note is at most 200 characters and 20 types", r.id));
         }
