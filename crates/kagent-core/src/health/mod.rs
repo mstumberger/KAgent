@@ -3,6 +3,7 @@
 //! backup and a journal entry). Nothing here runs root.
 
 pub mod collect;
+pub mod disk;
 pub mod fix;
 pub mod fix_exec;
 pub mod group;

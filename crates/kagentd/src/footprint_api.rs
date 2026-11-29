@@ -27,6 +27,7 @@ pub fn report(window_pid: Option<u32>) -> Value {
     }
     json!({
         "build": if cfg!(debug_assertions) { "debug" } else { "release" },
+        "idle": kagent_core::idle::idle_now(),
         "daemon": me, "window": window, "spawns": spawns, "budgets": budgets, "checks": checks,
     })
 }
@@ -70,7 +71,7 @@ pub fn render(r: &Value) -> String {
         Some(w) => out += &format!("  app window: {:.0} MB, {:.1} s of CPU, {} processes\n", w["memoryBytes"].as_f64().unwrap_or(0.0) / 1_048_576.0, w["cpuSecs"].as_f64().unwrap_or(0.0), w["processes"]),
         None => out += "  app window: none\n",
     }
-    out += "Budgets:\n";
+    out += &format!("  idle flag: {}\nBudgets:\n", if r["idle"].as_bool() == Some(true) { "idle" } else { "active" });
     for c in r["checks"].as_array().into_iter().flatten() {
         out += &line(c);
         out.push('\n');

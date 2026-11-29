@@ -1,7 +1,11 @@
 //! Watchers and alerts (docs/specs/alerts.md). Rules produce hits; the manager applies
 //! thresholds, dedupe and cooldown, stores alerts, notifies, and feeds the UI/audit.
 
+pub mod cadence;
+pub mod hwmon;
 mod investigate;
+pub mod units;
+
 pub use investigate::prompt as investigation_prompt;
 pub mod rules;
 pub mod sources;

@@ -51,6 +51,7 @@ pub fn not_found(msg: impl Into<String>) -> HttpError {
 }
 
 async fn host_check(req: Request, next: Next) -> Response {
+    kagent_core::idle::activity_for_path(req.uri().path());
     let ok = req
         .headers()
         .get(axum::http::header::HOST)
