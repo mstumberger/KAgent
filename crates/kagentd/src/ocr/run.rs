@@ -73,7 +73,18 @@ impl Program {
     pub async fn run_with(&self, timeout: Duration, cap: usize) -> Result<Vec<u8>, RunError> {
         let mut cmd = Command::new(&self.path);
         cmd.args(&self.args).env_clear().envs(self.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| RunError::Spawn(e.kind().to_string()))?;
+        // A program written a moment ago can be "busy" while another thread's fork still holds its write handle (ETXTBSY): try again shortly.
+        let mut tries = 0;
+        let mut child = loop {
+            match cmd.spawn() {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(26) && tries < 20 => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                Err(e) => return Err(RunError::Spawn(e.kind().to_string())),
+            }
+        };
         let mut out = child.stdout.take().expect("piped");
         let mut err = child.stderr.take().expect("piped");
         let said = tokio::spawn(async move { drain(&mut err).await });

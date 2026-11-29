@@ -86,6 +86,10 @@ pub struct Agent {
     recorder: Mutex<Option<Arc<crate::recording::Recorder>>>,
     /// Who reads images for a Brain (`vision.rs`).
     vision: Mutex<Option<vision::VisionSource>>,
+    /// The text of images read on this machine, when the daemon has OCR (`vision.rs`).
+    local_reader: Mutex<Option<Arc<dyn vision::LocalReader>>>,
+    /// What was read locally, by `<session>:<image>`: `None` is "could not be read".
+    local_read: Mutex<std::collections::HashMap<String, Option<vision::LocalText>>>,
     /// The daemon's routes (`routes.rs`).
     routes: Mutex<Option<Arc<dyn routes::Routes>>>,
     /// Descriptions made for an image that was not stored with one, by `<session>:<image>`.
@@ -119,6 +123,8 @@ impl Agent {
             found: Mutex::new(std::collections::HashMap::new()),
             recorder: Mutex::new(None),
             vision: Mutex::new(None),
+            local_reader: Mutex::new(None),
+            local_read: Mutex::new(std::collections::HashMap::new()),
             routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
             callers: Default::default(),

@@ -85,6 +85,10 @@ fn check_changes<'a>(input: &'a Value, view: &Value) -> Result<&'a Map<String, V
         if is_protected(key) {
             return Err(format!("{key}: this setting is changed on the screen only"));
         }
+        // ocr.md section 10.6: the agent can make images more private (textOnly), never less.
+        if key == "vision.images" && path_get(view, key).and_then(Value::as_str) == Some("textOnly") && changes[key].as_str() != Some("textOnly") {
+            return Err(format!("{key}: this setting is changed on the screen only (it is textOnly now: pictures never leave the machine, and only the owner lets them leave again)"));
+        }
         if path_get(view, key).is_none() {
             let near = nearest(key, &known, 3);
             return Err(format!("unknown setting '{key}'; the nearest are: {}", near.join(", ")));
