@@ -184,6 +184,7 @@ first three are done first.
   groups it by cause with the evidence, fixes what needs no root after approval with
   a backup and an undo, and shows the exact commands for what needs root. It never
   runs `sudo` and never deletes a folder a process still uses.
+  Built: C1 and C2 on `v0.0.3-b` (`docs/specs/health.md`: collectors, causes, the Health check tab of System, fixes without root with a backup and an undo); C3 (weekly task) not built.
 - [ ] A model library: every graphics card counted (one, several, or with part of a
   model in RAM), a list of models that fit this machine plus the owner's own list,
   search of Hugging Face with a dialog of the model's details and files, download
