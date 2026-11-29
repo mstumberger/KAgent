@@ -92,3 +92,11 @@ routes, `visionModel` offers `vision` routes), the subagent profile (`chat` rout
   default active group when the value is none.
 - Files: `web/src/routes.ts` (the types, `routeRows`, `withRoutes`), `data.ts` (`ROUTES_GROUP`, the order of the groups), `ModelColumn.tsx`.
 - Verified by `scripts/test-routes-web.py`.
+
+## 8. Makes images (v0.0.3, X1; `media.md`)
+
+`GET /api/models` has the list `image`, and every row `makes` and `accepts` (kinds). The chips gain **Makes images** (`makes-images`): on a
+model whose `makes` holds `image`. It is shown only where some model of the list makes images (the image job of Defaults), so the lists of
+chat models keep their five chips. Settings -> Models -> Defaults has the field **Image model** (`imageModel`): the models of the `image`
+list, no route, a none row, and a current value that cannot be used stays as the row with "does not make images". The search also finds
+`makes`, `images` and `picture` on such a model.

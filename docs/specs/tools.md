@@ -700,3 +700,21 @@ Spec: `health.md`.
 
 Every answer is sealed: it ends with `Based on: <what>. Not advice.` and contains none of the words will, should buy, should sell, safe, guaranteed outside a quoted headline (`markets.md` section 1). It never trades, never fetches
 and never gives a forecast. Off: it says market watch is off. Registered by the daemon like `time` (a cell) and listed in `group_of` with `settings` (`markets.md` section 8).
+
+## 36. Media (group `media`, on for chat, off for voice by default; v0.0.3, X3 and X4; `media.md`)
+
+Three mutating tools, risk medium, side effect network. Every result is an Artifact of the conversation (`media.md` section 2): the result ends
+with one `::artifact{...}` line per artifact, which the transcript draws as a card; the model gets the ids, never the bytes.
+
+- `create_image {prompt, size?, n? (1 to 4), from?}`: pictures with the model in `imageModel`. A cloud provider asks the first time in each
+  conversation (the card names the provider, the model, the estimate when `details.imagePrice` is known, and shows the prompt in full),
+  every time from voice and from Telegram; "This session" covers later images of the same model. A local provider (loopback, private or
+  link-local address) asks for nothing. Results: `made 2 images, shown to the owner.` + markers; `partly done: 1 of 2 made ...`; `not done:` with the
+  provider's own reason, and for a content refusal `<Provider> refused the prompt (<reason>)` with "change the request; do not try to get
+  around the refusal". A URL in an answer is fetched through the web guard (cap 8 MB, 20 s); from a local provider only from its own host.
+- `create_audio {text, voice?}`: speech through the text-to-speech provider of `voice-providers.md` (1 to 1500 characters), kept as an
+  audio artifact (MP3, or WAV when the server has no MP3). Not played by itself. A hosted provider has a fixed list of voices (another is
+  refused with the list); a local server may have any. Asks like `create_image` when the provider is not local.
+- `transcribe {audio, language?}`: an audio artifact of the conversation through the speech-to-text provider; answers `Transcript (language:
+  en):` and the text, and `Low confidence: ...` when the provider heard little. Asks like `create_image` when the provider is not local.
+- All three count in `usage` (the image under the provider and model, speech and transcription under `voice:<id>`).

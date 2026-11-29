@@ -722,3 +722,14 @@ their own; the section is protected, so the `settings` tool cannot touch it).
 | POST `/api/markets/refresh` | | `{ran, changed}`; a pass now (the 5 minute rule per feed and the budgets of the sources still hold); `{ran: false}` while off |
 
 An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title, ts}], assets, tags, classes, types, opinion, urgency, rule, why, numbers, kind: "news"|"price", alerted, held, told}`.
+
+## 19. Artifacts and the image job (v0.0.3, `media.md`)
+
+- `POST /api/sessions/:id/artifacts`: multipart field `file`, audio only (WAV, MP3, OGG, WebM, M4A, FLAC; images go to `/images`); answers the
+  artifact `{id, kind, mime, bytes, width?, height?, seconds?, madeBy: {provider, model}, prompt?, at, name?}`. 404 for no session, 413 over 24 MB,
+  415 for another type, 409 when the conversation holds 200 artifacts.
+- `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, bearer token). `GET .../meta`: the JSON above.
+- `POST /api/sessions/:id/artifacts/:artifactId/telegram`: sends the file to the paired chat (`sendPhoto`, `sendVoice` for OGG and MP3,
+  else `sendDocument`); only the owner's click calls it. 409 when no chat is paired, 502 with Telegram's reason when it refuses.
+- `GET /api/models` has `image` and the fields `makes`, `accepts`, `imagePrice`; `GET /api/providers` the capability fields of `models.md` section 19;
+  `PUT /api/settings` takes `imageModel`.

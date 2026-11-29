@@ -3860,6 +3860,33 @@ Items: "Footprint" (R1, R2, R3; R4, R5 and R6 are not built) and "A Disk page" o
 - **Not verified:** the owner's window (WebKitGTK), a real long conversation, a real model's pace. The other views still re-render on any store change
   other than a streamed piece (see TODO).
 
+### 2026-11-29: models of every kind, X1 to X4 (v0.0.3, `specs/media.md`; plan `plans/multimedia-models.md`, local)
+
+- **Decisions.** (1) The owner's `capabilities` on a row are a patch (every key optional), and the effective value is the owner's, else the
+  provider's list (`details.inputs`, `details.outputs`), else the id rules, else text to text; `inheritedCapabilities` is the same with nothing
+  the owner set, so the dialog can send only a difference. (2) `roles` stays a stored list (every reader of it is unchanged) and is derived: `chat`
+  is text in and text out (a chat model of the list, for a listed row, unless the owner set the outputs), `live` is a live model by its id, `image` is
+  `image` among the outputs. A `roles` change by the API pins `chat` and `live` (`rolesPinned`); `image` is never pinned. (3) The migration is schema
+  version 4, in memory at the load like version 2: a row whose stored `chat` and `live` differ from the derived ones is pinned as it was. It runs before the
+  OpenCode merge of version 3 for an older file. The test loads a stored file of schema 3 (rows of the id table, of the owner's own choices, and
+  of the recorded OpenCode and OpenRouter lists) and asserts every row keeps its roles and gains at most `image`, only where it makes images, and that a second load
+  does not move. (4) The dialog sends `roles` only when the owner changed the chips, or every save would pin the model; the "image" switch of Accepts
+  is the "Accepts images" switch. (5) Artifacts: a folder beside the images (`<id>.artifacts`), the rules of images for pictures and a 24 MB cap for audio;
+  a tool result carries a marker line `::artifact{id kind w h}` per artifact (the same line is the card's reserved box, and the model reads the id), so nothing
+  in the message type, the compaction or the loop changed; the card is drawn under the call by `ToolCard`. (6) `imageModel` is protected from the
+  `settings` tool: it decides where prompts go. (7) A local provider (loopback, private or link-local address by `is_local_url`) is the local endpoint:
+  no card, no estimate, a URL in its answer is fetched only from its own host; the cloud one asks the first time in each conversation (`ask_first`) and its
+  rule key is `create_image <ref>`, so "This session" covers the same model. (8) `response_format` is not sent (the gpt-image models refuse it); `b64_json` and `url`
+  answers are both read. (9) The audio upload is a button beside the paperclip and a drop on the conversation, not the paperclip itself: the vision suite pins
+  the paperclip's `accept`. The composer adds `[audio file <id>, <s> s: <name>]` to the message.
+- **Tests.** providers: the modalities of the recorded lists, the effective capabilities by source, derived roles, the migration; the image adapter's bodies,
+  answers and error classes (documentation fixtures, marked). Core: the artifact store (limits, 415, 413, the cap of 200, delete with the session). Daemon: the artifact routes
+  and Telegram, the image, speech and transcription tools end to end against fake servers on loopback (approval, allowance, estimate, guard, partial results,
+  counters), the `imageModel` check. Web: `scripts/test-media-web.py` (101 checks, dark and light, 1200x820 and 340x460); the nine suites of the item still pass
+  (perf 39, loop 91, vision 117, chooser 112, providers 123, picker 106, work 233, sidebar 168, shell 122).
+- **Not verified:** no picture, speech or transcript was really made (no request went to any provider, with or without a key, and no local image server was run);
+  the shapes of the OpenAI image endpoints are from documentation; the owner's window (WebKitGTK); Telegram's real `sendPhoto`.
+
 ## F. Progress
 
 - [x] S0 compile drafts
