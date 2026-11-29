@@ -18,6 +18,7 @@ import Picks, { type PicksActions } from "../local-models/Picks";
 import { downloadsApi, libraryApi, type Download, type LibraryFile, type LibraryView } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
 import type { Actions } from "../local-models/Row";
+import OcrCard from "../ocr/OcrCard";
 import "../local-models/local-models.css";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -249,6 +250,7 @@ export default function LocalModels({ title, description }: SectionProps) {
           </GroupCard>
         </>
       )}
+      <OcrCard />
       {openRepo && (
         <ModelDialog
           repo={openRepo.view}

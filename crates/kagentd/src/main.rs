@@ -53,6 +53,7 @@ mod mcp_client;
 mod memory;
 mod net;
 mod notify;
+mod ocr;
 mod paths;
 mod model_api;
 mod plan_api;
@@ -126,6 +127,8 @@ pub struct AppState {
     pub calendar: Arc<calendar::Calendar>,
     /// Recommended local models and their downloads (local-models.md).
     pub local_models: Arc<local_models::LocalModels>,
+    /// Local OCR (ocr.md section 10): the engines, their install and the read.
+    pub ocr: Arc<ocr::Ocr>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
     /// The routes (routes.md): which models a turn may use now.
@@ -350,6 +353,8 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(media::image::CreateImage::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::CreateAudio::new(media_cell.clone())));
     registry.register(Arc::new(media::audio::Transcribe::new(media_cell.clone())));
+    let read_text_cell: ocr::tool::ReadTextCell = Default::default();
+    registry.register(Arc::new(ocr::tool::ReadText::new(read_text_cell.clone())));
     // Memory (memory.md): one store for the prompt, the tools and the API. The tools read the
     // settings from the cell the screen tool uses, set once the settings are loaded.
     let memory = Arc::new(
@@ -609,6 +614,10 @@ async fn run() -> anyhow::Result<()> {
         tokio::spawn(async move { lm.stop_leftover_server().await });
     }
     let _ = local_models_cell.set(local_models.clone());
+    let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
+    ocr.connect(local_models.clone(), events.clone());
+    agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
+    let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())? });
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
         events.clone(),
@@ -656,6 +665,7 @@ async fn run() -> anyhow::Result<()> {
         bots,
         calendar,
         local_models,
+        ocr,
         usage,
         routes: route_book,
         speech,

@@ -423,6 +423,17 @@ Spec: `local-models.md`. Same transport, auth and error shape as section 3.
 | DELETE `/api/local-models/pull/:id` | | 204: stops the running pull (Ollama keeps the partial layers, a later pull resumes), takes a queued one out of the queue, or dismisses a failed row |
 | DELETE `/api/local-models/:id` | | 204: removes an installed model of the list from Ollama and its row from the Ollama providers |
 
+Local OCR (`ocr.md` section 10.4), same transport and auth:
+
+| Route | Body | Answer |
+|---|---|---|
+| GET `/api/ocr` | | `{engine, images, canRead, ocria: {state, installed, step, progress, error, sizeMb, licence, licenceSummary, licenceUrl}, tesseract: {installed, version, slv, slvInSystem, tessdata: {state, progress, error, installed, sizeMb}}}`; `state` is `notInstalled`, `downloading`, `paused`, `installing`, `installed` or `failed`; `licence` is the text of the model's `LICENSE` once it is on disk |
+| POST `/api/ocr/install` | `{what: "ocria"\|"tessdata", licenceAccepted?}` | 202 `{what}`; 400 for `ocria` without `licenceAccepted: true`; 409 when it is installed, being installed or the daemon runs on the test seam |
+| DELETE `/api/ocr/:what` | | 204 (`ocria` or `tessdata`) |
+| POST `/api/ocr/read` | multipart field `image` (PNG, JPEG or WebP, 20 MB) | the page: `{text, markdown?, lines: [{text, bbox, confidence}], width, height, engine, ms, lowConfidence, note?, plain}`; 409 when no engine is installed, 415 for another type, 413 over the limit |
+
+The event `ocrChanged` (no fields) says to read `GET /api/ocr` again. The files come down as downloads of the group `ocr` in `GET /api/local-models/downloads`.
+
 `Recommended` is the entry of `config/local-models.json` (`id`, `name`, `jobs`, `sizeMb`, `vramMb`, `context`, `tools`,
 `languages`, `note`, `engine`) plus `downloadable` (false for speech to text), `fit` (`fits`, `tight`, `tooBig`, `slow`),
 `fitNote` (null, or "<n> MB are in use by other programs at the moment" when the model needs more than is free now),

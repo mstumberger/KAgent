@@ -29,6 +29,12 @@ KAgent a picture, and in `live` voice the model that talks never sees the screen
 
 For a turn whose message has images:
 
+0. Local OCR first, when an engine is installed and `vision.images` is not `picture` (`ocr.md` section 10.6): `textFirst` gives the text read here
+   to the Brain as `[image 1, text read locally by <engine>: ...]` (fenced as untrusted data) for an image with 5 or more lines, and still sends
+   the pixels when the Brain reads images; `textOnly` gives only the text, the pixels are never sent to the Brain or to `visionModel`, and an
+   image with no readable text becomes `[image 1: no text could be read locally; pictures are not uploaded (Settings -> Local models -> OCR)]`.
+   The text is stored with the image (`description`, `readBy: "local:<engine>"`) so it is read once. With `picture` (the default) steps 1 to 3
+   below are all that runs.
 1. The Brain reads them itself when its resolved config has `supportsImage` (the
    adapters send image parts: `openai_chat` `image_url` data URLs, `anthropic` `image`
    blocks, `ollama` `images`).
