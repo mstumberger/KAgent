@@ -453,6 +453,41 @@ already existed is only switched on. Nothing is made the Brain or anything else.
 `localModelsChanged` carries the whole `pulls` list: at every change of state, and while a download runs at most twice a second.
 A window reads `GET /api/local-models` again when a pull leaves the list (the installed models changed).
 
+### 9.1 The model library (`local-models.md` sections 8 to 14)
+
+`GET /api/local-models` also answers `gpus` (every card, in order), `vramSumMb`, `ramFreeMb`, `modelsDir`
+(`{path, setting, isDefault, exists, freeMb}`), `runtimes.llamaServer` (`{installed, path, options, missing, hint, server}`) and,
+on each `recommended` row, `placement` (`{class: oneCard|allCards|offload|cpu|tooBig, needMb, gpuMb, ramMb, offloadPossible, note}`)
+and `sparse`; `?offload=1` places any model partly in RAM. `gpu` stays the largest card. Every route below needs the daemon token;
+every refusal is the error shape of section 3 (400 invalid, 404 missing, 409 the state says no, 502 the Hub or Ollama failed).
+None of them is reachable from a tool: a download, a registration or a server starts with the owner's click on the page.
+
+| Method path | Request | Response |
+|---|---|---|
+| GET `/api/local-models/library[?offload=1]` | | `{dir, added, files: [{path, name, sizeMb, source: downloaded\|disk, header, headerError, sizeLabel, roles, hasProjector, sparse, placement, ollama: {registered, name}, needsLlama, serving, measured}]}` |
+| POST `/api/local-models/library/add` | `{path}` | 200 `{path, found}`: a `.gguf` file or a folder (three levels); 400 says why |
+| DELETE `/api/local-models/library/add` | `{path}` | 204: forgets an added path, the file stays |
+| DELETE `/api/local-models/library/file` | `{path, sizeMb}` | 204: a file under `models.dir`, after the owner saw its size (409 when it differs); unregisters it and stops its server first |
+| POST/DELETE `/api/local-models/library/ollama` | `{path, name?}` / `{path}` | 200 `{name}` / 204: register with Ollama through a Modelfile, or unregister (409 while a setting names it) |
+| POST/DELETE `/api/local-models/library/serve` | `{path, offload?}` / | 202 `{path, alias, port, state, error, skipped, pid}` / 204: start or stop the one llama-server; 409 when it is not installed |
+| POST `/api/local-models/library/measure` | `{path}` | 200 `{tokensPerSecond, memoryMb, at}` |
+| GET `/api/local-models/downloads` | | `{downloads: [Download]}` |
+| POST `/api/local-models/downloads` | `{repo, file}` | 202 `Download`; 400 a bad name, 409 gated without a token, no checksum, no space, already there, 404 not on the Hub |
+| POST `/api/local-models/downloads/:id/pause`, `/resume` | | 204 |
+| DELETE `/api/local-models/downloads/:id` | | 204: stops and deletes the `.part` |
+| GET `/api/local-models/hub/search` | `?q=&sort=downloads\|recent&cursor=` | `{items: [{id, author, downloads, likes, createdAt, license}], next, direct}` |
+| GET `/api/local-models/hub/repo` | `?id=author/repo[&offload=1]` | the dialog: facts, `license: {id, warnings}`, `gated`, `tokenSet`, `card` (text), `files: [{file, sizeMb, quantisation, sha256, parts, placement, downloadable, reason, exists, recommended?}]`, `companions`, `storedIn`, `link` |
+| GET/PUT/DELETE `/api/local-models/hub/token` | `{token}` | `{set}` / `{set}` / 204; the token is never returned |
+| GET `/api/local-models/picks[?offload=1]` | | `{picks: [{repo, note, license, licenseWarnings, added, sparse, files: [{file, sizeMb, label, placement, downloaded, measured}]}]}` |
+| POST, PUT, DELETE `/api/local-models/picks` | `{repo, file?, note?}`, `{repo, note}`, `{repo}` | 201 / 204 / 204 |
+| POST `/api/local-models/picks/seed` | | `{added}`: the suggestions of `config/model-picks.seed.json` that are not in the list |
+
+`Download` is `{id, repo, file, dest, sizeBytes, sha256, doneBytes, state: queued|downloading|paused|verifying|failed, error?}`.
+`modelDownloadsChanged {downloads}` carries the whole list at every change of state and at most twice a second while one runs;
+`localModelsChanged` also goes out when a server starts, stops, fails or a speed is measured (with an empty `pulls` when none runs).
+`models.dir` and `models.idleMinutes` are saved with `PUT /api/settings {models: {...}}` from the page (a protected key of the
+`settings` tool).
+
 ## 10. Screen watch (S48)
 
 Spec: `screen-watch.md`. Same transport, auth and error shape as section 3.

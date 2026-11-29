@@ -285,8 +285,10 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
   existing Ollama client (`ollama.rs`), so Ollama links to the file where its version reads a path and
   does not copy it twice. An Ollama version that no longer takes a Modelfile over the API answers
   with an error: the row then shows it and the exact command for the owner, `ollama create <name> -f
-  <Modelfile path>`, which KAgent does not run. The name is `kagent/<repo>-<quant>` lower-cased
-  (a `kagent/` namespace, so these are told apart from pulled models). The model arrives as a row of the Ollama
+  <Modelfile path>`, which KAgent does not run. The name is `kagent/<the file's name without .gguf>`,
+  lower-cased, anything but a-z 0-9 . _ - made into a hyphen (a `kagent/` namespace, so these are told apart from
+  pulled models; the file name already carries the repository's quantisation). Which file has which name is kept in
+  `<data>/models/registered.json`. The model arrives as a row of the Ollama
   provider through the `arrive` rule of a pull, with the roles of the header (section 9) and
   `context_window` from it; tool calling stays unknown. `DELETE /api/local-models/library/ollama {path}`
   unregisters (`DELETE /api/delete`) and drops the row, 409 while a setting names it; the file stays.
@@ -321,11 +323,15 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
   120 s; a process that exits first is a failure with its stderr). One server at a time per model, at
   most 1 in total in this version (starting another stops the first).
 - **Provider**: a started server is offered as a model of an OpenAI-compatible local provider
-  `llama.cpp (KAgent)` (template `custom`, base `http://127.0.0.1:<port>/v1`, no key), created on the
-  first start; its base URL is rewritten at every start (the port changes) and its model row is the
-  alias. It arrives off the Brain role like any local model.
-- **Stop**: when idle (no slot busy for `idleMinutes`, default 10; checked every 30 s through `GET
-  /slots`; a server that cannot answer it is judged by its CPU time not moving), by the owner
+  `llama.cpp (KAgent)` (template `custom`, base `http://127.0.0.1:<port>/v1`, no key), created at the
+  first start that gets an answer; its base URL is rewritten at every start (the port changes) and its model row is
+  the alias (the file's name as for Ollama), with the roles of the header. It is not made the Brain or anything
+  else. A stopped server leaves its row: a call to it fails until it is started again.
+- **On demand** means on the owner's click on the file (`POST /api/local-models/library/serve {path, offload?}`): the
+  daemon does not start a server because a request names the model (that would put a start inside the provider
+  call; left for later). `offload: true` is the page's switch of section 8.
+- **Stop**: when idle (no slot busy for `settings.models.idleMinutes`, 1 to 240, default 10; checked every 30 s through
+  `GET /slots`; a server that cannot answer it is judged by its CPU time not moving), by the owner
   (`POST/DELETE /api/local-models/library/serve {path}`), and at daemon shutdown (TERM to the
   group, KILL after 2 s). A daemon that crashed leaves a run record `<data>/models/servers.json`;
   at the next start a recorded pid that still is a `llama-server` of ours is stopped.
@@ -334,13 +340,16 @@ no tool downloads, registers, starts or deletes a model, and the `settings` tool
 
 ## 14. Measured speed (M3)
 
-After the first real answer of a registered model (an Ollama chat answer: `eval_count` and
-`eval_duration` of its final message; a llama.cpp answer: `timings.predicted_per_second`), the daemon
-records `{tokensPerSecond, memoryMb, at}` for the file in `<data>/models/measured.json`
+After the first real answer of a model of the library (the usage module tells the library of every counted
+answer: provider and model), the daemon runs ONE short generation on the model that has just answered, which is
+loaded and warm (Ollama `POST /api/generate`, 64 tokens, `eval_count` and `eval_duration`; llama.cpp
+`POST /completion`, `timings.predicted_per_second`), and records `{tokensPerSecond, memoryMb, at}` for the file in `<data>/models/measured.json`
 (`memoryMb` is the model's resident size from Ollama's `GET /api/ps` `size`, or the server
 process's RSS). The row then shows "12.4 tokens/s, 8.1 GB in memory (measured 2026-11-29)" in place
 of "speed: not measured yet". The estimates of the plan are never shown. `measured.json` is
-rewritten, not appended, and a later measurement of the same file replaces the earlier one.
+rewritten, not appended, and a later measurement of the same file replaces the earlier one. Only a file of the
+library that is registered (or served) and has no measurement is measured, once at a time; a model that is not
+from the library never is. "Measure speed" on a row (`POST /api/local-models/library/measure {path}`) does it now.
 
 ## 15. The page (M1 to M3)
 
