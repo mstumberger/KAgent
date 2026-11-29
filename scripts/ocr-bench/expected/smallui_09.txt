@@ -1,0 +1,7 @@
+Zoom 100%
+Line 42, column 7
+UTF-8
+LF
+Spaces: 4
+Rust
+No problems

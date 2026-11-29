@@ -1,0 +1,6 @@
+https://example.org/docs/setup
+Release notes
+Open the settings and choose a folder for the downloaded files. The build finished without errors and all tests passed.
+The meeting moved to room B-204 and starts at 9:45 instead of 9:30. Network traffic stayed below two megabits per second all afternoon.
+Read the full documentation
+Download

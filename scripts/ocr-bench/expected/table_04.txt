@@ -1,0 +1,5 @@
+Ime Starost Mesto Ocena
+Žan 23 Kranj 9.5
+Špela 31 Celje 8.0
+Črt 27 Koper 7.5
+Nuša 19 Ptuj 10.0

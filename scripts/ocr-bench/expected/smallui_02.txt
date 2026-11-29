@@ -1,0 +1,8 @@
+Inbox 12
+Starred
+Snoozed
+Sent
+Drafts 3
+Archive
+Spam
+Trash

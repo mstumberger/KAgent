@@ -1,0 +1,1150 @@
+{
+ "seed": 20261129,
+ "fonts": {
+  "mono": "/usr/share/fonts/truetype/hack/Hack-Regular.ttf",
+  "mono-bold": "/usr/share/fonts/truetype/hack/Hack-Bold.ttf",
+  "mono2": "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+  "sans": "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+  "sans-bold": "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+  "sans2": "/home/virus/.fonts/Roboto-Regular.ttf",
+  "sans3": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+  "serif": "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+  "serif-bold": "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+  "serif2": "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf",
+  "serif3": "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+ },
+ "images": [
+  {
+   "name": "terminal_01",
+   "group": "terminal",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/terminal_01.png",
+   "expected": "expected/terminal_01.txt",
+   "size": [
+    520,
+    252
+   ],
+   "sha256": "fa63f2a733b3a0b21f725b61fc60868e470c9bb6a29345e4dde30ad5468a29d7",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "terminal_02",
+   "group": "terminal",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/terminal_02.png",
+   "expected": "expected/terminal_02.txt",
+   "size": [
+    656,
+    356
+   ],
+   "sha256": "26dd230257abda4f8d6c5f4b187dde6b2e494885ff516db9d19303449444ba3b",
+   "lang": "en",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "terminal_03",
+   "group": "terminal",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/terminal_03.png",
+   "expected": "expected/terminal_03.txt",
+   "size": [
+    613,
+    288
+   ],
+   "sha256": "60f8ad6906442144b6c5941c9019503008b7bb502a99ec4f5efd9228d4fab066",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "terminal_04",
+   "group": "terminal",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/terminal_04.png",
+   "expected": "expected/terminal_04.txt",
+   "size": [
+    656,
+    236
+   ],
+   "sha256": "93a9b3e26df6b2d7dd81199cb2791ef9a3c500314d358f09ede3a2dc22fad31c",
+   "lang": "en",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "terminal_05",
+   "group": "terminal",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/terminal_05.png",
+   "expected": "expected/terminal_05.txt",
+   "size": [
+    520,
+    252
+   ],
+   "sha256": "f14c7272194b61be21c50ebc9e09761945f311fb8a49dd84588cb78f7cd0876b",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "terminal_06",
+   "group": "terminal",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/terminal_06.png",
+   "expected": "expected/terminal_06.txt",
+   "size": [
+    520,
+    336
+   ],
+   "sha256": "78ceb3ba754d83049f035fb3aee43278793ade931b80fd7d5157909564785a34",
+   "lang": "en",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "terminal_07",
+   "group": "terminal",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/terminal_07.png",
+   "expected": "expected/terminal_07.txt",
+   "size": [
+    613,
+    234
+   ],
+   "sha256": "47330c5d233ec0e50af3c3f8669ed216d8359caf8acebeae1a583633da5dbf7f",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "ide_01",
+   "group": "ide",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/ide_01.png",
+   "expected": "expected/ide_01.txt",
+   "size": [
+    664,
+    182
+   ],
+   "sha256": "e8fee05554abe25c02cc7ab805969419b242719c408aa62328bdede1803d653c",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "ide_02",
+   "group": "ide",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/ide_02.png",
+   "expected": "expected/ide_02.txt",
+   "size": [
+    499,
+    219
+   ],
+   "sha256": "1858689d6a9102296fc0a14300b6966188c17450a2a39e27de24f0ba1718923d",
+   "lang": "en",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "ide_03",
+   "group": "ide",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/ide_03.png",
+   "expected": "expected/ide_03.txt",
+   "size": [
+    469,
+    201
+   ],
+   "sha256": "bba023477358c33de677884c8aec98889e57922c531f61835b152b2f1e70dd89",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "ide_04",
+   "group": "ide",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/ide_04.png",
+   "expected": "expected/ide_04.txt",
+   "size": [
+    617,
+    219
+   ],
+   "sha256": "7978c71a3b302d35ba1217a0ec6b5256520f07e8a8db0a0bb62af5e5c1440fe1",
+   "lang": "en",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "ide_05",
+   "group": "ide",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/ide_05.png",
+   "expected": "expected/ide_05.txt",
+   "size": [
+    578,
+    201
+   ],
+   "sha256": "ab704e32bc1b09b235646f1be9eadeabcb16b02c65dd433a694338a1e011cf5e",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "ide_06",
+   "group": "ide",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/ide_06.png",
+   "expected": "expected/ide_06.txt",
+   "size": [
+    465,
+    240
+   ],
+   "sha256": "09b1bb8b6d8d1a912721049003a2a95cb94c42bd881d5f3dfd04daa4a5c1ad64",
+   "lang": "en",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "ide_07",
+   "group": "ide",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/ide_07.png",
+   "expected": "expected/ide_07.txt",
+   "size": [
+    469,
+    201
+   ],
+   "sha256": "17f245a8fe8f4ea521924d9de22842742c8b1d73bbd4ada8625eba296c28e0c4",
+   "lang": "en",
+   "font": "mono",
+   "px": 13
+  },
+  {
+   "name": "browser_01",
+   "group": "browser",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/browser_01.png",
+   "expected": "expected/browser_01.txt",
+   "size": [
+    900,
+    460
+   ],
+   "sha256": "2d070207cd6849124b970af2b2e96ea7d483f896e747fd73c8d428c595073cf3",
+   "lang": "en",
+   "font": "sans",
+   "px": 16
+  },
+  {
+   "name": "browser_02",
+   "group": "browser",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/browser_02.png",
+   "expected": "expected/browser_02.txt",
+   "size": [
+    900,
+    460
+   ],
+   "sha256": "23c959c4196b57de731df7f15bddc077dfdee5e186bbce6dae3c627b71177fad",
+   "lang": "en",
+   "font": "sans",
+   "px": 15
+  },
+  {
+   "name": "browser_03",
+   "group": "browser",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/browser_03.png",
+   "expected": "expected/browser_03.txt",
+   "size": [
+    900,
+    460
+   ],
+   "sha256": "91e9c5829b4c0c7136d6ebac5150f4ff500fc015477267ae74bd239ae49c1b7c",
+   "lang": "en",
+   "font": "sans",
+   "px": 16
+  },
+  {
+   "name": "browser_04",
+   "group": "browser",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/browser_04.png",
+   "expected": "expected/browser_04.txt",
+   "size": [
+    900,
+    460
+   ],
+   "sha256": "3018167f1f70f307d0adf74a920ee3b22ff13983326092c0243666373e4c31cb",
+   "lang": "en",
+   "font": "sans",
+   "px": 16
+  },
+  {
+   "name": "browser_05",
+   "group": "browser",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/browser_05.png",
+   "expected": "expected/browser_05.txt",
+   "size": [
+    900,
+    460
+   ],
+   "sha256": "9ba0839db8b25b2a528be22792683e7d95d56c700e2b2077b5c093016a37e4de",
+   "lang": "en",
+   "font": "sans",
+   "px": 15
+  },
+  {
+   "name": "browser_06",
+   "group": "browser",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/browser_06.png",
+   "expected": "expected/browser_06.txt",
+   "size": [
+    900,
+    460
+   ],
+   "sha256": "f19bd3c90e86e7d31c584b63c436728f497b919aa74eaffd262d1334d8f1ac91",
+   "lang": "en",
+   "font": "sans",
+   "px": 16
+  },
+  {
+   "name": "dialog_01",
+   "group": "dialog",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/dialog_01.png",
+   "expected": "expected/dialog_01.txt",
+   "size": [
+    560,
+    315
+   ],
+   "sha256": "6f4477cbfa197a5ee05936d2b42d83000d1258b92f0c4d0ab99c17d92efd860e",
+   "lang": "en",
+   "font": "sans2",
+   "px": 13
+  },
+  {
+   "name": "dialog_02",
+   "group": "dialog",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/dialog_02.png",
+   "expected": "expected/dialog_02.txt",
+   "size": [
+    560,
+    330
+   ],
+   "sha256": "5e840f1a98e474b5f9f10389a8775e0226f9c3c43ca0a7d58dc0ee74575ac767",
+   "lang": "en",
+   "font": "sans2",
+   "px": 14
+  },
+  {
+   "name": "dialog_03",
+   "group": "dialog",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/dialog_03.png",
+   "expected": "expected/dialog_03.txt",
+   "size": [
+    560,
+    315
+   ],
+   "sha256": "6ff7e41635f82efccd9b2a3b67c18a157a21e3bf5975c6b5a396d0240aaa86a3",
+   "lang": "en",
+   "font": "sans2",
+   "px": 13
+  },
+  {
+   "name": "dialog_04",
+   "group": "dialog",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/dialog_04.png",
+   "expected": "expected/dialog_04.txt",
+   "size": [
+    560,
+    282
+   ],
+   "sha256": "1f4284bcb32b675453249d094c02fef704a1130f8d8f41dae23d56c1c7be9cc5",
+   "lang": "en",
+   "font": "sans2",
+   "px": 13
+  },
+  {
+   "name": "dialog_05",
+   "group": "dialog",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/dialog_05.png",
+   "expected": "expected/dialog_05.txt",
+   "size": [
+    560,
+    330
+   ],
+   "sha256": "f3a7d3dae650c8bc038fc0968956b4fbc7ae24b1e888afa20694ee1750fc3044",
+   "lang": "en",
+   "font": "sans2",
+   "px": 14
+  },
+  {
+   "name": "dialog_06",
+   "group": "dialog",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/dialog_06.png",
+   "expected": "expected/dialog_06.txt",
+   "size": [
+    560,
+    315
+   ],
+   "sha256": "8f66cda1062b62060b7ec10bb7c7efeab54e4764697ddf48b0118c6389a0a04e",
+   "lang": "en",
+   "font": "sans2",
+   "px": 13
+  },
+  {
+   "name": "smallui_01",
+   "group": "smallui",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/smallui_01.png",
+   "expected": "expected/smallui_01.txt",
+   "size": [
+    260,
+    240
+   ],
+   "sha256": "a6dc6fd9c64eb465c599a12af1916e286cf35bced174cc44151b7e5db6539bea",
+   "lang": "en",
+   "font": "sans",
+   "px": 11
+  },
+  {
+   "name": "smallui_02",
+   "group": "smallui",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/smallui_02.png",
+   "expected": "expected/smallui_02.txt",
+   "size": [
+    260,
+    196
+   ],
+   "sha256": "000091f9ddfb57ee9f66a6a5a5e2eba24591e3f2aa112cb5b838573f703cdb11",
+   "lang": "en",
+   "font": "sans2",
+   "px": 11
+  },
+  {
+   "name": "smallui_03",
+   "group": "smallui",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/smallui_03.png",
+   "expected": "expected/smallui_03.txt",
+   "size": [
+    260,
+    196
+   ],
+   "sha256": "4d5ca120ac27376e81bf89b2e7377650b72360fa55f8dbf1f509ccce25816ba5",
+   "lang": "en",
+   "font": "sans3",
+   "px": 11
+  },
+  {
+   "name": "smallui_04",
+   "group": "smallui",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/smallui_04.png",
+   "expected": "expected/smallui_04.txt",
+   "size": [
+    260,
+    164
+   ],
+   "sha256": "87e0fe31502eb07c214d74cbc22235a142467593849746c1313f4234d30661a4",
+   "lang": "en",
+   "font": "sans",
+   "px": 12
+  },
+  {
+   "name": "smallui_05",
+   "group": "smallui",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/smallui_05.png",
+   "expected": "expected/smallui_05.txt",
+   "size": [
+    260,
+    116
+   ],
+   "sha256": "2aecfc84a6f845b27ad017e295acec0d111cf55411fc032a773da99292daf435",
+   "lang": "en",
+   "font": "sans2",
+   "px": 12
+  },
+  {
+   "name": "smallui_06",
+   "group": "smallui",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/smallui_06.png",
+   "expected": "expected/smallui_06.txt",
+   "size": [
+    260,
+    140
+   ],
+   "sha256": "fb6a20be386b23e10986cb69a5d66d9282054146a0dbec8faabd812fdf405f09",
+   "lang": "en",
+   "font": "sans3",
+   "px": 12
+  },
+  {
+   "name": "smallui_07",
+   "group": "smallui",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/smallui_07.png",
+   "expected": "expected/smallui_07.txt",
+   "size": [
+    260,
+    150
+   ],
+   "sha256": "eb83e9597d1f617f3aa067a05c8fde7f0fcf3975001f5ddc7a6416a1998910d5",
+   "lang": "en",
+   "font": "sans",
+   "px": 13
+  },
+  {
+   "name": "smallui_08",
+   "group": "smallui",
+   "theme": "dark",
+   "screen_text": true,
+   "file": "images/smallui_08.png",
+   "expected": "expected/smallui_08.txt",
+   "size": [
+    260,
+    150
+   ],
+   "sha256": "7e65982da41ebaa1f94ae8924093526ac24d64404ce58d23211d7b3d221de13e",
+   "lang": "en",
+   "font": "sans2",
+   "px": 13
+  },
+  {
+   "name": "smallui_09",
+   "group": "smallui",
+   "theme": "light",
+   "screen_text": true,
+   "file": "images/smallui_09.png",
+   "expected": "expected/smallui_09.txt",
+   "size": [
+    260,
+    202
+   ],
+   "sha256": "de22561f7db896b433a5fb096903e9dd636f94affdb69fa929b061b91bab4595",
+   "lang": "en",
+   "font": "sans3",
+   "px": 13
+  },
+  {
+   "name": "slovenian_01",
+   "group": "slovenian",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/slovenian_01.png",
+   "expected": "expected/slovenian_01.txt",
+   "size": [
+    700,
+    88
+   ],
+   "sha256": "8110f229f5e8f3700de8979ecfef9c77432e648708b7574531dcd2b6da11cfbc",
+   "lang": "sl",
+   "font": "sans",
+   "px": 15
+  },
+  {
+   "name": "slovenian_02",
+   "group": "slovenian",
+   "theme": "dark",
+   "screen_text": false,
+   "file": "images/slovenian_02.png",
+   "expected": "expected/slovenian_02.txt",
+   "size": [
+    700,
+    88
+   ],
+   "sha256": "feba90a246c1930f0a24a163bc59ff9e9aba4b1074de76d0b8b0e47c0c5500c1",
+   "lang": "sl",
+   "font": "sans",
+   "px": 15
+  },
+  {
+   "name": "slovenian_03",
+   "group": "slovenian",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/slovenian_03.png",
+   "expected": "expected/slovenian_03.txt",
+   "size": [
+    700,
+    115
+   ],
+   "sha256": "a09c63a0321e25d57481c39fcbf8c7818b51f1c886d1ba1114369a5fe89411fa",
+   "lang": "sl",
+   "font": "serif",
+   "px": 16
+  },
+  {
+   "name": "slovenian_04",
+   "group": "slovenian",
+   "theme": "dark",
+   "screen_text": false,
+   "file": "images/slovenian_04.png",
+   "expected": "expected/slovenian_04.txt",
+   "size": [
+    700,
+    84
+   ],
+   "sha256": "ab9c3e5ae6b63822cfbede2aa36d4c365dcefd93394ac148b47572d0234f2e82",
+   "lang": "sl",
+   "font": "mono",
+   "px": 14
+  },
+  {
+   "name": "slovenian_05",
+   "group": "slovenian",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/slovenian_05.png",
+   "expected": "expected/slovenian_05.txt",
+   "size": [
+    700,
+    100
+   ],
+   "sha256": "cb5b0d12e072d56d434fc75eb5bf52d4cff584360a2fc017ef2b3f48e53cc5f9",
+   "lang": "sl",
+   "font": "sans2",
+   "px": 13
+  },
+  {
+   "name": "slovenian_06",
+   "group": "slovenian",
+   "theme": "dark",
+   "screen_text": false,
+   "file": "images/slovenian_06.png",
+   "expected": "expected/slovenian_06.txt",
+   "size": [
+    700,
+    80
+   ],
+   "sha256": "57f74979aafbccc2c34886035e40910361bdf21e16a4ea9901a78d32dfa4d0ef",
+   "lang": "sl",
+   "font": "sans3",
+   "px": 13
+  },
+  {
+   "name": "slovenian_07",
+   "group": "slovenian",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/slovenian_07.png",
+   "expected": "expected/slovenian_07.txt",
+   "size": [
+    700,
+    112
+   ],
+   "sha256": "46e22fd5adb5f14035d4fe76a21755d6acb7e81a06c98c17db48e6d743829950",
+   "lang": "sl",
+   "font": "serif2",
+   "px": 15
+  },
+  {
+   "name": "slovenian_08",
+   "group": "slovenian",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/slovenian_08.png",
+   "expected": "expected/slovenian_08.txt",
+   "size": [
+    700,
+    84
+   ],
+   "sha256": "3e05220682366c145a33084fd959f37ac9e8b003c5f62443ddbf07ba701a80ca",
+   "lang": "sl",
+   "font": "sans",
+   "px": 14
+  },
+  {
+   "name": "table_01",
+   "group": "table",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/table_01.png",
+   "expected": "expected/table_01.txt",
+   "size": [
+    361,
+    205
+   ],
+   "sha256": "44ae314316ceb5e017c25f206f964ea0df89b818f20e55df8ebfacc8305674a8",
+   "lang": "en",
+   "font": "sans",
+   "px": 14,
+   "table": [
+    [
+     "Item",
+     "Qty",
+     "Price",
+     "Total"
+    ],
+    [
+     "Cable",
+     "4",
+     "3.50",
+     "14.00"
+    ],
+    [
+     "Adapter",
+     "2",
+     "12.90",
+     "25.80"
+    ],
+    [
+     "Switch",
+     "1",
+     "49.00",
+     "49.00"
+    ],
+    [
+     "Mount",
+     "6",
+     "2.25",
+     "13.50"
+    ]
+   ]
+  },
+  {
+   "name": "table_02",
+   "group": "table",
+   "theme": "dark",
+   "screen_text": false,
+   "file": "images/table_02.png",
+   "expected": "expected/table_02.txt",
+   "size": [
+    413,
+    205
+   ],
+   "sha256": "abd2ce9233a8b8a94469f637aa5e368f17ca612f98d97a4a5b7d874eb0341232",
+   "lang": "sl",
+   "font": "sans",
+   "px": 14,
+   "table": [
+    [
+     "Mesec",
+     "Prihodki",
+     "Odhodki",
+     "Saldo"
+    ],
+    [
+     "Januar",
+     "1200",
+     "950",
+     "250"
+    ],
+    [
+     "Februar",
+     "1180",
+     "1010",
+     "170"
+    ],
+    [
+     "Marec",
+     "1320",
+     "890",
+     "430"
+    ],
+    [
+     "April",
+     "1250",
+     "1100",
+     "150"
+    ]
+   ]
+  },
+  {
+   "name": "table_03",
+   "group": "table",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/table_03.png",
+   "expected": "expected/table_03.txt",
+   "size": [
+    381,
+    205
+   ],
+   "sha256": "7363658efeb7eaf7725fe23e80f436508452b90a9c88535423aa81215740b64a",
+   "lang": "en",
+   "font": "sans",
+   "px": 14,
+   "table": [
+    [
+     "Host",
+     "Status",
+     "Uptime",
+     "Load"
+    ],
+    [
+     "alpha",
+     "up",
+     "41d",
+     "0.12"
+    ],
+    [
+     "bravo",
+     "up",
+     "9d",
+     "0.87"
+    ],
+    [
+     "charlie",
+     "down",
+     "0d",
+     "0.00"
+    ],
+    [
+     "delta",
+     "up",
+     "103d",
+     "0.45"
+    ]
+   ]
+  },
+  {
+   "name": "table_04",
+   "group": "table",
+   "theme": "dark",
+   "screen_text": false,
+   "file": "images/table_04.png",
+   "expected": "expected/table_04.txt",
+   "size": [
+    379,
+    205
+   ],
+   "sha256": "15f26091a13d74cfb48c8727a570565e2ca3bb011fa64e3c1470ea7a87b00d67",
+   "lang": "sl",
+   "font": "sans",
+   "px": 14,
+   "table": [
+    [
+     "Ime",
+     "Starost",
+     "Mesto",
+     "Ocena"
+    ],
+    [
+     "Žan",
+     "23",
+     "Kranj",
+     "9.5"
+    ],
+    [
+     "Špela",
+     "31",
+     "Celje",
+     "8.0"
+    ],
+    [
+     "Črt",
+     "27",
+     "Koper",
+     "7.5"
+    ],
+    [
+     "Nuša",
+     "19",
+     "Ptuj",
+     "10.0"
+    ]
+   ]
+  },
+  {
+   "name": "twocol_01",
+   "group": "twocol",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/twocol_01.png",
+   "expected": "expected/twocol_01.txt",
+   "size": [
+    920,
+    165
+   ],
+   "sha256": "3b279b05cd3e5e67d39dd0ec2c2cf151e74e73eb4ee0b40db86be7c83617b193",
+   "lang": "en",
+   "font": "serif",
+   "px": 15
+  },
+  {
+   "name": "twocol_02",
+   "group": "twocol",
+   "theme": "light",
+   "screen_text": false,
+   "file": "images/twocol_02.png",
+   "expected": "expected/twocol_02.txt",
+   "size": [
+    920,
+    165
+   ],
+   "sha256": "236f7cfb0be61fc595c75c3a717e1a0cd195ea8293a99094d72ee2153a3ec92b",
+   "lang": "sl",
+   "font": "serif2",
+   "px": 15
+  },
+  {
+   "name": "twocol_03",
+   "group": "twocol",
+   "theme": "dark",
+   "screen_text": false,
+   "file": "images/twocol_03.png",
+   "expected": "expected/twocol_03.txt",
+   "size": [
+    920,
+    165
+   ],
+   "sha256": "05356fcb06694a08f108a29e64a54971ab3f900e3412c1b1c2c96403cde0d364",
+   "lang": "en",
+   "font": "sans2",
+   "px": 15
+  },
+  {
+   "name": "scan150_01",
+   "group": "scan150",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan150_01.jpg",
+   "expected": "expected/scan150_01.txt",
+   "size": [
+    979,
+    222
+   ],
+   "sha256": "84df6872360e5718a851dda798d0949666aa03d42a0045ba2d45a4cfcb39d67e",
+   "lang": "en",
+   "font": "serif",
+   "px": 21,
+   "dpi": 150
+  },
+  {
+   "name": "scan150_02",
+   "group": "scan150",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan150_02.jpg",
+   "expected": "expected/scan150_02.txt",
+   "size": [
+    981,
+    232
+   ],
+   "sha256": "891cb17b73681de029103977d4dc9f0d3633fe29f540779e35dfd92c04bba13c",
+   "lang": "sl",
+   "font": "serif2",
+   "px": 21,
+   "dpi": 150
+  },
+  {
+   "name": "scan150_03",
+   "group": "scan150",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan150_03.jpg",
+   "expected": "expected/scan150_03.txt",
+   "size": [
+    977,
+    212
+   ],
+   "sha256": "87c5f8e302b55073fddf1345cc9566c27cec5ce03545cab6daf5eccf1f211f99",
+   "lang": "sl",
+   "font": "sans",
+   "px": 21,
+   "dpi": 150
+  },
+  {
+   "name": "scan150_04",
+   "group": "scan150",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan150_04.jpg",
+   "expected": "expected/scan150_04.txt",
+   "size": [
+    977,
+    214
+   ],
+   "sha256": "85718a8abc803ca8cb65c542ee166fd3ac23b51151a1eb8d9f8ff55ccfbc9103",
+   "lang": "en",
+   "font": "serif3",
+   "px": 21,
+   "dpi": 150
+  },
+  {
+   "name": "scan300_01",
+   "group": "scan300",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan300_01.jpg",
+   "expected": "expected/scan300_01.txt",
+   "size": [
+    1960,
+    464
+   ],
+   "sha256": "276b576b756f615ea1c697d72052cbebac91a4f55197876e24a7f6c5dd0bc695",
+   "lang": "en",
+   "font": "serif",
+   "px": 42,
+   "dpi": 300
+  },
+  {
+   "name": "scan300_02",
+   "group": "scan300",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan300_02.jpg",
+   "expected": "expected/scan300_02.txt",
+   "size": [
+    1956,
+    386
+   ],
+   "sha256": "6ee3e543f2545eaf17c45745438988a35887d5cbdada0ca9a67eaa77f8446792",
+   "lang": "sl",
+   "font": "serif2",
+   "px": 42,
+   "dpi": 300
+  },
+  {
+   "name": "scan300_03",
+   "group": "scan300",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan300_03.jpg",
+   "expected": "expected/scan300_03.txt",
+   "size": [
+    1954,
+    380
+   ],
+   "sha256": "727e6e67a1247f46a692af6a4f602f6d33dc0f756998612d3e90573ddf5f7dbe",
+   "lang": "sl",
+   "font": "sans",
+   "px": 42,
+   "dpi": 300
+  },
+  {
+   "name": "scan300_04",
+   "group": "scan300",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/scan300_04.jpg",
+   "expected": "expected/scan300_04.txt",
+   "size": [
+    1956,
+    444
+   ],
+   "sha256": "f35b020fdec0e1241ade9f6728519f6e09210f7e4519e4efc23e9bec320da6b7",
+   "lang": "en",
+   "font": "serif3",
+   "px": 42,
+   "dpi": 300
+  },
+  {
+   "name": "photo_01",
+   "group": "photo",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/photo_01.jpg",
+   "expected": "expected/photo_01.txt",
+   "size": [
+    1031,
+    462
+   ],
+   "sha256": "a0913ea27a612137bd86968533c5a48c8382a1d6f010ee639db2647fba1b98e2",
+   "lang": "en",
+   "font": "serif",
+   "px": 33,
+   "dpi": 200
+  },
+  {
+   "name": "photo_02",
+   "group": "photo",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/photo_02.jpg",
+   "expected": "expected/photo_02.txt",
+   "size": [
+    1031,
+    506
+   ],
+   "sha256": "3fb56f385870726cab1b43919c5488f417a3f169a10a0f9af7684e98c669d79e",
+   "lang": "sl",
+   "font": "serif2",
+   "px": 33,
+   "dpi": 200
+  },
+  {
+   "name": "photo_03",
+   "group": "photo",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/photo_03.jpg",
+   "expected": "expected/photo_03.txt",
+   "size": [
+    1031,
+    462
+   ],
+   "sha256": "5b80b91aa5aadbd9caa1e567b7d0836a596ee062d6080c81d4a85179060b36a4",
+   "lang": "sl",
+   "font": "sans",
+   "px": 33,
+   "dpi": 200
+  },
+  {
+   "name": "photo_04",
+   "group": "photo",
+   "theme": "paper",
+   "screen_text": false,
+   "file": "images/photo_04.jpg",
+   "expected": "expected/photo_04.txt",
+   "size": [
+    1031,
+    506
+   ],
+   "sha256": "cfb796fc24e1f14850fbe92d2fb5b3e224c01b31202df9045a2ce9a14f2e9092",
+   "lang": "en",
+   "font": "serif3",
+   "px": 33,
+   "dpi": 200
+  }
+ ]
+}
