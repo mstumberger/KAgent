@@ -109,11 +109,6 @@ impl LocalModels {
         json!({"picks": rows})
     }
 
-    /// What was measured for a file (section 14): nothing is, until a model has answered once.
-    fn measured_for(&self, _repo: &str, _file: &str) -> Value {
-        Value::Null
-    }
-
     /// `POST /api/local-models/picks {repo, file?, note?}`: the repository is looked up on the Hub (nothing
     /// is added that is not there); `file` is kept with its size, else the one recommended for this machine.
     pub async fn pick_add(&self, repo: &str, file: Option<&str>, note: &str) -> Outcome<()> {

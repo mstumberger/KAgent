@@ -58,6 +58,48 @@ pub async fn version(base: &str) -> Option<String> {
     r.json::<Version>().await.ok().map(|v| v.version)
 }
 
+/// `POST /api/create {model, modelfile}`: Ollama builds the model from a Modelfile (`FROM <path>`). An error
+/// answer carries Ollama's own words.
+pub async fn create(base: &str, name: &str, modelfile: &str) -> Result<(), String> {
+    let r = client(Duration::from_secs(30 * 60)).post(format!("{base}/api/create")).json(&serde_json::json!({"model": name, "modelfile": modelfile, "stream": false})).send().await.map_err(|e| format!("Ollama did not answer: {e}"))?;
+    let status = r.status();
+    let text = r.text().await.unwrap_or_default();
+    let said = serde_json::from_str::<serde_json::Value>(text.lines().last().unwrap_or("")).ok().and_then(|v| v.get("error").and_then(|e| e.as_str().map(str::to_string)));
+    match (status.is_success(), said) {
+        (true, None) => Ok(()),
+        (_, Some(e)) => Err(e),
+        (false, None) => Err(format!("Ollama answered {status}: {}", text.trim())),
+    }
+}
+
+/// `DELETE /api/delete {model}`.
+pub async fn delete(base: &str, name: &str) -> Result<(), String> {
+    let r = client(Duration::from_secs(60)).delete(format!("{base}/api/delete")).json(&serde_json::json!({"model": name})).send().await.map_err(|e| format!("Ollama did not answer: {e}"))?;
+    if r.status().is_success() {
+        return Ok(());
+    }
+    let status = r.status();
+    Err(format!("Ollama refused to remove {name} ({status}): {}", r.text().await.unwrap_or_default().trim()))
+}
+
+/// What a short generation measured: tokens per second from Ollama's own timings.
+pub async fn timed_generate(base: &str, name: &str, prompt: &str) -> Result<f64, String> {
+    let body = serde_json::json!({"model": name, "prompt": prompt, "stream": false, "options": {"num_predict": 64, "temperature": 0}});
+    let r = client(Duration::from_secs(10 * 60)).post(format!("{base}/api/generate")).json(&body).send().await.map_err(|e| format!("Ollama did not answer: {e}"))?;
+    let v: serde_json::Value = r.error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
+    let (count, ns) = (v["eval_count"].as_u64().unwrap_or(0), v["eval_duration"].as_u64().unwrap_or(0));
+    if count == 0 || ns == 0 {
+        return Err("Ollama gave no timings".into());
+    }
+    Ok(count as f64 / (ns as f64 / 1e9))
+}
+
+/// `GET /api/ps`: the memory (MB) a loaded model holds, by name.
+pub async fn loaded_mb(base: &str, name: &str) -> Option<u64> {
+    let v: serde_json::Value = client(Duration::from_secs(4)).get(format!("{base}/api/ps")).send().await.ok()?.json().await.ok()?;
+    v["models"].as_array()?.iter().find(|m| m["name"].as_str().is_some_and(|n| same_id(name, n)) || m["model"].as_str().is_some_and(|n| same_id(name, n)))?["size"].as_u64().map(|b| b / (1024 * 1024))
+}
+
 /// A listed id and an installed name are one model: equal, or the listed id has no tag and
 /// Ollama's is `:latest` (`nomic-embed-text` is installed as `nomic-embed-text:latest`).
 pub fn same_id(listed: &str, installed: &str) -> bool {

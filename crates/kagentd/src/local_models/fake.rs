@@ -38,6 +38,12 @@ pub struct State_ {
     pub seen: Vec<(String, String, String)>,
     pub starts: Vec<String>,
     pub dropped: Vec<String>,
+    /// What `/api/create` answers: an error text instead of success.
+    pub reject_create: Option<String>,
+    /// What `/api/ps` lists as in memory: (name, bytes).
+    pub loaded: Vec<(String, u64)>,
+    /// `(eval_count, eval_duration in ns)` that `/api/generate` reports.
+    pub generate: (u64, u64),
 }
 
 type Shared = Arc<Mutex<State_>>;
@@ -78,6 +84,9 @@ impl FakeOllama {
             .route("/api/tags", get(tags))
             .route("/api/pull", post(pull))
             .route("/api/delete", delete(remove))
+            .route("/api/create", post(create))
+            .route("/api/ps", get(ps))
+            .route("/api/generate", post(generate))
             .with_state(ctx);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -111,6 +120,18 @@ impl FakeOllama {
         self.state.lock().unwrap().models.iter().any(|m| m.0 == id)
     }
 
+    pub fn reject_create(&self, why: &str) {
+        self.state.lock().unwrap().reject_create = Some(why.into());
+    }
+
+    pub fn load(&self, name: &str, bytes: u64) {
+        self.state.lock().unwrap().loaded.push((name.into(), bytes));
+    }
+
+    pub fn generates(&self, eval_count: u64, eval_duration_ns: u64) {
+        self.state.lock().unwrap().generate = (eval_count, eval_duration_ns);
+    }
+
     pub fn seen_at(&self, path: &str) -> Vec<(String, String, String)> {
         self.state.lock().unwrap().seen.iter().filter(|s| s.1 == path).cloned().collect()
     }
@@ -135,6 +156,30 @@ async fn remove(State(c): State<Ctx>, Json(body): Json<Value>) -> Response {
         return (StatusCode::NOT_FOUND, Json(json!({"error": format!("model '{id}' not found")}))).into_response();
     }
     StatusCode::OK.into_response()
+}
+
+async fn create(State(c): State<Ctx>, Json(body): Json<Value>) -> Response {
+    let mut s = c.state.lock().unwrap();
+    s.seen.push(("POST".into(), "/api/create".into(), body.to_string()));
+    if let Some(why) = s.reject_create.clone() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": why}))).into_response();
+    }
+    let name = body["model"].as_str().or(body["name"].as_str()).unwrap_or("").to_string();
+    let tagged = if name.contains(':') { name } else { format!("{name}:latest") };
+    s.models.push((tagged, 4_000_000_000));
+    Json(json!({"status": "success"})).into_response()
+}
+
+async fn ps(State(c): State<Ctx>) -> Json<Value> {
+    let s = c.state.lock().unwrap();
+    Json(json!({"models": s.loaded.iter().map(|(n, b)| json!({"name": n, "model": n, "size": b, "size_vram": b})).collect::<Vec<_>>()}))
+}
+
+async fn generate(State(c): State<Ctx>, Json(body): Json<Value>) -> Json<Value> {
+    let mut s = c.state.lock().unwrap();
+    s.seen.push(("POST".into(), "/api/generate".into(), body.to_string()));
+    let (count, duration) = if s.generate == (0, 0) { (64, 4_000_000_000) } else { s.generate };
+    Json(json!({"model": body["model"], "response": "one two three", "done": true, "eval_count": count, "eval_duration": duration}))
 }
 
 /// Marks the stream's end for the log when the client closes it.

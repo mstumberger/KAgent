@@ -13,13 +13,18 @@ pub mod hub;
 pub mod hub_api;
 pub mod hub_http;
 pub mod library;
+pub mod llama_args;
+pub mod llama_server;
 pub mod library_http;
 pub mod manage;
+pub mod measure;
 pub mod ollama;
 pub mod placement;
 pub mod picks;
 pub mod picks_http;
 pub mod pull;
+pub mod register;
+pub mod runtime_http;
 pub mod settings;
 pub mod tool;
 pub mod vision;
@@ -30,6 +35,8 @@ mod tests_download;
 mod tests_hub;
 #[cfg(test)]
 mod tests_library;
+#[cfg(test)]
+mod tests_runtime;
 #[cfg(test)]
 mod tests_picks;
 #[cfg(test)]
@@ -134,6 +141,11 @@ pub struct LocalModels {
     /// The Hugging Face Hub (section 10); a fake in the tests.
     pub(crate) hub: hub::Hub,
     pub(crate) downloads: Mutex<download::Downloads>,
+    /// The llama-server of section 13: its settings (tests change them) and the one that runs.
+    pub(crate) llama: llama_server::Runtime,
+    pub(crate) server: Mutex<Option<llama_server::Server>>,
+    /// Files being measured now (one measurement at a time per file).
+    pub(crate) measuring: Mutex<std::collections::HashSet<String>>,
     pub(crate) providers: Arc<ProviderStore>,
     pub(crate) settings: Arc<RwLock<Settings>>,
     pub(crate) events: broadcast::Sender<AgentEvent>,
@@ -148,7 +160,7 @@ pub struct LocalModels {
 impl LocalModels {
     pub fn new(providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
         let dirs = Dirs::resolve();
-        Arc::new(Self { hub: hub::Hub::new(&dirs.config), downloads: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
+        Arc::new(Self { hub: hub::Hub::new(&dirs.config), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
     }
 
     /// Ollama's address: the Ollama provider's, else the default.
@@ -257,6 +269,7 @@ impl LocalModels {
 
         json!({
             "ollama": {"reachable": reachable, "version": version, "baseUrl": base},
+            "runtimes": {"llamaServer": self.llama_info().await},
             "gpu": gpu,
             "modelsDir": self.models_dir_view().await,
             "gpus": machine.gpus,

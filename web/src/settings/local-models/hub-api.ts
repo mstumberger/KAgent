@@ -80,7 +80,7 @@ export interface PickFileRow {
   placement: Placement;
   downloaded: boolean;
   /** Tokens per second and memory, after the model has answered once; null until then. */
-  measured: { tokensPerSecond: number; memoryMb: number; at: string } | null;
+  measured: { tokensPerSecond: number; memoryMb: number | null; at: string } | null;
 }
 
 /** A model of the owner's own list (local-models.md section 12). */

@@ -122,6 +122,21 @@ def local_models(method, path, body):
     lib = LOCAL.setdefault("library", {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": False, "freeMb": 61000}, "added": [], "files": []})
     if path == "/api/local-models/library" and method == "GET":
         return 200, lib
+    if path.startswith("/api/local-models/library/") and path.rsplit("/", 1)[1] in ("ollama", "serve", "measure"):
+        kind = path.rsplit("/", 1)[1]
+        CALLS.append(f"{method} {path}" + (f" {json.dumps(body)}" if body else ""))
+        row = next((f for f in lib["files"] if f["path"] == (body or {}).get("path")), None) or (next((f for f in lib["files"] if f.get("serving")), None) if kind == "serve" else None)
+        if kind == "ollama":
+            row["ollama"] = {"registered": method == "POST", "name": "kagent/" + row["name"][:-5].lower() if method == "POST" else None}
+            return (200, {"name": row["ollama"]["name"]}) if method == "POST" else (204, b"")
+        if kind == "serve":
+            if method == "POST":
+                row["serving"] = {"path": row["path"], "alias": "x", "port": 18080, "state": "running", "error": None, "skipped": ["this llama-server has no --n-cpu-moe: the experts cannot be put on the processor"], "pid": 4242}
+                return 202, row["serving"]
+            row["serving"] = None
+            return 204, b""
+        row["measured"] = {"tokensPerSecond": 16.0, "memoryMb": 4096, "at": "2026-11-29"}
+        return 200, row["measured"]
     if path == "/api/local-models/library/add" and method in ("POST", "DELETE"):
         CALLS.append(f"{method} {path} {json.dumps(body)}")
         if method == "POST":

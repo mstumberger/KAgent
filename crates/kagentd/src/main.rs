@@ -602,6 +602,12 @@ async fn run() -> anyhow::Result<()> {
     calendar::change::register_undo(&calendar, &services);
     let local_models = local_models::LocalModels::new(providers.clone(), settings_arc.clone(), events.clone());
     local_models.restore();
+    {
+        let lm = local_models.clone();
+        usage.on_answer(move |provider, model| lm.note_answer(provider, model));
+        let lm = local_models.clone();
+        tokio::spawn(async move { lm.stop_leftover_server().await });
+    }
     let _ = local_models_cell.set(local_models.clone());
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
@@ -723,6 +729,7 @@ async fn run() -> anyhow::Result<()> {
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();
     let coders_on_exit = state.coders.clone();
+    let local_models_on_exit = state.local_models.clone();
     let mcp_on_exit = state.mcp.clone();
     let r = server::serve(state).await;
     // The reader's browser is closed with the daemon (web.md section 8).
@@ -730,6 +737,7 @@ async fn run() -> anyhow::Result<()> {
     // Every background task gets TERM, and KILL if it is still there 2 s later (agents.md section 4).
     kagent_core::tools::background::Background::shared().shutdown().await;
     coders_on_exit.shutdown().await;
+    local_models_on_exit.shutdown().await;
     mcp_on_exit.stop_all().await;
     watch_cancel.cancel();
     let _ = audit_on_exit.append(kagent_core::audit::AuditKind::Stop, "daemon", serde_json::json!({"version": VERSION}));
