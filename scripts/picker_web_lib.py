@@ -130,6 +130,20 @@ def local_models(method, path, body):
         lib["added"] = [p for p in lib["added"] if p != body["path"]]
         lib["files"] = [f for f in lib["files"] if f["path"] != body["path"]]
         return 204, b""
+    hub = LOCAL.setdefault("hub", {"search": {"items": [], "next": None, "direct": False}, "repos": {}, "token": False})
+    if path == "/api/local-models/hub/search" and method == "GET":
+        CALLS.append(f"GET {path}?{QUERY['v']}")
+        return 200, hub["search"]
+    if path == "/api/local-models/hub/repo" and method == "GET":
+        rid = urllib.parse.parse_qs(QUERY["v"]).get("id", [""])[0]
+        CALLS.append(f"GET {path}?{QUERY['v']}")
+        return (200, hub["repos"][rid]) if rid in hub["repos"] else (404, {"error": {"code": "not_found", "message": "the Hub has no such repository or file"}})
+    if path == "/api/local-models/hub/token":
+        if method == "GET":
+            return 200, {"set": hub["token"]}
+        CALLS.append(f"{method} {path}")
+        hub["token"] = method == "PUT"
+        return (200, {"set": True}) if method == "PUT" else (204, b"")
     dls = LOCAL.setdefault("downloads", [])
     if path == "/api/local-models/downloads" and method == "GET":
         return 200, {"downloads": dls}

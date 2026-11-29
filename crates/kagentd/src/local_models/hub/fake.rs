@@ -19,6 +19,7 @@ pub struct Seen {
     pub path: String,
     pub range: Option<String>,
     pub authorization: Option<String>,
+    pub query: String,
 }
 
 #[derive(Default)]
@@ -27,6 +28,7 @@ struct State_ {
     text: Mutex<HashMap<String, (String, String)>>,
     files: Mutex<HashMap<String, Vec<u8>>>,
     redirects: Mutex<HashMap<String, String>>,
+    links: Mutex<HashMap<String, String>>,
     status: Mutex<HashMap<String, u16>>,
     /// The next file answer breaks after this many bytes.
     cut: Mutex<Option<usize>>,
@@ -60,8 +62,17 @@ impl FakeHub {
         self.st.json.lock().unwrap().insert(path.into(), (status, v));
     }
 
+    pub fn text(&self, path: &str, content_type: &str, body: &str) {
+        self.st.text.lock().unwrap().insert(path.into(), (content_type.into(), body.into()));
+    }
+
     pub fn file(&self, path: &str, bytes: Vec<u8>) {
         self.st.files.lock().unwrap().insert(path.into(), bytes);
+    }
+
+    /// The `Link` header an API path answers with (the next page of a search).
+    pub fn link(&self, path: &str, value: &str) {
+        self.st.links.lock().unwrap().insert(path.into(), value.into());
     }
 
     pub fn redirect(&self, path: &str, to: &str) {
@@ -98,7 +109,7 @@ async fn serve(State(st): State<Arc<State_>>, req: Request) -> Response {
     let path = req.uri().path().to_string();
     let header = |n: &str| req.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
     let (range, authorization) = (header("range"), header("authorization"));
-    st.seen.lock().unwrap().push(Seen { path: path.clone(), range: range.clone(), authorization });
+    st.seen.lock().unwrap().push(Seen { path: path.clone(), range: range.clone(), authorization, query: req.uri().query().unwrap_or_default().to_string() });
     if let Some(code) = st.status.lock().unwrap().get(&path).copied() {
         return StatusCode::from_u16(code).unwrap().into_response();
     }
@@ -110,6 +121,9 @@ async fn serve(State(st): State<Arc<State_>>, req: Request) -> Response {
     if let Some((status, v)) = st.json.lock().unwrap().get(&path).cloned() {
         let mut r = (StatusCode::from_u16(status).unwrap(), v.to_string()).into_response();
         r.headers_mut().insert("content-type", HeaderValue::from_static("application/json"));
+        if let Some(l) = st.links.lock().unwrap().get(&path) {
+            r.headers_mut().insert("link", HeaderValue::from_str(l).unwrap());
+        }
         return r;
     }
     if let Some((ct, body)) = st.text.lock().unwrap().get(&path).cloned() {

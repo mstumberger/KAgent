@@ -10,6 +10,8 @@ pub mod fit;
 pub mod gguf;
 pub mod http;
 pub mod hub;
+pub mod hub_api;
+pub mod hub_http;
 pub mod library;
 pub mod library_http;
 pub mod manage;
@@ -22,6 +24,8 @@ pub mod vision;
 
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_hub;
 #[cfg(test)]
 mod tests_library;
 #[cfg(test)]

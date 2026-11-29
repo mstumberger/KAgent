@@ -47,6 +47,12 @@ impl std::fmt::Display for HubError {
     }
 }
 
+/// A JSON answer, and the `rel="next"` link of its `Link` header.
+pub struct Json {
+    pub value: Value,
+    pub next: Option<String>,
+}
+
 pub struct Hub {
     api: Transport,
     files: Transport,
@@ -84,12 +90,10 @@ impl Hub {
         self.token.get().await.ok().flatten().filter(|t| !t.trim().is_empty())
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // the route of the token comes with the search
     pub async fn set_token(&self, token: &str) -> anyhow::Result<()> {
         self.token.set(token.trim()).await
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // the route of the token comes with the search
     pub async fn clear_token(&self) -> anyhow::Result<()> {
         self.token.clear().await
     }
@@ -120,7 +124,7 @@ impl Hub {
     }
 
     /// `GET <base><path>` as JSON (a path that starts with `/api/`).
-    pub async fn get_json(&self, path: &str) -> Result<Value, HubError> {
+    pub async fn get_json(&self, path: &str) -> Result<Json, HubError> {
         let answer = self.fetch(&self.api, &format!("{}{path}", self.base), 0).await?;
         match answer.status {
             200 => {}
@@ -128,11 +132,43 @@ impl Hub {
             404 => return Err(HubError::NotFound),
             c => return Err(HubError::Status(c)),
         }
+        let next = answer.header("link").and_then(next_link);
         let body = answer.body(API_CAP).await.map_err(|f| match f {
             crate::web::Fail::TooLarge(_) => HubError::TooLarge,
             other => HubError::Net(other.to_string()),
         })?;
-        serde_json::from_slice(&body).map_err(|e| HubError::Parse(e.to_string()))
+        let value = serde_json::from_slice(&body).map_err(|e| HubError::Parse(e.to_string()))?;
+        Ok(Json { value, next })
+    }
+
+    /// A plain-text file of a repository (the card), at most `cap` bytes; `None` when there is none or it is not text.
+    pub async fn get_text(&self, path: &str, cap: usize) -> Result<Option<(String, bool)>, HubError> {
+        let answer = self.fetch(&self.api, &format!("{}{path}", self.base), 0).await?;
+        match answer.status {
+            200 => {}
+            404 => return Ok(None),
+            401 | 403 => return Err(HubError::Unauthorized { token_set: self.token().await.is_some() }),
+            c => return Err(HubError::Status(c)),
+        }
+        let media = answer.media_type();
+        if !media.is_empty() && !media.starts_with("text/") && media != "application/octet-stream" {
+            return Ok(None);
+        }
+        // More than `cap` is cut there, not refused: a long card is still a card.
+        let mut kept = Vec::new();
+        let mut cut = false;
+        let mut stream = Box::pin(answer.into_stream());
+        use futures::StreamExt;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|f| HubError::Net(f.to_string()))?;
+            if kept.len() + chunk.len() > cap {
+                kept.extend_from_slice(&chunk[..cap - kept.len()]);
+                cut = true;
+                break;
+            }
+            kept.extend_from_slice(&chunk);
+        }
+        Ok(Some((String::from_utf8_lossy(&kept).into_owned(), cut)))
     }
 
     /// A repository with its files and their checksums (`?blobs=true`).
@@ -141,7 +177,7 @@ impl Hub {
             return Err(HubError::NotFound);
         }
         let v = self.get_json(&format!("/api/models/{id}?blobs=true")).await?;
-        super::repo::parse_repo(&v).map_err(HubError::Parse)
+        super::repo::parse_repo(&v.value).map_err(HubError::Parse)
     }
 
     /// The bytes of `<repo>/resolve/main/<file>` from `from` on, as they arrive.
@@ -158,13 +194,29 @@ impl Hub {
     }
 }
 
-fn urlencode(part: &str) -> String {
+/// The target of `<url>; rel="next"` in a `Link` header.
+pub fn next_link(header: &str) -> Option<String> {
+    header.split(',').find_map(|part| {
+        let (url, rest) = part.split_once(';')?;
+        rest.contains("rel=\"next\"").then(|| url.trim().trim_start_matches('<').trim_end_matches('>').to_string())
+    })
+}
+
+pub fn urlencode(part: &str) -> String {
     part.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_link_is_the_one_with_rel_next() {
+        assert_eq!(next_link("<https://huggingface.co/api/models?cursor=abc&limit=20>; rel=\"next\"").as_deref(), Some("https://huggingface.co/api/models?cursor=abc&limit=20"));
+        assert_eq!(next_link("<https://x/a>; rel=\"prev\", <https://x/b>; rel=\"next\"").as_deref(), Some("https://x/b"));
+        assert_eq!(next_link("<https://x/a>; rel=\"prev\""), None);
+        assert_eq!(next_link(""), None);
+    }
 
     #[test]
     fn file_names_are_encoded_for_the_path() {
