@@ -196,12 +196,19 @@ pub struct Calendar {
     pub(crate) http: reqwest::Client,
     /// What was read before a question (`change.rs`).
     pub(crate) memo: Mutex<change::Memo>,
+    /// The block of market watch for the morning report (markets.md section 8), when the feature gives one.
+    pub(crate) market_block: std::sync::OnceLock<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
     inner: Mutex<Inner>,
     /// One refresh at a time.
     refreshing: tokio::sync::Mutex<()>,
 }
 
 impl Calendar {
+    /// Market watch adds its block after the reminders of today's report.
+    pub fn set_market_block(&self, block: Arc<dyn Fn() -> Option<String> + Send + Sync>) {
+        let _ = self.market_block.set(block);
+    }
+
     pub async fn new(parts: Parts) -> Arc<Self> {
         let secrets = match parts.secrets.get().await {
             Ok(Some(text)) => serde_json::from_str::<Secrets>(&text).unwrap_or_else(|_| {
@@ -234,6 +241,7 @@ impl Calendar {
             tasks: parts.tasks,
             http,
             memo: Default::default(),
+            market_block: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner { secrets, access: None, pending: Pending::default(), sticky: None, told_reconnect: false }),
             refreshing: tokio::sync::Mutex::new(()),
         })

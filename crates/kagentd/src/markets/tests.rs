@@ -9,14 +9,21 @@ use super::*;
 use crate::web::fake::{Fake, Reply};
 use crate::web::Transport;
 
+mod alerts;
 mod classify;
 mod feed_run;
+mod tool_tests;
 
 pub struct FakeClock(pub AtomicI64);
 
 impl Clock for FakeClock {
     fn now(&self) -> i64 {
         self.0.load(Ordering::SeqCst)
+    }
+
+    /// The tests live in UTC.
+    fn local(&self, ts: i64) -> chrono::NaiveDateTime {
+        chrono::DateTime::from_timestamp(ts, 0).unwrap_or_default().naive_utc()
     }
 }
 

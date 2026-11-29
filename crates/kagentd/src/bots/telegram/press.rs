@@ -27,6 +27,7 @@ impl Bot {
             Ok(Action::Ack { alert }) => self.ack(chat, message.message_id, &alert).await,
             Ok(Action::Menu(what)) => self.menu_press(chat, message.message_id, what).await,
             Ok(Action::Run(what)) => self.run_press(chat, message.message_id, what).await,
+            Ok(Action::Market(what)) => self.market_press(chat, what).await,
             Err(why) => {
                 tracing::info!(?why, "telegram: a button press that stands for nothing is dropped");
                 EXPIRED.to_string()
@@ -56,6 +57,28 @@ impl Bot {
         self.audit(serde_json::json!({"event": "approval", "request": request, "answer": answer}));
         tracing::info!(message, "telegram: a card was {answer} from the phone");
         answer.to_string()
+    }
+
+    /// "Details" and "Mute this for 4 h" under a market alert (markets.md section 8). The alert stays; its buttons are used up as every card's.
+    async fn market_press(&self, chat: i64, what: crate::bots::buttons::MarketPress) -> String {
+        use crate::bots::buttons::MarketPress;
+        let Some(port) = self.markets.get() else { return "Market watch is not running.".to_string() };
+        match what {
+            MarketPress::Details(id) => match port.details(&id) {
+                Some(text) => {
+                    self.say(chat, &text).await;
+                    "Details sent".to_string()
+                }
+                None => "That event is gone.".to_string(),
+            },
+            MarketPress::Mute(id) => match port.mute(&id, 4) {
+                Some(text) => {
+                    self.say(chat, &text).await;
+                    "Muted for 4 hours".to_string()
+                }
+                None => "That event is gone.".to_string(),
+            },
+        }
     }
 
     async fn ack(&self, chat: i64, message: i64, alert: &str) -> String {

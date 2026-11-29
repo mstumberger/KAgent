@@ -72,3 +72,9 @@ fn the_why_names_the_rule_and_the_sources() {
     let d = decide(&default_rules(), &Facts { age_min: 5, ..f(&["bankruptcy"], 2, true) });
     assert!(d.why.contains("severe") && d.why.contains("2 sources"), "{}", d.why);
 }
+
+#[test]
+fn a_note_with_a_forbidden_word_is_refused() {
+    let bad = vec![UrgencyRule { note: "it will go up".into(), ..rule("n", Urgency::Soon, "") }];
+    assert!(validate(&bad).unwrap_err().contains("a word KAgent does not use"));
+}

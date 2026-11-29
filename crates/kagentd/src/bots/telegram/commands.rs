@@ -1,7 +1,7 @@
 //! The commands of the chat (bots.md section 11): what a text asks for, the list Telegram's "/" menu shows, and the help.
 
 /// The commands registered with Telegram's "/" menu for the owner's chat: (name, what it does).
-pub const COMMANDS: [(&str, &str); 13] = [
+pub const COMMANDS: [(&str, &str); 15] = [
     ("menu", "Show the menu"),
     ("runs", "Runs: running and recent"),
     ("run", "Start a run"),
@@ -12,12 +12,14 @@ pub const COMMANDS: [(&str, &str); 13] = [
     ("alerts", "Open alerts"),
     ("doctor", "The doctor's lines"),
     ("tickets", "Open tickets; /ticket <text> adds one"),
+    ("markets", "The watchlist with prices"),
+    ("events", "Recent market events"),
     ("stop", "Stop every running turn"),
     ("cancel", "Leave what the bot waits for"),
     ("help", "The list of commands"),
 ];
 
-pub const HELP: &str = "Commands:\n/menu - the menu as buttons\n/runs - runs, running and recent\n/run - start a run\n/cancel - leave what I wait for\n/sessions - pick the conversation messages go to\n/new - a new conversation\n/model - pick the model\n/status - health, open alerts, running turns\n/alerts - open alerts\n/doctor - the doctor's lines\n/tickets - open tickets\n/ticket <text> - add a ticket\n/stop - stop every running turn\n/help - this list\n\nAnything else goes to KAgent as a message. Voice notes are read when a speech-to-text provider is set (Settings -> Voice), or a Gemini model is enabled.";
+pub const HELP: &str = "Commands:\n/menu - the menu as buttons\n/runs - runs, running and recent\n/run - start a run\n/cancel - leave what I wait for\n/sessions - pick the conversation messages go to\n/new - a new conversation\n/model - pick the model\n/status - health, open alerts, running turns\n/alerts - open alerts\n/doctor - the doctor's lines\n/tickets - open tickets\n/ticket <text> - add a ticket\n/markets - the watchlist with prices\n/events - recent market events\n/stop - stop every running turn\n/help - this list\n\nAnything else goes to KAgent as a message. Voice notes are read when a speech-to-text provider is set (Settings -> Voice), or a Gemini model is enabled.";
 
 /// What a message of the chat asks for. A command may name the bot (`/status@my_bot`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +35,8 @@ pub enum Command {
     Alerts,
     Doctor,
     Tickets,
+    Markets,
+    Events,
     Runs,
     Run,
     Cancel,
@@ -79,6 +83,8 @@ pub fn command(text: &str, bot_username: &str) -> Command {
         "alerts" => Command::Alerts,
         "doctor" => Command::Doctor,
         "tickets" => Command::Tickets,
+        "markets" => Command::Markets,
+        "events" => Command::Events,
         "runs" => Command::Runs,
         "run" => Command::Run,
         "cancel" => Command::Cancel,
