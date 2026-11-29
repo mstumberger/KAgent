@@ -1,7 +1,7 @@
 // The result of testing a model, as ZCode shows it (models.md section 17): one toast per provider and model that goes from "Testing" to
 // "connected" or "Failed to connect", the row's mark that stays until the page is left, and the models whose test is running.
 import { useSyncExternalStore } from "react";
-import { ApiError, api } from "../../../api";
+import { ApiError, api, type ModelRow, type ProviderView } from "../../../api";
 import { pushNotice } from "../../../components/toasts";
 
 export type TestError = { code: string; message: string };
@@ -130,3 +130,6 @@ export function summarize(provider: { id: string; name: string }, connected: num
   const text = summaryText(provider.name, connected, failed, notTested);
   pushNotice({ level: failed > 0 ? "error" : "info", kind: failed > 0 ? "error" : "info", key: `${testKey(provider.id)}:all`, text, replace: true });
 }
+
+/** The models a Test all calls: enabled, with the chat role (not the live-only and embedding rows). */
+export const testable = (p: ProviderView): ModelRow[] => p.models.filter((m) => m.enabled && m.roles.includes("chat") && m.details?.kind !== "embedding");

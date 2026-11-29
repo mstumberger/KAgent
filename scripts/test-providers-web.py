@@ -264,6 +264,7 @@ async def main():
             await credit_checks(env, results, theme)
             await cost_checks(env, results, theme)
             await mtc.toast_checks(env, results, theme, sys.modules[__name__])
+            await mtc.all_checks(env, results, theme, sys.modules[__name__])
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:
