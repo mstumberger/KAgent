@@ -24,7 +24,7 @@ fn checked(id: &str) -> ApiResult<()> {
 
 /// `GET /api/training`.
 pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    Ok(ok_json(st.training.overview()))
+    Ok(ok_json(st.training.overview().await))
 }
 
 /// `GET /api/training/teacher?ref=<provider>::<model>`: what the page needs to show next to a teacher: tools, place, price, the terms line.

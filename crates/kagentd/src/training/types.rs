@@ -170,7 +170,7 @@ impl Pause {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct Counts {
     /// Requests started (the repair pass counts).
     pub requests: u32,
@@ -185,6 +185,9 @@ pub struct Counts {
     pub rejections: BTreeMap<String, u32>,
     pub train: u32,
     pub heldout: u32,
+    /// The lines of `train.jsonl` and `heldout.jsonl` once validation is done.
+    pub train_accepted: u32,
+    pub heldout_accepted: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
