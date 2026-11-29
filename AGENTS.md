@@ -63,6 +63,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/health.md` | health check and cleanup: collectors, causes, fixes without root, what is never touched (C1, C2); the Disk page (section 7) |
 | `docs/specs/footprint.md` | the footprint: budgets and the test that checks them, the spawn counter, the scan gate, start order, the unit's limits, helper programs replaced by file reads, the idle flag (R1 to R3) |
 | `docs/specs/agent-loop.md` | the agent loop: enforced rules, tool results as messages, notes into a running turn (v0.0.3) |
+| `docs/specs/media.md` | models of every kind: capabilities on models, Artifacts (files a model made), `create_image`, `create_audio`, `transcribe` (X1 to X4, v0.0.3) |
 | `docs/specs/ui-performance.md` | the speed of the web UI: what is measured, the budgets, windowing, incremental markdown, the stream store |
 | `docs/specs/mcp-client.md` | KAgent as an MCP client: servers as local commands, their tools through the permission engine (v0.0.3) |
 | `docs/specs/import.md` | import of past sessions of other agents as conversations (v0.0.3) |
