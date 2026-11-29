@@ -16,6 +16,7 @@ import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage
 import Icon from "../components/Icon";
 import UsageLine from "../components/UsageLine";
 import { useVoice } from "../voice/useVoice";
+import { countRender } from "../perfCount";
 import { voice } from "../voice/controller";
 
 const EMPTY: never[] = [];
@@ -39,6 +40,7 @@ function talkHere(sessionId: string | null) {
 
 export default function Chat() {
   const s = useStore();
+  countRender("Chat");
   // Opens with the text another view left for the composer ("New skill with the agent" in Settings > Skills).
   const [text, setText] = useState(s.composerDraft);
   // The Plan toggle next to Send: armed for the next message until it is sent, and on while

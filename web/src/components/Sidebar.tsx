@@ -6,6 +6,7 @@ import { setSidebarView as setView, closeDrawer, createSession, showFromSidebar 
 import { useNarrow } from "./sidebar/useNarrow";
 import { VIEWS, type View } from "../nav";
 import { useStore } from "../store";
+import { countRender } from "../perfCount";
 import SessionList from "./sidebar/SessionList";
 import Icon from "./Icon";
 import { PermissionRow } from "./PermissionPicker";
@@ -132,6 +133,7 @@ function Drawer() {
 
 export default function Sidebar() {
   const s = useStore();
+  countRender("Sidebar");
   const narrow = useNarrow();
   useEffect(() => {
     // A window that grew past 900 px has no drawer to leave open.

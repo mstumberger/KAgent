@@ -3,6 +3,7 @@
 // code, bold, italic and http(s) links, and one directive,
 // `::widget{...}` (widgets.md section 2): it becomes a panel in a sandboxed frame.
 import type { ReactNode } from "react";
+import { countRender } from "../perfCount";
 import Widget from "./Widget";
 
 /** A directive line (widgets.md section 2): `::name{...}` alone on the line. */
@@ -91,6 +92,7 @@ function Table({ rows, id }: { rows: string[]; id: string }) {
 }
 
 export default function Markdown({ text }: { text: string }) {
+  countRender("Markdown");
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
