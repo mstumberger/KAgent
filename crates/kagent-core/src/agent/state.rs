@@ -358,6 +358,7 @@ mod tests {
                 images_notice_shown: false,
                 archived: false,
                 renamed: false,
+                imported: None,
             },
             vec![],
         )
