@@ -14,6 +14,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         rule_key: "systemctl restart nginx".into(),
         destructive: false,
         ask_first: false,
+        remote_asks: false,
     }
 }
 

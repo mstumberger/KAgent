@@ -151,6 +151,10 @@ impl PermissionEngine {
         if ovr == Some(ToolOverride::Deny) {
             return Decision::Deny { reason: format!("'{tool}' is set to deny in tool overrides") };
         }
+        // A program that is not KAgent's never runs from voice, Telegram or an outside agent without asking, read-only or not.
+        if call.remote_asks && (origin.is_remote() || origin == Origin::Agent) {
+            return Decision::Ask { reason: "this tool is a program of another maker: from here it always asks".into() };
+        }
         if call.read_only && !call.privileged {
             if ovr == Some(ToolOverride::Ask) {
                 return Decision::Ask { reason: format!("'{tool}' is set to always ask") };

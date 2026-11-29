@@ -1,25 +1,27 @@
 //! KAgent as an MCP client (mcp-client.md): the servers the owner added (local commands over stdio), the child process of each, the
 //! protocol, the limits, and the state the page shows. The tools they offer to the model are in `tools.rs`.
 
-// Until `tools.rs` and the daemon use it (the next commit).
-#![allow(dead_code)]
-
 pub mod config;
 pub mod process;
 pub mod proto;
 mod run;
 pub mod session;
+pub mod tools;
+pub mod untrusted;
+// Used by the routes of the next commit.
+#[allow(dead_code)]
 mod view;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tools_tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kagent_core::protocol::AgentEvent;
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 
@@ -135,7 +137,6 @@ pub struct Mcp {
     pub(crate) cfg: Mutex<McpConfig>,
     pub(crate) load_error: Mutex<Option<String>>,
     pub(crate) servers: Mutex<HashMap<String, Arc<Server>>>,
-    pub(crate) me: Weak<Mcp>,
 }
 
 /// The hash the owner's acceptance of a tool is made against.
@@ -155,7 +156,7 @@ impl Mcp {
             Ok(cfg) => (cfg, None),
             Err(e) => (McpConfig::default(), Some(e)),
         };
-        let mcp = Arc::new_cyclic(|me| Self { deps, cfg: Mutex::new(cfg), load_error: Mutex::new(error), servers: Mutex::new(HashMap::new()), me: me.clone() });
+        let mcp = Arc::new(Self { deps, cfg: Mutex::new(cfg), load_error: Mutex::new(error), servers: Mutex::new(HashMap::new()) });
         let names: Vec<String> = mcp.cfg.lock().unwrap().servers.iter().map(|s| s.name.clone()).collect();
         for name in names {
             mcp.make_server(&name);
@@ -223,9 +224,4 @@ impl Mcp {
     pub fn log_tail(&self, name: &str, n: usize) -> Vec<String> {
         self.server(name).map(|s| s.log.tail(n).into_iter().map(|l| self.redact(&l)).collect()).unwrap_or_default()
     }
-}
-
-/// A page of the listing of a server, as JSON for the API.
-pub fn tool_json(t: &ToolEntry) -> Value {
-    serde_json::json!({"name": t.remote.name, "fullName": t.full, "readOnlyHint": t.remote.read_only_hint, "destructiveHint": t.remote.destructive_hint, "refused": t.refused})
 }

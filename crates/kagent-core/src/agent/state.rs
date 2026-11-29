@@ -165,6 +165,9 @@ impl Agent {
         self.cancel_queued_children();
         self.cancel_running_coders().await;
         let _ = crate::tools::background::Background::shared().stop_all();
+        if let Some(source) = self.tools.source() {
+            source.stop_all().await;
+        }
         let sessions: Vec<Arc<SessionState>> = self.sessions.lock().unwrap().values().cloned().collect();
         let mut n = 0;
         for s in sessions {

@@ -25,6 +25,10 @@ impl Agent {
     /// list means all groups). Hidden tools are also refused, so a model cannot call a
     /// disabled tool it learned about earlier in the conversation.
     pub fn tool_enabled(&self, name: &str) -> bool {
+        // The tools of an MCP server are not in `toolGroups`: their source says (the master switch, the server, the tool).
+        if crate::tools::is_mcp(name) {
+            return self.tools.source().is_some_and(|s| s.enabled(name));
+        }
         match self.tool_groups.lock().unwrap().as_ref() {
             Some(groups) if !groups.is_empty() => groups.iter().any(|g| g == crate::tools::group_of(name)),
             _ => true,

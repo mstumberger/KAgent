@@ -90,7 +90,7 @@ pub async fn list_tools(State(st): State<Arc<AppState>>) -> ApiResult<Response> 
                     "contract": c,
                     "group": group,
                     // An empty toolGroups means every group.
-                    "enabled": groups.is_empty() || groups.iter().any(|g| g == group),
+                    "enabled": if tools::is_mcp(&c.name) { st.agent.tool_enabled(&c.name) } else { groups.is_empty() || groups.iter().any(|g| g == group) },
                     "mcp": mcp.iter().any(|g| g == group),
                 })
             })
