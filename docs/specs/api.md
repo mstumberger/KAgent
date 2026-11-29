@@ -590,3 +590,28 @@ is cut off, and `mcp:<server>:<tool>` when a tool's description changed (the too
 A job is one task of the daemon; the last six are kept in memory. A real job sends `sessionMetaChanged` for each conversation it
 made or updated. The session meta of an imported conversation has `imported: {source, sourceId, label, messages, importedAt}`.
 
+
+## 14. Routes, credentials and the usage report (v0.0.3)
+
+Specs: `routes.md`, `usage.md` section 13. Same transport, auth and error shape as section 3.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/routes` | | `{routes: [{name, ref, job: chat\|vision, entries: [{model, credential: string\|null, providerName, modelName, state: ready\|switched off\|no key\|out\|cooling\|kept for you, why, until: string\|null}]}]}`: the routes with each entry's state now |
+| `GET /api/routes/log?session=&turn=` | | `{records: [{at, sessionId, turnId, kind: walk\|chose\|failed\|answered, model, why}]}`: the steps of walks, oldest first, the last 500 since the daemon started; no prompt, answer or key |
+| `GET /api/providers/:id/credentials` | | `{credentials: [{name, hasKey}]}`; 404 for an unknown provider |
+| `POST /api/providers/:id/credentials` | `{name, apiKey}` | the list as above; 400 for a bad or held name (1 to 32 of `A-Za-z0-9._-`), an empty key, more than 8 credentials |
+| `DELETE /api/providers/:id/credentials/:name` | | the list; 404 for no such credential; 409 while a route names it (the message lists the routes) |
+| `GET /api/usage/report?from=YYYY-MM-DD&to=YYYY-MM-DD` | | `{from, to, rows: [{day, provider, providerName, model, source: chat\|voice\|subagent\|task\|other, requests, inputTokens, outputTokens, costUsd: number\|null}]}`; 400 for a bad day, `from` after `to`, or more than 366 days |
+
+No answer carries a key, not even masked. Changes to earlier answers (additions only):
+
+- `GET /api/providers` rows gain `credentials: [{name, hasKey}]`.
+- `GET /api/models` gains `routes` (`chooser.md` section 7).
+- `GET /api/usage` has one more row for each named credential that was used or has a limit: `{id: "<provider>#<name>", name: "<Provider> (<name>)",
+  account: true, ...}` after its provider's row (`usage.md` section 11); every row has `account`.
+- Routes are written with `PUT /api/settings {"routing": {"routes": {"<name>": {"job", "entries": [{"model", "credential"?}]}}}}`; `null` for a
+  name removes the route. The patch is refused (400) for a model that is unknown, not a chat model (a `vision` route: not reading images), a credential
+  that does not exist, a route that a model setting still names, or a model setting (`chatModel`, `fallbackModel`, `fastModel`, `visionModel`) that names a route
+  that does not exist or has the other job; `liveModel` cannot be a route.
+- `PUT /api/settings {"usage": {"reservePct": 0..50}}`: the reserve for unattended work (`usage.md` section 12).

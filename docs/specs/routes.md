@@ -135,9 +135,9 @@ that save on leaving them (the Add and Remove buttons stay). Nothing else about 
 
 ## 7. The record of a turn
 
-Every step of a walk is recorded: `{at, sessionId, turnId, kind, model, credential, why}` with `kind`: `walk` (the entries of the
-walk and the ones skipped, once at the start), `chose`, `failed` (with the error class), `answered` (the entry that answered the
-request). The daemon keeps the last 500 in memory (they are not stored; a restart starts empty) and logs each at info level without any key. `GET
+Every step of a walk is recorded: `{at, sessionId, turnId, kind, model, why}` (`model` is the concrete ref, so a credential is named by its name) with `kind`: `walk` (the candidates and the
+ones skipped with why, once at the start), `chose` (the first step), `failed` (the error class, how long the entry is left out, where the turn went on), `answered`
+(an entry that was cooling answers again; an entry that never failed leaves no record). The daemon keeps the last 500 in memory (they are not stored; a restart starts empty) and logs each at info level without any key. `GET
 /api/routes/log?session=<id>&turn=<id>` returns them, newest last: the answer to "why did it answer with model X".
 Nothing here carries a prompt, an answer or a key.
 

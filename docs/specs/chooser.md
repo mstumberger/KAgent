@@ -76,4 +76,19 @@ popover, for the forms), `chooser.css`. The composer's trigger and menu stay in 
 
 ## 6. Out of scope
 
-Routes and rotation, several credentials per provider, a workflow step's model, price classes.
+A workflow step's model, price classes.
+
+## 7. Routes (v0.0.3, 2026-11-29)
+
+Spec: `routes.md`. `GET /api/models` also carries `routes: [{ref: "route::<name>", name, job, entries: [{model, credential}]}]`. A place that
+takes a model takes a route of its job: the composer's menu, the widget's sheet, Defaults (`chatModel`, `fallbackModel` and `fastModel` offer `chat`
+routes, `visionModel` offers `vision` routes), the subagent profile (`chat` routes); the task form has no field.
+
+- A route is a row of a first group **Routes** of the provider column (above "Recent"), in the models column: its name, and the entries in order as
+  `model (Provider, credential) > ...` (shortened with an ellipsis, the full text in the tooltip). It has no ring, no context size and no chips of its
+  own: the Vision chip is on for a `vision` route, Tools for every route, the others are off; the search finds it by its name, its models and the words
+  `route` and `routes`.
+- A pick saves `route::<name>` where a model ref is saved. The group is not the one that opens first for a value that is not a route, and it is not the
+  default active group when the value is none.
+- Files: `web/src/routes.ts` (the types, `routeRows`, `withRoutes`), `data.ts` (`ROUTES_GROUP`, the order of the groups), `ModelColumn.tsx`.
+- Verified by `scripts/test-routes-web.py`.
