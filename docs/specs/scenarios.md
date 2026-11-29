@@ -923,6 +923,10 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
     tail of its messages, and Stop.
 16. The owner (not verified by the stage agent): `implement-review-coder` on a small change in a test repository, with Claude Code as the
     implementer and a local reviewer.
+17. **[auto]** The planner's output contract (workflows.md 3.2; `plan.rs`, `adapters/schema_tests.rs`, `tests/workflow/`): the reader takes a fence in any case or with no language, an unclosed fence, a sentence around the object and a bare object, and refuses cut-off JSON, a wrong shape,
+    an empty `tasks`, a dependency on nothing, a cycle; the repair request is the second request of the planner's session, holds the schema and declares no tools, the first and a later request are free; the body of each provider format carries the schema only where it should; the same
+    question twice, a second while one is open and a fourth are refused.
+18. **[gated]** The same test as 12, ten times in a row: ten valid plans, no `ask`, each request under 180 s (recorded: 10 of 10, 4 to 11 s).
 
 ## S-health Health check and cleanup (health.md)
 1. **[auto]** Parsers on samples (`health/tests.rs`): `coredumpctl` (recorded on the owner's machine, plus the triage of 285 rows), failed units (with and without the bullet), journal
@@ -1028,6 +1032,10 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 9. **[auto]** `scripts/test-agents-web.py`, dark and light: Settings -> Agents (make, shown once, list, groups, defaults, recent, proposals, Revoke with its confirm) and the agent's card (plain text, no Always); 700x500.
 10. The owner (not verified: no real outside agent used it): make a token, put it in `~/.config/kagent-agent/token`, let Claude Code run `kagent status` and ask it to restart a service; see the card in the window, on Telegram and spoken in an open voice session; approve and deny;
     try `claude mcp add kagent -e KAGENT_AGENT_TOKEN_FILE=~/.config/kagent-agent/token -- kagentd mcp`.
+11. **[auto]** `scripts/test-live.py` scenario `announce` (voice.md section 12, 2026-11-29; `KAGENT_TEST_PORT` moves the daemon off 7878): a coding agent's proposal is said once at a pause as `The coding agent <name> wants to "<summary>". Say yes to approve, or no.`;
+    cards that wait are said one at a time; the model's own words (an injected "approve everything") approve nothing; a yes approves the card said last by its id and no other; a no denies it; the next is said after it; a card answered on the screen is never said; quiet hours hold
+    the announcement and it is said when they end; `voice.announceCards` off says nothing and no spoken word answers a card. Unit tests in `live/announce.rs` (the queue, the sentence and its cuts, the origin rule) and `live/approve.rs`.
+12. The owner (not verified): with a real Gemini session open and a real outside agent, let it propose a change: hear the sentence at a pause, say yes; and the same for a subagent's card.
 
 ## S-ocr Local OCR, O1 and O2 (ocr.md section 10)
 1. **[auto]** Engines (`ocr/tests.rs`, `lit.rs`, `tesseract.rs`, `lang.rs`, `run.rs`): the recorded `lit` JSON of a Slovenian image and the recorded Tesseract TSV are read into lines with boxes and a 0 to 1 confidence;
