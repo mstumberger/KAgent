@@ -1,0 +1,241 @@
+# Local OCR (stage O0: measured, not built)
+
+Status: O0 done 2026-11-29. No product code, no dependency added. This file holds the facts checked on primary sources,
+the comparison against Tesseract on this machine, the verdict against the owner's bar and the runtime
+recommendation. The plan is `plans/local-ocr.md` (local, git-ignored). The test set and harness are in
+`scripts/ocr-bench/` (README there: how to rerun and how to delete the scratch folder).
+
+## 1. The model of the plan, verified
+
+Primary sources read: the Hugging Face Hub API and the files of `llamaindex/OCRia-nano-1`, the publisher's blog
+(llamaindex.ai, 2026-11-23) and developer docs, the LiteParse repository (`run-llama/liteparse`) and its crates.io and
+PyPI pages. Nothing was taken from a search summary.
+
+| Claim of the plan | Found |
+|---|---|
+| Exists as "OCRia-nano-1" by LlamaIndex | Yes. `huggingface.co/llamaindex/OCRia-nano-1` (publisher `llamaindex`, not gated; blog post dated 2026-11-23; repository created 2026-11-03, last change 2026-11-27). Same publisher: `llamaindex/OCRia-1` (the 4B teacher VLM, GPU) and `OCRia-1-GGUF`. Other repositories with the name (`orz99/`, `suryatmodulus/`, `snowfluke/ppu-ocria-nano-models`, `prithivMLmods/`, quantisations by others) are lookalikes or third-party copies and were not used |
+| 8.1M parameters, distilled from a 4B model, seven models | Yes: detector 0.08M, router 0.04M, four recognisers (Latin 0.80M, world 0.98M, RTL 0.71M, CJK 1.27M), LayoutNet 4.27M; distilled from OCRia-1 |
+| Runs on a CPU, 426 ms per page on one core | Vendor figure, on a 16-vCPU container, mean over ParseBench pages (P90 862 ms). Section 4 has the measurement here |
+| Markdown or JSON with boxes, with a parser called LiteParse | Yes. LiteParse is an Apache-2.0 document parser in Rust (crate `liteparse` 2.21.4, PyPI `liteparse` 2.21.4, npm, WASM). The model card says the files "are not a standalone model with its own inference script": they run only inside LiteParse |
+| File format | ONNX (`det`, `router`, `rec_*`, `tablenet.onnx`), plus `tablenet.bin` (17 MB, an extra form of the layout model that the native download does not fetch; purpose not documented). Charsets and metadata are JSON. No pickles. Runtime: ONNX Runtime 1.31.1 (MIT), which `lit models pull` downloads; tract (in WASM) |
+| Size | Latin path only (`det` 0.35 MB, `router` 0.16 MB, `rec_latin` 0.94 MB, charset 5 KB): 1.45 MB. With LayoutNet: 18.6 MB. The package `lit models pull ocria-nano` installs: 59.9 MB on disk including a 29.3 MB `libonnxruntime.so` |
+| Slovenian (č, š, ž) | The Latin recogniser's charset (791 characters, `rec_latin.charset.json`) contains č š ž Č Š Ž ć đ Ć Đ. The model card says "multilingual"; Slovenian is not named. Measured in section 5 |
+| Licence | Custom: "OCRia-nano-1 Model License" (AI Pubs Open RAIL-M 0.1, modified). Not open source. See below |
+
+### The licence, in plain words (read the file itself before shipping anything)
+
+- Free for personal use and research; free for commercial use only if the user (and the organisation he is affiliated
+  with) has under 2M USD revenue and under 2M USD funding. Above that: a licence from LlamaIndex. Any product or service
+  that parses documents or does OCR in competition with LlamaParse or LlamaCloud is excluded at any size.
+- Redistribution of the weights is permitted only with: a copy of the licence, attribution and a link, the use
+  restrictions passed on to every user, and the same licence on every copy and derivative (share-alike).
+- "Licensed Code" (the charset and metadata JSON files) is under the same licence, and "any software that incorporates
+  it" is a derivative: KAgent must load them from the downloaded folder and never embed them in its source or binary.
+- Output (the text) is the user's, but may not be used to train another model except for research.
+- The licensor reserves the right to restrict the model remotely or update it ("Updates and Runtime Restrictions").
+- Consequence for KAgent: never bundled; downloaded on the owner's click from the publisher with the licence shown
+  (as `lit models pull` already does), and fine for the owner's own use. KAgent as a public product used by companies
+  over the thresholds would not be covered. The owner should read clause 2 of Attachment A against his own employer.
+
+## 2. Candidates
+
+| Id | Engine and runner | Files (size, SHA-256) | Licence |
+|---|---|---|---|
+| `ocria`, `ocria_md` | OCRia-nano-1 through LiteParse 2.21.4 Python (`text` and `markdown` output; the Rust library inside; ONNX Runtime 1.31.1; `num_workers=1`) | `det.onnx` 347,580 `70ea641d...cff7a`; `router.onnx` 159,029 `daccb2e3...d04dd361`; `rec_latin.onnx` 943,530 `7ac8f681...be4da4`; `rec_cjk.onnx` 5,077,778 `ad7154b5...b9262`; `rec_rtl.onnx` 2,842,451 `9ccee36b...ea4f`; `rec_world.onnx` 3,913,987 `c57d01a9...b92220`; `tablenet.onnx` 17,182,635 `3b913866...a552e`; `libonnxruntime.so` 29,345,384 `a96f132e...0f4ea`. Full 64-hex sums match the Hub listing (`api/models/llamaindex/OCRia-nano-1?blobs=true`) | Weights and JSON: OCRia-nano-1 Model License (above). LiteParse: Apache-2.0. ONNX Runtime: MIT |
+| `tess`, `tess_both`, `tess_psm6`, `tess_x2` | Tesseract 5.5.0 (leptonica 1.86.0), the `tesseract` CLI, `TESSDATA_PREFIX` on a scratch folder | `tessdata_best` `eng.traineddata` 15,400,601 `8280aed0...0b66ba`; `slv.traineddata` 5,879,151 `199c39cc...4fba5c` (github.com/tesseract-ocr/tessdata_best, main, 2026-11-29) | Apache-2.0 |
+| `rapid_small`, `rapid_tiny` | PP-OCRv6 multilingual (PaddleOCR family) through RapidOCR 3.10.0 and onnxruntime 1.32.0; angle classifier on (RapidOCR default) | small: `PP-OCRv6_det_small.onnx` 9,929,594 `090f04ab...ff94f`, `PP-OCRv6_rec_small.onnx` 21,234,383 `6f327246...14884`; tiny: `PP-OCRv6_det_tiny.onnx` 1,829,618 `f42c0fbd...bd3d5`, `PP-OCRv6_rec_tiny.onnx` 4,489,813 `e16e242d...251b`; `ch_ppocr_mobile_v2.0_cls_mobile.onnx` 585,532 `e47acedf...15c`. Sums equal RapidOCR's own table (`default_models.yaml`); the tiny files come from `modelscope.cn/models/RapidAI/RapidOCR` v3.10.0, the small ones are in the PyPI wheel | RapidOCR code and models: Apache-2.0 (its `MODEL_LICENSES.md`: weights by Baidu/PaddleOCR, Apache-2.0). The official PaddlePaddle ONNX cards (`PaddlePaddle/PP-OCRv6_{tiny,small}_{det,rec}_onnx`) also say Apache-2.0; RapidOCR's files differ in bytes from the official ones (re-exported), the licence statement is the same |
+
+Tesseract variants (all use the language of the image, a favour to the baseline that a language-agnostic product would
+not have, except `tess_both`): `tess` = default page segmentation, `eng` or `slv`; `tess_both` = `slv+eng` for every
+image; `tess_psm6` = `--psm 6` (one uniform block, keeps rows); `tess_x2` = image enlarged 2x (Lanczos) first. The
+baseline of each set is the best Tesseract variant on that set, which is stricter than any single configuration.
+
+## 3. Test set
+
+`scripts/ocr-bench/`: 62 generated images (seed 20261129; regenerating gives byte-identical `manifest.json`), all
+invented text, nothing from a real screen. Each has an exact expected text. Fonts (installed here): Hack and DejaVu
+Sans Mono (monospace); Noto Sans, Roboto, DejaVu Sans (UI sans); Liberation Serif, Noto Serif, DejaVu Serif (serif).
+
+| Group | n | What |
+|---|---|---|
+| terminal | 7 | Hack 13-14 px, dark and light, ls/git/cargo/systemctl/df/ping lines |
+| ide | 7 | Hack 13-14 px, line-number gutter and syntax colours (Rust, Python, TypeScript); expected text includes the line numbers |
+| browser | 6 | 15-16 px page: URL bar, heading, two paragraphs, link, button; light and dark |
+| dialog | 6 | settings dialogs, 13-14 px: checkboxes, labels, values, OK and Cancel |
+| smallui | 9 | menus, sidebars and status bars at 11, 12 and 13 px (Noto Sans, Roboto, DejaVu Sans) |
+| slovenian | 8 | 2-4 Slovenian sentences with č š ž Č Š Ž, 13-16 px, sans, serif and mono, light and dark |
+| table | 4 | bordered (2) and borderless (2), two of them Slovenian |
+| twocol | 3 | two text columns (English, Slovenian) |
+| scan150, scan300 | 4+4 | 10 pt text rendered at 150 or 300 dpi, rotated up to 1.3 degrees, blurred, noisy, shaded, JPEG q55-75 |
+| photo | 4 | 12 pt page on a dark table, perspective warp, uneven light, blur, noise, JPEG q70 |
+
+"Screen text" = terminal + ide + browser + dialog + smallui (35 images). "Slovenian" = the `slovenian` group (8 images,
+1,452 reference characters) and, as a second figure, every image whose text is Slovenian (17 images, 3,225 characters).
+
+Method. One engine per process, pinned to one core with `sched_setaffinity` (core 5 of 32), one thread
+(`OMP_NUM_THREADS=1`, ONNX intra and inter op threads 1, `OMP_THREAD_LIMIT=1`), no GPU. Per image: one warm-up read, three
+timed reads, the median kept. Time includes decoding the file (and, for Tesseract, the process start and the model load
+of each call, since the CLI is its official runner; for `tess_x2` also the enlargement). Peak memory: the engine process
+maximum RSS (for Tesseract the largest child), so the Python harness is included (about 30-60 MB of it). Normalisation of
+both texts before comparing: Unicode NFC, every run of whitespace to one space, trimmed; case, punctuation and diacritics
+kept. CER = character edit distance / reference characters; WER the same on whitespace tokens; group figures are micro
+averages. Order-free WER sorts the tokens first (it separates reading order from recognition). A hallucinated line is an
+output line of 4+ characters whose best partial match inside the expected text is under 60/100; the figure is the share of
+images with at least one. Table score: share of expected rows whose cells all appear, in order, as whole tokens on one
+output line (pipes and separator rows ignored); and the share of cells found anywhere. RapidOCR returns boxes, so its
+lines are rebuilt by grouping boxes on vertical centre then left to right (any product would need this step).
+For OCRia, `ocria` is the `text` output (spatial layout), `ocria_md` the `markdown` output (layout blocks, tables as
+Markdown or HTML) stripped of its markup before scoring.
+
+## 4. Results
+
+Machine: Linux 7.0, 32 logical CPUs, 62 GB, the owner's normal desktop load (other processes running: timings are
+medians of 3 but carry noise). Raw outputs: `scripts/ocr-bench/results/`.
+
+### Character error rate (%), lower is better
+
+| set | n | ocria | ocria_md | rapid_small | rapid_tiny | tess | tess_both | tess_psm6 | tess_x2 |
+|---|---|---|---|---|---|---|---|---|---|
+| **overall** | 62 | 9.00 | **4.19** | 10.32 | 8.92 | 6.67 | 6.50 | 9.78 | 9.58 |
+| **screen text** | 35 | 3.63 | 6.56 | **1.57** | 1.87 | 7.79 | 7.52 | 5.00 | 8.96 |
+| **slovenian** | 8 | 0.41 | 0.41 | 21.07 | 10.40 | 0.14 | 0.14 | 0.14 | **0.07** |
+| all Slovenian images | 17 | 10.36 | **1.05** | 21.46 | 14.70 | 4.53 | 4.40 | 10.45 | 4.28 |
+| terminal | 7 | 2.55 | 2.55 | 1.96 | 2.70 | 2.83 | 2.45 | **1.77** | 7.27 |
+| ide | 7 | 10.25 | 10.94 | 4.12 | **3.69** | 23.19 | 23.19 | 4.00 | 22.75 |
+| browser | 6 | **0.00** | 9.10 | **0.00** | **0.00** | 2.74 | 2.69 | 2.84 | 2.64 |
+| dialog | 6 | 6.80 | 12.89 | **0.00** | 0.42 | 13.17 | 12.75 | 28.33 | 11.19 |
+| smallui | 9 | 0.63 | 0.63 | **0.00** | 0.63 | 4.41 | 3.46 | 4.88 | 0.63 |
+| table | 4 | 2.74 | 7.21 | **1.49** | 1.74 | 70.40 | 69.40 | 4.48 | 69.15 |
+| twocol | 3 | 58.96 | **0.25** | 58.77 | 58.83 | 0.13 | 0.19 | 58.83 | 20.01 |
+| scan150 | 4 | 0.50 | 0.50 | **0.00** | **0.00** | 0.12 | 0.12 | 0.12 | **0.00** |
+| scan300 | 4 | **0.00** | **0.00** | 8.86 | **0.00** | **0.00** | 0.13 | **0.00** | **0.00** |
+| photo | 4 | 0.14 | 0.14 | **0.00** | **0.00** | **0.00** | **0.00** | **0.00** | 0.28 |
+
+Word error rate (%): overall `ocria` 16.5, `ocria_md` 9.1, `rapid_small` 14.1, `rapid_tiny` 15.4, best Tesseract 13.9
+(`tess_both`); screen text 12.3, 13.8, 4.2, 8.6, best Tesseract 14.5 (`tess_psm6`); Slovenian 2.5, 2.5, 23.7, 15.3, best
+Tesseract 0.4. Order-free WER is in `results/summary.json` (the two-column rows of `ocria`, `rapid_*` and `tess_psm6` fall
+from about 60-70% to 0-2% when order is ignored: those engines read straight across the columns in that mode; only
+`ocria_md`, `tess` and `tess_both` recover the column order).
+
+### Slovenian letters lost or added (č š ž Č Š Ž, % of those in the reference)
+
+| set | ocria / ocria_md | rapid_small | rapid_tiny | tess, tess_both | tess_psm6 | tess_x2 |
+|---|---|---|---|---|---|---|
+| slovenian (8) | 3.3 | 31.1 | 13.1 | 0.0 | 0.0 | 1.6 |
+| all Slovenian images (17) | 5.3 | 18.3 | 10.7 | 0.8 | 0.0 | 1.5 |
+
+The 6 character errors of OCRia on the 8 Slovenian images are: two full stops read as commas, one comma read as a full
+stop, `Š` read as `S`, `Ž` read as `Z`, `i` read as dotless `ı`. Tesseract (`slv`) made 1 to 2 errors on the same
+1,452 characters.
+
+### Time per image on one core, memory
+
+| engine | mean s | slowest s | terminal | scan300 | peak RSS MB | start-up s |
+|---|---|---|---|---|---|---|
+| ocria | 0.09 | 0.18 | 0.13 | 0.13 | 367 | 0.01 |
+| ocria_md | 0.10 | 0.22 | 0.16 | 0.12 | 344 | 0.01 |
+| rapid_small | 1.04 | 2.00 | 1.51 | 1.22 | 978 | 0.32 |
+| rapid_tiny | 0.43 | 1.38 | 0.43 | 0.55 | 772 | 0.32 |
+| tess | 0.30 | 0.89 | 0.59 | 0.27 | 61 | 0 |
+| tess_both | 0.41 | 1.47 | 0.91 | 0.30 | 77 | 0 |
+| tess_psm6 | 0.28 | 0.88 | 0.58 | 0.26 | 61 | 0 |
+| tess_x2 | 0.50 | 1.48 | 0.96 | 1.00 | 82 | 0 |
+
+OCRia's 0.09 s is the whole read including
+decoding, with the models already loaded; the vendor's 426 ms is per ParseBench PDF page. Peak RSS includes about 30-60 MB of Python.
+
+### Hallucinated lines, table structure
+
+| | ocria | ocria_md | rapid_small | rapid_tiny | tess | tess_both | tess_psm6 | tess_x2 |
+|---|---|---|---|---|---|---|---|---|
+| images with a line not in the image (%) | 0 | 0 | 10 | 6 | 0 | 0 | 0 | 11 |
+| table rows kept intact (%, 4 tables) | 65 | 55 | 80 | 75 | 0 | 0 | 55 | 0 |
+| table cells found (%) | 91 | 91 | 95 | 94 | 85 | 91 | 88 | 90 |
+
+Tesseract's default reads a table column by column (hence CER 70% and 0% rows); `--psm 6` keeps rows. OCRia drops
+cells in some tables (an empty `Qty` cell, a missing `0d`) and sometimes splits a row in two. RapidOCR's garbage lines
+come on long, wide text lines (Slovenian 13 px paragraphs, one 300 dpi scan): the whole line comes out as noise or is
+cut off (cause not found; changing `rec_img_shape` did not change it).
+
+## 5. Verdict against the plan's rule
+
+Rule: lower CER than Tesseract overall AND on screen text AND on Slovenian, under 2 s per image on one core. Baseline =
+best Tesseract variant on each set.
+
+| candidate | overall | screen text | Slovenian (8) | mean s (slowest) | Verdict |
+|---|---|---|---|---|---|
+| `ocria` (text) | 9.00 vs 6.50 no | 3.63 vs 5.00 yes | 0.41 vs 0.07 no | 0.09 (0.18) | FAIL |
+| `ocria_md` (markdown) | 4.19 vs 6.50 yes | 6.56 vs 5.00 no | 0.41 vs 0.07 no | 0.10 (0.22) | FAIL |
+| `rapid_small` | 10.32 vs 6.50 no | 1.57 vs 5.00 yes | 21.07 vs 0.07 no | 1.04 (2.00) | FAIL |
+| `rapid_tiny` | 8.92 vs 6.50 no | 1.87 vs 5.00 yes | 10.40 vs 0.07 no | 0.43 (1.38) | FAIL |
+
+**No candidate passes.** The plan says to report this before building: the choice is the owner's. What the numbers say:
+
+- OCRia-nano-1 is the closest. Taking the better of its two outputs per set (it is one engine with two output modes)
+  it beats the best Tesseract overall (4.19 vs 6.50) and on screen text (3.63 vs 5.00), is 3 to 12 times faster than the
+  others, never invents a line, and keeps column order and most table rows in markdown mode. It loses on Slovenian:
+  6 errors against 1 or 2 in 1,452 characters (0.41% vs 0.07-0.14%), and it drops capital carons (Š, Ž) and misreads
+  small punctuation. It also loses to Tesseract `--psm 6` on terminal and IDE text (2.55 vs 1.77, 10.25 vs 4.00), where
+  it drops some of the gutter's line numbers.
+- The difference on Slovenian is 5 characters on 8 clean images: too small to call a real ranking, and too large to claim
+  a win. The rule as the owner wrote it says FAIL.
+- PP-OCRv6 through RapidOCR reads English screen text best of all (1.57% CER) and tables best, but fails Slovenian
+  (10-21%), invents lines in 6-10% of images, needs 0.8-1 GB of memory and 1 s per image for `small`. It does not pass and
+  is not recommended.
+- Tesseract with `slv` is the most accurate on Slovenian and as good as any engine on scans and photos of paper, but only when told the
+  language and the right page mode; its default reads tables and screenshots badly (IDE 23%, dialogs 13%, tables 70%).
+
+## 6. Runtime recommendation (if the owner takes OCRia-nano-1)
+
+Facts, from primary sources (not measured here):
+
+| Option | Facts | Cost |
+|---|---|---|
+| In process, `liteparse` crate | crates.io `liteparse` 2.21.4, Apache-2.0. Default features build Tesseract from C++ (`tesseract-rs`, `build-tesseract`); a non-optional `liteparse-pdfium-sys` whose `build.rs` downloads a pdfium binary from GitHub at build time unless `PDFIUM_LIB_PATH` is set; also lopdf, resvg, usvg, reqwest 0.13, tokio. Feature `ocria-nano` pulls `ort =2.0.0-rc.15` with `load-dynamic` (needs `libonnxruntime.so` at run time); `ocria-tract` pulls `tract-onnx` 0.23 | A large new tree, a network fetch and possibly C++ in KAgent's build. Not acceptable |
+| In process, own thin crate on `tract-onnx` | `tract-onnx` 0.23.11, MIT or Apache-2.0, pure Rust, no system packages, no shared library. The model card says LiteParse already runs these models on tract (in WASM), so they should load; not tried here | Port of the pipeline (detector post-processing with threshold 0.55, line crops, router, CTC decode with the charset, line and column grouping; LayoutNet for tables) from LiteParse's Apache-2.0 source: weeks, not measured. Adds a big compile-time dependency. The charset files must stay outside the binary (licence) |
+| In process on `ort` | `ort` 2.0.0-rc.15 (MIT or Apache-2.0), still a release candidate; `load-dynamic` needs the 29 MB shared library at run time | A new native library in the daemon, plus the same port |
+| Helper process | The `lit` CLI from the LiteParse releases (`crates-v2.21.4`: `lit-linux-x64.tar.gz`, 13,591,670 bytes, Apache-2.0), and `lit models pull ocria-nano` (60 MB: the models and ONNX Runtime, every file checked against a pinned SHA-256; `LITEPARSE_MODEL_DIR` moves it under `<data>/ocr/`). KAgent runs `lit parse <image> --format json` (text, boxes, confidence) in its own scope, like the speech engines | No new dependency; about 14 MB + 60 MB downloaded on the owner's click; one process start and model load per call (not measured: O1 must measure it and, if it hurts screen watch, keep the helper alive behind a pipe or use `lit`'s server mode if it has one); the vendor's tool defines the interface, so pin the version and the SHA-256 |
+
+**Recommendation: the helper process**, with `lit` pinned at 2.21.4. It adds nothing to KAgent's dependency tree
+(no ONNX runtime, no pdfium, no C++), keeps the OCRia weights and its Licensed Code in a downloaded folder (which the
+licence needs), builds without system packages, and the weights are fetched from the publisher on the owner's click with
+the licence shown. In-process on `tract` stays an option for later if the per-call start cost turns out to matter.
+If the owner decides against OCRia, the helper shape is the same for any other engine (`tesseract` CLI from the
+distribution; not installed by KAgent).
+
+## 7. Decisions for the owner
+
+1. The bar failed on Slovenian by 5 characters out of 1,452 (and OCRia drops capital carons). Accept OCRia-nano-1 as the
+   engine anyway, drop the Slovenian clause, or keep Tesseract (`slv`, `--psm 6`) as the engine and accept slower, worse
+   screen text and no tables? A middle way for O1: OCRia first, and a second read with `slv` Tesseract only when the
+   text has Slovenian words and the owner has it installed.
+2. The licence limits use above 2M USD of revenue or funding "for any purpose" except personal use: is KAgent personal
+   use for the owner, including at his employer?
+3. The test set is synthetic, clean and small (62 images, 13,900 characters); the Slovenian group has no real screenshots
+   (none may be captured). Run O1 on the owner's own non-private screens before trusting the 0.07 vs 0.41 difference.
+
+## 8. Not measured, not certain
+
+- Real screenshots, real photos, handwriting, other languages, rotated text beyond 1.3 degrees, dense multi-column
+  documents, PDFs. The synthetic text uses grayscale anti-aliasing only (no sub-pixel rendering) and fonts that are all
+  clean and common.
+- The `lit` binary and the Rust library were not run; OCRia was measured through LiteParse's Python binding (same Rust
+  core). `tablenet.bin`'s use, tract-compatibility on native, and the server mode of `lit` are read from documentation only.
+- Timings come from a loaded desktop, 3 reads per image; memory includes the Python harness. The vendor's 426 ms per
+  PDF page was not reproduced (different images).
+- RapidOCR was used with its defaults (angle classifier on, `Rec.rec_img_shape` default); its Slovenian failure on long
+  lines may have a configuration or length-limit cause that was not found. PaddleOCR's own runtime (PaddlePaddle) was not
+  tried, nor `oar-ocr` (Rust, `ort`, Apache-2.0, 0.11.0) which would run the same Paddle files.
+- Tesseract was given the image's language and the best page mode per set (an oracle); a product would not have that.
+- GPU not used or measured, by design.
+
+## 9. Environment of the measurement
+
+Python 3.14.4 venv in `~/.cache/kagent-ocr-bench/venv` (created without pip: the distribution has no `python3-venv`
+pip bootstrap, so pip 26.3 was added from its PyPI wheel): certifi 2026.11.20, charset-normalizer 3.5.3, colorlog 6.12.0,
+flatbuffers 25.12.19, idna 3.20, liteparse 2.21.4, numpy 2.5.5, omegaconf 2.4.0, onnxruntime 1.32.0,
+opencv-python-headless 5.1.0.95, packaging 26.4, pillow 13.0.0, pip 26.3, protobuf 7.36.2, psutil 7.2.2, pyclipper 1.4.0,
+PyYAML 6.0.4, RapidFuzz 3.14.6, rapidocr 3.10.0, requests 2.34.2, shapely 2.2.0, six 1.17.0, tqdm 4.70.1, urllib3 2.8.0.
+The harness needs only Pillow, numpy, RapidFuzz and the runners; the rest are their dependencies. Scratch folder:
+`~/.cache/kagent-ocr-bench` (about 546 MB: venv, `liteparse-models/` 58 MB, `tessdata/` 21 MB); delete with
+`rm -rf ~/.cache/kagent-ocr-bench`.
