@@ -264,6 +264,8 @@ paired), so Telegram's "/" menu shows them to him and nobody else. `/menu` shows
 | `/alerts` | open alerts (6 a page) with Ack and Investigate (a new conversation seeded like the page's, which becomes the current one) |
 | `/doctor` | the doctor's lines (`bad` and `warn` first) |
 | `/tickets` | open tickets, newest first, paged; `/ticket <text>` adds one to the Inbox |
+| `/markets` | the watchlist with last price and change, a delayed quote marked delayed, sealed with its basis and "Not advice." (`markets.md` section 8); "Market watch is off" while it is off |
+| `/events` | the latest market events with their urgency and source count, sealed the same way |
 | `/runs`, `/run` | section 12 |
 | `/stop` | lists what it would stop (the running turns as a count, the runs that are not over by title) and asks first (Stop everything / Cancel); on yes it cancels the turns and stops each run through the engine's `stop_run`, the function of the board's Stop (the list of runs is read again at the press); with nothing running: "Nothing is running."; a replayed button does nothing |
 | `/cancel` | leaves what the bot waits for (a goal, a reason, an answer) |
@@ -273,6 +275,10 @@ paired), so Telegram's "/" menu shows them to him and nobody else. `/menu` shows
 An unknown command (`/foo`) gets the menu with "I do not know /foo". A text that starts with `/` but is a path
 (`/etc/hosts ...`) is text. Not reachable from Telegram: the permission mode, hooks, keys, pairing, settings.
 Lists are inline keyboards, 6 items a page with Previous and Next.
+
+A market alert (`markets.md` section 8) is a card with its evidence (the sources with links, the numbers, why) and two buttons, **Details** (the full evidence as a new message) and **Mute this for 4 h** (the event's assets and tags
+muted for 4 hours; their alerts go to the summaries). The buttons are tokens like every card's (`Action::Market`): single use, for that chat and message, 30 minutes; the event id in them is a public hash and no data. The bot knows
+market watch through a port (`MarketsPort`) and sends only what the port sealed; a bot with no port says "Market watch is not running."
 
 ## 12. Runs on Telegram (T3)
 

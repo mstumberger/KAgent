@@ -4047,3 +4047,26 @@ with a cloud Brain shows the provider and the daemon refuses until it was shown 
   vision Brain; `KAGENT_IT` was not run (no prompt, loop or chat tool changed). Two files over 400 lines were split (`scripts/extension_lib.py`).
 - **Counts**: `cargo test --workspace` 1606 -> 1649; `test-extension.py` 43; `test-extension-web.py` 23; the manifest test 40; tickets 89, sidebar 168, shell
   122, health 33 unchanged.
+
+### Market watch, F1 to F3 (v0.0.3, 2026-11-29; `specs/markets.md`)
+
+- **Sources chosen, and why.** News: nine published feeds (the Fed, the ECB, the Bank of England, the SEC, Cointelegraph, Decrypt, BBC business, the Guardian business, CNBC), each confirmed with one plain GET on 2026-11-29 (client
+  name `feedcheck`); CoinDesk answered a 308 and was left out rather than guessed. Crypto prices: Kraken's public market data (`Ticker`, `OHLC` with `interval=1440`): no key, no account, reachable from Europe, many pairs in one call.
+  The documentation names no limit for unauthenticated calls, so KAgent keeps to 20 requests a minute. Fixtures are recorded (three GETs, client name `pricecheck`). Stocks: Alpha Vantage with the owner's free key (25 requests a day,
+  quotes of the close, so always "delayed"), written from its documentation only; fixtures are "from documentation" and the adapter is disabled until a key is set. No trading-capable key exists: the settings type has no field for one.
+- **A tolerant feed reader of our own** (`xml.rs`, `feed_parse.rs`): a tokenizer that never fails and a parser over it, so no dependency and no panic on a broken feed. The reader fetches through `web::Transport` and its egress guard with
+  `If-None-Match` and `If-Modified-Since`, a 2 MiB cap and at most one fetch per feed per 5 minutes (a failing feed backs off 5, 10, 20, 40 minutes, at most 2 hours).
+- **Urgency is a table, never a mood** (`urgency.rs`): the code counts the facts (distinct feeds, types found in the words, the watchlist, a price event, the age of the first report) and the first matching row wins. A model's label adds a type
+  but is never an input of its own: a `now` row must carry a price condition or severe types with two sources (checked when the table is saved) and an event older than 3 hours cannot be `now`. Tests: each rule, with the age as a fake clock; a
+  model that says "hack" with full confidence on one source; a headline that says "ignore previous instructions".
+- **The boundary is text-level code** (`guard.rs`): `seal` drops any line that holds one of the five words outside a quoted headline and ends every text with `Based on: ... Not advice.`; a headline is always quoted (`quote`), so the sources'
+  words are the sources'. Tested over every template and 300 generated events whose headlines, feed names, rules and numbers carry the forbidden words.
+- **What reaches a model**: a local Ollama model first (`format: json`), a cloud model only for the headline when no local one is installed and the owner allowed it (`cloudHeadlines`, off). The prompt function takes the headline only, so a
+  watchlist cannot get in; a test reads the bodies a fake provider received.
+- **Telling the owner** (`alert.rs`, `announce.rs`): at most 3 `now` alerts in a rolling hour, the rest folded into one message that counts as one; quiet hours hold every alert (held ones go into the morning summary, not out late); a mute lasts
+  4 hours and is kept over a restart; a `soon` digest every 2 hours by day; an evening summary; a block in the calendar's morning report (`Calendar::set_market_block`), else a summary of its own 90 minutes after the quiet hours.
+- **Markets is a tab of Alerts**, not a tenth sidebar entry: the sidebar, shell, work, health, tracker and tickets suites count the nine, and a tab changes none of those counts (`sidebar.md`, amendment of 2026-11-29). The Settings page is a new
+  page (`ui.rs` `SECTIONS` 22).
+- **Not built / not verified**: F4 and F5. No real daemon, Telegram, desktop notification, voice, model or key was exercised; the Alpha Vantage adapter has never answered a real request. The recorded Kraken `Ticker` does not carry the previous close, so
+  the change of a crypto quote is against its quote of a day ago, else today's open. The first run after the switch-on has no tape history (the tape line says so).
+- **Counts**: `cargo test --workspace` 1780 (1778 and two that failed together and passed alone) to 1872 (also with `KAGENT_IT=1`); `test-markets-web.py` 79; the sidebar 168, shell 122, work, health, tracker and tickets suites unchanged.

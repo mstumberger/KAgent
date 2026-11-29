@@ -601,3 +601,15 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   evidence, ticket)` (the owner's answers to the switching question: `ticket` empty is not work, `-` is no ticket); `meta(key, value)`: `pausedUntil`,
   `manualUntil`, `currentTicket`, `currentSince`. Raw activities older than `keepDays` and the decisions about them are deleted daily and at the start. The agent's
   file and shell tools refuse the file (and `-wal`, `-shm`): it is on the token guard's list of credential files.
+
+## 21. markets.sqlite, markets.json and settings.markets (v0.0.3)
+
+- `settings.markets` (`markets.md` section 2): `{enabled: false, feeds: {disabled: [], custom: [{id, name, url, kind}]}, thresholds: {crypto: {pct: 7, hours: 1}, stock: {pct: 4, hours: 24}}, rules: [the urgency table],
+  channels: {now: {telegram, desktop}, soon, digest}, spokenAlerts: false, quietHours: "23:00-07:00", eveningAt: "18:00", maxNowPerHour: 3, localModel: true, cloudHeadlines: false}`. `deny_unknown_fields` on every
+  type; there is no field for an exchange or broker key. `pct` 0.5 to 50, `hours` 1 to 168, `maxNowPerHour` 1 to 20, at most 20 own feeds; an own feed's address passes the egress rules of `web.md`. A `now` rule needs `price: true` or
+  severe `types` with `minSources >= 2`; a rule note with a word KAgent does not use (will, should buy, should sell, safe, guaranteed) is refused. The whole `markets` section is a **protected** key of the `settings` tool.
+- `<config>/markets.json`: `{schemaVersion: 1, assets: [{ticker, name, aliases, class: "crypto"|"stock"}]}`, at most 200 assets, tickers upper-case and unique.
+- `<data>/markets.sqlite` (WAL): `items(key, seen)` (a week), `events(id, ts, urgency, body json)` (a month), `feeds(id, etag, last_modified, last_fetch, last_ok, failures, next_try, error, title, items)`,
+  `quotes(asset, ts, price, source, delayed, prev, open)` (48 hours), `daily(asset, day, open, high, low, close, volume)` (for good), `meta(key, value)` (the budget counts of a day, the poll times, the alert state:
+  alerts of the hour, folded events, mutes, the day of the last evening and morning summaries).
+- The stock data key: Secret Service `app=kagent, kind=market-data, id=alphavantage`, file fallback `<config>/market-data.secret`.
