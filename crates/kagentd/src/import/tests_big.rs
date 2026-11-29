@@ -32,9 +32,25 @@ fn peak_kb() -> u64 {
     std::fs::read_to_string("/proc/self/status").unwrap().lines().find_map(|l| l.strip_prefix("VmHWM:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok()).unwrap_or(0)
 }
 
+/// The peak of a process is the peak of all its threads, so the measurement runs in a process of its own: this test starts the test
+/// binary again, for the one test below, and asks it to measure itself.
 #[test]
 fn a_transcript_of_200_mb_does_not_sit_in_memory() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "import::tests_big::measure_in_a_process_of_its_own", "--nocapture", "--test-threads=1"])
+        .env("KAGENT_MEASURE_IMPORT_MEMORY", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+}
+
+#[test]
+fn measure_in_a_process_of_its_own() {
     use std::io::BufReader;
+    if std::env::var_os("KAGENT_MEASURE_IMPORT_MEMORY").is_none() {
+        return;
+    }
     let before = peak_kb();
     let redact = |t: &str| super::redact::secrets(t);
     let mut builder = super::build::Builder::new(std::io::sink(), "claude", &redact, super::build::LIMITS);
@@ -50,4 +66,3 @@ fn a_transcript_of_200_mb_does_not_sit_in_memory() {
     let grown = peak_kb().saturating_sub(before);
     assert!(grown < 64 * 1024, "the resident memory grew by {grown} kB reading about 200 MB");
 }
-
