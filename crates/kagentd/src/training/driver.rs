@@ -27,6 +27,11 @@ pub(crate) async fn drive(hub: Arc<Training>, live: Arc<Live>, id: String) {
         });
         let end = if live.halt.is_cancelled() { StageEnd::Halt } else { run_stage(&hub, &live, &id, stage).await };
         match end {
+            #[cfg(test)]
+            StageEnd::Done if *hub.stop_after.lock().unwrap() == Some(stage) => {
+                set_paused(&hub, &id, stage.next().unwrap_or(stage), Pause::new("owner", "the test stops here"));
+                return;
+            }
             StageEnd::Done => match stage.next() {
                 Some(next) => stage = next,
                 None => {
@@ -77,10 +82,10 @@ fn set_paused(hub: &Training, id: &str, stage: Stage, pause: Pause) {
     });
 }
 
-async fn run_stage(hub: &Arc<Training>, _live: &Arc<Live>, id: &str, stage: Stage) -> StageEnd {
+async fn run_stage(hub: &Arc<Training>, live: &Arc<Live>, id: &str, stage: Stage) -> StageEnd {
     match stage {
         Stage::Generating => match plan(hub, id) {
-            Ok(()) => StageEnd::Pause(Pause::new("owner", "the plan is drawn; generation is built in the next step")),
+            Ok(()) => super::generate::run(hub, live, id).await,
             Err(e) => StageEnd::Fail(e),
         },
         _ => StageEnd::Done,

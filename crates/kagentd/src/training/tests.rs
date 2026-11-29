@@ -1,6 +1,10 @@
 //! The slot, the folder and the restart of a run (training.md section 3).
 
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
+use tokio_util::sync::CancellationToken;
 
 use super::types::tests::test_config;
 use super::types::{Pause, RunState, Stage};
@@ -10,27 +14,56 @@ use crate::local_models::pull::Refusal;
 pub(crate) struct Rig {
     pub dir: tempfile::TempDir,
     pub t: Arc<Training>,
+    pub teacher: Arc<Scripted>,
 }
 
-pub(crate) fn rig() -> Rig {
+/// A teacher whose answers a test writes: `f(call number from 1, request)`.
+pub(crate) struct Scripted {
+    pub calls: AtomicU32,
+    pub f: Box<dyn Fn(u32, &ModelRequest) -> anyhow::Result<ModelResponse> + Send + Sync>,
+    pub seen: Mutex<Vec<ModelRequest>>,
+    /// The first request waits for a permit (a test holds a request in flight).
+    pub hold: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
+}
+
+#[async_trait::async_trait]
+impl ModelClient for Scripted {
+    async fn complete(&self, request: ModelRequest, _deltas: tokio::sync::mpsc::UnboundedSender<ModelDelta>, _cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+        let hold = self.hold.lock().unwrap().clone();
+        if let (1, Some(h)) = (n, hold) {
+            h.acquire().await.unwrap().forget();
+        }
+        let out = (self.f)(n, &request);
+        self.seen.lock().unwrap().push(request);
+        out
+    }
+}
+
+impl Scripted {
+    pub fn new(f: impl Fn(u32, &ModelRequest) -> anyhow::Result<ModelResponse> + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self { calls: AtomicU32::new(0), f: Box::new(f), seen: Mutex::new(Vec::new()), hold: Mutex::new(None) })
+    }
+
+    pub fn count(&self) -> u32 {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+pub(crate) fn local_teacher() -> teacher::TeacherInfo {
+    teacher::TeacherInfo { model_ref: "p::local".into(), name: "local".into(), tools: true, local: true, pricing: budget::Pricing { local: true, per_million: None } }
+}
+
+pub(crate) fn rig_with(teacher: Arc<Scripted>, info: teacher::TeacherInfo) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let providers = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
     let (events, _) = broadcast::channel(64);
-    let t = Training::new(dir.path(), Arc::new(RwLock::new(Settings::defaults())), providers, events);
-    Rig { dir, t }
+    let t = Training::build(dir.path(), Arc::new(RwLock::new(Settings::defaults())), providers, events, teacher.clone(), Arc::new(move |_| Ok(info.clone())));
+    Rig { dir, t, teacher }
 }
 
-#[tokio::test]
-async fn a_started_run_has_a_folder_a_plan_and_a_state() {
-    let r = rig();
-    let s = r.t.start(test_config()).unwrap();
-    r.t.wait_idle().await;
-    let plan: Vec<types::Cell> = serde_json::from_str(&std::fs::read_to_string(r.t.store.file(&s.id, "plan.json")).unwrap()).unwrap();
-    assert_eq!(plan.len(), 100);
-    assert!(plan.iter().any(|c| c.heldout));
-    assert_eq!(r.t.state(&s.id).unwrap().state, RunState::Paused);
-    assert_eq!(r.t.summaries().len(), 1);
-    assert_eq!(r.t.run_view(&s.id).unwrap()["label"], "rust-coder-9b-v1");
+pub(crate) fn rig() -> Rig {
+    rig_with(Scripted::new(|_, _| anyhow::bail!("no teacher in this test")), local_teacher())
 }
 
 #[tokio::test]
@@ -50,7 +83,7 @@ async fn a_run_that_was_going_comes_back_paused_and_waits_for_a_click() {
         s.state = RunState::Training;
         s.stage = Some(Stage::Training);
     });
-    let again = Training::new(r.dir.path(), r.t.settings.clone(), r.t.providers.clone(), r.t.events.clone());
+    let again = Training::build(r.dir.path(), r.t.settings.clone(), r.t.providers.clone(), r.t.events.clone(), r.teacher.clone(), r.t.teachers.clone());
     again.restore();
     let back = again.state(&s.id).unwrap();
     assert_eq!(back.state, RunState::Paused);
