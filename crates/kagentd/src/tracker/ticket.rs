@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use super::attend::Out;
 use super::attribution::{attribute, project_of, Decision};
+use super::breaks::{Reminder, Reply, Rule};
 use super::engine::Tick;
 use super::switch::{Answer, Question, OPEN_SECS};
 use super::{blocks, day_bounds, Kind, Tracker};
@@ -54,7 +55,13 @@ impl Tracker {
     pub async fn deliver(&self, outs: Vec<Out>, tick: &Tick) {
         let cfg = self.config();
         for out in outs {
-            let Out::Ask(q) = out;
+            let q = match out {
+                Out::Ask(q) => q,
+                Out::Remind(r) => {
+                    self.remind(r, tick, &cfg).await;
+                    continue;
+                }
+            };
             let button = |label: &str, answer: &str| NoticeAction { label: label.into(), path: "/api/tracker/answer".into(), body: json!({"id": q.id, "answer": answer}) };
             let event = AgentEvent::keyed_notice("info", q.text.clone(), "tracker:switch").with_buttons(vec![button("Switch", "switch"), button("Stay", "stay"), button("Not work", "notwork")], OPEN_SECS as u64 * 1000);
             let _ = self.events.send(event);
@@ -64,6 +71,39 @@ impl Tracker {
             }
             self.changed();
         }
+    }
+
+    /// A break reminder: a notice with Done, Snooze 10 min and Not now, a desktop notification, and spoken when the owner turned that on and no
+    /// call is detected. Eyes is a quiet notice and a hint in the tray, never spoken. In a call it is quiet: no sound, never spoken.
+    async fn remind(&self, r: Reminder, tick: &Tick, cfg: &super::settings::TrackerSection) {
+        let key = format!("tracker:break:{}", r.rule.word());
+        if r.rule == Rule::Eyes {
+            let _ = self.events.send(AgentEvent::keyed_notice("info", r.text.clone(), key));
+            *self.hint.lock().unwrap() = Some((r.text, chrono::Utc::now().timestamp() + 120));
+            self.changed();
+            return;
+        }
+        let button = |label: &str, reply: &str| NoticeAction { label: label.into(), path: "/api/tracker/reminder".into(), body: json!({"rule": r.rule.word(), "answer": reply}) };
+        let event = AgentEvent::keyed_notice("info", r.text.clone(), key).with_buttons(vec![button("Done", "done"), button("Snooze 10 min", "snooze"), button("Not now", "notnow")], 120_000);
+        let _ = self.events.send(event);
+        self.env.notify("KAgent", &r.text, if tick.call { Urgency::Low } else { Urgency::Normal }).await;
+        if cfg.breaks.spoken && !tick.call {
+            self.env.say(&r.text).await;
+        }
+    }
+
+    /// The owner answered a reminder.
+    pub fn reply(&self, rule: &str, answer: &str) -> Result<Value, String> {
+        let rule = Rule::parse(rule).ok_or("rule: stretch, lunch, eyes, endofday or overtime")?;
+        let reply = Reply::parse(answer).ok_or("answer: done, snooze or notnow")?;
+        self.attend.lock().unwrap().breaks.reply(rule, reply, chrono::Utc::now().timestamp(), chrono::Local::now().date_naive());
+        Ok(json!({"rule": rule.word(), "answered": answer}))
+    }
+
+    /// The text the tray adds for a little while after the eyes reminder.
+    pub fn hint(&self) -> Option<String> {
+        let (text, until) = self.hint.lock().unwrap().clone()?;
+        (chrono::Utc::now().timestamp() < until).then_some(text)
     }
 
     /// The owner answered the open question `id`.

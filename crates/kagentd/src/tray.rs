@@ -57,6 +57,8 @@ pub struct View {
     pub at_login: bool,
     /// The time tracker: it records, or it is paused (time-tracker.md section 1, P14).
     pub tracker: Tracking,
+    /// A quiet hint of the time tracker (the eyes reminder), for a little while.
+    pub hint: String,
 }
 
 /// What the tray says of the time tracker.
@@ -81,7 +83,7 @@ impl From<&crate::tracker::engine::State> for Tracking {
 
 impl Default for View {
     fn default() -> Self {
-        Self { voice: String::new(), muted: false, speaking: false, volume: 0.6, alerts: 0, mode: Mode::Hidden, full: false, permission: Default::default(), pulse: false, at_login: false, tracker: Tracking::Off }
+        Self { voice: String::new(), muted: false, speaking: false, volume: 0.6, alerts: 0, mode: Mode::Hidden, full: false, permission: Default::default(), pulse: false, at_login: false, tracker: Tracking::Off, hint: String::new() }
     }
 }
 
@@ -124,6 +126,9 @@ impl View {
             Tracking::Recording => t.push_str(", tracking time"),
             Tracking::Paused => t.push_str(", time tracking paused"),
             Tracking::Off => {}
+        }
+        if !self.hint.is_empty() {
+            t.push_str(&format!(". {}", self.hint));
         }
         t
     }
@@ -415,6 +420,7 @@ pub async fn start(st: Arc<AppState>) -> bool {
                 pulse: false,
                 at_login: st2.listen_start.at_login(),
                 tracker: Tracking::from(&st2.tracker.state()),
+                hint: st2.tracker.hint().unwrap_or_default(),
             };
             // Only the listening look animates; other states repaint only on change.
             view.pulse = pulse && view.look() == Look::Listening;
@@ -450,6 +456,8 @@ mod tests {
         assert_eq!(tracking(Tracking::Recording), "KAgent: not listening (right click: Listen), 2 open alerts, tracking time");
         assert_eq!(tracking(Tracking::Paused), "KAgent: not listening (right click: Listen), 2 open alerts, time tracking paused");
         assert_eq!(tracking(Tracking::Off), v("", false, false).tooltip(), "nothing is said while it is off");
+        let hinted = View { hint: "Look away from the screen for twenty seconds.".into(), ..v("", false, false) }.tooltip();
+        assert!(hinted.ends_with(". Look away from the screen for twenty seconds."), "{hinted}");
         use crate::tracker::engine::State;
         assert_eq!(Tracking::from(&State::Recording), Tracking::Recording);
         assert_eq!(Tracking::from(&State::Paused), Tracking::Paused);

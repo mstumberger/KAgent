@@ -10,17 +10,18 @@ use tokio::sync::broadcast;
 use super::*;
 use crate::settings::Settings;
 
-struct TRig {
-    t: Arc<Tracker>,
-    fake: Arc<Fake>,
-    env: Arc<FakeEnv>,
+pub struct TRig {
+    pub t: Arc<Tracker>,
+    pub fake: Arc<Fake>,
+    pub env: Arc<FakeEnv>,
     rx: broadcast::Receiver<AgentEvent>,
-    now: i64,
+    pub now: i64,
+    pub local: NaiveDateTime,
     _dir: tempfile::TempDir,
 }
 
 /// A tracker that is on, with a work folder that holds a repository `kagent` on the branch `KA-31-tracker`.
-fn rig(patch: Value) -> TRig {
+pub fn rig(patch: Value) -> TRig {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("CyberGrid/kagent");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -32,24 +33,25 @@ fn rig(patch: Value) -> TRig {
     let fake = Arc::new(Fake::default());
     let env = Arc::new(FakeEnv::default());
     let t = Tracker::new(Arc::new(Store::memory().unwrap()), Arc::new(RwLock::new(settings)), tx, fake.clone(), Arc::new(|t: &str| t.to_string()), env.clone());
-    TRig { t, fake, env, rx, now: 1_000_000, _dir: dir }
+    TRig { t, fake, env, rx, now: 1_000_000, local: monday_ten(), _dir: dir }
 }
 
 impl TRig {
-    async fn step(&mut self, secs: i64, scene: Scene) {
+    pub async fn step(&mut self, secs: i64, scene: Scene) {
         self.now += secs;
+        self.local += chrono::Duration::seconds(secs);
         self.fake.set(scene);
-        self.t.step(self.now, monday_ten()).await;
+        self.t.step(self.now, self.local).await;
     }
 
     /// `minutes` of samples every 5 seconds in `scene`.
-    async fn work(&mut self, minutes: i64, scene: Scene) {
+    pub async fn work(&mut self, minutes: i64, scene: Scene) {
         for _ in 0..minutes * 12 {
             self.step(5, scene.clone()).await;
         }
     }
 
-    fn notices(&mut self) -> Vec<(String, Vec<String>, Option<u64>)> {
+    pub fn notices(&mut self) -> Vec<(String, Vec<String>, Option<u64>)> {
         let mut out = Vec::new();
         while let Ok(ev) = self.rx.try_recv() {
             if let AgentEvent::Notice { text, actions, ms, .. } = ev {

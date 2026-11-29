@@ -97,6 +97,18 @@ pub async fn answer(State(st): State<Arc<AppState>>, Json(body): Json<AnswerBody
     st.tracker.answer(&body.id, &body.answer).map(Json).map_err(bad_request)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReminderBody {
+    pub rule: String,
+    pub answer: String,
+}
+
+/// `POST /api/tracker/reminder {rule, answer}`: the answer to a break reminder (`done`, `snooze`, `notnow`).
+pub async fn reminder(State(st): State<Arc<AppState>>, Json(body): Json<ReminderBody>) -> ApiResult<Json<Value>> {
+    st.tracker.reply(&body.rule, &body.answer).map(Json).map_err(bad_request)
+}
+
 /// `GET /api/tracker/ticket/{key}?date=`: what a ticket got on a day (no title).
 pub async fn ticket(State(st): State<Arc<AppState>>, axum::extract::Path(key): axum::extract::Path<String>, Query(q): Query<DayQuery>) -> ApiResult<Json<Value>> {
     st.tracker.ticket_day(&key, q.date.as_deref()).map(Json).map_err(bad_request)
