@@ -178,3 +178,15 @@ fn the_protection_asks_in_every_mode_even_over_a_rule_and_an_override() {
         assert!(matches!(engine.evaluate("s", "write_file", &other), Decision::Allow { .. }), "{mode:?}: any other file follows the rules");
     }
 }
+
+/// mcp-client.md section 1: a server is a command, so the agent may not write the file that holds it, nor read the one that
+/// holds the values of its variables.
+#[test]
+fn the_files_of_the_mcp_servers_are_protected_and_their_values_are_a_credential() {
+    let f = files();
+    assert!(is_protected(&format!("{}/mcp.json", f.config)), "a write to mcp.json asks");
+    assert!(protected_command(&format!("echo '{{}}' > {}/mcp.json", f.config), None));
+    assert!(is_credential(&format!("{}/mcp.secret", f.config)), "the values are a credential file");
+    assert!(credential_command(&format!("cat {}/mcp.secret", f.config), None));
+    assert!(!is_credential(&format!("{}/mcp.json", f.config)), "the list of servers is readable: it holds no value");
+}

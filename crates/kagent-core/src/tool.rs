@@ -123,6 +123,10 @@ pub struct CallAssessment {
     /// outside agent; a conversation's allowance (`allowSession`) covers the later calls (`coder_run`: the tool sees the folder).
     #[serde(default)]
     pub ask_first: bool,
+    /// Asks whenever the call comes from voice, Telegram or an outside agent, also when it is read-only: a program that
+    /// is not KAgent's (an MCP server's tool) is never a free call from those places.
+    #[serde(default)]
+    pub remote_asks: bool,
 }
 
 impl CallAssessment {
@@ -138,6 +142,7 @@ impl CallAssessment {
             rule_key,
             destructive: contract.destructive,
             ask_first: false,
+            remote_asks: false,
         }
     }
 
@@ -345,9 +350,22 @@ pub struct ToolSpec {
     pub input_schema: Value,
 }
 
+/// Tools that come and go while the daemon runs (the tools of MCP servers, `mcp-client.md`). The registry asks it after its own
+/// tools, so a source never shadows a built-in.
+#[async_trait]
+pub trait ToolSource: Send + Sync {
+    fn get(&self, name: &str) -> Option<Arc<dyn Tool>>;
+    fn tools(&self) -> Vec<Arc<dyn Tool>>;
+    /// Whether the tool may be offered and run now. A tool that is not enabled is refused at execution too.
+    fn enabled(&self, name: &str) -> bool;
+    /// The kill switch: end whatever the source runs.
+    async fn stop_all(&self);
+}
+
 #[derive(Clone, Default)]
 pub struct ToolRegistry {
     tools: BTreeMap<String, Arc<dyn Tool>>,
+    source: Option<Arc<dyn ToolSource>>,
 }
 
 impl ToolRegistry {
@@ -361,17 +379,34 @@ impl ToolRegistry {
         self.tools.insert(name, tool);
     }
 
+    /// A source of tools that change (`ToolSource`); the daemon sets one.
+    pub fn with_source(&mut self, source: Arc<dyn ToolSource>) {
+        self.source = Some(source);
+    }
+
+    pub fn source(&self) -> Option<&Arc<dyn ToolSource>> {
+        self.source.as_ref()
+    }
+
     pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
-        self.tools.get(name).cloned()
+        self.tools.get(name).cloned().or_else(|| self.source.as_ref().and_then(|s| s.get(name)))
+    }
+
+    fn all(&self) -> Vec<Arc<dyn Tool>> {
+        let mut all: Vec<Arc<dyn Tool>> = self.tools.values().cloned().collect();
+        if let Some(source) = &self.source {
+            all.extend(source.tools().into_iter().filter(|t| !self.tools.contains_key(&t.contract().name)));
+        }
+        all
     }
 
     pub fn contracts(&self) -> Vec<ToolContract> {
-        self.tools.values().map(|t| t.contract().clone()).collect()
+        self.all().iter().map(|t| t.contract().clone()).collect()
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
-        self.tools
-            .values()
+        self.all()
+            .iter()
             .map(|t| {
                 let c = t.contract();
                 ToolSpec {

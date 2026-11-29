@@ -7,7 +7,8 @@ ROOT = os.getcwd()
 # KAGENT_DIST: a build of the window somewhere else (the owner's daemon serves web/dist, which a test must not replace).
 DIST = os.environ.get("KAGENT_DIST") or f"{ROOT}/web/dist"
 SHOTS = "/tmp/kagent-s41-shots"
-PORT, CDP = 18802, 9334
+# Two checkouts can run their suites at the same time when each sets its own pair of ports.
+PORT, CDP = int(os.environ.get("KAGENT_TEST_PORT", "18802")), int(os.environ.get("KAGENT_TEST_CDP", "9334"))
 DAEMON = "http://127.0.0.1:7878"
 TOKEN = {"v": ""}
 

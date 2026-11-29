@@ -91,6 +91,7 @@ first three are done first.
   instruction files and MCP servers; imported conversations can be continued; a
   second run only adds what is new. KAgent as an MCP client, with every tool of a
   server behind the permission engine.
+  Built: KAgent as an MCP client for local (stdio) servers, with their tools behind the permission engine and their text as untrusted data (Settings -> MCP servers, `specs/mcp-client.md`), and the import of Claude Code and ZCode sessions with the guide in Settings -> Import and `kagentd import` (`specs/import.md`); Copilot, commands, remote servers and the MCP step are not (v0.0.3).
 - [ ] Providers and quota: one chooser for models everywhere, provider first, with
   search and filters (free, local, vision); routes (an ordered list of provider and
   model per job that moves on when a limit is out); several named credentials per

@@ -203,6 +203,10 @@ pub async fn summarize(model: Arc<dyn ModelClient>, model_ref: &str, old_summary
 
 /// The synthetic user message a compacted request starts with (compaction.md section 4).
 pub fn summary_message(summary: &str, upto: usize, context_tokens: usize) -> String {
+    // The quote of an imported conversation brings its own words (session/imported.rs).
+    if summary.starts_with(crate::session::imported::QUOTE_MARK) {
+        return summary.to_string();
+    }
     let cap = if context_tokens > 0 && context_tokens < WIDE_WINDOW_TOKENS { SMALL_WINDOW_SUMMARY_CHARS } else { usize::MAX };
     format!("Conversation so far (summary of the first {upto} messages):\n{}", cut_summary(summary.trim(), cap))
 }

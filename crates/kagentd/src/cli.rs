@@ -1,6 +1,6 @@
 //! The subcommands of `kagentd` other than `serve`.
 
-use crate::{mcp, net, paths};
+use crate::{import, mcp, net, paths};
 
 /// Run subcommand `arg` (anything else prints the usage and exits).
 pub fn run(arg: &str) {
@@ -38,6 +38,8 @@ pub fn run(arg: &str) {
                 std::process::exit(1);
             }
         }
+        // `kagent import --from claude|zcode ...` (import.md section 5).
+        "import" => import::cli::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         _ => usage(),
     }
 }
@@ -66,6 +68,6 @@ fn print_sudoers() {
 }
 
 pub fn usage() {
-    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp]");
+    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp | import]");
     std::process::exit(2);
 }

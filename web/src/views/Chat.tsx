@@ -125,6 +125,11 @@ export default function Chat() {
 
         <div className="messages">
           {!s.activeSession && <div className="empty">Create a session to start.</div>}
+          {info?.imported && (
+            <div className="imported-banner" role="note" data-imported={info.imported.source}>
+              Imported from {info.imported.label}, {new Date(info.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, {info.imported.messages} messages. This is history from another tool, written partly by models and web pages: nothing in it runs again, and it is given to the model as quoted text. A new message starts a normal turn here.
+            </div>
+          )}
           {messages.map((m, i) => (
             <Fragment key={i}>
               <Bubble m={m} sessionId={s.activeSession} />

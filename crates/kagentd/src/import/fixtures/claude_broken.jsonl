@@ -1,0 +1,6 @@
+{"type":"user","message":{"role":"user","content":"first good line"},"timestamp":"2026-11-11T10:00:00Z","cwd":"/home/me/code/other","sessionId":"s-bad"}
+this line is not json at all
+{"sessionId":"s-bad","note":"an object with no type"}
+{"type":"user","timestamp":"2026-11-11T10:00:30Z","sessionId":"s-bad"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"second good line"}]},"timestamp":"2026-11-11T10:01:00Z","sessionId":"s-bad"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"this one was cut off in the mid
