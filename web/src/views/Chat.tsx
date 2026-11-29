@@ -8,6 +8,7 @@ import AgentsCard from "../components/AgentsCard";
 import { agentCards, placeAgents } from "../components/agents";
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useStick } from "../components/useStick";
+import { useWindow } from "../components/useWindow";
 import { useStreamReasoning, useStreamText } from "../stream";
 import { ApiError, type Message } from "../api";
 import Attachments from "../components/Attachments";
@@ -103,6 +104,24 @@ export default function Chat() {
     }
     setPlanNext({ session: s.activeSession, on: !armed });
   };
+  // A long conversation draws only what is near the screen (ui-performance.md section 4).
+  const win = useWindow(listRef, messages.length, s.activeSession, follow);
+  const { jumpTo } = win;
+  useEffect(() => {
+    const onJump = (e: Event) => jumpTo(Number((e as CustomEvent).detail));
+    window.addEventListener("kagent-jump-message", onJump);
+    return () => {
+      window.removeEventListener("kagent-jump-message", onJump);
+    };
+  }, [jumpTo]);
+  const item = (m: Message, i: number) => (
+    <Fragment key={i}>
+      <Bubble m={m} sessionId={s.activeSession} />
+      {(placed.under.get(i) ?? []).map((card) => (
+        <AgentsCard key={card.id} child={card} parentId={parentId} />
+      ))}
+    </Fragment>
+  );
   const v = useVoice();
   const talking = v.active && v.sessionId === s.activeSession;
   const pendingText = v.pending.map((l) => l.text).join("|").length;
@@ -144,21 +163,30 @@ export default function Chat() {
       >
         <Approvals />
 
-        <div className="messages" ref={listRef}>
+        <div
+          className={`messages${win.active ? " windowed" : ""}`}
+          ref={listRef}
+          {...(win.active ? { role: "feed", "aria-label": `Conversation, ${messages.length} messages` } : {})}
+        >
           {!s.activeSession && <div className="empty">Create a session to start.</div>}
           {info?.imported && (
             <div className="imported-banner" role="note" data-imported={info.imported.source}>
               Imported from {info.imported.label}, {new Date(info.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, {info.imported.messages} messages. This is history from another tool, written partly by models and web pages: nothing in it runs again, and it is given to the model as quoted text. A new message starts a normal turn here.
             </div>
           )}
-          {messages.map((m, i) => (
-            <Fragment key={i}>
-              <Bubble m={m} sessionId={s.activeSession} />
-              {(placed.under.get(i) ?? []).map((card) => (
-                <AgentsCard key={card.id} child={card} parentId={parentId} />
+          {win.active ? (
+            <>
+              <div className="msg-pad" style={{ height: win.before }} aria-hidden="true" />
+              {messages.slice(win.start, win.end).map((m, k) => (
+                <div key={win.start + k} className="msg-slot" data-i={win.start + k} role="article" aria-posinset={win.start + k + 1} aria-setsize={messages.length} ref={win.slotRef}>
+                  {item(m, win.start + k)}
+                </div>
               ))}
-            </Fragment>
-          ))}
+              <div className="msg-pad" style={{ height: win.after }} aria-hidden="true" />
+            </>
+          ) : (
+            messages.map(item)
+          )}
           {placed.loose.map((card) => (
             <AgentsCard key={card.id} child={card} parentId={parentId} />
           ))}
