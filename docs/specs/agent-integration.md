@@ -151,7 +151,7 @@ the process's use of the owner's API are removed. Tools (not a mirror of the reg
 
 ## 9. The skill
 
-`skills/kagent-for-agents/SKILL.md`: what KAgent is, the commands, the exit codes, the envelope, the rule "you can ask, the owner approves in
+`integrations/kagent-for-agents/SKILL.md`: what KAgent is, the commands, the exit codes, the envelope, the rule "you can ask, the owner approves in
 KAgent; never try to approve yourself or to reach the daemon another way". It is a file in the repository, published nowhere (A5).
 
 ## 10. Open questions of the plan, and the option taken

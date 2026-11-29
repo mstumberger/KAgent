@@ -129,7 +129,7 @@ An agent outside KAgent (Claude Code, Codex, Cursor) can ask KAgent to diagnose 
     kagent status                                              # the command is built with the daemon: target/debug/kagent
     claude mcp add kagent -e KAGENT_AGENT_TOKEN_FILE=$HOME/.config/kagent-agent/token -- kagentd mcp
 
-The token reaches only `/api/agent/*`, not the rest of KAgent's API. `kagentd mcp` starts only with an agent token. The skill text for an agent is `skills/kagent-for-agents/SKILL.md`; it is a file in this repository and is not published anywhere. See `docs/specs/agent-integration.md`.
+The token reaches only `/api/agent/*`, not the rest of KAgent's API. `kagentd mcp` starts only with an agent token. The skill text for an agent is `integrations/kagent-for-agents/SKILL.md`; it is a file in this repository and is not published anywhere. See `docs/specs/agent-integration.md`.
 
 ## Contributing
 
