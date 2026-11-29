@@ -62,6 +62,10 @@ impl LocalModels {
                 self.drop_download(id);
                 let text = format!("{} is downloaded and its checksum matches", row.file);
                 let _ = self.events.send(AgentEvent::keyed_notice("info", text, format!("model-download:{id}")));
+                let hook = self.done_hook.lock().unwrap().clone();
+                if let Some(hook) = hook {
+                    hook(row.clone());
+                }
             }
             (_, Some(Stop::Cancel)) => {
                 let _ = std::fs::remove_file(part_path(&row.dest));
@@ -92,13 +96,18 @@ impl LocalModels {
         if have < row.size_bytes {
             let opened = tokio::select! {
                 _ = token.cancelled() => return End::Stopped,
-                r = self.hub.open_file(&row.repo, &row.file, have) => r,
+                r = async {
+                    match &row.url {
+                        Some(url) => self.external.open_url(url, have).await,
+                        None => self.hub.open_file(&row.repo, &row.file, have).await,
+                    }
+                } => r,
             };
             let answer = match opened {
                 Ok(a) => a,
                 Err(super::hub::HubError::Status(416)) => {
                     let _ = tokio::fs::remove_file(&part).await;
-                    return End::Failed("the Hub did not accept the resume point: the partial file was deleted, press Resume to start again".into());
+                    return End::Failed("the server did not accept the resume point: the partial file was deleted, press Resume to start again".into());
                 }
                 Err(e) => return End::Failed(e.to_string()),
             };
@@ -134,7 +143,7 @@ impl LocalModels {
                     Ok(Some(Ok(c))) => c,
                 };
                 if have + chunk.len() as u64 > row.size_bytes {
-                    return End::Failed("the Hub sent more bytes than the file has; the partial file was kept, press Resume to try again".into());
+                    return End::Failed("the server sent more bytes than the file has; the partial file was kept, press Resume to try again".into());
                 }
                 if let Err(e) = out.write_all(&chunk).await {
                     return End::Failed(format!("{} could not be written ({e})", part.display()));

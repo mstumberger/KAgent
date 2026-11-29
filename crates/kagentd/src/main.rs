@@ -127,6 +127,8 @@ pub struct AppState {
     pub calendar: Arc<calendar::Calendar>,
     /// Recommended local models and their downloads (local-models.md).
     pub local_models: Arc<local_models::LocalModels>,
+    /// Local OCR (ocr.md section 10): the engines, their install and the read.
+    pub ocr: Arc<ocr::Ocr>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
     /// The routes (routes.md): which models a turn may use now.
@@ -610,6 +612,8 @@ async fn run() -> anyhow::Result<()> {
         tokio::spawn(async move { lm.stop_leftover_server().await });
     }
     let _ = local_models_cell.set(local_models.clone());
+    let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
+    ocr.connect(local_models.clone(), events.clone());
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone() }),
         events.clone(),
@@ -657,6 +661,7 @@ async fn run() -> anyhow::Result<()> {
         bots,
         calendar,
         local_models,
+        ocr,
         usage,
         routes: route_book,
         speech,
