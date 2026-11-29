@@ -140,6 +140,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/cancel", post(api::cancel_session))
         .route("/sessions/{id}/compact", post(crate::compact_api::compact_session))
         .route("/sessions/{id}/todo", put(crate::todo_api::put_todo))
+        .route("/sessions/{id}/task", get(crate::task_api::get_task))
         .route("/sessions/{id}/background", get(crate::background_api::get_list))
         .route("/background/{task_id}/output", get(crate::background_api::get_output))
         .route("/background/{task_id}/stop", post(crate::background_api::post_stop))

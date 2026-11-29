@@ -135,4 +135,4 @@ impl ToolSource for FakeMcp {
 #[cfg(test)]
 mod gated;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

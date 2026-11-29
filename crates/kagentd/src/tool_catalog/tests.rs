@@ -26,7 +26,7 @@ impl ModelClient for NoModel {
 }
 
 /// An agent over `registry`, with the owner's default tool groups, in the given mode.
-pub(super) async fn agent_over(registry: ToolRegistry, dir: &std::path::Path, mode: Declare) -> (Arc<Agent>, String) {
+pub(crate) async fn agent_over(registry: ToolRegistry, dir: &std::path::Path, mode: Declare) -> (Arc<Agent>, String) {
     let store = SessionStore::new(dir.join("sessions")).unwrap();
     let session = store.create("t").await.unwrap().id;
     let (events, _) = tokio::sync::broadcast::channel(16);

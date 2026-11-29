@@ -1,5 +1,6 @@
 // What the capsule counts for the open session (work-windows.md section 4.2) and the words it says.
 import { useStore } from "../../store";
+import { parseWhere } from "./where";
 import { useWork, type BackgroundTaskView } from "./state";
 
 const NO_TASKS: BackgroundTaskView[] = [];
@@ -12,6 +13,8 @@ export interface Counts {
   plan: "planning" | "plan" | null;
   open: number;
   total: number;
+  /** A turn runs and the conversation has a task file (agent-loop.md E.5): the block "Where it is". */
+  where: number | null;
 }
 
 export function useCounts(sessionId: string | null): Counts {
@@ -27,6 +30,7 @@ export function useCounts(sessionId: string | null): Counts {
     plan: planning ? "planning" : approved ? "plan" : null,
     open: todo.filter((item) => item.status !== "completed").length,
     total: todo.length,
+    where: sessionId && s.running.has(sessionId) && (s.taskText[sessionId] ?? "").trim() !== "" ? parseWhere(s.taskText[sessionId]).done.length : null,
   };
 }
 
@@ -39,7 +43,8 @@ export function describe(c: Counts): string {
   if (c.commands > 0) parts.push(plural(c.commands, "command"));
   if (c.plan) parts.push(c.plan === "planning" ? "planning" : "plan approved");
   if (c.total > 0) parts.push(`${c.open} of ${c.total} to do`);
+  if (c.where !== null) parts.push(`where it is: ${plural(c.where, "step")} done`);
   return parts.join(", ");
 }
 
-export const hasWork = (c: Counts) => c.agents > 0 || c.commands > 0 || c.plan !== null || c.total > 0;
+export const hasWork = (c: Counts) => c.agents > 0 || c.commands > 0 || c.plan !== null || c.total > 0 || c.where !== null;

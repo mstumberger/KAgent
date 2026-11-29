@@ -98,6 +98,24 @@ pub struct SessionMeta {
     /// The conversation was imported from another tool (import.md section 3); every other session has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported: Option<ImportedFrom>,
+    /// What the task file of a long piece of work is made from (agent-loop.md E.1); `None` until one exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskMeta>,
+    /// The owner switched on "Record for tests" for this conversation (agent-loop.md G.2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_for_tests: bool,
+}
+
+/// The state of a task file that is not in the messages: the goal in the owner's words, where the work began, and the notes the
+/// model added with `todo_write`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskMeta {
+    pub goal: String,
+    /// The index of the first stored message of the work (the owner message the goal is).
+    pub since: usize,
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 impl SessionMeta {
@@ -125,6 +143,8 @@ impl SessionMeta {
             images_notice_shown: false,
             archived: false,
             renamed: false,
+            task: None,
+            record_for_tests: false,
         }
     }
 }
@@ -151,6 +171,11 @@ impl SessionStore {
     }
     fn meta_path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{}.meta.json", sanitize(id)))
+    }
+
+    /// The task file of a session (agent-loop.md E.1).
+    pub fn task_path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{}.task.md", sanitize(id)))
     }
 
     /// A chat session (`create_with` names the origin).
@@ -248,6 +273,7 @@ impl SessionStore {
     pub async fn delete(&self, id: &str) -> anyhow::Result<()> {
         let _ = tokio::fs::remove_file(self.log_path(id)).await;
         let _ = tokio::fs::remove_file(self.meta_path(id)).await;
+        let _ = tokio::fs::remove_file(self.task_path(id)).await;
         self.remove_images(id).await;
         Ok(())
     }

@@ -262,6 +262,9 @@ pub enum AgentEvent {
     /// whole list, empty when it was cleared.
     #[serde(rename_all = "camelCase")]
     TodoUpdated { session_id: String, items: Vec<crate::todo::TodoItem> },
+    /// The task file of a session was written (agent-loop.md E.5): its text, empty when the file was removed.
+    #[serde(rename_all = "camelCase")]
+    TaskUpdated { session_id: String, text: String },
     /// The session entered (`active`) or left plan mode (plan-todo.md section 2).
     #[serde(rename_all = "camelCase")]
     PlanUpdated { session_id: String, active: bool },

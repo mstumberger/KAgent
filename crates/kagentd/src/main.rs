@@ -19,6 +19,7 @@ mod credentials_api;
 mod rounded;
 mod routes;
 mod tasks;
+mod task_api;
 mod todo_api;
 mod screen;
 mod screen_watch;
