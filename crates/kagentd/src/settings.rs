@@ -345,6 +345,7 @@ impl Settings {
         self.section::<crate::coders::CodersSection>("coders")?.validate()?;
         self.section::<crate::hooks::config::HooksSection>("hooks")?.validate()?;
         self.section::<crate::runs::WorkflowsSection>("workflows")?.validate()?;
+        self.section::<crate::capture::settings::ExtensionSection>("extension")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::routes::RoutingSection>("routing")?.validate()
     }

@@ -32,6 +32,7 @@ mod tray;
 mod turn_config;
 mod ui;
 mod browser;
+mod capture;
 mod hooks;
 mod image_readers;
 mod import;
@@ -124,6 +125,8 @@ pub struct AppState {
     pub runs: Arc<runs::Runs>,
     /// The tickets of the projects (tickets.md): behind `/api/tickets` and the `tickets` tool.
     pub tickets: Arc<tickets::Tickets>,
+    /// The browser extension's capture keys and routes (extension.md).
+    pub capture: Arc<capture::Capture>,
     /// The screen watch (screen-watch.md): the one watch, its tool and its routes.
     pub screen_watch: Arc<screen_watch::ScreenWatch>,
     pub skills: Arc<skills::SkillHub>,
@@ -454,6 +457,12 @@ async fn run() -> anyhow::Result<()> {
     mcp.start_all();
     todo_access.attach(&agent);
     tickets.attach(&agent);
+    let capture = capture::Capture::new(
+        paths.config.join("capture-keys.json"),
+        settings_arc.clone(),
+        events.clone(),
+        Arc::new(capture::world::DaemonWorld { tickets: tickets.clone(), settings: settings_arc.clone(), providers: providers.clone() }),
+    );
     plan_access.attach(&agent);
     // Subagents (agents.md): the profiles, the model windows, the background tasks and the limit.
     let subagents = subagents::Subagents::start(
@@ -576,6 +585,7 @@ async fn run() -> anyhow::Result<()> {
         usage,
         routes: route_book,
         speech,
+        capture,
         tickets,
         runs,
         screen_watch,
