@@ -151,20 +151,21 @@ pub fn request_history(stored: &[Message], summary: Option<HistorySummary<'_>>, 
 
 /// Tool groups in the order they are kept when the window is small: diagnosis first,
 /// then changes, then the rest.
-pub const GROUP_PRIORITY: [&str; 19] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "calendar", "security", "change", "desktop", "shell", "trace", "router", "other"];
+pub const GROUP_PRIORITY: [&str; 20] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "security", "change", "desktop", "shell", "trace", "router", "other"];
 
 pub fn spec_chars(t: &crate::tool::ToolSpec) -> usize {
     t.name.len() + t.description.len() + t.input_schema.to_string().len() + 40
 }
 
 /// Words that make a tool group relevant to the request (English and Slovenian stems).
-const GROUP_HINTS: [(&str, &[&str]); 18] = [
+const GROUP_HINTS: [(&str, &[&str]); 19] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
     ("agent", &["todo", "to-do", "checklist", " plan", "subagent", "sub-agent", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
     ("coders", &["claude", "antigravity", "agy ", "opencode", "coding agent", "implement", "refactor", "write a function", "write the code", "add a test", "unit test", "code review", "fix the bug", "napiši", "refaktor", "popravi"]),
     ("tasks", &["remind", "schedule", "every day", "every morning", "every week", "tomorrow", "later", "in an hour", "in 10", "in 20", "in 30", "task", "to-do", "todo", "opomni", "jutri", "vsak dan", "naloga", "kasneje"]),
     ("desktop", &["open", "launch", "start ", "play", "pause", "stop", "music", "song", "video", "movie", "film", "vlc", "spotify", "youtube", "browser", "tab", "website", "web page", "http", "url", "click", "type ", "window", "editor", "vs code", "vscode", "kate", "intellij", "pycharm", "project", "line ", "clipboard", "copy", "paste", "volume", "louder", "quieter", "mute", "bluetooth", "wifi", "wi-fi", "vpn", "dark mode", "light mode", "notif", "screen", "this file", "terminal", "console", "konsole", "claude code", "signal", "slack", "write to", "send to", "type into", "message", "screen", "can you see", "look at", "reboot", "restart the computer", "suspend", "lock the", "lock my", "transcript", "export", "konzol", "napiši", "pošlji", "sporočil", "zaslon", "poglej", "odpri", "zaženi", "predvajaj", "ustavi", "pavz", "glasb", "pesem", "brskal", "zavih", "klikni", "okn", "projekt", "vrstic", "odložišč", "glasn", "utišaj", "temn"]),
+    ("media", &["make an image", "generate an image", "picture of", "draw me", "illustration of", "read it aloud", "say it aloud", "transcribe", "narisi mi", "preberi na glas", "prepisi"]),
     ("calendar", &["calendar", "event", "meeting", "schedule", "koledar", "dogodek", "sestanek"]),
     ("security", &["intrud", "hack", "honeytoken", "attack", "breach", "malware", "rootkit", "suspicious", "vdor", "napad", "sumljiv"]),
     ("trace", &["trace", "latency", "ebpf", "syscall", "who is writing", "what is writing", "retransmit", "stutter", " lag", "zatika"]),

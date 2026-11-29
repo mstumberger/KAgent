@@ -81,6 +81,8 @@ pub fn group_of(name: &str) -> &'static str {
         "memory_save" | "memory_search" | "memory_get" | "memory_forget" | "session_search" => "memory",
         // The web tools (tools.md section 20), registered by the daemon like the memory tools.
         "web_fetch" | "web_search" => "web",
+        // Models that make pictures and speech, and hear (media.md): registered by the daemon like the web tools.
+        "create_image" | "create_audio" | "transcribe" => "media",
         // Google Calendar (tools.md section 26), registered by the daemon like the web tools.
         "calendar_events" | "calendar_change" | "place_search" | "calendar_report" => "calendar",
         "package" | "measure" | "undo_change" | "list_changes" => "change",

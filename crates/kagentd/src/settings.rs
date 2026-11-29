@@ -16,7 +16,7 @@ use crate::sections::{closest, fields_of, BrowserSection, CompactionSection, Sec
 use crate::startup::Startup;
 
 pub const DEFAULT_TOOL_GROUPS: &[&str] = &[
-    "system", "kernel", "services", "files", "shell", "hardware", "skills", "change", "desktop", "security", "trace", "tasks", "agent", "coders", "memory", "web",
+    "system", "kernel", "services", "files", "shell", "hardware", "skills", "change", "desktop", "security", "trace", "tasks", "agent", "coders", "memory", "web", "media",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
