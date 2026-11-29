@@ -24,6 +24,8 @@ pub enum AuditKind {
     Hook,
     /// Telegram: a stranger refused, a pairing, an unpairing (bots.md section 10). Never a message's text.
     Telegram,
+    /// A request of an outside agent to `/api/agent/*`, with the token's name (agent-integration.md section 4).
+    Agent,
 }
 
 impl AuditKind {
@@ -31,6 +33,7 @@ impl AuditKind {
         match self {
             Self::Hook => "hook",
             Self::Telegram => "telegram",
+            Self::Agent => "agent",
             Self::ToolCall => "toolCall",
             Self::Approval => "approval",
             Self::Change => "change",
