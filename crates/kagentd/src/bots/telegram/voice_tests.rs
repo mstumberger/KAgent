@@ -272,3 +272,24 @@ async fn a_document_that_is_not_audio_is_still_an_attachment_and_a_forwarded_cli
     assert!(texts(&r.api)[1].starts_with("I do not read forwarded files"), "{:?}", texts(&r.api));
     assert!(io.notes.lock().unwrap().is_empty());
 }
+#[tokio::test]
+async fn cards_alerts_and_the_bots_own_lines_are_never_spoken() {
+    let io = FakeVoice::new("Show the alerts.");
+    let r = rig(io.clone());
+    r.agent.ends_with(TurnStatus::Completed, "ok");
+    r.bot.handle(&voice(1, CHAT, "f1"), now(0)).await;
+    assert!(eventually(|| !r.api.voices.lock().unwrap().is_empty()).await);
+    // Only the answer was made into speech: the echo and the placeholder were not.
+    assert_eq!(*io.spoken.lock().unwrap(), ["ok"]);
+}
+
+#[tokio::test]
+async fn an_audio_file_is_answered_by_voice_too_and_never_when_the_setting_is_never() {
+    let io = FakeVoice::new("What is the load?");
+    let r = rig(io.clone());
+    r.agent.ends_with(TurnStatus::Completed, "Low.");
+    r.bot.handle(&audio(1, CHAT, "a1", Some("audio/mpeg"), Some("q.mp3")), now(0)).await;
+    assert!(eventually(|| !r.api.voices.lock().unwrap().is_empty()).await, "{:?}", r.api.texts());
+    assert!(r.api.texts().contains(&"Low.".to_string()), "the text stays");
+    assert_eq!(*io.spoken.lock().unwrap(), ["Low."]);
+}
