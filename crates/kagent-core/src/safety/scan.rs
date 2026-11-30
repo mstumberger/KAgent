@@ -1,0 +1,151 @@
+//! The shell scanner (tools.md section 5): which redirects of a command line write a file,
+//! and which nested command strings it runs. Hand-written, no shell-parsing crate. It
+//! fails closed: what it cannot read surely is reported as `odd`.
+
+use super::lex::{lex, Redir, Tok, Word};
+
+/// What a command line does, as far as the assessment cares.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Scan {
+    /// A redirect writes a file: an absolute path that is not an allowed device, or a
+    /// target with a variable or a substitution in it.
+    pub file_redirect: bool,
+    /// Something the scanner cannot read surely (unbalanced quotes, `>(...)`, `<<<`,
+    /// `eval`, a redirect without a target, too deep a nesting).
+    pub odd: bool,
+}
+
+impl Scan {
+    pub fn merge(&mut self, o: Scan) {
+        self.file_redirect |= o.file_redirect;
+        self.odd |= o.odd;
+    }
+}
+
+/// Nested command strings deeper than this are odd.
+const MAX_DEPTH: usize = 8;
+
+/// Targets a redirect may write without being destructive (exact names only).
+const ALLOWED: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"];
+
+/// Programs whose `-c` cluster (`-lc`, `-ec`) takes a command string.
+const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"];
+
+pub fn scan(cmd: &str) -> Scan {
+    scan_at(cmd, 0)
+}
+
+/// A redirect in `cmd` writes a file, or the text has a `>` and an odd construct.
+pub fn destructive_redirect(cmd: &str) -> bool {
+    let s = scan(cmd);
+    s.file_redirect || (s.odd && cmd.contains('>'))
+}
+
+pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
+    let mut out = Scan::default();
+    if depth > MAX_DEPTH {
+        out.odd = true;
+        return out;
+    }
+    let toks = lex(cmd, depth, &mut out);
+    let mut words: Vec<Word> = Vec::new();
+    let mut it = toks.into_iter().peekable();
+    while let Some(t) = it.next() {
+        match t {
+            Tok::Word(w) => words.push(w),
+            Tok::Op => command(&std::mem::take(&mut words), depth, &mut out),
+            Tok::Redir(kind) => match it.peek() {
+                Some(Tok::Word(_)) => {
+                    let Some(Tok::Word(target)) = it.next() else { unreachable!() };
+                    if writes_file(kind, &target) {
+                        out.file_redirect = true;
+                    }
+                }
+                _ => out.odd = true,
+            },
+        }
+    }
+    command(&words, depth, &mut out);
+    out
+}
+
+fn writes_file(kind: Redir, target: &Word) -> bool {
+    match kind {
+        Redir::Input | Redir::Heredoc => false,
+        Redir::DupOrOutput if !target.expand && (target.text == "-" || is_fd(&target.text)) => false,
+        Redir::Output | Redir::DupOrOutput => bad_target(&target.text, target.expand),
+    }
+}
+
+fn is_fd(t: &str) -> bool {
+    !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A target that would be overwritten or appended to: an absolute path that is not an
+/// allowed device, or one built from a variable or a substitution.
+fn bad_target(t: &str, expand: bool) -> bool {
+    if expand {
+        return true;
+    }
+    if ALLOWED.contains(&t) || t.strip_prefix("/dev/fd/").is_some_and(is_fd) {
+        return false;
+    }
+    t.starts_with('/')
+}
+
+fn base(t: &str) -> &str {
+    t.rsplit('/').next().unwrap_or(t)
+}
+
+/// One simple command: the nested command strings it runs are scanned too.
+fn command(words: &[Word], depth: usize, out: &mut Scan) {
+    let Some(first) = words.first() else { return };
+    // A quoted word with spaces used as a program (`"ls > /x"`): bash would not find it,
+    // but its text is read as a command anyway.
+    if first.quoted && first.text.contains(char::is_whitespace) {
+        out.merge(scan_at(&first.text, depth + 1));
+    }
+    let shell = words.iter().any(|w| SHELLS.contains(&base(&w.text)));
+    for (j, w) in words.iter().enumerate() {
+        let t = w.text.as_str();
+        let c_flag = t == "-c" || (shell && t.starts_with('-') && !t.starts_with("--") && t.contains('c'));
+        if c_flag {
+            if let Some(next) = words.get(j + 1) {
+                out.merge(scan_at(&next.text, depth + 1));
+            }
+        }
+        if t == "eval" && !w.quoted {
+            out.odd = true;
+            let rest: Vec<&str> = words[j + 1..].iter().map(|w| w.text.as_str()).collect();
+            out.merge(scan_at(&rest.join(" "), depth + 1));
+        }
+        if matches!(t, "-exec" | "-execdir" | "-ok" | "-okdir") && base(&first.text) == "find" {
+            let end = words[j + 1..].iter().position(|w| w.text == ";" || w.text == "+").map_or(words.len(), |n| j + 1 + n);
+            command(&words[j + 1..end], depth + 1, out);
+        }
+    }
+}
+
+/// A here-document's body, as plain text (fail closed): any `>` followed by an absolute
+/// or variable target counts as a file redirect.
+pub(super) fn body(text: &str) -> Scan {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = Scan::default();
+    for i in (0..c.len()).filter(|&i| c[i] == '>') {
+        let mut j = i + 1;
+        while j < c.len() && matches!(c[j], '>' | '|') {
+            j += 1;
+        }
+        if j < c.len() && c[j] == '&' {
+            continue;
+        }
+        while j < c.len() && (c[j].is_whitespace() || c[j] == '"' || c[j] == '\'') {
+            j += 1;
+        }
+        let word: String = c[j..].iter().take_while(|ch| !ch.is_whitespace() && !";|&)<>\"'".contains(**ch)).collect();
+        if word.starts_with('$') || word.starts_with('`') || bad_target(&word, false) {
+            out.file_redirect = true;
+        }
+    }
+    out
+}
