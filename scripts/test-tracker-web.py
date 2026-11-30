@@ -187,7 +187,7 @@ async def chip_checks(env, results, theme):
     await emit(page, {"type": "trackerChanged"})
     seen = {}
     for v in ("settings", "tasks", "alerts", "security", "system", "changes", "voice"):
-        await page.js(f"location.hash = '#token=abc123&view={v}'; location.reload()")
+        await page.js(f"location.hash = '#ticket=abc123&view={v}'; location.reload()")
         await asyncio.sleep(0.8)
         await page.until("!!document.querySelector('#sidebar-toggle')", f"the {v} view")
         await page.until(f"!!document.querySelector('{CHIP}')", f"the chip in {v}", seconds=5)

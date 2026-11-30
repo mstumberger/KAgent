@@ -1,32 +1,53 @@
-// API client: token from #token=... (stored once, hash cleared) -> localStorage.
+// API client: the window opens with a one-time `#ticket=` (shell.md section 10.4), exchanged once for the token -> localStorage.
 
 const BASE = "";
 const TOKEN_KEY = "kagent.token";
 
-/** Session to open from the URL (`#token=..&session=..`, KRunner "Open in KAgent"). */
+/** Session to open from the URL (`#ticket=..&session=..`). */
 export let initialSession: string | null = null;
 /** View to open from the URL (`#view=alerts`). */
 export let initialView: string | null = null;
 /** Settings page to open from the URL (`#view=settings&section=tools`). */
 export let initialSection: string | null = null;
 
+/** Why the window has no token: the sentence the gate shows (shell.md section 10.4). */
+export const REFUSED_TOKEN = "This address carries KAgent's API token, which is no longer accepted there: other programs could read it. Open KAgent from the tray.";
+export const REFUSED_TICKET = "This window's ticket is used or expired. Open KAgent again from the tray.";
+
+export type Captured = { token: string | null; refused?: string };
+
 /**
- * The token in `#token=` goes to localStorage and the fragment is removed with `replaceState` before the router reads
- * anything, so the token is never in an address the router writes and never in the history. The old fragments
- * (`#view=..&section=..&session=..`) are kept for the router, which turns them into a path (shell.md section 2).
+ * The fragment is removed with `replaceState` before anything else runs, so neither a ticket nor the token is ever in an
+ * address the router writes or in the history. A `#ticket=` is exchanged once for the token (`POST /api/ticket/redeem`),
+ * which goes to localStorage. A `#token=` is refused and not stored. The old fragments (`#view=..&section=..&session=..`)
+ * are kept for the router, which turns them into a path (shell.md section 2).
  */
-export function captureToken(): string | null {
+export async function captureToken(): Promise<Captured> {
   const hash = window.location.hash;
-  const m = hash.match(/token=([0-9a-f]+)/);
+  const ticket = hash.match(/ticket=([0-9A-Za-z]+)/);
+  const old = /(^#|&)token=/.test(hash);
   const sess = hash.match(/session=([0-9a-f-]+)/);
   if (sess) initialSession = sess[1];
   const view = hash.match(/view=([a-z]+)/);
   if (view) initialView = view[1];
   const section = hash.match(/section=([a-z-]+)/);
   if (section) initialSection = section[1];
-  if (m) localStorage.setItem(TOKEN_KEY, m[1]);
   if (hash) history.replaceState(history.state, "", window.location.pathname + window.location.search);
-  return m ? m[1] : localStorage.getItem(TOKEN_KEY);
+  if (old) return { token: null, refused: REFUSED_TOKEN };
+  if (ticket) {
+    try {
+      const res = await fetch(`${BASE}/api/ticket/redeem`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket: ticket[1] }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && typeof data?.token === "string") {
+        localStorage.setItem(TOKEN_KEY, data.token);
+        return { token: data.token };
+      }
+      return { token: null, refused: data?.error?.message ?? REFUSED_TICKET };
+    } catch {
+      return { token: null, refused: REFUSED_TICKET };
+    }
+  }
+  return { token: localStorage.getItem(TOKEN_KEY) };
 }
 
 export class ApiError extends Error {

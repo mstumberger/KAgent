@@ -228,7 +228,7 @@ async def main():
                 set_mode(mode, **kw)
                 await page.send("Page.navigate", url="about:blank")
                 await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ localStorage.setItem('kagent.theme','{theme}'); }} catch (e) {{}} window.__opened=[]; window.open=(u)=>{{window.__opened.push(u);return null}};")
-                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/#token=abc123&view=settings&section=calendar")
+                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/#ticket=abc123&view=settings&section=calendar")
                 await page.until("!!document.querySelector('.cal-status')", f"the connection card ({mode}, {theme})")
                 await asyncio.sleep(0.4)
 

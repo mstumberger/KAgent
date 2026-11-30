@@ -25,4 +25,4 @@ WantedBy=graphical-session.target
 UNIT
 systemctl --user daemon-reload
 systemctl --user enable --now kagentd.service
-echo "kagentd runs as a user service. Open: http://127.0.0.1:7878/#token=\$(cat ~/.config/kagent/token)"
+echo "kagentd runs as a user service. Open KAgent from the tray, or run: $repo/scripts/kagent-open.sh"

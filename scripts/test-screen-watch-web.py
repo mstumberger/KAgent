@@ -111,7 +111,7 @@ async def main():
         await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
         seen = {}
         for view in ("settings", "tasks", "alerts", "security", "system", "changes", "voice"):
-            await page.js(f"location.hash = '#token=abc123&view={view}'; location.reload()")
+            await page.js(f"location.hash = '#ticket=abc123&view={view}'; location.reload()")
             await asyncio.sleep(0.8)
             await page.until("!!document.querySelector('#sidebar-toggle')", f"the {view} view")
             seen[view] = await page.js(f"!!document.querySelector('{CHIP}')")

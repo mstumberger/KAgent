@@ -2,6 +2,8 @@
 # Owner-run (no sudo): add "KAgent" and "KAgent Talk" to the app menu on any desktop,
 # plus the desktop-specific parts: KDE gets the KRunner plugin, GNOME gets a
 # push-to-talk shortcut (Super+Alt+Space) and the Window Calls hint.
+# Run it again to update an older installation: the entries are rewritten in place (the menu entry
+# "KAgent" no longer carries the API token on its command line: token-guard.md section 4.1).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 apps="$HOME/.local/share/applications"; mkdir -p "$apps"
@@ -19,7 +21,7 @@ cat > "$apps/kagent.desktop" <<DESK
 Type=Application
 Name=KAgent
 Comment=Local system agent
-Exec=sh -c 'xdg-open "http://127.0.0.1:7878/#token=\$(cat \$HOME/.config/kagent/token)"'
+Exec=$repo/scripts/kagent-open.sh
 Icon=$repo/app/src-tauri/icons/icon.png
 Categories=System;Utility;
 DESK
