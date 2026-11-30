@@ -4328,3 +4328,24 @@ Spec first (section 11); plan `plans/time-tracker.md` sections 3.2 and 3.3 (loca
 - **Counts**: `cargo test --workspace` 2404 -> 2442 passed, the same one known failure (`usage::tests_gate::a_known_limit_the_owner_typed_skips_and_reserves_like_the_providers_own`);
   `scripts/test-tracker-web.py` 121 -> 137; `test-shell-web.py` 122; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
 
+
+### Session 2026-11-30 (v0.0.3: Telegram voice, T2 completed; `specs/bots.md` section 3.1)
+
+Most of T2 was already built on 2026-11-29 (voice notes through `Speech`, the echo `heard: ...`, voice replies, the Gemini fallback, 20 MB and 300 s caps, `voiceReplies`, a row on the
+Telegram page). What this session added, in four commits on `v0.0.3`. Decisions:
+
+- **Audio files and audio documents** (`audio`, and a `document` whose type is `audio/*`) are clips like a voice note (`Message::clip`, `Clip`); the handler moved to `telegram/hear.rs`.
+- **Formats**: a clip goes under the type the update names, else the file name's ending. Taken as they are: Ogg or Opus, MP3, M4A or MP4, FLAC, WAV, WebM (what the OpenAI-compatible
+  transcription endpoint lists). Another format (AAC, AMR, WMA, unknown) is refused by name before any download. **No conversion**: there is no transcoder in the codebase and `ffmpeg`
+  is not assumed or run; adding one is an open question for the owner. Before this the adapter sent every voice note as `audio/ogg` and would have labelled anything unknown `wav`.
+- **The Gemini fallback stays for a voice note only** (Ogg); an audio file needs a provider.
+- **Origin**: the transcript is the owner's text message with `Origin::Telegram`, which asks in every mode like `Origin::Voice` and also never offers "Always"; nothing looser was added,
+  and a spoken "yes" in a clip does not answer a card (buttons only).
+- **No temporary files**: the clip stays in memory from `download` to the provider, so there is no folder to clean; a test checks nothing audio-like appears under the bot's folder.
+- **`auto`** is read as `whenSpoken` (serde alias); the stored and shown name stays `whenSpoken`. The `telegram` section was already protected from the `settings` tool.
+- **The Voice card** (`web/src/settings/telegram/VoiceCard.tsx`) replaces the single row: the two providers (or "No speech-to-text provider set: voice notes are not read."), a link to the
+  Speech card, the replies select, the limits and the one privacy line.
+- **Not verified**: the real Telegram (the `audio` and `document` update shapes are from documentation, not recorded), a real provider, real audio of any format (all bytes invented), a real
+  `sendVoice` of a note; the page against the real daemon.
+- **Counts**: `cargo test --workspace` 2507 -> 2518 passed, 0 failed; `scripts/test-telegram-web.py` 37 of 37; `scripts/test-shell-web.py` 122 of 122; `cargo check --release -p kagentd` and
+  `tsc --noEmit` clean.
