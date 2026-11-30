@@ -32,6 +32,7 @@ import Changes from "./views/Changes";
 import Security from "./views/Security";
 import Tasks from "./views/Tasks";
 import Tickets from "./views/Tickets";
+import Time from "./views/Time";
 import Runs from "./views/runs";
 
 /** Voice keeps running across tabs: show it (and mute/stop) everywhere. */
@@ -179,6 +180,7 @@ export default function App() {
         {s.view === "voice" && <Voice />}
         {s.view === "tasks" && <Tasks />}
         {s.view === "tickets" && <Tickets />}
+        {s.view === "time" && <Time />}
         {s.view === "runs" && <Runs />}
         {s.view === "alerts" && <Alerts />}
         {s.view === "changes" && <Changes />}
