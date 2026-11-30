@@ -240,6 +240,8 @@ pub async fn stop_all(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     let cancelled = st.agent.stop_all().await;
     // The screen watch is a running activity too (screen-watch.md section 4).
     st.screen_watch.stop();
+    // A weekly health check that is running ends too (health.md section 9.3).
+    st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
     Ok(ok_json(json!({"cancelledTurns": cancelled, "killedProcesses": processes})))
 }
 

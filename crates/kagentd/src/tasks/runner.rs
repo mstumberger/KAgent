@@ -24,8 +24,11 @@ use crate::notify::{Channel, Notification, Notifier, Urgency};
 use crate::sections::TaskApproval;
 use crate::AppState;
 
+mod check;
 #[cfg(test)]
 mod tests;
+
+pub use check::CheckRunner;
 
 /// The loop looks for due tasks this often.
 pub const TICK: Duration = Duration::from_secs(15);
@@ -153,6 +156,8 @@ pub struct Runner {
     pub runner: Arc<dyn TaskRunner>,
     pub deliver: Arc<dyn Deliverer>,
     pub now: Arc<dyn Fn() -> DateTime<Local> + Send + Sync>,
+    /// The built-in checks (kind `health`); none in the tests of the other kinds.
+    pub checks: Option<Arc<dyn CheckRunner>>,
 }
 
 /// The prompt of an unattended run.
@@ -194,6 +199,8 @@ impl Runner {
             Outcome { status: RunStatus::Cancelled, result: "cancelled".into(), session: None }
         } else if task.kind == "agent" {
             self.agent(task, limit, &token).await
+        } else if task.kind == super::store::KIND_HEALTH {
+            self.check(task, limit, &token).await
         } else {
             self.remind(task).await
         };
@@ -354,11 +361,14 @@ pub fn start(st: Arc<AppState>) {
         runner: Arc::new(AgentRunner { agent: st.agent.clone(), events: st.events.clone() }),
         deliver: st.notifier.clone(),
         now: Arc::new(|| schedule::stamp(Local::now())),
+        checks: Some(Arc::new(crate::health_weekly::Check::new(st.clone()))),
     });
+    crate::health_weekly::start(&st);
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(TICK);
         loop {
             tick.tick().await;
+            crate::health_weekly::tick(&st).await;
             let max_agent = st.settings.read().unwrap().tasks_config().max_concurrent;
             runner.spawn_due(max_agent);
         }
