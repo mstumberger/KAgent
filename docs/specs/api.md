@@ -785,7 +785,7 @@ An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title
 
 ## 19. Artifacts and the image job (v0.0.3, `media.md`)
 
-- `POST /api/sessions/:id/artifacts`: multipart field `file`, audio only (WAV, MP3, OGG, WebM, M4A, FLAC; images go to `/images`); answers the
+- `POST /api/sessions/:id/artifacts`: multipart field `file`, audio (WAV, MP3, OGG, WebM, M4A, FLAC) or a PDF document up to 40 MB (images go to `/images`); answers the
   artifact `{id, kind, mime, bytes, width?, height?, seconds?, madeBy: {provider, model}, prompt?, at, name?}`. 404 for no session, 413 over 24 MB,
   415 for another type, 409 when the conversation holds 200 artifacts.
 - `GET /api/sessions/:id/artifacts/:artifactId`: the file (`Content-Type` as stored, `Cache-Control: private`, bearer token). `GET .../meta`: the JSON above.

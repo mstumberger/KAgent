@@ -136,7 +136,7 @@ first three are done first.
   Telegram, the desktop and by voice; a Markets view; a block in the morning report.
   No orders are placed, no trading keys are held, and nothing is predicted.
   Built: F1 to F3 (v0.0.3): feeds with dedupe and clusters, the watchlist, prices (Kraken, and Alpha Vantage with a key) and history, classification, the urgency table, `now` alerts, digests, the `market` tool, `/markets` and `/events`, and the Markets tab and settings page (`specs/markets.md`); F4 (the owner's rules, dip and exit statistics, the backtest) and F5 (holdings, exchange keys, the economic calendar) are not built.
-- [ ] Local OCR: text read from images on this machine, on the processor, with
+- [x] Local OCR: text read from images on this machine, on the processor, with
   positions (a small OCR model downloaded from the Local models page; the model, its
   licence and format are checked first, and it must read better than Tesseract in a
   measured comparison on screen text and Slovenian). A `read_text` tool for files, images and the
@@ -144,7 +144,7 @@ first three are done first.
   upload pictures; screen watch checks text goals with OCR instead of the vision
   model; the click tool can find a label on the screen; scanned documents become text
   with their tables.
-  Built: O1 and O2 (v0.0.3, `specs/ocr.md` section 10): both engines (OCRia-nano-1 through `lit`, the default; Tesseract with `slv` data for Slovenian text), installed from a card on the Local models page with the licence shown first and every file checked against a pinned SHA-256, the `read_text` tool (images, artifacts, files), `vision.images` (`picture`, `textFirst`, `textOnly`) with the proof that `textOnly` sends no pixel to any provider, Try it and the "read locally" label. Also built: O3 (`specs/ocr.md` section 11): the screen as a source of `read_text`, screen watch on text goals (OCR and a plain match, no vision model), `screen find` (boxes of a label for the click tool), and the full licence on a click. Not built: O4 (scanned PDFs with tables).
+  Built: O1 and O2 (v0.0.3, `specs/ocr.md` section 10): both engines (OCRia-nano-1 through `lit`, the default; Tesseract with `slv` data for Slovenian text), installed from a card on the Local models page with the licence shown first and every file checked against a pinned SHA-256, the `read_text` tool (images, artifacts, files), `vision.images` (`picture`, `textFirst`, `textOnly`) with the proof that `textOnly` sends no pixel to any provider, Try it and the "read locally" label. Also built: O3 (`specs/ocr.md` section 11): the screen as a source of `read_text`, screen watch on text goals (OCR and a plain match, no vision model), `screen find` (boxes of a label for the click tool), and the full licence on a click. Also built: O4 (`specs/ocr.md` section 12): `read_text` reads a PDF page by page (`pages: "1-5,8"`, 10 by default, 50 at most, 40 MB), with the text layer when a page has one and OCRia when it has none, tables as Markdown, a cut that names the next pages, clear errors for a password and a damaged file, and PDF artifacts. Not built: a PDF attached to a message of a turn (images only), the Slovenian second read per page, a password argument, other document types.
 - [ ] OpenCode as a coding agent, in the same pattern as Claude Code, Codex and
   Antigravity: KAgent runs the owner's installed `opencode` command without a terminal,
   reads its progress, and uses it as a worker of a workflow. Its free models are
@@ -189,13 +189,13 @@ first three are done first.
   (default 10 minutes), and it does not start on the lock screen. These switches are
   changed on the screen only, never by the agent.
   Built on `v0.0.3` (`docs/specs/voice.md` section 14; the reader sweep of `web.md` section 8 came with it); see `docs/IMPLEMENTATION.md` section E.
-- [ ] Health check and cleanup: on request or weekly, KAgent finds what crashes and
+- [x] Health check and cleanup: on request or weekly, KAgent finds what crashes and
   what fills the disk and memory (core dumps, failed units, leaked temp folders,
   caches, a container build cache, programs a saved session restores only to crash),
   groups it by cause with the evidence, fixes what needs no root after approval with
   a backup and an undo, and shows the exact commands for what needs root. It never
   runs `sudo` and never deletes a folder a process still uses.
-  Built: C1 and C2 on `v0.0.3-b` (`docs/specs/health.md`: collectors, causes, the Health check tab of System, fixes without root with a backup and an undo); C3 (weekly task) not built.
+  Built: C1 and C2 on `v0.0.3-b` (`docs/specs/health.md`: collectors, causes, the Health check tab of System, fixes without root with a backup and an undo); C3 (`specs/health.md` section 9): the weekly check as a built-in task (off by default, Sunday 10:00, set up on the Health tab with its card), no model, thresholds in `health.weekly`, ONE notice with a button when something is over a limit (held in the quiet hours, Telegram only with `telegram.notifyAlerts`), and it removes only KAgent's own old temp files (`health.weekly.cleanOwnTemp`). Not built: history of past runs and a trend, old kernels, flatpak and snap leftovers, browser caches, the last report across a daemon restart, a notice held across a restart in the quiet hours.
 - [ ] A model library: every graphics card counted (one, several, or with part of a
   model in RAM), a list of models that fit this machine plus the owner's own list,
   search of Hugging Face with a dialog of the model's details and files, download

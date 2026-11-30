@@ -57,13 +57,14 @@ A model says what it takes and what it makes. The kinds are `text`, `image`, `au
  "madeBy": {"provider": "openai", "model": "gpt-image-2.5"}, "prompt": "an icon for the tracker", "at": "2026-11-29T10:12:00+01:00"}
 ```
 
-- `kind`: `image` or `audio`. `madeBy` is `{provider, model}` of the model, or `{provider: "upload", model: ""}` for a file the
+- `kind`: `image`, `audio` or `document` (a PDF, `ocr.md` section 12.6). `madeBy` is `{provider, model}` of the model, or `{provider: "upload", model: ""}` for a file the
   owner added. `prompt` is the text the artifact was made from. `width` and `height` are for images, `seconds` for audio when
   it is known (WAV: from the header).
 - Storage: `<data>/sessions/<sessionId>.artifacts/<id>.<ext>` and `<id>.json` (the above), beside `<id>.images`. Deleted with
   the conversation. Never in the session's JSONL, except the marker line below.
 - Images: the limits and the re-encoding of `vision.md` section 1 (8 MB as received, longest side 1568 px, PNG for few colours
   else JPEG 85, no metadata). Audio: WAV, MP3, OGG, WebM, M4A or FLAC, at most 24 MB; the bytes are kept as they are.
+  A PDF (first bytes `%PDF-`, kind `document`, mime `application/pdf`): at most 40 MB, kept as it is, read only by `read_text`.
   Other types are refused with 415, a bigger file with 413.
 - A conversation holds at most 200 artifacts; the 201st is refused with the reason (delete the conversation, or the oldest
   first by hand).
