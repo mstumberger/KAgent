@@ -13,6 +13,7 @@ import { useChoice } from "./useChoice";
 import "./popup.css";
 import "./model-menu.css";
 import { useOverlay } from "../router/overlays";
+import { OPEN_MODEL_MENU } from "./TurnEnd";
 
 /** Why a chosen model that is not in the list cannot answer (the providers say). */
 function useWhy(ref: string | null, missing: boolean): string {
@@ -132,6 +133,17 @@ export default function ModelMenu({ sessionId, onOpenChange }: { sessionId: stri
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
+  });
+
+  // "Choose another model" under a turn that failed opens the menu (TurnEnd).
+  useEffect(() => {
+    const openIt = () => {
+      if (enabled) setOpen(true);
+    };
+    window.addEventListener(OPEN_MODEL_MENU, openIt);
+    return () => {
+      window.removeEventListener(OPEN_MODEL_MENU, openIt);
+    };
   });
 
   // A click outside, a resize or a scroll of the page closes the menu; the list's own scroll does not.

@@ -125,7 +125,7 @@ impl Agent {
         tokio::fs::read_to_string(self.store.task_path(session_id)).await.ok().filter(|t| !t.trim().is_empty())
     }
 
-    fn redacted(&self, text: &str) -> String {
+    pub(super) fn redacted(&self, text: &str) -> String {
         let text = match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
             Some(redact) => redact(text),
             None => text.to_string(),

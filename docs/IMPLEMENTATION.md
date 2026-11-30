@@ -3973,6 +3973,14 @@ and a llama-server on demand; this log.
 - **Not built, said once**: coder profiles as a job (they are built in and have no model setting here); D5 (the owner's code, public datasets, finer rules for the window); the `unshare` path was not seen working; the clippy phase was not run; the real trainer script (`data/train_qlora.py`, unsloth) was never run and the GGUF export needs `cmake` and a C compiler, which the page says.
 - **Tests and counts**: `cargo test --workspace` 2031 -> 2129 (0 failed); the sandbox and validator tests run real `bwrap` and real `cargo` offline (about 25 s for the whole module); `scripts/test-training-web.py` 95 checks, three runs in a row; local-models 68, library 70, sidebar 168, shell 122, work 233 unchanged. `KAGENT_IT` was not run (no prompt, loop or chat tool changed). Nothing was sent to a provider, nothing was downloaded, no environment was made, no model was trained.
 
+### 2026-11-30 - A chat that is never silent (v0.0.3; `specs/api.md` section 21, `specs/notices.md` section 6)
+What happened: two messages of the owner and nothing else (a failed first model, a switch, a second provider that held the request for 100 s). Done:
+- `meta.lastTurn` (`session/last_turn.rs`, `agent/last_turn.rs`): written at the start of a turn (`running`) and at its end (`completed|failed|cancelled`, the error redacted and cut at 300, its class, the model asked last). Not a message: no model sees it, `messageCount` ignores it. A daemon that starts marks every `running` one as failed with "the daemon was restarted while this turn ran".
+- `POST /api/sessions/:id/retry`: a turn on the stored history, nothing appended (`TurnInput.resume`). Decision: the history may end with the owner's message or with the tool calls and results of a cut-off turn (so "Try again" works after a turn of tool calls only); 400 when it ends with an answer or is empty, 409 while a turn runs.
+- The chat: `TurnEnd` (the block under the last message, from the meta, so a reload shows it), `WaitingLine` (its own store `waiting.ts` and its own timer: "Waiting for <model>... <n> s", the `turn:<id>:status` notice in place and no longer a toast, Stop after 20 s). The "Turn failed" toast is gone: the block says it.
+- Usage: the hub takes its time from one injectable clock (`UsageHub::set_clock`); the test pinned to 2026-11-29 failed every other day. A test shows the counters follow the hub's clock.
+- Not verified: a real provider, a real restart of the daemon with a turn running (a unit test marks the meta), the page against the real daemon (a mock answers the retry and the cancel).
+
 ## F. Progress
 
 - [x] S0 compile drafts

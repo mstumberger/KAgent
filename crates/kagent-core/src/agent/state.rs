@@ -30,6 +30,8 @@ pub(crate) struct SessionState {
     pub last_input_tokens: std::sync::atomic::AtomicU64,
     /// The task file is to be given to the model at its next request (agent-loop.md E.3): a compaction ran, or a turn began.
     pub task_note_due: std::sync::atomic::AtomicBool,
+    /// The model the running turn asked last (what `lastTurn.model` says).
+    pub asked: Mutex<String>,
 }
 
 /// What starts a turn, and what waits in the queue behind a running one.
@@ -42,6 +44,8 @@ pub(crate) struct TurnInput {
     pub system_suffix: Option<String>,
     /// The images of the message, stored with the session (vision.md section 1).
     pub images: Vec<crate::protocol::ImageRef>,
+    /// A turn on the stored history: the owner's message is already there and is not appended again (`Agent::retry`).
+    pub resume: bool,
 }
 
 /// What `take` did with a sent input.
@@ -62,6 +66,7 @@ impl SessionState {
             settled: watch::channel(None).0,
             last_input_tokens: std::sync::atomic::AtomicU64::new(0),
             task_note_due: std::sync::atomic::AtomicBool::new(false),
+            asked: Mutex::new(String::new()),
         }
     }
 
@@ -365,6 +370,7 @@ mod tests {
                 imported: None,
                 task: None,
                 record_for_tests: false,
+                last_turn: None,
             },
             vec![],
         )
@@ -379,6 +385,7 @@ mod tests {
             via,
             system_suffix: suffix.map(str::to_string),
             images: Vec::new(),
+            resume: false,
         };
         let s = state();
         assert!(s.is_idle());
@@ -406,7 +413,7 @@ mod tests {
     #[test]
     fn an_idle_session_starts_a_new_turn() {
         let s = state();
-        let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new() };
+        let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false };
         let Taken::Turn(_) = s.take(&one) else { panic!() };
         assert!(s.settle(TurnResult::failed("done")).is_none());
         assert!(s.is_idle());

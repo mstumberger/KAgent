@@ -39,7 +39,11 @@ use crate::settings::Settings;
 /// While answers keep coming, `usageChanged` goes out at most this often per provider (usage.md section 4).
 const EMIT_EVERY_SECS: i64 = 30;
 
+/// Where the hub takes its time from: the real clock, or a test's.
+pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
 pub struct UsageHub {
+    clock: RwLock<Clock>,
     pub counters: Counters,
     limits: LimitStore,
     settings: Arc<RwLock<Settings>>,
@@ -65,7 +69,22 @@ impl UsageHub {
     /// `new` with the client that asks for the credit of a key (a test points it at a server of its own).
     pub fn with_http(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, http: reqwest::Client) -> Arc<Self> {
         counters.prune(Local::now());
-        Arc::new_cyclic(|me| Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone(), answered: std::sync::OnceLock::new() })
+        Arc::new_cyclic(|me| Self { clock: RwLock::new(Arc::new(Utc::now)), counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone(), answered: std::sync::OnceLock::new() })
+    }
+
+    /// Now, from the one clock of the hub.
+    pub fn now(&self) -> DateTime<Utc> {
+        (self.clock.read().unwrap())()
+    }
+
+    /// Now in local time, from the same clock (the day and month windows of the counters).
+    pub fn now_local(&self) -> DateTime<Local> {
+        self.now().with_timezone(&Local)
+    }
+
+    /// Replaces the clock (a test's fake time).
+    pub fn set_clock(&self, clock: Clock) {
+        *self.clock.write().unwrap() = clock;
     }
 
     /// The counters in `<data>/usage.sqlite`; in memory (and a warning) when the file cannot be opened.
@@ -136,7 +155,7 @@ impl UsageHub {
 
 impl UsageSink for UsageHub {
     fn counted(&self, provider: &str, model: &str, source: CallSource, usage: &Usage) {
-        self.count_at(Local::now(), provider, model, source, usage);
+        self.count_at(self.now_local(), provider, model, source, usage);
     }
 
     fn observed(&self, provider: &str, observation: Observation) {

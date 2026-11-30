@@ -24,6 +24,9 @@ pub mod children;
 mod config;
 pub mod declare;
 pub mod hooks;
+pub mod last_turn;
+#[cfg(test)]
+mod tests_last_turn;
 pub mod title;
 pub(crate) mod state;
 pub mod notes;
@@ -187,7 +190,7 @@ impl Agent {
         let this = self.clone();
         let sid = session_id.to_string();
         let plan = opts.plan;
-        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images };
+        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false };
         Box::pin(async move {
             // Before the turn starts (plan-todo.md section 2), so its first call is restricted too.
             if plan {
@@ -197,7 +200,7 @@ impl Agent {
         })
     }
 
-    async fn start(self: Arc<Self>, session_id: &str, input: TurnInput) -> anyhow::Result<SendOutcome> {
+    pub(super) async fn start(self: Arc<Self>, session_id: &str, input: TurnInput) -> anyhow::Result<SendOutcome> {
         let state = self.state(session_id).await?;
         // The owner spoke or wrote: a message typed earlier may now be sent (tools/message.rs).
         if matches!(input.via, Via::Text | Via::Voice | Via::Telegram) {
@@ -210,6 +213,11 @@ impl Agent {
                 let turn_id = uuid::Uuid::new_v4().to_string();
                 let handle = self.spawn_turn(session_id, turn_id.clone(), input, state, cancel);
                 Ok(SendOutcome::Started { turn_id, handle })
+            }
+            Taken::Queued if input.resume => {
+                // A retry never queues: it would append the owner's message again.
+                state.pending.lock().unwrap().pop_back();
+                Err(last_turn::RetryRefused::Running.into())
             }
             Taken::Queued => {
                 // The running turn is told what the new message means (agent-loop.md C.2): it replaces the task.
@@ -288,11 +296,14 @@ impl Agent {
         // user message in the next model request: at most `hook_budget` characters a turn.
         self.turn_hooks(session_id, state, &input.text, input.via).await;
         let mut hook_budget = hooks::CONTEXT_CHARS_PER_TURN;
-        let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
-        if let Some(recorder) = self.recording_on(state).await {
-            recorder.turn(session_id, &input.text, input.via);
+        // A retry goes on from the stored history: the owner's message is already there.
+        if !input.resume {
+            let images = self.describe_for_brain(session_id, &config.model_ref, input.images, cancel).await?;
+            if let Some(recorder) = self.recording_on(state).await {
+                recorder.turn(session_id, &input.text, input.via);
+            }
+            self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
         }
-        self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
         let mut iteration = 0usize;
         // A turn that went on from a task file (a restart, a cancel, open items) is given the file at its first request.
         if state.meta.lock().await.task.is_some() {
@@ -357,6 +368,7 @@ impl Agent {
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
             // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
             let recording = self.recording_on(state).await.map(|recorder| (recorder, tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), messages.clone()));
+            config.model_ref.clone_into(&mut state.asked.lock().unwrap());
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
                 system,

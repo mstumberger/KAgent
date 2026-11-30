@@ -26,7 +26,7 @@ impl UsageHub {
     /// Ask the providers that have a credit endpoint when it is time (the usage page was read, the daemon started).
     pub fn refresh_credits_in_background(&self) {
         let ids: Vec<String> = self.providers.providers().providers.values().filter(|p| p.enabled && has_credit(p) && !p.api_key.is_empty()).map(|p| p.id.clone()).collect();
-        ids.iter().filter(|id| self.credit_due(id, Utc::now(), false)).for_each(|id| self.spawn_credit(id));
+        ids.iter().filter(|id| self.credit_due(id, self.now(), false)).for_each(|id| self.spawn_credit(id));
     }
 
     /// An answer of this provider had status 402 or 429: its credit is asked for now.
@@ -51,8 +51,8 @@ impl UsageHub {
         let Some(p) = self.providers.provider(provider).filter(|p| has_credit(p)) else { return };
         match fetch(&self.http, &p).await {
             Ok(limit) => {
-                if self.limits.set_sticky(provider, "credit", limit, Utc::now()) {
-                    self.notify(provider, true, Utc::now());
+                if self.limits.set_sticky(provider, "credit", limit, self.now()) {
+                    self.notify(provider, true, self.now());
                 }
             }
             Err(e) => tracing::warn!("{provider}: the credit of the key could not be read: {e:#}"),

@@ -329,6 +329,15 @@ export async function cancelSession() {
   if (id) await api.post(`/api/sessions/${id}/cancel`);
 }
 
+/** "Try again" under a turn that ended without an answer: a turn on the stored history, no new message (api.md section 21). A refusal is a notice. */
+export async function retryTurn(id: string) {
+  try {
+    await api.post(`/api/sessions/${id}/retry`);
+  } catch (e) {
+    notify(`Not tried again: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 /** Stop a subagent of `sessionId` (the Stop button of its Agents card): a running one is cancelled and a queued one never starts; the card follows the event. A failure is a notice. */
 export async function stopSubagent(sessionId: string, childId: string) {
   try {
