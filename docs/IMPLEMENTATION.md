@@ -4300,3 +4300,27 @@ with a cloud Brain shows the provider and the daemon refuses until it was shown 
 - **Not verified**: a scanned multi-page document of the owner's, tables of a real scan (the stand-in prints the recorded image table), a real password-protected file through the tool (the stand-in prints the real stderr), a very large PDF near 40 MB, and a PDF in the live window.
 - **Counts**: see the entry above (`cargo test --workspace` 2365 -> 2404 passed); `test-ocr-web.py` 68 -> 68 (no web change); `test-shell-web.py` 122.
 
+### Session 2026-11-30 (v0.0.3: the time tracker, K3 evidence from other tools; `specs/time-tracker.md` section 11)
+
+Spec first (section 11); plan `plans/time-tracker.md` sections 3.2 and 3.3 (local). Nothing here writes to Jira or reaches the network except `gh`, which does its own reading.
+
+- **One pipeline for every collector** (`tracker/evidence/run.rs`, `admit`): a collector only parses; the hours (work hours, or covered by a work activity), an excluded activity's time,
+  the work folders, the exclusion lists, the redaction and the limits are applied to what it found, so a new collector cannot forget one. A commit and a `gh` item are exempt from the title
+  list (a commit "Health: ..." is not private); everything else is not.
+- **Not available is a state.** A collector that cannot read its source stores `notAvailable` with the reason and an empty count; the card and the tool say it; only a read source with
+  nothing found is `ok` with 0.
+- **Secrets**: `clean.rs` runs the daemon's redaction, `secrets::scrub`, and patterns for `Bearer x`, `Authorization: x`, `--token x`, `API_TOKEN=x` and `user:pass@`; a URL is stored as `host/path`.
+  The `key` column never holds text (a hash, a time and an index).
+- **Untrusted data**: the `time` tool's `evidence` action starts with the fence line and asks first when the Brain is a cloud model; `tracker` was already a protected key, so the agent cannot
+  switch a collector on (the settings path is `tracker.evidence.<name>`, not `timeTracker`: the plan's name did not match the section).
+- **The microphone cannot be collected afterwards**: the audio server keeps no history. The tracker's tick looks with `pactl` at most once a minute, only while it records, and stores the
+  calls it sees; a run of "Collect" only checks `pactl` exists and reports the count so far. One look a minute keeps the footprint budget (programs started: at most 1 a minute).
+- **Slack huddles**: no Slack store reader yet (K6); a huddle is lines that mention one in `webapp-console*.log`, 3 or more within 5 minutes of each other and spanning at least a minute.
+  Evidence already stored survives the log's rotation (kept for `keepDays`). IntelliJ's Copilot sessions are in a Nitrite database and are not read; ZCode's database is not read either.
+- **Pause**: a pause leaves no record of its span, so a run is refused while paused, and an item is dropped when it falls in a recorded `excluded` activity; the time of an earlier pause is not known.
+- **Not verified**: every collector against the real tool and the real files (all tests use fake programs on a temporary `PATH` and invented files in temporary homes). Fixtures from
+  documentation, not recorded: `gh search prs --json` output, `pactl list source-outputs`, the Claude Code `.jsonl` field names, the Slack log line shape beyond the one seen. Recorded
+  shapes (layout only, invented content): fish history, `idea.log`, Copilot `workspace.yaml`, the Chromium `History` tables. Not run: the Evidence card against the real daemon.
+- **Counts**: `cargo test --workspace` 2404 -> 2442 passed, the same one known failure (`usage::tests_gate::a_known_limit_the_owner_typed_skips_and_reserves_like_the_providers_own`);
+  `scripts/test-tracker-web.py` 121 -> 137; `test-shell-web.py` 122; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
+

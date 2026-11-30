@@ -977,7 +977,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.
 
 
-## S-tracker The time tracker, K1 and K2 (time-tracker.md)
+## S-tracker The time tracker, K1 to K3 (time-tracker.md)
 1. **[auto]** Platform parsers (`kagent-core platform/active.rs`): the active window id of `xprop`, its properties (a title with quotes, a missing `_NET_WM_NAME`, the
    class from `WM_CLASS`), `xprintidle`, Mutter's idle time; which sessions can be read (X11 of any desktop; GNOME on Wayland; no other Wayland).
 2. **[auto]** The sampler on a fake desktop and a fake clock (`tracker/tests/engine.rs`): off by default and nothing read; consecutive samples are one activity and a switch
@@ -1002,6 +1002,22 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 9. The owner (not verified by the stage agent: the real desktop was never sampled): switch it on in Settings -> Time tracker on your own session; watch the chip;
    work in a terminal and an IDE inside a work folder and open Today; lock the screen and see that nothing is recorded; open a private window; on KDE Wayland read
    "not available on this session"; ask the chat "how long did I work on KA-31 today?" with a local Brain and with a cloud Brain (the card names the provider).
+
+10. **[auto]** Evidence, the pipeline (`tracker/tests/evidence.rs`): every collector is off by default and a typo in `tracker.evidence` is refused; a time outside the hours, a time inside an
+    excluded activity, a folder outside the work folders and a private title are dropped (a commit is exempt from the title list); a work activity outside the hours makes its time
+    count; a fake token in a command line and in a URL is never stored (`clean.rs` tests too); a collector is cut at `maxItems` and says so; a run keeps what is on, names what is
+    missing ("not available: gh is not installed", count empty, never 0), joins items to blocks and a second run replaces; the run is refused while the tracker is off or paused; forgetting
+    minutes and "Delete everything" take the evidence; deleting a day deletes its evidence.
+11. **[auto]** Evidence, the collectors (`tracker/evidence/*.rs`): git on a fake `git` (only `config` and `log`, never a fetch), fish, bash (needs timestamps) and zsh history, the IDE log's
+    open and removed lines, a copy of a Chromium `History` made in a scratch folder (cookies untouched, a repeat is one visit), Copilot `workspace.yaml` and Claude Code lines (no message in
+    any field), the Slack huddle lines, `gh` on a fake program (only `auth status` and `search prs`; not logged in and not installed say so), `pactl` holders (a corked stream and a level meter
+    are not calls) and a call that grows once a minute and ends with the tracker's recording.
+12. **[auto]** Evidence, the doors: the `time` tool's `evidence` action starts with the untrusted fence and an injected sentence comes after it, shows the state of each source, and cannot
+    switch one on; the cloud Brain is asked first; `tracker` stays a protected key. `scripts/test-tracker-web.py` (137): the Evidence card, eight sources, state, "not available" with its
+    reason, one switch saved alone, Collect today.
+13. The owner (not verified by the stage agent: every collector was run only against fake programs and invented files): switch the tracker on, then each source one at a time in the
+    Evidence card on your own machine, press Collect today after a morning of work and read the items in a block's list; check that a private window leaves no page, that a command with a
+    token in it shows `[removed]`, and that `gh`, the browser and Slack show "not available" with a reason when they cannot be read. Make a call and watch it appear after a minute.
 
 ## S-markets Market watch, F1 to F3 (markets.md)
 1. **[auto]** Feeds (`markets/feed_parse/tests.rs`, `fetch/tests.rs`, `tests/feed_run.rs`): recorded excerpts of the Fed, SEC and BBC feeds, Atom with `xml:base`, malformed feeds, CDATA, relative and unsafe links, missing dates, a 3 MB item, 500 items; validators sent and a 304
