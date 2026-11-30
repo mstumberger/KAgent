@@ -10,6 +10,7 @@ pub mod group;
 pub mod group_disk;
 pub mod guard;
 pub mod model;
+pub mod own_temp;
 pub mod parse;
 pub mod procfs;
 pub mod render;
@@ -19,6 +20,7 @@ pub mod trash;
 pub mod usage;
 pub mod usage_state;
 pub mod walk;
+pub mod weekly;
 
 #[cfg(test)]
 mod samples;
@@ -30,6 +32,8 @@ mod tests_group;
 mod tests_fix;
 #[cfg(test)]
 mod tests_never;
+#[cfg(test)]
+mod tests_own_temp;
 
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;

@@ -18,8 +18,11 @@ use crate::sections::TasksSection;
 #[cfg(test)]
 mod tests;
 
+mod builtin;
 mod claim;
 mod record;
+
+pub use builtin::Builtin;
 
 use record::from_stored;
 pub use record::{RunStatus, SessionPolicy, Task, TaskError, TaskInput, TaskRun, What};
@@ -58,7 +61,21 @@ pub struct TaskStore {
     events: broadcast::Sender<AgentEvent>,
     /// settings.tasks, read whenever a request leaves a policy field out.
     defaults: Mutex<Option<Defaults>>,
+    /// Told when the owner switches a built-in task on or off on the Tasks page: (its `builtin` name, enabled).
+    builtin_hook: Mutex<Option<BuiltinHook>>,
 }
+
+/// What a switch of a built-in task calls (health.md section 9.1: the setting is the one truth).
+pub type BuiltinHook = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
+/// The name of the weekly health check among the built-in tasks.
+pub const WEEKLY_HEALTH: &str = "weekly_health";
+/// Its id and its kind.
+pub const WEEKLY_HEALTH_ID: &str = "task_health_weekly";
+pub const KIND_HEALTH: &str = "health";
+
+/// What a change of a built-in task other than its switch is refused with.
+const BUILTIN_FIXED: &str = "a built-in task changes only its switch here: set its day and hour on System -> Health check";
 
 /// The records of the file as they are stored since S28. A file from before (schedules
 /// `At`, `Every`, `Daily`; `runs` a count; no policy fields) is converted. A record that
@@ -76,13 +93,18 @@ impl TaskStore {
     pub fn load(data: &Path, events: broadcast::Sender<AgentEvent>, defaults: TasksSection) -> Arc<Self> {
         let path = data.join("tasks.json");
         let tasks = read(&path, &defaults);
-        Arc::new(Self { path, inner: Mutex::new(Inner { tasks, ..Default::default() }), events, defaults: Mutex::new(None) })
+        Arc::new(Self { path, inner: Mutex::new(Inner { tasks, ..Default::default() }), events, defaults: Mutex::new(None), builtin_hook: Mutex::new(None) })
     }
 
     /// Where the default of a policy field comes from: `settings.tasks`, read at each
     /// request.
     pub fn set_defaults(&self, read: Defaults) {
         *self.defaults.lock().unwrap() = Some(read);
+    }
+
+    /// Where a switch of a built-in task on the Tasks page goes.
+    pub fn set_builtin_hook(&self, hook: BuiltinHook) {
+        *self.builtin_hook.lock().unwrap() = Some(hook);
     }
 
     fn defaults(&self) -> TasksSection {
@@ -139,18 +161,32 @@ impl TaskStore {
         let patch = TaskInput::parse(patch)?;
         let mut inner = self.inner.lock().unwrap();
         let i = Self::find(&inner.tasks, id)?;
+        if inner.tasks[i].builtin.is_some() && !patch.only_enabled() {
+            return Err(TaskError::Invalid(BUILTIN_FIXED.into()));
+        }
+        let switched = inner.tasks[i].builtin.clone().zip(patch.enabled);
         // Changed on a copy: a field that is refused leaves the task as it was, whole.
         let mut next = inner.tasks[i].clone();
         patch.apply(&mut next, now)?;
         inner.tasks[i] = next;
         let task = inner.tasks[i].clone();
         self.save(&inner);
+        drop(inner);
+        if let Some((name, on)) = switched {
+            let hook = self.builtin_hook.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook(&name, on);
+            }
+        }
         Ok(task)
     }
 
     pub fn delete(&self, id: &str) -> Result<(), TaskError> {
         let mut inner = self.inner.lock().unwrap();
         let i = Self::find(&inner.tasks, id)?;
+        if inner.tasks[i].builtin.is_some() {
+            return Err(TaskError::Invalid("a built-in task cannot be deleted: switch it off on System -> Health check".into()));
+        }
         let removed = inner.tasks.remove(i);
         inner.requested.remove(&removed.id);
         // A run that is going ends by itself and finds nothing to record.

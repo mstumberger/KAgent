@@ -79,6 +79,7 @@ impl Runner {
             "stop" => {
                 let n = st.agent.stop_all().await;
                 st.screen_watch.stop();
+                st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
                 notify("KAgent", &format!("Stopped {n} running task(s)."), "normal");
             }
             "open" => open_ui(&st, None),
