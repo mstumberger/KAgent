@@ -1,4 +1,4 @@
-/* Tasks, providers, and the frameless window (resize edges, rounded corners, voice in chat).
+/* Tasks, providers, and the frameless widget (resize edges, rounded corners, voice in chat).
    Part of index.css, which imports the parts in order: the order is the cascade. */
 
 /* tasks */
@@ -98,7 +98,7 @@
 .pv-switch.small input:checked + span::after { transform: translateX(12px); }
 @media (max-width: 760px) { .pv-layout { grid-template-columns: 1fr; } .pv-nav { position: static; } .pv-field { grid-template-columns: 1fr; } }
 
-/* resize edges of the frameless window */
+/* resize edges of the frameless widget */
 .rz { position: fixed; z-index: 20; }
 .rz-n, .rz-s { left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
 .rz-n { top: 0; } .rz-s { bottom: 0; }
@@ -110,10 +110,9 @@
 nav .tab { padding: 5px 8px; font-size: 12.5px; }
 @media (max-width: 1240px) { header .dot { display: none; } }
 
-/* rounded frameless window: the daemon shapes the X11 window to a 14px radius; the
-   page's own edge follows it */
-html:has(header.app-titlebar) body, html.overlay-mode body { border-radius: 14px; }
-html:has(header.app-titlebar) .app, html.overlay-mode .widget { border-radius: 14px; overflow: hidden; }
+/* the rounded widget: the daemon shapes the X11 window to a 14px radius; the page's own edge follows it */
+html.overlay-mode body { border-radius: 14px; }
+html.overlay-mode .widget { border-radius: 14px; overflow: hidden; }
 
 /* voice in chat */
 .mic-btn { width: 36px; height: 36px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 36px; }

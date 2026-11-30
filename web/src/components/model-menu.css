@@ -106,6 +106,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Below 900 px the full layout keeps the 48 px rail at its left (shell.md section 10.2): the menu fits beside it. */
+@media (max-width: 899px) {
+  .shell .mm-pop {
+    max-width: calc(100vw - 88px);
+  }
+}
 .mm-list {
   max-height: 280px;
   overflow-y: auto;

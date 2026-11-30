@@ -1,5 +1,5 @@
-// Invisible resize handles on every edge and corner of KAgent's frameless window
-// (the daemon resizes the X11 window while the pointer is held).
+// Invisible resize handles on every edge and corner of KAgent's frameless widget (the daemon resizes the X11
+// window in its own process while the pointer is held). The main window has the system frame and none of these.
 import { isAppWindow, startResize } from "../frame";
 
 const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
