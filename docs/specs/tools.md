@@ -256,6 +256,43 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   that runs `journalctl` on the daemon, or that contains `7878`, the port of KAgent's own
   API. With the token, a command could change the settings and hooks or answer an approval
   card.
+- Redirects (`safety::looks_destructive`, the scanner in `safety/scan.rs`): the command text
+  is scanned like bash reads it (single and double quotes, `\` escapes, `#` comments,
+  `$(...)`, backticks, `;`, `&&`, `||`, `|`, `&`, `(`, `)`, newlines). A redirect is an
+  unquoted `>`, `>>`, `>|`, `<>`, `&>` or `&>>`, with an optional fd number written right
+  before it (`2>`), and its target is the next word (with or without a space, quoted or
+  not). A redirect is destructive when its target is an absolute path (it would be
+  overwritten or appended to: `>>` stays destructive as before), or a word with a variable,
+  `$(...)` or a backtick in it (`> $f`, `> "$(x)"`). Not destructive: the exact targets
+  `/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty` and `/dev/fd/N`; fd duplication and
+  closing (`2>&1`, `>&2`, `>&-`); a relative target (`ls > f`, unchanged); a `>` inside
+  quotes, after `\` or in a comment. A target that only starts with an allowed name
+  (`/dev/nullx`, `/dev/null/../../etc/hosts`) is a path like any other.
+- Fail closed: the text inside `$(...)`, backticks, `<(...)`, a quoted command string of
+  `sh -c`/`bash -c` (the `-c` argument, also as `-lc`, of a command that names a shell, or of
+  a root program such as `su -c`; not `grep -c`), the words after `find -exec`, the arguments of
+  `eval` and a quoted word used as a program are scanned as commands too. A here-document's
+  body is checked as plain text: any `>` followed by an absolute or variable target there is
+  destructive. When the text has a `>` anywhere and also an odd construct (process
+  substitution `>(...)`, a here-string `<<<`, `eval`, unbalanced quotes or an unclosed
+  `$(` or backtick), the command is destructive.
+- Root in the text: a command that would run a program as root is assessed exactly as
+  `sudo=true` (privileged, always asks, risk high, never rememberable), so it asks in every
+  mode, `full` included. Root programs: `sudo`, `sudoedit`, `doas`, `pkexec`, `run0` and `su` (any `su`:
+  `su -c`, `su root`, `su -`), also as a path (`/usr/bin/sudo`) or quoted. They count at a
+  command position: the start of a command, after `;`, `&&`, `||`, `|`, `&`, `(`, `{`,
+  `!`, `then`, `do`, `else`, `elif`, `if`, `while`, `until`, after variable assignments
+  (`A=1 sudo x`) and after the prefixes `env`, `nice`, `nohup`, `time`, `exec`, `xargs`,
+  `command`, `builtin`, `stdbuf`, `timeout`, `ionice`, `chrt`, `taskset`, `setsid`, `watch`
+  (with their options), and inside every nested command string named above. A here-document
+  body counts when any word in it is a root program. The word as an argument is not root:
+  `grep sudo /var/log/auth.log`, `echo "use sudo"`, `man sudo`, `which sudo`. The card's
+  reason says why: "the command runs a program as root (sudo): needs your confirmation"
+  (the assessment's `askReason`, used for a privileged call; a call that is also destructive
+  keeps the destructive reason).
+  Approved, it runs as written as the owner's user (`bash -c`), not through the root helper:
+  `sudo` then asks for its own password or fails without a terminal. The approval's audit
+  record keeps the card's reason (`reason`).
 - Tests: >= 10 RO and >= 10 MUT cases (`ls -la | grep x` RO; `ls > f` MUT; `sed -i`
   MUT; `systemctl restart x` MUT; `find / -delete` MUT; `echo $(id)` MUT).
 
@@ -415,7 +452,7 @@ Potentially destructive calls always show a confirmation, also with `full` contr
 regardless of tool overrides or "always allow" rules; read-only mode denies them.
 Covered: `system_power` reboot/poweroff, `process_signal` TERM/KILL/INT/HUP/QUIT,
 `windows close`, `shell` / `terminal send` / `input type` whose text matches
-`safety::looks_destructive`. Voice: the card is answered only by an explicit phrase
+`safety::looks_destructive` (for redirects: only a file target, section 5). Voice: the card is answered only by an explicit phrase
 ("confirm", "approve", "potrdi", or yes + the action word). Reboot/power off now is
 refused within 10 minutes of boot.
 

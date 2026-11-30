@@ -154,7 +154,12 @@ impl Tool for Shell {
         {
             a = a.destructive();
         }
-        if sudo {
+        // Root in the command text (`sudo x`, `doas x`, `su -c x`) is assessed as `sudo: true`: it asks in every mode.
+        let text_root = crate::safety::runs_as_root(command);
+        if sudo || text_root {
+            if text_root {
+                a.ask_reason = Some("the command runs a program as root (sudo): needs your confirmation".into());
+            }
             a.privileged = true;
             a.always_ask = true;
             a.read_only = false;
@@ -271,6 +276,39 @@ mod tests {
         let a = t.assess(&json!({"command": "echo hi"}));
         assert!(!a.read_only);
         assert_eq!(a.rule_key, "echo hi");
+    }
+
+    #[test]
+    fn a_redirect_to_dev_null_is_not_destructive_but_one_to_a_file_is() {
+        // The owner's report: 11 cards in `full` for `2>/dev/null` (tools.md section 5).
+        let t = Shell::new();
+        for cmd in ["du -sh /var/* 2>/dev/null | sort -rh | head", "udisksctl status -b /dev/sda1 2>/dev/null || lsblk"] {
+            let a = t.assess(&json!({"command": cmd}));
+            assert!(!a.destructive && !a.privileged, "{cmd}");
+        }
+        let a = t.assess(&json!({"command": "x 2>/dev/null > /etc/hosts"}));
+        assert!(a.destructive && a.needs_approval);
+    }
+
+    #[test]
+    fn a_command_that_runs_sudo_is_privileged_and_asks_in_full_control() {
+        // The owner's session: this ran in `full` without a card (tools.md section 5).
+        use crate::permission::{Decision, PermissionEngine, PermissionMode};
+        let t = Shell::new();
+        let a = t.assess(&json!({"command": "sudo swapoff -a && sudo swapon -a"}));
+        assert!(a.privileged && a.always_ask && !a.read_only && a.risk == Risk::High, "like sudo: true");
+        for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+            let e = PermissionEngine::new(mode, vec![]);
+            match e.evaluate("s", "shell", &a) {
+                Decision::Ask { reason } => assert_eq!(reason, "the command runs a program as root (sudo): needs your confirmation", "{mode:?}"),
+                d => panic!("{mode:?}: must ask, got {d:?}"),
+            }
+        }
+        let a = t.assess(&json!({"command": "grep sudo /var/log/auth.log"}));
+        assert!(!a.privileged && a.read_only, "the word as an argument is not root");
+        let e = PermissionEngine::new(PermissionMode::Full, vec![]);
+        let a = t.assess(&json!({"command": "du -sh /var/* 2>/dev/null | sort -rh | head"}));
+        assert!(matches!(e.evaluate("s", "shell", &a), Decision::Allow { .. }), "full control runs it without a card");
     }
 
     #[test]

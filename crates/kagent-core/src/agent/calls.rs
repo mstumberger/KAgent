@@ -299,13 +299,14 @@ impl Agent {
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
         };
         let can_remember = request.can_remember;
-        let (request_id, request_summary) = (request.request_id.clone(), request.summary.clone());
+        let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());
         let (decision, via) = self.broker.request_via(request, cancel).await;
         if let Some(audit) = &self.audit {
             let data = serde_json::json!({
                 "requestId": request_id,
                 "tool": call.name,
                 "summary": request_summary,
+                "reason": request_reason,
                 "decision": decision.label(),
                 "via": via.label(),
             });
