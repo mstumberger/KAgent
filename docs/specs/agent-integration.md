@@ -29,7 +29,7 @@ change the permission mode, answer its own approval cards. Now an outside agent 
   in the token guard's credential list (`token-guard.md`): `read_file` refuses it, `list_dir` shows its name only.
 - The door (`agent_api/door.rs`): the bearer value is hashed and compared with every record in constant time; an expired or unknown
   token is 401 `unauthorized`. The owner's token is NOT accepted on `/api/agent/*` either (the two doors are separate). Every other
-  route of the daemon compares the bearer value with the owner's token, so an agent token is refused there (401); the route-table walk
+  route of the daemon compares the bearer value with the owner's token, so an agent token is refused there (403 `forbidden` for a value of the shape `at_...`, 401 for any other wrong or missing one); the route-table walk
   test (`agent_api/tests_walk.rs`) proves it for every route, every method.
 - The daemon never hands out the owner's token to an agent route: `AgentApi` is built without it, and every answer passes the
   daemon's redactor (`ToolServices.redact`) again.

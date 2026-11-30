@@ -2,11 +2,8 @@
 //! nothing.
 
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use reqwest::Url;
 use serde_json::Value;
 
 use super::config::{Kind, ServerConfig};
@@ -17,11 +14,13 @@ use super::untrusted;
 use super::Mcp;
 
 /// No rule and no lookup: the request goes where the URL says. Only for the tests of the transport itself.
+#[cfg(test)]
 pub struct Open;
 
-#[async_trait]
+#[cfg(test)]
+#[async_trait::async_trait]
 impl Admit for Open {
-    async fn admit(&self, _url: &Url, _local: bool) -> Result<Vec<SocketAddr>, String> {
+    async fn admit(&self, _url: &reqwest::Url, _local: bool) -> Result<Vec<std::net::SocketAddr>, String> {
         Ok(Vec::new())
     }
 }
