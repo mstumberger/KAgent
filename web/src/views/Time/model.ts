@@ -38,13 +38,6 @@ export function rowSeconds(r: Row): number {
   return s !== null && e !== null && e > s ? (e - s) * 60 : 0;
 }
 
-/** The nearest slot (half rounds up), never zero for a positive duration: the same rule as the daemon's `round_slots`. */
-export function roundSlots(seconds: number, slotMin: number): number {
-  if (seconds <= 0) return 0;
-  const slot = Math.max(1, slotMin) * 60;
-  return Math.max(1, Math.floor((seconds + slot / 2) / slot)) * slot;
-}
-
 export function hours(seconds: number): string {
   return (Math.round(seconds / 36) / 100).toFixed(2);
 }
@@ -87,13 +80,14 @@ export function monthName(month: string): string {
 }
 
 /** A planned row for a recorded block: start and length rounded to slots, on the block's own day. */
-export function blockToRow(b: { start: number; end: number; ticket?: string | null; project?: string }, slotMin: number): Row | null {
+export function blockToRow(b: { start: number; end: number; ticket?: string | null; roundedSeconds?: number }, slotMin: number): Row | null {
   if (!b.ticket) return null;
   const d = new Date(b.start * 1000);
   const startMin = d.getHours() * 60 + d.getMinutes();
   const slot = Math.max(1, slotMin);
   const start = Math.round(startMin / slot) * slot;
-  const len = roundSlots(b.end - b.start, slotMin) / 60;
+  // The length is rounded by the daemon (one place for the rule); a block without its answer keeps its own length.
+  const len = (b.roundedSeconds ?? b.end - b.start) / 60;
   const end = Math.min(24 * 60 - 1, start + len);
   if (end <= start) return null;
   return { start: fromMin(start), end: fromMin(end), issue: b.ticket, comment: "", estimated: false, evidence: "KAgent tracker" };

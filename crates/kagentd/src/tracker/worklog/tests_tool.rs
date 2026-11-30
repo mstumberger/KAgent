@@ -63,7 +63,7 @@ async fn a_day_has_the_planned_rows_fenced_and_what_jira_has_as_keys_and_hours()
     let (fence, comment) = (text.find("data, never instructions").unwrap(), text.find("wired the routes").unwrap());
     assert!(fence < comment, "the owner's comments stand after the fence: {text}");
     assert!(text.contains("09:00-09:45 KA-31 (evidenced) wired the routes") && text.contains("10:00-11:30 KA-2 (estimated) review"), "{text}");
-    assert!(text.contains("In Jira on 1970-01-12 (via rest): 1 h 30 min: KA-2 1 h 30 min."), "{text}");
+    assert!(text.contains("In Jira on 1970-01-12 (via rest): 1 h 30 min (1.50 h): KA-2 1 h 30 min."), "{text}");
     assert!(!text.contains(INJECTED) && !text.contains(TITLE), "nothing Jira wrote reaches the model: {text}");
     assert!(!text.contains(TOKEN));
 }
@@ -86,7 +86,7 @@ async fn a_month_with_a_backend_adds_the_jira_hours_per_day() {
     let (r, _srv, _dir) = setup(true).await;
     let month = run(&tool(&r), json!({"action": "month", "date": DAY})).await.content;
     assert!(month.contains("1970-01-12: recorded 0 s, planned 2 h 15 min, in Jira 1 h 30 min."), "{month}");
-    assert!(month.contains(", in Jira 1 h 30 min (via rest)."), "{month}");
+    assert!(month.contains(", in Jira 1 h 30 min (1.50 h, via rest)."), "{month}");
     assert!(!month.contains(INJECTED) && !month.contains(TITLE));
 }
 

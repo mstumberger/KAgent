@@ -977,7 +977,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.
 
 
-## S-tracker The time tracker, K1 to K3 (time-tracker.md)
+## S-tracker The time tracker, K1 to K4 (time-tracker.md)
 1. **[auto]** Platform parsers (`kagent-core platform/active.rs`): the active window id of `xprop`, its properties (a title with quotes, a missing `_NET_WM_NAME`, the
    class from `WM_CLASS`), `xprintidle`, Mutter's idle time; which sessions can be read (X11 of any desktop; GNOME on Wayland; no other Wayland).
 2. **[auto]** The sampler on a fake desktop and a fake clock (`tracker/tests/engine.rs`): off by default and nothing read; consecutive samples are one activity and a switch
@@ -1018,6 +1018,20 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 13. The owner (not verified by the stage agent: every collector was run only against fake programs and invented files): switch the tracker on, then each source one at a time in the
     Evidence card on your own machine, press Collect today after a morning of work and read the items in a block's list; check that a private window leaves no page, that a command with a
     token in it shows `[removed]`, and that `gh`, the browser and Slack show "not available" with a reason when they cannot be read. Make a call and watch it appear after a minute.
+
+14. **[auto]** The Jira contract (`tracker/jira/contract*.rs`): one set over REST Cloud, REST Server, MCP and acli through one fake Jira: who am I, an issue and a missing one, search over three pages with a
+    limit, the owner's worklogs of a day and a month over pages (others' worklogs, the day before and the next month left out), add, update and delete with the offset written for that
+    instant (`+0100` before the change, `+0200` after), a 401 ("the credential was refused"), a 403, a 5xx, a malformed body, a 429 honoured with the injected clock (twice, then the error; an ask for 5
+    minutes is not waited for), a worklog at 23:30 and one at 00:30 local on the right days, the 23 hour and the 25 hour day, seconds kept and hours rounded to show.
+15. **[auto]** The Jira doors (`contract_more.rs`, `tests.rs`, `worklog/tests_http.rs`): a redirect is not followed and the other origin sees nothing; a wrong token is refused; no error, view, response or setting holds the
+    fake token; the credential is for the origin it was entered for; the backend is chosen MCP, acli, REST or forced; the address is checked like others (https, no `user:pass@`, local only with the tick);
+    the module logs nothing; no route, tool or view calls a write primitive and the `/time` routes are the listed ones; the agent cannot set `tracker.jira.address` or the folder.
+16. **[auto]** The day files (`worklog/tests.rs`): a file read and written back with every field it had (unknown fields of the file and of a row, order, mode), a new day in `<English month>/DATE.json`, a file found in another
+    folder, a changed file not overwritten (409), a logged row not changed, added or removed, bad rows named by number, a file that is not a day file left alone; the day and month bodies; the `time` tool's `day` (rows
+    fenced, Jira as keys and hours, nothing Jira wrote) and `month`. `scripts/test-time-web.py` (87): the Time tab, Day, Month, the Jira states, the Jira card, light and dark, 700x500.
+17. The owner (not verified by the stage agent: nothing was run against a real Jira, a real MCP server or `acli`, and no real day file was read): set the folder of your day files and open Time on a day that has a file: the rows
+    are as the file has them, edit one and see your old script read it; connect Jira (address, email and token for Cloud, or a personal access token for Server), press Test, and compare "In Jira" with Jira's own page for
+    that day (a 23:30 worklog, and a day around a clock change); try `acli` and an MCP server by choosing the backend; confirm that nothing in the view writes to Jira.
 
 ## S-markets Market watch, F1 to F3 (markets.md)
 1. **[auto]** Feeds (`markets/feed_parse/tests.rs`, `fetch/tests.rs`, `tests/feed_run.rs`): recorded excerpts of the Fed, SEC and BBC feeds, Atom with `xml:base`, malformed feeds, CDATA, relative and unsafe links, missing dates, a 3 MB item, 500 items; validators sent and a 304

@@ -4349,3 +4349,27 @@ Telegram page). What this session added, in four commits on `v0.0.3`. Decisions:
   `sendVoice` of a note; the page against the real daemon.
 - **Counts**: `cargo test --workspace` 2507 -> 2518 passed, 0 failed; `scripts/test-telegram-web.py` 37 of 37; `scripts/test-shell-web.py` 122 of 122; `cargo check --release -p kagentd` and
   `tsc --noEmit` clean.
+### Session 2026-11-30 (v0.0.3: the time tracker, K4 the Jira backends and the Time view; `specs/time-tracker.md` section 12)
+
+Spec first (section 12); plan `plans/time-tracker.md` sections 5 and 6 (local). **Nothing in K4 writes a worklog to Jira.** The write primitives exist on the backend trait for K5 and are covered by contract tests against the fake only.
+
+- **Reads and writes are two types.** `Backend` (primitives, including the three writes) lives inside the hub; what the daemon uses is `Reader` (who am I, an issue, search, a day, a month). A test reads every source outside
+  `tracker/jira/` for the write names and walks the routes of `/time/`.
+- **One fake, three fronts.** The fake Jira is one model with REST (Cloud `/rest/api/3` with a page token and Atlassian-document comments, Server `/rest/api/2` with `startAt`), MCP tool calls and `acli` commands in front of it, so the
+  same contract test runs over four backends. Faults are set on the model and each front says them in its own words (a status, a tool error text, a program's stderr).
+- **Local time in one place** (`jira/time.rs`): a `Zone` gives the offset at an instant; the started text is written with that instant's offset (`+0100` or `+0200`, no colon) and read from `+hhmm`, `+hh:mm` and `Z`. A day is
+  `[local midnight, next local midnight)`, so 23 and 25 hours happen. Jira is asked for a day more on each side and the answer is cut by the local date.
+- **The credential** is in the keyring slot `jira` (`secrets::JIRA`) with the origin it was entered for; an address of another origin finds no credential and nothing is sent. The address passes `mcp_client::remote::check_url`.
+  The client follows no redirect. A 401 of Jira is a 502 `jira_refused` on our routes, so the page never mistakes it for its own token. The jira module has no logging at all (a test greps it), which is how a credential cannot reach a log.
+- **The day files** keep every field they had (flattened), are written atomically with the file's mode, refuse a stale `version` (409) and never change a row that has a `worklogId`. The folder (`tracker.worklog.folder`) is empty by
+  default: the plan says "where they are today" without a path, and nothing real was read.
+- **Rounding** is the daemon's (`roundedSeconds` on each block, `round_slots`): the nearest slot, half up, never zero, never padded to 8 h.
+- **Defaults taken** (decisions for the owner): Jira Cloud and Server/Data Center are both supported (the plan names only "site, email, token"); the month folder is the English month name and times are `HH:MM`; a row made from a
+  block is `estimated: false, evidence: "KAgent tracker"`; the invoice of the month report is not built (not in the K4 list); the `time` tool's `day` and `month` need the tracker on; K4 added network code to the tracker, so the
+  `no_network_in_the_tracker` test skips `jira/` and the privacy table says so. A correction made while checking the final tree (`roundedSeconds`, decimal hours in the tool text, the tracker web mock's Jira route) is in the
+  docs commit, not in the commit it belongs to.
+- **Not verified**: everything against a real Jira (Cloud or Server), a real Atlassian MCP server and a real `acli`; the MCP tool names and arguments and the `acli` commands and output are from documentation, not recorded (worklog
+  commands of `acli` in particular may not exist: the backend then fails with its words, and REST is the one that is certain); the real day files and their month folder spelling; the keyring on the real desktop (tests use
+  the file store); the Time view against the real daemon (the web suites use the mock API).
+- **Counts**: `cargo test --workspace` 2500 -> 2543 passed, 0 failed; `scripts/test-time-web.py` new, 87; `test-tracker-web.py` 137 (a Jira route added to its mock); `test-shell-web.py` 122; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
+

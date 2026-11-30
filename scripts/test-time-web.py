@@ -36,7 +36,7 @@ def reset_state():
 
 
 def block(start, end, kind="work", ticket="KA-31", source="branch", items=()):
-    return {"start": start, "end": end, "seconds": end - start, "kind": kind, "project": "kagent" if kind == "work" else "", "folder": "", "branch": "", "ticket": ticket if kind == "work" else None, "source": source if kind == "work" else None, "notWork": False, "activities": [], "items": list(items)}
+    return {"start": start, "end": end, "seconds": end - start, "roundedSeconds": round((end - start) / 900) * 900, "kind": kind, "project": "kagent" if kind == "work" else "", "folder": "", "branch": "", "ticket": ticket if kind == "work" else None, "source": source if kind == "work" else None, "notWork": False, "activities": [], "items": list(items)}
 
 
 def day_body(date):
