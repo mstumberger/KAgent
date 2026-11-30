@@ -35,6 +35,7 @@ pub struct TelegramSection {
 #[serde(rename_all = "camelCase")]
 pub enum VoiceReplies {
     #[default]
+    #[serde(alias = "auto")]
     WhenSpoken,
     Always,
     Never,
@@ -166,6 +167,14 @@ impl PairingCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_is_read_as_when_spoken_and_saved_under_the_canonical_name() {
+        let mut s = Settings::defaults();
+        s.patch(json!({"telegram": {"voiceReplies": "auto"}})).unwrap();
+        assert_eq!(s.telegram_config().voice_replies, VoiceReplies::WhenSpoken);
+        assert!(s.patch(json!({"telegram": {"voiceReplies": "sometimes"}})).is_err());
+    }
 
     #[test]
     fn the_section_has_the_defaults_of_the_spec_and_refuses_what_is_out_of_range() {
