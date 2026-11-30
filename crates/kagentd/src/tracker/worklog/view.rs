@@ -5,6 +5,7 @@ use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Value};
 
 use super::{read, save, Loaded, Row};
+use crate::tracker::jira::time::round_slots;
 use crate::tracker::{day_bounds, Tracker};
 
 fn secs(v: &Value) -> i64 {
@@ -32,6 +33,7 @@ impl Tracker {
         let mut blocks = self.day_blocks(from, to)?;
         let ev = self.evidence_view(Some(&text))?;
         for b in blocks.iter_mut().filter(|b| b["kind"] == "work") {
+            b["roundedSeconds"] = json!(round_slots(secs(b), cfg.worklog.slot_min));
             let items = ev["blocks"].as_array().and_then(|l| l.iter().find(|e| e["start"] == b["start"] && e["end"] == b["end"])).map(|e| e["items"].clone());
             b["items"] = items.unwrap_or(json!([]));
         }

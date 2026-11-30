@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 
-use super::super::jira::time::{local_date, LocalZone};
+use super::super::jira::time::{hours, local_date, LocalZone};
 use super::super::jira::{key_ok, Worklog};
 use super::super::tool::dur;
 use super::super::Tracker;
@@ -60,7 +60,7 @@ pub async fn day_lines(t: &Tracker, date: Option<&str>) -> Result<Vec<String>, S
                 *per.entry(key(w)).or_default() += w.seconds;
             }
             let by = per.iter().map(|(k, s)| format!("{k} {}", dur(*s))).collect::<Vec<_>>().join("; ");
-            format!("In Jira on {text} (via {via}): {}{}.", dur(total), if by.is_empty() { String::new() } else { format!(": {by}") })
+            format!("In Jira on {text} (via {via}): {} ({:.2} h){}.", dur(total), hours(total), if by.is_empty() { String::new() } else { format!(": {by}") })
         }
         Err(why) => format!("Jira: {why}."),
     });
@@ -90,7 +90,10 @@ pub async fn month_lines(t: &Tracker, date: Option<&str>) -> Result<Vec<String>,
     let n = |v: &Value| v.as_i64().unwrap_or(0);
     let tot = &month["totals"];
     out.push(format!("Month: recorded {}, planned {}, target {}{}.", dur(n(&tot["recordedSeconds"])), dur(n(&tot["plannedSeconds"])), dur(n(&tot["targetSeconds"])), match &jira {
-        Ok((via, list)) => format!(", in Jira {} (via {via})", dur(list.iter().map(|w| w.seconds).sum())),
+        Ok((via, list)) => {
+            let total: i64 = list.iter().map(|w| w.seconds).sum();
+            format!(", in Jira {} ({:.2} h, via {via})", dur(total), hours(total))
+        }
         Err(why) => format!("; Jira: {why}"),
     }));
     Ok(out)

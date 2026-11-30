@@ -290,7 +290,7 @@ type `JiraError`, each with the words the owner sees (never the credential, a he
   never local time labelled UTC) and read in that shape, also with `Z` or `+hh:mm`. A day is `[local 00:00, next local 00:00)`: it has 23 or 25
   hours on a change day. Day and month reads ask Jira for a day wider on each side and cut by the local date. A worklog at 23:30 local belongs to
   that day whatever its offset.
-- **Rounding.** Jira holds seconds. The Time view plans in slots of `worklog.slotMin` (default 15): `round_slots(seconds)` is the nearest multiple
+- **Rounding.** Jira holds seconds. The daemon rounds (`roundedSeconds` on each work block of the day body); the Time view plans in slots of `worklog.slotMin` (default 15): `round_slots(seconds)` is the nearest multiple
   (half rounds up), a positive duration is never rounded to zero (at least one slot), nothing is padded to reach 8 h. Hours are shown with 2
   decimals (`hours(seconds)`).
 
@@ -370,7 +370,7 @@ All owner token (rows go into `docs/specs/api.md`).
 - `GET /api/time/jira`: `{backend: {chosen, why, available: {mcp, acli, rest}}, kind, address, hasCredential, state}`. `PUT` / `DELETE /api/time/jira/credential`. `POST /api/time/jira/test`: `{ok, me?, state, message}`.
 - `GET /api/time/jira/issue?key=`, `GET /api/time/jira/search?q=&limit=`, `GET /api/time/jira/worklogs?date=` or `?month=`: reads; error `{state, message}` with the status of the error (401 becomes 502 with `state: "refused"`, so the page never mistakes it for its own token).
 - The `time` tool: `day` adds the planned rows (comments fenced as untrusted) and, when a backend is connected, the hours logged in Jira that
-  day (issue keys and seconds only, no titles or comments); `month` gives per day recorded, planned and logged, one line each. The text after
+  day (issue keys and hours only, no titles or comments; the total also in decimal hours, `1.50 h`); `month` gives per day recorded, planned and logged, one line each. The text after
   `[untrusted: ...]` is data; the tool asks first when the Brain is a cloud model (P13); it has no write action.
 
 ### 12.7 Privacy and security of K4

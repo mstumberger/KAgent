@@ -762,6 +762,19 @@ Spec: `time-tracker.md`. Every route needs the API token; a capture key gets 401
 | GET `/api/time/evidence?date=` | | `{date, collectors: [{name, reads, on, status, note, at, count, truncated}], blocks: [{start, end, project, folder, ticket, items}], unplaced: [item]}`; `status` is `off`, `ok`, `notAvailable`, `error` or `notRun`; `count` is null unless `ok`; an item is `{id, source, kind, start, end, title, detail, folder}` (time-tracker.md section 11) |
 | POST `/api/time/evidence/collect` | `{date?}` | the same body after running the collectors that are on; 400 for a bad date, 409 while the tracker is off or paused |
 | DELETE `/api/time/evidence?date=` | | `{date, deleted}` |
+| GET `/api/time/day?date=` | | `{date, folder: {set, path}, version, exists, rows, blocks: [{...block, items, roundedSeconds}], unplaced, recordedSeconds, plannedSeconds, loggedInFileSeconds, targetSeconds, slotMin, workDay, trackerOn}`; a row is the day file's row (`start`, `end`, `issue`, `comment`, `estimated`, `evidence`, `worklogId?`, and every field the file has); `version` is `none` when there is no file (K4, `time-tracker.md` section 12) |
+| PUT `/api/time/day` | `{date, version, rows}` | the same body after the save; 400 for a bad row (the message names the row) or a change to a row that has a `worklogId`; 409 `conflict` when the file changed since `version` |
+| GET `/api/time/month?month=YYYY-MM` | | `{month, folder, days: [{date, recordedSeconds, plannedSeconds, loggedInFileSeconds, rows, unloggedRows, workDay}], totals, slotMin, targetSeconds}` |
+| GET `/api/time/jira` | | `{backend: {chosen: "mcp"\|"acli"\|"rest"\|null, why, available: {mcp, acli, rest}, setting}, kind, address, email, mcpServer, hasCredential, state, lastTest}`; never the credential |
+| PUT `/api/time/jira/credential` | `{token}` | the same view; owner token only (never on `/api/agent/*`); kept in the keyring slot `jira` with the origin of the address now set |
+| DELETE `/api/time/jira/credential` | | the same view |
+| POST `/api/time/jira/test` | | `{ok, me?, backend?, state, message, at}`: who am I, and nothing else |
+| GET `/api/time/jira/issue?key=` | | `{key, title, status}` |
+| GET `/api/time/jira/search?q=&limit=` | | `{issues: [{key, title, status}]}`: the owner's issues, for the picker |
+| GET `/api/time/jira/worklogs?date=` or `?month=YYYY-MM` | | `{date\|month, backend, worklogs: [{id, issue, title, start, seconds, comment}]}`: the owner's own worklogs, by local date |
+
+The Jira routes answer 409 `jira_not_configured` (no backend), 502 `jira_refused` (Jira said 401: the owner's token was not refused, Jira's credential was), 502 `jira_forbidden`,
+502 `jira_unavailable` (unreachable, 5xx, an unreadable answer, a redirect), 429 `jira_rate_limited`, 404 `jira_not_found`. No route writes a worklog to Jira; K5 adds it behind the owner's own click.
 
 Event: `{"type":"trackerChanged"}` after the state, the current ticket, the open question or the data changed. The `notice` event gets two optional fields,
 `actions: [{label, path, body}]` (more buttons after `action`) and `ms` (how long the toast stays): the switching question and the break reminders use them

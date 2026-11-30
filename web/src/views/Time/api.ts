@@ -14,7 +14,7 @@ export interface EvidenceItem {
   folder: string;
 }
 
-export type DayBlock = TrackedBlock & { notWork?: boolean; items?: EvidenceItem[] };
+export type DayBlock = TrackedBlock & { notWork?: boolean; items?: EvidenceItem[]; roundedSeconds?: number };
 
 export interface DayBody {
   date: string;
