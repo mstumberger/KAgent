@@ -33,8 +33,8 @@ pub trait VoiceIo: Send + Sync {
     fn stt_set(&self) -> bool;
     /// A text-to-speech provider is set.
     fn tts_set(&self) -> bool;
-    /// The words of a voice note of `seconds` (Ogg with Opus); the error is a sentence for the owner.
-    async fn hear(&self, ogg: Vec<u8>, seconds: f64) -> Result<Heard, String>;
+    /// The words of a clip of `seconds` and type `mime` (one of `audio_mime`'s); the error is a sentence for the owner.
+    async fn hear(&self, audio: Vec<u8>, mime: &str, seconds: f64) -> Result<Heard, String>;
     /// `text` as a voice note; the error is a sentence for the owner.
     async fn say(&self, text: &str) -> Result<VoiceFile, String>;
 }
@@ -52,7 +52,7 @@ impl VoiceIo for NoVoice {
     fn tts_set(&self) -> bool {
         false
     }
-    async fn hear(&self, _ogg: Vec<u8>, _seconds: f64) -> Result<Heard, String> {
+    async fn hear(&self, _audio: Vec<u8>, _mime: &str, _seconds: f64) -> Result<Heard, String> {
         Err(crate::speech::SET_STT.to_string())
     }
     async fn say(&self, _text: &str) -> Result<VoiceFile, String> {
@@ -76,9 +76,9 @@ impl VoiceIo for DaemonVoice {
         !self.settings.read().unwrap().voice_config().tts_provider.is_empty()
     }
 
-    async fn hear(&self, ogg: Vec<u8>, seconds: f64) -> Result<Heard, String> {
+    async fn hear(&self, audio: Vec<u8>, mime: &str, seconds: f64) -> Result<Heard, String> {
         // The language is not forced: the owner speaks Slovenian and English, and the provider says which it heard.
-        let t = self.speech.transcribe(ogg, "audio/ogg", None, Some(seconds)).await.map_err(|e| e.plain())?;
+        let t = self.speech.transcribe(audio, mime, None, (seconds > 0.0).then_some(seconds)).await.map_err(|e| e.plain())?;
         Ok(Heard { text: t.text, language: t.language, low_confidence: t.low_confidence })
     }
 
@@ -92,6 +92,37 @@ impl VoiceIo for DaemonVoice {
             },
         }
     }
+}
+
+/// The type a clip is sent to the provider under, when it is a format every speech-to-text provider takes (Ogg or Opus, MP3, M4A or MP4,
+/// FLAC, WAV, WebM); else the name of the format for the owner (bots.md section 3.1). The update's type first, then the file name's ending;
+/// a voice note with no type is Ogg. Nothing is converted: no transcoder is used.
+pub fn audio_mime(mime: Option<&str>, file_name: Option<&str>, note: bool) -> Result<&'static str, String> {
+    let by_type = mime.map(|m| m.split(';').next().unwrap_or("").trim().to_ascii_lowercase()).filter(|m| !m.is_empty());
+    let by_name = file_name.and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
+    let taken = |key: &str| -> Option<&'static str> {
+        Some(match key {
+            "audio/ogg" | "audio/opus" | "application/ogg" | "ogg" | "oga" | "opus" => "audio/ogg",
+            "audio/mpeg" | "audio/mp3" | "audio/mpga" | "mp3" | "mpga" => "audio/mpeg",
+            "audio/mp4" | "audio/m4a" | "audio/x-m4a" | "m4a" | "mp4" => "audio/mp4",
+            "audio/flac" | "audio/x-flac" | "flac" => "audio/flac",
+            "audio/wav" | "audio/x-wav" | "audio/wave" | "wav" => "audio/wav",
+            "audio/webm" | "webm" => "audio/webm",
+            _ => return None,
+        })
+    };
+    if let Some(found) = by_type.as_deref().and_then(taken).or_else(|| by_name.as_deref().and_then(taken)) {
+        return Ok(found);
+    }
+    if note && by_type.is_none() {
+        return Ok("audio/ogg");
+    }
+    let named = by_type.map(|m| m.trim_start_matches("audio/").trim_start_matches("x-").to_string()).or(by_name).unwrap_or_default();
+    Err(if by_unknown(&named) { "an unknown format".to_string() } else { named.to_ascii_uppercase() })
+}
+
+fn by_unknown(named: &str) -> bool {
+    named.is_empty() || named == "octet-stream"
 }
 
 /// Whether a language the provider named is one the owner speaks (Slovenian or English), or none was named.
@@ -112,5 +143,28 @@ mod tests {
     fn only_slovenian_and_english_are_the_owners() {
         assert!(is_owners_language(Some("sl")) && is_owners_language(Some("en")) && is_owners_language(None));
         assert!(!is_owners_language(Some("german")) && !is_owners_language(Some("hi")));
+    }
+
+    #[test]
+    fn the_formats_every_provider_takes_and_the_ones_refused_by_name() {
+        for (mime, name, note, want) in [
+            (Some("audio/ogg"), None, true, "audio/ogg"),
+            (None, None, true, "audio/ogg"),
+            (Some("audio/opus"), None, false, "audio/ogg"),
+            (Some("audio/mpeg"), Some("song.mp3"), false, "audio/mpeg"),
+            (Some("audio/x-m4a"), None, false, "audio/mp4"),
+            (Some("audio/mp4"), Some("x.m4a"), false, "audio/mp4"),
+            (Some("audio/flac"), None, false, "audio/flac"),
+            (Some("audio/x-wav"), None, false, "audio/wav"),
+            (Some("audio/webm; codecs=opus"), None, false, "audio/webm"),
+            (None, Some("note.OGA"), false, "audio/ogg"),
+            (Some("application/octet-stream"), Some("a.mp3"), false, "audio/mpeg"),
+        ] {
+            assert_eq!(audio_mime(mime, name, note), Ok(want), "{mime:?} {name:?}");
+        }
+        assert_eq!(audio_mime(Some("audio/aac"), Some("a.aac"), false), Err("AAC".to_string()));
+        assert_eq!(audio_mime(Some("audio/amr"), None, false), Err("AMR".to_string()));
+        assert_eq!(audio_mime(None, Some("a.wma"), false), Err("WMA".to_string()));
+        assert_eq!(audio_mime(None, None, false), Err("an unknown format".to_string()));
     }
 }

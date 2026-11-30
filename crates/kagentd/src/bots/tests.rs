@@ -22,6 +22,7 @@ mod markets;
 mod menu;
 mod owner;
 mod routes;
+mod voice;
 mod runs;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -53,9 +54,13 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
+    rig_with(FakeAgent::default()).await
+}
+
+async fn rig_with(agent: FakeAgent) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let api = FakeApi::new();
-    let agent = Arc::new(FakeAgent::default());
+    let agent = Arc::new(agent);
     let clock = GateClock::new();
     let quiet = Arc::new(Mutex::new(false));
     let (for_bots, for_maker) = (quiet.clone(), api.clone());
