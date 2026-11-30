@@ -25,7 +25,7 @@ pub const ACCEPTED: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// Where a request may go: the rules about the address and the addresses to connect to (empty: as the URL says).
 #[async_trait]
 pub trait Admit: Send + Sync {
-    async fn admit(&self, url: &Url) -> Result<Vec<SocketAddr>, String>;
+    async fn admit(&self, url: &Url, local: bool) -> Result<Vec<SocketAddr>, String>;
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -49,6 +49,8 @@ struct St {
 pub struct HttpWire {
     url: Url,
     headers: HeaderMap,
+    /// The owner's "this server is on my network".
+    local: bool,
     admit: Arc<dyn Admit>,
     max: usize,
     st: Mutex<St>,
@@ -68,7 +70,7 @@ fn media(resp: &Response) -> Result<bool, SendError> {
 
 impl HttpWire {
     /// The values are marked sensitive; a name or value that cannot be a header is an error sentence (without the value).
-    pub fn new(url: Url, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, max: usize) -> Result<Self, String> {
+    pub fn new(url: Url, local: bool, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, max: usize) -> Result<Self, String> {
         let mut headers = HeaderMap::new();
         for (name, value) in values {
             let n = HeaderName::from_bytes(name.as_bytes()).map_err(|_| format!("'{name}' is not a header name"))?;
@@ -76,7 +78,7 @@ impl HttpWire {
             v.set_sensitive(true);
             headers.insert(n, v);
         }
-        Ok(Self { url, headers, admit, max, st: Mutex::new(St::default()), reinit: AsyncMutex::new(()), ids: AtomicU64::new(1 << 40) })
+        Ok(Self { url, headers, local, admit, max, st: Mutex::new(St::default()), reinit: AsyncMutex::new(()), ids: AtomicU64::new(1 << 40) })
     }
 
     fn snapshot(&self) -> (Mode, Option<String>, Option<String>) {
@@ -86,7 +88,7 @@ impl HttpWire {
 
     /// One client for one request: the host is looked up once, here, and the connection goes to that address. No redirect is followed.
     async fn http(&self, url: &Url) -> Result<reqwest::Client, SendError> {
-        let addresses = self.admit.admit(url).await.map_err(SendError::Fault)?;
+        let addresses = self.admit.admit(url, self.local).await.map_err(SendError::Fault)?;
         let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(10)).user_agent(concat!("kagent/", env!("CARGO_PKG_VERSION")));
         if let (Some(host), false) = (url.host_str(), addresses.is_empty()) {
             builder = builder.resolve_to_addrs(host, &addresses);
