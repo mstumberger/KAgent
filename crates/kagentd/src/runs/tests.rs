@@ -55,7 +55,12 @@ fn the_catalog_has_the_shipped_workflows_the_valid_files_and_the_reasons_for_the
     assert_eq!(none.0.len(), 5, "a folder that does not exist has only the shipped ones");
 }
 
-async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
+pub(super) async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
+    let (runs, dir) = rig().await;
+    (runs.engine.clone(), dir)
+}
+
+pub(super) async fn rig() -> (Arc<super::Runs>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(256);
@@ -77,7 +82,7 @@ async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
     hub.reload();
     let coders = crate::coders::Coders::new(Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults())), dir.path().join("config"), dir.path().join("data"), Arc::new(|t: &str| t.to_string()));
     let runs = super::Runs::start(agent, Default::default(), hub, coders, dir.path().join("runs"), dir.path().join("workflows"), 2, Arc::new(|p: &str| Some(p.to_string())));
-    (runs.engine.clone(), dir)
+    (runs, dir)
 }
 
 fn refused(r: Result<impl std::fmt::Debug, HttpError>) -> (StatusCode, &'static str, String) {

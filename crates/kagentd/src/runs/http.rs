@@ -46,12 +46,14 @@ pub fn workflows_json(runs: &Runs) -> Value {
     let (defs, invalid) = runs.workflows();
     let rows: Vec<Value> = defs
         .iter()
-        .map(|(d, shipped)| {
-            let steps: Vec<Value> = d.steps.iter().map(|s| json!({"id": s.id, "role": s.role, "worker": s.worker, "model": s.model, "gate": s.gate})).collect();
-            json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": steps})
-        })
+        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "schedule": runs.schedule_summary(&d.name)}))
         .collect();
-    json!({"workflows": rows, "invalid": invalid})
+    json!({"workflows": rows, "invalid": invalid, "workers": runs.workers()})
+}
+
+pub fn workflow_json(runs: &Runs, name: &str) -> Result<Value, HttpError> {
+    let (d, shipped) = runs.definition(name)?;
+    Ok(json!({"name": d.name, "shipped": shipped, "definition": d, "yaml": runs.yaml(name), "schedule": runs.schedule_summary(name)}))
 }
 
 #[derive(Debug, Deserialize)]
@@ -203,4 +205,29 @@ pub async fn task_diff(State(st): State<Arc<AppState>>, Path((id, task)): Path<(
     diff.files.retain(|f| wanted.iter().any(|w| &f.path == w || f.path.starts_with(&format!("{}/", w.trim_end_matches('/')))));
     let diff = crate::diff::Diff::of(diff.files, diff.truncated);
     Ok(redacted(&st, StatusCode::OK, json!({"project": run.project, "from": "HEAD", "files": wanted, "diff": diff})))
+}
+
+pub async fn workflow_get(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
+    Ok(Json(workflow_json(&st.runs, &name)?).into_response())
+}
+
+pub async fn workflow_post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let d = st.runs.create(&body)?;
+    Ok((StatusCode::CREATED, Json(workflow_json(&st.runs, &d.name)?)).into_response())
+}
+
+pub async fn workflow_put(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let d = st.runs.replace(&name, &body)?;
+    Ok(Json(workflow_json(&st.runs, &d.name)?).into_response())
+}
+
+pub async fn workflow_duplicate(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let d = st.runs.duplicate(&name, &body)?;
+    Ok((StatusCode::CREATED, Json(workflow_json(&st.runs, &d.name)?)).into_response())
+}
+
+pub async fn workflow_delete(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
+    st.runs.remove(&name)?;
+    st.runs.drop_schedule(&st.tasks, &name);
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
