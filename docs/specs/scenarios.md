@@ -945,6 +945,15 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    available here); the card (size, count, confidence, evidence); the three kinds of action; Copy; Fix posts the call for that one cause and the report is read again; 700x500.
 6. The owner (not verified by the stage agent): "check my machine" in chat, read the report against what you know, then approve one fix on a real leftover folder and one saved-session
    entry; undo the session edit from Changes; run the root commands yourself.
+7. **[auto]** C3, the weekly check (`health/weekly_tests.rs`, `health/tests_own_temp.rs`, `health_weekly/tests.rs`, `tests_task.rs`, `settings.rs`): every threshold is a finding at its limit and none just under; a collector that is not available is named
+   ("Not read: journal: journalctl is not installed") and never counted as zero; under every threshold the run says "nothing to do" and there is no notice; over two there is ONE notice with the button Open and the result line; quiet hours hold it until
+   they end; Telegram only with `telegram.notifyAlerts`; the run removes only `kagent-*` entries of a RAM-backed folder and files of `<data>/ocr/tmp/` that are a day old, none that a process holds, a link is removed as a link and its target (the owner's folder) is
+   never touched, the rest of the tree is exactly as it was, and `cleanOwnTemp: false` removes nothing; no source of the check mentions a fix module, the trash, an undo, `sudo` or any other removal; the built-in task is made off by default
+   (Sunday 10:00), follows the settings, cannot be deleted, takes only its switch, tells the setting when the Tasks page switches it, and the kill switch cancels a running check; the ranges and typos of `health.weekly`; the key walk.
+8. **[auto]** `scripts/test-health-web.py` (91 checks, dark and light, 1200x820 and 700x500): the Weekly check card above the causes (off, Sunday 10:00, the limits), the switch, day and hour, a limit saved when the field is left, a value out of its range refused
+   under the field with the old value kept, the cleaning checkbox, the last run and its result line, Run now.
+9. The owner (not verified by the stage agent: no real journal, no real notification): switch the weekly check on from System -> Health check, press Run now and read the result line against the Health tab; lower a limit until it finds something, press Run now and see ONE notice with Open,
+   press Open and land on the Health check tab; check that Tasks lists it as Built in with no Delete; leave a `kagent-test` folder in `/tmp` for two days and see it go at the next run.
 
 
 ## S-extension The browser extension and the capture API (extension.md)
@@ -1037,7 +1046,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
     the announcement and it is said when they end; `voice.announceCards` off says nothing and no spoken word answers a card. Unit tests in `live/announce.rs` (the queue, the sentence and its cuts, the origin rule) and `live/approve.rs`.
 12. The owner (not verified): with a real Gemini session open and a real outside agent, let it propose a change: hear the sentence at a pause, say yes; and the same for a subagent's card.
 
-## S-ocr Local OCR, O1 and O2 (ocr.md section 10)
+## S-ocr Local OCR, O1 to O4 (ocr.md sections 10 to 12)
 1. **[auto]** Engines (`ocr/tests.rs`, `lit.rs`, `tesseract.rs`, `lang.rs`, `run.rs`): the recorded `lit` JSON of a Slovenian image and the recorded Tesseract TSV are read into lines with boxes and a 0 to 1 confidence;
    the rule (only OCRia; Slovenian text re-read by Tesseract with `slv+eng --psm 6` and a note; English text never re-read; only Tesseract; none installed says where to get one; forced engines; a failing OCRia falls back);
    "looks Slovenian" on both triggers and the 20-character floor; low confidence on both scales and "parts of this were hard to read"; the runner's empty environment, 20 s timeout, 4 MB cap and a failure's first line.
@@ -1061,6 +1070,13 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 10. **[auto, gated]** `KAGENT_IT_OCR=1 cargo test -p kagentd a_text_goal_look`: a text-goal screen watch reads `terminal_01.png` through the fake screenshot seam with the real `lit` and finds "Compiling demo" with no model.
 11. The owner (not verified by the stage agent: no real screen, no real window geometry): ask "what does the window say" with `read_text` on the screen and with a cloud and a local Brain; ask for the box of a button with `screen find` in a window that is not at the top left and click its centre; start "tell me when it says 'Finished'" on a real build;
     press "Show the full licence" before installing.
+12. **[auto]** O4, documents (`ocr/tests_pdf.rs`, `api/artifacts/tests.rs`, `session/artifacts/tests.rs`): `pages` as numbers and ranges and the time of 20 s plus 3 s a page (120 s at most); a PDF is read page by page from the recorded output of the real `lit` on the two-page PDF
+    (the text layer of page 1, the OCR of page 2), with the fence first, "pages 1-2 of 2" and `--- page N ---`; the default is the first 10 pages and a page past the end is said only when it was named; 50 pages a call, 40 MB, a bad page list; a PDF is known by its first bytes;
+    `markdown` is one run per page with tables kept and images off; `json` is valid with boxes; the cut is on a page and names the next pages (and cuts inside a first page that is too long); Tesseract alone, no engine and `ocr.engine: tesseract` are refused with the sentence;
+    a password and a damaged file say so with the helper's real stderr; an injection text arrives after the fence; a credential file is refused by name and through a link and the helper never sees it; a PDF artifact is read and no copy is left; the Slovenian note and no second read;
+    the upload route takes a PDF and Telegram gets it as a document.
+13. **[auto, gated]** `KAGENT_IT_OCR=1 cargo test -p kagentd a_two_page_pdf`: the test makes the two-page PDF in a temporary folder and the real `lit` reads both pages (the text layer and the OCR), `markdown` has no image placeholder, a page past the end and a damaged file are clear errors.
+14. The owner (not verified by the stage agent: no real scanned document, no real daemon): ask for `read_text` on a scanned PDF of your own with `pages: "1-3"`, check the tables as Markdown, ask for the next pages the cut names, and try a password-protected file.
 
 ## S-training Training a local model, D1 to D4 (training.md)
 1. **[auto]** The run (`training/tests.rs`, `types.rs`, `store.rs`): a started run has a folder, a plan and a state; a bad config makes no folder; versions count up per name; a run that was going when the daemon stopped comes back paused (`restart`) and nothing runs until a click; cancel and remove; an id is never a path; the overview names what the validator has and lacks.

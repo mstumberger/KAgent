@@ -221,7 +221,7 @@ path, the time limit, cancel, a root outside the home refused; the tool action's
 Parsers on recorded samples (apt, dnf and pacman machines, no `coredumpctl`, no container tool, an empty result, the triage);
 grouping and its words; actions per package manager; every rule of section 6 on temporary folders the test makes (`tempfile`);
 backup and undo through `run_undo`; the tool's assessment (read-only for scan and explain, `always_ask` for fix, never "all");
-`scripts/test-health-web.py` (dark and light, 73 checks with the Disk tab and the footprint card). Nothing runs a real cleanup; `scenarios.md` S-health.
+`scripts/test-health-web.py` (dark and light, 91 checks with the Disk tab, the footprint card and the Weekly check card). Nothing runs a real cleanup; `scenarios.md` S-health.
 
 ## 9. The weekly check (C3, v0.0.3)
 
