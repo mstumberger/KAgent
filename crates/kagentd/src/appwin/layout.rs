@@ -1,16 +1,10 @@
-//! The pure parts of the app window (tested without a desktop): parsers of tool
-//! output, drag and resize geometry, the browser's argv, the KWin scripts, default
+//! The pure parts of the app window (tested without a desktop): the parser of `xwininfo`,
+//! drag and resize geometry, the browser's argv, the KWin scripts, default
 //! placements and the microphone grant in the app profile.
 
 use std::path::Path;
 
 use super::{Geom, Mode, CLASS, COMPACT, FULL};
-
-/// `xdotool getmouselocation --shell` -> (x, y).
-pub fn parse_mouse(out: &str) -> Option<(i32, i32)> {
-    let v = |k: &str| out.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse().ok());
-    Some((v("X=")?, v("Y=")?))
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DragKind {
