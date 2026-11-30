@@ -38,7 +38,10 @@ fn names(e: &Event) -> String {
 
 /// What an event is based on, for the last line.
 pub fn basis(e: &Event) -> String {
-    if e.kind == "price" {
+    if e.kind == "rule" {
+        let name = e.sources.first().map(|s| s.title.as_str()).unwrap_or("");
+        format!("your rule {} and the daily history stored from the price source", quote(name))
+    } else if e.kind == "price" {
         format!("the {} price feed and your threshold", e.sources.first().map(|s| s.feed_name.as_str()).unwrap_or("price"))
     } else {
         let n = e.source_count();

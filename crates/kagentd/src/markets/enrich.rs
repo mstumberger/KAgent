@@ -31,7 +31,7 @@ impl Markets {
         let mut asked = 0;
         for id in ids {
             let Some(mut e) = self.store.event(id) else { continue };
-            if e.kind == "price" {
+            if e.kind != "news" {
                 continue;
             }
             e.numbers.retain(|n| !n.starts_with("Tape: "));
