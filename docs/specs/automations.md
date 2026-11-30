@@ -175,3 +175,10 @@ template, paused).
 - End to end, by hand with a test daemon (a temporary `KAGENT_HOME`, the tray and
   notifications off, only while the owner's daemon is stopped): scenario S28 items 3
   to 6.
+
+## 8. Kind `workflow` (v0.0.3, `workflows.md` section 12.4)
+
+A task of kind `workflow` starts a run of a workflow definition at its time: no model turn, it ends when the run has started (`started run_x`, or
+`skipped: ...` while a run of the same schedule still goes, or `failed` with the reason). It has a `workflow {name, project}` field, `what` is the goal,
+the id is `task_wf_<name>`. Only the owner's routes of Settings -> Workflows make, change and remove it; the Tasks routes and the `tasks` tool change its
+switch only (the tool cannot even resume or run it), and the Tasks page lists it with "Open Workflows". It does not count against `tasks.maxConcurrent`.
