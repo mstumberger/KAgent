@@ -72,7 +72,7 @@ impl Agent {
         // session starts the next one with it first. The mark tells `child_ended` that the child goes on.
         let state = self.state(id).await.map_err(|_| TellError::Unknown(id.into()))?;
         self.children.mark_interrupt(id, true);
-        state.pending.lock().unwrap().push_back(TurnInput { text: format!("{STEER_PREFIX}{}", text.replace('\n', " ")), via: Via::Agent, system_suffix: None, images: Vec::new() });
+        state.pending.lock().unwrap().push_back(TurnInput { text: format!("{STEER_PREFIX}{}", text.replace('\n', " ")), via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false });
         if !self.cancel(id).await {
             // It ended between the check and the cancel.
             self.children.mark_interrupt(id, false);

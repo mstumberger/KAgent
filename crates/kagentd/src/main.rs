@@ -490,6 +490,11 @@ async fn run() -> anyhow::Result<()> {
     });
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
     agent.set_routes(route_book.clone());
+    // A turn that was running when the daemon stopped is over: its conversation says so (api.md section 21).
+    let cut = agent.mark_interrupted_turns().await;
+    if cut > 0 {
+        tracing::warn!("{cut} turn(s) were cut off by the last stop of the daemon");
+    }
     mcp.start_all();
     todo_access.attach(&agent);
     tickets.attach(&agent);

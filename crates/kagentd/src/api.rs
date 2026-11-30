@@ -193,6 +193,22 @@ pub async fn post_message(
     Ok(ok_json(body))
 }
 
+/// `POST /api/sessions/:id/retry`: a turn on the stored history, without a new message (api.md section 21).
+pub async fn retry_session(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    use kagent_core::agent::last_turn::RetryRefused;
+    let meta = st.agent.store().meta(&id).await.map_err(|e| not_found(format!("{e:#}")))?;
+    if meta.origin == kagent_core::session::SessionOrigin::Subagent {
+        return Err(HttpError(StatusCode::CONFLICT, "conflict", "the session of a subagent is read-only: talk to the session that started it".into()));
+    }
+    match st.agent.retry(&id).await {
+        Ok(SendOutcome::Started { turn_id, .. }) => Ok(ok_json(json!({"status": "started", "turnId": turn_id}))),
+        Ok(SendOutcome::Queued) => Err(HttpError(StatusCode::CONFLICT, "conflict", RetryRefused::Running.to_string())),
+        Err(RetryRefused::Running) => Err(HttpError(StatusCode::CONFLICT, "conflict", RetryRefused::Running.to_string())),
+        Err(RetryRefused::Nothing(why)) => Err(bad_request(why)),
+        Err(RetryRefused::Other(e)) => Err(internal(e)),
+    }
+}
+
 pub async fn cancel_session(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     let cancelled = st.agent.cancel(&id).await;
     Ok(ok_json(json!({"cancelled": cancelled})))
