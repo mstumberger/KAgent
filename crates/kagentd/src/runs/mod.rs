@@ -3,6 +3,7 @@
 
 pub mod defs;
 pub mod http;
+pub mod schedule;
 pub mod settings;
 pub mod tickets;
 
@@ -10,6 +11,8 @@ pub mod tickets;
 mod gated;
 #[cfg(test)]
 mod defs_tests;
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +28,7 @@ use serde::Serialize;
 
 use crate::subagents::ProfileHub;
 
+pub use schedule::Starter;
 pub use settings::WorkflowsSection;
 
 /// A file of `<config>/workflows` that is not a valid definition, with the reason.

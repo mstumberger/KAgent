@@ -61,6 +61,21 @@ pub(super) async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::T
 }
 
 pub(super) async fn rig() -> (Arc<super::Runs>, tempfile::TempDir) {
+    rig_with(Arc::new(NoModel)).await
+}
+
+/// A model that never answers until the turn is cancelled: a run that stays `planning`.
+pub(super) struct Hang;
+
+#[async_trait]
+impl ModelClient for Hang {
+    async fn complete(&self, _r: ModelRequest, _d: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        cancel.cancelled().await;
+        anyhow::bail!("cancelled")
+    }
+}
+
+pub(super) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(256);
@@ -69,7 +84,7 @@ pub(super) async fn rig() -> (Arc<super::Runs>, tempfile::TempDir) {
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(NoModel),
+        model,
         tools: Arc::new(ToolRegistry::new()),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)),
@@ -171,6 +186,7 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         planner_session: None,
         feedback: None,
         rejections: 0,
+        schedule: None,
         report: String::new(),
         created_at: now,
         updated_at: now,

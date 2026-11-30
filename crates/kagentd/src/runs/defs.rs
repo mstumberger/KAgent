@@ -183,12 +183,3 @@ impl Runs {
         Box::new(move |kind, p| super::known_profile(&hub, &coders, kind, p))
     }
 }
-
-// The schedule of a definition is the tasks module's (workflows.md section 12.4); these two are placeholders until it is wired.
-impl Runs {
-    pub fn schedule_summary(&self, _name: &str) -> Value {
-        Value::Null
-    }
-
-    pub fn drop_schedule(&self, _tasks: &crate::tasks::TaskStore, _name: &str) {}
-}

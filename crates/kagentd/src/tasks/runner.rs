@@ -25,10 +25,12 @@ use crate::sections::TaskApproval;
 use crate::AppState;
 
 mod check;
+mod workflow;
 #[cfg(test)]
 mod tests;
 
 pub use check::CheckRunner;
+pub use workflow::{Started, WorkflowStarter};
 
 /// The loop looks for due tasks this often.
 pub const TICK: Duration = Duration::from_secs(15);
@@ -158,6 +160,8 @@ pub struct Runner {
     pub now: Arc<dyn Fn() -> DateTime<Local> + Send + Sync>,
     /// The built-in checks (kind `health`); none in the tests of the other kinds.
     pub checks: Option<Arc<dyn CheckRunner>>,
+    /// What starts a scheduled workflow (kind `workflow`); none in the tests of the other kinds.
+    pub workflows: Option<Arc<dyn WorkflowStarter>>,
 }
 
 /// The prompt of an unattended run.
@@ -201,6 +205,8 @@ impl Runner {
             self.agent(task, limit, &token).await
         } else if task.kind == super::store::KIND_HEALTH {
             self.check(task, limit, &token).await
+        } else if task.kind == super::store::KIND_WORKFLOW {
+            self.workflow(task, &token).await
         } else {
             self.remind(task).await
         };
@@ -362,6 +368,7 @@ pub fn start(st: Arc<AppState>) {
         deliver: st.notifier.clone(),
         now: Arc::new(|| schedule::stamp(Local::now())),
         checks: Some(Arc::new(crate::health_weekly::Check::new(st.clone()))),
+        workflows: Some(Arc::new(crate::runs::Starter::new(st.runs.clone()))),
     });
     crate::health_weekly::start(&st);
     tokio::spawn(async move {

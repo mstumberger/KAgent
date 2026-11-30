@@ -115,7 +115,7 @@ impl CheckRunner for Line {
 
 fn runner(store: &Arc<TaskStore>, check: Arc<dyn CheckRunner>) -> Arc<Runner> {
     let now = Local.with_ymd_and_hms(2026, 11, 29, 10, 0, 0).unwrap();
-    Arc::new(Runner { store: store.clone(), runner: Arc::new(Never(broadcast::channel(4).0)), deliver: Arc::new(Silent), now: Arc::new(move || now), checks: Some(check) })
+    Arc::new(Runner { store: store.clone(), runner: Arc::new(Never(broadcast::channel(4).0)), deliver: Arc::new(Silent), now: Arc::new(move || now), checks: Some(check), workflows: None })
 }
 
 #[tokio::test]
