@@ -100,6 +100,13 @@ async fn bearer_auth(axum::extract::State(own): axum::extract::State<Arc<String>
         .and_then(|h| h.strip_prefix("Bearer "));
     match token {
         Some(t) if token_eq(t, &own) => next.run(req).await,
+        // An agent token (`at_...`) is a real token of the daemon, for `/api/agent/*` only: here it is refused as such, not as unknown.
+        Some(t) if t.starts_with("at_") => (
+            StatusCode::FORBIDDEN,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            error_body("forbidden", "an agent token is for /api/agent/* only; this route is the owner's"),
+        )
+            .into_response(),
         _ => (
             StatusCode::UNAUTHORIZED,
             [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -324,6 +331,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/mcp/servers/{name}", put(crate::mcp_client::http::put_server).delete(crate::mcp_client::http::delete))
         .route("/mcp/servers/{name}/restart", post(crate::mcp_client::http::restart))
         .route("/mcp/servers/{name}/tools/{tool}", put(crate::mcp_client::http::put_tool))
+        .route("/mcp/servers/{name}/tools", post(crate::mcp_client::http_remote::bulk))
+        .route("/mcp/test", post(crate::mcp_client::http_remote::test))
+        .route("/mcp/paste", post(crate::mcp_client::http_remote::paste))
         .route("/coders", get(crate::coders::http::list))
         .route("/coders/test", post(crate::coders::http::test))
         .route("/agents", get(crate::subagents::http::list))

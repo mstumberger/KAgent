@@ -94,7 +94,8 @@ first three are done first.
   instruction files and MCP servers; imported conversations can be continued; a
   second run only adds what is new. KAgent as an MCP client, with every tool of a
   server behind the permission engine.
-  Built: KAgent as an MCP client for local (stdio) servers, with their tools behind the permission engine and their text as untrusted data (Settings -> MCP servers, `specs/mcp-client.md`), and the import of Claude Code and ZCode sessions with the guide in Settings -> Import and `kagentd import` (`specs/import.md`); Copilot, commands, remote servers and the MCP step are not (v0.0.3).
+  Built: KAgent as an MCP client for local (stdio) servers, with their tools behind the permission engine and their text as untrusted data (Settings -> MCP servers, `specs/mcp-client.md`), and the import of Claude Code and ZCode sessions with the guide in Settings -> Import and `kagentd import` (`specs/import.md`); Copilot, commands and the MCP step are not (v0.0.3).
+  Built (C2a to C2c, `specs/mcp-client.md` section 8): MCP servers at an address with a header token (Streamable HTTP and the older HTTP+SSE), pinned and guarded addresses, no redirect followed, Settings -> MCP servers (add by address, paste a config, Test, the two bulk buttons, Copy as JSON, Reconnect) and `kagent mcp` (owner only). Not built: OAuth (C2d), the optional GET stream and `Last-Event-ID`, the importer's step for `http` entries.
 - [ ] Providers and quota: one chooser for models everywhere, provider first, with
   search and filters (free, local, vision); routes (an ordered list of provider and
   model per job that moves on when a limit is out); several named credentials per

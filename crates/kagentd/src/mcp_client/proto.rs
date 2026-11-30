@@ -129,8 +129,8 @@ pub fn notification(method: &str, params: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": method, "params": params})
 }
 
-pub fn initialize_params() -> Value {
-    json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "kagent", "version": env!("CARGO_PKG_VERSION")}})
+pub fn initialize_params(version: &str) -> Value {
+    json!({"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "kagent", "version": env!("CARGO_PKG_VERSION")}})
 }
 
 /// `5 s`, `300 ms`.

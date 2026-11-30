@@ -11,14 +11,19 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::config::ServerConfig;
+use super::config::{Kind, ServerConfig, ServerSecrets};
 use crate::server::{bad_request, not_found, ApiResult};
 use crate::AppState;
 
-#[derive(Debug, Deserialize)]
+/// The body of an add (and of a test): a program on this machine, or a server at an address.
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddBody {
     pub name: String,
+    /// `stdio`, `http` (`sse` and `streamable-http` are read as `http`); without it the body says: a `url` is an address.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+    #[serde(default)]
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -27,6 +32,40 @@ pub struct AddBody {
     pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub cwd: String,
+    #[serde(default)]
+    pub url: String,
+    /// `Name: value`: the names go to `mcp.json`, the values to `mcp.secret`.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub local: bool,
+}
+
+impl AddBody {
+    /// The entry and its values, as `Mcp::add` takes them.
+    pub fn into_entry(self) -> Result<(ServerConfig, ServerSecrets), String> {
+        let kind = match self.kind.as_deref() {
+            Some("stdio") => Kind::Stdio,
+            Some("http" | "sse" | "streamable-http") => Kind::Http,
+            Some(other) => return Err(format!("type is stdio or http, not '{}'", other.chars().take(20).collect::<String>())),
+            None if !self.url.is_empty() => Kind::Http,
+            None => Kind::Stdio,
+        };
+        let cfg = ServerConfig {
+            name: self.name,
+            kind,
+            command: self.command.trim().to_string(),
+            args: self.args,
+            env: self.env.keys().cloned().collect(),
+            cwd: self.cwd.trim().to_string(),
+            url: self.url.trim().to_string(),
+            headers: self.headers.keys().cloned().collect(),
+            local: self.local,
+            enabled: true,
+            tools: BTreeMap::new(),
+        };
+        Ok((cfg, ServerSecrets { env: self.env, headers: self.headers }))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,9 +86,9 @@ pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 }
 
 pub async fn add(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let b: AddBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{name, command, args?, env?, cwd?}}: {e}")))?;
-    let cfg = ServerConfig { name: b.name, command: b.command.trim().to_string(), args: b.args, env: b.env.keys().cloned().collect(), cwd: b.cwd.trim().to_string(), enabled: true, tools: BTreeMap::new() };
-    st.mcp.add(cfg, b.env).await.map_err(bad_request)?;
+    let b: AddBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{name, command, args?, env?, cwd?}} or {{name, url, headers?, local?}}: {e}")))?;
+    let (cfg, values) = b.into_entry().map_err(bad_request)?;
+    st.mcp.add(cfg, values).await.map_err(|e| bad_request(st.mcp.redact(&e)))?;
     Ok((StatusCode::CREATED, Json(st.mcp.view())).into_response())
 }
 

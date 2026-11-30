@@ -7,6 +7,7 @@ use kagent_core::protocol::AgentEvent;
 use serde_json::Value;
 use tokio::io::BufReader;
 
+use super::config::Kind;
 use super::proto::{CallOutput, RemoteTool};
 use super::session::{CallError, Client};
 use super::{process, tool_hash, Mcp, Server, State, ToolEntry};
@@ -64,7 +65,7 @@ impl Mcp {
                 };
                 let msg = format!("{last} (restarted {} times; press Restart on the page)", self.deps.limits.restart_delays.len());
                 rt.state = State::Failed(msg.clone());
-                return Err(format!("MCP server '{name}' failed: {msg}"));
+                return Err(format!("MCP server '{name}' failed: {}", self.redact(&msg)));
             }
             (n > 0).then(|| self.deps.limits.restart_delays[n - 1])
         };
@@ -82,13 +83,13 @@ impl Mcp {
             Ok(client) => Ok(client),
             Err(reason) => {
                 self.failed(&server, generation, reason.clone()).await;
-                Err(format!("MCP server '{name}' failed: {reason}"))
+                Err(format!("MCP server '{name}' failed: {}", self.redact(&reason)))
             }
         }
     }
 
-    async fn start_process(self: &Arc<Self>, server: &Arc<Server>, cfg: &super::config::ServerConfig, generation: u64) -> Result<Arc<Client>, String> {
-        let secrets = super::config::load_secrets(&self.deps.secret_path).remove(&cfg.name).unwrap_or_default();
+    async fn spawn_stdio(self: &Arc<Self>, server: &Arc<Server>, cfg: &super::config::ServerConfig) -> Result<Arc<Client>, String> {
+        let secrets = super::config::load_secrets(&self.deps.secret_path).remove(&cfg.name).unwrap_or_default().env;
         let launch = process::launch(cfg, &secrets, &self.deps.daemon_env, self.deps.systemd_run.as_deref(), &self.deps.home);
         if !launch.dir.is_dir() {
             return Err(format!("the working folder {} does not exist", launch.dir.display()));
@@ -122,6 +123,22 @@ impl Mcp {
                 client.fail(if last.is_empty() { how } else { format!("{how}: {last}") });
             });
         }
+        Ok(client)
+    }
+
+    /// The connection of a server at an address: its wire, with the values of its headers (they go nowhere else).
+    fn connect_http(self: &Arc<Self>, server: &Arc<Server>, cfg: &super::config::ServerConfig) -> Result<Arc<Client>, String> {
+        let values = super::config::load_secrets(&self.deps.secret_path).remove(&cfg.name).unwrap_or_default().headers;
+        let client = super::connect::http_client(cfg, &values, self.deps.admit.clone(), self.deps.limits.max_line)?;
+        server.rt.lock().unwrap().client = Some(client.clone());
+        Ok(client)
+    }
+
+    async fn start_process(self: &Arc<Self>, server: &Arc<Server>, cfg: &super::config::ServerConfig, generation: u64) -> Result<Arc<Client>, String> {
+        let client = match cfg.kind {
+            Kind::Stdio => self.spawn_stdio(server, cfg).await?,
+            Kind::Http => self.connect_http(server, cfg)?,
+        };
         // A cut-off connection ends the process and marks the server.
         {
             let (mcp, server, client) = (self.clone(), server.clone(), client.clone());
@@ -174,7 +191,7 @@ impl Mcp {
             std::mem::take(&mut rt.pid)
         };
         runner::kill(pid).await;
-        server.log.append(&format!("[kagent] cut off: {reason}"));
+        server.log.append(&format!("[kagent] cut off: {}", self.redact(&reason)));
         let text = format!("MCP server {} failed: {}", server.name, reason);
         self.notice(AgentEvent::keyed_notice("warn", self.redact(&text), format!("mcp:{}:failed", server.name)));
     }
@@ -182,21 +199,29 @@ impl Mcp {
     /// End the process of a server; its tools stay listed. `state` is what it shows afterwards.
     pub async fn stop(&self, name: &str, state: State) {
         let Some(server) = self.server(name) else { return };
-        let pid = {
+        let (pid, client) = {
             let mut rt = server.rt.lock().unwrap();
             rt.generation += 1;
-            rt.client = None;
             rt.state = state;
-            std::mem::take(&mut rt.pid)
+            (std::mem::take(&mut rt.pid), rt.client.take())
         };
         runner::kill(pid).await;
+        // A connection to an address has no process to kill: it is cut here, which ends every call that waits for it at once.
+        if let Some(client) = client.filter(|_| pid == 0) {
+            let waiting = client.clone();
+            tokio::spawn(async move { waiting.close().await });
+            client.fail("stopped");
+        }
     }
 
     /// The kill switch: every process ends; each server starts again at its next call.
     pub async fn stop_all(&self) {
         let names: Vec<String> = self.servers.lock().unwrap().keys().cloned().collect();
         for name in names {
-            let running = self.server(&name).is_some_and(|s| s.rt.lock().unwrap().pid != 0);
+            let running = self.server(&name).is_some_and(|s| {
+                let rt = s.rt.lock().unwrap();
+                rt.pid != 0 || rt.client.is_some()
+            });
             if running {
                 self.stop(&name, State::Idle).await;
             }
@@ -221,8 +246,8 @@ impl Mcp {
         let timeout = timeout.unwrap_or(self.deps.limits.call_default).min(self.deps.limits.call_max);
         match client.call_tool(tool, arguments, timeout).await {
             Ok(out) => Ok(out),
-            Err(CallError::Rpc(m)) => Ok(CallOutput { text: m, is_error: true }),
-            Err(CallError::Fault(m)) => Err(format!("MCP server '{server}' failed: {m}")),
+            Err(CallError::Rpc(m)) => Ok(CallOutput { text: self.redact(&m), is_error: true }),
+            Err(CallError::Fault(m)) => Err(format!("MCP server '{server}' failed: {}", self.redact(&m))),
         }
     }
 

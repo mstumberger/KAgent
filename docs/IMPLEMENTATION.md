@@ -3981,6 +3981,21 @@ What happened: two messages of the owner and nothing else (a failed first model,
 - Usage: the hub takes its time from one injectable clock (`UsageHub::set_clock`); the test pinned to 2026-11-29 failed every other day. A test shows the counters follow the hub's clock.
 - Not verified: a real provider, a real restart of the daemon with a turn running (a unit test marks the meta), the page against the real daemon (a mock answers the retry and the cancel).
 
+### Session 2026-11-30 (v0.0.3: MCP servers at an address, C2a to C2c; `specs/mcp-client.md` section 8)
+
+Plan `plans/mcp-remote.md` and the transport facts `plans/mcp-http-facts.md` (read from the specification pages on 2026-11-30; local). Seven commits on `v0.0.3`. Decisions:
+
+- **One session code, two wires.** `session.rs` talks to a `Wire` (`wire.rs`): `StdioWire` writes a line, `HttpWire` (`http_wire.rs`, `sse_pump.rs`) POSTs and feeds the answers into the same `handle_value`. Every wait of a request is raced against the connection's fault, so Stop and the kill switch (which fail the client) end a waiting call at once; stopping an `http` server fails its client and sends the DELETE in the background.
+- **Where the pages are silent:** `MCP-Protocol-Version` is not sent on `initialize`; only a 4xx except 401, 403 and 429 on the initialize POST triggers the GET of the older transport (a 5xx does not); the `endpoint` event is resolved against the URL and another origin is refused; a 5xx or 429 on a call fails the call and the server stays, at connecting it counts as a start of the restart rule; a 202 to a request is a failed call; a stream is read up to the response and then dropped; bytes of a stream that make no message count against the 4 MiB limit.
+- **No client is kept between requests**: each request builds its client with the host resolved once and pinned (`address.rs`, the `Resolver` seam of `web/guard.rs`), so a rebinding name cannot answer a public address to the check and a loopback one to the connection. The price is a new connection per message.
+- **Plain http is for loopback only**, `local` (the owner's tick) only lets a local or private address in; a literal local address needs the tick at the entry and the page ticks it, with a sentence, when the owner types one. Query parameters whose name contains key, token, secret, pass, auth, sig, cred, bearer or jwt are refused ("put it in a header"), and so is a fragment.
+- **`mcp.secret`**: a server with header values is `{env, headers}`, one without stays the flat map of before; old files load unchanged and nothing is migrated. The redactor of `Mcp` removes every value of the file (and the part after the first space, the token of `Bearer <token>`) from views, notices, the log tail, errors and call results.
+- **An agent token on any `/api` route is 403** (`at_...`; any other wrong bearer stays 401): the route-table walk test was changed from 401 to 403 for it.
+- **The paste refuses Confirm while a `${VAR}` is left in a value** (KAgent expands nothing); a pasted entry with a local address gets the tick; unknown keys are listed and never stored; `sse` and `streamable-http` are stored as `http`.
+- **`kagent mcp` takes the OWNER's token** (`<config>/token`, mode 600, or `KAGENT_OWNER_TOKEN_FILE`), refuses a file that holds an `at_` token and says why when only an agent token exists; the commands call the page's routes. `owner_token.rs`, `mcp_args.rs` and `mcp_run.rs` are compiled into `kagentd` too (it includes `agent_cli/`) but `kagentd mcp` never calls them. A process of the same user can read the owner's token file as it can any file of that account: the protection is for the daemon's own tools and the model, not against the owner's account.
+- **Counts**: `cargo test --workspace` 2371 -> 2422; `scripts/test-mcp-remote-web.py` 70 checks (dark, light, narrow dark), `test-mcp-import-web.py` 130, shell 122.
+- Not verified: a real MCP server at an address (the owner's own, 27 tools), TLS to a real host, a real name resolving to a private address, the older transport against a real old server, `kagent mcp` against the real daemon. Everything was tested against fakes on loopback and a stand-in daemon.
+
 ## F. Progress
 
 - [x] S0 compile drafts
