@@ -736,6 +736,12 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if path == "/api/usage" and method == "GET":
             return self.send(200, CFG.get("usage") or {"providers": []})
+        if path == "/api/ticket/redeem" and method == "POST":
+            # The window's one-time ticket (shell.md section 10.4): any ticket gives the suites' token, one that starts with
+            # "used" is refused as the daemon refuses a used or expired one.
+            if str((body or {}).get("ticket", "")).startswith("used"):
+                return self.send(401, {"error": {"code": "ticket_refused", "message": "This window's ticket is used or expired. Open KAgent again from the tray."}})
+            return self.send(200, {"token": "abc123"})
         for extra in ROUTES:
             out = extra(method, path, body)
             if out:
@@ -1213,7 +1219,7 @@ class Env:
         source = (f"try {{ if (sessionStorage.getItem('open') !== '{self._n}') {{ sessionStorage.setItem('open', '{self._n}'); localStorage.clear(); localStorage.setItem('kagent.theme','{theme}'); }} }} catch (e) {{}} "
                   f"{FAKE_WS} {init}")
         self._init = (await page.send("Page.addScriptToEvaluateOnNewDocument", source=source))["identifier"]
-        await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/{path}{query}#token=abc123{hash}")
+        await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/{path}{query}#ticket=abc123{hash}")
         ready = ready or (".widget-status" if "overlay" in query or "compact" in query else "#sidebar-toggle")
         await page.until(f"!!document.querySelector('{ready}') && !document.body.innerText.includes('No token')", f"the page ({theme}, {query})")
         await asyncio.sleep(0.5)

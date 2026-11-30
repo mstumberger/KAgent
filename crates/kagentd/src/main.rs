@@ -679,7 +679,7 @@ async fn run() -> anyhow::Result<()> {
         net,
         ui: ui_hub,
         tasks: task_store,
-        windows: Arc::new(appwin::AppWindows::new(&paths.data, &token, paths::port())),
+        windows: Arc::new(appwin::AppWindows::new(&paths.data, paths::port())),
         sentinel,
         alerts,
         notifier,

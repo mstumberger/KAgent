@@ -55,6 +55,22 @@ pub fn resized(g0: Geom, dx: i32, dy: i32, kind: DragKind, min: (u32, u32)) -> G
     Geom { x, y, w: w as u32, h: h as u32 }
 }
 
+/// The window's address: `app` marks KAgent's own window (tray voice commands target it even when hidden),
+/// `query` is the layout and more (`compact&listen=<marker>`), the fragment the one-time ticket and `hash`.
+pub fn window_url(port: u16, query: &str, ticket: &str, hash: &str) -> String {
+    let mut url = format!("http://127.0.0.1:{port}/?app");
+    if !query.is_empty() {
+        url.push('&');
+        url.push_str(query);
+    }
+    url.push_str(&format!("#ticket={ticket}"));
+    if !hash.is_empty() {
+        url.push('&');
+        url.push_str(hash);
+    }
+    url
+}
+
 /// Browser argv for the app window (pure, tested).
 pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool) -> Vec<String> {
     let (w, h) = if compact { COMPACT } else { FULL };

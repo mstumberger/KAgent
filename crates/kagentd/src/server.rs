@@ -226,6 +226,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ui/report", post(crate::ui::http::report))
         .route("/ui/window", post(crate::ui::http::window))
         .route("/ui/frame", post(crate::ui::http::frame))
+        .route("/ui/ticket", post(crate::appwin::ticket::issue_route))
         .route("/ui/snapshot/{id}", post(crate::ui::http::snapshot))
         .route("/voice/levels", get(crate::voice_levels::http::levels))
         .route("/voice/demo", post(crate::voice_levels::http::demo))
@@ -382,6 +383,8 @@ pub fn router(state: Arc<AppState>) -> Router {
     let app = Router::new()
         .route("/api/calendar/oauth/callback", get(crate::calendar::http::callback))
         .merge(crate::capture::routes::routes(state.capture.clone()))
+        // The window's one-time ticket is exchanged for the token here (shell.md section 10.4): no bearer, loopback only.
+        .merge(crate::appwin::ticket::routes(crate::appwin::ticket::Door { tickets: state.windows.tickets().clone(), token: Arc::new(state.token.clone()), port: crate::paths::port() }))
         // The routes of an outside agent (agent-integration.md section 3): their own door, an agent token only.
         .merge(crate::agent_api::routes::routes(state.agent_api.clone()))
         .nest("/api", api_routes)
@@ -406,17 +409,16 @@ pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
         crate::startup::greet(&s.startup.greeting, &s.persona);
     }
     let port = crate::paths::port();
-    let url = format!("http://127.0.0.1:{port}/#token={}", state.token);
     println!("kagentd {} listening on http://127.0.0.1:{port}", state.version);
-    // The token is printed to a terminal only: under systemd stdout is the journal, which the
-    // agent can read (token-guard.md).
-    if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-        println!("open {url}");
-    } else {
-        println!("open http://127.0.0.1:{port}/ (the token is in KAgent's config folder, file `token`)");
-    }
+    // The token is printed nowhere (token-guard.md section 4.1): a window opens with a one-time ticket.
+    println!("{}", start_line());
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown_signal()).await?;
     Ok(())
+}
+
+/// What the start line says instead of an address with the token (token-guard.md section 4.1).
+pub fn start_line() -> &'static str {
+    "open KAgent from the tray, or run scripts/kagent-open.sh (the window opens with a one-time ticket)"
 }
 
 /// Ctrl+C or SIGTERM (systemd stop): finish in-flight requests, then return.

@@ -208,6 +208,25 @@ async def router(env, results, theme):
     await env.size(1200, 820)
 
 
+async def tickets(env, results, theme):
+    """The window's one-time ticket (shell.md section 10.4): exchanged once and gone from the address; a used one and an old
+    `#token=` address are refused with their sentences, and nothing is stored."""
+    t = theme
+    page = env.page
+    await env.open(theme, **DATA)
+    cur, urls = await hist(page)
+    results[f"{t}: the window opens with a ticket: the token is stored, the fragment is gone"] = await page.js("localStorage.getItem('kagent.token') === 'abc123' && location.hash === ''") and all("ticket=" not in u and "abc123" not in u for u in urls)
+    for frag, sentence, name in (("ticket=used0", "ticket is used or expired", "a used ticket"), ("token=abc123", "no longer accepted there", "an address with the token")):
+        await page.js("localStorage.removeItem('kagent.token')")
+        # From another document: a fragment change of the same address would not load the page again.
+        await page.send("Page.navigate", url="about:blank")
+        await page.send("Page.navigate", url=f"http://127.0.0.1:{lib.PORT}/#{frag}")
+        await page.until("!!document.querySelector('.gate [role=alert]')", f"the gate for {name}")
+        cur, urls = await hist(page)
+        results[f"{t}: {name} is refused with its sentence, nothing stored, the fragment gone"] = sentence in await page.js("document.querySelector('.gate').innerText") and await page.js("localStorage.getItem('kagent.token') === null && location.hash === ''") and frag not in urls[cur]
+    await page.shot(f"refused-{theme}")
+
+
 OT = "/home/virus/code/other"
 CONVO = dict(DATA, dirs=[M.KA, OT], running=["s2"], projects=[{"path": M.KA, "name": "kagent", "agentsMd": True}, {"path": OT, "name": "other", "agentsMd": False}])
 ROWS = "[...document.querySelectorAll('.sb-item .sb-title')].map(e => e.textContent)"
@@ -413,10 +432,11 @@ async def main():
     async with Env("kagent-shell-test", SHOTS) as env:
         for theme in ("dark", "light"):
             await router(env, results, theme)
+            await tickets(env, results, theme)
             await conversations(env, results, theme)
         await matrix(env, results)
-        # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for.
-        errors = [e for e in env.page.errors if "404" not in e and "409" not in e]
+        # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for; the 401 the used ticket.
+        errors = [e for e in env.page.errors if "404" not in e and "409" not in e and "401" not in e]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

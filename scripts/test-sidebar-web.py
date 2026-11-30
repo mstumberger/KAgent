@@ -59,7 +59,7 @@ async def main():
             mem = f"localStorage.setItem('kagent.sidebar', {json.dumps(json.dumps(prefs))});" if prefs else "localStorage.removeItem('kagent.sidebar');"
             added = await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ if (sessionStorage.getItem('s42') !== '{init['n']}') {{ sessionStorage.setItem('s42', '{init['n']}'); localStorage.setItem('kagent.theme','{theme}'); localStorage.removeItem('kagent.picker'); {mem} }} }} catch (e) {{}} {FAKE_LIVE}")
             init["id"] = added["identifier"]
-            await page.send("Page.navigate", url=f"http://127.0.0.1:{lib.PORT}/{query}#token=abc123")
+            await page.send("Page.navigate", url=f"http://127.0.0.1:{lib.PORT}/{query}#ticket=abc123")
             ready = ".widget-status" if "overlay" in query else ".sb-list, .sidebar-toggle-ready, #sidebar-toggle"
             await page.until(f"!!document.querySelector('{ready}') && !document.body.innerText.includes('No token')", f"the page ({theme}, {query})")
             await asyncio.sleep(0.6)

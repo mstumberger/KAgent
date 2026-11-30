@@ -96,22 +96,25 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [token, setToken] = useState<string | null>(null);
+  // Until the ticket is exchanged there is nothing to show; a refusal says why (shell.md section 10.4).
+  const [gate, setGate] = useState<{ ready: boolean; refused?: string }>({ ready: false });
   // The owner's choice (auto by default) and the theme in use (theme.ts).
   const [pref, setPref] = useState<ThemePref>(readPref);
   const system = useSyncExternalStore(subscribeSystemTheme, systemTheme, systemTheme);
   const theme = themeOf(pref, system);
 
   useEffect(() => {
-    const t = captureToken();
-    setToken(t);
-    if (t) {
+    void captureToken().then(({ token: t, refused }) => {
+      setToken(t);
+      setGate({ ready: true, refused });
+      if (!t) return;
       // The address is the place the window opens at (shell.md section 2); before anything is read from the daemon.
       startRouter({ view: initialView, section: initialSection, session: initialSession });
       init();
       installDiagnostics();
       void startIfAsked();
       voice.onSession((id) => void refreshSessions().then(() => openSession(id)));
-    }
+    });
     const onTheme = (e: Event) => {
       const v = (e as CustomEvent).detail;
       if (isPref(v)) setPref(v);
@@ -137,10 +140,11 @@ export default function App() {
   }
 
   if (!token) {
+    if (!gate.ready) return null;
     return (
       <div className="gate">
         <h1>KAgent</h1>
-        <p>No token. Open the daemon URL (printed by kagentd), or start the daemon first.</p>
+        <p role="alert">{gate.refused ?? "No token. Open KAgent from the tray (or run scripts/kagent-open.sh), or start the daemon first."}</p>
       </div>
     );
   }
