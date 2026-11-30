@@ -8,7 +8,8 @@ fn argv_scripts_and_geometry() {
     assert!(kwin_mode_script(Mode::Compact, Place::Default).contains("workspace.clientArea(KWin.PlacementArea"));
     assert!(s.contains(r#"String(w.resourceClass) !== "kagent-app""#) && s.contains("w.keepAbove = true") && s.contains("width: 340, height: 460"));
     assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.keepAbove = false"));
-    assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.noBorder = true"), "frameless");
+    assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.noBorder = false"), "the main window has KWin's frame");
+    assert!(kwin_mode_script(Mode::Compact, Place::Keep).contains("w.noBorder = true"), "the widget is frameless");
     assert!(kwin_mode_script(Mode::Hidden, Place::Keep).contains("w.minimized = true"));
     assert_eq!(default_compact(2560, 1440), Geom { x: 2196, y: 916, w: 340, h: 460 });
     assert_eq!(centered_full(2560, 1440), Geom { x: 680, y: 310, w: 1200, h: 820 });
@@ -54,4 +55,61 @@ fn the_command_line_of_the_window_holds_a_ticket_and_no_token() {
     assert!(!crate::server::start_line().contains("token=") && crate::server::start_line().contains("kagent-open.sh"), "the start line prints no token");
     assert_eq!(window_url(7878, "", "t", ""), "http://127.0.0.1:7878/?app#ticket=t");
     assert_eq!(window_url(7879, "compact", "t", "view=alerts"), "http://127.0.0.1:7879/?app&compact#ticket=t&view=alerts");
+}
+
+#[test]
+fn the_main_window_asks_for_the_system_frame_and_the_widget_for_none() {
+    assert_eq!(motif_hint(Mode::Full), "2, 0, 1, 0, 0");
+    assert_eq!(motif_hint(Mode::Compact), "2, 0, 0, 0, 0");
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("Default")).unwrap();
+    std::fs::write(d.path().join("Default/Preferences"), r#"{"browser":{"x":1,"custom_chrome_frame":true}}"#).unwrap();
+    assert!(prefer_system_frame(d.path()).unwrap());
+    assert!(!prefer_system_frame(d.path()).unwrap(), "idempotent");
+    assert!(grant_mic(d.path(), "http://127.0.0.1:7878").unwrap(), "the microphone grant keeps the frame preference");
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("Default/Preferences")).unwrap()).unwrap();
+    assert_eq!(v["browser"]["custom_chrome_frame"], false);
+    assert_eq!(v["browser"]["x"], 1, "other preferences kept");
+    let fresh = tempfile::tempdir().unwrap();
+    assert!(prefer_system_frame(fresh.path()).unwrap(), "a new profile");
+}
+
+#[test]
+fn the_main_window_comes_back_where_it_was_with_its_frame() {
+    let client = Geom { x: 104, y: 230, w: 1192, h: 790 };
+    assert_eq!(frame_geom(client, [4, 4, 30, 4]), Geom { x: 100, y: 200, w: 1200, h: 824 }, "KWin's frameGeometry includes the title bar");
+    assert_eq!(frame_geom(client, [0, 0, 0, 0]), client);
+    assert!(sane_full(&Geom { x: 0, y: 0, w: 560, h: 400 }) && !sane_full(&Geom { x: 0, y: 0, w: 340, h: 460 }));
+    assert!(sane_compact(&Geom { x: 10, y: 10, w: 340, h: 460 }) && !sane_compact(&Geom { x: 10, y: 0, w: 390, h: 124 }));
+    assert!(kwin_mode_script(Mode::Full, Place::At(Geom { x: 100, y: 200, w: 1200, h: 824 })).contains("w.frameGeometry = {x: 100, y: 200, width: 1200, height: 824}"));
+}
+
+#[test]
+fn a_new_daemon_adopts_the_stored_mode() {
+    let wide = Some(Geom { x: 0, y: 0, w: 1200, h: 820 });
+    let narrow = Some(Geom { x: 0, y: 0, w: 600, h: 500 });
+    assert_eq!(adopted_mode(Some(Mode::Full), narrow), Mode::Full, "a main window made narrow by its frame stays the main window");
+    assert_eq!(adopted_mode(Some(Mode::Compact), wide), Mode::Compact);
+    assert_eq!(adopted_mode(None, narrow), Mode::Compact, "no stored mode: from the size, as before");
+    assert_eq!(adopted_mode(None, wide), Mode::Full);
+    assert_eq!(adopted_mode(Some(Mode::Hidden), wide), Mode::Full);
+    // window.json of an older daemon has the widget's place only.
+    let old: Saved = serde_json::from_str(r#"{"compact":{"x":1,"y":2,"w":340,"h":460}}"#).unwrap();
+    assert!(old.compact.is_some() && old.full.is_none() && old.mode.is_none());
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    w.save(|s| s.compact = Some(Geom { x: 1, y: 2, w: 340, h: 460 }));
+    w.save(|s| s.mode = Some(Mode::Full));
+    let back = w.saved();
+    assert_eq!((back.compact.map(|g| g.w), back.mode), (Some(340), Some(Mode::Full)), "a save keeps what was stored");
+}
+
+#[test]
+fn the_daemon_moves_the_widget_only() {
+    use crate::ui::http::frame_refusal;
+    assert_eq!(frame_refusal(Mode::Compact, "move"), None);
+    assert_eq!(frame_refusal(Mode::Compact, "resize:nw"), None);
+    assert_eq!(frame_refusal(Mode::Full, "move"), Some("the main window is moved and resized by the window manager"));
+    assert!(frame_refusal(Mode::Full, "resize:se").is_some() && frame_refusal(Mode::Hidden, "move").is_some());
+    assert!(frame_refusal(Mode::Compact, "maximize").is_some(), "no maximize from the page any more");
 }

@@ -146,24 +146,33 @@ pub mod http {
         }
     }
 
-    /// Window drag / resize / maximize from the page's own title bar (frameless window).
-    /// `{"move": [x, y]}`, `{"size": [w, h]}`, `{"maximize": true}`.
+    /// A drag or resize of the widget from the page (shell.md section 10.3): `{"drag": "move" | "resize:<edge>" | "stop"}`.
+    /// The main window has the system frame: the window manager moves and resizes it, the daemon does not.
     pub async fn frame(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Json<Value> {
-        let pair = |k: &str| body.get(k).and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
-        if let Some(kind) = body.get("drag").and_then(Value::as_str) {
-            match kind {
-                "move" => st.windows.drag_start(crate::appwin::DragKind::Move).await,
-                k if k.starts_with("resize") => st.windows.drag_start(crate::appwin::DragKind::resize_from(k.trim_start_matches("resize").trim_start_matches(':'))).await,
-                _ => st.windows.drag_stop(),
-            }
-        } else if let Some((x, y)) = pair("move") {
-            st.windows.move_to(x.round() as i32, y.round() as i32).await;
-        } else if let Some((w, h)) = pair("size") {
-            st.windows.resize(w.round().max(0.0) as u32, h.round().max(0.0) as u32).await;
-        } else if body.get("maximize").and_then(Value::as_bool).unwrap_or(false) {
-            st.windows.toggle_maximize().await;
+        let kind = body.get("drag").and_then(Value::as_str).unwrap_or("");
+        if kind == "stop" {
+            st.windows.drag_stop();
+            return Json(json!({"ok": true}));
+        }
+        if let Some(refused) = frame_refusal(st.windows.current_mode(), kind) {
+            return Json(json!({"ok": false, "error": refused}));
+        }
+        match kind {
+            "move" => st.windows.drag_start(crate::appwin::DragKind::Move).await,
+            k => st.windows.drag_start(crate::appwin::DragKind::resize_from(k.trim_start_matches("resize").trim_start_matches(':'))).await,
         }
         Json(json!({"ok": true}))
+    }
+
+    /// Why a frame request is not done (pure, tested): only the widget is dragged by the daemon.
+    pub fn frame_refusal(mode: crate::appwin::Mode, kind: &str) -> Option<&'static str> {
+        if mode != crate::appwin::Mode::Compact {
+            return Some("the main window is moved and resized by the window manager");
+        }
+        if kind != "move" && !kind.starts_with("resize") {
+            return Some("drag must be move, resize:<edge> or stop");
+        }
+        None
     }
 
     pub async fn snapshot(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> Json<Value> {

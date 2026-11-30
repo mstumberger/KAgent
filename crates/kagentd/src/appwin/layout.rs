@@ -99,10 +99,10 @@ pub enum Place {
 /// KWin script that puts the app window into a mode (pure, tested).
 pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
     let c = serde_json::to_string(CLASS).unwrap_or_default();
-    // Frameless in every mode: KAgent draws its own title bar and controls.
+    // The main window has KWin's frame (KWin moves and resizes it); the widget is frameless (shell.md section 10).
     let body = match mode {
         Mode::Compact => "w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
-        Mode::Full => "w.noBorder = true; w.minimized = false; w.keepAbove = false; w.onAllDesktops = false; w.skipTaskbar = false; w.skipPager = false; workspace.activeWindow = w;",
+        Mode::Full => "w.noBorder = false; w.minimized = false; w.keepAbove = false; w.onAllDesktops = false; w.skipTaskbar = false; w.skipPager = false; workspace.activeWindow = w;",
         Mode::Hidden => "w.skipTaskbar = true; w.minimized = true;",
     };
     let g = match (place, mode) {
@@ -122,6 +122,38 @@ pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
     format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  {body}{g}\n}}\n")
 }
 
+/// The Motif hint for other window managers: the system frame in full mode, none for the widget
+/// (`flags, functions, decorations, input mode, status`; flag 2 says the decorations field is set).
+pub fn motif_hint(mode: Mode) -> &'static str {
+    if mode == Mode::Compact { "2, 0, 0, 0, 0" } else { "2, 0, 1, 0, 0" }
+}
+
+/// The frame geometry of a decorated window: the client's geometry widened by `_NET_FRAME_EXTENTS`
+/// (left, right, top, bottom). KWin's `frameGeometry` takes this one, so a stored place does not creep.
+pub fn frame_geom(client: Geom, extents: [u32; 4]) -> Geom {
+    let [l, r, t, b] = extents;
+    Geom { x: client.x - l as i32, y: client.y - t as i32, w: client.w + l + r, h: client.h + t + b }
+}
+
+/// A sane stored place for the widget (a bad drag once stored 390x124 at the screen top).
+pub fn sane_compact(g: &Geom) -> bool {
+    g.w >= 280 && g.h >= 320 && g.w < 700 && g.y >= 0
+}
+
+/// A sane stored place for the main window.
+pub fn sane_full(g: &Geom) -> bool {
+    g.w >= 560 && g.h >= 400 && g.w <= 16000 && g.h <= 9000
+}
+
+/// The mode of a window a new daemon adopts: the stored one, else from its size (a widget is narrow).
+pub fn adopted_mode(stored: Option<Mode>, g: Option<Geom>) -> Mode {
+    match stored {
+        Some(m) if m != Mode::Hidden => m,
+        _ if g.is_some_and(|g| g.w < 700) => Mode::Compact,
+        _ => Mode::Full,
+    }
+}
+
 /// Default compact place: bottom-right of a screen of the given size.
 pub fn default_compact(screen_w: u32, screen_h: u32) -> Geom {
     Geom { x: screen_w as i32 - COMPACT.0 as i32 - 24, y: screen_h as i32 - COMPACT.1 as i32 - 64, w: COMPACT.0, h: COMPACT.1 }
@@ -136,6 +168,24 @@ pub fn centered_full(screen_w: u32, screen_h: u32) -> Geom {
 pub fn parse_xwininfo(out: &str) -> Option<Geom> {
     let num = |k: &str| out.lines().find_map(|l| l.trim().strip_prefix(k)).and_then(|v| v.trim().parse::<i64>().ok());
     Some(Geom { x: num("Absolute upper-left X:")? as i32, y: num("Absolute upper-left Y:")? as i32, w: num("Width:")? as u32, h: num("Height:")? as u32 })
+}
+
+/// Ask for the system title bar and borders in the app profile (Chromium's `browser.custom_chrome_frame`
+/// false), written while the browser for this profile is not running. Returns true when the file was changed.
+pub fn prefer_system_frame(profile: &Path) -> std::io::Result<bool> {
+    let dir = profile.join("Default");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("Preferences");
+    let mut prefs: serde_json::Value = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| serde_json::json!({}));
+    if prefs["browser"]["custom_chrome_frame"] == serde_json::json!(false) {
+        return Ok(false);
+    }
+    if !prefs["browser"].is_object() {
+        prefs["browser"] = serde_json::json!({});
+    }
+    prefs["browser"]["custom_chrome_frame"] = serde_json::json!(false);
+    std::fs::write(&path, serde_json::to_vec(&prefs)?)?;
+    Ok(true)
 }
 
 /// Allow the microphone for KAgent's own origin in the app profile, so the window never

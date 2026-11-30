@@ -1,9 +1,9 @@
-//! KAgent's own window (no Tauri needed): ONE chrome-less app window of a
-//! Chromium-family browser (own profile, class `kagent-app`) that switches between
-//! three states without reloading, so a voice session keeps running:
-//! - `compact`: the small orb widget, above all windows, on every desktop, out of the
-//!   taskbar, where the user last put it (default: bottom-right);
-//! - `full`: a normal 1200x820 window with chat, transcript and settings;
+//! KAgent's own window (no Tauri needed): ONE app window of a Chromium-family browser
+//! (own profile, class `kagent-app`) that switches between three states without
+//! reloading, so a voice session keeps running (shell.md section 10):
+//! - `compact`: the small orb widget, frameless, above all windows, on every desktop,
+//!   out of the taskbar, where the user last put it (default: bottom-right);
+//! - `full`: the main window with the system frame: the window manager moves and resizes it;
 //! - `hidden`: minimized to the tray (voice keeps listening).
 //! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
 
@@ -55,9 +55,14 @@ pub struct Geom {
     pub h: u32,
 }
 
+/// `<data>/window.json`: where the widget and the main window were last, and the last visible mode.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Saved {
     compact: Option<Geom>,
+    #[serde(default)]
+    full: Option<Geom>,
+    #[serde(default)]
+    mode: Option<Mode>,
 }
 
 pub struct AppWindows {
@@ -114,6 +119,16 @@ impl AppWindows {
     fn saved(&self) -> Saved {
         std::fs::read(self.saved_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
+    fn save(&self, change: impl FnOnce(&mut Saved)) {
+        let mut s = self.saved();
+        change(&mut s);
+        let _ = std::fs::write(self.saved_path(), serde_json::to_vec(&s).unwrap_or_default());
+    }
+
+    /// The mode the window is in.
+    pub fn current_mode(&self) -> Mode {
+        *self.mode.lock().unwrap()
+    }
 
     fn browser() -> Option<String> {
         BINARIES.iter().find_map(|b| which(b)).map(|p| p.display().to_string())
@@ -147,15 +162,6 @@ impl AppWindows {
     /// restore the window too, and a maximized window outlives a daemon restart.
     pub fn set_maximized(&self, value: bool) {
         *self.maximized.lock().unwrap() = value;
-    }
-
-    /// Move the window's top-left corner to screen coordinates (drag from the page).
-    pub async fn move_to(&self, x: i32, y: i32) {
-        let Some(id) = self.fast_id().await else { return };
-        let r = exec(&ctx(), &["xdotool".to_string(), "windowmove".into(), id, x.to_string(), y.to_string()]).run().await;
-        if !r.is_ok_and(|r| r.success()) {
-            *self.cached_id.lock().unwrap() = None; // window was re-created
-        }
     }
 
     /// Start following the real mouse pointer (X11 coordinates) and move or resize the
@@ -202,28 +208,6 @@ impl AppWindows {
 
     pub fn drag_stop(&self) {
         self.drag_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Resize from the page's corner grip (full window).
-    pub async fn resize(&self, w: u32, h: u32) {
-        let Some(id) = self.fast_id().await else { return };
-        let _ = exec(&ctx(), &["xdotool".to_string(), "windowsize".into(), id, w.clamp(320, 6000).to_string(), h.clamp(240, 4000).to_string()]).run().await;
-    }
-
-    /// Maximize / restore the full window.
-    pub async fn toggle_maximize(&self) {
-        let max = {
-            let mut m = self.maximized.lock().unwrap();
-            *m = !*m;
-            *m
-        };
-        if desktop() == Desktop::Kde {
-            let c = serde_json::to_string(CLASS).unwrap_or_default();
-            let script = format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{ var w = list[i]; if (String(w.resourceClass) === {c}) w.setMaximize({max}, {max}); }}\n");
-            let _ = kagent_core::tools::apps::run_kwin_script(&ctx(), &script).await;
-        } else if let Some(id) = self.fast_id().await {
-            let _ = exec(&ctx(), &["wmctrl", "-i", "-r", &id, "-b", if max { "add,maximized_vert,maximized_horz" } else { "remove,maximized_vert,maximized_horz" }]).run().await;
-        }
     }
 
     async fn find_window(&self) -> Option<String> {
@@ -282,6 +266,9 @@ impl AppWindows {
         if let Err(e) = grant_mic(&profile, &format!("http://127.0.0.1:{}", self.port)) {
             tracing::warn!("could not pre-allow the microphone: {e}");
         }
+        if let Err(e) = prefer_system_frame(&profile) {
+            tracing::warn!("could not ask for the system frame: {e}");
+        }
         let a = self.command_line(&bin, query, hash, scope::under_systemd(), which("systemd-run").as_deref());
         let child = kagent_core::footprint::tokio_command(&a[0])
             .args(&a[1..])
@@ -322,41 +309,57 @@ impl AppWindows {
             self.launch(&q, "").await?;
         }
         let previous = *self.mode.lock().unwrap();
-        // Leaving compact: remember where the user put the widget.
-        if previous == Mode::Compact && mode != Mode::Compact {
-            if let Some(id) = self.window_id().await {
-                if let Some(g) = exec(&ctx(), &["xwininfo", "-id", &id]).run().await.ok().and_then(|r| parse_xwininfo(&r.stdout)) {
-                    if g.w >= 280 && g.h >= 320 && g.w < 700 {
-                        let _ = std::fs::write(self.saved_path(), serde_json::to_vec(&Saved { compact: Some(g) }).unwrap_or_default());
+        // Leaving a visible mode: remember where the widget or the main window was (the main window with its frame).
+        if previous != mode && previous != Mode::Hidden {
+            if let Some(g) = self.geometry().await {
+                match previous {
+                    Mode::Compact if sane_compact(&g) => self.save(|s| s.compact = Some(g)),
+                    Mode::Full => {
+                        let framed = crate::rounded::frame_extents(&self.window_id_cached().await.unwrap_or_default()).map(|e| frame_geom(g, e)).unwrap_or(g);
+                        if sane_full(&framed) {
+                            self.save(|s| s.full = Some(framed));
+                        }
                     }
+                    _ => {}
                 }
             }
         }
+        let saved = self.saved();
         let place = match mode {
-            // A saved spot is used only when it is a sane widget size (a bad drag once
-            // stored 390x124 at the screen top).
-            Mode::Compact if previous != Mode::Compact => self.saved().compact.filter(|g| g.w >= 280 && g.h >= 320 && g.w < 700 && g.y >= 0).map(Place::At).unwrap_or(Place::Default),
-            Mode::Full if previous != Mode::Full => Place::Default,
+            Mode::Compact if previous != Mode::Compact => saved.compact.filter(sane_compact).map(Place::At).unwrap_or(Place::Default),
+            Mode::Full if previous != Mode::Full => saved.full.filter(sane_full).map(Place::At).unwrap_or(Place::Default),
             _ => Place::Keep,
         };
         self.apply(mode, place).await;
         *self.mode.lock().unwrap() = mode;
         if mode != Mode::Hidden {
             *self.last_visible.lock().unwrap() = mode;
+            self.save(|s| s.mode = Some(mode));
         }
         Ok(())
     }
 
-    /// Daemon restart with the window still open: learn its mode from its size instead of
-    /// changing it. Returns false when there is no window to adopt.
+    /// The window's client geometry (`xwininfo`; read when the mode changes, not per step).
+    async fn geometry(&self) -> Option<Geom> {
+        let id = self.window_id().await?;
+        exec(&ctx(), &["xwininfo", "-id", &id]).run().await.ok().and_then(|r| parse_xwininfo(&r.stdout))
+    }
+
+    /// Daemon restart with the window still open: take its mode from `window.json` (from its size
+    /// when none is stored) instead of changing it, and give it that mode's frame (a window of an
+    /// older daemon was frameless in full mode too). Returns false when there is no window to adopt.
     pub async fn adopt_existing(&self) -> bool {
         let Some(id) = self.window_id().await else { return false };
         let c = ctx();
-        let g = exec(&c, &["xwininfo", "-id", &id]).run().await.ok().and_then(|r| parse_xwininfo(&r.stdout));
+        let g = self.geometry().await;
         let hidden = exec(&c, &["xprop", "-id", &id, "_NET_WM_STATE"]).run().await.is_ok_and(|r| r.stdout.contains("_NET_WM_STATE_HIDDEN"));
-        let visible = if g.is_some_and(|g| g.w < 700) { Mode::Compact } else { Mode::Full };
+        let visible = adopted_mode(self.saved().mode, g);
         *self.last_visible.lock().unwrap() = visible;
-        *self.mode.lock().unwrap() = if hidden { Mode::Hidden } else { visible };
+        let mode = if hidden { Mode::Hidden } else { visible };
+        *self.mode.lock().unwrap() = mode;
+        if mode != Mode::Hidden {
+            self.apply(mode, Place::Keep).await;
+        }
         true
     }
 
@@ -390,8 +393,10 @@ impl AppWindows {
             _ => None,
         };
         let Some(id) = self.window_id().await else { return };
-        // Other window managers: the Motif hint is the common way to drop decorations.
-        let _ = exec(&c, &["xprop", "-id", &id, "-f", "_MOTIF_WM_HINTS", "32c", "-set", "_MOTIF_WM_HINTS", "2, 0, 0, 0, 0"]).run().await;
+        // Other window managers: the Motif hint is the common way to ask for decorations or none.
+        if mode != Mode::Hidden {
+            let _ = exec(&c, &["xprop", "-id", &id, "-f", "_MOTIF_WM_HINTS", "32c", "-set", "_MOTIF_WM_HINTS", motif_hint(mode)]).run().await;
+        }
         match mode {
             Mode::Hidden => {
                 let _ = exec(&c, &["xdotool", "windowminimize", &id]).run().await;
