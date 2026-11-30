@@ -327,12 +327,41 @@ def health_route(method, path, body):
             time.sleep(CFG["health_scan_delay"])
         CFG["health"] = CFG.get("health_scan") or CFG.get("health")
         return 200, {"report": CFG.get("health")}
+    if path.startswith("/api/health/weekly"):
+        return weekly_route(method, path, body)
     if path == "/api/ui/tools/health/call" and method == "POST":
         CALLS.append(f"POST {path} {json.dumps(body)}")
         fix = CFG.get("health_fix") or {}
         if fix.get("after"):
             CFG["health"] = fix["after"]
         return 200, {"status": fix.get("status", "ok"), "output": fix.get("output", "done"), "durationMs": 5}
+    return None
+
+
+WEEKLY_RANGES = {"hour": (0, 23), "crashesPerWeek": (1, 1000), "failedUnits": (1, 1000), "diskFreePercent": (1, 90), "journalErrorsPerDay": (1, 1000000)}
+
+
+def weekly_route(method, path, body):
+    """The weekly check's routes (health.md section 9.5): CFG["weekly"] is {weekly, task}; a PUT merges and refuses a value out of its range like the daemon; every
+    change and "Run now" is in CALLS."""
+    w = CFG.setdefault("weekly", {"weekly": {"enabled": False, "day": "sunday", "hour": 10, "crashesPerWeek": 3, "failedUnits": 1, "diskFreePercent": 10, "journalErrorsPerDay": 200, "cleanOwnTemp": True},
+                                  "task": {"id": "task_health_weekly", "enabled": False, "nextRun": None, "lastRun": None, "lastStatus": None, "lastResult": None, "running": False}})
+    if path == "/api/health/weekly" and method == "GET":
+        return 200, w
+    if path == "/api/health/weekly" and method == "PUT":
+        CALLS.append(f"PUT {path} {json.dumps(body)}")
+        for k, v in body.items():
+            lo_hi = WEEKLY_RANGES.get(k)
+            if lo_hi and not (lo_hi[0] <= v <= lo_hi[1]):
+                return 400, {"error": {"code": "invalid_input", "message": f"invalid settings.health.weekly.{k}: must be between {lo_hi[0]} and {lo_hi[1]}, not {v}"}}
+        w["weekly"].update(body)
+        w["task"]["enabled"] = w["weekly"]["enabled"]
+        w["task"]["nextRun"] = "2026-12-06T10:00:00+01:00" if w["weekly"]["enabled"] else None
+        return 200, w
+    if path == "/api/health/weekly/run" and method == "POST":
+        CALLS.append(f"POST {path}")
+        w["task"].update({"running": True, "lastStatus": "running"})
+        return 202, w
     return None
 
 

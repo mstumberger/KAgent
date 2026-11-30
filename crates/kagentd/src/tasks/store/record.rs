@@ -117,6 +117,9 @@ pub struct Task {
     /// A one-off that ran, or a to-do marked done.
     #[serde(default)]
     pub done: bool,
+    /// A task KAgent keeps itself (`weekly_health`, health.md section 9.1): it cannot be deleted, and only `enabled` changes through the routes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<String>,
 }
 
 fn default_deliver() -> Vec<String> {
@@ -237,7 +240,13 @@ impl TaskInput {
             runs: Vec::new(),
             runs_before: 0,
             done: self.done == Some(true),
+            builtin: None,
         })
+    }
+
+    /// Nothing but `enabled` is set: the only change a built-in task takes.
+    pub fn only_enabled(&self) -> bool {
+        self.title.is_none() && self.what.is_none() && self.kind.is_none() && self.schedule.is_none() && self.delay_minutes.is_none() && self.deliver.is_none() && self.on_approval.is_none() && self.session.is_none() && self.timeout_min.is_none() && self.done.is_none()
     }
 
     /// Change a task: only the fields that are present.

@@ -1,12 +1,12 @@
-# Spec: health check and cleanup (v0.0.3, stages C1 and C2)
+# Spec: health check and cleanup (v0.0.3, stages C1, C2 and C3)
 
 Source: the crash triage of 2026-11-28 (an IDE's embedded browser helper aborted 285 times, each a 112 MB core
 dump, and a saved desktop session restored its crash handler at every login). The feature does what that triage
 did, in three steps that always come in this order: **find**, **explain**, then **act only on what is approved**.
-C1 is the first two (read-only), C2 the third. C3 (a weekly task, thresholds, notices) is not built: `TODO.md`.
+C1 is the first two (read-only), C2 the third. C3 (section 9: the weekly task, thresholds, one notice) runs the collectors on a schedule and acts on nothing but KAgent's own temp files.
 
 Code: `kagent_core::health` (`crates/kagent-core/src/health/`), the tool `tools/health.rs`, the routes
-`crates/kagentd/src/health_api.rs`, the view `web/src/views/Health.tsx`.
+`crates/kagentd/src/health_api.rs`, the view `web/src/views/Health.tsx`; C3: `health/weekly.rs`, `health/own_temp.rs`, `crates/kagentd/src/health_weekly/`, `web/src/views/health/WeeklyCard.tsx`.
 
 ## 1. The tool
 
@@ -221,4 +221,109 @@ path, the time limit, cancel, a root outside the home refused; the tool action's
 Parsers on recorded samples (apt, dnf and pacman machines, no `coredumpctl`, no container tool, an empty result, the triage);
 grouping and its words; actions per package manager; every rule of section 6 on temporary folders the test makes (`tempfile`);
 backup and undo through `run_undo`; the tool's assessment (read-only for scan and explain, `always_ask` for fix, never "all");
-`scripts/test-health-web.py` (dark and light, 73 checks with the Disk tab and the footprint card). Nothing runs a real cleanup; `scenarios.md` S-health.
+`scripts/test-health-web.py` (dark and light, 91 checks with the Disk tab, the footprint card and the Weekly check card). Nothing runs a real cleanup; `scenarios.md` S-health.
+
+## 9. The weekly check (C3, v0.0.3)
+
+The plan's third stage: the same collectors on a schedule, with no model call, and a notice only when something crossed a threshold. It finds and explains
+(sections 2 and 3); it acts on exactly one thing, KAgent's own temp files (9.4). Every other fix stays a click of the owner (section 4).
+
+### 9.1 The built-in task
+
+A task "Weekly health check" in `<data>/tasks.json` like the others, so it shows in Tasks with its run history, but marked `builtin: "weekly_health"`
+(id `task_health_weekly`, kind `health`). Rules:
+
+- It is **off by default**. It exists in the file from the first start of this version (so Tasks lists it, switched off), and the daemon makes it again
+  when the owner's file lacks it. It is not an `agent` task: its run is the check of 9.3, never a turn and never a model call, and it does not count
+  against `tasks.maxConcurrent`.
+- It **cannot be deleted** (`DELETE /api/tasks/:id` and the `tasks` tool answer 400 "a built-in task cannot be deleted: switch it off on System -> Health
+  check"). It can be switched off and on (`enabled`) and re-timed on the Health tab; every other field of it is refused on the Tasks page and in the `tasks`
+  tool (title, what, kind, schedule, delivery, policies), with the same sentence naming the Health tab. "Run now" and Cancel work.
+- **Settings are the truth**: `health.weekly.enabled`, `.day` and `.hour` decide `enabled` and `schedule` ("every <day> <hour>:00"). The daemon writes the
+  task from them at start and after every settings change; a switch of `enabled` on the Tasks page is written back to `health.weekly.enabled` (one place,
+  no drift). The default is Sunday 10:00 (`every sunday 10:00`).
+- A run is recorded like any run (`ok`, `failed`, `cancelled`, the duration, the result of at most 500 characters): the result is the line of 9.3.
+
+### 9.2 Settings (`health.weekly`, `config.md` section 25)
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `enabled` | `false` | | the task runs |
+| `day` | `sunday` | `monday` to `sunday` | day of the week |
+| `hour` | `10` | 0 to 23 | local time, on the hour |
+| `crashesPerWeek` | `3` | 1 to 1000 | a program with at least this many crashes in the last 7 days is a finding |
+| `failedUnits` | `1` | 1 to 1000 | at least this many failed units (system and user) is a finding |
+| `diskFreePercent` | `10` | 1 to 90 | a disk file system with less than this share free is a finding |
+| `journalErrorsPerDay` | `200` | 1 to 1,000,000 | at least this many error lines (`journalctl -p err`) in the last 24 hours is a finding |
+| `cleanOwnTemp` | `true` | | the check removes KAgent's own temp files (9.4) |
+
+`deny_unknown_fields`; a value out of its range is refused with the key and the range. **`settings` tool**: `enabled`, `day`, `hour` and the four thresholds are in
+`FREE_KEYS` (the agent may change them for the owner: they only decide when a read-only check runs and what it calls a problem; turning it on starts nothing
+that changes a file but 9.4). `cleanOwnTemp` is in `PROTECTED_KEYS` (changed on the screen only): it lets an unattended run delete files, so the agent cannot
+widen it (it could be switched off by voice only through the screen, a small cost for a rule that has no exception). The prefix `health.weekly.cleanOwnTemp` is
+listed, not `health`, so the other keys stay free.
+
+### 9.3 A run
+
+1. The collectors of section 2 for every area (the same scan as the button, so the Health tab shows the result as the last scan), plus two the scan does not
+   need: the file systems (`df`, section 7) and the error lines of the journal of the last 24 hours (`journalctl -p err --since -1d -o cat -q --no-pager`,
+   counted by `parse_journal_errors`; a missing `journalctl` is "not available here", never zero).
+2. The findings, one per crossed threshold (`weekly::evaluate`, pure): "N crashes of <program> in 7 days" (one finding per program), "N failed units",
+   "<mount> has P % free", "N error lines in the journal in 24 hours". A collector that is not available gives no finding and is named in the result
+   ("not read: journalctl is not installed").
+3. Own temp files (9.4) are removed when `cleanOwnTemp` is on; the result says how many and how much.
+4. The result line: under every threshold, **"nothing to do"** (plus the cleaning line when something was removed, and the "not read" list); over, **"N things need
+   a look: <finding>; <finding>"** (at most 5 shown, "and M more"). The line is the run's `result`.
+5. **One notice for the run** when there are findings: `Notice{level: "warn", key: "health:weekly"}` with the text "Health check: 2 things need a look: <findings>"
+   and a button **Open** (`POST /api/health/open`, which shows System -> Health check). Under every threshold: no notice. Delivery:
+   - **Quiet hours** (`watchers.quietHours`) hold it: it is kept (in memory and in the task's `lastResult`) and sent when the hours end, by the minute check of the
+     runner loop; a daemon restart inside the quiet hours forgets a held notice (the run history still has the line; the Health tab shows the last scan).
+   - The desktop notification goes with the toast; **Telegram** gets it only when `telegram.notifyAlerts` is on (the existing switch for what the bot pushes) and the
+     bot is paired.
+   - A run with the same findings as the previous run's notice is announced again (a weekly cadence: it is not noise).
+6. **The kill switch** (`POST /api/stop-all`, the tray, KRunner) cancels a running check: the run ends `cancelled`, a collector that is going is dropped, nothing is
+   announced, and nothing half-removed is left (a removal is one `remove` per entry).
+
+### 9.4 What the check removes: KAgent's own temp files, nothing else
+
+Decision of the owner on question 1 of the plan: **yes, for KAgent's own temp files only**, switchable off with `health.weekly.cleanOwnTemp`. Exactly these paths:
+
+| What | Where | Condition |
+|---|---|---|
+| `kagent-*` entries | the direct children of each RAM-backed folder the scan reads (`/tmp`, `/dev/shm`, `/run/user/<uid>`, those that are really RAM) | name starts with `kagent-`; owned by the owner; held by no process; not younger than 24 hours (the entry and the newest file inside it) |
+| captures and images being read | the direct children of `<data>/ocr/tmp/` | files only; not younger than 24 hours |
+
+Nothing else: not `~/.cache/kagent-*` (the OCR bench download lives there and is the owner's), not the change journal, not a test browser's profile (`puppeteer_dev_*`
+and the other patterns of `ram:leftovers` are not KAgent's own), not anything in the home, not the trash, no config, data or session file, no path outside the two
+rows. Rules, each with a test (`health/own_temp.rs`, `tests_own_temp.rs`):
+
+- The list is computed from the folders, never from a model or from input; a path is removed only when its parent, once resolved, is the folder of the row (a `..` never
+  appears: the entries are read from the directory listing).
+- **A link is never followed**: an entry that is a symlink is removed as a link (`remove_file`), its target is never touched, whatever it points at (a link in a temp
+  folder that points at the owner's home loses only the link). Inside a folder that is removed, a link is removed as a link and never entered.
+- A file system boundary is not crossed (an entry on another device is skipped), and an entry that disappears while it is being removed is not an error.
+- **The task applies no other fix**: it has no way to call `fix`; the module that the run uses (`health_weekly`) does not import `fix`, `fix_exec` or `trash`, and a test
+  scans its sources for them. A test runs the check on a temporary tree (the fake file system) with an owner's file, a `kagent-` folder from yesterday, one from an hour
+  ago, a held one, a link to the owner's folder and an unlisted cache, and compares the tree before and after.
+- The removed paths are written to the log (`tracing::info`, the count and the paths, no content) and the run's result says "removed N of KAgent's own temp files
+  (X MB)".
+
+### 9.5 The card "Weekly check" (Health tab, above the causes)
+
+- The switch **Run every week**, a **day** select and an **hour** select (24 values, "10:00"), the next run ("Next: Sunday 10:00") when it is on.
+- The four thresholds as number fields with their meaning in words ("Crashes of one program in 7 days: 3"), and the checkbox "Remove KAgent's own temp files older
+  than a day" (`cleanOwnTemp`).
+- The last run: its time, its status and the result line (or "Never run"), and **Run now** (disabled while a run goes; it shows "Running...").
+- Saving is on change, one `PUT /api/health/weekly` with the fields that changed; a refused value shows the daemon's sentence under the field.
+- Routes: `GET /api/health/weekly` -> `{weekly: {the keys of 9.2}, task: {id, enabled, nextRun, lastRun, lastStatus, lastResult, running}}`; `PUT /api/health/weekly` (a
+  patch of the keys; answers the same); `POST /api/health/weekly/run` ("Run now": `request_run`, 409 when running); `POST /api/health/open` (shows the tab in the UI).
+  `api.md` section 14.
+
+### 9.6 Tests
+
+`parse_journal_errors` on samples; `evaluate` on a table (each threshold just under and just over, the defaults, a collector that is not available, several programs);
+the notice text; the section's ranges and its typo suggestions; the key walk (`every_key_is_protected_or_free` with the two lists of 9.2); the built-in task (made when
+absent, from the settings, off by default, cannot be deleted, only `enabled` changes, a switch on the Tasks page reaches the setting); a run end to end with fake
+collectors: under the thresholds no notice and "nothing to do", over them exactly one notice with the button and a result line; quiet hours hold it until they end;
+Telegram only with `notifyAlerts`; the cancel; the own-temp rules of 9.4; the web suite (`scripts/test-health-web.py`, the card in dark and light, the PUT bodies).
+Not verified: a real weekly run on a real journal (collectors read fixtures in tests), a real notification on the desktop, a real Telegram message.

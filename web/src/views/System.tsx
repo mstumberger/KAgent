@@ -4,6 +4,7 @@ import { Page, PageHeader } from "../components/page/Page";
 import Disk from "./Disk";
 import Footprint from "./Footprint";
 import Health from "./Health";
+import { takePendingTab, type SystemTab } from "./health/open";
 
 interface Snapshot {
   hostname: string;
@@ -60,7 +61,19 @@ function Doctor() {
 
 export default function System() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [tab, setTab] = useState<"overview" | "health" | "disk">("overview");
+  const [tab, setTab] = useState<SystemTab>(() => takePendingTab() ?? "overview");
+
+  // The weekly notice opens the Health check while System is already open.
+  useEffect(() => {
+    const on = () => {
+      const t = takePendingTab();
+      if (t) setTab(t);
+    };
+    window.addEventListener("kagent-system-tab", on);
+    return () => {
+      window.removeEventListener("kagent-system-tab", on);
+    };
+  }, []);
 
   useEffect(() => {
     void api.get<Snapshot>("/api/system").then(setSnap);

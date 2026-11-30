@@ -186,7 +186,7 @@ fn rig() -> Rig {
         sessions: Mutex::new((0, HashMap::new())),
     });
     let sent = Arc::new(Recorder::default());
-    let runner = Arc::new(Runner { store: store.clone(), runner: fake.clone(), deliver: sent.clone(), now: Arc::new(now) });
+    let runner = Arc::new(Runner { store: store.clone(), runner: fake.clone(), deliver: sent.clone(), now: Arc::new(now), checks: None });
     Rig { runner, fake, sent, store, _dir: dir, _receiver: receiver }
 }
 
