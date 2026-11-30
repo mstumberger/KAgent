@@ -108,3 +108,41 @@ async fn a_text_goal_look_of_a_screen_watch_on_a_bench_image() {
     r2.sw.stop();
     std::env::remove_var("KAGENT_FAKE_SCREENSHOT");
 }
+
+/// A two-page PDF made inside the test (page 1 a text layer, page 2 a picture of a terminal with no text layer) read by the real `lit`
+/// (ocr.md section 12.7). `KAGENT_IT_OCR_KEEP=<folder>` also leaves the PDF there, to record the fixtures with the real program.
+#[tokio::test]
+async fn a_two_page_pdf_is_read_by_the_real_lit_text_layer_and_ocr() {
+    if std::env::var("KAGENT_IT_OCR").as_deref() != Ok("1") {
+        eprintln!("skipped: set KAGENT_IT_OCR=1 to read a made PDF with the real lit");
+        return;
+    }
+    let cache = PathBuf::from(std::env::var("HOME").unwrap()).join(".cache/kagent-ocr-bench");
+    let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/ocr-bench");
+    let mut loc = Locations::under(&cache.join("unused"));
+    loc.lit = cache.join("lit/lit-linux-x64/lit");
+    loc.models = cache.join("liteparse-models");
+    loc.fake = true;
+    let ocr = Ocr::with_locations(loc, Arc::new(RwLock::new(crate::settings::Settings::defaults())));
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("two.pdf");
+    std::fs::write(&pdf, super::pdf_fixture::two_page_pdf(&bench.join("images/terminal_01.png"))).unwrap();
+    if let Ok(keep) = std::env::var("KAGENT_IT_OCR_KEEP") {
+        std::fs::copy(&pdf, Path::new(&keep).join("two.pdf")).unwrap();
+    }
+    let read = ocr.read_pdf(&pdf, &[1, 2], true).await.unwrap();
+    eprintln!("two-page PDF: {} pages of {} in {} ms, page 1 {:?}, page 2 starts {:?}", read.pages.len(), read.total_pages, read.ms, read.pages[0].page.text, read.pages[1].page.text.lines().next());
+    assert_eq!((read.total_pages, read.pages.len(), read.missing.is_empty()), (2, 2, true));
+    assert!(read.pages[0].page.text.contains("Quarterly report") && read.pages[0].page.text.contains("1234 euro"), "the text layer: {}", read.pages[0].page.text);
+    let two = &read.pages[1].page.text;
+    assert!(two.contains("cargo test") && two.contains("Compiling demo") && two.contains("README.md"), "the OCR of the picture: {two}");
+    assert!(read.pages[1].page.markdown.as_deref().is_some_and(|m| m.contains("Compiling demo") && !m.contains("img_p2")), "markdown, images off: {:?}", read.pages[1].page.markdown);
+    // Nothing of the reader is left behind, and a page past the end is said, not a hang.
+    let past = ocr.read_pdf(&pdf, &[7, 8], false).await.unwrap_err().to_string();
+    assert!(past.contains("the document has 2 pages"), "{past}");
+    let t = std::time::Instant::now();
+    let damaged = dir.path().join("bad.pdf");
+    std::fs::write(&damaged, b"%PDF-1.4\ngarbage").unwrap();
+    let e = ocr.read_pdf(&damaged, &[1], false).await.unwrap_err().to_string();
+    assert!(e.contains("damaged or is not a PDF") && t.elapsed().as_secs() < 10, "{e}");
+}

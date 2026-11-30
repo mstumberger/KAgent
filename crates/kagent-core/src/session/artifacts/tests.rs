@@ -82,3 +82,18 @@ async fn a_conversation_holds_at_most_200_artifacts() {
     }
     assert!(matches!(store.put_artifact(&id, w, MadeBy::upload(), None, None).await, Err(ArtifactError::Full)));
 }
+
+#[tokio::test]
+async fn a_pdf_is_a_document_kept_as_it_came_within_forty_megabytes() {
+    let (_d, store, id) = store().await;
+    let pdf = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\n%%EOF\n".to_vec();
+    assert!(is_pdf(&pdf) && !is_pdf(b"PDF-1.4") && !is_pdf(&wav(0.1)));
+    let a = store.put_artifact(&id, pdf.clone(), MadeBy::upload(), None, Some("report.pdf".into())).await.unwrap();
+    assert_eq!((a.kind, a.mime.as_str(), a.name.as_deref(), a.width, a.seconds), (ArtifactKind::Document, "application/pdf", Some("report.pdf"), None, None));
+    assert!(store.artifacts_dir(&id).join(format!("{}.pdf", a.id)).is_file());
+    assert_eq!(store.artifact_file(&id, &a.id).await.unwrap().0, pdf, "not re-encoded");
+    assert_eq!(a.marker(), format!("::artifact{{id=\"{}\" kind=\"document\" bytes=\"{}\"}}", a.id, pdf.len()));
+    let mut big = b"%PDF-1.7\n".to_vec();
+    big.resize(MAX_PDF_BYTES + 1, 0);
+    assert!(matches!(store.put_artifact(&id, big, MadeBy::upload(), None, None).await, Err(ArtifactError::TooLarge(_, 40))));
+}

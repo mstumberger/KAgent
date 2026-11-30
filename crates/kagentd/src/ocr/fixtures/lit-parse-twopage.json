@@ -1,0 +1,261 @@
+{
+  "total_pages": 2,
+  "pages": [
+    {
+      "page": 1,
+      "width": 612.0,
+      "height": 792.0,
+      "text": "Quarterly report: the invoice total is 1234 euro",
+      "text_items": [
+        {
+          "text": "Quarterly report: the invoice total is 1234 euro",
+          "x": 72.0,
+          "y": 74.98999,
+          "width": 365.16592,
+          "height": 21.041992,
+          "font_name": "Helvetica",
+          "font_size": 18.0,
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "width": 612.0,
+      "height": 792.0,
+      "text": "$ 1s -la ≈/projects\ntotal 48\ndrwcr-xr-x 6 user user 4096 Nov 27 09:14\ndrwxr-xr-X 31 user User 4096 Nov 28 18:02\n-rw-r--r-   1 user User  612 Nov 20 11:31 Cargo.tomL\n-rW-r--     1 user user  1843 Nov 26 16:45 README.md\ndrwxr-xr-x    user user  4096 Nov 22 08:12 src\n$ git status short\nM src/main.rs\n2? notes.txt\n$ cargo test\nCompiling demo v0.3.1 (/home/user/projects/demo)",
+      "text_items": [
+        {
+          "text": "$ 1s -la ≈/projects",
+          "x": 58.600956,
+          "y": 156.1725,
+          "width": 151.52884,
+          "height": 17.324999,
+          "font_name": "OCR",
+          "font_size": 17.324999,
+          "confidence": 0.926
+        },
+        {
+          "text": "total 48",
+          "x": 61.052883,
+          "y": 176.4675,
+          "width": 61.29808,
+          "height": 12.374999,
+          "font_name": "OCR",
+          "font_size": 12.374999,
+          "confidence": 0.997
+        },
+        {
+          "text": "drwcr-xr-x 6 user user 4096 Nov 27 09:14",
+          "x": 58.35577,
+          "y": 193.545,
+          "width": 323.65384,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.935
+        },
+        {
+          "text": "drwxr-xr-X 31 user",
+          "x": 59.091343,
+          "y": 213.09749,
+          "width": 142.70192,
+          "height": 12.374999,
+          "font_name": "OCR",
+          "font_size": 12.374999,
+          "confidence": 0.862
+        },
+        {
+          "text": "User",
+          "x": 208.90384,
+          "y": 214.82999,
+          "width": 30.403845,
+          "height": 9.9,
+          "font_name": "OCR",
+          "font_size": 9.9,
+          "confidence": 0.836
+        },
+        {
+          "text": "4096 Nov 28 18:02",
+          "x": 246.41827,
+          "y": 211.36499,
+          "width": 134.61057,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.99
+        },
+        {
+          "text": "-rw-r--r-",
+          "x": 61.969013,
+          "y": 229.95894,
+          "width": 66.2905,
+          "height": 13.885646,
+          "font_name": "OCR",
+          "font_size": 11.93298,
+          "confidence": 0.856
+        },
+        {
+          "text": "1 user",
+          "x": 153.98076,
+          "y": 231.65999,
+          "width": 46.096153,
+          "height": 10.889999,
+          "font_name": "OCR",
+          "font_size": 10.889999,
+          "confidence": 0.957
+        },
+        {
+          "text": "User",
+          "x": 207.92307,
+          "y": 232.65,
+          "width": 29.423073,
+          "height": 9.9,
+          "font_name": "OCR",
+          "font_size": 9.9,
+          "confidence": 0.888
+        },
+        {
+          "text": "612 Nov 20 11:31 Cargo.tomL",
+          "x": 253.52882,
+          "y": 229.185,
+          "width": 213.80768,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.947
+        },
+        {
+          "text": "-rW-r--",
+          "x": 62.769226,
+          "y": 250.46999,
+          "width": 60.07211,
+          "height": 9.9,
+          "font_name": "OCR",
+          "font_size": 9.9,
+          "confidence": 0.757
+        },
+        {
+          "text": "1 user",
+          "x": 154.96153,
+          "y": 249.48,
+          "width": 45.11538,
+          "height": 10.889999,
+          "font_name": "OCR",
+          "font_size": 10.889999,
+          "confidence": 0.907
+        },
+        {
+          "text": "user",
+          "x": 208.90384,
+          "y": 250.46999,
+          "width": 30.403845,
+          "height": 9.9,
+          "font_name": "OCR",
+          "font_size": 9.9,
+          "confidence": 0.897
+        },
+        {
+          "text": "1843 Nov 26 16:45 README.md",
+          "x": 246.41827,
+          "y": 247.00499,
+          "width": 213.07211,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.959
+        },
+        {
+          "text": "drwxr-xr-x",
+          "x": 58.355766,
+          "y": 265.815,
+          "width": 81.40384,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.831
+        },
+        {
+          "text": "user user",
+          "x": 166.73076,
+          "y": 268.28998,
+          "width": 73.5577,
+          "height": 9.9,
+          "font_name": "OCR",
+          "font_size": 9.9,
+          "confidence": 0.917
+        },
+        {
+          "text": "4096 Nov 22 08:12 src",
+          "x": 238.18459,
+          "y": 264.06876,
+          "width": 174.87068,
+          "height": 17.989979,
+          "font_name": "OCR",
+          "font_size": 16.782099,
+          "confidence": 0.974
+        },
+        {
+          "text": "$ git status",
+          "x": 60.317303,
+          "y": 283.63498,
+          "width": 94.15384,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.947
+        },
+        {
+          "text": "short",
+          "x": 174.08653,
+          "y": 283.63498,
+          "width": 44.13461,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.997
+        },
+        {
+          "text": "M src/main.rs",
+          "x": 64.24038,
+          "y": 301.455,
+          "width": 105.92307,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.98
+        },
+        {
+          "text": "2? notes.txt",
+          "x": 61.298073,
+          "y": 319.275,
+          "width": 93.173065,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.93
+        },
+        {
+          "text": "$ cargo test",
+          "x": 58.355766,
+          "y": 338.085,
+          "width": 96.11537,
+          "height": 14.849999,
+          "font_name": "OCR",
+          "font_size": 14.849999,
+          "confidence": 0.982
+        },
+        {
+          "text": "Compiling demo v0.3.1 (/home/user/projects/demo)",
+          "x": 81.158646,
+          "y": 354.1725,
+          "width": 378.08652,
+          "height": 17.324999,
+          "font_name": "OCR",
+          "font_size": 17.324999,
+          "confidence": 0.99
+        }
+      ]
+    }
+  ]
+}
