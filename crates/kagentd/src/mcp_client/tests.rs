@@ -46,6 +46,7 @@ pub(crate) fn rig_with(servers: Vec<ServerConfig>, limits: Limits, daemon_env: V
         events: events.clone(),
         master: Arc::new(|| true),
         redact: None,
+        admit: Arc::new(super::connect::Open),
         limits,
     });
     Rig { _dir: dir, mcp, events }

@@ -2,15 +2,23 @@
 //! protocol, the limits, and the state the page shows. The tools they offer to the model are in `tools.rs`.
 
 pub mod config;
+pub mod connect;
 pub mod http;
+pub mod http_wire;
 pub mod process;
 pub mod proto;
 pub mod remote;
 mod run;
 pub mod session;
+pub mod sse_pump;
 pub mod tools;
 pub mod untrusted;
 mod view;
+pub mod wire;
+#[cfg(test)]
+mod http_fake;
+#[cfg(test)]
+mod http_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -73,6 +81,8 @@ pub struct Deps {
     /// `settings.mcp.enabled`.
     pub master: Arc<dyn Fn() -> bool + Send + Sync>,
     pub redact: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
+    /// The rules about where a server at an address may be reached (`connect::Open` has none).
+    pub admit: Arc<dyn http_wire::Admit>,
     pub limits: Limits,
 }
 
