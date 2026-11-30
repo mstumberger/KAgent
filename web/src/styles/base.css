@@ -29,6 +29,9 @@
   --radius-m: 12px;
   --radius-l: 18px;
   --font: "Sora Variable", "Sora", system-ui, sans-serif;
+  /* translucent bars without a blur behind them (shell.md section 10.5): the blur was recomputed on every resize */
+  --bar-bg: rgba(18, 26, 46, 0.72);
+  --composer-bg: rgba(18, 26, 46, 0.7);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -43,6 +46,8 @@
   --signal: #c77a00;
   --ok: #0f9a6c;
   --bad: #d63451;
+  --bar-bg: rgba(255, 255, 255, 0.8);
+  --composer-bg: #ffffff;
   --accent-text: #ffffff;
   color-scheme: light;
 }

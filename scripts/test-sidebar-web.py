@@ -30,8 +30,23 @@ CFG = dict(sessions=SESSIONS, dirs=[KA, OT, EX], alerts=3, running=["s2"],
            projects=[{"path": KA, "name": "KAgent", "agentsMd": True}, {"path": OT, "name": "other", "agentsMd": False}])
 
 MODE = lambda: json.loads(daemon("GET", "/api/state")[1])["settings"]["permissionMode"]
-THINGS = "(() => [...document.querySelector('header').children].map(c => c.id === 'sidebar-toggle' ? 'toggle' : c.classList.contains('logo') ? 'logo:' + c.textContent.trim() : c.classList.contains('nav-buttons') ? 'nav' : c.classList.contains('spacer') ? 'spacer' : c.classList.contains('notice') ? 'notice' : c.classList.contains('voice-chip') ? 'voice' : c.classList.contains('win-controls') ? 'window' : c.textContent.trim()))()"
-DESCRIBE = "(() => { const a = document.activeElement; return a.id === 'sidebar-toggle' ? 'toggle' : a.closest('.voice-chip') ? 'voice:' + a.textContent.trim() : a.closest('.win-controls') ? 'window:' + a.getAttribute('aria-label') : a.classList.contains('sb-new') ? 'new' : a.textContent.trim() || a.getAttribute('aria-label'); })()"
+# The top of the sidebar (shell.md section 10.2): what its top bar and its status row hold, in order.
+KIND = "(c => c.id === 'sidebar-toggle' ? 'toggle' : c.classList.contains('nav-buttons') ? 'nav' : c.classList.contains('sb-win') ? 'window' : c.classList.contains('voice-chip') ? 'voice' : c.textContent.trim())"
+BAR = f"[...document.querySelector('aside#sidebar .sb-bar').children].map({KIND})"
+STATUS = f"[...document.querySelector('aside#sidebar .sb-status').children].map({KIND})"
+DESCRIBE = "(() => { const a = document.activeElement; return a.id === 'sidebar-toggle' ? 'toggle' : a.closest('.voice-chip') ? 'voice:' + (a.textContent.trim() || a.getAttribute('aria-label')) : a.closest('.sb-win') ? 'window:' + a.getAttribute('aria-label') : a.classList.contains('sb-new') ? 'new' : a.textContent.trim() || a.getAttribute('aria-label'); })()"
+NO_TITLE_BAR = "!document.querySelector('.app > header, header.app-titlebar, .win-controls, .resize-grip, .rz')"
+
+
+def window_calls(method, path, body):
+    """The window routes of the daemon, recorded (the stand-in has none of its own)."""
+    if path in ("/api/ui/window", "/api/ui/frame") and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body)}")
+        return 200, {"ok": True}
+    return None
+
+
+lib.ROUTES.append(window_calls)
 
 VIEWS = ["Voice", "Tasks", "Tickets", "Time", "Runs", "Alerts", "Changes", "Security", "System", "Settings"]
 HEADINGS = "[...document.querySelectorAll('.sb-list .sb-section .sb-section-name')].map(e => e.textContent)"
@@ -85,8 +100,8 @@ async def main():
             t = f"1200x820 {theme}"
             await open_page(theme)
             await page.shot(f"full-{theme}")
-            results[f"{t}: the header has no tab row"] = await page.js("(() => { const h = document.querySelector('header'); return !h.querySelector('nav') && ![...h.querySelectorAll('button')].some(b => ['chat','voice','tasks','alerts','changes','security','system','settings'].includes(b.textContent.trim().toLowerCase())); })()")
-            results[f"{t}: the sidebar is 240 px wide, under the header, beside main"] = await page.js("(() => { const a = document.querySelector('aside.sidebar'), r = a.getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return a.id === 'sidebar' && Math.round(r.width) === 240 && Math.round(r.top) === Math.round(h.bottom) && Math.round(m.left) === Math.round(r.right); })()")
+            results[f"{t}: there is no title bar: the toggle is the sidebar's first control (v0.0.3, the system frame)"] = await page.js(NO_TITLE_BAR) and await page.js("document.querySelector('aside#sidebar .sb-bar').firstElementChild.id === 'sidebar-toggle'")
+            results[f"{t}: the sidebar is 240 px wide, from the top of the window, beside main"] = await page.js("(() => { const a = document.querySelector('aside.sidebar'), r = a.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return a.id === 'sidebar' && Math.round(r.width) === 240 && Math.round(r.top) === 0 && Math.round(m.top) === 0 && Math.round(m.left) === Math.round(r.right); })()")
             names = await page.js("[...document.querySelectorAll('.sb-nav .sb-nav-item')].map(b => b.textContent.replace(/\\d+$/, '').trim())")
             results[f"{t}: the ten views are listed (Tickets, Time and Runs joined in v0.0.3) in order"] = names == VIEWS
             results[f"{t}: the badge of Alerts says 3"] = await page.js("document.querySelector('.sb-nav .sb-badge').textContent === '3' && document.querySelector('.sb-nav .sb-badge').closest('button').textContent.startsWith('Alerts')")
@@ -277,43 +292,43 @@ async def main():
         for theme in ("dark", "light"):
             t = f"700x500 {theme}"
             await open_page(theme)
-            results[f"{t}: no sidebar is drawn, and the chat has the width"] = await page.js("!document.querySelector('aside.sidebar')") and await page.js("document.querySelector('main').getBoundingClientRect().left === 0")
-            results[f"{t}: the toggle says it is collapsed and controls the sidebar"] = await page.js("(() => { const b = document.querySelector('#sidebar-toggle'); return b.getAttribute('aria-expanded') === 'false' && b.getAttribute('aria-controls') === 'sidebar' && b.getAttribute('aria-label') === 'Toggle the sidebar'; })()")
+            results[f"{t}: the rail is drawn (48 px, with the toggle, Back and Forward), and the chat has the rest"] = await page.js("(() => { const a = document.querySelector('aside#sidebar'); return a.classList.contains('rail') && Math.round(a.getBoundingClientRect().width) === 48 && !!a.querySelector('#sidebar-toggle') && !!a.querySelector('#nav-back') && !!a.querySelector('#nav-forward') && Math.round(document.querySelector('main').getBoundingClientRect().left) === 48 && !document.querySelector('aside.drawer'); })()")
+            results[f"{t}: the toggle says it is collapsed and controls the drawer"] = await page.js("(() => { const b = document.querySelector('#sidebar-toggle'); return b.getAttribute('aria-expanded') === 'false' && b.getAttribute('aria-controls') === 'sidebar-drawer' && b.getAttribute('aria-label') === 'Toggle the sidebar'; })()")
             await page.click("#sidebar-toggle")
             await page.until("!!document.querySelector('aside.sidebar.drawer')", "the drawer")
             await asyncio.sleep(0.2)
             await page.shot(f"drawer-{theme}")
-            results[f"{t}: the toggle opens the drawer over the content, under the header"] = await page.js("(() => { const d = document.querySelector('aside.drawer'), r = d.getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect(), sh = document.querySelector('.shell').getBoundingClientRect(); return getComputedStyle(d).position === 'absolute' && r.left === 0 && Math.round(r.top) === Math.round(sh.top) && Math.round(r.top) === Math.round(h.bottom) && Math.round(r.width) === 280 && getComputedStyle(d).zIndex === '15' && d.parentElement.classList.contains('shell') && document.querySelector('#sidebar-toggle').getAttribute('aria-expanded') === 'true'; })()")
-            results[f"{t}: a scrim covers the rest of the shell"] = await page.js("(() => { const s = document.querySelector('.sidebar-scrim'), sh = document.querySelector('.shell').getBoundingClientRect(), r = s.getBoundingClientRect(); return !!s && Math.round(r.width) === Math.round(sh.width) && Math.round(r.height) === Math.round(sh.height) && getComputedStyle(s).zIndex === '14'; })()")
+            results[f"{t}: the toggle opens the drawer over the content, beside the rail, from the top"] = await page.js("(() => { const d = document.querySelector('aside.drawer'), r = d.getBoundingClientRect(), sh = document.querySelector('.shell').getBoundingClientRect(); return d.id === 'sidebar-drawer' && getComputedStyle(d).position === 'absolute' && Math.round(r.left) === 48 && Math.round(r.top) === Math.round(sh.top) && Math.round(r.top) === 0 && Math.round(r.width) === 280 && getComputedStyle(d).zIndex === '15' && d.parentElement.classList.contains('shell') && document.querySelector('#sidebar-toggle').getAttribute('aria-expanded') === 'true'; })()")
+            results[f"{t}: a scrim covers the rest of the shell, not the rail"] = await page.js("(() => { const s = document.querySelector('.sidebar-scrim'), sh = document.querySelector('.shell').getBoundingClientRect(), r = s.getBoundingClientRect(); return !!s && Math.round(r.left) === 48 && Math.round(r.width) === Math.round(sh.width) - 48 && Math.round(r.height) === Math.round(sh.height) && getComputedStyle(s).zIndex === '14'; })()")
             results[f"{t}: the focus moved into the drawer"] = await page.js("document.querySelector('aside.drawer').contains(document.activeElement)")
             await page.key("Escape", "Escape", 27)
-            results[f"{t}: Escape closes it and the focus is on the toggle"] = await page.js("!document.querySelector('aside.sidebar') && document.activeElement === document.querySelector('#sidebar-toggle')")
+            results[f"{t}: Escape closes it and the focus is on the toggle"] = await page.js("!document.querySelector('aside.drawer') && document.activeElement === document.querySelector('#sidebar-toggle')")
             await page.click("#sidebar-toggle")
             await page.until("!!document.querySelector('aside.drawer')", "the drawer again")
             await page.mouse("mousePressed", 650, 300)
             await page.mouse("mouseReleased", 650, 300)
             await asyncio.sleep(0.2)
-            results[f"{t}: a click on the scrim closes it and the focus is on the toggle"] = await page.js("!document.querySelector('aside.sidebar') && document.activeElement === document.querySelector('#sidebar-toggle')")
+            results[f"{t}: a click on the scrim closes it and the focus is on the toggle"] = await page.js("!document.querySelector('aside.drawer') && document.activeElement === document.querySelector('#sidebar-toggle')")
             await page.click("#sidebar-toggle")
             await page.until("!!document.querySelector('aside.drawer')", "the drawer a third time")
             await page.click("#sidebar-toggle")
-            results[f"{t}: the toggle closes it"] = await page.js("!document.querySelector('aside.sidebar')")
+            results[f"{t}: the toggle closes it"] = await page.js("!document.querySelector('aside.drawer')")
             await page.click("#sidebar-toggle")
             await page.until("!!document.querySelector('aside.drawer')", "the drawer a fourth time")
             await page.js(f"{row('Unit tests for the loop')}.querySelector('.sb-row-main').click()")
             await asyncio.sleep(0.4)
-            results[f"{t}: a row opens its session and closes the drawer"] = await page.js("!document.querySelector('aside.sidebar')") and "s2" in opened()
+            results[f"{t}: a row opens its session and closes the drawer"] = await page.js("!document.querySelector('aside.drawer')") and "s2" in opened()
             await page.click("#sidebar-toggle")
             await page.until("!!document.querySelector('aside.drawer')", "the drawer a fifth time")
             await page.js("[...document.querySelectorAll('.sb-nav-item')].find(b => b.textContent.startsWith('Alerts')).click()")
             await asyncio.sleep(0.3)
-            results[f"{t}: a view opens and closes the drawer"] = await page.js("!document.querySelector('aside.sidebar')") and await page.js("!!document.querySelector('header')")
+            results[f"{t}: a view opens and closes the drawer, the rail stays"] = await page.js("!document.querySelector('aside.drawer')") and await page.js("!!document.querySelector('aside#sidebar.rail')")
             results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
         # the rail is remembered but a drawer shows the full sidebar
         await open_page("dark", prefs={"view": "projects", "collapsed": True, "closed": []})
         await page.click("#sidebar-toggle")
         await page.until("!!document.querySelector('aside.drawer')", "the drawer with a remembered rail")
-        results["700x500: a remembered rail does not shrink the drawer"] = await page.js("!document.querySelector('.rail') && !!document.querySelector('.sb-list')")
+        results["700x500: a remembered rail does not shrink the drawer"] = await page.js("!document.querySelector('aside.drawer.rail') && !!document.querySelector('aside.drawer .sb-list')")
         await env.size(1200, 820)
         await asyncio.sleep(0.4)
         results["700x500 to 1200x820: the drawer closes and the remembered rail applies again"] = await page.js("!!document.querySelector('aside.sidebar.inline.rail') && !document.querySelector('.drawer') && !document.querySelector('.sidebar-scrim')")
@@ -327,24 +342,23 @@ async def main():
             await page.click(".mic-btn")
             await page.until("!!document.querySelector('.voice-chip')", "the voice chip")
             await page.shot(f"titlebar-{theme}")
-            results[f"{t}: the title bar is 36 px high and drags the window"] = await page.js("Math.round(document.querySelector('header').getBoundingClientRect().height) === 36 && document.querySelector('header').classList.contains('app-titlebar')")
-            results[f"{t}: the header holds exactly the toggle, Back and Forward, KAgent, Stop all and the voice chip (the window controls follow the sidebar in the DOM)"] = await page.js(THINGS) == ["toggle", "nav", "logo:KAgent", "spacer", "Stop all", "voice"]
-            results[f"{t}: the header has no select, no nav, no theme button and no permission picker"] = await page.js("(() => { const h = document.querySelector('header'); return !h.querySelector('select, nav, .perm, [aria-label*=theme i], [aria-label*=permission i]'); })()")
-            results[f"{t}: every control of the header has a name"] = await page.js("[...document.querySelectorAll('header button, .win-controls button')].every(b => b.textContent.trim() || b.getAttribute('aria-label'))")
+            results[f"{t}: no title bar, no resize edges, no corner grip, no rounded clip (the system frame)"] = await page.js(NO_TITLE_BAR) and await page.js("getComputedStyle(document.querySelector('.app')).borderTopLeftRadius === '0px' && getComputedStyle(document.body).borderTopLeftRadius === '0px'")
+            results[f"{t}: the sidebar's top bar holds the toggle, Back and Forward and the window buttons; its status row Stop all and the voice chip"] = await page.js(BAR) == ["toggle", "nav", "window"] and await page.js(STATUS) == ["Stop all", "voice"]
+            results[f"{t}: the window buttons are Shrink to widget and Hide to tray (maximize is the frame's)"] = await page.js("[...document.querySelectorAll('.sb-win button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Hide to tray"
+            results[f"{t}: the top bar and the status row have no select, no nav, no theme button and no permission picker"] = await page.js("(() => [...document.querySelectorAll('aside#sidebar .sb-bar, aside#sidebar .sb-status')].every(h => !h.querySelector('select, nav, .perm, [aria-label*=theme i], [aria-label*=permission i]')))()")
+            results[f"{t}: every control of the top bar and the status row has a name"] = await page.js("[...document.querySelectorAll('.sb-bar button, .sb-status button')].every(b => b.textContent.trim() || b.getAttribute('aria-label'))")
             await page.js("document.querySelector('#sidebar-toggle').focus()")
             seen = [await page.js(DESCRIBE)]
-            for _ in range(12):
+            for _ in range(14):
                 await page.key("Tab", "Tab", 9)
                 seen.append(await page.js(DESCRIBE))
                 if seen[-1] == "new":
                     break
-            results[f"{t}: the keyboard order is the toggle, Back (enabled: the mic opened the voice view), Stop all, the voice chip, then the sidebar"] = seen == ["toggle", "Back", "Stop all", "voice:connecting", "voice:mute", "voice:end", "new"]
-            # v0.0.3 A6: the window controls come last in the tab order, and are drawn at the right end of the title bar
-            results[f"{t}: the window controls follow the sidebar and the view in the DOM (last in the tab order)"] = await page.js("(() => { const w = document.querySelector('.win-controls'), f = document.querySelector('aside.sidebar'), m = document.querySelector('main'); return !document.querySelector('header .win-controls') && !!(f.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(m.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); })()")
-            await page.js("document.querySelector('.win-btn').focus()")
-            await page.key("Tab", "Tab", 9, 8)
-            results[f"{t}: Shift+Tab from the first window control goes back into the page, not to the header"] = await page.js("!document.activeElement.closest('header') && !document.activeElement.closest('.win-controls')")
-            results[f"{t}: the controls are still at the right end of the title bar and the chips do not run under them"] = await page.js("(() => { const h = document.querySelector('header').getBoundingClientRect(), w = document.querySelector('.win-controls').getBoundingClientRect(), v = document.querySelector('.voice-chip').getBoundingClientRect(); return w.top >= h.top && w.bottom <= h.bottom && Math.round(h.right - w.right) <= 12 && v.right <= w.left; })()")
+            results[f"{t}: the keyboard order is the toggle, Back (enabled: the mic opened the voice view), the window buttons, Stop all, the voice chip, then New session"] = seen == ["toggle", "Back", "window:Shrink to widget", "window:Hide to tray", "Stop all", "voice:connecting", "voice:mute", "voice:end", "new"]
+            results[f"{t}: the chips and the window buttons stay inside the sidebar"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(); return [...document.querySelectorAll('.sb-bar button, .sb-status button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= a.left && r.right <= a.right + 0.5; }); })()")
+            await page.click(".sb-win [aria-label='Hide to tray']")
+            await asyncio.sleep(0.3)
+            results[f"{t}: Hide to tray asks the daemon to hide the window"] = 'POST /api/ui/window {"mode": "hidden"}' in calls()
             # the foot
             results[f"{t}: the foot is above Settings, the last view, below System"] = await page.js("(() => { const kids = [...document.querySelector('.sb-nav').children]; const foot = kids.findIndex(k => k.classList.contains('sb-foot')); return foot === kids.length - 2 && kids[kids.length - 1].textContent.trim() === 'Settings' && kids[foot - 1].textContent.trim() === 'System'; })()")
             results[f"{t}: the permission row is full width with its dot and the name of the mode"] = await page.js("(() => { const b = document.querySelector('.sb-perm'), f = document.querySelector('.sb-foot'); return b.querySelector('.perm-dot') && b.textContent.trim() === 'Ask' && b.getAttribute('aria-label') === 'Permission level: Ask' && b.getBoundingClientRect().width > f.getBoundingClientRect().width - 60; })()")
@@ -392,10 +406,22 @@ async def main():
             await page.click(".sb-theme")
             results[f"{t}: the theme icon works in the rail"] = await page.js("document.documentElement.dataset.themePref") != before
             await page.shot(f"rail-foot-{theme}")
+        # the top of the rail in the app window, with the voice chip (shell.md section 10.2)
+        for theme in ("dark", "light"):
+            t = f"1200x820 rail {theme}"
+            await open_page(theme, query="?app", prefs={"view": "projects", "collapsed": True, "closed": []})
+            await page.click(".mic-btn")
+            await page.until("!!document.querySelector('.voice-chip')", "the voice chip in the rail")
+            await page.shot(f"rail-top-{theme}")
+            results[f"{t}: the rail's top bar is a column: toggle, Back, Forward, Shrink, Hide"] = await page.js("[...document.querySelectorAll('aside#sidebar .sb-bar button')].map(b => b.getAttribute('aria-label')).join()") == "Toggle the sidebar,Back,Forward,Shrink to widget,Hide to tray" and await page.js("(() => { const b = [...document.querySelectorAll('aside#sidebar .sb-bar button')].map(x => x.getBoundingClientRect()); return b.every((r, i) => i === 0 || r.top >= b[i - 1].bottom - 0.5); })()")
+            results[f"{t}: Stop all and the voice chip are icon buttons with names, inside the rail"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(); const bs = [...document.querySelectorAll('aside#sidebar .sb-status button')]; return bs.map(b => b.getAttribute('aria-label')).join() === 'Stop all,Voice session: connecting,mute,end' && bs.every(b => !b.textContent.trim() && b.title && b.getBoundingClientRect().right <= a.right + 0.5); })()")
+            await page.click(".sb-win [aria-label='Shrink to widget']")
+            await page.until("!!document.querySelector('.widget-status')", "the widget")
+            results[f"{t}: Shrink to widget switches the layout and asks the daemon for the widget"] = 'POST /api/ui/window {"mode": "compact"}' in calls()
         # the narrow window: the title bar still holds its things, and the drawer has the foot
         await env.size(700, 500)
         await open_page("dark")
-        results["700x500: the title bar is 36 px high"] = await page.js("Math.round(document.querySelector('header').getBoundingClientRect().height) === 36")
+        results["700x500: no title bar; the rail holds the toggle and Back and Forward"] = await page.js(NO_TITLE_BAR) and await page.js("!!document.querySelector('aside#sidebar.rail #sidebar-toggle') && !!document.querySelector('aside#sidebar.rail #nav-back')")
         await page.click("#sidebar-toggle")
         await page.until("!!document.querySelector('aside.drawer')", "the drawer")
         results["700x500: the drawer has the permission row and the theme button above Settings"] = await page.js("!!document.querySelector('aside.drawer .sb-foot .sb-perm') && !!document.querySelector('aside.drawer .sb-foot .sb-theme')")
@@ -436,11 +462,11 @@ async def main():
             await page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
             await page.until("!!document.querySelector('.sheet')", "the sheet again")
             await page.js("[...document.querySelectorAll('.sheet .sb-nav-item')].find(b => b.textContent.startsWith('Tasks')).click()")
-            await page.until("!!document.querySelector('header')", "the full layout")
+            await page.until("!!document.querySelector('aside#sidebar')", "the full layout")
             # (the window is 340 px wide here, so the full layout keeps its sidebar in the drawer)
             await page.click("#sidebar-toggle")
             await page.until("!!document.querySelector('aside.drawer')", "the drawer of the full layout")
-            results[f"{t}: a view expands the window into the full layout and opens it"] = await page.js("!document.querySelector('.widget') && document.querySelector('.sb-nav-item[aria-current=page]').textContent.trim() === 'Tasks'")
+            results[f"{t}: a view expands the window into the full layout and opens it"] = await page.js("!document.querySelector('.widget') && document.querySelector('aside.drawer .sb-nav-item[aria-current=page]').textContent.trim() === 'Tasks' && document.querySelector('aside#sidebar .sb-nav-item[aria-current=page]').title === 'Tasks'")
         await env.size(340, 460)
         await page.send("Page.navigate", url="about:blank")
         # The 400s of the folder routes are the refusals the checks above asked for.

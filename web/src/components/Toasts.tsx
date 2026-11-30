@@ -1,5 +1,5 @@
-// The stack of notices (notices.md section 2): top right under the title bar, at the top of
-// the widget. An error stays until closed; an info or a recovery goes after 6 s; the same
+// The stack of notices (notices.md section 2): top right of the full window (it has the system frame and no
+// title bar of its own since 2026-11-30, shell.md section 10.2), at the top of the widget. An error stays until closed; an info or a recovery goes after 6 s; the same
 // key is one toast with a count. Escape closes the focused one.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./Icon";
@@ -127,14 +127,7 @@ export default function Toasts({ compact = false }: { compact?: boolean }) {
   const s = useStore();
   countRender("Toasts");
   const [all, setAll] = useState(false);
-  const [top, setTop] = useState(8);
-  // Under the title bar of the full window; at the top of the widget (which has none).
-  useLayoutEffect(() => {
-    const place = () => setTop(Math.round((document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + 8));
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [compact]);
+  const top = compact ? 8 : 12;
   if (toasts.length === 0) return null;
   const folded = all ? 0 : Math.max(0, toasts.length - SHOWN);
   const shown = toasts.slice(0, toasts.length - folded);

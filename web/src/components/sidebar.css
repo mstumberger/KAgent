@@ -25,9 +25,10 @@ aside.sidebar.inline.rail {
   flex-basis: 48px;
   width: 48px;
 }
+/* beside the rail, which keeps the toggle (shell.md section 10.2) */
 aside.sidebar.drawer {
   position: absolute;
-  left: 0;
+  left: 48px;
   top: 0;
   bottom: 0;
   width: min(280px, 85vw);
@@ -36,7 +37,7 @@ aside.sidebar.drawer {
 }
 .sidebar-scrim {
   position: absolute;
-  inset: 0;
+  inset: 0 0 0 48px;
   z-index: 14;
   background: rgba(5, 8, 18, 0.5);
 }
@@ -349,7 +350,7 @@ aside.sidebar.rail .sb-nav-item {
 aside.sidebar.rail .sb-badge {
   position: absolute;
   top: 0;
-  right: -2px;
+  right: 0;
   min-width: 14px;
   padding: 0 3px;
   font-size: 9.5px;

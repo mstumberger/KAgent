@@ -3,7 +3,7 @@
 
 The mock and the page driver are picker_web_lib.py; this suite adds the `/api/tracker` routes to it (its `ROUTES` hook), so no daemon is asked and
 nothing is recorded. The window's event stream is its FAKE_WS: a check feeds the page a `trackerChanged` event (`window.__emit`), as the daemon does.
-Checks: the title bar chip (tracking, paused, hidden when off or outside the hours, in every view, no way to close it), its popover (Pause,
+Checks: the chip in the sidebar's status row (the title bar until 2026-11-30) (tracking, paused, hidden when off or outside the hours, in every view, no way to close it), its popover (Pause,
 Resume, Forget), the page Settings -> Time tracker (the switch, the state and the session line, the hours, the lists, retention, Delete everything
 after a confirmation) and Today (blocks, their activities, deleting one). Dark and light at 1200x820, the widget at 340x460, the page at 700x500;
 screenshots go to /tmp/kagent-v003-tracker-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and
@@ -142,7 +142,7 @@ async def chip_checks(env, results, theme):
     t = f"{theme}/1200x820"
     await open_page(env, theme, 1200, 820, settings={"enabled": True})
     await page.until(f"!!document.querySelector('{CHIP}')", "the chip from GET /api/tracker")
-    results[f"{t}: the chip is in the title bar, a clock and the word tracking"] = await page.js(f"(() => {{ const c = document.querySelector('{CHIP}'); return !!c.closest('header') && !!c.querySelector('svg') && {LABEL} === 'tracking' && c.dataset.state === 'tracking'; }})()")
+    results[f"{t}: the chip is in the sidebar's status row, a clock and the word tracking"] = await page.js(f"(() => {{ const c = document.querySelector('{CHIP}'); return !!c.closest('aside#sidebar .sb-status') && !!c.querySelector('svg') && {LABEL} === 'tracking' && c.dataset.state === 'tracking'; }})()")
     results[f"{t}: it is named for a screen reader"] = await page.js(f"document.querySelector('{CHIP} button').getAttribute('aria-label').startsWith('Time tracker: tracking time')")
     await page.click(f"{CHIP} button")
     pop = await page.js(f"document.querySelector('{POP}').innerText")
