@@ -1,7 +1,8 @@
 // One server: its state, its command, its tools with the two switches, its log (mcp-client.md sections 4, 5 and 7).
 import { useState } from "react";
 import { Badge, GroupCard, Toggle, type BadgeTone } from "../ui";
-import type { McpServer, McpTool, ServerState } from "./api";
+import { asJson, mcpApi, type BulkChange, type BulkWhich, type McpServer, type McpTool, type ServerState, type TestResult } from "./api";
+import Bulk from "./Bulk";
 
 const TONE: Record<ServerState, BadgeTone> = { off: "neutral", idle: "neutral", starting: "accent", running: "ok", failed: "bad" };
 const WORD: Record<ServerState, string> = { off: "off", idle: "stopped", starting: "starting", running: "running", failed: "failed" };
@@ -41,8 +42,46 @@ function ToolRow({ server, tool, busy, onChange }: { server: string; tool: McpTo
   );
 }
 
-export default function ServerCard({ server, busy, onEnabled, onRestart, onRemove, onTool }: { server: McpServer; busy: boolean; onEnabled: (on: boolean) => void; onRestart: () => void; onRemove: () => void; onTool: (tool: string, body: { enabled?: boolean; readOnly?: boolean }) => void }) {
+interface Props {
+  server: McpServer;
+  busy: boolean;
+  onEnabled: (on: boolean) => void;
+  onRestart: () => void;
+  onRemove: () => void;
+  onTool: (tool: string, body: { enabled?: boolean; readOnly?: boolean }) => void;
+  onBulkList: (which: BulkWhich) => Promise<BulkChange[]>;
+  onBulkApply: (which: BulkWhich) => Promise<void>;
+}
+
+export default function ServerCard({ server, busy, onEnabled, onRestart, onRemove, onTool, onBulkList, onBulkApply }: Props) {
   const [log, setLog] = useState(false);
+  const [json, setJson] = useState(false);
+  const [copied, setCopied] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<TestResult | null>(null);
+  const remote = server.type === "http";
+  const test = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      setResult(await mcpApi.test({ name: server.name }));
+    } catch (e) {
+      setResult({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
+  const copy = () => {
+    setJson(true);
+    try {
+      void navigator.clipboard.writeText(asJson(server)).then(
+        () => setCopied("Copied. Every secret is <token>."),
+        () => setCopied("Select the text and copy it. Every secret is <token>."),
+      );
+    } catch {
+      setCopied("Select the text and copy it. Every secret is <token>.");
+    }
+  };
   return (
     <GroupCard>
       <section data-server={server.name} data-state={server.state}>
@@ -51,8 +90,16 @@ export default function ServerCard({ server, busy, onEnabled, onRestart, onRemov
           <Badge tone={TONE[server.state]}>{WORD[server.state]}</Badge>
           <div className="mcp-actions">
             <Toggle checked={server.enabled} disabled={busy} title={`${server.name} on or off`} onChange={onEnabled} />
+            {remote && (
+              <button type="button" disabled={busy || testing} onClick={() => void test()}>
+                {testing ? "Testing..." : "Test"}
+              </button>
+            )}
             <button type="button" disabled={busy || !server.enabled} onClick={onRestart}>
-              Restart
+              {remote ? "Reconnect" : "Restart"}
+            </button>
+            <button type="button" disabled={busy} onClick={copy}>
+              Copy as JSON
             </button>
             <button type="button" disabled={busy} onClick={() => setLog(!log)}>
               {log ? "Hide log" : "Log"}
@@ -62,15 +109,38 @@ export default function ServerCard({ server, busy, onEnabled, onRestart, onRemov
             </button>
           </div>
         </div>
-        <code className="mcp-cmd">{[server.command, ...server.args].join(" ")}</code>
-        <div className="hint">
-          Folder: {server.cwd || "your home folder"}. Variables: {server.env.length ? server.env.join(", ") : "none"}.
-        </div>
+        {remote ? (
+          <>
+            <code className="mcp-cmd">{server.url}</code>
+            <div className="hint">
+              Headers: {server.headers?.length ? server.headers.map((h) => `${h} <set>`).join(", ") : "none"}.{server.local ? " On my network." : ""}
+            </div>
+          </>
+        ) : (
+          <>
+            <code className="mcp-cmd">{[server.command, ...server.args].join(" ")}</code>
+            <div className="hint">
+              Folder: {server.cwd || "your home folder"}. Variables: {server.env.length ? server.env.join(", ") : "none"}.
+            </div>
+          </>
+        )}
+        {result && (
+          <p className={result.ok ? "mcp-test" : "mcp-error"} role={result.ok ? "status" : "alert"} data-test={result.ok ? "ok" : "failed"}>
+            {result.ok ? `Connected: ${result.serverName || "(no name)"} ${result.serverVersion || ""} over ${result.transport}, ${result.tools} tools. Nothing was changed.` : result.error}
+          </p>
+        )}
+        {json && (
+          <>
+            <pre className="mcp-json" aria-label={`${server.name} as JSON`}>{asJson(server)}</pre>
+            {copied && <p className="hint">{copied}</p>}
+          </>
+        )}
         {server.error && (
           <p className="mcp-error" role="alert">
             {server.error}
           </p>
         )}
+        {server.tools.length > 0 && <Bulk server={server.name} busy={busy} count={server.tools.length} onList={onBulkList} onApply={onBulkApply} />}
         {server.tools.length === 0 ? (
           <p className="hint">{server.state === "running" ? "This server lists no tools." : "No tools are listed until the server runs."}</p>
         ) : (

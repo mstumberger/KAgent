@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import type { SectionProps } from "../registry";
 import { Confirm, EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
-import { mcpApi, type McpView, type NewServer } from "../mcp/api";
+import { mcpApi, type BulkWhich, type McpView, type NewRemote, type NewServer } from "../mcp/api";
+import AddRemote from "../mcp/AddRemote";
 import AddServer from "../mcp/AddServer";
+import Paste from "../mcp/Paste";
 import ServerCard from "../mcp/ServerCard";
 import "../mcp/mcp.css";
 
@@ -17,6 +19,7 @@ export default function Mcp({ title, description }: SectionProps) {
   const [loadError, setLoadError] = useState("");
   const [round, setRound] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [kind, setKind] = useState<"program" | "address" | "paste">("program");
   const [working, setWorking] = useState(false);
   const [serverError, setServerError] = useState<string | undefined>(undefined);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -57,7 +60,7 @@ export default function Mcp({ title, description }: SectionProps) {
       setRound((n) => n + 1);
     }
   };
-  const add = async (server: NewServer) => {
+  const add = async (server: NewServer | NewRemote) => {
     setServerError(undefined);
     const failed = await act("Adding", async () => {
       await mcpApi.add(server);
@@ -65,6 +68,14 @@ export default function Mcp({ title, description }: SectionProps) {
     });
     if (failed === null) setAdding(false);
     else setServerError(failed);
+  };
+  const pasted = async (text: string, rename: Record<string, string>): Promise<string | null> => {
+    const failed = await act("Adding", async () => {
+      const r = await mcpApi.pasteConfirm(text, rename);
+      return `Added ${r.added.join(", ")}`;
+    });
+    if (failed === null) setAdding(false);
+    return failed;
   };
   const remove = async () => {
     const name = confirm;
@@ -82,13 +93,13 @@ export default function Mcp({ title, description }: SectionProps) {
       title={title}
       description={description}
       actions={
-        <button className="primary" type="button" disabled={adding} onClick={() => setAdding(true)}>
+        <button className="primary" type="button" disabled={adding} onClick={() => { setKind("program"); setAdding(true); }}>
           Add a server
         </button>
       }
     >
       <p className="mcp-warning" role="note">
-        An MCP server is a program that runs on this computer with your user's rights. What it says about its tools, and what it returns, is untrusted text: KAgent shows it to the model marked as data, and every call goes through the same permission checks as a built-in tool. A tool is treated as changing things until you mark it read-only.
+        An MCP server is a program that runs on this computer with your user's rights, or one at an address that you give a token. What it says about its tools, and what it returns, is untrusted text: KAgent shows it to the model marked as data, and every call goes through the same permission checks as a built-in tool. A tool is treated as changing things until you mark it read-only.
       </p>
       <GroupCard>
         <Row label="Use MCP servers" hint="Off: no server runs and no tool is offered. The agent cannot change this.">
@@ -110,13 +121,28 @@ export default function Mcp({ title, description }: SectionProps) {
       )}
       {adding && (
         <GroupCard title="Add a server">
-          <AddServer busy={working} serverError={serverError} onCancel={() => setAdding(false)} onAdd={(s) => void add(s)} />
+          <div className="mcp-tabs" role="group" aria-label="What to add">
+            {(
+              [
+                ["program", "A program on this machine"],
+                ["address", "A server at an address"],
+                ["paste", "Paste a config"],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setServerError(undefined); }}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {kind === "program" && <AddServer busy={working} serverError={serverError} onCancel={() => setAdding(false)} onAdd={(s) => void add(s)} />}
+          {kind === "address" && <AddRemote busy={working} serverError={serverError} onCancel={() => setAdding(false)} onAdd={(s) => void add(s)} />}
+          {kind === "paste" && <Paste busy={working} onCancel={() => setAdding(false)} onConfirm={pasted} />}
         </GroupCard>
       )}
       {!adding && servers.length === 0 && view && (
         <EmptyState
           title="No MCP servers"
-          hint="An MCP server gives the agent more tools: files of a project, a tracker, a database. KAgent starts it as a local command and talks to it over its standard input and output."
+          hint="An MCP server gives the agent more tools: files of a project, a tracker, a database. KAgent starts it as a local command, or connects to it at an address with a token."
           actions={
             <button className="primary" type="button" onClick={() => setAdding(true)}>
               Add a server
@@ -138,6 +164,13 @@ export default function Mcp({ title, description }: SectionProps) {
             if (!r.ok) throw new Error(r.error ?? "it did not start");
             return `Restarted ${s.name}`;
           })}
+          onBulkList={async (which: BulkWhich) => (await mcpApi.bulk(s.name, which, true)).changed}
+          onBulkApply={async (which: BulkWhich) => {
+            await act(`Switching on tools of ${s.name}`, async () => {
+              const r = await mcpApi.bulk(s.name, which, false);
+              return `Switched on ${r.changed.length} tools of ${s.name}`;
+            });
+          }}
           onRemove={() => setConfirm(s.name)}
           onTool={(tool, body) => void act(`Changing ${tool}`, async () => {
             await mcpApi.setTool(s.name, tool, body);

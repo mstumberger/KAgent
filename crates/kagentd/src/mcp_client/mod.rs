@@ -5,7 +5,10 @@ pub mod address;
 pub mod config;
 pub mod connect;
 pub mod http;
+pub mod http_remote;
 pub mod http_wire;
+pub mod ops;
+pub mod paste;
 pub mod process;
 pub mod proto;
 pub mod remote;
@@ -18,6 +21,8 @@ mod view;
 pub mod wire;
 #[cfg(test)]
 mod http_fake;
+#[cfg(test)]
+mod http_guard_tests;
 #[cfg(test)]
 mod http_safety_tests;
 #[cfg(test)]

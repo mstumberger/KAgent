@@ -23,3 +23,13 @@
   .mcp-actions, .mcp-switches { margin-left: 0; }
   .mcp-changed { grid-template-columns: 1fr; }
 }
+.mcp-header-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.mcp-header-row input { flex: 1 1 0; min-width: 0; }
+.mcp-test { color: var(--ok, inherit); font-size: 13px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.mcp-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.mcp-tabs button[aria-pressed="true"] { border-color: var(--accent, currentColor); font-weight: 600; }
+.mcp-preview { display: flex; flex-direction: column; gap: 10px; }
+.mcp-preview-item, .mcp-bulk-list { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--rim, var(--border, #444)); display: flex; flex-direction: column; gap: 4px; }
+.mcp-bulk { margin: 6px 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.mcp-bulk-item { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; font-size: 12.5px; }
+.mcp-json { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
