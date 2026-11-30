@@ -269,7 +269,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   quotes, after `\` or in a comment. A target that only starts with an allowed name
   (`/dev/nullx`, `/dev/null/../../etc/hosts`) is a path like any other.
 - Fail closed: the text inside `$(...)`, backticks, `<(...)`, a quoted command string of
-  `sh -c`/`bash -c` (any `-c` argument, and the words after `find -exec`), the arguments of
+  `sh -c`/`bash -c` (the `-c` argument, also as `-lc`, of a command that names a shell, or of
+  a root program such as `su -c`; not `grep -c`), the words after `find -exec`, the arguments of
   `eval` and a quoted word used as a program are scanned as commands too. A here-document's
   body is checked as plain text: any `>` followed by an absolute or variable target there is
   destructive. When the text has a `>` anywhere and also an odd construct (process
@@ -277,7 +278,7 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   `$(` or backtick), the command is destructive.
 - Root in the text: a command that would run a program as root is assessed exactly as
   `sudo=true` (privileged, always asks, risk high, never rememberable), so it asks in every
-  mode, `full` included. Root programs: `sudo`, `doas`, `pkexec`, `run0` and `su` (any `su`:
+  mode, `full` included. Root programs: `sudo`, `sudoedit`, `doas`, `pkexec`, `run0` and `su` (any `su`:
   `su -c`, `su root`, `su -`), also as a path (`/usr/bin/sudo`) or quoted. They count at a
   command position: the start of a command, after `;`, `&&`, `||`, `|`, `&`, `(`, `{`,
   `!`, `then`, `do`, `else`, `elif`, `if`, `while`, `until`, after variable assignments
@@ -286,7 +287,9 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   (with their options), and inside every nested command string named above. A here-document
   body counts when any word in it is a root program. The word as an argument is not root:
   `grep sudo /var/log/auth.log`, `echo "use sudo"`, `man sudo`, `which sudo`. The card's
-  reason says why: "the command runs a program as root (sudo): needs your confirmation".
+  reason says why: "the command runs a program as root (sudo): needs your confirmation"
+  (the assessment's `askReason`, used for a privileged call; a call that is also destructive
+  keeps the destructive reason).
   Approved, it runs as written as the owner's user (`bash -c`), not through the root helper:
   `sudo` then asks for its own password or fails without a terminal. The approval's audit
   record keeps the card's reason (`reason`).

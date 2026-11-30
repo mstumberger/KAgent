@@ -127,6 +127,10 @@ pub struct CallAssessment {
     /// is not KAgent's (an MCP server's tool) is never a free call from those places.
     #[serde(default)]
     pub remote_asks: bool,
+    /// Why a privileged call asks, for its card, when the tool knows better than "privileged (root) action"
+    /// (`shell` with `sudo` in the command text, tools.md section 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_reason: Option<String>,
 }
 
 impl CallAssessment {
@@ -143,6 +147,7 @@ impl CallAssessment {
             destructive: contract.destructive,
             ask_first: false,
             remote_asks: false,
+            ask_reason: None,
         }
     }
 
