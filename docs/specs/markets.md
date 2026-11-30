@@ -1,9 +1,9 @@
-# Spec: market watch (F1 to F3, v0.0.3)
+# Spec: market watch (F1 to F4, v0.0.3)
 
 Plan: `plans/market-watch.md` (local, not committed). Owner's wish: news and prices of his own watchlist, classified, told at once or in
 a digest, with the evidence kept. Optional, **off until the owner switches it on, on the screen**. Terms: `GLOSSARY.md`.
-Code: `crates/kagentd/src/markets/`. Stages F4 (the owner's rules, dip and exit statistics, the backtest) and F5 (holdings, exchange keys, the
-economic calendar) are not in this spec.
+Code: `crates/kagentd/src/markets/`. F4 (the owner's rules, dip and exit context, the backtest) is section 13. F5 (holdings, exchange keys, the
+economic calendar) is not in this spec.
 
 ## 1. The boundary (enforced in code, with tests)
 
@@ -191,4 +191,162 @@ off fetches nothing. Web: `scripts/test-markets-web.py`, dark and light.
 
 ## 12. Not in scope
 
-F4 and F5; orders of any kind; any key that can trade; scraping behind a login; price forecasts; holdings and amounts.
+F5; orders of any kind; any key that can trade; scraping behind a login; price forecasts; holdings and amounts.
+
+## 13. The owner's rules, context from history, the backtest (F4)
+
+Plan: `plans/market-watch.md` sections 5 and 7. Code: `rules.rs` (the rule, its text, validation, the file), `measure.rs` (the conditions, pure), `evaluate.rs`
+(when a rule is looked at, the gate, the alert), `backtest.rs` (the walk and its numbers, pure), `context.rs` (the lines of an alert), `rules_http.rs`.
+These are the **owner's** rules about prices, not the urgency table of section 7 (which rates news). KAgent never says buy or sell here: an alert says
+which rule of the owner fired and the numbers.
+
+### 13.1 What history there is, and what a rule cannot express yet
+
+Rules read the stored **daily** candles (`daily`, one row per asset and UTC day, kept for good; Kraken gives up to 720 days, Alpha Vantage 100) and the
+latest quote (kept 48 hours). Nothing else: there is no new data source. So:
+
+- The resolution is a day. A rule has no hour or minute windows (the thresholds of section 5 already watch the hour). A price is a **close**; "high" is
+  the highest daily **close** in the window (not the intraday high), so live evaluation and the backtest read the same numbers.
+- History is as long as the source gave and the daemon has been running: a crypto asset has up to about 2 years at first, a stock about 100 days
+  (about 70 trading days), so "200-day average" on a stock cannot be evaluated yet and says so ("needs 200 days of history; has 98").
+- Not expressible yet: position gain or loss (needs F5 holdings), a trailing stop from the owner's own entry date (`drawdown` with a window is the
+  nearest), intraday rules, rules on two assets, news in a rule, a "3 % from your stop" alert (the list shows how far each rule is; no separate alert).
+- Prices are in the source's quote currency (USD for Kraken and Alpha Vantage); there is no conversion. Days are UTC days. No market hours: a stock has no
+  candle on a weekend or a holiday and that is not a gap.
+
+### 13.2 The rule
+
+Stored in `<config>/market-rules.json` (`{"schemaVersion": 1, "rules": [...]}`, `deny_unknown_fields`, written by write-and-rename), **not** in
+`settings.json`, so the `settings` tool cannot reach it at all. Its state (armed, last fired, last reading) is in the store (`meta`, key `rule:<id>`).
+
+```json
+{"id": "r1", "name": "ETH deep dip", "ticker": "ETH", "condition": "drawdown", "value": 20, "days": 90, "cooldownHours": 24, "enabled": false}
+```
+
+| condition | meaning (the value is `v`, the window `d` days) | `v` | `d` |
+|---|---|---|---|
+| `drawdown` | the price is at least `v` % below the highest close of the last `d` days | 0.5 to 95 | 2 to 400 |
+| `fall` | the price is at least `v` % lower than the close `d` days ago | 0.5 to 95 | 1 to 400 |
+| `rise` | the price is at least `v` % higher than the close `d` days ago | 0.5 to 1000 | 1 to 400 |
+| `price_below` | the price is at or under `v` | above 0 | not used |
+| `price_above` | the price is at or over `v` | above 0 | not used |
+| `below_average` | the price is at least `v` % under the average close of the last `d` days (`v` 0 means just under) | 0 to 95 | 2 to 400 |
+| `above_average` | the price is at least `v` % over that average | 0 to 1000 | 2 to 400 |
+| `volatility_ratio` | the standard deviation of the daily changes of the last `d` days is at least `v` times that of the `d` days before | 1.1 to 20 | 5 to 200 |
+| `volume_ratio` | the volume of the last closed day is at least `v` times the average daily volume of the `d` days before it | 1.1 to 100 | 2 to 200 |
+
+- `name`: the owner's own words, 1 to 60 characters, no control characters. `ticker`: on the watchlist (upper-cased). `cooldownHours`: 1 to 720
+  (default 24). At most 100 rules, 10 per asset.
+- **Off until the owner switches it on.** A rule is created off (a `enabled` in the create body is ignored and said so); an edit of any field switches it off
+  again (what was backtested is what runs); `PUT .../enabled` turns it on. Only the owner's API does any of this (13.8).
+- **Text form** (the tool's ad-hoc backtest, and a line the page shows): `ETH drawdown 20% 90d`, `BTC price_below 50000`, `SOL below_average 0% 200d`,
+  `BTC fall 15% 7d cooldown 48h`, `BTC volatility_ratio 2x 30d`. After the ticker and the condition: the number (`%`, `x` or plain), a window `<n>d`,
+  `cooldown <n>h`, in any order. The text is **typed by the owner or composed by the model from the owner's words**; it is parsed, never executed, and
+  no feed text can reach it (13.7).
+- **Validation sentences** (each refused rule names the field): `give a name of 1 to 60 characters`; `the name has a control character`; `X is not on the
+  watchlist`; `condition: one of drawdown, fall, ...`; `value for drawdown is 0.5 to 95 (percent)`; `days for drawdown is 2 to 400`; `price_below has no
+  window: leave days out`; `cooldown is 1 to 720 hours`; `at most 10 rules for one asset` / `at most 100 rules`; `no rule r9`; and for the text form
+  `read it as: TICKER condition value [Nd] [cooldown Nh]; for example ETH drawdown 20% 90d`.
+
+### 13.3 Evaluation
+
+- **When**: at the end of each price pass (`poll_prices`, section 5), for every enabled rule whose asset got a new quote in that pass. Nothing while the
+  feature is off; the clock is the module's `Clock`, so the tests drive it. A rule on an asset with no quote or a stale one (a live quote older than 15
+  minutes, a delayed one older than 4 days) is **not evaluated** and says why on the list.
+- **Data**: the series is the closed daily candles before the quote's UTC day, then one point for that day with the live price in place of the open
+  candle (so the live reading and the backtest, which uses each day's close, mean the same thing). Candles with a close that is not finite or is zero or
+  negative are dropped before anything is computed.
+- **Gaps, splits, missing days**: a window counts calendar days and needs at least 60 % of them present and history that reaches back to its start
+  (within 3 days); else the reading is "not enough history" and the rule is neither true nor false. A reference close (`fall`, `rise`) is the last close at
+  or before the target day and at most 4 days older than it; else no reading. A change between two neighbouring candles more than 4 days apart is not a
+  daily change: volatility skips it. A hole in the data is therefore **never** read as a price move. A split that the source did not adjust shows as a
+  drop and is not detected: the rule fires on it, and the numbers in the alert let the owner see it.
+- **Gate**: a rule fires when its condition is true, it is **armed** and its cooldown is over; firing disarms it; it arms again when the condition is
+  evaluated false (a "not evaluated" changes nothing). So a price that stays under the line gives one alert, then silence, not one per cooldown. Enabling
+  a rule that is already true does not fire it: it waits to be armed. The cooldown is real time live and whole days (at least 1) in the backtest.
+- **Alert**: a fired rule makes an event of kind `rule` (id `rl_<rule>_<ts>`), urgency `now` set by code (the owner wrote the rule; the table of section 7
+  is for news), rule `owner-rule`, why `your rule “<name>” fired: <condition in words>`, `numbers` = the context block (13.4). It goes through the existing
+  path (`announce`): the cap of `maxNowPerHour`, folding, quiet hours, mutes of the asset, the channels of `channels.now`, `guard::seal`
+  with basis `your rule “<name>” and the daily history stored from <source>`. No new rate limit and no new channel.
+
+### 13.4 The context block (dip and exit context)
+
+`numbers` of the event, one line each, all from stored history, each number defined here. `P` is the live price, `D` the window.
+
+1. **Reading**: the condition's own number, as a sentence: `drawdown`: `ETH 1,830.00 is 22.4 % below its highest close of the last 90 days (2,358.00 on 2026-09-02)`
+   (`(high - P) / high * 100`); `fall`/`rise`: `5.3 % higher than its close 7 days ago (1,700.00 on 2026-11-23)`; `below_average`/`above_average`: `x % under its
+   average close of the last 200 days (2,100.00)`; `price_*`: `at 49,800.00; your line is 50,000.00`; `volatility_ratio`: `daily changes over the last 30
+   days vary 2.3 times as much as in the 30 days before (1.4 % against 0.6 %)`; `volume_ratio`: `volume of 2026-11-29 was 3.1 times the average of the 30
+   days before it`.
+2. **History used**: `Stored history: 1,461 daily closes, 2022-11-30 to 2026-11-29.` (count of valid candles).
+3. **Past cases**: the backtest (13.5) of this same rule over the stored history **ending yesterday** (today's firing is not a past case):
+   `Same rule in that history: 9 times.` The sample size is always shown. Under 5 cases: `Only 3 past cases: too few to say anything.` and no outcome line.
+4. **What followed**, for 5 and 20 days (1 day too in the backtest table, not in the alert): `After 5 days (9 cases): higher 5, lower 3, equal 1; median
+   +2.1 %, worst -18.4 %.` Cases whose horizon was not complete or whose price at the horizon is missing are left out of that horizon's count and the line says
+   `(7 of 9 cases had 20 days of data after them)`.
+5. **Closing line**: `Daily closes only, no fees or slippage. Past cases are not a forecast.` Then `guard::seal` adds the basis and `Not advice.`
+
+For an exit rule (`rise`, `price_above`, `above_average`) the same lines apply: the reading says how far above, and "what followed" reads as what the
+price did after past occasions. KAgent does not label a rule as dip or exit; the owner's name for it is the label.
+
+### 13.5 The backtest
+
+- **Input**: a rule (stored or ad hoc, enabled or not) and the stored candles of its asset (at most 5000 days; an ad-hoc rule is not saved and changes
+  nothing). The asset must be on the watchlist.
+- **The walk, without look-ahead**: for each candle `i`, oldest first, the reading is computed from `candles[..=i]` **only** (the function is given that
+  slice, never the whole history), at the close of day `i`, with the same `measure` function and the same gate as live (cooldown in whole days). A fire
+  at `i` is recorded with its day, close and reading text.
+- **Outcomes**: for horizons 1, 5 and 20 days, the outcome of a fire at day `t` is the change from its close to the first stored close on or after
+  `t + h` days and at most 4 days after that target; a fire with no such candle (too recent, or a hole) has **no outcome** for that horizon and is
+  counted in `missing`. Per horizon: `n`, higher, lower, equal (|change| under 0.05 % is equal), and the distribution: min, p25, median, p75, max in
+  percent (linear interpolation; with fewer than 5 cases `tooFew: true` and the numbers are still given as a list of the changes). **Worst case**: the
+  deepest close below the fire's close within the next 20 days (`worstDrawdown20`, percent) over all fires, and the single worst 20-day outcome.
+- **Result**: `{ok, rule (as text), asset, firstDay, lastDay, candles, skipped, fires: n, fireList [{day, close, reading}] (at most 200, newest last),
+  horizons: [...], worstDrawdown20, series: [{day, close}] (at most 400 points, thinned evenly, for the chart), notes: [...], limits}`.
+- **Edge cases, each a sentence, never a crash or an "infinite percent"**: no candles: `there is no stored daily history for X yet; it is read from the price
+  source after market watch is switched on`; fewer candles than the window needs: `needs N days of history; has M` with 0 fires; a single point: the same;
+  a constant price: drawdown 0, ratios with a zero denominator give no reading (`the price did not move in the window; a ratio needs movement`); a zero
+  or negative reference or average: no reading; NaN or infinite candles: skipped and counted in `skipped` (`2 candles with an unusable price were left
+  out`); no fires: `the rule would not have fired in N days` (a zero is a result).
+- **Limits said on every result** (the page, the tool, the API `limits` field): `Past daily closes only. Fees and slippage are not modelled. A past
+  result is not a forecast. Not advice.`
+
+### 13.6 The `market` tool
+
+`market {action: ... | rules | backtest}`, still read-only (section 8): `rules` lists the owner's rules (id, name quoted, the rule in words, on or off, last
+fired, the current reading or why there is none), sealed; `backtest {rule_id}` or `backtest {rule_text}` runs 13.5 for a stored rule or an ad-hoc text
+and **saves nothing**. There is no action that creates, edits, enables, disables or deletes a rule; the model that wants one tells the owner to use the page.
+The rule name is shown between `“` and `”` like any quoted text. The tool is in `NEVER` for outside agents, so the agent API cannot reach it either.
+
+### 13.7 Security and privacy
+
+- Feed text, headlines, and an instrument's name or aliases from a provider are untrusted data: a rule is built only from the owner's fields; its words in
+  alerts are made from the ticker, the condition, numbers and the owner's own name for it, never from a feed or a provider name. The context block holds
+  numbers, the ticker, days and the owner's rule name (quoted). A test puts an instruction in an instrument's name and a headline and finds neither in
+  any rule text, context block or tool result.
+- The rule file holds no key, amount or holding (F5 is not built). A cloud Brain gets rules and backtests only after the same ask-first as the rest of the
+  tool (section 8).
+- Rule texts and results pass `guard::seal`, so the forbidden words (section 1) never appear in KAgent's words; wording is `fired`, `is below`, `after 5
+  days: higher 5, lower 3`, never `will`, `should`, `safe`, `buy the dip`.
+
+### 13.8 API (api.md section 25) and the owner-only boundary
+
+`GET /api/markets/rules`, `POST /api/markets/rules` (created off), `PUT /api/markets/rules/{id}` (an edit switches it off), `PUT /api/markets/rules/{id}/enabled
+{enabled}`, `DELETE /api/markets/rules/{id}`, `POST /api/markets/rules/backtest {ruleId}` or `{rule: {...fields}}` (not saved). All are in the owner's
+table of `server.rs`, so an agent token is refused with 403 by the walk of `agent_api/tests_walk.rs`; the `settings` tool has no key for them; the
+`market` tool has the two read actions only. Tests: `rules::tests::only_the_owner_can_write_rules`.
+
+### 13.9 UI
+
+The Markets view gets a **Rules** card under the watchlist: the list (name, the rule in words, state switch, last fired, current reading), the form
+(asset, condition, value, window, cooldown, name; inline validation with the sentences above; saved off), a **Backtest** button per rule and in the form (an
+unsaved draft can be backtested), which shows a small table (fires, per horizon n, higher, lower, equal, median, worst; worst drawdown within 20 days),
+the closes as a line with the fire points marked (the page's existing `Spark`, extended; no chart library), and the line "Fees and slippage are not
+modelled. Past daily closes only. Not advice." Empty, loading and error states; the card stacks at narrow width.
+
+### 13.10 Tests (no network)
+
+Invented price series in a temporary home and a fake clock; each condition with a known answer; the gate (arming, cooldown, enabling while true); gaps and
+holes; the no-look-ahead test (a history whose last day is a crash that changes the answer for every earlier day if the walk peeks); division by zero,
+empty, a single point, constant, NaN and negative closes; context numbers on a known series (including "too few"); the alert text clean of the forbidden
+words; the owner-only boundary (agent token, `settings` tool, `market` tool); the web suite `scripts/test-markets-web.py`.
