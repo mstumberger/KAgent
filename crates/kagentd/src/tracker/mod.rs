@@ -11,17 +11,19 @@ pub mod engine;
 pub mod env;
 pub mod evidence;
 pub mod http;
+pub mod jira;
 pub mod scope;
 pub mod settings;
 pub mod source;
 pub mod switch;
 pub mod tool;
+pub mod worklog;
 pub mod x11;
 pub mod store;
 pub mod ticket;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -111,12 +113,14 @@ pub struct Tracker {
     /// The machine the evidence collectors read (time-tracker.md section 11).
     sys: RwLock<evidence::sys::Sys>,
     mic: Mutex<evidence::mic::MicState>,
+    /// The Jira backend in use (time-tracker.md section 12): reads only.
+    jira: RwLock<Arc<jira::hub::Hub>>,
 }
 
 impl Tracker {
     pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact, env: Arc<dyn Env>) -> Arc<Self> {
         let engine = Engine::new(store.clone());
-        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None), sys: RwLock::new(evidence::sys::Sys::real()), mic: Mutex::new(Default::default()) })
+        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None), sys: RwLock::new(evidence::sys::Sys::real()), mic: Mutex::new(Default::default()), jira: RwLock::new(Arc::new(jira::hub::Hub::new(crate::secrets::TokenStore::File("/nonexistent-kagent/jira.secret".into())))) })
     }
 
     /// `<data>/tracker.sqlite`; in memory (and a warning) when it cannot be opened.
@@ -126,6 +130,15 @@ impl Tracker {
             Store::memory().expect("an in-memory database")
         });
         Self::new(Arc::new(store), settings, events, Arc::new(source::Desktop), redact, env)
+    }
+
+    /// The hub the daemon built with its keyring slot and its MCP servers.
+    pub fn set_jira(&self, hub: Arc<jira::hub::Hub>) {
+        *self.jira.write().unwrap() = hub;
+    }
+
+    pub fn jira(&self) -> Arc<jira::hub::Hub> {
+        self.jira.read().unwrap().clone()
     }
 
     /// The provider of the Brain when it is a cloud model (the owner is asked before it sees his totals), `None` when it is local.

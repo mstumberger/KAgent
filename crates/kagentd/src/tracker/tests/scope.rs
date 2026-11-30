@@ -206,7 +206,7 @@ fn no_network_in_the_tracker() {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
             if p.is_dir() {
-                if p.file_name().is_some_and(|n| n != "tests") {
+                if p.file_name().is_some_and(|n| n != "tests" && n != "jira") {
                     walk(&p, out);
                 }
             } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("tests.rs") {
@@ -217,6 +217,7 @@ fn no_network_in_the_tracker() {
     let mut files = Vec::new();
     walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tracker"), &mut files);
     assert!(files.len() >= 8, "the module was found: {files:?}");
+    // `jira/` is the one place with network code (K4): the Jira client, checked by its own tests (the address, the redirects, the credential).
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap();
         for word in ["reqwest", "TcpStream", "UdpSocket", "hyper::", "TelegramSink", "Notifier::set_telegram", "curl", "wget"] {

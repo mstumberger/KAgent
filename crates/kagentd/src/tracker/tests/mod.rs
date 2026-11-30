@@ -1,6 +1,6 @@
 //! The tracker on a fake desktop: a script of windows, idle times and locks, and a clock the tests move.
 
-mod attend;
+pub mod attend;
 mod breaks;
 mod engine;
 mod evidence;
