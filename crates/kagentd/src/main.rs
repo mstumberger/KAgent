@@ -452,6 +452,7 @@ async fn run() -> anyhow::Result<()> {
                 Some(f) => f(text),
                 None => text.to_string(),
             })),
+            admit: Arc::new(mcp_client::connect::Open),
             limits: Default::default(),
         })
     };
