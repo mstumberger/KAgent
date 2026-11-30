@@ -39,6 +39,28 @@ async fn serve(store: Arc<SessionStore>) -> String {
 }
 
 #[tokio::test]
+async fn an_upload_takes_audio_and_pdf_documents_and_serves_the_pdf_back_as_it_came() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(SessionStore::new(dir.path()).unwrap());
+    let meta = store.create("t").await.unwrap();
+    let pdf = b"%PDF-1.4\n% a document\n%%EOF\n".to_vec();
+    let a = upload(&store, &meta.id, pdf.clone(), Some("report.pdf".into())).await.unwrap();
+    assert_eq!((a.kind, a.mime.as_str(), a.name.as_deref()), (ArtifactKind::Document, "application/pdf", Some("report.pdf")));
+    assert_eq!(store.artifact_file(&meta.id, &a.id).await.unwrap().0, pdf, "kept as it came");
+    // 40 MB is the limit; the body limit of the route leaves room to say so.
+    let big = [b"%PDF-1.7\n".to_vec(), vec![0u8; 40 * 1024 * 1024]].concat();
+    assert_eq!(upload(&store, &meta.id, big, None).await.unwrap_err().0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(UPLOAD_BODY_BYTES > 40 * 1024 * 1024);
+    // Telegram gets it as a document.
+    let api = FakeApi::new();
+    let bot = Bot::new(api.clone(), Arc::new(FakeAgent::default()), GateClock::new(), dir.path().join("c"));
+    bot.set_username("kagent_bot");
+    bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: 77, user_id: 1, first_name: "O".into(), paired_at: "2026-11-29T10:00:00+00:00".into() }).unwrap();
+    let sent = send_to_telegram(&store, &bot, &meta.id, &a.id).await.unwrap();
+    assert_eq!(sent["as"], "document");
+}
+
+#[tokio::test]
 async fn an_upload_takes_audio_only_and_an_artifact_is_served_private() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(SessionStore::new(dir.path()).unwrap());

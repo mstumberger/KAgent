@@ -14,13 +14,19 @@ pub struct Lit {
 }
 
 #[derive(Deserialize)]
-struct Doc {
+pub(super) struct Doc {
+    /// The pages of the document, not of the answer (a PDF read with `--target-pages` still says how long it is).
     #[serde(default)]
-    pages: Vec<DocPage>,
+    pub total_pages: u32,
+    #[serde(default)]
+    pub pages: Vec<DocPage>,
 }
 
 #[derive(Deserialize)]
-struct DocPage {
+pub(super) struct DocPage {
+    /// 1-based number in the document.
+    #[serde(default)]
+    pub page: u32,
     #[serde(default)]
     width: f64,
     #[serde(default)]
@@ -43,13 +49,22 @@ struct Item {
     confidence: f64,
 }
 
+/// The document of `lit parse --format json`.
+pub(super) fn parse_doc(raw: &[u8]) -> Result<Doc, OcrError> {
+    serde_json::from_slice(raw).map_err(|e| OcrError::Failed(format!("OCRia's answer could not be read ({e})")))
+}
+
 /// The page of the first page of `lit parse --format json`.
 pub fn parse_json(raw: &[u8]) -> Result<Page, OcrError> {
-    let doc: Doc = serde_json::from_slice(raw).map_err(|e| OcrError::Failed(format!("OCRia's answer could not be read ({e})")))?;
-    let page = doc.pages.into_iter().next().ok_or_else(|| OcrError::Failed("OCRia's answer has no page".into()))?;
+    let page = parse_doc(raw)?.pages.into_iter().next().ok_or_else(|| OcrError::Failed("OCRia's answer has no page".into()))?;
+    Ok(page_of(page))
+}
+
+/// A page the way the rest of the module has it: the lines, the text and the mean confidence.
+pub(super) fn page_of(page: DocPage) -> Page {
     let lines: Vec<Line> = page.text_items.into_iter().filter(|i| !i.text.trim().is_empty()).map(|i| Line { text: i.text, bbox: [i.x, i.y, i.width, i.height], confidence: i.confidence }).collect();
     let text = if page.text.trim().is_empty() { lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n") } else { page.text };
-    Ok(finish("ocria", text.trim().to_string(), lines, page.width, page.height))
+    finish("ocria", text.trim().to_string(), lines, page.width, page.height)
 }
 
 impl Lit {

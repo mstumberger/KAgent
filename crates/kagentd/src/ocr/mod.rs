@@ -7,6 +7,8 @@ pub mod http;
 pub mod install;
 pub mod lit;
 pub mod locations;
+pub mod pdf;
+pub mod pdf_render;
 pub mod pins;
 pub mod reader;
 pub mod run;
@@ -23,6 +25,10 @@ mod tests_install;
 mod tests_tool;
 #[cfg(test)]
 mod tests_turn;
+#[cfg(test)]
+pub(crate) mod pdf_fixture;
+#[cfg(test)]
+mod tests_pdf;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]

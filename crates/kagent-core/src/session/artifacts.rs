@@ -13,12 +13,16 @@ use super::SessionStore;
 pub const MAX_ARTIFACTS: usize = 200;
 /// Bytes of one audio file.
 pub const MAX_AUDIO_BYTES: usize = 24 * 1024 * 1024;
+/// Bytes of one PDF document (ocr.md section 12.6).
+pub const MAX_PDF_BYTES: usize = 40 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArtifactKind {
     Image,
     Audio,
+    /// A PDF, kept as it came (ocr.md section 12.6): only `read_text` reads it.
+    Document,
 }
 
 /// Which model made it (`provider` is `upload` for a file the owner added).
@@ -63,6 +67,7 @@ impl ArtifactRef {
         match self.kind {
             ArtifactKind::Image => format!("::artifact{{id=\"{}\" kind=\"image\" w=\"{}\" h=\"{}\"}}", self.id, self.width.unwrap_or(0), self.height.unwrap_or(0)),
             ArtifactKind::Audio => format!("::artifact{{id=\"{}\" kind=\"audio\" s=\"{}\"}}", self.id, self.seconds.map(|s| format!("{s:.1}")).unwrap_or_default()),
+            ArtifactKind::Document => format!("::artifact{{id=\"{}\" kind=\"document\" bytes=\"{}\"}}", self.id, self.bytes),
         }
     }
 }
@@ -73,7 +78,7 @@ pub enum ArtifactError {
     #[error("the file is {0} bytes; the limit is {1} MB: send a smaller one")]
     TooLarge(usize, usize),
     /// 415.
-    #[error("only PNG, JPEG and WebP images and WAV, MP3, OGG, WebM, M4A and FLAC audio are accepted: convert the file and send it again")]
+    #[error("only PNG, JPEG and WebP images, WAV, MP3, OGG, WebM, M4A and FLAC audio and PDF documents are accepted: convert the file and send it again")]
     UnsupportedType,
     /// 400.
     #[error("the file could not be read ({0}): send another one")]
@@ -99,6 +104,11 @@ impl From<ImageError> for ArtifactError {
             ImageError::Io(why) => Self::Io(why),
         }
     }
+}
+
+/// A PDF by its first bytes (`%PDF-`), whatever the file is called.
+pub fn is_pdf(b: &[u8]) -> bool {
+    b.starts_with(b"%PDF-")
 }
 
 /// The audio type of a file by its first bytes: `(mime, extension)`; `None` when it is none of the six.
@@ -155,6 +165,7 @@ fn ext_of(mime: &str) -> &'static str {
         "audio/webm" => "webm",
         "audio/mp4" => "m4a",
         "audio/flac" => "flac",
+        "application/pdf" => "pdf",
         _ => "bin",
     }
 }
@@ -182,7 +193,12 @@ impl SessionStore {
             return Err(ArtifactError::Full);
         }
         let io = |e: std::io::Error| ArtifactError::Io(e.to_string());
-        let (kind, mime, bytes, width, height, seconds) = if let Some((mime, _)) = audio_type(&bytes) {
+        let (kind, mime, bytes, width, height, seconds) = if is_pdf(&bytes) {
+            if bytes.len() > MAX_PDF_BYTES {
+                return Err(ArtifactError::TooLarge(bytes.len(), MAX_PDF_BYTES / 1024 / 1024));
+            }
+            (ArtifactKind::Document, "application/pdf".to_string(), bytes, None, None, None)
+        } else if let Some((mime, _)) = audio_type(&bytes) {
             if bytes.len() > MAX_AUDIO_BYTES {
                 return Err(ArtifactError::TooLarge(bytes.len(), MAX_AUDIO_BYTES / 1024 / 1024));
             }
