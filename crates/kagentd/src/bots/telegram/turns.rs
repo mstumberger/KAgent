@@ -1,5 +1,5 @@
 //! The turns of the chat (bots.md section 3): the session, the placeholder and the
-//! answer that replaces it, and voice notes. Part of `Bot`; the clock is passed in.
+//! answer that replaces it, and the voice reply. Part of `Bot`; the clock is passed in.
 
 use std::sync::Arc;
 
@@ -7,12 +7,8 @@ use kagent_core::protocol::TurnStatus;
 
 use super::{format, Bot, Working, NO_ANSWER, SESSION_TITLE, TURNS_PER_MINUTE, WORKING};
 use crate::bots::settings::VoiceReplies;
-use crate::bots::telegram_api::{safe_file_path, unparsable, ApiError, Markup, Voice, MAX_FILE_BYTES};
-use crate::bots::voice_io::{self, Heard};
+use crate::bots::telegram_api::{safe_file_path, unparsable, ApiError, Markup};
 use crate::bots::TurnEnd;
-
-/// The longest voice note taken, in seconds (bots.md section 3.1).
-pub const MAX_VOICE_SECS: i64 = 300;
 
 /// What the chat gets for a turn that ended: the answer, or why there is none.
 pub fn final_text(result: &TurnEnd) -> String {
@@ -234,60 +230,6 @@ impl Bot {
             Err(why) => {
                 tracing::warn!("telegram: a photo was not downloaded: {why}");
                 self.say(chat, "The photo could not be downloaded. Try again.").await
-            }
-        }
-    }
-
-    /// A voice note (bots.md section 3.1): the owner-only check has passed. Caps first, then the speech-to-text provider of the settings
-    /// (else the Gemini chat model of S29, else one line that says where to set one); what it heard is shown as `heard: ...` and handled
-    /// as the owner's text message. A language that is not Slovenian or English, an empty or doubtful transcript start no turn.
-    pub(super) async fn voice(self: &Arc<Self>, chat: i64, voice: &Voice) {
-        if voice.file_size.is_some_and(|n| n > MAX_FILE_BYTES as i64) {
-            return self.say(chat, "That voice note is over 20 MB, which is more than Telegram lets a bot download. Send a shorter one, or type it.").await;
-        }
-        if voice.duration > MAX_VOICE_SECS {
-            return self.say(chat, &format!("That voice note is longer than {} minutes. Send a shorter one, or type it.", MAX_VOICE_SECS / 60)).await;
-        }
-        let io = self.agent.voice_io();
-        let gemini = if io.stt_set() { None } else { self.agent.transcriber() };
-        if !io.stt_set() && gemini.is_none() {
-            return self.say(chat, voice_io::none_set_line()).await;
-        }
-        let bytes = async {
-            let file = self.api().get_file(&voice.file_id).await.map_err(|e| e.to_string())?;
-            let path = file.file_path.as_deref().and_then(safe_file_path).ok_or("Telegram gave no plain file path")?;
-            self.api().download(path).await.map_err(|e| e.to_string())
-        }
-        .await;
-        let bytes = match bytes {
-            Ok(bytes) => bytes,
-            Err(why) => {
-                tracing::warn!("telegram: a voice note was not downloaded: {why}");
-                return self.say(chat, "The voice note could not be downloaded. Try again, or type instead.").await;
-            }
-        };
-        let heard: Result<Heard, String> = match gemini {
-            Some(transcriber) => match transcriber.transcribe(bytes).await {
-                Ok(text) => Ok(Heard { text, language: None, low_confidence: false }),
-                Err(e) => {
-                    tracing::warn!("telegram: a voice note was not transcribed: {e:#}");
-                    Err("The voice note could not be transcribed. Try again, or type instead.".to_string())
-                }
-            },
-            None => io.hear(bytes, voice.duration as f64).await,
-        };
-        match heard {
-            Err(why) => self.say(chat, &why).await,
-            Ok(h) if h.text.trim().is_empty() || h.low_confidence => self.say(chat, "The voice note said nothing I could hear. Try again, or type instead.").await,
-            Ok(h) if !voice_io::is_owners_language(h.language.as_deref()) => self.say(chat, "I did not catch that.").await,
-            Ok(h) => {
-                let words = h.text.trim();
-                // What was heard, as it was heard, before the answer: a mis-hearing is visible.
-                let echo = format!("<i>heard: {}</i>", words.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
-                if let Err(e) = self.api().send_message(chat, &echo, Markup::Html, None).await {
-                    tracing::warn!("telegram: the transcript was not echoed: {e}");
-                }
-                self.turn_from(chat, words, Vec::new(), true).await
             }
         }
     }

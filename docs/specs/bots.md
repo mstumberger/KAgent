@@ -62,39 +62,68 @@ stays as it is.
   and tables become plain text). Directive lines such as `::widget{...}` are dropped.
 - While a turn runs, further messages queue (the agent takes them as steering).
 - At most 3 turns a minute per chat. A message is cut at 4000 chars.
-- Voice notes: section 3.1.
+- Voice notes and audio files: section 3.1.
 - Photos (vision.md section 2): the biggest size Telegram lets a bot download (20 MB) is
   fetched like a voice note's file and becomes an image of the message that starts the
   turn (or is steered into the running one); the caption is its text, and none is allowed.
   The window's limits and readers apply: the Brain reads it, else the vision model
   describes it, else the bot answers with the refusal of the turn.
-- Other attachments: "I cannot read attachments here yet. Photos and voice notes work."
+- Other attachments: "I cannot read attachments here yet. Photos, voice notes and audio files work."
 
-### 3.1 Voice notes, in and out (T2, `voice-providers.md`)
+### 3.1 Voice notes and audio files, in and out (T2, `voice-providers.md`)
 
-In. A voice note is a message of the owner like any other: it passes the owner-only check of section 10 first, then
-the caps: at most 20 MB (Telegram's own download limit) and 300 seconds (`voice.duration`); over either, one line says so and nothing is
-downloaded. The file is downloaded from api.telegram.org (a plain relative path only) and sent as `audio/ogg` to the speech-to-text
-provider of `voice.sttProvider` (`Speech::transcribe`, the same provider as pipeline voice). Slovenian and English are the languages of
-the owner: another detected language is answered "I did not catch that." and starts no turn; a low-confidence or empty transcript is
-"The voice note said nothing I could hear. Try again, or type instead." The transcript is echoed first as `heard: <text>` (plain, in
-italics), then handled as the owner's text message of that chat (section 3, the queue and the rate limit apply). The words of a voice
-note are the owner's words, never a command of Telegram's: a destructive approval needs the button (section 4); a spoken "yes" in a note
-does not answer a card.
+What is a voice message: a Telegram voice note (`voice`: Ogg with Opus), an audio file (`audio`: what the phone's player sends, MP3, M4A, Ogg,
+FLAC, WAV), or a document whose type is `audio/*`. All three are the same thing here: a clip of the owner's words.
 
-Which transcribes. The provider of the settings first. With none set, the Gemini chat model path of S29 stays as it was
-(`generateContent` with `inlineData`, `bots/voice.rs`), because an owner who has a Gemini model should not lose it; when neither exists,
-one line replaces "Voice messages are not supported yet.": "Voice notes need a speech-to-text provider: Settings -> Voice (Speech)." A
-failed request says the provider's plain sentence (no key, wrong key, quota, too long, unreachable) and logs nothing of the key.
+**In.** The clip is a message of the owner like any other, in this order:
 
-Out. `telegram.voiceReplies` is `whenSpoken` (default), `always` or `never`. When it applies (the owner's message was a voice note, or
-`always`), the answer is also sent as a voice note: `speakable(answer, 1200)` goes to the text-to-speech provider as `opus` (an Ogg
-container, which is what `sendVoice` takes: OGG with Opus, MP3 or M4A) and is sent with `sendVoice` as multipart (a hand-written body,
-no new dependency). The text of the answer is always sent first and in full; the voice note follows it, and never replaces it. No
-text-to-speech provider, a failed request or a rejected file: the text stands and one short line says why ("The voice reply could not
-be made: <the provider's sentence>"). A voice reply is made once per answer, not per part. The owner's own Telegram client shows it
-as a playable note; nothing is converted by KAgent (no program, no new crate): a provider that cannot answer `opus` or `mp3` gives no
-voice reply, and the line says so.
+1. The owner-only check of section 10, before anything else. A stranger's clip causes no `getFile`, no download and no call to a provider.
+2. The caps, from what the update says (nothing is downloaded yet): at most 20 MB (Telegram's own download limit) and 300 seconds (the update's
+   `duration`; a document has none, the provider's own limit then applies). Over either, one sentence says so.
+3. The format, from the type the update names, else from the file name's ending. Taken as they are (every speech-to-text provider of
+   voice-providers.md takes these): Ogg or Opus, MP3 (MPEG), M4A or MP4, FLAC, WAV, WebM. KAgent converts nothing: no program is run and no
+   crate is added for it (there is no transcoder in the codebase, and `ffmpeg` is not assumed). Another format (AAC, AMR, WMA, AIFF, an unknown
+   one) is refused with a sentence that names it: "That audio is <format>, which the speech-to-text providers do not take. Send it as Ogg, MP3,
+   M4A, FLAC or WAV, or type instead."
+4. A speech-to-text provider must be set (`voice.sttProvider`), else "Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."
+   Only a voice note (Ogg) may still go to the Gemini chat model of S29 (`generateContent` with `inlineData`, `bots/voice.rs`) when no provider
+   is set, because an owner who has a Gemini model should not lose it; an audio file never does.
+5. The download: `getFile`, then the path Telegram gives (a plain relative path only, section 8) from api.telegram.org. The bytes stay in memory
+   and go to `Speech::transcribe` with their type (the same provider as pipeline voice); nothing is written to disk, so there is no temporary
+   file to leave behind.
+6. What the owner sees: the transcript, first, as `heard: <text>` (plain, in italics, escaped), so a mis-hearing is visible; then the turn.
+   Slovenian and English are the languages of the owner: another detected language is "I did not catch that." and starts no turn; a
+   low-confidence or empty transcript is "The voice note said nothing I could hear. Try again, or type instead." A failed request says the
+   provider's plain sentence (no key, wrong key, quota, too long, unreachable), never the key. A download that fails: "The voice note could not
+   be downloaded. Try again, or type instead."
+7. The transcript is handled as the owner's text message of that chat (section 3: the queue and the rate limit apply) in the conversation the
+   chat is bound to. Its origin is `Origin::Telegram`, which is at least as strict as `Origin::Voice` (section 10: asks in every mode, every time,
+   no "Always"); that is the one kept, nothing is looser. The words of a clip are the owner's words, never a command of Telegram's and not more
+   trusted than his typed text: a destructive approval needs the button (section 4); a spoken "yes" in a clip does not answer a card.
+
+**Privacy.** The audio goes to the speech-to-text provider the owner set, and the text of an answer to the text-to-speech provider. The Voice
+card of the Telegram page says so once, with the name of each provider, the same way the image notice does (vision.md). No
+audio, key or token is logged; the provider's sentence is shown, its key never.
+
+**Out.** `telegram.voiceReplies` is `whenSpoken` (default; `auto` is read as the same), `always` or `never`. When it applies (the owner's message
+was a clip, or `always`), the answer is also sent as a voice note: `speakable(answer, 1200)` (no code, no tables, at most 1200 characters,
+redacted) goes to the text-to-speech provider as `opus` (Ogg, which `sendVoice` takes; MP3 when the server cannot make Opus) and is sent with
+`sendVoice` as multipart (a hand-written body, no new dependency). The text of the answer is always sent first and in full; the voice note
+follows it and never replaces it. A voice reply is made once per answer, not per part, and only for a turn that completed. Never turned into
+speech: approval cards, alerts, run messages, the pairing and test messages and every line the bot says itself; they are text with their
+buttons. No text-to-speech provider: the text stands. A failed request or a file Telegram refuses: the text stands and one short line says why
+("The voice reply could not be made: <the provider's sentence>"). A provider that can answer neither `opus` nor `mp3` gives no voice reply, and
+the line says so.
+
+**Settings.** `telegram.voiceReplies` is one of the Telegram keys, in the protected `telegram` section: the `settings` tool cannot change it
+(section 10). The providers, models and voices are Settings -> Voice (Speech); the limits (20 MB, 300 s) are fixed.
+
+**Tests** (`bots/telegram/voice_tests.rs`, a fake Bot API and a fake speech provider on no network; invented bytes; fixtures of the `audio`
+update are from documentation, not recorded): a voice note, an audio file and an audio document are heard, echoed and handled; the format
+table (taken: ogg, opus, mp3, m4a, flac, wav, webm, by type and by file name; refused by name: aac, amr, unknown); the caps before any
+download; a stranger's clip causes no `getFile`, download or provider call; a clip forwarded is not read; the bot token and a provider's key
+are in no sent message and no error; a voice reply for a clip, for `always`, not for `never`, not for a typed message; a card, an alert and a run
+message are text only.
 
 ## 4. Approvals from the phone
 
@@ -136,8 +165,10 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
 - Token field (paste, Save), "Show pairing code" (the code and its expiry), Unpair.
 - The owner: first name and id, the chat, since when.
 - Strangers: "N messages from strangers ignored", "last attempt <time>" (section 10).
-- Voice replies (T2): "Send my answers as voice notes" with `when I speak` (default), `always`, `never`; a line that says which
-  speech-to-text and text-to-speech provider is set (Settings -> Voice) or that none is.
+- The Voice card (T2): which speech-to-text and text-to-speech provider will be used, each with a link to the Speech card (Settings ->
+  Voice), or "No speech-to-text provider set: voice notes are not read" and "No text-to-speech provider set: answers stay text";
+  "Send my answers as voice notes" with `when I speak` (default), `always`, `never`; the limits (20 MB, 5 minutes) and the formats taken; one
+  line of privacy: the audio of a clip goes to the speech-to-text provider, an answer's text to the text-to-speech provider.
 - Toggles: run progress, push alerts, the morning report (the calendar's `report.telegram`), forward approvals and
   its delay, allow root actions.
 - "Send test message".
@@ -318,5 +349,5 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
 
 ## 13. Not built
 
-A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut; an audio file (not a voice note) is still "I cannot read attachments here yet." "more" for
+A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut; "more" for
 a long report as a file, and pinning the live message, are not built.

@@ -205,3 +205,91 @@ async fn the_gemini_model_still_reads_a_note_when_no_provider_is_set() {
     assert_eq!(r.api.sent()[0].text, "<i>heard: From Gemini.</i>");
     assert_eq!(r.agent.sends()[0].1, "From Gemini.");
 }
+
+use crate::bots::fakes::{audio, document};
+
+#[tokio::test]
+async fn an_audio_file_and_an_audio_document_are_heard_with_their_own_type() {
+    let io = FakeVoice::new("Open the mail.");
+    let r = rig(io.clone());
+    r.agent.ends_with(TurnStatus::Completed, "ok");
+    r.bot.handle(&audio(1, CHAT, "a1", Some("audio/mpeg"), Some("memo.mp3")), now(0)).await;
+    r.bot.handle(&document(2, CHAT, "d1", "audio/x-m4a", "memo.m4a"), now(30)).await;
+    r.bot.handle(&audio(3, CHAT, "a2", None, Some("memo.FLAC")), now(60)).await;
+    assert_eq!(*io.mimes.lock().unwrap(), ["audio/mpeg", "audio/mp4", "audio/flac"], "the provider is told what it gets; nothing is converted");
+    assert_eq!(*io.notes.lock().unwrap(), [(3, 90.0), (3, 0.0), (3, 90.0)], "the length is the update's, none for a document");
+    assert_eq!(r.api.sent()[0].text, "<i>heard: Open the mail.</i>");
+    assert_eq!(r.agent.sends()[0].1, "Open the mail.", "the transcript is the owner's message");
+    assert_eq!(*r.api.downloads.lock().unwrap(), vec!["voice/file_1.oga".to_string(); 3]);
+}
+
+#[tokio::test]
+async fn a_format_no_provider_takes_is_refused_by_name_before_any_download() {
+    let io = FakeVoice::new("x");
+    let r = rig(io.clone());
+    r.bot.handle(&audio(1, CHAT, "a1", Some("audio/aac"), Some("memo.aac")), now(0)).await;
+    r.bot.handle(&document(2, CHAT, "d1", "audio/amr", "memo.amr"), now(30)).await;
+    let line = |f: &str| format!("That audio is in {f}, which the speech-to-text providers do not take. Send it as Ogg, MP3, M4A, FLAC or WAV, or type instead.");
+    assert_eq!(texts(&r.api), [line("AAC"), line("AMR")]);
+    assert!(r.api.downloads.lock().unwrap().is_empty() && io.notes.lock().unwrap().is_empty() && r.agent.sends().is_empty());
+}
+
+#[tokio::test]
+async fn an_audio_file_is_capped_like_a_note_and_never_goes_to_the_gemini_fallback() {
+    use crate::bots::fakes::FakeTranscriber;
+    let r = rig(FakeVoice::new("x"));
+    let mut long = audio(1, CHAT, "a1", Some("audio/mpeg"), None);
+    long.message.as_mut().unwrap().audio.as_mut().unwrap().duration = 301;
+    r.bot.handle(&long, now(0)).await;
+    assert_eq!(texts(&r.api), ["That audio file is longer than 5 minutes. Send a shorter one, or type it."]);
+    // No provider set: a note may still go to the Gemini model, a file may not.
+    let r = with(FakeAgent { transcriber: Some(Arc::new(FakeTranscriber("From Gemini."))), ..Default::default() });
+    r.bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: CHAT, user_id: 42, first_name: "Marko".into(), paired_at: String::new() }).unwrap();
+    r.bot.handle(&audio(1, CHAT, "a1", Some("audio/ogg"), None), now(0)).await;
+    assert_eq!(texts(&r.api), ["Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."]);
+    assert!(r.api.downloads.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_stranger_gets_no_file_fetched_for_any_kind_of_clip() {
+    let io = FakeVoice::new("x");
+    let r = rig(io.clone());
+    for (n, update) in [voice(1, 99, "f"), audio(2, 99, "a", Some("audio/mpeg"), None), document(3, 99, "d", "audio/mpeg", "a.mp3")].iter().enumerate() {
+        r.bot.handle(update, now(n as u64)).await;
+    }
+    assert!(r.api.sent().is_empty() && r.api.downloads.lock().unwrap().is_empty() && io.notes.lock().unwrap().is_empty() && r.api.file_requests.lock().unwrap().is_empty(), "no getFile, no download, no provider");
+}
+
+#[tokio::test]
+async fn a_document_that_is_not_audio_is_still_an_attachment_and_a_forwarded_clip_is_not_read() {
+    let io = FakeVoice::new("x");
+    let r = rig(io.clone());
+    r.bot.handle(&document(1, CHAT, "d1", "application/pdf", "a.pdf"), now(0)).await;
+    assert_eq!(texts(&r.api), ["I cannot read attachments here yet. Photos, voice notes and audio files work."]);
+    let mut forwarded = audio(2, CHAT, "a1", Some("audio/mpeg"), None);
+    forwarded.message.as_mut().unwrap().forward_date = Some(1700000000);
+    r.bot.handle(&forwarded, now(30)).await;
+    assert!(texts(&r.api)[1].starts_with("I do not read forwarded files"), "{:?}", texts(&r.api));
+    assert!(io.notes.lock().unwrap().is_empty());
+}
+#[tokio::test]
+async fn cards_alerts_and_the_bots_own_lines_are_never_spoken() {
+    let io = FakeVoice::new("Show the alerts.");
+    let r = rig(io.clone());
+    r.agent.ends_with(TurnStatus::Completed, "ok");
+    r.bot.handle(&voice(1, CHAT, "f1"), now(0)).await;
+    assert!(eventually(|| !r.api.voices.lock().unwrap().is_empty()).await);
+    // Only the answer was made into speech: the echo and the placeholder were not.
+    assert_eq!(*io.spoken.lock().unwrap(), ["ok"]);
+}
+
+#[tokio::test]
+async fn an_audio_file_is_answered_by_voice_too_and_never_when_the_setting_is_never() {
+    let io = FakeVoice::new("What is the load?");
+    let r = rig(io.clone());
+    r.agent.ends_with(TurnStatus::Completed, "Low.");
+    r.bot.handle(&audio(1, CHAT, "a1", Some("audio/mpeg"), Some("q.mp3")), now(0)).await;
+    assert!(eventually(|| !r.api.voices.lock().unwrap().is_empty()).await, "{:?}", r.api.texts());
+    assert!(r.api.texts().contains(&"Low.".to_string()), "the text stays");
+    assert_eq!(*io.spoken.lock().unwrap(), ["Low."]);
+}

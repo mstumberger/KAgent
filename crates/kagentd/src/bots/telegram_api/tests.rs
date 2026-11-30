@@ -315,3 +315,22 @@ async fn a_voice_note_goes_up_as_a_form_with_the_chat_and_the_file() {
     assert!(String::from_utf8_lossy(&asked[1].raw).contains("filename=\"voice.mp3\"\r\nContent-Type: audio/mpeg"));
     assert_eq!(clock.timeouts(), [UPLOAD_TIMEOUT, UPLOAD_TIMEOUT], "an upload may take longer than a call");
 }
+
+/// bots.md section 3.1: an audio file and an audio document are clips; a PDF is an attachment. From documentation, not recorded.
+#[test]
+fn an_audio_file_and_an_audio_document_parse_as_clips() {
+    let msg = |extra: serde_json::Value| -> Message {
+        let mut m = json!({"message_id": 1, "from": me(), "chat": {"id": 42, "type": "private"}, "date": 1700000000});
+        m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(m).unwrap()
+    };
+    let file = msg(json!({"audio": {"file_id": "a", "file_unique_id": "u", "duration": 61, "performer": "x", "title": "t", "file_name": "memo.mp3", "mime_type": "audio/mpeg", "file_size": 999}}));
+    let clip = file.clip().unwrap();
+    assert_eq!((clip.file_id.as_str(), clip.duration, clip.mime.as_deref(), clip.file_name.as_deref(), clip.size, clip.note), ("a", 61, Some("audio/mpeg"), Some("memo.mp3"), Some(999), false));
+    assert!(!file.is_attachment());
+    let doc = msg(json!({"document": {"file_id": "d", "file_unique_id": "u", "file_name": "memo.m4a", "mime_type": "audio/x-m4a", "file_size": 5}}));
+    assert_eq!(doc.clip().map(|c| (c.file_id, c.duration, c.note)), Some(("d".to_string(), 0, false)));
+    assert!(!doc.is_attachment());
+    let pdf = msg(json!({"document": {"file_id": "p", "file_name": "a.pdf", "mime_type": "application/pdf"}}));
+    assert!(pdf.clip().is_none() && pdf.is_attachment());
+}

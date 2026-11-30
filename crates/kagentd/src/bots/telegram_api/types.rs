@@ -35,6 +35,30 @@ pub struct Voice {
     pub file_size: Option<i64>,
 }
 
+/// An audio file (`sendAudio`'s kind, and what a phone's player shares): not a voice note, but a clip of words too (bots.md section 3.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "snake_case")]
+pub struct Audio {
+    pub file_id: String,
+    pub duration: i64,
+    pub mime_type: Option<String>,
+    pub file_name: Option<String>,
+    pub file_size: Option<i64>,
+}
+
+/// What the bot hears: a voice note, an audio file, or a document of an audio type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clip {
+    pub file_id: String,
+    /// Seconds; 0 when the update does not say (a document).
+    pub duration: i64,
+    pub mime: Option<String>,
+    pub file_name: Option<String>,
+    pub size: Option<i64>,
+    /// A voice note (Ogg with Opus), not a file.
+    pub note: bool,
+}
+
 /// One size of a photo: Telegram sends the same picture in several, smallest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "snake_case")]
@@ -54,6 +78,7 @@ pub struct Message {
     pub date: i64,
     pub text: Option<String>,
     pub voice: Option<Voice>,
+    pub audio: Option<Audio>,
     /// A photo (vision.md section 2): its sizes, and the words sent with it.
     pub photo: Vec<PhotoSize>,
     pub caption: Option<String>,
@@ -82,9 +107,28 @@ impl Message {
         self.forward_origin.is_some() || self.forward_from.is_some() || self.forward_from_chat.is_some() || self.forward_date.is_some()
     }
 
-    /// A photo, a document, ...: anything but text and a voice note.
+    /// A photo, a document, ...: anything but text and a clip.
     pub fn is_attachment(&self) -> bool {
-        !self.other.is_empty()
+        !self.other.is_empty() && self.document_clip().is_none()
+    }
+
+    /// The voice note, the audio file or the audio document of the message (bots.md section 3.1).
+    pub fn clip(&self) -> Option<Clip> {
+        if let Some(v) = &self.voice {
+            return Some(Clip { file_id: v.file_id.clone(), duration: v.duration, mime: v.mime_type.clone(), file_name: None, size: v.file_size, note: true });
+        }
+        if let Some(a) = &self.audio {
+            return Some(Clip { file_id: a.file_id.clone(), duration: a.duration, mime: a.mime_type.clone(), file_name: a.file_name.clone(), size: a.file_size, note: false });
+        }
+        self.document_clip()
+    }
+
+    /// A document whose type says it is audio.
+    fn document_clip(&self) -> Option<Clip> {
+        let d = self.other.get("document")?.as_object()?;
+        let text = |k: &str| d.get(k).and_then(Value::as_str).map(str::to_string);
+        let mime = text("mime_type").filter(|m| m.starts_with("audio/"))?;
+        Some(Clip { file_id: text("file_id")?, duration: 0, mime: Some(mime), file_name: text("file_name"), size: d.get("file_size").and_then(Value::as_i64), note: false })
     }
 }
 

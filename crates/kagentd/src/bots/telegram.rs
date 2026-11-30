@@ -293,6 +293,7 @@ impl Bot {
 
 mod commands;
 mod menu;
+mod hear;
 mod owner;
 mod pairing;
 mod press;

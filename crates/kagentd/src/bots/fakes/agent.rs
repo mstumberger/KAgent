@@ -244,8 +244,10 @@ pub struct FakeVoice {
     pub said: Mutex<Result<VoiceFile, String>>,
     /// The texts `say` was given, in order.
     pub spoken: Mutex<Vec<String>>,
-    /// The (size, seconds) of every voice note `hear` was given.
+    /// The (size, seconds) of every clip `hear` was given.
     pub notes: Mutex<Vec<(usize, f64)>>,
+    /// The type of every clip `hear` was given.
+    pub mimes: Mutex<Vec<String>>,
     pub stt: bool,
     pub tts: bool,
 }
@@ -257,6 +259,7 @@ impl FakeVoice {
             said: Mutex::new(Ok(VoiceFile { bytes: vec![79, 103, 103, 83, 1, 2, 3], mime: "audio/ogg" })),
             spoken: Mutex::new(Vec::new()),
             notes: Mutex::new(Vec::new()),
+            mimes: Mutex::new(Vec::new()),
             stt: true,
             tts: true,
         })
@@ -271,8 +274,9 @@ impl VoiceIo for FakeVoice {
     fn tts_set(&self) -> bool {
         self.tts
     }
-    async fn hear(&self, ogg: Vec<u8>, seconds: f64) -> Result<Heard, String> {
-        self.notes.lock().unwrap().push((ogg.len(), seconds));
+    async fn hear(&self, audio: Vec<u8>, mime: &str, seconds: f64) -> Result<Heard, String> {
+        self.notes.lock().unwrap().push((audio.len(), seconds));
+        self.mimes.lock().unwrap().push(mime.to_string());
         self.heard.lock().unwrap().clone()
     }
     async fn say(&self, text: &str) -> Result<VoiceFile, String> {
