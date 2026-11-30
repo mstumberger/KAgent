@@ -103,6 +103,7 @@ mod tests {
             planner_session: None,
             feedback: None,
             rejections: 0,
+            schedule: None,
             report: String::new(),
             created_at: now,
             updated_at: now,

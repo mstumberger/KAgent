@@ -11,6 +11,10 @@ fn refused<T: std::fmt::Debug>(r: Result<T, HttpError>) -> (StatusCode, String) 
     (status, message)
 }
 
+fn tasks() -> std::sync::Arc<crate::tasks::TaskStore> {
+    crate::tasks::TaskStore::load(tempfile::tempdir().unwrap().path(), tokio::sync::broadcast::channel(8).0, Default::default())
+}
+
 fn def(name: &str) -> Value {
     json!({"definition": {"name": name, "description": "Mine: plan, build, review.", "steps": [
         {"id": "plan", "role": "planner", "worker": {"kind": "subagent", "profile": "planner"}, "gate": "owner"},
@@ -29,11 +33,11 @@ async fn an_own_definition_is_created_read_back_replaced_and_deleted() {
     let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
     assert_eq!(mode & 0o777, 0o600);
     assert!(std::fs::read_to_string(&path).unwrap().contains("on_changes: {back_to: \"build\", max_rounds: 2, then: owner}"));
-    let listed = super::http::workflows_json(&runs);
+    let listed = super::http::workflows_json(&runs, &tasks());
     let row = listed["workflows"].as_array().unwrap().iter().find(|w| w["name"] == "mine").unwrap().clone();
     assert_eq!((row["shipped"].clone(), row["steps"][1]["parallel"].clone(), row["steps"][2]["on_changes"]["max_rounds"].clone()), (json!(false), json!(2), json!(2)));
     assert!(listed["workers"]["subagent"].as_array().unwrap().contains(&json!("planner")) && listed["workers"]["coder"].as_array().unwrap().iter().any(|c| c["name"] == "claude-plan" && c["mode"] == "plan"), "{}", listed["workers"]);
-    let one = super::http::workflow_json(&runs, "mine").unwrap();
+    let one = super::http::workflow_json(&runs, &tasks(), "mine").unwrap();
     assert_eq!((one["shipped"].clone(), one["definition"]["name"].clone()), (json!(false), json!("mine")));
     assert!(one["yaml"].as_str().unwrap().starts_with("name: \"mine\""));
 
@@ -144,14 +148,14 @@ async fn a_file_edited_on_disk_into_something_invalid_is_reported_and_never_star
     let path = dir.path().join("workflows/mine.yaml");
     let text = std::fs::read_to_string(&path).unwrap().replace("max_rounds: 2", "max_rounds: 99");
     std::fs::write(&path, text).unwrap();
-    let listed = super::http::workflows_json(&runs);
+    let listed = super::http::workflows_json(&runs, &tasks());
     assert!(listed["workflows"].as_array().unwrap().iter().all(|w| w["name"] != "mine"));
     assert!(listed["invalid"][0]["file"] == "mine.yaml" && listed["invalid"][0]["reason"].as_str().unwrap().contains("max_rounds: 1 to 5, not 99"), "{listed}");
     let (status, msg) = refused(runs.definition("mine"));
     assert!(status == StatusCode::NOT_FOUND && msg.contains("is not valid") && msg.contains("max_rounds"), "{msg}");
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    let started = runs.engine.start_run(kagent_core::workflow::StartRequest { workflow: "mine".into(), project: project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default() }).await;
+    let started = runs.engine.start_run(kagent_core::workflow::StartRequest { workflow: "mine".into(), project: project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None }).await;
     assert!(started.unwrap_err().to_string().contains("workflow 'mine'"));
     // The owner can still remove the broken file from the page, and a file with that name cannot be created over it.
     assert_eq!(refused(runs.create(&def("mine"))).0, StatusCode::CONFLICT);

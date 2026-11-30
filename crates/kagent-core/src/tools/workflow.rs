@@ -140,7 +140,7 @@ impl Tool for WorkflowRun {
                 None => return Ok(ToolOutput::not_done("this conversation has no project folder", "pass project (a known project)")),
             },
         };
-        let req = StartRequest { workflow: a.workflow, project, goal: a.goal, origin_session: Some(ctx.session_id.clone()), ticket: a.ticket, models: HashMap::new() };
+        let req = StartRequest { workflow: a.workflow, project, goal: a.goal, origin_session: Some(ctx.session_id.clone()), ticket: a.ticket, models: HashMap::new(), schedule: None };
         Ok(match engine.start_run(req).await {
             Ok(run) => ToolOutput::ok(format!("Started run {} \"{}\" ({}): {}. It goes on by itself; ask workflow_status for how it is doing. You are told when it ends or needs the owner.", run.id, run.title, run.workflow, run.state.word())),
             Err(e) => refused(e, "the run did not start"),
