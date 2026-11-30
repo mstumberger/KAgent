@@ -592,7 +592,13 @@ passes the daemon's redactor before it leaves (`token-guard.md`).
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/workflows` | | `{workflows: [{name, description, shipped, steps: [{id, role, worker, model, gate}]}], invalid: [{file, reason}]}`: the shipped ones and the valid files of `<config>/workflows` |
+| GET `/api/workflows` | | `{workflows: [{name, description, shipped, steps: [Step], schedule}], invalid: [{file, reason}], workers: {subagent: [name], coder: [{name, mode}]}}`: the shipped ones and the valid files of `<config>/workflows`; a Step has every field of the file (`for_each`, `parallel`, `on_changes`, `do` ...); `workers` is what the form chooses from (workflows.md section 12) |
+| GET `/api/workflows/:name` | | `{name, shipped, definition: {name, description, steps}, yaml, schedule}`; 404 for an unknown name (with the reason when the file is not valid) |
+| POST `/api/workflows` | `{definition}` | `201` `{name, ...}`: an own definition; 400 with the validator's sentence; 409 for a name that is shipped or taken |
+| PUT `/api/workflows/:name` | `{definition}` | `{name, ...}`; 400 for an invalid one and for another name; 404; 409 for a shipped one |
+| POST `/api/workflows/:name/duplicate` | `{name?}` | `201` the copy (own); without a name `<name>-copy`, `-copy-2` ...; 409 for a taken name |
+| DELETE `/api/workflows/:name` | | `204`; the file (valid or not) and its schedule; 409 for a shipped one |
+| GET, PUT, DELETE `/api/workflows/:name/schedule` | PUT `{schedule, goal, project, enabled?}` | `{schedule: null \| {id, enabled, scheduleText, goal, project, nextRun, problem, runs: [{at, status, result, runId, runState}]}}`; PUT `201` the first time; 400 for no time, a time that does not parse, a goal over 8000, a folder that is not one or a definition that is not usable; DELETE `204`, 404 without one |
 | GET `/api/runs` | query `project` | `{runs: [{id, title, workflow, project, state, reason, done, total, needsOwner, ticket, createdAt, updatedAt}]}` |
 | POST `/api/runs` | `{workflow, project, goal, ticket?, models?: {role: ref}, session?}` | `201` the Run; 400 for a goal that is empty or over 8000 characters, a folder that is not one (or is KAgent's own), an unknown workflow, a definition that is not valid, a model for a role the workflow lacks; 409 when `workflows.maxRuns` runs are active |
 | GET `/api/runs/:id` | | the Run (the definition as it was at the start, the tasks with rounds, workers and progress, the questions and messages); 404 |

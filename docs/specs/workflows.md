@@ -294,9 +294,10 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 
 ## 9. Files
 
-`crates/kagent-core/src/workflow/{mod, yaml, definition, shipped, model, plan, verdict, prompts, roles, store, git, report,
+`crates/kagent-core/src/workflow/{mod, yaml, definition, emit, shipped, model, plan, verdict, prompts, roles, store, git, report,
 engine, control, drive, task, worker, mailbox}.rs` (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
-`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`.
+`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. W6 adds `runs/{defs, schedule}.rs`
+(and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`.
 
 ## 10. Tests
 
