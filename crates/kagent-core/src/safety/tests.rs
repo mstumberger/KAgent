@@ -103,3 +103,85 @@ fn an_odd_construct_with_a_redirect_is_destructive() {
         assert!(!looks_destructive(c), "{c}");
     }
 }
+
+#[test]
+fn a_root_program_at_a_command_position_runs_as_root() {
+    // The owner's session: `sudo swapoff -a && sudo swapon -a` ran in `full` with no card.
+    for c in [
+        "sudo swapoff -a && sudo swapon -a",
+        "sudo ls",
+        "ls; doas x",
+        "ls | sudo tee /etc/x",
+        "ls || pkexec x",
+        "true & run0 x",
+        "(sudo x)",
+        "{ sudo x; }",
+        "! sudo x",
+        "if true; then sudo x; fi",
+        "while true; do sudo x; done",
+        "if false; then a; else sudo x; fi",
+        "A=1 sudo x",
+        "A=1 B=\"two words\" sudo x",
+        "env -i PATH=/bin sudo x",
+        "env sudo x",
+        "nice -n 5 sudo x",
+        "nohup nice -n 5 sudo x",
+        "time sudo x",
+        "exec sudo x",
+        "command sudo x",
+        "timeout 5 sudo x",
+        "timeout -s KILL 5s sudo x",
+        "stdbuf -oL sudo x",
+        "ionice -c 3 sudo x",
+        "setsid sudo x",
+        "watch -n 1 sudo x",
+        "xargs sudo rm",
+        "xargs -I {} sudo rm {}",
+        "ls | xargs -n 1 -P 4 doas rm",
+        "echo $(sudo cat /etc/shadow)",
+        "echo \"$(sudo cat /etc/shadow)\"",
+        "echo `pkexec x`",
+        "diff <(sudo cat /etc/shadow) b",
+        "bash -c \"sudo x\"",
+        "sh -c 'ls && sudo x'",
+        "bash -lc 'sudo x'",
+        "eval 'sudo x'",
+        "su -c x",
+        "su root",
+        "su - root -c 'x'",
+        "su",
+        "run0 x",
+        "sudoedit /etc/hosts",
+        "/usr/bin/sudo x",
+        "\\sudo x",
+        "\"sudo\" x",
+        "f() { sudo x; }; f",
+        "find . -exec sudo rm {} \\;",
+        "ls\nsudo x",
+        "bash <<EOF\nsudo x\nEOF",
+    ] {
+        assert!(runs_as_root(c), "must run as root: {c}");
+    }
+}
+
+#[test]
+fn a_root_program_named_as_an_argument_is_not_root() {
+    for c in [
+        "grep sudo /var/log/auth.log",
+        "echo \"use sudo\"",
+        "echo use sudo",
+        "man sudo",
+        "which sudo",
+        "ls /etc/sudoers.d",
+        "journalctl _COMM=sudo -n 20",
+        "getent group sudo",
+        "du -sh /var/* 2>/dev/null | sort -rh | head",
+        "for x in sudo doas; do echo $x; done",
+        "ps aux | grep -c pkexec",
+        "cat <<'EOF'\nhello\nEOF",
+        "ls # sudo x",
+        "echo 'sudo x'",
+    ] {
+        assert!(!runs_as_root(c), "must not be root: {c}");
+    }
+}

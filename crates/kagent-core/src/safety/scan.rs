@@ -3,6 +3,7 @@
 //! fails closed: what it cannot read surely is reported as `odd`.
 
 use super::lex::{lex, Redir, Tok, Word};
+use super::root::{base, body_root, is_root, program};
 
 /// What a command line does, as far as the assessment cares.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -13,12 +14,15 @@ pub struct Scan {
     /// Something the scanner cannot read surely (unbalanced quotes, `>(...)`, `<<<`,
     /// `eval`, a redirect without a target, too deep a nesting).
     pub odd: bool,
+    /// A program runs as root.
+    pub root: bool,
 }
 
 impl Scan {
     pub fn merge(&mut self, o: Scan) {
         self.file_redirect |= o.file_redirect;
         self.odd |= o.odd;
+        self.root |= o.root;
     }
 }
 
@@ -45,6 +49,7 @@ pub(super) fn scan_at(cmd: &str, depth: usize) -> Scan {
     let mut out = Scan::default();
     if depth > MAX_DEPTH {
         out.odd = true;
+        out.root = true;
         return out;
     }
     let toks = lex(cmd, depth, &mut out);
@@ -93,22 +98,26 @@ fn bad_target(t: &str, expand: bool) -> bool {
     t.starts_with('/')
 }
 
-fn base(t: &str) -> &str {
-    t.rsplit('/').next().unwrap_or(t)
-}
-
-/// One simple command: the nested command strings it runs are scanned too.
+/// One simple command: its program may be root, and the nested command strings it runs
+/// are scanned too.
 fn command(words: &[Word], depth: usize, out: &mut Scan) {
     let Some(first) = words.first() else { return };
-    // A quoted word with spaces used as a program (`"ls > /x"`): bash would not find it,
-    // but its text is read as a command anyway.
-    if first.quoted && first.text.contains(char::is_whitespace) {
-        out.merge(scan_at(&first.text, depth + 1));
+    if let Some(prog) = program(words).map(|k| &words[k]) {
+        if is_root(&prog.text) {
+            out.root = true;
+        }
+        // A quoted word with spaces used as a program (`watch "sudo x"`, `env -S "..."`):
+        // its text is read as a command.
+        if prog.quoted && prog.text.contains(char::is_whitespace) {
+            out.merge(scan_at(&prog.text, depth + 1));
+        }
     }
+    // `-c` takes a command string only for a shell or a root program (`su -c`), not for `grep -c`.
     let shell = words.iter().any(|w| SHELLS.contains(&base(&w.text)));
+    let root = program(words).is_some_and(|k| is_root(&words[k].text));
     for (j, w) in words.iter().enumerate() {
         let t = w.text.as_str();
-        let c_flag = t == "-c" || (shell && t.starts_with('-') && !t.starts_with("--") && t.contains('c'));
+        let c_flag = (root && t == "-c") || (shell && t.starts_with('-') && !t.starts_with("--") && t.contains('c'));
         if c_flag {
             if let Some(next) = words.get(j + 1) {
                 out.merge(scan_at(&next.text, depth + 1));
@@ -127,10 +136,10 @@ fn command(words: &[Word], depth: usize, out: &mut Scan) {
 }
 
 /// A here-document's body, as plain text (fail closed): any `>` followed by an absolute
-/// or variable target counts as a file redirect.
+/// or variable target counts as a file redirect, any word naming a root program as root.
 pub(super) fn body(text: &str) -> Scan {
     let c: Vec<char> = text.chars().collect();
-    let mut out = Scan::default();
+    let mut out = Scan { root: body_root(text), ..Scan::default() };
     for i in (0..c.len()).filter(|&i| c[i] == '>') {
         let mut j = i + 1;
         while j < c.len() && matches!(c[j], '>' | '|') {

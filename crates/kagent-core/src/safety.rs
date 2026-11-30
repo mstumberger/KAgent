@@ -4,6 +4,7 @@
 //! each rebooted the PC without asking. The daemon enforces this; the model cannot skip it.
 
 mod lex;
+mod root;
 mod scan;
 
 /// A shell command line that can lose data or the session: deletes, overwrites, kills,
@@ -27,6 +28,12 @@ pub fn looks_destructive(cmd: &str) -> bool {
     let truncate = scan::destructive_redirect(cmd) || has("truncate");
     let pkg = (has("apt") || has("apt-get") || has("dnf") || has("pacman")) && (has("remove") || has("purge") || has("autoremove") || has("-r") || has("-rns"));
     power || delete || disk || kill || git || truncate || pkg
+}
+
+/// A shell command line that runs a program as root (`sudo`, `doas`, `pkexec`, `su`, `run0`
+/// at a command position, tools.md section 5): assessed like `sudo: true`.
+pub fn runs_as_root(cmd: &str) -> bool {
+    scan::scan(cmd).root
 }
 
 #[cfg(test)]

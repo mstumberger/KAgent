@@ -15,6 +15,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         destructive: false,
         ask_first: false,
         remote_asks: false,
+        ask_reason: None,
     }
 }
 

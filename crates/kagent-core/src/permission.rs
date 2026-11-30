@@ -191,7 +191,7 @@ impl PermissionEngine {
         if call.always_ask || call.privileged {
             return Decision::Ask {
                 reason: if call.privileged {
-                    "privileged (root) action".into()
+                    call.ask_reason.clone().unwrap_or_else(|| "privileged (root) action".into())
                 } else {
                     "this tool always asks".into()
                 },
