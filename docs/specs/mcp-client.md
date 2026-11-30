@@ -2,7 +2,7 @@
 
 Plan: `plans/mcp-client.md` (local). KAgent is an MCP server since S12 (`kagentd mcp`, `mcp.rs`); this is the other
 direction: KAgent uses the tools of MCP servers that run as local commands over stdio, through its own permission engine.
-Out of scope here: remote servers (HTTP, tokens, OAuth: C2), direct calls from modules and the importer's MCP step (C3, M4).
+Servers at an address (HTTP with a header token) are section 8 (C2). Out of scope: OAuth, direct calls from modules and the importer's MCP step (C3, M4).
 
 An MCP server is somebody else's program. It runs with the owner's rights, and what it says about itself (its tool names, their
 descriptions, their schemas) and what it returns is untrusted text. Everything below follows from that.
@@ -123,3 +123,123 @@ and no key of the daemon; `mcp` is protected for `settings`; the log is capped; 
 Routes in `api.md` section 14. Settings -> MCP servers (`/settings/mcp`): the servers with their state and last error; Add (command,
 arguments one per line, env as `NAME=value` lines, folder) with the warning; each server's tools with the two switches, the
 hints of the server, the changed marker; the log tail; Restart, Disable, Remove (with a confirm). `ui-settings.md` section 17.
+
+## 8. C2: servers at an address (HTTP, a token in a header)
+
+The owner's own servers are often remote: `{"mcpServers": {"gozd": {"type": "http", "url": "https://gozd.example/mcp", "headers":
+{"Authorization": "Bearer <token>"}}}}`. A remote server is somebody else's program on somebody else's machine: everything of
+sections 4 and 5 holds unchanged (its text is untrusted, a tool is off until the owner switches it on, a changed description goes back
+to review, `readOnlyHint` is a hint, read-only is the owner's mark per tool). This section adds the entry, the transport, the address
+rules, the page and the command line. The protocol facts were read from the specification pages (2025-03-26, 2025-06-18,
+2024-11-05) on 2026-11-30, not from memory.
+
+### 8.1 The entry
+
+```json
+{"name": "gozd", "type": "http", "url": "https://gozd.example/mcp", "headers": ["Authorization"], "local": false, "enabled": true, "tools": {}}
+```
+
+- `type`: `stdio` (the default, an entry with `command`: section 1) or `http`. The usual config names `streamable-http` and `sse`
+  are read as `http` by the paste and the command line: KAgent finds out which transport the server speaks (8.2). `deny_unknown_fields`
+  stays; an `http` entry has no `command`, `args`, `env` or `cwd`, a `stdio` entry no `url`, `headers` or `local`.
+- `url`: `https`, or `http` when the host is a loopback address (`127.0.0.0/8`, `::1`, `localhost`, `*.localhost`). No `user:password@`
+  part, no fragment. A query string is allowed unless a parameter name contains `key`, `token`, `secret`, `pass`, `auth`, `sig`,
+  `cred`, `bearer` or `jwt` (case blind): then it is refused with "put it in a header" (a URL is shown and logged; a secret in it would be too).
+- `headers`: the NAMES only; the values are in `mcp.secret`. A name is an RFC 7230 token and is unique (case blind); refused:
+  `Host`, `Content-Length`, `Content-Type`, `Accept`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Connection`, `Transfer-Encoding`,
+  `Cookie` (the transport sets those itself). A value is visible ASCII and spaces, no line break.
+- `local`: the owner's tick "this server is on my network". It lets the entry name a loopback, private or link-local address (8.3).
+- `mcp.secret` keeps env values and header values apart: `{"files": {"FILES_TOKEN": "v"}, "gozd": {"headers": {"Authorization":
+  "Bearer ..."}}}`. A server without headers keeps the flat map of before (old files load unchanged and nothing is migrated); one
+  with headers is `{"env": {...}, "headers": {...}}`. Never in `mcp.json`, a view, an event, a log line, an error or a test's output.
+
+### 8.2 The transport (`http_wire.rs`, `sse_pump.rs`; the session code of section 3 is shared)
+
+`session.rs` talks to a `Wire` (send one message; the answers come back into the same `handle`): `StdioWire` writes a line,
+`HttpWire` POSTs. Initialize and list timeouts, the call timeout, the 200 tools and 20 pages, the untrusted-text handling, the
+`accepted` hash, the states, the restart rule and the kill switch are the same code.
+
+- **Streamable HTTP**: every message is one POST to the URL with `Accept: application/json, text/event-stream` and
+  `Content-Type: application/json`; never a batch. A request is answered by one JSON object or by an SSE stream: the server's
+  requests and notifications may come before the response; a server request is answered `-32601` by a POST (`ping` gets `{}`),
+  `notifications/tools/list_changed` re-lists the tools. The stream is read to the response and then dropped (a server SHOULD close
+  it); a stream or a body over the stdio line limit (4 MiB per message), or one that never ends, is cut and the call fails (the
+  call's own timeout, and the owner's Stop, end a waiting call at once). Notifications and replies are answered `202` with no body;
+  any other success status for a request without a body is a failed call.
+- **Session**: `Mcp-Session-Id` is kept when the InitializeResult carries one (visible ASCII, else the server fails) and sent on
+  every later request. A `404` for a request that carried it starts ONE new session (initialize and `initialized` without the id)
+  and repeats the call once; a second `404` fails the call. At the end of a connection KAgent sends `DELETE` with the id (a `405`
+  is fine, any other answer is ignored).
+- **Versions**: KAgent offers `2025-06-18` and accepts an answer of `2025-06-18`, `2025-03-26` or `2024-11-05`; another version fails
+  the server with a sentence that names it. `MCP-Protocol-Version: <negotiated>` is sent on every request after initialize, not on
+  initialize itself (the pages do not say; the version is not known yet).
+- **The older HTTP+SSE transport**: only a `4xx` answer to the initialize POST (except `401`, `403` and `429`, which are not about the
+  transport) triggers a `GET` of the same URL expecting an SSE stream whose FIRST event is `endpoint`; a `5xx` or a connection error is
+  not a reason to fall back. Its data is a URI, resolved against the URL; another origin (scheme, host or port) is REFUSED. Every
+  later message is POSTed to it (any 2xx), and every server message, responses too, arrives as a `message` event of that stream,
+  which stays open until the end. The stream ending is a fault of the connection.
+- **Not built**: the optional GET stream for server messages of the new transport (tool lists are read at the start, after a
+  `list_changed` seen on a POST stream, and by the page's Refresh and Reconnect); resuming a stream with `Last-Event-ID`; OAuth
+  (C2d); the importer's step for `http` entries. No client is kept between requests: each request has its own connection (8.3).
+- **Redirects are never followed**: a `3xx` fails the server with "the server redirected to <host>; the token was not sent there"
+  and the request is not repeated anywhere. `401` and `403`: state `failed`, "the server refused the token (HTTP 401)". `429` and
+  `5xx`: the call fails with the status ("the server answered HTTP 503"; the server stays); at connecting a failure counts as a start
+  of the restart rule (1 s, 5 s, 30 s, three restarts, then Restart by hand). A server is connected at the daemon's start in the
+  background and at the next call after a failure, never at the load of the page.
+
+### 8.3 Safety (security work)
+
+- **The secret**: a header value is sent only to the server's own origin (the legacy endpoint is the same origin by rule), and is marked
+  sensitive in the client. The redactor of notices and views also removes every header and env value of every server (and the part
+  after the first space of a value, the token of `Bearer <token>`); transport errors are made here without the URL's query or the
+  library's text.
+- **The address**: before every request the host is resolved once (`Resolver`, a seam: the system one, or a fake in a test) and the
+  request is made to THAT address, pinned into the client of the request (no second lookup, so a name cannot answer a public address
+  to the check and a loopback one to the connection). A name that resolves to a loopback, private, link-local, unique-local, shared or
+  otherwise non-public address, and a literal such address, is refused unless the entry has `local: true`; the rules are
+  `web/guard.rs` (`address_blocked`, `check_host`), not a second copy. A static check at the entry also asks for `local` for a
+  literal local address and for `localhost`; the page ticks the box when the owner types one, and says so beside it.
+- **What the server says** (its name, version, tool names, descriptions, schemas, results, error texts) goes through `untrusted.rs`: the
+  name and version of the Test are shown as plain text, one line, cut. Annotations are shown as hints only.
+- **Owner only**: the key `mcp` and the files `mcp.json` and `mcp.secret` stay protected; every route and command of this section
+  takes the owner's token. An agent token (`at_...`) is answered `403` by the API on any `/api` route other than `/api/agent/*`, and the
+  `kagent mcp` commands refuse to run with one (section 8.5).
+
+### 8.4 The page (Settings -> MCP servers)
+
+- Add a server: "A program on this machine" (section 7) or "A server at an address": name, URL, rows of header name and masked
+  value (add, remove), the "on my network" tick (ticked and explained when the URL is a loopback or private literal), Test and Save.
+- "Paste a config": a text area for the usual JSON: `{"mcpServers": {name: entry}}`, `{name: entry}`, or one entry with a `name`
+  beside it; an entry is `{type: http|streamable-http|sse, url, headers}` or `{command, args, env}`. The preview lists each server with
+  its kind, its address or command, the header and variable NAMES (values masked), a corrected name when one breaks the rule, a line
+  "ignored: <keys>" for unknown keys (never stored), and "this value contains a placeholder: replace it" for a `${VAR}` in a value
+  (kept as text; Confirm is refused while one is left, because KAgent expands nothing). Nothing is added before Confirm.
+- Test, for a saved or an unsaved entry: connects, lists, shows the server's name and version, the transport found and "27 tools".
+  It changes nothing, saves nothing and switches nothing on.
+- Per server: "Switch on the ones hinted read-only" and "Switch on all", each opens a list (name, first line of the description as
+  plain text, the hint) to confirm, and marks NONE of them read-only; "Copy as JSON" (the usual shape, `<token>` for every secret);
+  a failed server shows its redacted sentence and Reconnect.
+
+### 8.5 The command line (`kagent mcp`, owner only)
+
+`kagent mcp list | get <name> | add ... | add-json <name> '<json>' | remove | enable | disable | test <name> | tools <name>
+[--enable all|read-only-hinted|<tool>...] [--disable <tool>...]`, in `agent_cli/mcp_*.rs`; every command is a call of the routes of
+`api.md` section 14 (the same validation as the page), never a write of a file. The arguments of `claude mcp add` work unchanged:
+`kagent mcp add --scope user --transport http gozd https://gozd.example/mcp --header "Authorization: Bearer <token>"`
+(`--scope` is accepted and ignored with one line; `--transport sse` is `http`; `stdio` or no transport with `--` is a command with
+`--env NAME=value`). `--header-from-env "Name=VAR"` and `--header-stdin Name` keep a secret out of the shell's history, which
+`add` says once when a value is on the command line. `add` adds the server enabled with every tool OFF and prints the count and the next
+command. `get` and `list` show header names and `<set>`, never a value; nothing prints a secret.
+The token is the OWNER's, from the file `<config>/token` (`KAGENT_OWNER_TOKEN_FILE` names another, mode 600), because these commands
+change what the agent can run. A missing file, or a token of the shape `at_...` (an agent token, or one in `KAGENT_AGENT_TOKEN` with
+no owner file), is refused with a sentence that says why. Exit codes: 0 done, 1 refused or failed (the sentence on stderr), 2 usage.
+
+### 8.6 Tests (no network: fakes on loopback)
+
+A fake server in the test code answers in each way (JSON, SSE with a notification and with a server request before the response, the old
+transport, a session id then a 404, 401, a redirect to a second listener that must see no request, a stream that never ends, an oversized
+message, a changed description, an `endpoint` on another origin). Each rule of 8.2 has a test named after it; the secret is searched in
+`mcp.json`, views, events, the log and errors; the address guard has a fake resolver (a public name that resolves to `127.0.0.1` is refused,
+allowed with `local`, and the request goes to the pinned address with one lookup); Stop ends a waiting call; paste has the three shapes,
+placeholders, unknown keys and a bad name; each command is parsed, its request and output checked, and refused with an agent token; the
+two bulk buttons mark nothing read-only; an agent token is `403` on every new route. The page is `scripts/test-mcp-remote-web.py`.

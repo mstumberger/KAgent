@@ -625,6 +625,16 @@ Specs: `mcp-client.md`, `import.md`. All under `/api`, bearer token like the res
 | `POST /api/mcp/servers/:name/restart` | | `{ok, error, view}`: the count of restarts is cleared |
 | `PUT /api/mcp/servers/:name/tools/:tool` | `{enabled?, readOnly?}` | the view; `enabled: true` accepts the description as listed now; 400 for a tool that is not listed or whose name is refused |
 
+Servers at an address (`mcp-client.md` section 8), owner token only (an agent token is 403 here as on every `/api` route but
+`/api/agent/*`). `GET /api/mcp` servers also have `type: "stdio"|"http"`, `url`, `headers` (names), `local`; `command` is empty for `http`.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/mcp/servers` | `{name, type?: "http", url, headers?: {Name: value}, local?}` (or the stdio body) | 201 and the view; 400 with the sentence for a bad URL, header, query secret, or a local address without `local` |
+| `POST /api/mcp/test` | an add body, or `{name}` of a saved server | `{ok, error, transport: "streamable-http"\|"sse", serverName, serverVersion, tools: n}`; connects, saves and switches nothing; never at the load of the page |
+| `POST /api/mcp/paste` | `{text, confirm?: bool, rename?: {from: to}}` | without `confirm`: `{ok, servers: [{name, suggestedName, kind, url, command, args, headers (names), env (names), placeholders, ignored, problems}], problems}`; with it: adds every server (values to `mcp.secret`) and answers the view; 400 while a problem or a placeholder is left |
+| `POST /api/mcp/servers/:name/tools` | `{enable?: "all"\|"read-only-hinted"\|[tool], disable?: [tool], dryRun?}` | `{changed: [{name, description (first line), readOnlyHint}], view}`; marks nothing read-only; `dryRun` changes nothing |
+
 The master switch is `PUT /api/settings {"mcp": {"enabled": bool}}`. Events: a `notice` with key `mcp:<server>:failed` when a server
 is cut off, and `mcp:<server>:<tool>` when a tool's description changed (the tool is then off).
 
