@@ -71,7 +71,12 @@ impl Runs {
         }
         let project = crate::project_api::check(b.project.trim()).await?.to_string_lossy().to_string();
         let now = Local::now();
-        let schedule = crate::tasks::schedule::parse(&b.schedule, now).map_err(bad_request)?.ok_or_else(|| bad_request("schedule: say when, e.g. 'weekdays 08:30', 'every monday 09:00', 'every 6 hours' or a cron line: a workflow without a time is started on the board"))?;
+        // The words the page shows ("weekdays at 08:30") are not always the words the parser reads: the same text keeps the schedule.
+        let kept = tasks.workflow_task(name).filter(|t| t.schedule_text() == b.schedule.trim()).and_then(|t| t.schedule);
+        let schedule = match kept {
+            Some(s) => s,
+            None => crate::tasks::schedule::parse(&b.schedule, now).map_err(bad_request)?.ok_or_else(|| bad_request("schedule: say when, e.g. 'weekdays 08:30', 'every monday 09:00', 'every 6 hours' or a cron line: a workflow without a time is started on the board"))?,
+        };
         Ok(tasks.set_workflow(name, goal, &project, schedule, b.enabled, crate::tasks::schedule::stamp(now)).1)
     }
 }

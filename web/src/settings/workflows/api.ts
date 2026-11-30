@@ -1,0 +1,146 @@
+// The workflow definitions and their schedules (workflows.md section 12; api.md section 13). The daemon's validator decides what a
+// definition may be: these are the shapes it answers and takes, nothing is checked here beyond what a form needs to build the body.
+import { api } from "../../api";
+
+export type Role = "planner" | "implementer" | "reviewer" | "orchestrator";
+export const ROLES: Role[] = ["planner", "implementer", "reviewer", "orchestrator"];
+
+export interface WorkerRef {
+  kind: "subagent" | "coder";
+  profile: string;
+}
+
+/** A step as the daemon writes it (snake_case keys, as in the file). */
+export interface Step {
+  id: string;
+  role: Role;
+  worker?: WorkerRef | null;
+  model?: string | null;
+  gate?: "owner" | null;
+  for_each?: "task" | null;
+  parallel?: number | null;
+  on_changes?: { back_to: string; max_rounds: number; then: "owner" } | null;
+  do?: "summary" | null;
+  output?: string | null;
+  isolation?: string | null;
+}
+
+export interface Definition {
+  name: string;
+  description: string;
+  steps: Step[];
+}
+
+export interface RunLine {
+  at: string;
+  status: string;
+  result?: string | null;
+  runId?: string | null;
+  runState?: string | null;
+}
+
+/** The schedule of a workflow, or null. */
+export interface Schedule {
+  id: string;
+  enabled: boolean;
+  scheduleText: string;
+  goal: string;
+  project: string;
+  nextRun: string | null;
+  /** Why it does not run (the definition was deleted or is not valid), else null. */
+  problem: string | null;
+  runs: RunLine[];
+}
+
+export interface Row {
+  name: string;
+  description: string;
+  shipped: boolean;
+  steps: Step[];
+  schedule: Schedule | null;
+}
+
+export interface Invalid {
+  file: string;
+  reason: string;
+}
+
+export interface Workers {
+  subagent: string[];
+  coder: { name: string; mode: "plan" | "edit" }[];
+}
+
+export interface Listed {
+  workflows: Row[];
+  invalid: Invalid[];
+  workers: Workers;
+}
+
+export interface ScheduleBody {
+  schedule: string;
+  goal: string;
+  project: string;
+  enabled?: boolean;
+}
+
+const enc = encodeURIComponent;
+
+export const workflowsApi = {
+  list: () => api.get<Listed>("/api/workflows"),
+  create: (definition: Definition) => api.post<{ name: string }>("/api/workflows", { definition }),
+  replace: (name: string, definition: Definition) => api.put<{ name: string }>(`/api/workflows/${enc(name)}`, { definition }),
+  duplicate: (name: string, copy?: string) => api.post<{ name: string }>(`/api/workflows/${enc(name)}/duplicate`, copy ? { name: copy } : {}),
+  remove: (name: string) => api.del<unknown>(`/api/workflows/${enc(name)}`),
+  putSchedule: (name: string, body: ScheduleBody) => api.put<{ schedule: Schedule }>(`/api/workflows/${enc(name)}/schedule`, body),
+  removeSchedule: (name: string) => api.del<unknown>(`/api/workflows/${enc(name)}/schedule`),
+};
+
+export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** What each role does, for the form and the detail. */
+export const ROLE_ABOUT: Record<Role, string> = {
+  planner: "Reads the project and splits the job into tasks.",
+  implementer: "Does one task at a time and reports.",
+  reviewer: "Reads each task's change and passes it or sends findings back.",
+  orchestrator: "Writes the run's report.",
+};
+
+export const hasWorker = (role: Role) => role !== "orchestrator";
+
+/** A new step of a role, with the fields that role needs. `earlier` are the steps before it. */
+export function newStep(role: Role, existing: Step[]): Step {
+  const taken = new Set(existing.map((s) => s.id));
+  let id: string = role;
+  for (let n = 2; taken.has(id); n++) id = `${role}-${n}`;
+  switch (role) {
+    case "planner":
+      return { id, role, worker: { kind: "subagent", profile: "planner" }, gate: "owner" };
+    case "implementer":
+      return { id, role, worker: { kind: "subagent", profile: "implementer" }, for_each: "task", parallel: 1 };
+    case "reviewer": {
+      const back = existing.find((s) => s.role === "implementer");
+      return { id, role, worker: { kind: "subagent", profile: "reviewer" }, for_each: "task", on_changes: back ? { back_to: back.id, max_rounds: 3, then: "owner" } : null };
+    }
+    default:
+      return { id, role, do: "summary" };
+  }
+}
+
+const ORDER: Record<Role, number> = { planner: 0, implementer: 1, reviewer: 2, orchestrator: 3 };
+
+/** The roles a new step may take: the ones the definition has not used yet. */
+export function freeRoles(steps: Step[]): Role[] {
+  return ROLES.filter((r) => !steps.some((s) => s.role === r));
+}
+
+/** Where a new step of `role` goes: the engine wants planner, implementer, reviewer, orchestrator. */
+export function insertAt(steps: Step[], role: Role): number {
+  const i = steps.findIndex((s) => ORDER[s.role] > ORDER[role]);
+  return i < 0 ? steps.length : i;
+}
+
+/** A step number in a daemon sentence (`steps[2].on_changes...`), or -1 when it names none. */
+export function stepOfError(message: string): number {
+  const m = /^steps\[(\d+)\]/.exec(message);
+  return m ? Number(m[1]) : -1;
+}

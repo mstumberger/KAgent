@@ -17,6 +17,7 @@ import Memory from "./sections/Memory";
 import Tools from "./sections/Tools";
 import Subagents from "./sections/Subagents";
 import Coders from "./sections/Coders";
+import Workflows from "./sections/Workflows";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
@@ -211,6 +212,15 @@ export const SECTIONS: Section[] = [
     keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement"],
     icon: "terminal",
     component: Coders,
+  },
+  {
+    id: "workflows",
+    title: "Workflows",
+    group: "Agent capabilities",
+    description: "The recipes a run follows: who plans, who builds, who reviews. Duplicate a shipped one, edit your own, and start a run on a schedule.",
+    keywords: ["workflow", "run", "plan", "implement", "review", "schedule", "worker", "step", "loop", "rounds", "approval"],
+    icon: "list",
+    component: Workflows,
   },
   {
     id: "tasks",

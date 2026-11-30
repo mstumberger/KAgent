@@ -87,11 +87,17 @@ async fn a_schedule_is_made_changed_shown_and_removed_with_its_definition() {
     again["enabled"] = json!(false);
     assert!(!runs.put_schedule(&tasks, "plan-only", &again).await.unwrap(), "changed, not made again");
     assert_eq!(tasks.list().len(), 1);
+    // The page sends back the text it was shown: the schedule stays as it is.
+    let mut same = body(&project);
+    same["schedule"] = json!("mon at 09:00");
+    same["goal"] = json!("A new goal.");
+    runs.put_schedule(&tasks, "plan-only", &same).await.unwrap();
+    assert_eq!(tasks.get("task_wf_plan-only").unwrap().what, "A new goal.");
     let t = tasks.get("task_wf_plan-only").unwrap();
     assert_eq!((t.schedule_text().as_str(), t.enabled), ("mon at 09:00", false));
     let shown = runs.schedule_summary(&tasks, "plan-only");
     assert_eq!((shown["enabled"].clone(), shown["scheduleText"].clone(), shown["problem"].clone(), shown["runs"].clone()), (json!(false), json!("mon at 09:00"), Value::Null, json!([])));
-    assert_eq!(runs.schedule_summary(&tasks, "plan-only")["goal"], "Check the dependencies and report.");
+    assert_eq!(runs.schedule_summary(&tasks, "plan-only")["goal"], "A new goal.");
     assert_eq!(runs.schedule_summary(&tasks, "review-only"), Value::Null);
     // The list of workflows carries it.
     assert_eq!(super::http::workflows_json(&runs, &tasks)["workflows"].as_array().unwrap().iter().find(|w| w["name"] == "plan-only").unwrap()["schedule"]["id"], "task_wf_plan-only");
