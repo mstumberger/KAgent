@@ -25,6 +25,20 @@ def task_route(method, path, body):
 
 
 lib.ROUTES.append(task_route)
+
+
+def turn_route(method, path, body):
+    """The retry and the cancel of s1: recorded in the mock's calls, answered as the daemon does."""
+    if method == "POST" and path == "/api/sessions/s1/retry":
+        lib.CALLS.append("POST /api/sessions/s1/retry")
+        return 200, {"status": "started", "turnId": "t8"}
+    if method == "POST" and path == "/api/sessions/s1/cancel":
+        lib.CALLS.append("POST /api/sessions/s1/cancel")
+        return 200, {"cancelled": True}
+    return None
+
+
+lib.ROUTES.append(turn_route)
 CALL = lambda i, name: {"id": f"c{i}", "name": name, "input": {}}
 HISTORY = [
     {"role": "user", "content": "show me the settings"},
@@ -56,6 +70,7 @@ async def checks(env, results, theme, label):
     await streaming(page, results, t)
     await new_build(page, results, t)
     await where_it_is(env, results, theme, label)
+    await waiting_and_end(env, results, theme, label)
     if label.startswith("1200"):
         await record_for_tests(env, results, theme, label)
 
@@ -94,6 +109,89 @@ async def where_it_is(env, results, theme, label):
     await asyncio.sleep(0.4)
     results[f"{t}: the block is gone when the turn is over"] = await page.js("!" + WHERE + " && !document.querySelector('.cap-where')")
     TASK["text"] = ""
+
+
+WAITING = "document.querySelector('[data-testid=waiting-line]')"
+END = "document.querySelector('[data-testid=turn-end]')"
+FAILED = {"turnId": "t5", "status": "failed", "error": "provider error 503: <b>the model</b> is busy, asked 3 times", "class": "busy", "model": "gemini::gemini-3.8-flash", "at": "2026-11-29T10:00:00Z"}
+
+
+def with_last(last):
+    """CFG with `lastTurn` in the meta of s1: what a reload reads."""
+    return dict(CFG, sessions={"s1": dict(CFG["sessions"]["s1"], lastTurn=last)})
+
+
+async def waiting_and_end(env, results, theme, label):
+    """api.md section 21: a turn that waits says so (the model, the seconds, the status line of the turn, Stop after 20 s), and a turn that
+    ended without an answer says why under the last message, also after a reload."""
+    page, t = env.page, f"{label} {theme}"
+    first = [{"role": "user", "content": "check"}]
+    emit = lambda ev: page.js(EMIT % json.dumps(dict(ev, sessionId="s1")))
+    await env.open(theme, messages={"s1": first}, **CFG)
+    await page.until("document.querySelectorAll('.bubble.user').length === 1", "the question")
+    results[f"{t}: nothing waits and nothing failed before a turn"] = await page.js(f"!{WAITING} && !{END}")
+    await emit({"type": "turnStarted", "turnId": "t5", "input": "check"})
+    await page.until(f"!!{WAITING}", "the waiting line")
+    text = await page.js(f"{WAITING}.textContent")
+    model = await page.js("document.querySelector('.mm-trigger').textContent.trim()")
+    results[f"{t}: it names the model of the composer"] = model in text
+    results[f"{t}: from turnStarted the place of the answer says Waiting for the model with the seconds"] = text.startswith("Waiting for ") and "... " in text and text.rstrip().endswith(" s") and await page.js("/^\\d+ s$/.test(document.querySelector('.waiting-secs').textContent)")
+    s0 = int((await page.js("document.querySelector('.waiting-secs').textContent")).split()[0])
+    await asyncio.sleep(2.3)
+    s1 = int((await page.js("document.querySelector('.waiting-secs').textContent")).split()[0])
+    results[f"{t}: the seconds tick in the page"] = s1 >= s0 + 2
+    results[f"{t}: no Stop in the first seconds"] = await page.js(f"![...{WAITING}.querySelectorAll('button')].some(b => b.textContent === 'Stop')")
+    await emit({"type": "notice", "level": "info", "key": "turn:t5:status", "text": "Google Gemini answered 503: asking again (2 of 3)"})
+    await page.until(f"{WAITING}.textContent.includes('asking again (2 of 3)')", "the status line in the chat")
+    results[f"{t}: the status line of the turn is drawn in place, not as a toast"] = await page.js("document.querySelectorAll('.toast').length") == 0
+    await emit({"type": "notice", "level": "info", "key": "turn:other:status", "text": "a line of another turn"})
+    await asyncio.sleep(0.2)
+    results[f"{t}: a status line of another turn is not drawn"] = "another turn" not in await page.js(f"{WAITING}.textContent")
+    await page.js("(() => { const real = Date.now.bind(Date); Date.now = () => real() + 21000; })()")
+    await page.until(f"[...{WAITING}.querySelectorAll('button')].some(b => b.textContent === 'Stop')", "Stop after 20 s")
+    await page.shot(f"waiting-{t.replace(' ', '-')}")
+    await page.js(f"[...{WAITING}.querySelectorAll('button')].find(b => b.textContent === 'Stop').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: Stop posts the cancel of the conversation once"] = [c for c in lib.calls() if "/cancel" in c] == ["POST /api/sessions/s1/cancel"]
+    await emit({"type": "textDelta", "turnId": "t5", "text": "Here"})
+    await page.until(f"!{WAITING} && {ANSWERS}.length > 0", "the line gone with the first piece")
+    results[f"{t}: the first piece of the answer ends the waiting line"] = await page.js(ANSWERS) == ["Here"]
+    # The turn failed: the daemon wrote lastTurn into the meta before turnFinished; the page draws it under the last message.
+    lib.SESSIONS["s1"]["lastTurn"] = FAILED
+    await emit({"type": "turnFinished", "turnId": "t5", "status": "failed", "error": FAILED["error"], "usage": {"inputTokens": 0, "outputTokens": 0}})
+    await page.until(f"!!{END}", "the block of the failed turn")
+    body = await page.js(f"{END}.textContent")
+    results[f"{t}: a failed turn says No answer with the error and the model"] = body.startswith("No answer: provider error 503") and "gemini-3.8-flash" in body
+    results[f"{t}: the error is plain text, not HTML"] = await page.js(f"!{END}.querySelector('b') && {END}.textContent.includes('<b>the model</b>')")
+    results[f"{t}: it has Try again and Choose another model"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Try again", "Choose another model"]
+    results[f"{t}: no toast says the same"] = await page.js("[...document.querySelectorAll('.toast')].filter(x => x.textContent.includes('Turn failed')).length") == 0
+    await page.shot(f"turn-end-{t.replace(' ', '-')}")
+    # After a reload the conversation says the same: lastTurn is in the meta.
+    await env.open(theme, messages={"s1": first}, **with_last(FAILED))
+    await page.until(f"!!{END}", "the block after a reload")
+    results[f"{t}: after a reload the block is still there"] = (await page.js(f"{END}.textContent")).startswith("No answer: provider error 503")
+    await page.js(f"[...{END}.querySelectorAll('button')].find(b => b.textContent === 'Try again').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Try again posts the retry once and appends no message"] = [c for c in lib.calls() if "/retry" in c] == ["POST /api/sessions/s1/retry"] and not [c for c in lib.calls() if "/messages" in c] and await page.js("document.querySelectorAll('.bubble.user').length") == 1
+    await page.js(f"[...{END}.querySelectorAll('button')].find(b => b.textContent === 'Choose another model').click()")
+    await page.until("document.querySelector('.mm-trigger').getAttribute('aria-expanded') === 'true'", "the model menu")
+    results[f"{t}: Choose another model opens the model menu"] = True
+    await page.key("Escape", "Escape", 27)
+    # A new turn clears it.
+    lib.SESSIONS["s1"].pop("lastTurn", None)
+    await emit({"type": "turnStarted", "turnId": "t8", "input": "check"})
+    await page.until(f"!{END}", "the block cleared by a new turn")
+    results[f"{t}: a new turn clears the block"] = await page.js(f"!{END} && !!{WAITING}")
+    # Stopped: only Try again.
+    await env.open(theme, messages={"s1": first}, **with_last(dict(FAILED, status="cancelled", error=None)))
+    await page.until(f"!!{END}", "the block of a stopped turn")
+    results[f"{t}: a stopped turn says Stopped with Try again only"] = await page.js(f"{END}.textContent") == "Stopped.Try again"
+    # A turn that ends well leaves nothing.
+    lib.SESSIONS["s1"]["lastTurn"] = dict(FAILED, status="completed", error=None)
+    await emit({"type": "turnStarted", "turnId": "t9", "input": "check"})
+    await emit({"type": "turnFinished", "turnId": "t9", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
+    await asyncio.sleep(0.5)
+    results[f"{t}: a completed turn draws no block"] = await page.js(f"!{END} && !{WAITING}")
 
 
 ROW = "[...document.querySelectorAll('.sb-item')].find(r => r.querySelector('.sb-title').textContent === 'Results')"

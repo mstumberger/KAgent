@@ -19,6 +19,8 @@ import { notify } from "../components/toasts";
 import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage, setPlan, setView, takeComposerDraft, useStore } from "../store";
 import Icon from "../components/Icon";
 import UsageLine from "../components/UsageLine";
+import WaitingLine from "../components/WaitingLine";
+import TurnEnd from "../components/TurnEnd";
 import { useVoice } from "../voice/useVoice";
 import { countRender } from "../perfCount";
 import { voice } from "../voice/controller";
@@ -207,6 +209,8 @@ export default function Chat() {
           {/* The answer being written is a bubble of its own, after everything stored. It was once also handed to the
               last stored message: the owner's question went blank and the answer filled into it. */}
           {running && <StreamBubble sessionId={s.activeSession} onGrow={follow} />}
+          {running && <WaitingLine sessionId={s.activeSession} onGrow={follow} />}
+          {s.activeSession && <TurnEnd sessionId={s.activeSession} last={subagent ? null : info?.lastTurn} running={running} />}
           {talking &&
             v.pending.map((l, i) => (
               <div key={`live-${i}`} className={`bubble ${l.who === "user" ? "user" : "assistant"} live`}>
