@@ -114,13 +114,13 @@ impl Bot {
         if let Some(text) = m.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             return self.command(chat, command(text, &self.username()), m.reply_to_message.as_ref().map(|r| r.message_id)).await;
         }
-        if let Some(voice) = &m.voice {
-            return self.voice(chat, voice).await;
+        if let Some(clip) = m.clip() {
+            return self.voice(chat, &clip).await;
         }
         if !m.photo.is_empty() {
             return self.photo(chat, m).await;
         }
-        self.say(chat, "I cannot read attachments here yet. Photos and voice notes work.").await;
+        self.say(chat, "I cannot read attachments here yet. Photos, voice notes and audio files work.").await;
     }
 
     /// A forwarded message is content the owner chose to show: never a command, never read as his instruction.

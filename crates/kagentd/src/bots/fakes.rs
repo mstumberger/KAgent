@@ -45,6 +45,8 @@ pub struct FakeApi {
     pub file: Mutex<(String, Vec<u8>)>,
     /// The paths `download` was asked for.
     pub downloads: Mutex<Vec<String>>,
+    /// The file ids `getFile` was asked for.
+    pub file_requests: Mutex<Vec<String>>,
     pub answered: Mutex<Vec<(String, Option<String>)>>,
     /// The chats the bot was told to leave.
     pub left: Mutex<Vec<i64>>,
@@ -163,7 +165,8 @@ impl TelegramApi for FakeApi {
         Ok(true)
     }
 
-    async fn get_file(&self, _file_id: &str) -> Result<RemoteFile, ApiError> {
+    async fn get_file(&self, file_id: &str) -> Result<RemoteFile, ApiError> {
+        self.file_requests.lock().unwrap().push(file_id.to_string());
         Ok(RemoteFile { file_path: Some(self.file.lock().unwrap().0.clone()), ..Default::default() })
     }
 
@@ -221,6 +224,24 @@ pub fn voice(update_id: i64, chat: i64, file_id: &str) -> Update {
     let message = update.message.as_mut().unwrap();
     message.text = None;
     message.voice = Some(super::telegram_api::Voice { file_id: file_id.into(), duration: 4, mime_type: Some("audio/ogg".into()), file_size: Some(1234) });
+    update
+}
+
+/// An audio file of `chat` (`audio`), as Telegram's JSON has it. From documentation, not recorded.
+pub fn audio(update_id: i64, chat: i64, file_id: &str, mime: Option<&str>, name: Option<&str>) -> Update {
+    let mut update = text(update_id, chat, "");
+    let message = update.message.as_mut().unwrap();
+    message.text = None;
+    message.audio = Some(super::telegram_api::Audio { file_id: file_id.into(), duration: 90, mime_type: mime.map(String::from), file_name: name.map(String::from), file_size: Some(900_000) });
+    update
+}
+
+/// A document of `chat` with the type `mime`, as Telegram's JSON has it. From documentation, not recorded.
+pub fn document(update_id: i64, chat: i64, file_id: &str, mime: &str, name: &str) -> Update {
+    let mut update = text(update_id, chat, "");
+    let message = update.message.as_mut().unwrap();
+    message.text = None;
+    message.other.insert("document".into(), serde_json::json!({"file_id": file_id, "file_unique_id": "u", "file_name": name, "mime_type": mime, "file_size": 5000}));
     update
 }
 
