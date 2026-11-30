@@ -3996,6 +3996,10 @@ Plan `plans/mcp-remote.md` and the transport facts `plans/mcp-http-facts.md` (re
 - **Counts**: `cargo test --workspace` 2371 -> 2422; `scripts/test-mcp-remote-web.py` 70 checks (dark, light, narrow dark), `test-mcp-import-web.py` 130, shell 122.
 - Not verified: a real MCP server at an address (the owner's own, 27 tools), TLS to a real host, a real name resolving to a private address, the older transport against a real old server, `kagent mcp` against the real daemon. Everything was tested against fakes on loopback and a stand-in daemon.
 
+### Session 2026-11-30 (shell assessment: redirects and root in the command text; `specs/tools.md` section 5)
+
+- **A redirect is destructive only with a file target**, and root in the command text asks: the owner in `full` got 11 cards for `... 2>/dev/null` (the old test `contains("> /")` matched `/dev/null`) while `sudo swapoff -a && sudo swapon -a` ran with none (only the argument `sudo: true` was privileged). A hand-written scanner (`safety/scan.rs`, no crate) reads quotes, comments, substitutions and redirects; what it cannot read surely is destructive or root (fail closed). Text sudo is privileged like `sudo: true` but still runs as the user (no root helper), and its card says why.
+
 ## F. Progress
 
 - [x] S0 compile drafts
