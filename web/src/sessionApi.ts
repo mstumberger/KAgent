@@ -7,6 +7,16 @@ export function requestCompaction(id: string): Promise<CompactResult> {
   return api.post<CompactResult>(`/api/sessions/${id}/compact`, {});
 }
 
+/** How the last turn ended (api.md section 21); `running` is never drawn. */
+export interface LastTurn {
+  turnId: string;
+  status: "running" | "completed" | "failed" | "cancelled";
+  error?: string;
+  class?: "quota" | "key" | "busy" | "down" | "other";
+  model: string;
+  at: string;
+}
+
 export interface SessionMeta {
   id: string;
   title: string;
@@ -36,6 +46,8 @@ export interface SessionMeta {
   renamed?: boolean;
   /** "Record for tests" is on for this conversation (agent-loop.md G.2). */
   recordForTests?: boolean;
+  /** How the last turn ended; not a message. */
+  lastTurn?: LastTurn | null;
   /** The conversation was imported from another tool (import.md section 3): its first `messages` stored messages are the import. */
   imported?: { source: string; sourceId: string; label: string; messages: number; importedAt: string } | null;
 }
