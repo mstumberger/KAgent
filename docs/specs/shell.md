@@ -42,18 +42,20 @@ The daemon already serves `index.html` for a path that is not a file; `/api/...`
   change that only fills an empty part of the place (the first conversation opened at load, the default settings
   page, a conversation opened after the last one was deleted) **replaces**. Not places, so no entry: tabs inside a
   card, a filter, a dialog, a menu, the sidebar collapsing.
-- **The token.** `captureToken` runs first and is unchanged in what it does: the token in `#token=` goes to
-  `localStorage` and the fragment is removed with `replaceState` before any route is read, so the token is never in
-  an address the router writes and never in the history. The old fragments `#view=..&section=..&session=..` (the
-  KRunner link and `ui show` use `session`) are read once, turned into a place, and replaced by its path.
+- **The ticket.** `captureToken` runs first: a `#ticket=` fragment is removed with `replaceState` before anything else
+  runs, then exchanged once for the token (section 10.4), which goes to `localStorage`; no route is read before that, so
+  neither the ticket nor the token is ever in an address the router writes or in the history. A `#token=` fragment is
+  refused since 2026-11-30 (section 10.4). The old fragments `#view=..&section=..&session=..` are read once, turned into
+  a place, and replaced by its path.
 - `ui show`, a toast's "Open conversation" and a task's "open the last session" go through the store, so they are
   history entries like the owner's own clicks.
 
 ### 2.1 Back and Forward
 
-- Two buttons in the title bar after the sidebar toggle: Back and Forward (`aria-label`, disabled when there is
-  nowhere to go, `title` "Back to Settings: Models"). The widget layout has no title bar and no buttons; the keys
-  and the mouse buttons work there too.
+- Two buttons at the top of the sidebar after the sidebar toggle (section 10.2; they were in the title bar until
+  2026-11-30): Back and Forward (`aria-label`, ids `nav-back` and `nav-forward`, disabled when there is nowhere to go,
+  `title` "Back to Settings: Models"). The widget layout has no sidebar and no buttons; the keys and the mouse buttons
+  work there too.
 - `Alt+Left` and `Alt+Right` (not while a text field has the Alt+arrow of its own: they always win; text fields
   have no Alt+arrow). The mouse's side buttons: `mouseup` (and `pointerup`, where a browser sends no mouse events for them; one
   press acts once) with `button` 3 (Back) and 4 (Forward) and `preventDefault`. Their `mousedown`, `pointerdown` and `auxclick` are
@@ -251,3 +253,141 @@ daemon stand-in's empty answers.
   move (menu and drag), archive (group, search filter), delete and undo, delete after 10 s, delete on `pagehide`.
 - The other web suites are run as before; the places where the router or the layout rules changed what they test are
   listed in `IMPLEMENTATION.md` section E.
+- Section 10: listed in 10.6.
+
+## 10. The windows (M1, 2026-11-30; plan `plans/main-window.md`, local)
+
+Owner's words: "our main window is breaking all the time and flickering when dragging around"; decided: "use same as
+copilot" (the Copilot desktop app has the system frame, `"decorations": true`).
+
+KAgent's window is ONE browser `--app` window of a Chromium-family browser (class `kagent-app`, profile
+`<data>/app-profile`, `?app` in the address), started by the daemon (`appwin.rs`), in one of three modes: **full** (the
+main window), **compact** (the widget, 340x460, above every window) and **hidden** (in the tray). The page draws the full
+layout or the widget layout; the mode switch does not reload the page, so a voice session goes on.
+
+### 10.1 What there was, and why it flickered
+
+- Frameless in every mode (the daemon's KWin script set `w.noBorder = true`; other window managers got the Motif hint
+  "no decorations"). The page drew a 36 px title bar with the window buttons (Shrink to widget, Hide to tray, Maximize),
+  a corner grip and eight invisible resize edges.
+- A drag of the title bar posted `/api/ui/frame {drag}`; the daemon then started `xdotool getmouselocation` and
+  `xdotool windowmove` (or `windowsize` and `windowmove`) every 14 ms until the page said `stop`: about 100 programs a
+  second, uneven, a resize from the top or the left in two requests, outside KWin's synced resize.
+- An X SHAPE mask (radius 14) rounded the window in every mode. The browser clears the shape on every move and resize,
+  and a guard put it back up to 50 ms later, sometimes for the size before the change: the corners blinked and a strip
+  of a growing window was cut off.
+- `backdrop-filter` on the title bar (full width) and the composer, recomputed on every resize.
+
+### 10.2 The main window (full mode): the system frame
+
+- **KWin draws the frame** and does every move, resize, snap, tile and maximize itself. The daemon's KWin script sets
+  `w.noBorder = false` in full mode (`true` in compact); on other window managers the Motif hint asks for decorations
+  in full mode and for none in compact. The app profile's preference `browser.custom_chrome_frame` is set to `false`
+  ("use the system title bar and borders") before the browser starts, so the browser asks for the system frame too.
+- **No mask**: the shape guard wants no shape on the full window (a shape left from the widget is cleared once, and
+  nothing is written after that). **No daemon-driven move or resize**: `/api/ui/frame` answers
+  `{ok: false, error: "the main window is moved and resized by the window manager"}` in full and hidden mode, and the
+  page sends nothing of the kind there.
+- **The page has no title bar.** The `<header>` row is gone from the full layout, with the drag area, the double click
+  to maximize, the window buttons, the corner grip, the resize edges and the 14 px rounded clip. The window title is the
+  page's `<title>`, "KAgent", in the system title bar. Its controls moved to the top of the sidebar:
+
+  | Control (header until 2026-11-30) | Now |
+  |---|---|
+  | Sidebar toggle (`#sidebar-toggle`) | first control of the sidebar's top bar (`.sb-bar`) |
+  | Back, Forward (`#nav-back`, `#nav-forward`) | the sidebar's top bar, after the toggle |
+  | "KAgent" (the logo) | the system title bar (the page's title) |
+  | Stop all (only while something runs) | the sidebar's status row (`.sb-status`), first |
+  | Screen watch chip, time tracker chip, voice chip | the sidebar's status row, in that order, the same chips and menus |
+  | Shrink to widget, Hide to tray (app window only) | the sidebar's top bar, at its end (`.sb-win`) |
+  | Maximize, double click to maximize, drag, corner grip, resize edges | the system frame (KWin) |
+
+- **The sidebar is always there**: expanded (240 px) or the rail (48 px) from 900 px of width as before; below 900 px it
+  is the rail (it was nothing), and the toggle opens the drawer over the content beside the rail (`left: 48px`). In
+  the rail the top bar and the status row are a column of icon buttons, each with an `aria-label` and a `title`: the
+  chips show their icon alone, the voice chip is three icon buttons (voice view, mute, end), Stop all is the `stop`
+  icon. The keyboard order is the top bar (toggle, Back, Forward when enabled, Shrink, Hide), the status row, then New
+  session and the rest of the sidebar, then the view.
+- **Size and place**: while full, the window manager owns them. When the window leaves full mode (to the widget or the
+  tray) the daemon reads its frame geometry (the client geometry widened by `_NET_FRAME_EXTENTS`) and stores it in
+  `<data>/window.json` (`full`); when it comes back to full mode it is put there again (a sane size only: at least
+  560x400), else centred at 1200x820 as before. The widget's place is stored as before (`compact`). The mode is stored
+  too (`mode`), so a daemon restart adopts the window in its real mode instead of guessing from its width.
+
+### 10.3 The widget (compact mode): frameless, square while it moves
+
+- Frameless and rounded (radius 14) as before; it is small and stays above every window.
+- **The drag is in the daemon's own process**: pointer down on the widget's top posts `/api/ui/frame {drag: "move"}`
+  (or `"resize:<edge>"` from one of its edges). The daemon opens one X connection for the drag, selects XInput 2 raw
+  motion and raw button release on the root window (they arrive while the browser holds the pointer), and on each
+  wake-up drains every pending event, asks for the pointer once (`QueryPointer`) and sends ONE `ConfigureWindow` with
+  the new position (and size, in the same request, for a resize from any edge). Moves are coalesced: many events, one
+  request. No program is started and no fixed sleep runs per step. The drag ends when the button is no longer down
+  (read from the pointer, so a lost pointer-up in the page cannot leave it running), on the page's `stop`, or when the
+  window is gone; a `stop` wakes the drag at once (a client message to the drag's own window).
+- **The mask guard is paused** from the drag's start to its end (the window is square while it moves: the browser
+  clears the shape, and nobody puts it back); at the end the rounded shape is put ONCE, for the final geometry. The
+  guard's decision is pure: `wanted(mode, maximized, dragging)` is "hands off" while dragging, radius 14 in compact,
+  no shape otherwise.
+- A failed request clears the cached window id. Wayland and desktops without XInput 2: the drag does nothing and says
+  so once in the log (the widget stays where it is); `/api/ui/frame` answers `{ok: false}` with the reason.
+
+### 10.4 The ticket: the token is on no command line
+
+The window was started with `--app=http://127.0.0.1:7878/?app#token=<token>`: the long-lived API token was in the
+browser's command line, readable by every process of the owner through `ps` (and by `systemd-run`'s unit until its
+description was fixed). Same for `xdg-open` in the KRunner "Open", the menu entry of `desktop-integrate.sh`, and the
+`curl` and browser lines of `kagent-overlay.sh`.
+
+- **A ticket**: 64 hex characters from the system's randomness, made by the daemon, good for **30 seconds** and **one
+  use**, kept in memory only (at most 8 at a time; a ninth drops the oldest). `appwin/ticket.rs`.
+- **Who makes one**: the daemon itself when it starts its window (`#ticket=<id>` in the address of the browser it
+  starts); a launcher outside the daemon asks `POST /api/ui/ticket` (bearer, like every `/api` route) and answers
+  `{ticket, expiresInSecs: 30}`. A shell launcher sends the bearer header on standard input (`curl -H @-`), never as an
+  argument, and reads the token file with `cat` of its path.
+- **The exchange**: the page removes the fragment with `replaceState` first, then posts `POST /api/ticket/redeem
+  {ticket}` (no bearer: the ticket is the credential). Accepted only from a loopback peer (`ConnectInfo`), with the Host
+  check of every route, and with no `Origin` or the daemon's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`).
+  The answer is `{token}` once; the token goes to `localStorage` as before. A used, expired, unknown or malformed
+  ticket answers 401 `{"error": {"code": "ticket_refused", "message": "This window's ticket is used or expired. Open
+  KAgent again from the tray."}}`. A ticket that matches is used up by that one request; a wrong one does not use up
+  the right one. Another peer or origin answers 403 and uses nothing up.
+- **The page**: a refused ticket shows that sentence in the gate. A `#token=` fragment is refused: it is removed from the
+  address and not stored, and the gate says "This address carries KAgent's API token, which is no longer accepted
+  there: other programs could read it. Open KAgent from the tray." No old launch line is kept working: every launcher
+  KAgent ships uses a ticket, and the widget is the daemon's own window. (The Plasma widget in `plasmoid/` still opens
+  `/#token=`; its Open button shows that sentence until it is moved to a ticket: `docs/TODO.md`.)
+- **Never logged**: neither a ticket nor the token is written to a log line, an error, a scope description or an
+  address that stays in the history; the daemon logs "window ticket accepted" or "refused" without the value.
+- `kagentd`'s start line no longer prints the token: "open KAgent from the tray, or run `scripts/kagent-open.sh`".
+- Launchers: `scripts/kagent-open.sh` (new: asks the daemon to show its window, `POST /api/ui/window {mode: "full"}`,
+  the header on standard input), the menu entry "KAgent" of `desktop-integrate.sh` runs it (the entry is rewritten in
+  place, so running the script again updates an older installation), `kagent-overlay.sh` opens its window with a
+  ticket, KRunner's "Open" shows the daemon's window (and the conversation) instead of opening the default browser.
+
+### 10.5 The look
+
+- `backdrop-filter` is gone from the surfaces that span the window: the `header` rule (it applied to every
+  `<header>`, including the settings page head) and the composer. They keep their translucent colour as tokens
+  (`--bar-bg`, `--composer-bg`, dark and light); only the blur behind them is gone. The work panel and the toasts keep
+  theirs (they are small and over content by design).
+- The full window is square-cornered with the system frame; the widget is rounded as before.
+
+### 10.6 Tests
+
+- Rust: the ticket (one use, 30 s with an injected clock, a wrong ticket does not use up the right one, at most 8,
+  loopback only, a foreign `Origin` refused, the routes over a real listener, no ticket or token in any captured log
+  line); the command lines of the browser, of the scope and of KRunner hold no token; the KWin script per mode
+  (`noBorder` false in full, true in compact); the frame preference; the geometry with frame extents; the stored
+  mode; the drag state machine with a fake X connection (moves coalesced into one request per wake-up, a resize in one
+  request, the end when the button is up or on stop, the shape put once for the final geometry, no program started:
+  the footprint's spawn counter); the guard's `wanted` (hands off while dragging, no shape in full mode).
+- `scripts/test-launchers.sh`: `desktop-integrate.sh` against a temporary `HOME` with stand-in programs (twice:
+  idempotent; an older entry with `#token=` is replaced); `kagent-overlay.sh` and `kagent-open.sh` with stand-in
+  `curl` and browser: no argument of any program holds the token.
+- Web (`scripts/test-shell-web.py`, `test-sidebar-web.py`): no `<header>` in the full layout, no resize edges, no grip,
+  no rounded clip; the controls of the table above in the sidebar (expanded, rail, narrow), the keyboard order; the
+  ticket opens the window and leaves no fragment, a used ticket and a `#token=` address show their sentences.
+- On the owner's KWin only (`scenarios.md`): drag and resize the main window by its frame across the monitors, snap
+  and maximize it; drag and resize the widget (square while it moves, round at rest); the window after a daemon
+  restart.

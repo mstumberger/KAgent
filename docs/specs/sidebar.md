@@ -574,3 +574,18 @@ unchanged (168).
 The sidebar keeps its nine views. The Markets view (`markets.md` section 10) is a tab of **Alerts** ("Alerts" and "Markets"), not a tenth entry: the
 sidebar, shell, work, health, tracker and tickets suites count the entries, and market events are alerts of a kind. `nav.ts` `VIEWS` and the daemon's
 `ui.rs` allow-list are unchanged.
+
+### Amendment 2026-11-30 (v0.0.3): no title bar in the main window (`shell.md` section 10)
+
+The main window has the system frame (KWin), so the page's own title bar is gone. This overrides the title bar
+amendments above where they differ.
+
+- The sidebar starts with a top bar (`.sb-bar`): the sidebar toggle (`#sidebar-toggle`), Back and Forward
+  (`#nav-back`, `#nav-forward`), and in the app window Shrink to widget and Hide to tray at its end (`.sb-win`).
+  Under it a status row (`.sb-status`) shows Stop all, the screen watch chip, the time tracker chip and the voice chip
+  while they have something to show. In the rail both are a column of icon buttons with an `aria-label` and a `title`.
+- Below 900 px the sidebar is the rail (it was nothing): the toggle opens the drawer beside it (`left: 48px`, over the
+  content, `aside#sidebar-drawer`), Escape and a click on the scrim close it and give the focus back to the toggle.
+- Maximize, the drag area and the resize edges are the system frame's. The widget layout is unchanged.
+- Keyboard order: the top bar, the status row, New session, the rest of the sidebar, the view.
+- Checks: `scripts/test-sidebar-web.py` and `scripts/test-shell-web.py`.
