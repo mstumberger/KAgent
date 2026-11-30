@@ -50,3 +50,6 @@
 .tg-code code {
   overflow-wrap: anywhere;
 }
+
+.tg-voice { display: grid; gap: 4px; }
+.tg-voice p { margin: 0; }
