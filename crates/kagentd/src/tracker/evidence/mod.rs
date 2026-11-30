@@ -8,6 +8,7 @@ pub mod browser;
 pub mod clean;
 pub mod gh;
 pub mod git;
+pub mod http;
 pub mod huddles;
 pub mod ide;
 pub mod join;
@@ -17,6 +18,7 @@ pub mod settings;
 pub mod shell;
 pub mod store;
 pub mod sys;
+pub mod text;
 
 use serde::Serialize;
 

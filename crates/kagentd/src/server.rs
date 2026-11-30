@@ -307,6 +307,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tracker/forget", post(crate::tracker::http::forget))
         .route("/tracker/activities", delete(crate::tracker::http::delete_all))
         .route("/tracker/activities/{id}", delete(crate::tracker::http::delete_one))
+        .route("/time/evidence", get(crate::tracker::evidence::http::get).delete(crate::tracker::evidence::http::delete))
+        .route("/time/evidence/collect", post(crate::tracker::evidence::http::collect))
         .route("/markets", get(crate::markets::http::get))
         .route("/markets/watchlist", get(crate::markets::http::get_watchlist).put(crate::markets::http::put_watchlist))
         .route("/markets/events", get(crate::markets::http::get_events))
