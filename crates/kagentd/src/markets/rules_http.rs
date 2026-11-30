@@ -116,6 +116,34 @@ impl Markets {
         Ok(self.rule_json(&rule))
     }
 
+    /// The rule a backtest is asked about: a stored one by id, or an ad-hoc one from fields or from the text form. Nothing is saved.
+    pub fn rule_to_try(&self, id: Option<&str>, fields: Option<Value>, text: Option<&str>) -> Result<Rule, String> {
+        let rule = match (id, fields, text) {
+            (Some(id), _, _) => self.rules().into_iter().find(|r| r.id == id).ok_or_else(|| format!("no rule {id}"))?,
+            (None, Some(f), _) => {
+                let mut r = input(f)?.into_rule("")?;
+                if r.name.is_empty() {
+                    r.name = "draft".into();
+                }
+                r
+            }
+            (None, None, Some(t)) => Rule::parse_text(t)?,
+            _ => return Err("give ruleId, rule {fields} or text".into()),
+        };
+        rule.check(&self.tickers())?;
+        Ok(rule)
+    }
+
+    /// `POST /api/markets/rules/backtest {ruleId | rule | text}`.
+    pub fn backtest_json(&self, body: &Value) -> Result<Value, String> {
+        let rule = self.rule_to_try(body.get("ruleId").and_then(Value::as_str), body.get("rule").cloned(), body.get("text").and_then(Value::as_str))?;
+        let b = self.backtest_rule(&rule)?;
+        let mut v = b.json();
+        v["name"] = json!(rule.name);
+        v["text"] = json!(super::context::backtest_text(&b, &rule.name));
+        Ok(v)
+    }
+
     /// `DELETE /api/markets/rules/{id}`.
     pub fn delete_rule(&self, id: &str) -> Result<(), String> {
         let mut file = rules::load(&self.config_dir);
@@ -164,4 +192,9 @@ pub async fn put_enabled(State(st): State<Arc<AppState>>, Path(id): Path<String>
 
 pub async fn delete(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     st.markets.delete_rule(&id).map(|()| StatusCode::NO_CONTENT).map_err(missing)
+}
+
+/// `POST /api/markets/rules/backtest`: the owner's click; it reads the store and saves nothing.
+pub async fn backtest(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    st.markets.backtest_json(&body).map(Json).map_err(missing)
 }

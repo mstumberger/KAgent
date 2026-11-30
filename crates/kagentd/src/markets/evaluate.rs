@@ -121,7 +121,6 @@ impl Markets {
     /// The event of a rule that fired. Its urgency is `now` by code: the owner wrote the rule (the table of section 7 rates news).
     fn raise_rule(&self, rule: &Rule, reading: &Reading, now: i64) -> Option<String> {
         let id = format!("rl_{}_{now}", rule.id);
-        let source = self.store.last_quote(&rule.ticker).map(|q| q.source).unwrap_or_default();
         let e = Event {
             id: id.clone(),
             title: format!("{}: {}", rule.ticker, rule.name.trim()),
@@ -136,7 +135,7 @@ impl Markets {
             urgency: Urgency::Now,
             rule: "owner-rule".into(),
             why: format!("your rule fired: {}", rule.words()),
-            numbers: self.context_lines(rule, reading, &source, now),
+            numbers: self.context_lines(rule, reading, now),
             kind: "rule".into(),
             alerted: None,
             held: false,
@@ -144,11 +143,6 @@ impl Markets {
         };
         self.store.save_event(&e).ok()?;
         Some(id)
-    }
-
-    /// The numbers of an alert (13.4). Filled in by `context.rs`.
-    fn context_lines(&self, _rule: &Rule, reading: &Reading, _source: &str, _now: i64) -> Vec<String> {
-        vec![reading.text.clone()]
     }
 }
 
