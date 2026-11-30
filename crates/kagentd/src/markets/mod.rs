@@ -3,9 +3,11 @@
 
 pub mod alert;
 pub mod alphavantage;
+pub mod backtest;
 pub mod announce;
 pub mod classify;
 pub mod cluster;
+pub mod context;
 pub mod enrich;
 pub mod evaluate;
 pub mod env;

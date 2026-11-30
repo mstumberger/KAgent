@@ -273,17 +273,19 @@ Stored in `<config>/market-rules.json` (`{"schemaVersion": 1, "rules": [...]}`, 
 
 `numbers` of the event, one line each, all from stored history, each number defined here. `P` is the live price, `D` the window.
 
-1. **Reading**: the condition's own number, as a sentence: `drawdown`: `ETH 1,830.00 is 22.4 % below its highest close of the last 90 days (2,358.00 on 2026-09-02)`
-   (`(high - P) / high * 100`); `fall`/`rise`: `5.3 % higher than its close 7 days ago (1,700.00 on 2026-11-23)`; `below_average`/`above_average`: `x % under its
-   average close of the last 200 days (2,100.00)`; `price_*`: `at 49,800.00; your line is 50,000.00`; `volatility_ratio`: `daily changes over the last 30
-   days vary 2.3 times as much as in the 30 days before (1.4 % against 0.6 %)`; `volume_ratio`: `volume of 2026-11-29 was 3.1 times the average of the 30
+1. **Reading**: the condition's own number, as a sentence: `drawdown`: `ETH 1,830 is 22.4 % below its highest close of the last 90 days (2,358 on 2026-09-02)`
+   (`(high - P) / high * 100`); `fall`/`rise`: `ETH 1,790 is 5.3 % higher than its close 7 days ago (1,700 on 2026-11-23)`; `below_average`/`above_average`: `ETH 1,830 is 12.9 % under its
+   average close of the last 200 days (2,100)`; `price_*`: `BTC is at 49,800; your line is 50,000`; `volatility_ratio`: `ETH: daily changes over the last 30
+   days vary 2.3 times as much as in the 30 days before (1.4 % against 0.6 %)`; `volume_ratio`: `ETH: volume of 2026-11-29 was 3.1 times the average of the 30
    days before it`.
 2. **History used**: `Stored history: 1,461 daily closes, 2022-11-30 to 2026-11-29.` (count of valid candles).
 3. **Past cases**: the backtest (13.5) of this same rule over the stored history **ending yesterday** (today's firing is not a past case):
    `Same rule in that history: 9 times.` The sample size is always shown. Under 5 cases: `Only 3 past cases: too few to say anything.` and no outcome line.
 4. **What followed**, for 5 and 20 days (1 day too in the backtest table, not in the alert): `After 5 days (9 cases): higher 5, lower 3, equal 1; median
    +2.1 %, worst -18.4 %.` Cases whose horizon was not complete or whose price at the horizon is missing are left out of that horizon's count and the line says
-   `(7 of 9 cases had 20 days of data after them)`.
+   `After 20 days (7 of 9 cases had data after them): ...`; under 5 such cases: `After 20 days: only 4 of 9 cases had a close 20 days later; too few to say anything.`
+   Then, when there are 5 or more cases: `Deepest close below the price of the day it fired within 20 days: -18.4 % (worst of the cases that have 20 days after them).`
+   Prices are written as the rest of the module writes them (`texts::price`: `1,830` from 1,000 up, two decimals from 1, four below).
 5. **Closing line**: `Daily closes only, no fees or slippage. Past cases are not a forecast.` Then `guard::seal` adds the basis and `Not advice.`
 
 For an exit rule (`rise`, `price_above`, `above_average`) the same lines apply: the reading says how far above, and "what followed" reads as what the
