@@ -303,6 +303,7 @@ export interface Settings {
     blockGapMin?: number;
     minBlockMin?: number;
     switch?: { ask?: boolean; afterMin?: number; everyMin?: number; notificationOnly?: boolean; spoken?: boolean };
+    evidence?: { git?: boolean; shell?: boolean; ide?: boolean; browser?: boolean; agents?: boolean; huddles?: boolean; gh?: boolean; microphone?: boolean; maxItems?: number; timeoutSec?: number };
     breaks?: { stretch?: { on: boolean; min: number }; eyes?: { on: boolean; min: number }; lunch?: boolean; lunchFrom?: string; endOfDay?: boolean; spoken?: boolean };
   };
   /** settings.training (training.md section 7): the teacher a new run starts with, the night window, the validator's switches. */

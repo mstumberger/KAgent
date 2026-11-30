@@ -9,6 +9,7 @@ pub mod breaks;
 pub mod context;
 pub mod engine;
 pub mod env;
+pub mod evidence;
 pub mod http;
 pub mod scope;
 pub mod settings;
@@ -107,12 +108,15 @@ pub struct Tracker {
     attend: Mutex<Attend>,
     /// The quiet hint of the eyes reminder, for the tray, until the time.
     hint: Mutex<Option<(String, i64)>>,
+    /// The machine the evidence collectors read (time-tracker.md section 11).
+    sys: RwLock<evidence::sys::Sys>,
+    mic: Mutex<evidence::mic::MicState>,
 }
 
 impl Tracker {
     pub fn new(store: Arc<Store>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, source: Arc<dyn Source>, redact: Redact, env: Arc<dyn Env>) -> Arc<Self> {
         let engine = Engine::new(store.clone());
-        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None) })
+        Arc::new(Self { store, settings, engine: tokio::sync::Mutex::new(engine), state: Mutex::new(State::Off), events, source, redact, env, attend: Mutex::new(Attend::default()), hint: Mutex::new(None), sys: RwLock::new(evidence::sys::Sys::real()), mic: Mutex::new(Default::default()) })
     }
 
     /// `<data>/tracker.sqlite`; in memory (and a warning) when it cannot be opened.
@@ -159,6 +163,7 @@ impl Tracker {
             self.attend.lock().unwrap().after_tick(&tick, now, local, &cfg, &self.store, self.env.as_ref(), current.as_deref())
         };
         let state = tick.state.clone();
+        self.poll_microphone(now, state == State::Recording).await;
         self.deliver(outs, &tick).await;
         state
     }

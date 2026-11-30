@@ -38,7 +38,27 @@ def day():
 STATE = {"view": view(), "day": day()}
 
 
+READS = {"git": "commits", "shell": "commands", "ide": "projects", "browser": "pages", "agents": "sessions", "huddles": "huddles", "gh": "pull requests", "microphone": "calls"}
+RUNS = {"git": ("ok", "", 3), "shell": ("ok", "", 12), "gh": ("notAvailable", "gh is not installed", None), "browser": ("notAvailable", "no Brave, Chrome, Chromium or Edge profile with a history was found under ~/.config", None)}
+
+
+def evidence_day():
+    """The day's evidence as the daemon reports it: a collector is on when its switch is, and a run shows only for one that is on."""
+    on = (lib.STUB["settings"].get("tracker") or {}).get("evidence") or {}
+    cols = []
+    for name, reads in READS.items():
+        status, note, count = RUNS.get(name, ("ok", "", 0)) if on.get(name) else ("off", "", None)
+        cols.append({"name": name, "reads": reads, "on": bool(on.get(name)), "status": status, "note": note, "at": NOW if on.get(name) else None, "count": count, "truncated": False})
+    item = {"id": 1, "source": "git", "kind": "commit", "start": NOW - 3000, "end": NOW - 3000, "title": "Fix the parser", "detail": "abc12345", "folder": ""}
+    return {"date": "2026-11-30", "collectors": cols, "blocks": [{"start": NOW - 7200, "end": NOW - 4800, "project": "kagent", "folder": "", "ticket": "KA-31", "items": [item]}], "unplaced": []}
+
+
 def route(method, path, body):
+    if path == "/api/time/evidence" and method == "GET":
+        return 200, evidence_day()
+    if path == "/api/time/evidence/collect" and method == "POST":
+        lib.CALLS.append(f"POST {path}")
+        return 200, evidence_day()
     if path == "/api/tracker" and method == "GET":
         return 200, STATE["view"]
     if path == "/api/tracker/pause" and method == "POST":
@@ -364,6 +384,28 @@ async def breaks_checks(env, results, theme):
     await page.shot(f"breaks-{theme}")
 
 
+async def evidence_checks(env, results, theme):
+    page = env.page
+    t = f"{theme}/1200x820 evidence"
+    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True, "evidence": {"git": True, "shell": True, "gh": True}})
+    await page.until("!!document.querySelector('[data-testid=evidence-git]')", "the evidence card")
+    text = lambda n: page.js(f"document.querySelector('[data-testid=evidence-state-{n}]').textContent")
+    results[f"{t}: there is one switch per source, eight in all, all off unless the owner turned them on"] = await page.js("document.querySelectorAll('[data-testid^=evidence-state-]').length") == 8 and await text("microphone") == "Off"
+    results[f"{t}: a source that is on says how many it found"] = "3 found" in await text("git") and "12 found" in await text("shell")
+    results[f"{t}: a source that cannot be read says why and is not shown as zero"] = (await text("gh")).startswith("Not available: gh is not installed") and "0 found" not in await text("gh")
+    results[f"{t}: a source that is off says Off"] = await text("ide") == "Off"
+    await page.js("document.querySelector('input[aria-label=\"Evidence: Browser history\"]').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: switching a source on saves only that switch"] = any('"evidence": {"browser": true}' in c for c in calls())
+    results[f"{t}: and its state follows: not available with the reason"] = (await text("browser")).startswith("Not available: no Brave")
+    await page.js(f"{button('Collect today')}.click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Collect today posts a run and shows what was kept"] = "POST /api/time/evidence/collect" in calls() and "1 item(s) kept for 2026-11-30" in await page.js("document.querySelector('[data-testid=evidence-total]').textContent")
+    results[f"{t}: the card does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await page.js("document.querySelector('[data-testid=evidence-git]').scrollIntoView({block: 'center'})")
+    await page.shot(f"evidence-{theme}")
+
+
 async def narrow(env, results, theme):
     page = env.page
     await open_page(env, theme, 700, 500, hash=HASH, settings={"enabled": True})
@@ -381,6 +423,7 @@ async def main():
             await page_checks(env, results, theme)
             await k2_checks(env, results, theme)
             await breaks_checks(env, results, theme)
+            await evidence_checks(env, results, theme)
             await narrow(env, results, theme)
         # The refusal of a bad ticket key (a 400 the check asks for) is logged by the browser.
         errors = [e for e in env.page.errors if "/api/tracker/current" not in str(e)]
