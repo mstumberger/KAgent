@@ -68,6 +68,13 @@ def worklogs(query):
     return 200, {"backend": "rest", ("month" if "month=" in query else "date"): "x", "worklogs": w}
 
 
+def jira_view():
+    has = STATE.get("cred", False)
+    chosen = "rest" if has and STATE.get("address") else None
+    return {"backend": {"chosen": chosen, "why": "the first available, in the order MCP, acli, REST" if chosen else "none is available (no MCP server is named for Jira; acli is not installed; REST: no address)", "available": {"mcp": False, "acli": False, "rest": bool(chosen)}, "setting": "auto"},
+            "kind": "cloud", "address": STATE.get("address", ""), "email": "", "mcpServer": "", "hasCredential": has, "state": "ready" if chosen else "notConfigured", "lastTest": STATE.get("last")}
+
+
 def route(method, path, body):
     q = lib.QUERY["v"]
     if path == "/api/time/day" and method == "GET":
@@ -87,6 +94,29 @@ def route(method, path, body):
         return worklogs(q)
     if path == "/api/time/jira/search" and method == "GET":
         return 200, {"issues": [{"key": "KA-31", "title": "The tracker", "status": "In Progress"}]}
+    if path == "/api/tracker/today" and method == "GET":
+        return 200, {"date": DAY, "workSeconds": 0, "blocks": []}
+    if path == "/api/time/jira" and method == "GET":
+        return 200, jira_view()
+    if path == "/api/time/jira/credential" and method == "PUT":
+        STATE["cred"] = True
+        lib.CALLS.append("PUT /api/time/jira/credential <token:%d chars>" % len(body["token"]))
+        STATE["token_seen"] = body["token"]
+        return 200, jira_view()
+    if path == "/api/time/jira/credential" and method == "DELETE":
+        STATE["cred"] = False
+        lib.CALLS.append("DELETE /api/time/jira/credential")
+        return 200, jira_view()
+    if path == "/api/time/jira/test" and method == "POST":
+        lib.CALLS.append("POST /api/time/jira/test")
+        ok = STATE["cred"]
+        STATE["last"] = {"ok": ok, "state": "ready" if ok else "refused", "message": "connected as Me Tester" if ok else "the credential was refused", "at": NOW}
+        return 200, STATE["last"]
+    if path == "/api/settings" and method == "PUT" and "tracker" in (body or {}):
+        lib.CALLS.append(f"PUT /api/settings {json.dumps(body, sort_keys=True)}")
+        lib.merge(lib.STUB["settings"].setdefault("tracker", {}), body["tracker"])
+        STATE["address"] = (lib.STUB["settings"]["tracker"].get("jira") or {}).get("address", "")
+        return 200, lib.STUB["settings"]
     if path == "/api/tracker" and method == "GET":
         return 200, {"enabled": True, "state": "recording", "reason": None, "pausedUntil": None, "byHand": False, "support": {"reader": "x11", "note": None}, "currentTicket": None, "question": None}
     return None
@@ -202,6 +232,47 @@ async def month_checks(env, results, theme):
     results[f"{t}: without a backend the Jira column is empty and says why"] = await page.js("document.querySelector('[data-testid=month-jira-state]').innerText.includes('No Jira backend is connected') && document.querySelector('[data-testid=month-jira]').innerText === '-'")
 
 
+async def card_checks(env, results, theme):
+    page, t = env.page, f"{theme}/1200x820 jira card"
+    reset_state()
+    STATE.update(cred=False, address="", last=None)
+    lib.STUB["settings"]["tracker"] = {"enabled": True}
+    await env.size(1200, 820)
+    await env.open(theme, hash="&view=settings&section=time-tracker")
+    await page.until("!!document.querySelector('[data-testid=jira-card-state]')", "the Jira card")
+    await asyncio.sleep(0.4)
+    results[f"{t}: the card says no backend is connected and why"] = await page.js("document.querySelector('[data-testid=jira-card-state]').innerText.includes('No backend is connected') && document.querySelector('[data-testid=jira-card-why]').innerText.includes('none is available')")
+    results[f"{t}: Test is off while no backend is connected, Clear is off with no credential"] = await page.js(f"{q('jira-test')}.disabled && {q('jira-clear-credential')}.disabled")
+    await page.js("document.querySelector('[data-testid=jira-card-state]').scrollIntoView({block: 'start'})")
+    await page.shot(f"jira-card-{theme}")
+    await page.js(setv("input[aria-label='Jira address']", "https://example.atlassian.net"))
+    await page.js(setv("input[aria-label='Jira email']", "me@example.test"))
+    await asyncio.sleep(0.2)
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save Jira settings').click()")
+    await asyncio.sleep(0.5)
+    saved = [c for c in calls() if c.startswith("PUT /api/settings") and "jira" in c]
+    results[f"{t}: Save writes the jira group under tracker and no credential"] = bool(saved) and '"address": "https://example.atlassian.net"' in saved[-1] and "token" not in saved[-1].lower()
+    await page.js(setv("input[aria-label='Jira credential']", "tok-FAKE-SECRET-1"))
+    await page.js(f"{q('jira-set-credential')}.click()")
+    await asyncio.sleep(0.6)
+    results[f"{t}: Set credential sends it once, clears the field, and the page never shows it"] = (STATE.get("token_seen") == "tok-FAKE-SECRET-1" and await page.js("document.querySelector(\"input[aria-label='Jira credential']\").value === ''") and "tok-FAKE-SECRET-1" not in await page.js("document.documentElement.outerHTML") and not any("tok-FAKE" in c for c in calls()))
+    results[f"{t}: then a credential is stored, Clear and Test are on, and the card says ready"] = await page.js(f"!{q('jira-clear-credential')}.disabled && !{q('jira-test')}.disabled && document.querySelector('[data-testid=jira-card-state]').innerText.includes('Ready (backend: rest)')")
+    await page.js(f"{q('jira-test')}.click()")
+    await asyncio.sleep(0.5)
+    results[f"{t}: Test asks who am I and shows the answer"] = "POST /api/time/jira/test" in calls() and "connected as Me Tester" in await page.js(f"{q('jira-test-result')}.innerText")
+    await page.js(f"{q('jira-clear-credential')}.click()")
+    await asyncio.sleep(0.5)
+    results[f"{t}: Clear removes it"] = "DELETE /api/time/jira/credential" in calls() and await page.js(f"{q('jira-clear-credential')}.disabled")
+    await page.js(setv("input[aria-label='Work log folder']", "relative/dir"))
+    await asyncio.sleep(0.2)
+    results[f"{t}: a relative work log folder cannot be saved"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save folder').disabled")
+    await page.js(setv("input[aria-label='Work log folder']", "/home/me/worklog"))
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save folder').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: the folder is saved under tracker.worklog"] = any('"worklog": {"folder": "/home/me/worklog"}' in c for c in calls())
+    results[f"{t}: the cards do not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
 async def narrow(env, results, theme):
     page = env.page
     await open_time(env, theme, w=700, h=500, jira="ok")
@@ -221,6 +292,7 @@ async def main():
             await jira_checks(env, results, theme)
             await state_checks(env, results, theme)
             await month_checks(env, results, theme)
+            await card_checks(env, results, theme)
             await narrow(env, results, theme)
         errors = [e for e in env.page.errors if "/api/time/" not in str(e)]
         results["no console errors"] = not errors

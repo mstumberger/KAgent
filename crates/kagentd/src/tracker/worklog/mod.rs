@@ -3,12 +3,15 @@
 //! was read, and never changes or drops a logged row (one with a `worklogId`).
 
 pub mod http;
+pub mod text;
 pub mod view;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_http;
+#[cfg(test)]
+mod tests_tool;
 
 use std::path::{Path, PathBuf};
 
