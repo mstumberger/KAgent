@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::remote;
+
 /// The longest server name (it is part of every tool name, which has 64 characters at most).
 pub const MAX_NAME: usize = 20;
 
@@ -27,10 +29,34 @@ pub struct ToolPref {
     pub accepted_description: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// What a server is: a local command over stdio, or an address (mcp-client.md section 8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Stdio,
+    Http,
+}
+
+impl Kind {
+    fn is_stdio(&self) -> bool {
+        *self == Self::Stdio
+    }
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Stdio => "stdio",
+            Self::Http => "http",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServerConfig {
     pub name: String,
+    #[serde(default, rename = "type", skip_serializing_if = "Kind::is_stdio")]
+    pub kind: Kind,
+    #[serde(default)]
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -40,6 +66,15 @@ pub struct ServerConfig {
     /// The working folder; empty: the owner's home.
     #[serde(default)]
     pub cwd: String,
+    /// `http` only: the address of the server.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// `http` only: the NAMES of the headers; the values are in `mcp.secret`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
+    /// `http` only: the owner says the server is on his machine or network.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
@@ -80,6 +115,12 @@ pub fn valid_env_name(name: &str) -> Result<(), String> {
 impl ServerConfig {
     pub fn check(&self) -> Result<(), String> {
         valid_name(&self.name)?;
+        if self.kind == Kind::Http {
+            return self.check_http();
+        }
+        if !self.url.is_empty() || !self.headers.is_empty() || self.local {
+            return Err("a url, headers or local belong to a server of type http".into());
+        }
         if self.command.trim().is_empty() || self.command.contains(['\n', '\0']) {
             return Err("the command is empty or has a line break".into());
         }
@@ -88,6 +129,26 @@ impl ServerConfig {
         }
         for name in &self.env {
             valid_env_name(name)?;
+        }
+        Ok(())
+    }
+}
+
+impl ServerConfig {
+    fn check_http(&self) -> Result<(), String> {
+        if !self.command.is_empty() || !self.args.is_empty() || !self.env.is_empty() || !self.cwd.is_empty() {
+            return Err("a server at an address has no command, arguments, variables or folder".into());
+        }
+        remote::check_url(&self.url, self.local)?;
+        if self.headers.len() > remote::MAX_HEADERS {
+            return Err(format!("at most {} headers", remote::MAX_HEADERS));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for h in &self.headers {
+            remote::valid_header_name(h)?;
+            if !seen.insert(h.to_ascii_lowercase()) {
+                return Err(format!("the header {h} is given twice"));
+            }
         }
         Ok(())
     }
@@ -124,8 +185,60 @@ impl McpConfig {
     }
 }
 
-/// `server -> variable -> value`.
-pub type Secrets = BTreeMap<String, BTreeMap<String, String>>;
+/// The values of one server, kept apart: the variables of a command, the headers of an address. A server without headers is
+/// written as the flat map of variables of the first version of the file, which old files still are (nothing is migrated).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServerSecrets {
+    pub env: BTreeMap<String, String>,
+    pub headers: BTreeMap<String, String>,
+}
+
+impl ServerSecrets {
+    pub fn env(env: BTreeMap<String, String>) -> Self {
+        Self { env, headers: BTreeMap::new() }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.env.is_empty() && self.headers.is_empty()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Split {
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Stored {
+    Flat(BTreeMap<String, String>),
+    Split(Split),
+}
+
+impl Serialize for ServerSecrets {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.headers.is_empty() {
+            self.env.serialize(s)
+        } else {
+            Split { env: self.env.clone(), headers: self.headers.clone() }.serialize(s)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ServerSecrets {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match Stored::deserialize(d)? {
+            Stored::Flat(env) => Self { env, headers: BTreeMap::new() },
+            Stored::Split(s) => Self { env: s.env, headers: s.headers },
+        })
+    }
+}
+
+/// `server -> its values`.
+pub type Secrets = BTreeMap<String, ServerSecrets>;
 
 pub fn load_secrets(path: &Path) -> Secrets {
     std::fs::read(path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
@@ -155,7 +268,7 @@ mod tests {
     use super::*;
 
     fn server(name: &str) -> ServerConfig {
-        ServerConfig { name: name.into(), command: "x".into(), args: vec![], env: vec![], cwd: String::new(), enabled: true, tools: Default::default() }
+        ServerConfig { name: name.into(), command: "x".into(), enabled: true, ..Default::default() }
     }
 
     #[test]
@@ -189,5 +302,52 @@ mod tests {
         assert!(McpConfig::load(&path).unwrap_err().contains("twice"));
         std::fs::write(&path, r#"{"servers":[{"name":"A_b","command":"x"}]}"#).unwrap();
         assert!(McpConfig::load(&path).is_err());
+    }
+
+    fn remote_server(name: &str, url: &str) -> ServerConfig {
+        ServerConfig { name: name.into(), kind: Kind::Http, url: url.into(), headers: vec!["Authorization".into()], enabled: true, ..Default::default() }
+    }
+
+    #[test]
+    fn an_address_entry_round_trips_and_an_old_file_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        let cfg = McpConfig { servers: vec![remote_server("gozd", "https://gozd.example/mcp"), server("files")] };
+        cfg.save(&path).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains(r#""type": "http""#) && !raw.contains(r#""type": "stdio""#) && !raw.contains("local"), "{raw}");
+        assert_eq!(McpConfig::load(&path).unwrap(), cfg);
+        std::fs::write(&path, r#"{"servers":[{"name":"a","command":"x","args":[],"env":["T"],"cwd":"","enabled":true,"tools":{}}]}"#).unwrap();
+        assert_eq!(McpConfig::load(&path).unwrap().servers[0].kind, Kind::Stdio, "a file of before the field");
+        for bad in [
+            r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","command":"x"}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","headers":["Host"]}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","headers":["X-A","x-a"]}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"http://x.example/m"}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"https://127.0.0.1/m"}]}"#,
+            r#"{"servers":[{"name":"a","command":"x","url":"https://x.example/m"}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","headres":[]}]}"#,
+        ] {
+            std::fs::write(&path, bad).unwrap();
+            assert!(McpConfig::load(&path).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_secret_file_keeps_variables_and_headers_apart_and_old_files_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.secret");
+        std::fs::write(&path, r#"{"files":{"TOKEN_A":"1"}}"#).unwrap();
+        let old = load_secrets(&path);
+        assert_eq!(old["files"].env["TOKEN_A"], "1");
+        assert!(old["files"].headers.is_empty());
+        let mut all = old;
+        all.insert("gozd".into(), ServerSecrets { env: BTreeMap::new(), headers: BTreeMap::from([("Authorization".to_string(), "Bearer abc".to_string())]) });
+        save_secrets(&path, &all).unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains(r#""TOKEN_A": "1""#) && raw.contains(r#""headers""#), "{raw}");
+        assert_eq!(load_secrets(&path), all);
+        let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

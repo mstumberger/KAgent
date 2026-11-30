@@ -25,7 +25,7 @@ pub(crate) struct Rig {
 pub(crate) fn server(name: &str, mode: &str, extra: &[&str]) -> ServerConfig {
     let mut args = vec![FAKE.to_string(), mode.to_string()];
     args.extend(extra.iter().map(|s| s.to_string()));
-    ServerConfig { name: name.into(), command: "python3".into(), args, env: vec![], cwd: String::new(), enabled: true, tools: BTreeMap::new() }
+    ServerConfig { name: name.into(), command: "python3".into(), args, enabled: true, ..Default::default() }
 }
 
 /// A rig over a temp folder; `daemon_env` is what the daemon "has" in its environment.
@@ -175,7 +175,7 @@ async fn the_child_gets_the_allow_list_and_the_owners_values_and_never_a_token_o
     // The owner's value is in the secret file, not in mcp.json.
     let mut values = BTreeMap::new();
     values.insert("MY_SERVER_KEY".to_string(), "the-owners-value".to_string());
-    super::config::save_secrets(&r.mcp.deps.secret_path, &BTreeMap::from([("e".to_string(), values)])).unwrap();
+    super::config::save_secrets(&r.mcp.deps.secret_path, &BTreeMap::from([("e".to_string(), super::config::ServerSecrets::env(values))])).unwrap();
     let out = r.mcp.call("e", "env", json!({}), None).await.unwrap();
     let env: BTreeMap<String, String> = serde_json::from_str(out.text.trim_end_matches("\n[image omitted]")).unwrap();
     let all = out.text.clone();
@@ -237,10 +237,10 @@ async fn adding_and_removing_a_server_and_the_master_switch() {
     cfg.env = vec!["TOKEN_X".into()];
     let mut values = BTreeMap::new();
     values.insert("TOKEN_X".to_string(), "v".to_string());
-    assert!(r.mcp.add(ServerConfig { name: "Bad_Name".into(), ..cfg.clone() }, BTreeMap::new()).await.is_err());
-    assert!(r.mcp.add(cfg.clone(), BTreeMap::from([("OTHER".to_string(), "v".to_string())])).await.is_err(), "a value for a name that is not listed");
-    r.mcp.add(cfg.clone(), values).await.unwrap();
-    assert!(r.mcp.add(cfg, BTreeMap::new()).await.unwrap_err().contains("exists"));
+    assert!(r.mcp.add(ServerConfig { name: "Bad_Name".into(), ..cfg.clone() }, Default::default()).await.is_err());
+    assert!(r.mcp.add(cfg.clone(), super::config::ServerSecrets::env(BTreeMap::from([("OTHER".to_string(), "v".to_string())]))).await.is_err(), "a value for a name that is not listed");
+    r.mcp.add(cfg.clone(), super::config::ServerSecrets::env(values)).await.unwrap();
+    assert!(r.mcp.add(cfg, Default::default()).await.unwrap_err().contains("exists"));
     until("running", || r.mcp.state_of("new") == State::Running).await;
     assert!(r.mcp.listed("new").iter().all(|t| !r.mcp.server_config("new").unwrap().tools.contains_key(&t.remote.name)), "every tool of a new server is off");
     let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&r.mcp.deps.secret_path).unwrap().permissions());

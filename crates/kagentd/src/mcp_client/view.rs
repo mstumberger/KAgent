@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::config::{self, ServerConfig, ToolPref};
+use super::config::{self, ServerConfig, ServerSecrets, ToolPref};
+use super::remote;
 use super::{Mcp, State};
 
 /// The description the owner accepted is kept this long.
@@ -41,13 +42,13 @@ impl Mcp {
             })
             .collect();
         json!({
-            "name": s.name, "command": s.command, "args": s.args, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
+            "name": s.name, "type": s.kind.word(), "url": s.url, "headers": s.headers, "local": s.local, "command": s.command, "args": s.args, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
             "state": state.word(), "error": error, "tools": tools, "log": self.log_tail(&s.name, 40),
         })
     }
 
     /// `POST /api/mcp/servers`: the server is added (enabled) and started; its tools are all off.
-    pub async fn add(self: &Arc<Self>, cfg: ServerConfig, values: BTreeMap<String, String>) -> Result<(), String> {
+    pub async fn add(self: &Arc<Self>, cfg: ServerConfig, values: ServerSecrets) -> Result<(), String> {
         cfg.check()?;
         if let Some(e) = self.load_error.lock().unwrap().clone() {
             return Err(format!("mcp.json does not parse, fix it first: {e}"));
@@ -55,10 +56,19 @@ impl Mcp {
         if !cfg.cwd.trim().is_empty() && !std::path::Path::new(&cfg.cwd).is_dir() {
             return Err(format!("the folder {} does not exist", cfg.cwd));
         }
-        for name in values.keys() {
+        for name in values.env.keys() {
             if !cfg.env.contains(name) {
                 return Err(format!("a value for {name}, which is not in the environment names"));
             }
+        }
+        for (name, value) in &values.headers {
+            if !cfg.headers.contains(name) {
+                return Err(format!("a value for the header {name}, which is not in the header names"));
+            }
+            remote::valid_header_value(name, value)?;
+        }
+        if let Some(missing) = cfg.headers.iter().find(|h| !values.headers.contains_key(*h)) {
+            return Err(format!("the header {missing} has no value"));
         }
         {
             let mut all = self.cfg.lock().unwrap();
@@ -74,6 +84,7 @@ impl Mcp {
             secrets.insert(cfg.name.clone(), values);
         }
         config::save_secrets(&self.deps.secret_path, &secrets).map_err(|e| format!("the values were not saved: {e}"))?;
+        self.refresh_secrets();
         self.save();
         self.make_server(&cfg.name);
         if cfg.enabled {
@@ -122,6 +133,7 @@ impl Mcp {
         if secrets.remove(name).is_some() {
             let _ = config::save_secrets(&self.deps.secret_path, &secrets);
         }
+        self.refresh_secrets();
         let _ = std::fs::remove_file(self.deps.log_dir.join(format!("{name}.log")));
         Ok(())
     }
