@@ -650,6 +650,11 @@ async fn run() -> anyhow::Result<()> {
     };
     let tracker_env = Arc::new(tracker::env::RealEnv { tickets: tickets.clone(), notifier: notifier.clone(), speech: speech.clone(), providers: providers.clone(), settings: settings_arc.clone() });
     let tracker = tracker::Tracker::open(&paths.data, settings_arc.clone(), events.clone(), tracker_redact, tracker_env);
+    {
+        let hub = tracker::jira::hub::Hub::new(secrets::TokenStore::slot(&paths.config, secrets::JIRA));
+        hub.set_dir(Arc::new(tracker::jira::hub::RealDir(mcp.clone())));
+        tracker.set_jira(Arc::new(hub));
+    }
     let _ = time_cell.set(tracker.clone());
     tracker.start();
     let markets = markets::Markets::daemon(markets::Daemon {

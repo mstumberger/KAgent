@@ -99,6 +99,10 @@ pub struct TrackerSection {
     pub breaks: BreaksSection,
     /// The collectors of other tools' evidence, all off (time-tracker.md section 11).
     pub evidence: super::evidence::settings::EvidenceSection,
+    /// The Jira backend (time-tracker.md section 12.3).
+    pub jira: super::jira::config::JiraSection,
+    /// The day files of the Time view (section 12.4).
+    pub worklog: super::jira::config::WorklogSection,
 }
 
 impl Default for TrackerSection {
@@ -121,6 +125,8 @@ impl Default for TrackerSection {
             switch: SwitchSection::default(),
             breaks: BreaksSection::default(),
             evidence: Default::default(),
+            jira: Default::default(),
+            worklog: Default::default(),
         }
     }
 }
@@ -156,6 +162,8 @@ impl TrackerSection {
         range("breaks.stretch.min", self.breaks.stretch.min, 5, 240)?;
         range("breaks.eyes.min", self.breaks.eyes.min, 5, 120)?;
         self.evidence.check()?;
+        self.jira.check()?;
+        self.worklog.check()?;
         let (Some(start), Some(end)) = (clock(&self.work_start), clock(&self.work_end)) else {
             return Err("workStart and workEnd are times like 08:00".into());
         };
