@@ -11,7 +11,7 @@ use super::attribution::Decision;
 use super::{Activity, Kind};
 
 pub struct Store {
-    conn: Mutex<Connection>,
+    pub(in crate::tracker) conn: Mutex<Connection>,
 }
 
 impl Store {
@@ -37,6 +37,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS decisions(
                id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, project TEXT NOT NULL, evidence TEXT NOT NULL, ticket TEXT NOT NULL);",
         )?;
+        conn.execute_batch(super::evidence::store::SCHEMA)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -83,6 +84,7 @@ impl Store {
         let c = self.conn.lock().unwrap();
         let deleted = c.execute("DELETE FROM activities WHERE start >= ?1", params![from])?;
         let cut = c.execute("UPDATE activities SET end=?1 WHERE end > ?1 AND start < ?1", params![from])?;
+        c.execute("DELETE FROM evidence WHERE start >= ?1", params![from])?;
         Ok((deleted, cut))
     }
 
@@ -90,6 +92,7 @@ impl Store {
     pub fn prune(&self, before: i64) -> anyhow::Result<usize> {
         let c = self.conn.lock().unwrap();
         c.execute("DELETE FROM decisions WHERE at < ?1", params![before])?;
+        c.execute("DELETE FROM evidence WHERE end < ?1", params![before])?;
         Ok(c.execute("DELETE FROM activities WHERE end < ?1", params![before])?)
     }
 
@@ -121,6 +124,8 @@ impl Store {
     pub fn clear(&self) -> anyhow::Result<usize> {
         let c = self.conn.lock().unwrap();
         c.execute("DELETE FROM decisions", [])?;
+        c.execute("DELETE FROM evidence", [])?;
+        c.execute("DELETE FROM evidence_runs", [])?;
         let n = c.execute("DELETE FROM activities", [])?;
         let _ = c.execute_batch("VACUUM");
         Ok(n)
