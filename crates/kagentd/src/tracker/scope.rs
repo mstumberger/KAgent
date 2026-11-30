@@ -42,7 +42,7 @@ pub fn under_a_root(folder: &str, roots: &[PathBuf]) -> bool {
     roots.iter().any(|r| folder.starts_with(r) || std::fs::canonicalize(r).is_ok_and(|c| folder.starts_with(c)))
 }
 
-fn matches_any(list: &[String], text: &str) -> bool {
+pub(super) fn matches_any(list: &[String], text: &str) -> bool {
     let text = text.to_lowercase();
     list.iter().map(|p| p.trim().to_lowercase()).any(|p| !p.is_empty() && text.contains(&p))
 }
