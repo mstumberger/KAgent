@@ -30,7 +30,7 @@ fn agent_paths() -> Vec<String> {
 fn the_tables_are_read_whole() {
     let (paths, all) = table();
     assert!(paths.len() > 120, "{} paths", paths.len());
-    for sentinel in ["/state", "/settings", "/approvals/{id}", "/ui/tools/{name}/call", "/stop-all", "/agent-tokens", "/agent-tokens/{id}", "/workflows", "/workflows/{name}", "/workflows/{name}/duplicate", "/workflows/{name}/schedule"] {
+    for sentinel in ["/state", "/settings", "/approvals/{id}", "/ui/tools/{name}/call", "/stop-all", "/agent-tokens", "/agent-tokens/{id}", "/workflows", "/workflows/{name}", "/workflows/{name}/duplicate", "/workflows/{name}/schedule", "/markets/rules", "/markets/rules/{id}", "/markets/rules/{id}/enabled"] {
         assert!(paths.iter().any(|p| p == sentinel), "{sentinel}");
     }
     assert!(!paths.iter().any(|p| p == "/tools/{name}/call"), "the owner's full tool route for MCP is gone");
