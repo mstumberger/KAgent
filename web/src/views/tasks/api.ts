@@ -2,7 +2,7 @@
 // Every route that changes the list answers the whole list.
 import { api } from "../../api";
 
-export type TaskKind = "agent" | "remind" | "health";
+export type TaskKind = "agent" | "remind" | "health" | "workflow";
 
 /** How a run ended, or that it is still going (api.md `TaskRun`). */
 export type RunStatus = "running" | "ok" | "failed" | "missed" | "timeout" | "cancelled";
@@ -53,6 +53,8 @@ export interface Task {
   scheduleText: string;
   /** A task KAgent keeps itself (`weekly_health`): it cannot be deleted. */
   builtin?: string;
+  /** What a task of kind `workflow` starts (workflows.md section 12.4): `what` is its goal. */
+  workflow?: { name: string; project: string };
 }
 
 /** What adds a task, or changes one (then a field left out keeps its value). `what`
