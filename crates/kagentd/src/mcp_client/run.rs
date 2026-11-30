@@ -88,7 +88,7 @@ impl Mcp {
     }
 
     async fn start_process(self: &Arc<Self>, server: &Arc<Server>, cfg: &super::config::ServerConfig, generation: u64) -> Result<Arc<Client>, String> {
-        let secrets = super::config::load_secrets(&self.deps.secret_path).remove(&cfg.name).unwrap_or_default();
+        let secrets = super::config::load_secrets(&self.deps.secret_path).remove(&cfg.name).unwrap_or_default().env;
         let launch = process::launch(cfg, &secrets, &self.deps.daemon_env, self.deps.systemd_run.as_deref(), &self.deps.home);
         if !launch.dir.is_dir() {
             return Err(format!("the working folder {} does not exist", launch.dir.display()));
