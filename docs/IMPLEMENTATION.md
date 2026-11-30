@@ -4373,3 +4373,36 @@ Spec first (section 12); plan `plans/time-tracker.md` sections 5 and 6 (local). 
   the file store); the Time view against the real daemon (the web suites use the mock API).
 - **Counts**: `cargo test --workspace` 2500 -> 2543 passed, 0 failed; `scripts/test-time-web.py` new, 87; `test-tracker-web.py` 137 (a Jira route added to its mock); `test-shell-web.py` 122; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
 
+
+### Session 2026-11-30 (v0.0.3: workflows, W6 Settings -> Workflows and schedules; `specs/workflows.md` section 12)
+
+Spec first (section 12). W1 to W4 were there (the engine, the tools, the API, the board, coder steps); W5 (park, worktrees) is not, so the form and the
+validator say "worktrees are not built yet" where the engine says it. Nothing about the run engine's behaviour changed: a `Run` and a `StartRequest` got one
+tag field (`schedule`, the id of the scheduled task that started the run).
+
+- **Definitions are files the owner's page writes** (`runs/defs.rs`). `workflow/emit.rs` writes the YAML subset from the engine's own types with every text double
+  quoted; a write checks with `Definition::check`, emits, reads the text back through `Definition::parse`, compares with the body and only then writes atomically
+  (mode 0600). The JSON of the form has the shape of the file (`from_json` gives the sentences of a file, `steps[1]: unknown field ...`). Names are the existing
+  `valid_name` rule, which is already a safe file name; every route checks it before a path is built. Shipped ones answer 409 on a write; a file with an invalid
+  content stays listed under `invalid`, is never started and can be deleted from the page.
+- **Security.** `<config>/workflows` is protected like `<config>/agents` (`hooks/protect.rs`, a card in every mode). The routes are the owner's; the walk over the
+  route table of `server.rs` (agent tokens refused everywhere) picks up the new ones. A test for each way in: the agent routes and MCP (no route, no tool, the
+  tools refused), the `tasks` tool (no kind `workflow`; of an existing schedule only list, history, pause, cancel), the Tasks routes (the switch only), the file tools and the shell.
+  The agent still starts a run with `workflow_run`, unchanged.
+- **A schedule is a task of kind `workflow`** (`tasks/store/workflow.rs`, `tasks/runner/workflow.rs`, `runs/schedule.rs`): id `task_wf_<name>`, `workflow {name,
+  project}`, `what` the goal. It starts a run through `Engine::start_run` with no model turn and ends at once (`started run_x`); it does not wait for the run, so
+  "Cancel" of the task has nothing to cancel and the run is stopped like any run (the board, Stop all). Skip while a run of the same schedule is not final: the task
+  is recorded `ok` with `skipped: ...` (no new status). A definition that is gone or invalid, a folder that is gone, `maxRuns`: recorded `failed` with the sentence.
+  The reserve and the limits of `routes.md` are the workers' own (they are subagents), nothing new. The text the page shows ("weekdays at 08:30") is accepted
+  back as it is (the daemon keeps the schedule when it is unchanged), because the parser does not read every phrase `describe` writes.
+- **Deleting a definition deletes its schedule** (decision: no orphan on the Tasks page); a file deleted by hand leaves the task, which says why on its next time.
+- **The page** (`settings/sections/Workflows.tsx`, `settings/workflows/*`): the list with badges, a detail with the steps, Duplicate (the copy is saved, then
+  opens in the form), Edit and Delete for own ones, the form with a card per step, the Schedule card for any definition (shipped too), the Tasks page shows the new kind.
+  **Reorder buttons exist and are disabled with the reason**: the engine's rule is one step per role in the order planner, implementer, reviewer, orchestrator, so any
+  swap would be refused; Add inserts a step where its role belongs.
+- **Not verified**: the page and the schedule against the real daemon (the web suite uses the mock API; the Rust tests use a model that never answers and a fake
+  runner), a scheduled run of a real model or a real coding agent, the clock of the real runner (tests claim with a fixed time), Stop all on a scheduled run (a stopped
+  run is tested through the engine, not through `/api/stop-all`).
+- **Counts**: `cargo test --workspace` 2561 -> 2578 passed (one flaky test of local models, `a_server_a_crashed_daemon_left_is_stopped_at_the_next_start`, failed once in the
+  full run and passes alone, unrelated); `scripts/test-workflows-web.py` new, 77 of 77; `scripts/test-shell-web.py` 122 of 122; `scripts/test-runs-web.py` 107 of 109
+  (the sidebar entry order check, before this item: the sidebar has the Time view since a commit that did not update that suite); `cargo check --release -p kagentd` and `tsc --noEmit` clean.

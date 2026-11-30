@@ -1,0 +1,151 @@
+//! A definition as the YAML subset of `yaml.rs` (workflows.md section 12.2): the file the owner's form writes. Every text is
+//! double quoted and escaped, so what is read back is what was written; the caller still reads the text back and compares.
+
+use super::definition::{Definition, Do, ForEach, Gate, Kind, Role, Step};
+
+/// The text of a file for `def`. `Err` for a text with a character the subset cannot carry (a control character other than a line
+/// feed or a tab).
+pub fn to_yaml(def: &Definition) -> Result<String, String> {
+    let mut out = String::new();
+    out.push_str(&format!("name: {}\n", quote("name", &def.name)?));
+    out.push_str(&format!("description: {}\n", quote("description", &def.description)?));
+    out.push_str("steps:\n");
+    for (i, s) in def.steps.iter().enumerate() {
+        out.push_str(&step(s, i)?);
+    }
+    Ok(out)
+}
+
+/// A definition from the JSON of the form: the same shape and the same sentences as a file (`steps[1]: unknown field ...`), then `check`.
+pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<Definition, String> {
+    let object = value.as_object().ok_or("the definition must be an object {name, description, steps}")?;
+    for key in object.keys() {
+        if !matches!(key.as_str(), "name" | "description" | "steps") {
+            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`"));
+        }
+    }
+    let text = |key: &str| object.get(key).and_then(|v| v.as_str()).map(str::to_string).ok_or_else(|| format!("{key}: a text is needed"));
+    let raw = object.get("steps").and_then(|v| v.as_array()).ok_or("steps: a list of steps is needed")?;
+    let mut steps = Vec::new();
+    for (i, step) in raw.iter().enumerate() {
+        steps.push(serde_json::from_value::<Step>(step.clone()).map_err(|e| format!("steps[{i}]: {e}"))?);
+    }
+    let def = Definition { name: text("name")?, description: text("description")?, steps };
+    def.check(known_profile)?;
+    Ok(def)
+}
+
+fn quote(field: &str, text: &str) -> Result<String, String> {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => return Err(format!("{field}: a control character (U+{:04X}) cannot be written to a file", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
+fn kind_word(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Subagent => "subagent",
+        Kind::Coder => "coder",
+    }
+}
+
+fn step(s: &Step, i: usize) -> Result<String, String> {
+    let at = |f: &str| format!("steps[{i}].{f}");
+    let mut out = format!("  - id: {}\n    role: {}\n", quote(&at("id"), &s.id)?, s.role.word());
+    if let Some(w) = &s.worker {
+        out.push_str(&format!("    worker: {{kind: {}, profile: {}}}\n", kind_word(w.kind), quote(&at("worker.profile"), &w.profile)?));
+    }
+    if let Some(m) = &s.model {
+        out.push_str(&format!("    model: {}\n", quote(&at("model"), m)?));
+    }
+    if let Some(Gate::Owner) = s.gate {
+        out.push_str("    gate: owner\n");
+    }
+    if let Some(ForEach::Task) = s.for_each {
+        out.push_str("    for_each: task\n");
+    }
+    if let Some(p) = s.parallel {
+        out.push_str(&format!("    parallel: {p}\n"));
+    }
+    if let Some(o) = &s.on_changes {
+        out.push_str(&format!("    on_changes: {{back_to: {}, max_rounds: {}, then: owner}}\n", quote(&at("on_changes.back_to"), &o.back_to)?, o.max_rounds));
+    }
+    if let Some(Do::Summary) = s.r#do {
+        out.push_str("    do: summary\n");
+    }
+    if let Some(o) = &s.output {
+        out.push_str(&format!("    output: {}\n", quote(&at("output"), o)?));
+    }
+    if let Some(o) = &s.isolation {
+        out.push_str(&format!("    isolation: {}\n", quote(&at("isolation"), o)?));
+    }
+    debug_assert!(s.role != Role::Orchestrator || s.worker.is_none());
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflow::shipped;
+
+    fn known(_: Kind, _: &str) -> bool {
+        true
+    }
+
+    #[test]
+    fn every_shipped_definition_round_trips() {
+        for d in shipped::all(&known) {
+            let text = to_yaml(&d).unwrap();
+            assert_eq!(Definition::parse(&text, &d.name, &known).unwrap(), d, "{}:\n{text}", d.name);
+        }
+        assert_eq!(shipped::all(&known).len(), 5);
+    }
+
+    #[test]
+    fn a_hostile_text_is_carried_not_interpreted() {
+        let mut d = shipped::all(&known).remove(0);
+        for text in ["a: b # not a comment", "- [x, {y}] \"quoted\" 'single' \\ back", "line one\nline two\ttab", "true", "123", "~", "---", "&anchor *alias !tag", "ends with colon:", "Ünïcode ✓ and 日本語", "{kind: coder}"] {
+            d.description = text.to_string();
+            d.steps[0].model = Some(format!("p::{text}"));
+            let back = Definition::parse(&to_yaml(&d).unwrap(), &d.name, &known).unwrap();
+            assert_eq!((&back.description, &back.steps[0].model), (&d.description, &d.steps[0].model), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_json_of_a_form_is_read_with_the_sentences_of_a_file() {
+        let d = shipped::all(&known).remove(0);
+        let json = serde_json::to_value(&d).unwrap();
+        assert_eq!(from_json(&json, &known).unwrap(), d);
+        let mut bad = json.clone();
+        bad["steps"][0]["colour"] = "red".into();
+        assert!(from_json(&bad, &known).unwrap_err().starts_with("steps[0]: unknown field `colour`"));
+        let mut bad = json.clone();
+        bad["extra"] = 1.into();
+        assert!(from_json(&bad, &known).unwrap_err().starts_with("unknown field `extra`"));
+        assert_eq!(from_json(&serde_json::json!({"name": "x", "description": "d"}), &known).unwrap_err(), "steps: a list of steps is needed");
+        assert!(from_json(&serde_json::json!([]), &known).is_err());
+        let mut bad = json;
+        bad["steps"][1]["parallel"] = 12.into();
+        assert!(from_json(&bad, &known).unwrap_err().contains("parallel: 1 to 8, not 12"));
+    }
+
+    #[test]
+    fn a_control_character_is_refused_with_its_field() {
+        let mut d = shipped::all(&known).remove(0);
+        d.description = "bell\u{7}".into();
+        assert!(to_yaml(&d).unwrap_err().starts_with("description: a control character (U+0007)"));
+        d.description = "ok".into();
+        d.steps[0].id = "a\rb".into();
+        assert!(to_yaml(&d).unwrap_err().starts_with("steps[0].id"));
+    }
+}

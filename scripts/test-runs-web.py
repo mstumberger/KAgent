@@ -95,7 +95,7 @@ async def tree_checks(env, results, theme):
     await env.size(1200, 820)
     await opened(env, theme)
     entries = await page.js("[...document.querySelectorAll('.sb-nav-item')].map(b => b.textContent.trim())")
-    results[f"{t}: the sidebar has the entry Runs after Tickets"] = entries[entries.index("Tickets") + 1] == "Runs"
+    results[f"{t}: the sidebar has the entry Runs after Tickets and Time"] = entries[entries.index("Tickets") + 1 : entries.index("Tickets") + 3] == ["Time", "Runs"]
     results[f"{t}: the entry is the current page and the view says Runs"] = await page.js("document.querySelector('.sb-nav-item[aria-current=page]').textContent.trim()") == "Runs" and await page.js(TXT(".rn-head h2")) == "Runs"
     results[f"{t}: the work panel keeps its own name (the view is not called Work)"] = "Work" not in entries
     projects = await page.js(ALL(".rn-project .rn-name"))

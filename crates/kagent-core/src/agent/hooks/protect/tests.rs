@@ -81,7 +81,7 @@ fn shell_commands_that_read_a_credential_or_call_the_api() {
 fn the_file_tools_see_a_protected_file_in_every_written_form() {
     let f = files();
     let agents = format!("{}/agents", f.config);
-    for path in [f.settings.clone(), format!("{}/telegram.json", f.config), format!("{}/telegram-strangers.json", f.config), format!("{}/audit.jsonl", f.data), format!("{}/tasks.json", f.data), agents.clone(), format!("{agents}/general.md")] {
+    for path in [f.settings.clone(), format!("{}/telegram.json", f.config), format!("{}/telegram-strangers.json", f.config), format!("{}/audit.jsonl", f.data), format!("{}/tasks.json", f.data), agents.clone(), format!("{agents}/general.md"), format!("{}/workflows", f.config), format!("{}/workflows/mine.yaml", f.config), format!("{}/workflows/../workflows/new.yaml", f.config)] {
         assert!(is_protected(&path), "{path}");
     }
     assert!(is_protected(&format!("{}/agents/../settings.json", f.config)), "`..` is resolved");
@@ -121,6 +121,10 @@ fn the_shell_sees_a_redirect_or_an_in_place_edit_of_a_protected_file() {
         format!("cp -t {agents} /tmp/new.md"),
         format!("ln -s {settings} /tmp/door"),
         format!("echo x > {agents}/general.md"),
+        format!("echo 'name: x' > {config}/workflows/x.yaml"),
+        format!("cp /tmp/x.yaml {config}/workflows/x.yaml"),
+        format!("cd {config}/workflows && tee mine.yaml"),
+        format!("rm {config}/workflows/mine.yaml"),
         format!("echo x 2>&1 > {settings}"),
         format!("cd {config} && echo x > settings.json"),
         format!("cd {config}; rm telegram.json"),

@@ -1,0 +1,27 @@
+/* The Workflows page (workflows.md section 12.5). It keeps the `.sb-*` rules of the Subagents page for the list and the detail. */
+.wf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok, #3fb950); flex: none; }
+.wf-table-wrap { overflow-x: auto; max-width: 100%; }
+.wf-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.wf-table th, .wf-table td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.25)); vertical-align: top; overflow-wrap: anywhere; }
+.wf-table th { color: var(--dim); font-weight: 500; }
+.wf-form { display: flex; flex-direction: column; gap: 14px; }
+.wf-steps { display: flex; flex-direction: column; gap: 12px; }
+.wf-step { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 10px; padding: 10px 14px 12px; margin: 0; min-width: 0; }
+.wf-step[aria-invalid="true"] { border-color: var(--bad); }
+.wf-step legend { font-weight: 600; padding: 0 6px; text-transform: capitalize; }
+.wf-step-n { display: inline-block; min-width: 1.4em; text-align: center; color: var(--dim); }
+.wf-step-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.wf-step-actions { margin-top: 10px; }
+.wf-add { flex-wrap: wrap; }
+.ui-toggle-line { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.wf-schedule-switch { align-items: center; gap: 12px; }
+.wf-schedule textarea { width: 100%; box-sizing: border-box; }
+.wf-runs { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.wf-runs li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.wf-run-at { color: var(--dim); }
+.wf-run-result { overflow-wrap: anywhere; min-width: 0; }
+.wf-confirm { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--bad); border-radius: 8px; }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+@media (max-width: 700px) {
+  .wf-step-fields { grid-template-columns: 1fr; }
+}

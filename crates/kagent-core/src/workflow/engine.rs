@@ -82,6 +82,8 @@ pub struct StartRequest {
     pub ticket: Option<String>,
     /// A model ref per role word that replaces the definition's for this run.
     pub models: HashMap<String, String>,
+    /// The id of the scheduled task that starts it (workflows.md section 12.4), else none.
+    pub schedule: Option<String>,
 }
 
 pub struct Engine {
@@ -258,6 +260,7 @@ impl Engine {
             planner_session: None,
             feedback: None,
             rejections: 0,
+            schedule: req.schedule.filter(|s| !s.is_empty()),
             report: String::new(),
             created_at: now,
             updated_at: now,

@@ -239,7 +239,7 @@ impl Wf {
 
     pub async fn start_with(&self, workflow: &str, goal: &str, origin: Option<&str>) -> Run {
         self.engine
-            .start_run(StartRequest { workflow: workflow.into(), project: self.project.to_string_lossy().to_string(), goal: goal.into(), origin_session: origin.map(str::to_string), ticket: None, models: HashMap::new() })
+            .start_run(StartRequest { workflow: workflow.into(), project: self.project.to_string_lossy().to_string(), goal: goal.into(), origin_session: origin.map(str::to_string), ticket: None, models: HashMap::new(), schedule: None })
             .await
             .unwrap()
     }

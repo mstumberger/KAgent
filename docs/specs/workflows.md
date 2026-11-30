@@ -1,8 +1,8 @@
 # Workers and workflows: runs, the loop and the board
 
 Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
-`coders.md` section 12). Not built here: park and continue after a usage limit and a worktree per task (W5), the Settings page
-for workflows and schedules (W6).
+`coders.md` section 12) and W6 (Settings -> Workflows and schedules, section 12). Not built here: park and continue after a usage
+limit and a worktree per task (W5).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -294,9 +294,10 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 
 ## 9. Files
 
-`crates/kagent-core/src/workflow/{mod, yaml, definition, shipped, model, plan, verdict, prompts, roles, store, git, report,
+`crates/kagent-core/src/workflow/{mod, yaml, definition, emit, shipped, model, plan, verdict, prompts, roles, store, git, report,
 engine, control, drive, task, worker, mailbox}.rs` (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
-`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`.
+`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. W6 adds `runs/{defs, schedule}.rs`
+(and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`.
 
 ## 10. Tests
 
@@ -311,3 +312,102 @@ The planner, the implementer and the reviewer are briefed with the same template
 the task's `done_when` lines are "what done means"; a task with none fails its worker with the refusal text. The implementer (a
 subagent or a coder step) returns the four parts; the reviewer is told them, `Verified: not stated` included. The planner and the
 reviewer keep their JSON as "what to return". See `agent-loop.md` F.
+
+## 12. Settings -> Workflows and schedules (W6, v0.0.3)
+
+The owner sees the definitions (shipped and his own), duplicates a shipped one, edits his own with a form, and attaches a schedule that
+starts a run. Page id `workflows` (group Agent capabilities, after Coding agents); `web/src/settings/workflows/`.
+
+### 12.1 Who writes a definition (security work)
+
+A definition decides what runs unattended and with which tools, so **only the owner writes one**:
+
+- The routes of 12.3 take the owner's token. An agent token reaches `/api/agent/*` only, which has no route for definitions or schedules, and
+  the tools `tasks`, `workflow_run`, `workflow_status`, `workflow_stop`, `workflow_answer` are on its never list (`agent-integration.md`
+  section 6). The `settings` tool cannot reach them: definitions are files, not settings. MCP (`kagentd mcp`) is the same routes.
+- `<config>/workflows/` is protected like `<config>/agents/` (`hooks.md` section 5): the file tools and a shell line that changes a file
+  there need a card in every mode, never remembered. So a chat turn cannot write a definition in the folder either.
+- The `tasks` tool (the agent's) cannot add a task of kind `workflow` ("kind must be agent or remind"), and of an existing one it can only
+  list, show the history, pause and cancel; update, resume, run, done and delete are refused with "a workflow schedule is changed by the owner on
+  Settings -> Workflows". The agent may still **start** a run of an existing definition with `workflow_run` (unchanged: it asks the owner).
+- A file edited on disk into something invalid is never run: `catalog` leaves it out, `GET /api/workflows` lists it under `invalid` with the
+  reason, the page shows it in a banner, and `POST /api/runs` answers "no workflow '<name>'". A scheduled run of it says so (12.5).
+- The text fields of a definition (`description`, step ids, model refs) reach a model as part of a worker's brief. They are the owner's own
+  text. What is imported or duplicated from elsewhere is only data in the form until he presses Save; nothing in the form runs.
+
+### 12.2 Names and files
+
+- A definition's name is the existing `^[a-z0-9][a-z0-9-]{0,63}$`: no separator, no dot, no way to climb, at most 64. Every route checks the
+  name before it builds a path ("name: lower case letters, digits and hyphens, at most 64"); a path is only ever `<config>/workflows/<name>.yaml`.
+- A shipped name cannot be created or written ("a shipped workflow has this name"); a write to one answers 409.
+- A write emits the YAML subset (`workflow/emit.rs`: the engine's own types, keys in the order of section 2), checks it by reading the text back
+  through `Definition::parse` and comparing it with the body, then writes it atomically (a temporary file in the folder, rename, mode 0600).
+  An emitter that does not round-trip is a bug that answers 500 and writes nothing.
+- A body is at most 64 KB.
+
+### 12.3 API (`api.md` section 13)
+
+| Method path | Meaning |
+|---|---|
+| GET `/api/workflows` | as before, with each step in full (`forEach`, `parallel`, `onChanges`, `do`), `schedule` (a summary or null) and `workers` (`subagent`: names; `coder`: `{name, mode}`) for the form |
+| GET `/api/workflows/:name` | `{name, shipped, definition, yaml, schedule}`; 404 |
+| POST `/api/workflows` | `{definition}`: creates an own one; 201; 409 when the name is taken or shipped |
+| PUT `/api/workflows/:name` | `{definition}`: replaces an own one; the name cannot change (400: duplicate it and delete the old one); 409 for a shipped one |
+| POST `/api/workflows/:name/duplicate` | `{name?}`: an own copy of a shipped or own one; without a name `<name>-copy`, then `-copy-2` ...; 201 |
+| DELETE `/api/workflows/:name` | own only (409 for a shipped one: "shipped workflows are read-only: duplicate it to change it"); its schedule goes with it; runs that started from it keep their copy |
+| GET, PUT, DELETE `/api/workflows/:name/schedule` | 12.4 |
+
+Every write is checked by the engine's validator (`Definition::check`, with the profiles that exist now) and answers 400 with its sentence
+("steps[2].on_changes.max_rounds: 1 to 5, not 9"); a body that is not the definition's shape answers 400 with serde's sentence.
+
+### 12.4 The schedule (a task of kind `workflow`)
+
+One schedule per definition, stored in the tasks module (`automations.md`) so it shows on the Tasks page and can be switched off there.
+
+- The task: id `task_wf_<name>`, kind `workflow`, title `Workflow: <name>`, `what` the goal, `workflow {name, project}`, `schedule` in words or cron
+  (the same parser), `enabled`. It is not an agent task: no model turn, it does not count against `tasks.maxConcurrent`; `onApproval`, `session`
+  and `timeoutMin` do not apply.
+- `PUT {schedule, goal, project, enabled?}`: `schedule` required (a to-do makes no sense here), `goal` 1..8000 characters, `project` a folder the
+  attach check accepts (`sidebar.md` section 3). The definition must exist and be valid. 201 the first time, 200 after. `GET` answers
+  `{schedule: null}` or `{schedule: {id, enabled, scheduleText, goal, project, nextRun, runs: [{at, status, result, runId, runState}]}}`
+  with the last 5 runs; `runState` is the run's state now (a link to the run on the Runs view). `DELETE` removes it. On the Tasks page a
+  `workflow` task changes only its switch (as a built-in does), can be deleted and run now.
+- A run of the schedule: at its time the runner calls the engine's `start_run` with the definition then on disk, the goal and the folder, and
+  the run is tagged with the task id (`Run.schedule`). Its result is `started run_xxxxxxxx`. It waits for nothing: the run goes on by itself
+  like a run started from the board (the owner approves a plan at the gate, a question is escalated). No conversation is needed
+  (`origin_session` empty).
+- **A previous run of the same schedule still going** (a run of this schedule that is not final: planning, awaiting approval, working, paused):
+  the new one is **not started**; the task's run is recorded `ok` with the result `skipped: run_xxxxxxxx of this schedule is still going`.
+- **A definition that was deleted or became invalid**: nothing starts; the run is recorded `failed` with `the workflow '<name>' is not usable:
+  <reason>` (or "was deleted"). The page shows the reason on the card.
+- Other refusals (`workflows.maxRuns` runs active, a folder that is gone, a coder tool that is not installed) are the engine's own sentences,
+  recorded as `failed`.
+- Limits for unattended work: the workers of a run are subagents and coders, so a scheduled run is under the same limits as any run:
+  `subagents.maxConcurrent`, `workflows.maxRuns`, and the **reserve** of `routes.md` section 6.2 (their calls are unattended work). Approvals
+  follow the permission mode and, as for any run, nothing is approved on the owner's behalf.
+- **Stop all** (tray, the API, the voice command) stops a scheduled run exactly as any run: its workers are cancelled. The task itself is
+  never running for longer than the start.
+
+### 12.5 The page
+
+- List on the left (shipped first, then own, then a banner for each invalid file with its reason), a badge `Shipped` or `Yours`, a dot when a
+  schedule is on. Detail on the right: name, description, the steps as a table (id, role, worker, model, gates), then **Duplicate**; for an own
+  one **Edit** and **Delete** (a confirm that names the schedule when there is one). Below 700 px the detail replaces the list with a back button.
+- **The form** (own definitions; a duplicate opens in it): name (only when new), description; the steps as an ordered list, each a card with
+  id, role, **worker** (a select of the subagent profiles and, when the role may use one, the coding agent profiles; a profile that does not exist
+  is shown as missing), model (optional, a model ref chosen with the model chooser), and the fields of its role: planner `gate: owner` (a
+  switch "You approve the plan"); implementer `parallel` 1..8; reviewer `back to` (a select of the earlier implementers), `max rounds` 1..5
+  (the review loop limit), then the owner decides; orchestrator none. Buttons per step: up, down, remove; **Add step** offers the roles that
+  are not used yet. Save is sent to the daemon, which validates; its sentence is shown under the field it names (`steps[1].parallel` is the
+  second card's field) and, when it names none, above the form. Nothing is saved on the page's own guess: the daemon's validator decides.
+- **Schedule card** (any definition, shipped ones too): a switch, the schedule in words with the next time, the goal, the folder, Save and Remove,
+  the last runs with their state and a link each (`#view=runs&run=<id>`), and the reason when the definition is gone or invalid.
+- Empty, loading and error states; keyboard (every control a button, select or input, Escape closes a confirm); both themes; works at 700 px.
+
+### 12.6 Tests
+
+Core: the emitter round-trips every shipped definition and a hostile text (quotes, colons, hashes, leading dashes, brackets, long text) and the
+validator accepts what it emits. Daemon: the routes and their sentences, names such as `../x`, `a/b`, `.`, `..`, `a.b`, 65 characters, an empty one;
+shipped read-only (409); duplicate names; a file edited invalid on disk; the protected folder (file tool and shell); the `tasks` tool and
+the agent routes and MCP refuse everything of 12.1; the schedule's start, skip, missing, invalid and maxRuns paths, and that a started run can
+be stopped. Web: `scripts/test-workflows-web.py` (dark, light, 700 px); the Tasks suite shows the new kind.

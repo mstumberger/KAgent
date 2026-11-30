@@ -4,6 +4,7 @@
 mod coder;
 mod control;
 pub mod definition;
+pub mod emit;
 mod drive;
 pub mod engine;
 mod git;
