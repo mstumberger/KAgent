@@ -28,6 +28,8 @@ mod tests_propose;
 mod tests_read;
 #[cfg(test)]
 mod tests_walk;
+#[cfg(test)]
+mod tests_workflows;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;

@@ -12,8 +12,8 @@ use std::path::{Component, Path, PathBuf};
 /// files that hold a credential.
 struct Protected {
     files: Vec<PathBuf>,
-    /// `<config>/agents`: every file in it is a profile the agent runs with.
-    agents: PathBuf,
+    /// `<config>/agents` and `<config>/workflows`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1).
+    folders: Vec<PathBuf>,
     /// The API token, and the secret files of the features that have a file fallback.
     credentials: Vec<PathBuf>,
 }
@@ -39,15 +39,15 @@ fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), config.join("mcp.json")].map(|p| lexical(&p)).to_vec(),
-        agents: lexical(&config.join("agents")),
+        folders: [config.join("agents"), config.join("workflows")].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
     }
 }
 
 impl Protected {
-    /// `path` is one of the files, or inside the folder of the profiles.
+    /// `path` is one of the files, or inside the folder of the profiles or of the workflows.
     fn holds(&self, path: &Path) -> bool {
-        self.files.iter().any(|f| path == f) || path.starts_with(&self.agents)
+        self.files.iter().any(|f| path == f) || self.folders.iter().any(|d| path.starts_with(d))
     }
 
     /// `holds`, or `path` is a folder above one of them: removing it takes the file too.
@@ -58,7 +58,7 @@ impl Protected {
     /// A name with a wildcard (`settings*`, `kagent/*`) covers one of them.
     fn wildcard_covers(&self, prefix: &Path) -> bool {
         let prefix = prefix.to_string_lossy();
-        self.files.iter().chain(std::iter::once(&self.agents)).any(|n| n.to_string_lossy().starts_with(prefix.as_ref()))
+        self.files.iter().chain(self.folders.iter()).any(|n| n.to_string_lossy().starts_with(prefix.as_ref()))
     }
 
     /// `path` is one of the credential files.
