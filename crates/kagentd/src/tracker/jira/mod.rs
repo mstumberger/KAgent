@@ -13,15 +13,15 @@ pub mod shape;
 pub mod time;
 
 #[cfg(test)]
-mod contract;
+pub(crate) mod contract;
 #[cfg(test)]
 mod contract_more;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod fake_fronts;
 #[cfg(test)]
-mod fake_http;
+pub(crate) mod fake_http;
 #[cfg(test)]
 mod tests;
 

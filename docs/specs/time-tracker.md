@@ -25,7 +25,7 @@ The words (`GLOSSARY.md`): **Activity**, **Block**, **Current ticket**, **Work f
 | P12 | The database is on the token guard's list: the agent's file and shell tools cannot read `tracker.sqlite`. | `agent/hooks/protect.rs` | `the_tracker_database_is_a_credential_file` |
 | P13 | The `time` tool asks first when the Brain is a cloud model; the card names the provider. | `tool.rs` | `the_time_tool_asks_before_a_cloud_brain_sees_totals` |
 | P14 | A visible sign while it records: the title bar chip and the tray tooltip "tracking time", with Pause. | `web/src/components/TrackerChip.tsx`, `tray.rs` | `scripts/test-tracker-web.py`, `the_tray_says_tracking_time` |
-| P15 | Nothing leaves the machine: the tracker has no network code, and no cloud model sees an activity. | by construction | `no_network_in_the_tracker` (greps the module) |
+| P15 | Nothing leaves the machine: the tracker has no network code, except the Jira client of K4 (section 12, `tracker/jira/`, only when a backend is connected), and no cloud model sees an activity. | by construction | `no_network_in_the_tracker` (greps the module, `jira/` apart) |
 
 ## 2. What it records (K1)
 

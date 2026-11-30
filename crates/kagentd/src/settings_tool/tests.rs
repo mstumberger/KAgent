@@ -309,7 +309,7 @@ async fn the_mcp_section_is_changed_on_the_screen_only() {
 async fn the_agent_cannot_switch_the_tracker_on_or_read_it() {
     let h = host();
     let t = tool(&h);
-    for key in ["tracker.enabled", "tracker.workFolders", "tracker.excludeApps", "tracker.keepDays", "tracker"] {
+    for key in ["tracker.enabled", "tracker.workFolders", "tracker.excludeApps", "tracker.keepDays", "tracker.jira.address", "tracker.jira", "tracker.worklog.folder", "tracker"] {
         let out = run(&t, json!({"action": "set", "changes": {key: true}})).await;
         assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
         assert!(keys::is_protected(key), "{key}");

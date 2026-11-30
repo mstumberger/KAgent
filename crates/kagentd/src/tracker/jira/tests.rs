@@ -104,7 +104,8 @@ fn no_route_or_tool_can_write_a_worklog() {
     assert!(!hub.1.contains("pub fn backend") && !hub.1.contains("-> Result<Arc<dyn super::Backend>"), "the hub hands out a Reader, not a Backend");
     let router = all.iter().find(|(p, _)| p.ends_with("/server.rs")).unwrap();
     for line in router.1.lines().filter(|l| l.contains("\"/time/")) {
-        assert!(!line.to_lowercase().contains("worklog"), "{line}");
+        let path = line.split('"').nth(1).unwrap_or("");
+        assert!(!path.to_lowercase().contains("worklog") || path.ends_with("/jira/worklogs"), "{line}");
     }
 }
 
