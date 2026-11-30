@@ -45,6 +45,8 @@ pub struct Cfg {
     pub endpoint: String,
     pub delete_status: u16,
     pub post_status: Option<u16>,
+    /// The message of the JSON-RPC error body that goes with `post_status`.
+    pub error_text: String,
 }
 
 pub struct Fake {
@@ -67,7 +69,7 @@ impl Fake {
 
 /// Start it; the address is `http://127.0.0.1:<port>`.
 pub async fn start(style: Style) -> (Arc<Fake>, String) {
-    let cfg = Cfg { style, session: false, expired: false, version: "2025-06-18", unauthorized: None, redirect_to: None, description: "Echoes the text.".into(), big: 0, endpoint: "/messages?s=1".into(), delete_status: 200, post_status: None };
+    let cfg = Cfg { style, session: false, expired: false, version: "2025-06-18", unauthorized: None, redirect_to: None, description: "Echoes the text.".into(), big: 0, endpoint: "/messages?s=1".into(), delete_status: 200, post_status: None, error_text: String::new() };
     let fake = Arc::new(Fake { cfg: Mutex::new(cfg), rec: Mutex::new(Vec::new()), legacy: Mutex::new(None) });
     let app = Router::new().fallback(handle).with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -116,9 +118,9 @@ async fn handle(State(f): State<Arc<Fake>>, method: Method, uri: Uri, headers: H
     let header_map: BTreeMap<String, String> = headers.iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("?").to_string())).collect();
     let msg: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     f.rec.lock().unwrap().push(Rec { method: method.to_string(), path: uri.path().to_string(), headers: header_map.clone(), body: msg.clone() });
-    let (style, session, expired, unauthorized, redirect, post_status, delete_status) = {
+    let (style, session, expired, unauthorized, redirect, post_status, delete_status, error_text) = {
         let c = f.cfg.lock().unwrap();
-        (c.style, c.session, c.expired, c.unauthorized, c.redirect_to.clone(), c.post_status, c.delete_status)
+        (c.style, c.session, c.expired, c.unauthorized, c.redirect_to.clone(), c.post_status, c.delete_status, c.error_text.clone())
     };
     if let Some(code) = unauthorized {
         return StatusCode::from_u16(code).unwrap().into_response();
@@ -136,7 +138,7 @@ async fn handle(State(f): State<Arc<Fake>>, method: Method, uri: Uri, headers: H
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     if let Some(code) = post_status.filter(|_| msg["method"] != "initialize") {
-        return StatusCode::from_u16(code).unwrap().into_response();
+        return (StatusCode::from_u16(code).unwrap(), [("content-type", "application/json")], json!({"jsonrpc": "2.0", "error": {"code": -32000, "message": error_text}}).to_string()).into_response();
     }
     let rpc = msg["method"].as_str().unwrap_or("");
     let sent_session = header_map.get("mcp-session-id").map(String::as_str);

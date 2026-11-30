@@ -30,6 +30,10 @@ pub(crate) fn server(name: &str, mode: &str, extra: &[&str]) -> ServerConfig {
 
 /// A rig over a temp folder; `daemon_env` is what the daemon "has" in its environment.
 pub(crate) fn rig_with(servers: Vec<ServerConfig>, limits: Limits, daemon_env: Vec<(String, String)>) -> Rig {
+    rig_full(servers, limits, daemon_env, Arc::new(super::connect::Open))
+}
+
+pub(crate) fn rig_full(servers: Vec<ServerConfig>, limits: Limits, daemon_env: Vec<(String, String)>, admit: Arc<dyn super::http_wire::Admit>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let config_path = dir.path().join("config/mcp.json");
     McpConfig { servers }.save(&config_path).unwrap();
@@ -46,7 +50,7 @@ pub(crate) fn rig_with(servers: Vec<ServerConfig>, limits: Limits, daemon_env: V
         events: events.clone(),
         master: Arc::new(|| true),
         redact: None,
-        admit: Arc::new(super::connect::Open),
+        admit,
         limits,
     });
     Rig { _dir: dir, mcp, events }

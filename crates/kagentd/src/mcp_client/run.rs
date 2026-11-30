@@ -246,7 +246,7 @@ impl Mcp {
         let timeout = timeout.unwrap_or(self.deps.limits.call_default).min(self.deps.limits.call_max);
         match client.call_tool(tool, arguments, timeout).await {
             Ok(out) => Ok(out),
-            Err(CallError::Rpc(m)) => Ok(CallOutput { text: m, is_error: true }),
+            Err(CallError::Rpc(m)) => Ok(CallOutput { text: self.redact(&m), is_error: true }),
             Err(CallError::Fault(m)) => Err(format!("MCP server '{server}' failed: {}", self.redact(&m))),
         }
     }

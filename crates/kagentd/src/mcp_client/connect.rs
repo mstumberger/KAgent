@@ -21,7 +21,7 @@ pub struct Open;
 
 #[async_trait]
 impl Admit for Open {
-    async fn admit(&self, _url: &Url) -> Result<Vec<SocketAddr>, String> {
+    async fn admit(&self, _url: &Url, _local: bool) -> Result<Vec<SocketAddr>, String> {
         Ok(Vec::new())
     }
 }
@@ -29,7 +29,7 @@ impl Admit for Open {
 /// The client of an `http` entry; `values` are its header values.
 pub fn http_client(cfg: &ServerConfig, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, max_line: usize) -> Result<Arc<Client>, String> {
     let url = remote::check_url(&cfg.url, cfg.local)?;
-    let wire = HttpWire::new(url, values, admit, max_line)?;
+    let wire = HttpWire::new(url, cfg.local, values, admit, max_line)?;
     Ok(Client::with_wire(Box::new(wire)))
 }
 

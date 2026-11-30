@@ -1,6 +1,7 @@
 //! KAgent as an MCP client (mcp-client.md): the servers the owner added (local commands over stdio), the child process of each, the
 //! protocol, the limits, and the state the page shows. The tools they offer to the model are in `tools.rs`.
 
+pub mod address;
 pub mod config;
 pub mod connect;
 pub mod http;
@@ -17,6 +18,8 @@ mod view;
 pub mod wire;
 #[cfg(test)]
 mod http_fake;
+#[cfg(test)]
+mod http_safety_tests;
 #[cfg(test)]
 mod http_tests;
 #[cfg(test)]
