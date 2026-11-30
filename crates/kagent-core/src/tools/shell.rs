@@ -274,6 +274,18 @@ mod tests {
     }
 
     #[test]
+    fn a_redirect_to_dev_null_is_not_destructive_but_one_to_a_file_is() {
+        // The owner's report: 11 cards in `full` for `2>/dev/null` (tools.md section 5).
+        let t = Shell::new();
+        for cmd in ["du -sh /var/* 2>/dev/null | sort -rh | head", "udisksctl status -b /dev/sda1 2>/dev/null || lsblk"] {
+            let a = t.assess(&json!({"command": cmd}));
+            assert!(!a.destructive && !a.privileged, "{cmd}");
+        }
+        let a = t.assess(&json!({"command": "x 2>/dev/null > /etc/hosts"}));
+        assert!(a.destructive && a.needs_approval);
+    }
+
+    #[test]
     fn credentials_and_the_own_api_ask_in_every_mode() {
         let t = Shell::new();
         let (config, _) = crate::agent::hooks::protect::dirs();
