@@ -330,7 +330,8 @@ layout or the widget layout; the mode switch does not reload the page, so a voic
   guard's decision is pure: `wanted(mode, maximized, dragging)` is "hands off" while dragging, radius 14 in compact,
   no shape otherwise.
 - A failed request clears the cached window id. Wayland and desktops without XInput 2: the drag does nothing and says
-  so once in the log (the widget stays where it is); `/api/ui/frame` answers `{ok: false}` with the reason.
+  so once in the log (the widget stays where it is). `/api/ui/frame` answers before the drag opens its connection, so it
+  says `{ok: true}` there too.
 
 ### 10.4 The ticket: the token is on no command line
 
