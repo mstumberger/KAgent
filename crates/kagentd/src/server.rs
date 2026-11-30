@@ -147,6 +147,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/artifacts/{artifact_id}/meta", get(api::get_artifact_meta))
         .route("/sessions/{id}/artifacts/{artifact_id}/telegram", post(api::post_artifact_telegram))
         .route("/sessions/{id}/cancel", post(api::cancel_session))
+        .route("/sessions/{id}/retry", post(api::retry_session))
         .route("/sessions/{id}/compact", post(crate::compact_api::compact_session))
         .route("/sessions/{id}/todo", put(crate::todo_api::put_todo))
         .route("/sessions/{id}/task", get(crate::task_api::get_task))
