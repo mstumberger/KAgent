@@ -21,7 +21,6 @@ fn argv_scripts_and_geometry() {
     assert_eq!(resized(g, 50, 0, DragKind::resize_from("w"), (200, 200)), Geom { x: 150, y: 100, w: 350, h: 300 }, "left edge: right side stays");
     assert_eq!(resized(g, 0, -40, DragKind::resize_from("n"), (200, 200)), Geom { x: 100, y: 60, w: 400, h: 340 });
     assert_eq!(resized(g, 390, 0, DragKind::resize_from("w"), (200, 200)), Geom { x: 300, y: 100, w: 200, h: 300 }, "clamped at the minimum");
-    assert_eq!(parse_mouse("X=4050\nY=1162\nSCREEN=0\nWINDOW=123\n"), Some((4050, 1162)));
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(d.path().join("Default")).unwrap();
     std::fs::write(d.path().join("Default/Preferences"), r#"{"browser":{"x":1},"profile":{"content_settings":{"exceptions":{"media_stream_mic":{}}}}}"#).unwrap();

@@ -7,6 +7,8 @@
 //! - `hidden`: minimized to the tray (voice keeps listening).
 //! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
 
+pub mod drag;
+mod drag_x11;
 mod layout;
 pub(crate) mod scope;
 pub mod ticket;
@@ -27,6 +29,10 @@ const BINARIES: [&str; 7] = ["brave-browser", "brave", "google-chrome", "google-
 pub const CLASS: &str = "kagent-app";
 pub const COMPACT: (u32, u32) = (340, 460);
 pub const FULL: (u32, u32) = (1200, 820);
+/// The widget's corner radius (the X shape, `rounded.rs`).
+pub const RADIUS: u16 = 14;
+/// The widget's smallest size while it is resized.
+const COMPACT_MIN: (u32, u32) = (240, 280);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -79,6 +85,10 @@ pub struct AppWindows {
     maximized: Mutex<bool>,
     /// Running drag/resize: generation counter, bumped to stop the follower task.
     drag_gen: std::sync::atomic::AtomicU64,
+    /// A drag of the widget runs: the shape guard keeps its hands off (shell.md section 10.3).
+    dragging: std::sync::atomic::AtomicBool,
+    /// Wakes the running drag for the page's stop.
+    waker: Mutex<Option<drag_x11::Waker>>,
 }
 
 fn ctx() -> ToolContext {
@@ -97,7 +107,14 @@ impl AppWindows {
             cached_id: Mutex::new(None),
             maximized: Mutex::new(false),
             drag_gen: std::sync::atomic::AtomicU64::new(0),
+            dragging: std::sync::atomic::AtomicBool::new(false),
+            waker: Mutex::new(None),
         }
+    }
+
+    /// Whether a drag of the widget runs (the shape guard is paused meanwhile).
+    pub fn dragging(&self) -> bool {
+        self.dragging.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The tickets of this daemon's windows (also for a launcher: `POST /api/ui/ticket`).
@@ -162,52 +179,6 @@ impl AppWindows {
     /// restore the window too, and a maximized window outlives a daemon restart.
     pub fn set_maximized(&self, value: bool) {
         *self.maximized.lock().unwrap() = value;
-    }
-
-    /// Start following the real mouse pointer (X11 coordinates) and move or resize the
-    /// window by its offset from the start, until `drag_stop` (pointer up in the page)
-    /// or 20 s. Browser screen coordinates are not used: on multi-monitor layouts they
-    /// do not match X11's.
-    pub async fn drag_start(self: &std::sync::Arc<Self>, kind: DragKind) {
-        use std::sync::atomic::Ordering;
-        let generation = self.drag_gen.fetch_add(1, Ordering::SeqCst) + 1;
-        let Some(id) = self.fast_id().await else { return };
-        let c = ctx();
-        let Some(m0) = exec(&c, &["xdotool", "getmouselocation", "--shell"]).run().await.ok().and_then(|r| parse_mouse(&r.stdout)) else { return };
-        let Some(g0) = exec(&c, &["xwininfo", "-id", &id]).run().await.ok().and_then(|r| parse_xwininfo(&r.stdout)) else { return };
-        let me = self.clone();
-        tokio::spawn(async move {
-            let c = ctx();
-            let deadline = std::time::Instant::now() + Duration::from_secs(20);
-            let mut last = m0;
-            while me.drag_gen.load(Ordering::SeqCst) == generation && std::time::Instant::now() < deadline {
-                if let Some(m) = exec(&c, &["xdotool", "getmouselocation", "--shell"]).run().await.ok().and_then(|r| parse_mouse(&r.stdout)) {
-                    if m != last {
-                        last = m;
-                        let (dx, dy) = (m.0 - m0.0, m.1 - m0.1);
-                        let argv: Vec<String> = match kind {
-                            DragKind::Move => vec!["xdotool".into(), "windowmove".into(), id.clone(), (g0.x + dx).to_string(), (g0.y + dy).to_string()],
-                            DragKind::Resize { .. } => {
-                                // The widget may be small; the full window keeps room for its header.
-                                let min = if *me.mode.lock().unwrap() == Mode::Compact { (240, 280) } else { (560, 400) };
-                                let g = resized(g0, dx, dy, kind, min);
-                                let mut a: Vec<String> = vec!["xdotool".into(), "windowsize".into(), id.clone(), g.w.to_string(), g.h.to_string()];
-                                if (g.x, g.y) != (g0.x, g0.y) {
-                                    a.extend(["windowmove".into(), id.clone(), g.x.to_string(), g.y.to_string()]);
-                                }
-                                a
-                            }
-                        };
-                        let _ = exec(&c, &argv).run().await;
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(14)).await;
-            }
-        });
-    }
-
-    pub fn drag_stop(&self) {
-        self.drag_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     async fn find_window(&self) -> Option<String> {

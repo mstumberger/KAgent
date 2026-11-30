@@ -16,10 +16,17 @@ use x11rb::protocol::Event;
 
 use crate::appwin::{AppWindows, Mode};
 
-/// The radius the window should have now (pure, tested): rounded only as the widget, and no shape
-/// while it is maximized; the main window has the system frame and no shape.
-pub fn wanted(mode: Mode, maximized: bool, radius: u16) -> u16 {
-    if mode == Mode::Compact && !maximized { radius } else { 0 }
+/// The radius the window should have now (pure, tested): `None` (hands off) while the widget is
+/// dragged, rounded only as the widget, and no shape while it is maximized; the main window has the
+/// system frame and no shape.
+pub fn wanted(mode: Mode, maximized: bool, dragging: bool, radius: u16) -> Option<u16> {
+    if dragging {
+        None
+    } else if mode == Mode::Compact && !maximized {
+        Some(radius)
+    } else {
+        Some(0)
+    }
 }
 
 /// `_NET_FRAME_EXTENTS` of a window (left, right, top, bottom): how much frame the window manager
@@ -135,8 +142,8 @@ fn wm_maximized<C: Connection>(conn: &C, id: u32) -> Option<bool> {
     Some(set.contains(&vert) || set.contains(&horz))
 }
 
-/// The rounded shape for the size, or no shape when `radius` is 0.
-fn put<C: Connection>(conn: &C, id: u32, w: u16, h: u16, radius: u16) {
+/// The rounded shape for the size, or no shape when `radius` is 0 (also the end of a widget drag).
+pub(crate) fn put<C: Connection>(conn: &C, id: u32, w: u16, h: u16, radius: u16) {
     if radius == 0 {
         let _ = conn.shape_mask(SO::SET, SK::BOUNDING, id, 0, 0, x11rb::NONE);
     } else {
@@ -147,14 +154,15 @@ fn put<C: Connection>(conn: &C, id: u32, w: u16, h: u16, radius: u16) {
 
 /// Bring the shape in line with the window's state. Returns whether the window is
 /// maximized (`None` when there is no such window).
-fn check(window_hex: &str, mode: Mode, radius: u16) -> Option<bool> {
+fn check(window_hex: &str, mode: Mode, dragging: bool, radius: u16) -> Option<bool> {
     let id = id_of(window_hex)?;
     let (conn, _) = x11rb::connect(None).ok()?;
     let (w, h, current) = state(&conn, id)?;
     let maximized = wm_maximized(&conn, id)?;
-    let r = wanted(mode, maximized, radius);
-    if action(&current, w, h, r) != Action::Keep {
-        put(&conn, id, w, h, r);
+    if let Some(r) = wanted(mode, maximized, dragging, radius) {
+        if action(&current, w, h, r) != Action::Keep {
+            put(&conn, id, w, h, r);
+        }
     }
     Some(maximized)
 }
@@ -164,7 +172,7 @@ fn check(window_hex: &str, mode: Mode, radius: u16) -> Option<bool> {
 /// when the window is gone.
 const MIN_PUT_GAP: Duration = Duration::from_millis(50);
 
-fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> u16) -> Option<()> {
+fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> Option<u16>) -> Option<()> {
     conn.shape_select_input(id, true).ok()?.check().ok()?;
     conn.change_window_attributes(id, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY)).ok()?.check().ok()?;
     // A brake: should the server ever answer a shape that never compares equal, the
@@ -176,7 +184,7 @@ fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> u16) -> Opti
             Event::ShapeNotify(e) if e.shape_kind == SK::BOUNDING && e.affected_window == id => {}
             _ => continue,
         }
-        let r = radius_now();
+        let Some(r) = radius_now() else { continue }; // a drag runs: it puts the shape at its end
         let (w, h, current) = state(conn, id)?;
         if action(&current, w, h, r) != Action::Keep {
             let since = last_put.elapsed();
@@ -194,7 +202,7 @@ fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> u16) -> Opti
 fn follow(window_hex: &str, radius: u16, windows: &Arc<AppWindows>) -> Option<()> {
     let id = id_of(window_hex)?;
     let (conn, _) = x11rb::connect(None).ok()?;
-    guard(&conn, id, || wanted(windows.current_mode(), windows.is_maximized(), radius))
+    guard(&conn, id, || wanted(windows.current_mode(), windows.is_maximized(), windows.dragging(), radius))
 }
 
 /// Keep KAgent's widget rounded (and the main window without a shape). Once a second the shape is compared with the wanted one
@@ -210,8 +218,8 @@ pub fn watch(windows: Arc<AppWindows>, radius: u16) {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let Some(id) = windows.window_id_cached().await else { continue };
-            let (id2, mode) = (id.clone(), windows.current_mode());
-            let maximized = tokio::task::spawn_blocking(move || check(&id2, mode, radius)).await.ok().flatten();
+            let (id2, mode, dragging) = (id.clone(), windows.current_mode(), windows.dragging());
+            let maximized = tokio::task::spawn_blocking(move || check(&id2, mode, dragging, radius)).await.ok().flatten();
             let Some(maximized) = maximized else { continue }; // no such window
             windows.set_maximized(maximized);
             let running = follower.as_ref().is_some_and(|(followed, handle)| *followed == id && !handle.is_finished());
@@ -293,13 +301,20 @@ mod tests {
 
     #[test]
     fn only_the_widget_is_rounded() {
-        assert_eq!(wanted(Mode::Compact, false, 14), 14);
-        assert_eq!(wanted(Mode::Compact, true, 14), 0, "a maximized widget fills the screen");
-        assert_eq!(wanted(Mode::Full, false, 14), 0, "the main window has the system frame and no shape");
-        assert_eq!(wanted(Mode::Hidden, false, 14), 0);
+        assert_eq!(wanted(Mode::Compact, false, false, 14), Some(14));
+        assert_eq!(wanted(Mode::Compact, true, false, 14), Some(0), "a maximized widget fills the screen");
+        assert_eq!(wanted(Mode::Full, false, false, 14), Some(0), "the main window has the system frame and no shape");
+        assert_eq!(wanted(Mode::Hidden, false, false, 14), Some(0));
         // A shape left from the widget is cleared once on the main window, then nothing is written.
-        assert_eq!(action(&rounded_rects(1200, 820, 14), 1200, 820, wanted(Mode::Full, false, 14)), Action::Clear);
-        assert_eq!(action(&[Rectangle { x: 0, y: 0, width: 1200, height: 820 }], 1200, 820, wanted(Mode::Full, false, 14)), Action::Keep);
+        assert_eq!(action(&rounded_rects(1200, 820, 14), 1200, 820, 0), Action::Clear);
+        assert_eq!(action(&[Rectangle { x: 0, y: 0, width: 1200, height: 820 }], 1200, 820, 0), Action::Keep);
+    }
+
+    #[test]
+    fn the_guard_keeps_its_hands_off_while_the_widget_is_dragged() {
+        assert_eq!(wanted(Mode::Compact, false, true, 14), None, "square while it moves: nobody puts the shape back");
+        assert_eq!(wanted(Mode::Compact, true, true, 14), None);
+        assert_eq!(wanted(Mode::Compact, false, false, 14), Some(14), "round again at rest");
     }
 
     #[test]
@@ -320,7 +335,7 @@ mod tests {
         let id = mine.generate_id().unwrap();
         mine.create_window(x11rb::COPY_DEPTH_FROM_PARENT, id, mine.setup().roots[0].root, 0, 0, 120, 80, 0, x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT, 0, &x11rb::protocol::xproto::CreateWindowAux::new()).unwrap().check().unwrap();
         assert_eq!(wm_maximized(&mine, id), Some(false), "a plain window is not maximized");
-        let guard = std::thread::spawn(move || guard(&its, id, || 14));
+        let guard = std::thread::spawn(move || guard(&its, id, || Some(14)));
         let mut back = false;
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !back && std::time::Instant::now() < deadline {

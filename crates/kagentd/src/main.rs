@@ -730,7 +730,7 @@ async fn run() -> anyhow::Result<()> {
     tasks::start(state.clone());
     state.bots.start(state.notifier.clone(), state.alerts.clone());
     state.calendar.start();
-    rounded::watch(state.windows.clone(), 14);
+    rounded::watch(state.windows.clone(), appwin::RADIUS);
     {
         // Name old sessions that still have a placeholder title.
         let agent = state.agent.clone();
