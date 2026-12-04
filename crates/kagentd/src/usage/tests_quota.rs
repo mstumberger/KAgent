@@ -21,8 +21,11 @@ pub(super) const KEY_ANSWER: &str = r#"{"data":{"label":"sk-or-v1-abc...xyz","li
 pub(super) type Seen = Arc<Mutex<Vec<String>>>;
 
 /// A server on a free local port that answers every request with `response` (a whole HTTP response); counts and keeps what it got.
-pub(super) async fn serve_seen(response: String) -> (String, Arc<AtomicUsize>, Seen) {
+/// A server that answers every request with the response in the cell (a test can change it); counts and keeps what it got.
+pub(super) async fn serve_dyn(response: String) -> (String, Arc<AtomicUsize>, Seen, Arc<Mutex<String>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let cell = Arc::new(Mutex::new(response));
+    let current = cell.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
     let hits = Arc::new(AtomicUsize::new(0));
@@ -32,7 +35,7 @@ pub(super) async fn serve_seen(response: String) -> (String, Arc<AtomicUsize>, S
         loop {
             let Ok((mut sock, _)) = listener.accept().await else { return };
             counted.fetch_add(1, Ordering::SeqCst);
-            let (response, record) = (response.clone(), record.clone());
+            let (response, record) = (current.lock().unwrap().clone(), record.clone());
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 16384];
                 let mut got = 0;
@@ -49,7 +52,7 @@ pub(super) async fn serve_seen(response: String) -> (String, Arc<AtomicUsize>, S
             });
         }
     });
-    (base, hits, seen)
+    (base, hits, seen, cell)
 }
 
 pub(super) fn ok(body: &str) -> String {
@@ -66,12 +69,13 @@ pub(super) struct Rig {
     pub hits: Arc<AtomicUsize>,
     pub seen: Seen,
     pub clock: Arc<Mutex<DateTime<Utc>>>,
+    pub response: Arc<Mutex<String>>,
     pub _rx: broadcast::Receiver<kagent_core::protocol::AgentEvent>,
 }
 
 /// A hub with an `openrouter` provider (key `KEY`) whose host name resolves to a server that answers with `response`, and a gemini one.
 pub(super) async fn rig_with_response(response: String) -> Rig {
-    let (base, hits, seen) = serve_seen(response).await;
+    let (base, hits, seen, cell) = serve_dyn(response).await;
     let dir = tempfile::tempdir().unwrap();
     let providers = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
     providers.add_from_template("openrouter", None, Some("http://openrouter.ai/api".into()), Some(KEY.into()), Default::default(), None).unwrap();
@@ -83,7 +87,7 @@ pub(super) async fn rig_with_response(response: String) -> Rig {
     let clock = Arc::new(Mutex::new(utc("2026-12-04T09:00:00Z")));
     let c = clock.clone();
     hub.set_clock(Arc::new(move || *c.lock().unwrap()));
-    Rig { _dir: dir, hub, hits, seen, clock, _rx: rx }
+    Rig { _dir: dir, hub, hits, seen, clock, response: cell, _rx: rx }
 }
 
 pub(super) async fn rig(answer: &str) -> Rig {
@@ -93,6 +97,11 @@ pub(super) async fn rig(answer: &str) -> Rig {
 impl Rig {
     pub fn advance(&self, d: Duration) {
         *self.clock.lock().unwrap() += d;
+    }
+
+    /// The server answers `body` from now on.
+    pub fn say(&self, body: &str) {
+        *self.response.lock().unwrap() = ok(body);
     }
 
     pub fn hits(&self) -> usize {

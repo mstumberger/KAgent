@@ -222,6 +222,10 @@ impl ProvidersClient {
                         });
                         anyhow::bail!("{}: this free model answers only from OpenCode's own client, other clients get HTTP 403 (it was not tried as another product)", crate::store::FREE_LOCKED);
                     }
+                    if let Some(src) = crate::usage::quota::openrouter::limit_source(status.as_u16(), &detail) {
+                        // OpenRouter says which limit was hit: one sentence for the owner, and a quota error for the fallback.
+                        anyhow::bail!("{}", src.sentence);
+                    }
                     if status.as_u16() == 402 && crate::listing::source_of(&resolved.provider.api) == crate::listing::Source::Openrouter {
                         // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
@@ -299,5 +303,7 @@ mod util {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tests_source;
 #[cfg(test)]
 mod tests_start;

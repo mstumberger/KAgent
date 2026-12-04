@@ -105,6 +105,11 @@ pub fn limits_from_headers(h: &Headers, now: DateTime<Utc>) -> Vec<Limit> {
         let keys = [format!("x-ratelimit-limit-{key}"), format!("x-ratelimit-remaining-{key}"), format!("x-ratelimit-reset-{key}")];
         out.extend(member(h, keys, key, name, unit, now));
     }
+    // OpenRouter's own 429 has no suffix: `x-ratelimit-limit`, `-remaining`, `-reset` (the reset in milliseconds since the epoch).
+    if !out.iter().any(|l| l.id == "requests") {
+        let keys = ["x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"].map(String::from);
+        out.extend(member(h, keys, "requests", "Requests", Unit::Requests, now));
+    }
     out
 }
 

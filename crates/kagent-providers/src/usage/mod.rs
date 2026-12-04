@@ -193,6 +193,8 @@ pub fn limits_of_response(status: u16, headers: &Headers, body: &str, now: DateT
     if status == 429 {
         out.extend(errors::limits_from_error(body, headers, now));
     }
+    // OpenRouter's 402 and 403 say which limit was hit (usage.md section 15.4).
+    out.extend(quota::openrouter::limits_from_error(status, body));
     out
 }
 
