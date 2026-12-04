@@ -52,14 +52,14 @@ async fn docker_items_go_through_the_cli_one_by_one_and_each_is_a_change() {
     std::fs::write(w.root.join("ps.json"), DOCKER_PS_ALL).unwrap();
     fake_program(&w, "docker", &format!("case \"$*\" in 'ps -a --format {{{{json .}}}}') cat '{}';; esac", w.root.join("ps.json").display()));
     c.runner = exec_runner(&w);
-    let want = ["docker:image:docker:3f1e7c0d8a2b", "docker:container:docker:c0ffee123456", "docker:volume:docker:pgdata", "docker:buildcache:docker"];
+    let want = ["docker:image:docker:3f1e7c0d8a2b", "docker:container:docker:c0ffee123456", "docker:buildcache:docker"];
     let out = remove_items(&c, &w.ctx, Group::Docker, &l, &ids(&want), confirm(&l, &want)).await.unwrap();
     assert!(out.iter().all(|r| r.ok && !r.trashed), "{out:?}");
     let log: Vec<String> = calls(&w).into_iter().filter(|c| !c.starts_with("docker ps")).collect();
-    assert_eq!(log, ["docker image rm 3f1e7c0d8a2b", "docker container rm c0ffee123456", "docker volume rm pgdata", "docker builder prune -f"]);
+    assert_eq!(log, ["docker image rm 3f1e7c0d8a2b", "docker container rm c0ffee123456", "docker builder prune -f"]);
     assert!(log.iter().all(|c| !c.contains(" -f ") || c.ends_with("prune -f")) && log.iter().all(|c| !c.contains("system prune") && !c.contains("--volumes")));
     let changes = w.journal.list(10);
-    assert_eq!(changes.len(), 4);
+    assert_eq!(changes.len(), 3);
     assert!(changes.iter().all(|c| c.tool == "health" && !c.privileged && c.undo.is_none() && c.note.as_deref().unwrap().contains("not undoable")));
 }
 
@@ -81,8 +81,8 @@ async fn nothing_is_removed_for_an_unlisted_id_a_wrong_summary_an_item_in_use_or
     assert!(matches!(bad(remove_items(&c, &w.ctx, Group::Docker, &l, &ids(&[one]), Confirm { count: 1, bytes: 1 }).await), RemoveError::Conflict(_)));
     assert!(matches!(bad(remove_items(&c, &w.ctx, Group::Vms, &l, &ids(&[one]), confirm(&l, &[one])).await), RemoveError::ListOnly));
     assert!(calls(&w).is_empty(), "nothing ran: {:?}", calls(&w));
-    // an item in use, one that cannot be passed to a program, and a volume a container mounts: refused one by one
-    let hard = ["docker:image:docker:9a8b7c6d5e4f", "docker:volume:docker:--all", "docker:volume:docker:data"];
+    // an item in use: refused
+    let hard = ["docker:image:docker:9a8b7c6d5e4f"];
     let out = remove_items(&c, &w.ctx, Group::Docker, &l, &ids(&hard), confirm(&l, &hard)).await.unwrap();
     assert!(out.iter().all(|r| !r.ok && r.error.is_some()), "{out:?}");
     assert!(calls(&w).iter().all(|c| !c.contains(" rm ")), "{:?}", calls(&w));
@@ -118,9 +118,13 @@ fn one(item: Item) -> GroupList {
 
 async fn try_remove(c: &Cx, w: &World, group: Group, item: Item) -> Option<String> {
     let l = one(item.clone());
-    let out = remove_items(c, &w.ctx, group, &l, &ids(&[&item.id]), Confirm { count: 1, bytes: item.bytes }).await.unwrap();
-    assert_eq!(out.len(), 1);
-    out[0].error.clone()
+    match remove_items(c, &w.ctx, group, &l, &ids(&[&item.id]), Confirm { count: 1, bytes: item.bytes }).await {
+        Err(e) => Some(e.to_string()),
+        Ok(out) => {
+            assert_eq!(out.len(), 1);
+            out[0].error.clone()
+        }
+    }
 }
 
 #[tokio::test]
@@ -263,4 +267,30 @@ fn a_group_id_is_recognised_in_every_form_the_agent_may_send() {
         assert!(!names_a_group(id), "{id}");
     }
     let _ = Path::new("");
+}
+
+#[tokio::test]
+async fn a_volume_is_never_removed_even_when_a_client_sends_its_id_or_a_crafted_plan() {
+    let w = world();
+    let (mut c, l) = docker_list(&w).await;
+    fake_program(&w, "docker", "");
+    c.runner = exec_runner(&w);
+    // every volume of the list, including the unused one: the request is refused with a sentence, nothing runs
+    for id in ["docker:volume:docker:pgdata", "docker:volume:docker:mystery", "docker:volume:docker:data", "docker:volume:docker:--all"] {
+        let err = remove_items(&c, &w.ctx, Group::Docker, &l, &ids(&[id]), confirm(&l, &[id])).await.err().unwrap();
+        assert!(matches!(&err, RemoveError::Invalid(m) if m.contains("never removes a volume") && m.contains("docker volume rm <name>")), "{id}: {err:?}");
+    }
+    // mixed with a removable item: the whole request is refused, the image stays
+    let mix = ["docker:image:docker:3f1e7c0d8a2b", "docker:volume:docker:pgdata"];
+    assert!(remove_items(&c, &w.ctx, Group::Docker, &l, &ids(&mix), confirm(&l, &mix)).await.is_err());
+    // a list that was edited to make a volume removable is still refused by the remover itself
+    let mut crafted = one(item_with("docker:volume:docker:pgdata", Plan::Cmd(["docker", "volume", "rm", "pgdata"].map(String::from).to_vec()), State::Warn));
+    crafted.items[0].removable = true;
+    assert!(try_remove(&c, &w, Group::Docker, crafted.items[0].clone()).await.unwrap().contains("never removes a volume"));
+    let other_id = item_with("docker:x", Plan::Cmd(["docker", "volume", "rm", "pgdata"].map(String::from).to_vec()), State::Warn);
+    assert!(try_remove(&c, &w, Group::Docker, other_id).await.is_some());
+    assert!(calls(&w).is_empty(), "{:?}", calls(&w));
+    // the listing says how the owner removes one himself
+    let v = find(&l, "docker:volume:docker:pgdata");
+    assert!(!v.removable && v.state == State::ListOnly && v.warning.as_deref().unwrap().contains("docker volume rm pgdata"));
 }

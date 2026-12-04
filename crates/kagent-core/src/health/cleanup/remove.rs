@@ -145,7 +145,7 @@ fn check_cmd(group: Group, item: &Item, argv: &[String], cx: &Cx, holders: &Hold
             }
             Ok(())
         }
-        (Group::Docker, [tool, kind @ ("image" | "container" | "volume"), "rm", r]) if docker::TOOLS.contains(tool) && valid_ref(r) && item.id == format!("docker:{kind}:{tool}:{r}") => Ok(()),
+        (Group::Docker, [tool, kind @ ("image" | "container"), "rm", r]) if docker::TOOLS.contains(tool) && valid_ref(r) && item.id == format!("docker:{kind}:{tool}:{r}") => Ok(()),
         (Group::Docker, ["docker", "builder", "prune", "-f"]) if item.id == "docker:buildcache:docker" => Ok(()),
         (Group::Models, ["ollama", "rm", r]) if valid_ref(r) && item.id == format!("models:ollama:{r}") => match models::in_use_now(cx, Path::new(""), r) {
             Some(why) => Err(why),
@@ -177,6 +177,10 @@ pub async fn remove_items(cx: &Cx, ctx: &ToolContext, group: Group, last: &Group
     }
     if ids.is_empty() || ids.len() > MAX_ITEMS {
         return Err(RemoveError::Invalid(format!("tick between 1 and {MAX_ITEMS} items")));
+    }
+    // A volume is data: no id of one is ever removed, whatever the list says or a client sends.
+    if let Some(v) = ids.iter().find(|i| i.starts_with("docker:volume:")) {
+        return Err(RemoveError::Invalid(format!("{} is a volume: KAgent never removes a volume. Run docker volume rm <name> yourself", clean_text(v, 80))));
     }
     let mut picked: Vec<&Item> = Vec::new();
     for id in ids {
@@ -210,6 +214,9 @@ pub async fn remove_items(cx: &Cx, ctx: &ToolContext, group: Group, last: &Group
 }
 
 async fn run_one(cx: &Cx, ctx: &ToolContext, group: Group, item: &Item, holders: &Holders) -> Result<(bool, Option<String>), String> {
+    if item.id.starts_with("docker:volume:") || matches!(&item.plan, Plan::Cmd(a) if a.iter().any(|w| w == "volume")) {
+        return Err("a volume is data: KAgent never removes one. Run docker volume rm <name> yourself".into());
+    }
     if !item.removable || !matches!(item.state, State::Safe | State::Warn) {
         return Err(item.warning.clone().unwrap_or_else(|| "this item cannot be removed".into()));
     }
