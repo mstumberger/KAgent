@@ -37,6 +37,8 @@ pub struct ProviderStore {
     secrets: RwLock<Option<std::sync::Arc<dyn SecretSink>>>,
     /// The daemon's routes (routes.md section 2): a route name to its ordered concrete refs.
     routes: RwLock<Option<RouteSource>>,
+    /// The daemon's provider rules per project (routes.md section 12): a folder to the rule that applies to it.
+    pub(crate) rules: RwLock<Option<crate::project_rule::RuleSource>>,
 }
 
 /// A model reference `"<providerId>::<modelId>"` split into its parts.
@@ -142,7 +144,7 @@ impl ProviderStore {
                 file.schema_version = CAPABILITIES_VERSION;
             }
         }
-        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None) })
+        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None) })
     }
 
     /// Version 3 (models.md section 15.1), once, after the keys are back in memory (the keyring is read after the load, and the

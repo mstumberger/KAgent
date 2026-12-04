@@ -312,9 +312,16 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   budget?: BudgetView | null;
   /** The implementer step has a second worker for hard tasks (workflows.md section 19.2). */
   hasClasses?: boolean;
+  /** The project's provider rule and the workers it refuses (workflows.md section 21); null without a rule that restricts. */
+  providerRule?: ProviderRule | null;
   raised?: { run?: Limits; tasks?: Record<string, Limits> };
   /** Limits an answer or a stream went past: the overshoot is said, never hidden. */
   over?: { task: string; scope: "task" | "run"; unit: "requests" | "tokens" | "minutes"; used: number; limit: number }[];
+}
+
+export interface ProviderRule {
+  text: string;
+  refused: { task: string; role: string; worker: string; why: string }[];
 }
 
 export interface WorkflowInfo {

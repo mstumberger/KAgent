@@ -62,6 +62,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "mcp",
     // routes.md section 1: a route adds places where prompts are sent (and which credential pays); the owner changes it on the screen.
     "routing",
+    // routes.md section 12.2: which providers may receive a project's content; the agent can never set, widen or remove a rule.
+    "projectRules",
     // extension.md section 3: the switch of the browser extension's door; the agent cannot open it.
     "extension",
     // agent-integration.md section 6: what an outside agent may read and propose; the agent cannot widen its own door.
@@ -138,6 +140,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("media", section::<crate::media::settings::MediaSection>(s, "media")),
         ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
+        ("projectRules", section::<crate::project_rules::ProjectRulesSection>(s, "projectRules")),
         ("extension", section::<crate::capture::settings::ExtensionSection>(s, "extension")),
         ("agents", section::<crate::agent_api::settings::AgentsSection>(s, "agents")),
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),

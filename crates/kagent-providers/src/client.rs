@@ -54,6 +54,12 @@ impl ProvidersClient {
         }
     }
 
+    /// Another HTTP client: a test's, one that resolves a test host name to a loopback fake.
+    pub fn with_http(mut self, http: reqwest::Client) -> Self {
+        self.http = http;
+        self
+    }
+
     /// A test's limit for the start of an answer, whatever the provider's address.
     pub fn with_start_limit(mut self, limit: Duration) -> Self {
         self.start_limit = Some(limit);
@@ -190,6 +196,14 @@ impl ProvidersClient {
         let resolved = self.store.resolve(&request.model_ref)?;
         if !resolved.provider.enabled {
             anyhow::bail!("provider '{}' is disabled", resolved.provider.id);
+        }
+        // A provider rule per project (routes.md section 12.5): a request of a project whose provider the rule refuses is not built,
+        // not counted and not sent. The refusal is the sentence the turn ends with.
+        if let Some(project) = kagent_core::model::current_project() {
+            if let Some(why) = self.store.refusal_of(&project, &resolved) {
+                tracing::info!(target: "routes", project = project.as_str(), model = request.model_ref.as_str(), "{why}");
+                anyhow::bail!(why);
+            }
         }
         let (mut body, mut reducer) = Self::build(&resolved, &request);
         // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it

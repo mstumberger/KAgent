@@ -223,7 +223,9 @@ impl Agent {
             options: ModelOptions { max_output_tokens: Some(1_200), keep_alive: Some("30s".into()), ..Default::default() },
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let answer = self.model.complete(request, tx, cancel.clone()).await.map_err(|e| anyhow::anyhow!("the vision model {describer} could not read the image: {e:#}"))?;
+        // The image goes where the conversation goes (vision.md section 2), under its project's rule (routes.md section 12.5).
+        let project = self.project(session_id).await.ok().flatten();
+        let answer = crate::model::CALL_PROJECT.scope(project, self.model.complete(request, tx, cancel.clone())).await.map_err(|e| anyhow::anyhow!("the vision model {describer} could not read the image: {e:#}"))?;
         let text = answer.text.trim().to_string();
         anyhow::ensure!(!text.is_empty(), "the vision model {describer} returned no description: try again, or pick another vision model in Settings -> Models");
         self.described.lock().unwrap().insert(key, text.clone());

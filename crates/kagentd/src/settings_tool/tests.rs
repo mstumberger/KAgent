@@ -443,3 +443,6 @@ async fn the_media_budgets_and_prices_are_changed_on_the_screen_only() {
 
 #[path = "tests_checks.rs"]
 mod checks;
+
+#[path = "tests_rules.rs"]
+mod rules;

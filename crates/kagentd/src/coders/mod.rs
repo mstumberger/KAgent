@@ -223,6 +223,10 @@ impl CoderLauncher for Coders {
 
     fn start(&self, job: CoderJob) -> Result<(), String> {
         let me = self.self_arc().ok_or("coding agents are not available in this process")?;
+        // Again where the process starts (routes.md section 12.1): a rule set since the run was admitted applies to it.
+        if let Some(why) = self.agent.get().and_then(|a| a.upgrade()).and_then(|a| a.rule_refuses_coder(&job.project.to_string_lossy(), &job.profile.name)) {
+            return Err(why);
+        }
         tokio::spawn(runner::run(me, job));
         Ok(())
     }
