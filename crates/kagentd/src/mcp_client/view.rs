@@ -118,6 +118,7 @@ impl Mcp {
                 let _ = mcp.restart(&name).await;
             });
         } else {
+            self.oauth_cancel(name);
             self.stop(name, State::Off).await;
         }
         Ok(())
@@ -133,8 +134,13 @@ impl Mcp {
                 return Err(format!("no MCP server '{name}'"));
             }
         }
+        self.oauth_cancel(name);
         self.stop(name, State::Off).await;
         self.servers.lock().unwrap().remove(name);
+        // The sign-in goes with the server: its tokens, its client and the owner's yes (section 9.8).
+        if let Err(e) = self.oauth.forget(name).await {
+            tracing::warn!("the sign-in of {name} was not forgotten: {e}");
+        }
         self.save();
         let mut secrets = config::load_secrets(&self.deps.secret_path);
         if secrets.remove(name).is_some() {

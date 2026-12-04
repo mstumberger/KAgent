@@ -215,7 +215,7 @@ impl Mcp {
             Err(e) => return Err(e.text),
             Ok(a) if a.status == 404 && version == OLD => {
                 let base = issuer_raw.trim_end_matches('/');
-                Meta { issuer: issuer_raw.clone(), authorization_endpoint: format!("{base}/authorize"), token_endpoint: format!("{base}/token"), registration_endpoint: Some(format!("{base}/register")), ..Default::default() }
+                Meta { issuer: issuer_raw.clone(), authorization_endpoint: format!("{base}/authorize"), token_endpoint: format!("{base}/token"), registration_endpoint: Some(format!("{base}/register")), fallback: true, ..Default::default() }
             }
             Ok(a) if a.status != 200 => return Err(format!("the sign-in server's metadata answered HTTP {}", a.status)),
             Ok(a) => check_metadata(&json_object(&a, "sign-in server's metadata")?, &issuer_raw, version, lb)?,
