@@ -18,6 +18,7 @@ pub mod protocol;
 pub mod recording;
 pub mod replay;
 pub mod safety;
+pub mod sandbox;
 pub mod scheduler;
 pub mod secrets;
 pub mod session;
