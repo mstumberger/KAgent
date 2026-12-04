@@ -1,12 +1,12 @@
 //! `sessions` tool (docs/specs/tools.md section 15): the conversation history KAgent
 //! keeps (chat and voice, with tool calls): list, read one as a transcript, or export
-//! it to a Markdown file the user can share. `archive` and `move` change another conversation of the owner (`sessions_edit.rs`).
+//! it to a Markdown file the user can share (every file starts with a head: date, session, origin, model, version). `archive` and `move` change another conversation of the owner (`sessions_edit.rs`).
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use crate::protocol::{Message, Role};
-use crate::session::SessionStore;
+use crate::session::{SessionMeta, SessionStore};
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 pub use super::sessions_edit::SessionsAccess;
@@ -21,7 +21,7 @@ impl Sessions {
     pub fn new(dir: std::path::PathBuf) -> anyhow::Result<Self> {
         let mut contract = ToolContract::read_only(
             "sessions",
-            "KAgent's saved conversations (chat and voice, including tool calls). list: recent sessions; read: one session as a transcript (session id, or omit for the current one); export: write it as Markdown to ~/Documents/KAgent/<title>.md (or `path` under your home) and return the path; archive: put another conversation of the owner away (`session` is required); move: set its folder (`session` and `path`, a folder or empty for none). Neither touches a conversation that is running or one that is not the owner's own, and there is no delete.",
+            "KAgent's saved conversations (chat and voice, including tool calls). list: recent sessions; read: one session as a transcript (session id, or omit for the current one); export: write it as Markdown to ~/Documents/KAgent/<date>-<title>.md (or `path` under your home) and return the path; archive: put another conversation of the owner away (`session` is required); move: set its folder (`session` and `path`, a folder or empty for none). Neither touches a conversation that is running or one that is not the owner's own, and there is no delete.",
             json!({"type":"object","required":["action"],"properties":{
                 "action":{"type":"string","enum":["list","read","export","archive","move"]},
                 "session":{"type":"string"},
@@ -38,6 +38,33 @@ impl Sessions {
         self.access = access;
         self
     }
+}
+
+/// The head of an export and of a read: a front matter block with the date, the session, its origin, the model
+/// and KAgent's version (docs/specs/tools.md, `sessions`). Values are JSON strings, which are valid YAML.
+pub fn head(meta: &SessionMeta) -> String {
+    let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
+    let origin = serde_json::to_value(meta.origin).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    let model = meta.model.as_deref().unwrap_or("default chat model");
+    let model = match meta.reasoning_level.as_deref() {
+        Some(level) => format!("{model} (effort {level})"),
+        None => model.to_string(),
+    };
+    format!(
+        "---\ndate: {}\nupdated: {}\nsession: {}\ntitle: {}\norigin: {}\nmodel: {}\nexported_by: KAgent {}\n---\n\n",
+        meta.created_at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"),
+        meta.updated_at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"),
+        q(&meta.id),
+        q(&meta.title),
+        origin,
+        q(&model),
+        env!("CARGO_PKG_VERSION"),
+    )
+}
+
+/// What `read` and `export` give: the head, then the transcript.
+pub fn document(meta: &SessionMeta, msgs: &[Message]) -> String {
+    format!("{}{}", head(meta), transcript(&meta.title, msgs))
 }
 
 /// Markdown transcript: who said what (and via voice), tool calls with a short result.
@@ -123,7 +150,7 @@ impl Tool for Sessions {
         let Some(meta) = metas.iter().find(|m| m.id == wanted || m.id.starts_with(&wanted)) else {
             return Ok(ToolOutput::error(format!("no session {wanted} (see sessions list)")));
         };
-        let text = transcript(&meta.title, &self.store.load_messages(&meta.id).await?);
+        let text = document(meta, &self.store.load_messages(&meta.id).await?);
         match action {
             "read" => Ok(ToolOutput::ok(crate::util::cut_with_note(&text, 20_000, "export the session to read all of it"))),
             "export" => {
@@ -166,6 +193,46 @@ mod tests {
         assert!(t.contains("- tool `doctor` {}") && t.contains("-> health score: 85/100"));
         assert!(t.contains("**KAgent (voice):** IntelliJ and PyCharm."));
         assert_eq!(safe_title("Voice session: swap?"), "Voice-session--swap");
+    }
+
+    fn meta(origin: crate::session::SessionOrigin, model: Option<&str>) -> SessionMeta {
+        let mut m: SessionMeta = serde_json::from_value(json!({"id": "0f1e2d3c-aaaa-4bbb-8ccc-1234567890ab", "title": "Fan \"noise\"", "createdAt": "2026-03-05T10:30:00Z", "updatedAt": "2026-03-05T10:30:00Z"})).unwrap();
+        m.origin = origin;
+        m.model = model.map(String::from);
+        m
+    }
+
+    /// docs/specs/tools.md, `sessions`: every export and read starts with a head.
+    #[test]
+    fn a_document_starts_with_its_head_and_keeps_what_it_held() {
+        let call = ToolCall { id: "c1".into(), name: "terminal".into(), input: json!({"action": "list"}) };
+        let msgs = vec![
+            Message::user("is the fan loud?").with_via(Via::Voice),
+            Message::assistant("", vec![call.clone()]),
+            Message::tool_result(&call, "no terminal is open", true),
+            Message::assistant("I could not list the terminals.", vec![]).with_via(Via::Voice),
+        ];
+        let d = document(&meta(crate::session::SessionOrigin::Voice, Some("gemini::flash")), &msgs);
+        let (head, body) = d.split_once("\n---\n\n").expect("a closed front matter block");
+        assert!(head.starts_with("---\ndate: 2026-03-0"), "{head}");
+        for line in ["session: \"0f1e2d3c-aaaa-4bbb-8ccc-1234567890ab\"", "title: \"Fan \\\"noise\\\"\"", "origin: voice", "model: \"gemini::flash\"", &format!("exported_by: KAgent {}", env!("CARGO_PKG_VERSION"))] {
+            assert!(head.contains(line), "{line} in {head}");
+        }
+        assert!(body.starts_with("# Fan \"noise\"\n"), "{body}");
+        // Tool lines and failures appear (the review of the export folder, check C7).
+        assert!(body.contains("- tool `terminal` {\"action\":\"list\"}") && body.contains("  - failed: no terminal is open"), "{body}");
+        assert!(body.contains("**You (voice):** is the fan loud?"), "{body}");
+    }
+
+    #[test]
+    fn the_head_names_the_default_model_and_every_origin() {
+        use crate::session::SessionOrigin as O;
+        let h = head(&meta(O::Chat, None));
+        assert!(h.contains("origin: chat") && h.contains("model: \"default chat model\""), "{h}");
+        let mut m = meta(O::Telegram, Some("p::m"));
+        m.reasoning_level = Some("high".into());
+        let h = head(&m);
+        assert!(h.contains("origin: telegram") && h.contains("model: \"p::m (effort high)\""), "{h}");
     }
 
     /// Scenario S33 item 1: an export replaces the markers, and so does `sessions read`.
