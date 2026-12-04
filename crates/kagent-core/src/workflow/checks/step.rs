@@ -102,6 +102,12 @@ impl Engine {
         *self.check_runner.lock().unwrap() = runner;
     }
 
+    /// The sandbox of checks on this machine, as the engine's runner sees it (section 23.6); none: the runner has no sandbox.
+    pub async fn sandbox_state(&self) -> Option<crate::sandbox::checks::State> {
+        let runner = self.check_runner.lock().unwrap().clone();
+        runner.sandbox_state().await
+    }
+
     /// The checks of `def` that are not approved for `project`. An unattended start with any of them is refused (section 16.3).
     pub(crate) fn pending_checks(&self, def: &Definition, project: &str, attended: bool) -> Result<Vec<PendingCheck>, EngineError> {
         if def.checks.is_empty() {

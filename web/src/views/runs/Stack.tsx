@@ -34,6 +34,9 @@ function Entry({ e, conflicts }: { e: StackEntry; conflicts?: Conflicts | null }
           <>
             <span className="rn-none">Checks run by KAgent on <code>{short(e.engineChecks.commit)}</code>:</span> {e.engineChecks.passed} of {e.engineChecks.run} passed
             {e.engineChecks.lines.filter((l) => l.outcome !== "passed").length > 0 && <span> (not passed: {e.engineChecks.lines.filter((l) => l.outcome !== "passed").map((l) => `${l.name}${l.required ? "" : ", informational"}`).join("; ")})</span>}
+            {[...new Set(e.engineChecks.lines.map((l) => l.ran ?? "").filter(Boolean))].length > 0 && (
+              <span className="rn-stack-ran">; {[...new Set(e.engineChecks.lines.map((l) => l.ran ?? "").filter(Boolean))].join(", ")}</span>
+            )}
           </>
         ) : (
           <span className="rn-none">Checks run by KAgent: none</span>

@@ -2,7 +2,7 @@
 // of a waiting run, and the results of a task's last round with checks. Output was printed by the project's code: shown as text only
 // (React escapes it), collapsed.
 import { useState } from "react";
-import { errorMessage, runsApi, type CheckOutcome, type CheckResult, type Run, type Task } from "./api";
+import { errorMessage, runsApi, type CheckOutcome, type CheckResult, type CheckTerms, type Run, type Task } from "./api";
 
 const OUTCOME: Record<CheckOutcome, string> = {
   passed: "passed",
@@ -12,6 +12,7 @@ const OUTCOME: Record<CheckOutcome, string> = {
   cancelled: "cancelled",
   refused: "refused",
   not_approved: "not approved",
+  no_sandbox: "not run: no sandbox",
   error: "could not start",
 };
 
@@ -20,6 +21,22 @@ export const outcomeWord = (o: CheckOutcome) => OUTCOME[o];
 /** One argument per entry, as it will be passed: quoted so a space or an empty word is visible. */
 export function argvText(argv: string[]): string {
   return argv.map((a) => (/^[A-Za-z0-9_./=:,+@%-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(" ");
+}
+
+/** How a pending command will run (section 23.5), in words. */
+export function termsText(t: CheckTerms | undefined): string {
+  if (!t || t.mode === "unsandboxed") return "without a sandbox, as you: it can read your files and reach the network";
+  const net = t.network ? "with network" : "without network";
+  const grants = t.grants ?? [];
+  return `in a sandbox ${net}${grants.length > 0 ? `, reading ${grants.join(", ")}` : ", no folder of yours granted"}`;
+}
+
+/** How a check ran (section 23.7): the daemon's words. */
+export function ranText(r: CheckResult): string {
+  if (r.outcome === "no_sandbox") return "did not run: no sandbox";
+  if (r.outcome === "not_approved" || r.outcome === "refused") return "did not run";
+  if (r.sandbox) return r.sandbox.network ? "ran in a sandbox with network" : "ran in a sandbox without network";
+  return "ran unsandboxed as the owner";
 }
 
 /** The card of a run that waits for its check commands (section 16.3): every command verbatim, Approve and start, Stop. */
@@ -41,9 +58,9 @@ export function ChecksCard({ run, onError, onChanged }: { run: Run; onError: (m:
     <section className="rn-checks-card" aria-label="Check commands to approve" role="region">
       <h3>Approve the check commands</h3>
       <p>
-        These commands will run in <code>{run.project}</code> after each round of every task, as you, <strong>without a sandbox</strong>: they can
-        read your files and reach the network like any program you run. You approve them once for this project; a changed command asks again.
-        A worker can change what a command does by editing the project's scripts: the results say when a script changed.
+        These commands will run in <code>{run.project}</code> after each round of every task, as you, each as it says below. You approve them
+        once for this project; a changed command, or a change of the project's sandbox, mode, folders or network, asks again. A worker can
+        change what a command does by editing the project's scripts: the results say when a script changed.
       </p>
       <ol className="rn-checks-list">
         {pending.map((p) => (
@@ -56,6 +73,9 @@ export function ChecksCard({ run, onError, onChanged }: { run: Run; onError: (m:
               Folder: <code>{p.cwd ? p.cwd : "the task's folder"}</code>, time limit {p.timeout} s
               {p.env.length > 0 ? <>, also gets <code>{p.env.join(", ")}</code></> : null}
               {p.files.length > 0 ? <>, runs the project's <code>{p.files.join(", ")}</code></> : null}
+            </div>
+            <div className="rn-check-terms" data-terms={p.terms?.mode ?? "unsandboxed"}>
+              Runs {p.terms?.mode === "sandboxed" ? termsText(p.terms) : <strong>{termsText(p.terms)}</strong>}
             </div>
           </li>
         ))}
@@ -102,6 +122,11 @@ export function CheckResults({ task }: { task: Task }) {
               <span className="rn-none">
                 ({c.required ? "required" : "informational"}, {statusText(c)}, {c.seconds.toFixed(1)} s)
               </span>
+            </div>
+            <div className="rn-check-ran" data-ran={c.sandbox ? (c.sandbox.network ? "net" : "sandbox") : "owner"}>
+              {ranText(c)}
+              {c.sandbox && c.sandbox.grants.length > 0 ? `, reading ${c.sandbox.grants.join(", ")}` : ""}
+              {c.sandbox ? ` (${c.sandbox.tool})` : ""}
             </div>
             <code className="rn-check-argv-line">{argvText(c.argv)}</code>
             {c.scriptsChanged.length > 0 && <div className="rn-check-changed">The check script {c.scriptsChanged.join(", ")} changed in this task.</div>}

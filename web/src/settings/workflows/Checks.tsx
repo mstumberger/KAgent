@@ -76,7 +76,7 @@ export function Approvals({ round, onChanged }: { round: number; onChanged: (mes
   return (
     <section className="wf-approvals" aria-label="Approved check commands">
       <h3>Approved check commands</h3>
-      <p className="hint">You approved these exact commands for these projects: KAgent runs them after each round of a run there, as you. A changed command asks again; a revoked one never runs.</p>
+      <p className="hint">You approved these exact commands for these projects: KAgent runs them after each round of a run there, as each line says. A changed command, or a change of the project's sandbox, asks again; a revoked one never runs.</p>
       {error && (
         <p className="sb-error" role="alert">
           {error}
@@ -93,6 +93,13 @@ export function Approvals({ round, onChanged }: { round: number; onChanged: (mes
               <code className="wf-approval-argv">{argvText(a.argv)}</code>
               <div className="hint">
                 Folder {a.cwd ?? "the task's"}, {a.timeout} s{a.env.length > 0 ? `, also gets ${a.env.join(", ")}` : ""}, approved {new Date(a.approvedAt).toLocaleString()}
+              </div>
+              <div className="hint wf-approval-terms" data-terms={a.terms?.mode ?? "unsandboxed"}>
+                {a.legacy
+                  ? "Approved before the sandbox existed: runs without a sandbox, as you"
+                  : a.terms?.mode === "sandboxed"
+                    ? `Runs in a sandbox ${a.terms.network ? "with" : "without"} network${(a.terms.grants ?? []).length > 0 ? `, reading ${(a.terms.grants ?? []).join(", ")}` : ""}`
+                    : "Runs without a sandbox, as you"}
               </div>
               <button type="button" className="danger" aria-label={`Revoke ${a.name} for ${a.project}`} onClick={() => setRevoking(a)}>
                 Revoke

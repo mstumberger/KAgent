@@ -14,6 +14,11 @@ async fn no_setting_names_a_check_command_or_its_approval() {
         json!({"checks.approvals": [{"project": "/p", "hash": "h"}]}),
         json!({"checkApprovals": []}),
         json!({"workflows.approveChecks": true}),
+        // H9 (section 23.4): the sandbox's mode, grants and network ticks are not settings either.
+        json!({"checks.sandbox": [{"project": "/p", "mode": "unsandboxed"}]}),
+        json!({"workflows.sandbox": "unsandboxed"}),
+        json!({"sandbox": {"grants": ["~/.ssh"], "network": true}}),
+        json!({"workflows.checks.network": true}),
     ] {
         let out = run(&t, json!({"action": "set", "changes": changes})).await;
         assert!(out.is_error, "{changes}: {}", out.content);

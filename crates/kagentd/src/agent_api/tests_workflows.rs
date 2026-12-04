@@ -63,15 +63,15 @@ async fn the_mcp_server_offers_nothing_about_workflows_and_refuses_the_tools() {
 async fn an_agent_token_cannot_approve_a_check_command_by_any_surface() {
     let r = rig().await;
     let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
-    for path in ["/api/agent/checks/approvals", "/api/agent/checks/approvals/ca_1", "/api/agent/runs/run_x/checks/approve"] {
+    for path in ["/api/agent/checks/approvals", "/api/agent/checks/approvals/ca_1", "/api/agent/runs/run_x/checks/approve", "/api/agent/checks/sandbox"] {
         for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
             let res = r.req(method.clone(), path, &t).json(&json!({"hashes": ["x"]})).send().await.unwrap();
             assert_eq!(res.status(), 404, "{method} {path}");
         }
     }
     // The owner's routes do not take an agent token.
-    for (method, path) in [(reqwest::Method::GET, "/api/checks/approvals"), (reqwest::Method::POST, "/api/runs/run_x/checks/approve"), (reqwest::Method::DELETE, "/api/checks/approvals/ca_1")] {
-        let res = r.req(method.clone(), path, &t).json(&json!({"hashes": []})).send().await.unwrap();
+    for (method, path) in [(reqwest::Method::GET, "/api/checks/approvals"), (reqwest::Method::POST, "/api/runs/run_x/checks/approve"), (reqwest::Method::DELETE, "/api/checks/approvals/ca_1"), (reqwest::Method::GET, "/api/checks/sandbox"), (reqwest::Method::PUT, "/api/checks/sandbox")] {
+        let res = r.req(method.clone(), path, &t).json(&json!({"hashes": [], "project": "/tmp", "mode": "unsandboxed"})).send().await.unwrap();
         assert!(res.status() == 401 || res.status() == 403 || res.status() == 404, "{method} {path}: {}", res.status());
     }
     let folder = kagent_folders()[0].clone();
@@ -86,7 +86,7 @@ async fn an_agent_token_cannot_approve_a_check_command_by_any_surface() {
     let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
     let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
     let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    assert!(names.iter().all(|n| !n.contains("check") && !n.contains("approv")), "{names:?}");
+    assert!(names.iter().all(|n| !n.contains("check") && !n.contains("approv") && !n.contains("sandbox")), "{names:?}");
     let res = call(&d, &tx, "kagent_propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{home}/check-approvals.json"), "content": "x"}}]}), None).await;
     assert_eq!(res["isError"], true);
     assert_eq!(r.ran("write_file"), 0);

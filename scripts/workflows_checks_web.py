@@ -7,18 +7,40 @@ import picker_web_lib as lib
 from picker_web_lib import calls
 
 APPROVALS = []
+SANDBOX = {}
+SANDBOX_FAIL = {"message": None}
 HOSTILE_NAME = "<img src=x onerror=window.__pwned=1>"
 
 
 def reset_approvals():
     APPROVALS.clear()
     APPROVALS.extend([
-        {"id": "ca_111111111111", "project": "/home/me/code/kagent", "name": "unit tests", "argv": ["cargo", "test", "--workspace"], "cwd": None, "timeout": 900, "env": [], "files": [], "approvedAt": "2026-12-01T08:00:00Z"},
-        {"id": "ca_222222222222", "project": "/home/me/code/web-ui", "name": HOSTILE_NAME, "argv": ["sh", "-c", "npm test 'a b'"], "cwd": "web", "timeout": 600, "env": ["SSH_AUTH_SOCK"], "files": [], "approvedAt": "2026-12-02T08:00:00Z"},
+        {"id": "ca_111111111111", "project": "/home/me/code/kagent", "hash": "1" * 64, "name": "unit tests", "argv": ["cargo", "test", "--workspace"], "cwd": None, "timeout": 900, "env": [], "files": [], "approvedAt": "2026-12-01T08:00:00Z", "terms": {"mode": "unsandboxed"}, "legacy": True},
+        {"id": "ca_222222222222", "project": "/home/me/code/web-ui", "hash": "2" * 64, "name": HOSTILE_NAME, "argv": ["sh", "-c", "npm test 'a b'"], "cwd": "web", "timeout": 600, "env": ["SSH_AUTH_SOCK"], "files": [], "approvedAt": "2026-12-02T08:00:00Z", "terms": {"mode": "sandboxed", "grants": ["/home/me/.nvm"], "network": True}, "legacy": False},
     ])
+    SANDBOX.clear()
+    SANDBOX.update({
+        "state": {"available": True, "tool": "bubblewrap", "version": "0.11.1", "scope": True, "reason": ""},
+        "projects": [
+            {"project": "/home/me/code/kagent", "mode": "unsandboxed", "grants": [], "network": [], "setAt": None, "set": False, "legacy": True},
+            {"project": "/home/me/code/web-ui", "mode": "sandboxed", "grants": ["/home/me/.nvm"], "network": ["2" * 64], "setAt": "2026-12-02T08:00:00Z", "set": True, "legacy": False},
+        ],
+        "deny": ["/home/me/.ssh"], "home": "/home/me", "limits": {"memoryMb": 8192, "tasksMax": 4096, "tmpMb": 1024},
+        "protects": "A sandboxed check cannot read your home folder.", "notProtected": "Workers themselves are not sandboxed.",
+    })
+    SANDBOX_FAIL["message"] = None
 
 
 def route(method, path, body):
+    if path == "/api/checks/sandbox" and method == "GET":
+        return 200, SANDBOX
+    if path == "/api/checks/sandbox" and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
+        if SANDBOX_FAIL["message"]:
+            return 400, {"error": {"code": "bad_request", "message": SANDBOX_FAIL["message"]}}
+        row = dict(body, setAt="2026-12-04T20:00:00Z", set=True, legacy=False)
+        SANDBOX["projects"] = [row if p["project"] == body["project"] else p for p in SANDBOX["projects"]]
+        return 200, row
     if path == "/api/checks/approvals" and method == "GET":
         return 200, {"approvals": APPROVALS}
     if path.startswith("/api/checks/approvals/") and method == "DELETE":
@@ -54,6 +76,7 @@ async def checks_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     results[f"{t}: the approvals list each command and project"] = ap == ["ca_111111111111|cargo test --workspace", "ca_222222222222|sh -c 'npm test '\\''a b'\\'''"] and "/home/me/code/web-ui" in await page.js("document.querySelector('.wf-approvals').textContent")
     results[f"{t}: a name from the file is text, never markup"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.wf-approvals img').length === 0")
     await page.shot(f"checks-detail-{theme}")
+    await sandbox_checks(env, results, t, theme)
     await page.js("document.querySelector('button[aria-label=\"Revoke unit tests for /home/me/code/kagent\"]').click()")
     await page.until("!!document.querySelector('.ui-confirm')", "the confirm")
     results[f"{t}: Revoke asks first and nothing is sent yet"] = not any(c.startswith("DELETE /api/checks/approvals/") for c in calls()) and "until you approve it again" in await page.js("document.querySelector('.ui-confirm').textContent")
@@ -91,3 +114,46 @@ async def checks_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await asyncio.sleep(0.2)
     results[f"{t.replace('1200x820', '700x500')}: the checks and the approvals fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"checks-narrow-{theme}")
+
+
+async def sandbox_checks(env, results, t, theme):
+    """The Sandbox card (workflows.md section 23.8): the state, the modes, the grants, the network ticks, the confirm, the refusal."""
+    page = env.page
+    await page.until("document.querySelectorAll('.wf-sandbox-project').length === 2", "the sandbox card")
+    state = await page.js("document.querySelector('.wf-sandbox-state').textContent.trim()")
+    results[f"{t}: the sandbox card says the state on this machine"] = state == "Available: bubblewrap 0.11.1"
+    results[f"{t}: the card says what is and is not protected"] = "cannot read your home folder" in await page.js("document.querySelector('.wf-sandbox-protects').textContent") and "not sandboxed" in await page.js("document.querySelector('.wf-sandbox-not').textContent")
+    legacy = await page.js("!!document.querySelector('.wf-sandbox-project[data-project=\"/home/me/code/kagent\"] .wf-sandbox-legacy') && document.querySelector('[data-project=\"/home/me/code/kagent\"] input[type=radio][id$=unsandboxed]').checked")
+    results[f"{t}: approvals from before the sandbox are said and run unsandboxed"] = legacy
+    web = '.wf-sandbox-project[data-project="/home/me/code/web-ui"]'
+    grants = await page.js(f"document.querySelector({json.dumps(web + ' textarea')}).value")
+    ticked = await page.js(f"[...document.querySelectorAll({json.dumps(web + ' input[type=checkbox]')})].map(c => c.checked)")
+    results[f"{t}: a sandboxed project shows its folders and network ticks"] = grants == "/home/me/.nvm" and ticked == [True]
+    terms = await page.js("[...document.querySelectorAll('.wf-approval-terms')].map(d => d.textContent.trim())")
+    results[f"{t}: each approval says how it runs"] = terms == ["Approved before the sandbox existed: runs without a sandbox, as you", "Runs in a sandbox with network, reading /home/me/.nvm"]
+    results[f"{t}: a command name from the file is text in the ticks too"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.wf-sandbox img').length === 0")
+    # A refused grant: the daemon's sentence under the field, after the confirm.
+    SANDBOX_FAIL["message"] = "'~/.ssh' is, holds or lies in /home/me/.ssh, which a check never sees"
+    await page.js(f"(() => {{ const t = document.querySelector({json.dumps(web + ' textarea')}); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, '/home/me/.nvm\\n~/.ssh'); t.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+    await page.js(f"document.querySelector({json.dumps(web + ' input[type=checkbox]')}).click()")
+    await page.js("document.querySelector('button[aria-label=\"Save the sandbox of /home/me/code/web-ui\"]').click()")
+    await page.until("!!document.querySelector('.ui-confirm')", "the confirm")
+    results[f"{t}: Save asks first and says the commands ask again"] = "ask for your approval again" in await page.js("document.querySelector('.ui-confirm').textContent") and not any(c.startswith("PUT /api/checks/sandbox") for c in calls())
+    await page.js("[...document.querySelectorAll('.ui-confirm button')].find(b => b.textContent.trim() === 'Save').click()")
+    await page.until(f"!!document.querySelector({json.dumps(web + ' [data-error=sandbox]')})", "the refusal")
+    sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/checks/sandbox ")), {})
+    results[f"{t}: Save sends the mode, the typed folders and the ticks"] = sent == {"project": "/home/me/code/web-ui", "mode": "sandboxed", "grants": ["/home/me/.nvm", "~/.ssh"], "network": []}
+    results[f"{t}: a refused folder is said under the field"] = "never sees" in await page.js(f"document.querySelector({json.dumps(web + ' [data-error=sandbox]')}).textContent")
+    await page.shot(f"checks-sandbox-{theme}")
+    # Switching a legacy project to Sandboxed.
+    SANDBOX_FAIL["message"] = None
+    kag = '.wf-sandbox-project[data-project="/home/me/code/kagent"]'
+    await page.js(f"document.querySelector({json.dumps(kag + ' input[id$=-sandboxed]')}).click()")
+    await page.js("document.querySelector('button[aria-label=\"Save the sandbox of /home/me/code/kagent\"]').click()")
+    await page.until("!!document.querySelector('.ui-confirm')", "the confirm")
+    await page.js("[...document.querySelectorAll('.ui-confirm button')].find(b => b.textContent.trim() === 'Save').click()")
+    await asyncio.sleep(0.3)
+    sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/checks/sandbox ")), {})
+    results[f"{t}: a legacy project is switched to Sandboxed by the owner"] = sent.get("project") == "/home/me/code/kagent" and sent.get("mode") == "sandboxed"
+    unnamed = await page.js("[...document.querySelectorAll('.wf-sandbox button, .wf-sandbox input, .wf-sandbox textarea')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label') || (b.closest('label') && b.closest('label').textContent.trim()))).length")
+    results[f"{t}: every control of the sandbox card has a name"] = unnamed == 0
