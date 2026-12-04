@@ -151,14 +151,16 @@ async fn round_two_starts_a_new_coder_run_with_the_findings_because_a_coder_cann
 }
 
 #[tokio::test]
-async fn a_coder_limit_with_no_reset_time_fails_the_task_with_that_reason() {
-    // A reset in the past is no reset (W5, workflows.md section 13.1): nothing to wait for, so the task fails.
+async fn a_coder_limit_with_no_reset_time_parks_the_task_without_a_wake_time() {
+    // A reset in the past is no reset (W5, workflows.md section 13.1): the task parks and waits for Continue (section 13.2).
     let (w, fake) = coded().await;
     fake.play(Play::Fail("usage limit reached: Claude AI usage limit reached|1764500000"));
     let run = w.start("coded", "build the thing").await;
-    let run = w.until_state(&run.id, RunState::Failed).await;
-    assert_eq!(run.tasks[0].state, TaskState::Failed);
-    assert!(run.tasks[0].error.starts_with("usage limit reached and no reset time is known") && run.tasks[0].error.contains("Claude AI usage limit"), "{}", run.tasks[0].error);
+    let run = w.until_state(&run.id, RunState::Parked).await;
+    assert_eq!((run.tasks[0].state, run.tasks[0].parks, run.parked_until), (TaskState::Parked, 1, None));
+    let park = run.tasks[0].park.as_ref().unwrap();
+    assert_eq!(park.until, None);
+    assert!(park.reason.contains("Claude AI usage limit"), "{}", park.reason);
     assert!(w.model.of("Review T1: build the thing").is_empty(), "nothing was reviewed");
 }
 

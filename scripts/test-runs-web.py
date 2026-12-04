@@ -382,7 +382,7 @@ async def park_checks(env, results, theme):
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
     await page.until("document.querySelectorAll('.rn-parked').length === 3", "three parked tasks")
     lines = await page.js(ALL(".rn-parked-line"))
-    results[f"{t}: a late limit asks for Continue, one without automatic continue and one without a time say so"] = lines == [f"parked: the limit reset at {hm(PAST)}; press Continue", f"parked: the limit resets at {hm(UNTIL)}; no automatic continue", "parked: no reset time known"]
+    results[f"{t}: a late limit asks for Continue, one without automatic continue and one without a time say so"] = lines == [f"parked: the limit reset at {hm(PAST)}; press Continue", f"parked: the limit resets at {hm(UNTIL)}; no automatic continue", "parked until you continue: no reset time known"]
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Overview').click()")
     await page.js("[...document.querySelectorAll('.rn-actions button')].find(b => b.textContent === 'Continue now').click()")
     await asyncio.sleep(0.3)

@@ -442,16 +442,18 @@ files stay as they are.
 
 | From | To | When |
 |---|---|---|
-| implementing, in_review, changes | parked | a worker of it ended on a limit that has a reset time, and `parks` is below `N` |
-| implementing, in_review, changes | failed | the limit has **no reset time** and there is no fallback; or `parks` would reach `N + 1` |
+| implementing, in_review, changes | parked | a worker of it ended on a limit (with or without a reset time), and `parks` is below `N` |
+| implementing, in_review, changes | failed | `parks` would reach `N + 1` |
 | parked | its `stage` | the wake-up (13.3), or Continue (13.4) |
 | parked | dropped | the owner's `drop` (13.4) |
 | parked | stopped | Stop of the run |
 
 - **N = 3.** A task that hits the limit a fourth time is `failed` ("usage limit again after 3 parks: <said>"): a plan that cannot
   finish one task in three windows will not finish it in a fourth, and the owner is better told than kept waiting for days.
-- **No reset time**: the task fails at once with "usage limit reached and no reset time is known (no fallback route): <said>". Waiting
-  with nothing to wait for is a hang. The owner reads it, and starts the run again when the limit is over.
+- **No reset time**: the task is parked all the same, with `until` empty and the line "parked: usage limit, no reset time known; press
+  Continue when the limit is over". It has **no wake time and no timer** (the driver of such a run waits on its Notify and cancel token
+  only), it never wakes by itself whatever the clock says, Continue queues it again and Stop fails it (the run `stopped`, the task `stopped`).
+  It counts as a park: the fourth limit fails the task as above. `parkedUntil` of the run stays empty. It survives a restart as it is.
 - **Fallback**: a fallback route is used by the worker's own turn (`routes.md` section 3 walks the whole route before the turn
   ends), so a subagent that ends on a limit has no fallback left by definition, and a coder has none. The engine never switches a
   worker's model on its own: a later step may add `fallback` to a step, not now.
@@ -582,7 +584,7 @@ The base of the first task of a chain is the project's branch (`run.base.branch`
 `workflow_status` says "parked until HH:MM: <reason>" per task. Setting `workflows.continueAfterLimit` (config.md).
 
 The run page: a parked task shows its reason, "until HH:MM" (the machine's local time; the date when it is not today) or "no automatic
-continue" and a **Continue** button (Plan tab and the task's row); the run header says "parked until HH:MM"; the Overview shows the
+continue" or, with no reset time, "parked until you continue" and a **Continue** button (Plan tab and the task's row); the run header says "parked until HH:MM"; the Overview shows the
 **stack** (order, task, branch, base, commits, checks) with the commands in a copyable block and **Remove finished worktrees**. The
 form of Settings -> Workflows has a switch "Each task works in its own git worktree" for the implementer step (replacing the note).
 
@@ -590,7 +592,7 @@ form of Settings -> Workflows has a switch "Each task works in its own git workt
 
 Core, scripted model, an injected clock and a fake coder: park on a coder limit with a reset time and the run `parked until`; the wake
 at `until + 1 min` through the real timer with a small `park_chunk`; Continue, Drop and Stop of a parked task and run; the other task goes
-on meanwhile; N parks then failed; no reset time then failed; `continueAfterLimit` off; late wake (31 minutes) waits for Continue; a
+on meanwhile; N parks then failed; no reset time parks with no wake time (no wake whatever the clock says, Continue, Stop, the fourth limit fails, restart); `continueAfterLimit` off; late wake (31 minutes) waits for Continue; a
 subagent limit through a fake `Routes`; a planner limit fails the run; restart while parked (the new engine parks and wakes, a working run
 with a parked task comes back paused); the reset time parser (each form, past times, garbage). Git, in temporary repositories made by the
 test: two parallel tasks in two worktrees and branches, a dependent task on its parent's branch with the parent's commit in it, a folder
