@@ -11,8 +11,8 @@ use super::types::{Event, Source, Urgency};
 use super::Markets;
 
 /// A live quote older than this (seconds) is not a price now; a delayed one (end of day) may be this old.
-const FRESH: i64 = 15 * 60;
-const FRESH_DELAYED: i64 = 4 * 86_400;
+pub(crate) const FRESH: i64 = 15 * 60;
+pub(crate) const FRESH_DELAYED: i64 = 4 * 86_400;
 
 /// What is kept of a rule between passes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
