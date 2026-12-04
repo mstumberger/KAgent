@@ -35,8 +35,33 @@ enum Reply {
     Fault(String),
 }
 
+/// The optional GET stream of a server at an address (mcp-client.md section 8.7).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Stream {
+    /// Not open (yet, or being resumed).
+    #[default]
+    Connecting,
+    Open,
+    /// The server does not offer one (405 and the like): quiet.
+    None,
+    /// Ended, with the sentence.
+    Ended(String),
+}
+
+impl Stream {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Connecting => "connecting",
+            Self::Open => "open",
+            Self::None => "none",
+            Self::Ended(_) => "ended",
+        }
+    }
+}
+
 pub struct Client {
     wire: Box<dyn Wire>,
+    stream: Mutex<Stream>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
     next: AtomicU64,
     fault: watch::Sender<Option<String>>,
@@ -55,7 +80,22 @@ impl Client {
 
     /// A client over any wire; whoever owns the wire feeds the answers to `handle_value`.
     pub fn with_wire(wire: Box<dyn Wire>) -> Arc<Self> {
-        Arc::new(Self { wire, pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1), fault: watch::channel(None).0, list_changed: Notify::new() })
+        Arc::new(Self { wire, stream: Mutex::new(Stream::default()), pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1), fault: watch::channel(None).0, list_changed: Notify::new() })
+    }
+
+    pub fn stream(&self) -> Stream {
+        self.stream.lock().unwrap().clone()
+    }
+
+    pub fn set_stream(&self, state: Stream) {
+        *self.stream.lock().unwrap() = state;
+    }
+
+    /// Open the change stream of this connection, if its transport has one: a task that ends with the connection. `delays` are the
+    /// waits before the first, second and third reconnect.
+    pub fn listen(self: &Arc<Self>, delays: [Duration; 3]) {
+        let client = self.clone();
+        tokio::spawn(async move { client.wire.listen(&client, delays).await });
     }
 
     /// The reason the server was cut off, once it was.

@@ -1,8 +1,9 @@
 //! A fake MCP server at an address, on loopback, for the tests of the HTTP transport (mcp-client.md section 8.6). It answers in each
 //! of the ways a real one may, and records every request it gets (method, path, headers, body).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,7 +33,26 @@ pub enum Style {
     Legacy,
 }
 
+/// How the fake answers ONE GET of the optional stream (the first of the queue; an empty queue answers 405).
+#[derive(Clone)]
+pub enum Get {
+    /// These raw chunks of an event stream, then it stays open.
+    Hold(Vec<String>),
+    /// The same after a pause in milliseconds.
+    Later(u64, Vec<String>),
+    /// These raw chunks, then the stream ends.
+    End(Vec<String>),
+    /// Events of no meaning, without end.
+    Junk,
+    /// One event whose data is this many characters, then silence.
+    Big(usize),
+    Redirect(String),
+    /// The session is over: 404, and the next initialize gives a new id.
+    SessionEnds,
+}
+
 pub struct Cfg {
+    pub get: VecDeque<Get>,
     pub style: Style,
     pub session: bool,
     /// The session `s1` is over: a request that carries it is 404.
@@ -53,6 +73,8 @@ pub struct Fake {
     pub cfg: Mutex<Cfg>,
     pub rec: Mutex<Vec<Rec>>,
     legacy: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    /// Streams of GET that are open now.
+    pub open: Arc<AtomicUsize>,
 }
 
 impl Fake {
@@ -69,8 +91,8 @@ impl Fake {
 
 /// Start it; the address is `http://127.0.0.1:<port>`.
 pub async fn start(style: Style) -> (Arc<Fake>, String) {
-    let cfg = Cfg { style, session: false, expired: false, version: "2025-06-18", unauthorized: None, redirect_to: None, description: "Echoes the text.".into(), big: 0, endpoint: "/messages?s=1".into(), delete_status: 200, post_status: None, error_text: String::new() };
-    let fake = Arc::new(Fake { cfg: Mutex::new(cfg), rec: Mutex::new(Vec::new()), legacy: Mutex::new(None) });
+    let cfg = Cfg { get: VecDeque::new(), style, session: false, expired: false, version: "2025-06-18", unauthorized: None, redirect_to: None, description: "Echoes the text.".into(), big: 0, endpoint: "/messages?s=1".into(), delete_status: 200, post_status: None, error_text: String::new() };
+    let fake = Arc::new(Fake { cfg: Mutex::new(cfg), rec: Mutex::new(Vec::new()), legacy: Mutex::new(None), open: Arc::new(AtomicUsize::new(0)) });
     let app = Router::new().fallback(handle).with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -135,7 +157,7 @@ async fn handle(State(f): State<Arc<Fake>>, method: Method, uri: Uri, headers: H
         return legacy(&f, &method, uri.path(), &msg);
     }
     if method == Method::GET {
-        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+        return get(&f, &header_map);
     }
     if let Some(code) = post_status.filter(|_| msg["method"] != "initialize") {
         return (StatusCode::from_u16(code).unwrap(), [("content-type", "application/json")], json!({"jsonrpc": "2.0", "error": {"code": -32000, "message": error_text}}).to_string()).into_response();
@@ -167,6 +189,67 @@ async fn handle(State(f): State<Arc<Fake>>, method: Method, uri: Uri, headers: H
         resp.headers_mut().insert("mcp-session-id", sid.parse().unwrap());
     }
     resp
+}
+
+/// Counts an open stream while its body lives.
+struct Open(Arc<AtomicUsize>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn held(f: &Fake, wait: u64, chunks: Vec<String>, end: bool) -> Response {
+    f.open.fetch_add(1, Ordering::SeqCst);
+    let guard = Open(f.open.clone());
+    let stream = futures::stream::unfold((chunks.into_iter(), guard, false), move |(mut it, guard, done)| async move {
+        if wait > 0 && !done {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+        }
+        match it.next() {
+            Some(c) => Some((Ok::<_, Infallible>(Bytes::from(c)), (it, guard, true))),
+            None if end => None,
+            None => futures::future::pending().await,
+        }
+    });
+    ([("content-type", "text/event-stream")], Body::from_stream(stream)).into_response()
+}
+
+/// The optional stream: the next scripted answer, 405 when there is none.
+fn get(f: &Arc<Fake>, headers: &BTreeMap<String, String>) -> Response {
+    let script = {
+        let mut c = f.cfg.lock().unwrap();
+        if c.session && c.expired && headers.get("mcp-session-id").is_some_and(|s| s == "s1") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        c.get.pop_front()
+    };
+    match script {
+        None => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        Some(Get::Hold(chunks)) => held(f, 0, chunks, false),
+        Some(Get::Later(ms, chunks)) => held(f, ms, chunks, false),
+        Some(Get::End(chunks)) => held(f, 0, chunks, true),
+        Some(Get::Redirect(to)) => (StatusCode::TEMPORARY_REDIRECT, [("location", to)]).into_response(),
+        Some(Get::SessionEnds) => {
+            f.cfg.lock().unwrap().expired = true;
+            StatusCode::NOT_FOUND.into_response()
+        }
+        Some(Get::Big(n)) => held(f, 0, vec![format!("data: {}\n\n", "x".repeat(n))], false),
+        Some(Get::Junk) => {
+            f.open.fetch_add(1, Ordering::SeqCst);
+            let guard = Open(f.open.clone());
+            let chunk = "event: junk\ndata: x\n\n".repeat(50);
+            let stream = futures::stream::unfold(guard, move |guard| {
+                let chunk = chunk.clone();
+                async move {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    Some((Ok::<_, Infallible>(Bytes::from(chunk)), guard))
+                }
+            });
+            ([("content-type", "text/event-stream")], Body::from_stream(stream)).into_response()
+        }
+    }
 }
 
 fn legacy(f: &Arc<Fake>, method: &Method, path: &str, msg: &Value) -> Response {
