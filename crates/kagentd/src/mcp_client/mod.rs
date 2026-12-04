@@ -28,6 +28,8 @@ mod http_safety_tests;
 #[cfg(test)]
 mod http_tests;
 #[cfg(test)]
+mod import_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tools_tests;

@@ -60,6 +60,16 @@ impl Mcp {
     /// Add every server of the paste, or none: a problem or a placeholder left refuses the whole.
     pub async fn paste_confirm(self: &Arc<Self>, text: &str, rename: &BTreeMap<String, String>) -> Result<Vec<String>, String> {
         let servers = self.paste_preview(text, rename)?;
+        self.add_checked(servers).await
+    }
+
+    /// The checks of an entry that came from somewhere else (a paste, another agent's file), as the add makes them.
+    pub fn check_pasted(&self, p: &mut Pasted) {
+        p.check(&|n| self.server_config(n).is_some());
+    }
+
+    /// Add every server of a list that was previewed, or none: a problem or a placeholder left refuses the whole. Every tool is off.
+    pub async fn add_checked(self: &Arc<Self>, servers: Vec<Pasted>) -> Result<Vec<String>, String> {
         if servers.is_empty() {
             return Err("there is no server in it".into());
         }

@@ -323,6 +323,11 @@ async fn the_mcp_section_is_changed_on_the_screen_only() {
     let out = run(&t, json!({"action": "set", "changes": {"mcp.enabled": false}})).await;
     assert!(out.is_error && out.content.contains("changed on the screen only"), "{}", out.content);
     assert!(PROTECTED_KEYS.contains(&"mcp"));
+    // Adding a server, by an entry of the settings or from the importer's step, is not a thing this tool can do.
+    for changes in [json!({"mcp": {"servers": [{"name": "x", "url": "https://x.example/m"}]}}), json!({"mcp.servers": []}), json!({"import.mcp": true})] {
+        let out = run(&t, json!({"action": "set", "changes": changes})).await;
+        assert!(out.is_error, "{}", out.content);
+    }
 }
 
 #[tokio::test]
