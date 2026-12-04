@@ -1,7 +1,6 @@
 //! `<data>/runs/<runId>/` (workflows.md section 3.5): `run.json` written atomically, the plan beside it, long messages in
 //! `messages/`.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::model::{PlanDoc, Run};
@@ -62,29 +61,20 @@ impl RunStore {
     }
 }
 
-/// A temporary file in the same folder, then rename; mode 0600.
+/// Through `crate::atomic`: a temporary file of its own per write (two saves of one file never share a name), 0600 from the
+/// first byte, synced before the rename.
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)
+    crate::atomic::write_with(path, bytes, crate::atomic::Options::PRIVATE_SYNCED)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_run_round_trips_and_a_damaged_file_is_skipped_not_overwritten() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = RunStore::new(dir.path().join("runs"));
+    fn sample_run() -> Run {
         let def = super::super::Definition::parse(include_str!("../../../../workflows/plan-only.yaml"), "plan-only", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        let run = Run {
+        Run {
             id: "run_aaaa1111".into(),
             workflow: "plan-only".into(),
             definition: def,
@@ -116,7 +106,14 @@ mod tests {
             over: Vec::new(),
             created_at: now,
             updated_at: now,
-        };
+        }
+    }
+
+    #[test]
+    fn a_run_round_trips_and_a_damaged_file_is_skipped_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RunStore::new(dir.path().join("runs"));
+        let run = sample_run();
         store.save(&run).unwrap();
         let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(store.run_dir("run_aaaa1111").join("run.json")).unwrap().permissions());
         assert_eq!(mode & 0o777, 0o600);
@@ -125,6 +122,30 @@ mod tests {
         let (runs, skipped) = store.load_all();
         assert_eq!((runs.len(), runs[0].id.as_str(), skipped.len()), (1, "run_aaaa1111", 1));
         assert_eq!(std::fs::read_to_string(store.run_dir("run_bad").join("run.json")).unwrap(), "{oops");
+        assert_eq!(std::fs::read_dir(store.run_dir("run_aaaa1111")).unwrap().count(), 1, "no temporary file is left");
+    }
+
+    /// Eight threads save the same run at once (the same file, as the driver, a route and a worker's tap can): every save
+    /// succeeds, the file is whole and is one of the saved runs, and no temporary file is left.
+    #[test]
+    fn concurrent_saves_of_one_run_all_succeed_and_leave_one_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RunStore::new(dir.path().join("runs"));
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let store = &store;
+                s.spawn(move || {
+                    for n in 0..30 {
+                        let mut run = sample_run();
+                        run.goal = format!("writer {i} save {n} {}", "x".repeat(50_000));
+                        store.save(&run).unwrap();
+                    }
+                });
+            }
+        });
+        let (runs, skipped) = store.load_all();
+        assert_eq!((runs.len(), skipped.len()), (1, 0), "the file is whole");
+        assert!(runs[0].goal.starts_with("writer "));
         assert_eq!(std::fs::read_dir(store.run_dir("run_aaaa1111")).unwrap().count(), 1, "no temporary file is left");
     }
 }
