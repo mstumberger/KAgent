@@ -37,6 +37,7 @@ import asyncio, base64, datetime, json, os, shutil, struct, subprocess, sys, tem
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import websockets
+import daemon_lib
 
 # KAGENT_TEST_PORT moves the daemon off 7878 (the owner's own daemon may run there); the fake Gemini and the fake chat server follow it.
 _PORT = os.environ.get("KAGENT_TEST_PORT")
@@ -558,7 +559,7 @@ async def main():
     fake_shot = f"{home}/fake-screen.png"
     make_png(fake_shot)
     lock_file = f"{home}/locked"
-    env = dict(os.environ, KAGENT_HOME=home, KAGENT_PORT=str(DAEMON_PORT), KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1", KAGENT_GEMINI_WS=f"ws://127.0.0.1:{FAKE_PORT}/ws", KAGENT_FAKE_SCREENSHOT=fake_shot, KAGENT_FAKE_LOCKED=lock_file)
+    env = daemon_lib.test_env(home, port=DAEMON_PORT, KAGENT_GEMINI_WS=f"ws://127.0.0.1:{FAKE_PORT}/ws", KAGENT_FAKE_SCREENSHOT=fake_shot, KAGENT_FAKE_LOCKED=lock_file)
     daemon = None
     # A morning report that waits for a voice session (calendar.md section 6), made "today" before the daemon starts.
     os.makedirs(f"{home}/data", exist_ok=True)

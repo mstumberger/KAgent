@@ -1,4 +1,5 @@
 """The mock API, the CDP page driver and the helpers of test-runs-web.py (workflow runs), test-picker-web.py (S41), test-sidebar-web.py (S42), test-work-web.py (S43), test-vision-web.py (S46), test-local-models-web.py (S47) and test-screen-watch-web.py (S48)."""
+import daemon_lib
 import asyncio, base64, json, os, re, urllib.parse, shutil, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import websockets
@@ -1258,7 +1259,7 @@ class Env:
     async def __aenter__(self):
         reset()
         self.home = tempfile.mkdtemp(prefix=f"{self.prefix}-web-")
-        env = dict(os.environ, KAGENT_HOME=self.home, KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1")
+        env = daemon_lib.test_env(self.home)
         STUB["on"] = port_busy()
         if STUB["on"]:
             print("NOTE: port 7878 is in use (the owner's daemon): the daemon routes the mock does not answer come from a stand-in", file=sys.stderr)

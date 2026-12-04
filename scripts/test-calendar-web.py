@@ -7,6 +7,7 @@ telegram routes, which a small proxy mocks: no Google host is ever reached. Scre
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import websockets
+import daemon_lib
 
 ROOT = os.getcwd()
 DIST = os.environ.get("KAGENT_DIST") or f"{ROOT}/web/dist"
@@ -187,7 +188,7 @@ async def main():
     for f in os.listdir(SHOTS):
         os.remove(f"{SHOTS}/{f}")
     home = tempfile.mkdtemp(prefix="kagent-s45-web-")
-    env = dict(os.environ, KAGENT_HOME=home, KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1")
+    env = daemon_lib.test_env(home)
     # The owner's daemon on port 7878 is never started or stopped by a test: a stand-in answers instead (picker_web_lib.py).
     STUB["on"] = port_busy()
     proc = None if STUB["on"] else subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}/daemon.log", "wb"))
