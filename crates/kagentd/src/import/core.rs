@@ -156,9 +156,7 @@ fn read_meta(path: &Path) -> Option<SessionMeta> {
 }
 
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(tmp, path)
+    kagent_core::atomic::write(path, data)
 }
 
 /// The KAgent project of a folder, and a note when there is none.

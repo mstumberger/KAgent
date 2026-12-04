@@ -54,18 +54,11 @@ impl SkillUsage {
 
     /// Write the file atomically, readable by the owner only.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::PermissionsExt;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("tmp");
-        let mut file = std::fs::File::create(&tmp)?;
         let json = serde_json::to_vec_pretty(self).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
-        file.write_all(&json)?;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        drop(file);
-        std::fs::rename(tmp, path)
+        crate::atomic::write_with(path, &json, crate::atomic::Options::PRIVATE)
     }
 }
 

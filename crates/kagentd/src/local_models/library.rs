@@ -140,9 +140,7 @@ impl AddedFile {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default())?;
-        std::fs::rename(tmp, path)
+        kagent_core::atomic::write(path, serde_json::to_string_pretty(self).unwrap_or_default().as_bytes())
     }
 }
 

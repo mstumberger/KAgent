@@ -84,9 +84,7 @@ impl ChangeJournal {
 
     pub fn save(&self, change: &Change) -> anyhow::Result<()> {
         let path = self.path(&change.id)?;
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(change)?)?;
-        std::fs::rename(&tmp, &path)?;
+        crate::atomic::write(&path, &serde_json::to_vec_pretty(change)?)?;
         if let Some(l) = self.listener.lock().unwrap().as_ref() {
             l(change);
         }
