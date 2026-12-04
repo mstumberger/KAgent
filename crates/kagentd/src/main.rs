@@ -315,7 +315,7 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(ui::UiTool::new(ui_hub.clone())));
     // `archive` and `move` of the `sessions` tool reach the agent through this handle (tools.md section 15).
     let sessions_access = kagent_core::tools::sessions::SessionsAccess::default();
-    registry.register(Arc::new(kagent_core::tools::sessions::Sessions::new(paths.sessions())?.with_access(sessions_access.clone())));
+    registry.register(Arc::new(kagent_core::tools::sessions::Sessions::new(paths.sessions())?.with_access(sessions_access.clone()).with_rules(content_rules.clone())));
     // The todo lists of the sessions (plan-todo.md section 1): the tools reach the agent's sessions through this handle.
     let todo_access = kagent_core::todo::TodoAccess::default();
     registry.register(Arc::new(kagent_core::todo::TodoWrite::new(todo_access.clone())));

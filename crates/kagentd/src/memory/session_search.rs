@@ -46,12 +46,19 @@ struct Found {
 /// The sessions of `dir` whose user or assistant text has words of `query`, best first;
 /// of equal scores the file written last. The session `skip` (the one asking) is left
 /// out. No index: the files are read on every call.
+#[cfg(test)]
 pub fn search(dir: &Path, query: &str, limit: usize, skip: &str) -> Vec<SessionHit> {
+    search_where(dir, query, limit, skip, &|_| true)
+}
+
+/// `search` over the sessions whose project `keep` lets through (routes.md section 12.11): a session left out is skipped before its
+/// file is read, so it gives no hit, no title and no snippet.
+pub fn search_where(dir: &Path, query: &str, limit: usize, skip: &str, keep: &dyn Fn(Option<&str>) -> bool) -> Vec<SessionHit> {
     let query: Vec<String> = recall::words(query);
     if limit == 0 || query.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<Found> = newest(dir).into_iter().take(MAX_SESSIONS).filter_map(|path| scan(&path, &query, skip)).collect();
+    let mut found: Vec<Found> = newest(dir).into_iter().take(MAX_SESSIONS).filter(|path| keep(project_of(path).as_deref())).filter_map(|path| scan(&path, &query, skip)).collect();
     found.sort_by_key(|f| std::cmp::Reverse(f.score));
     found.into_iter().take(limit).filter_map(|f| hit(dir, f)).collect()
 }
@@ -68,6 +75,17 @@ fn newest(dir: &Path) -> Vec<PathBuf> {
         .collect();
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     files.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The project folder of a session file, from its meta file (`SessionMeta.project`); none without one.
+fn project_of(path: &Path) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Meta {
+        #[serde(default)]
+        project: Option<String>,
+    }
+    let raw = std::fs::read_to_string(path.with_extension("meta.json")).ok()?;
+    serde_json::from_str::<Meta>(&raw).ok()?.project.filter(|p| !p.trim().is_empty())
 }
 
 /// The words of `query` in one session file, and the message its snippet comes from.
@@ -228,7 +246,11 @@ impl Tool for SessionSearch {
             return Ok(ToolOutput::error(OFF));
         }
         let limit = super::tools::limit_of(&input);
-        Ok(ToolOutput::ok(render(&search(self.hub.sessions_dir(), &query, limit, &ctx.session_id), &query)))
+        // Only the conversations the project rules let into this turn (routes.md section 12.11); nothing is said about the rest.
+        let rules = self.hub.content_rules();
+        let scope = rules.scope_for_call(&ctx.session_id);
+        let keep = |project: Option<&str>| rules.may_receive(scope.as_ref(), project);
+        Ok(ToolOutput::ok(render(&search_where(self.hub.sessions_dir(), &query, limit, &ctx.session_id, &keep), &query)))
     }
 }
 
