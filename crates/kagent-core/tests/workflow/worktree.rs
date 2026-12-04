@@ -81,7 +81,7 @@ async fn parallel_tasks_work_in_their_own_worktrees_and_the_report_lists_the_bra
     assert_eq!((e.order, e.task.as_str(), e.branch.as_str(), e.base_branch.as_str(), e.commit_count, e.worktree_state.as_str()), (1, "T1", t1.branch.as_str(), git(&project, &["rev-parse", "--abbrev-ref", "HEAD"]).as_str(), 1, "present"));
     assert_eq!((e.verified.as_str(), e.not_verified.as_str(), e.commits[0].subject.as_str()), ("cargo test passes, 12 tests", "the UI", format!("KAgent: run {id} task t1 round 1").as_str()));
     assert!(run.report.contains("Stack (merge in this order; KAgent never pushes or merges)") && run.report.contains(&format!("git push -u origin kagent/{id}/t1")) && run.report.contains("gh pr create --base"), "{}", run.report);
-    assert!(run.report.contains("checks as reported by the worker (KAgent did not run them): cargo test passes, 12 tests"));
+    assert!(run.report.contains("checks as reported by the worker: cargo test passes, 12 tests"));
     // The project itself: no change, no new commit, no branch merged, the worktrees' branches exist.
     assert_eq!((git(&project, &["status", "--porcelain"]), git(&project, &["rev-parse", "HEAD"])), (String::new(), base));
     assert!(git(&project, &["branch", "--list", "kagent/*"]).contains(&t2.branch));
@@ -123,7 +123,7 @@ async fn a_dependent_task_starts_on_its_parents_branch_after_the_parent_committe
 #[tokio::test]
 async fn a_project_that_cannot_have_worktrees_refuses_the_run_and_one_with_changes_starts_without_them() {
     let w = iso().await;
-    let req = |w: &Wf| StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None };
+    let req = |w: &Wf| StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true };
     // Not a repository.
     let e = w.engine.start_run(req(&w)).await.unwrap_err().to_string();
     assert!(e.contains("isolation: worktree") && e.contains("not a git repository"), "{e}");

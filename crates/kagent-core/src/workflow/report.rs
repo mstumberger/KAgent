@@ -19,6 +19,10 @@ pub fn summary(run: &Run) -> String {
             out.push_str(&format!("    {}\n", cut(&t.error, 300)));
         }
         out.push_str(&task_usage(t));
+        // The engine's own facts (workflows.md section 16.5): names and outcomes, never the output.
+        if let Some((round, results)) = t.last_checks() {
+            out.push_str(&super::checks::facts::report_line(results, round));
+        }
         if t.state == TaskState::Done || t.state == TaskState::NeedsOwner {
             let report = t.last_report().trim();
             if !report.is_empty() {
@@ -94,6 +98,9 @@ pub fn status(run: &Run) -> String {
     }
     if run.state == super::RunState::AwaitingApproval {
         out.push_str("The plan waits for the owner's approval.\n");
+    }
+    if run.state == super::RunState::AwaitingChecks {
+        out.push_str(&format!("The run waits for the owner to approve {} check command(s) for this project on the Runs page; nothing else can approve them.\n", run.pending_checks.len()));
     }
     out
 }
