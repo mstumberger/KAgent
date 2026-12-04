@@ -34,6 +34,8 @@ pub(super) struct GateState {
     pub hits: Mutex<HashMap<String, Hold>>,
     /// Coder session -> what its stream counted so far.
     pub streamed: Mutex<HashMap<String, Streamed>>,
+    /// (run, task) -> the progress of the task's worker (section 17.7), when the definition has a stall limit.
+    pub stall: Mutex<HashMap<(String, String), super::stall::Watch>>,
 }
 
 /// Takes a worker out of `live` when its turn in `run_worker` is over, whatever way it ends.
@@ -51,6 +53,7 @@ impl LiveGuard {
 impl Drop for LiveGuard {
     fn drop(&mut self) {
         if let Some(session) = self.slot.lock().unwrap().take() {
+            self.engine.stall_end(&session);
             self.engine.gate.live.lock().unwrap().remove(&session);
             self.engine.gate.streamed.lock().unwrap().remove(&session);
         }
@@ -186,6 +189,10 @@ impl Engine {
     /// The driver's look at the minutes of the coders of a run (section 17.4): one that reached its limit is stopped; the moment the next one
     /// would is returned (the driver's one timer wakes then). `None` when no coder runs with a minutes limit.
     pub(super) fn watch_due(self: &Arc<Self>, id: &str) -> Option<DateTime<Utc>> {
+        [self.coder_minutes_due(id), self.stall_due(id)].into_iter().flatten().min()
+    }
+
+    fn coder_minutes_due(self: &Arc<Self>, id: &str) -> Option<DateTime<Utc>> {
         let run = self.get(id)?;
         let now = self.now();
         let coders: Vec<(String, Live)> = self.gate.live.lock().unwrap().iter().filter(|(_, l)| l.run == id && l.coder).map(|(s, l)| (s.clone(), l.clone())).collect();
