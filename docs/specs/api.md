@@ -194,6 +194,7 @@ for a plan, `preview` holds the plan text.
 | | PUT `/api/skills/:name` | `{description?, whenToUse?, body?}` | `SkillView`; user skills only, else 409. A field left out keeps its value, and the file keeps every other line of its frontmatter (other keys, comments) |
 | | DELETE `/api/skills/:name` | | 204; user and imported skills, bundled -> 409 |
 | | PUT `/api/skills/:name/enabled` | `{enabled: boolean}` | `SkillView` |
+| | DELETE `/api/skills/:name/project` | | `SkillView`: the skill no longer carries the project of the turn that wrote it (`skills.md` section 13); owner only; unknown -> 404. `SkillView.project` is that folder, absent when none |
 | | POST `/api/skills/rescan` | | `{count}` |
 | | GET `/api/skills/import-sources` | | `{sources: [{agent, path, exists, skills: [{name, description, path, realPath, installed, duplicateOf?}]}]}` |
 | | POST `/api/skills/import` | `{path, names: string[], mode: "copy"\|"symlink"}` | `{imported: string[], skipped: [{name, reason}], disabled: string[]}` |

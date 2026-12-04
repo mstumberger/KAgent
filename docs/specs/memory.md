@@ -252,6 +252,9 @@ closed.
   started (`withheld`), and the total in the stats line; the rule's card says "Memories of this project are recalled only into
   conversations whose models this rule allows".
 - A memory with no project is recalled everywhere, as before.
+- The decision is the one of `routes.md` section 12.11 (`ContentRules::may_receive`), shared with conversations, skills and tickets.
+  A tool call of the live voice model or of an outside agent is made with no scope, so a scope recorded by an earlier pipeline turn
+  of the same session is not used for it.
 
 ### 12.4 The page
 
@@ -272,5 +275,5 @@ vocabulary leave it out; an older file without `project:` behaves as before.
 
 ### 12.6 Not built
 
-Other content of a ruled project that is used elsewhere (`routes.md` section 12.10): a session's digest, titles, skills the agent wrote
-in a project's turn, `session_search`, exports, tickets, the scorecard and Telegram notices. A memory's project changed on the page.
+Conversations, titles, `session_search`, exports, skills the agent wrote in a project's turn and tickets follow the rule since
+`routes.md` section 12.11; what is still open is listed there (12.11.2). A memory's project changed on the page.

@@ -95,7 +95,9 @@ parent's), else the Inbox; `project` in the input is not accepted. Results are w
 - `close {key, note?}`: state `done`; "KA-14 is done." A ticket already done is `not_done`.
 - `list {state?, label?, text?, all_projects?}`: at most 30 lines `KA-14 [in_progress, high] Title (labels)`, and "(N more)"; a
   list of nothing says "No tickets in kagent." An unknown key is `not_done("no ticket KA-99", "call tickets list to see the keys")`.
-  The tool reads the calling project's tickets, or all with `all_projects: true`.
+  The tool reads the calling project's tickets, or all with `all_projects: true`. With `all_projects` the tickets of a project whose
+  rule does not allow the turn's models are left out and not counted (`routes.md` section 12.11); the calling project's and the
+  Inbox's are always there. Nothing in the answer says that something was left out.
 - History entries of the tool's changes say `by: agent`.
 
 The description says: "Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' and no multi-step
