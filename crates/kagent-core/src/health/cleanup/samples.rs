@@ -42,3 +42,5 @@ pub const PODMAN_PS: &str = r#"[{"Id":"abcdef012345678","Names":["stopped_one"],
 /// podman: `volume ls --format json` (from documentation, not recorded).
 pub const PODMAN_VOLUMES: &str = r#"[{"Name":"pvol","Driver":"local","Mountpoint":"/home/u/.local/share/containers/storage/volumes/pvol/_data"},{"Name":"unused","Driver":"local","Mountpoint":"/home/u/.local/share/containers/storage/volumes/unused/_data"}]"#;
 
+/// `ollama list` (from documentation, not recorded).
+pub const OLLAMA_LIST: &str = "NAME                         ID              SIZE      MODIFIED     \nqwen2.5:7b-instruct          845dbda0ea48    4.7 GB    2 weeks ago     \nllama3.2:latest              a80c4f17acd5    2.0 GB    3 months ago    \nhf.co/org/Name-GGUF:Q4_K_M   0123456789ab    5.1 GB    6 days ago      \n";

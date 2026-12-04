@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::guard::{self, clean_text, valid_ref};
 use super::model::*;
-use super::{dev, docker, docker_parse, state, Cx};
+use super::{dev, docker, docker_parse, models, state, Cx};
 use crate::health::collect::Ran;
 use crate::health::fix_exec::record;
 use crate::health::procfs::Holders;
@@ -64,6 +64,7 @@ fn check_trash(group: Group, item: &Item, path: &Path, parent: &Path, cx: &Cx, h
     if path.parent() != Some(parent) {
         return Err("not directly in its folder".into());
     }
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     match group {
         Group::Dev => {
             if dev::trash_paths(&cx.dirs).iter().any(|p| p == path) {
@@ -74,6 +75,30 @@ fn check_trash(group: Group, item: &Item, path: &Path, parent: &Path, cx: &Cx, h
                 if item.stamp.map(|s| s.1) != newest {
                     return Err("changed since the list was made".into());
                 }
+            }
+        }
+        Group::Models => {
+            if !models::trash_parents(cx).iter().any(|p| p == parent) {
+                return Err("not in a model folder".into());
+            }
+            if name.starts_with('.') || name.is_empty() {
+                return Err("a dot name".into());
+            }
+            if parent == cx.dirs.hf_hub && models::hub_title(&name).is_none() {
+                return Err("not a Hugging Face cache folder".into());
+            }
+            if Some(parent) == cx.keep.ocr_root.as_deref() && !["lit", "models", "tessdata"].contains(&name.as_str()) {
+                return Err("not an OCR folder".into());
+            }
+            if let Some(why) = models::in_use_now(cx, parent, &name) {
+                return Err(why);
+            }
+        }
+        Group::Old => {
+            let m = guard::old_file_ok(path, &cx.env.home, cx.env.uid, &cx.keep, item.stamp)?;
+            use std::os::unix::fs::MetadataExt;
+            if item.last_used.is_some_and(|t| m.atime().max(m.mtime()) > t) {
+                return Err("read or changed since the list was made".into());
             }
         }
         _ => return Err("this group does not move files to the trash".into()),
@@ -122,6 +147,10 @@ fn check_cmd(group: Group, item: &Item, argv: &[String], cx: &Cx, holders: &Hold
         }
         (Group::Docker, [tool, kind @ ("image" | "container" | "volume"), "rm", r]) if docker::TOOLS.contains(tool) && valid_ref(r) && item.id == format!("docker:{kind}:{tool}:{r}") => Ok(()),
         (Group::Docker, ["docker", "builder", "prune", "-f"]) if item.id == "docker:buildcache:docker" => Ok(()),
+        (Group::Models, ["ollama", "rm", r]) if valid_ref(r) && item.id == format!("models:ollama:{r}") => match models::in_use_now(cx, Path::new(""), r) {
+            Some(why) => Err(why),
+            None => Ok(()),
+        },
         _ => Err("not a command this group may run".into()),
     }
 }
