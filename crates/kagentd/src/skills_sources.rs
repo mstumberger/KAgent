@@ -279,20 +279,13 @@ impl SourceStore {
 
 /// Atomic and 0600, like every config file.
 fn save(file: &SourceFile, path: &Path) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     let action = |e: std::io::Error| format!("{}: cannot be written: {e}", path.display());
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(action)?;
     }
-    let tmp = path.with_extension("tmp");
     let mut text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
     text.push('\n');
-    let mut out = std::fs::File::create(&tmp).map_err(action)?;
-    out.write_all(text.as_bytes()).map_err(action)?;
-    out.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(action)?;
-    drop(out);
-    std::fs::rename(&tmp, path).map_err(action)
+    kagent_core::atomic::write_with(path, text.as_bytes(), kagent_core::atomic::Options::PRIVATE).map_err(action)
 }
 
 #[cfg(test)]

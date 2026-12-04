@@ -2,7 +2,7 @@
 //! values of the environment variables that a server gets. The secret file is apart so that no view, log or notice holds a value.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -250,17 +250,10 @@ pub fn save_secrets(path: &Path, secrets: &Secrets) -> std::io::Result<()> {
 
 /// Written beside, then moved over the file, readable by the owner only.
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp: PathBuf = path.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp)?;
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.write_all(data)?;
-    drop(f);
-    std::fs::rename(tmp, path)
+    kagent_core::atomic::write_with(path, data, kagent_core::atomic::Options::PRIVATE)
 }
 
 #[cfg(test)]

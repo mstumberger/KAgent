@@ -67,10 +67,7 @@ impl LocalModels {
         if let Some(d) = file.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let tmp = file.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(&all).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(tmp, file);
-        }
+        let _ = kagent_core::atomic::write(&file, serde_json::to_string_pretty(&all).unwrap_or_default().as_bytes());
     }
 
     /// A model answered (the usage module counted it): when it is a file of the library that has no

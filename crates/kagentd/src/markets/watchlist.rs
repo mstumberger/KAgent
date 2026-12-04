@@ -59,10 +59,9 @@ pub fn clean(mut list: Watchlist) -> Result<Watchlist, String> {
 
 pub fn save(config_dir: &Path, list: Watchlist) -> Result<Watchlist, String> {
     let list = clean(list)?;
-    let tmp = path(config_dir).with_extension("tmp");
     let body = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, path(config_dir))).map_err(|e| format!("the list could not be saved: {e}"))?;
+    kagent_core::atomic::write(&path(config_dir), &body).map_err(|e| format!("the list could not be saved: {e}"))?;
     Ok(list)
 }
 

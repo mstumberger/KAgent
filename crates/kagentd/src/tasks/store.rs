@@ -339,8 +339,7 @@ impl TaskStore {
     }
 
     fn save(&self, inner: &Inner) {
-        let tmp = self.path.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_vec_pretty(&inner.tasks).unwrap_or_default()).and_then(|_| std::fs::rename(&tmp, &self.path)).is_err() {
+        if kagent_core::atomic::write(&self.path, &serde_json::to_vec_pretty(&inner.tasks).unwrap_or_default()).is_err() {
             tracing::warn!("could not save {}", self.path.display());
         }
         let _ = self.events.send(AgentEvent::TasksChanged);

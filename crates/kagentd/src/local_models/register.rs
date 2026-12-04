@@ -54,9 +54,7 @@ impl LocalModels {
         let file = self.registry_file();
         let io = |e: std::io::Error| Refusal::Upstream(format!("the registration could not be saved ({e})"));
         std::fs::create_dir_all(file.parent().unwrap_or(&self.dirs.data)).map_err(io)?;
-        let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(&r).unwrap_or_default()).map_err(io)?;
-        std::fs::rename(tmp, file).map_err(io)
+        kagent_core::atomic::write(&file, serde_json::to_string_pretty(&r).unwrap_or_default().as_bytes()).map_err(io)
     }
 
     /// The name Ollama knows the file by, when it is registered.

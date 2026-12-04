@@ -251,15 +251,10 @@ fn read_secret(path: &Path) -> Option<String> {
 /// A file of 0600, private from its creation: a token is never readable by others, even
 /// for the moment between its creation and a `chmod`.
 fn write_secret(path: &Path, token: &str) -> anyhow::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-    f.write_all(token.as_bytes())?;
-    std::fs::rename(&tmp, path)?;
+    kagent_core::atomic::write_with(path, token.as_bytes(), kagent_core::atomic::Options::PRIVATE)?;
     Ok(())
 }
 

@@ -120,10 +120,7 @@ impl LocalModels {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let tmp = file.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_string_pretty(&saved).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(tmp, file);
-        }
+        let _ = kagent_core::atomic::write(&file, serde_json::to_string_pretty(&saved).unwrap_or_default().as_bytes());
     }
 
     pub(super) fn emit_downloads(&self) {

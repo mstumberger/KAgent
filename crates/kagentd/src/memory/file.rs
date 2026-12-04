@@ -2,8 +2,7 @@
 //! and body are read with the skills parser (`frontmatter::parse`), so quoted scalars and
 //! block scalars read back; the other keys are plain `key: value` lines, read here.
 
-use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use chrono::NaiveDate;
@@ -155,18 +154,7 @@ pub(super) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         }
     }
-    let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
-    let write = || -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
-        f.write_all(text.as_bytes())
-    };
-    match write() {
-        Ok(()) => std::fs::rename(&tmp, path),
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+    kagent_core::atomic::write_with(path, text.as_bytes(), kagent_core::atomic::Options::PRIVATE)
 }
 
 #[cfg(test)]

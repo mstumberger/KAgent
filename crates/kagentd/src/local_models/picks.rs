@@ -80,9 +80,7 @@ impl LocalModels {
         let file = self.picks_file();
         let io = |e: std::io::Error| Refusal::Upstream(format!("the list could not be saved ({e})"));
         std::fs::create_dir_all(file.parent().unwrap_or(&self.dirs.config)).map_err(io)?;
-        let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(&PicksFile { schema_version: 1, picks }).unwrap_or_default()).map_err(io)?;
-        std::fs::rename(tmp, file).map_err(io)
+        kagent_core::atomic::write(&file, serde_json::to_string_pretty(&PicksFile { schema_version: 1, picks }).unwrap_or_default().as_bytes()).map_err(io)
     }
 
     /// `GET /api/local-models/picks`: each file with where it fits now, and the speed not yet measured.

@@ -61,9 +61,7 @@ pub fn save(data_dir: &Path, saved: &Saved) {
     let file = path(data_dir);
     let write = || -> anyhow::Result<()> {
         std::fs::create_dir_all(data_dir)?;
-        let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(saved)?)?;
-        std::fs::rename(&tmp, &file)?;
+        kagent_core::atomic::write(&file, &serde_json::to_vec_pretty(saved)?)?;
         Ok(())
     };
     if let Err(e) = write() {
