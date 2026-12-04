@@ -1201,6 +1201,29 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    kind with Open Workflows and no Mark done.
 6. The owner (not verified by the stage agent): duplicate `plan-implement-review`, change the review rounds, save, schedule it for a minute
    ahead on a small repository, watch the run start on the Runs view, and see the next time skip while it still goes.
+## W5 Park and continue, worktrees and the stacked report (workflows.md section 13)
+
+1. **[auto]** `tests/workflow/park.rs` (scripted model, an injected clock, a fake coder, a fake `Routes`): a coder that ends on `usage limit reached: ... resets <time>` parks its task, the run is
+   `parked` with `parkedUntil`, the file holds it, and nothing happens before the reset plus a minute; the timer alone wakes it after (a new coder run); a subagent that failed on a quota parks through
+   the route book's note and goes on in the same session with the one line of the reset; the other task goes on meanwhile; a planner limit fails the run; Stop on a parked run stops it and nothing
+   wakes; Pause is refused; Drop blocks the dependents; four limits fail the task ("again after 3 parks"); no reset time fails it at once; `continueAfterLimit` off and a wake 31 minutes late wait for
+   Continue; a restart keeps a parked run and its wake-up, and a working run with a parked task comes back paused with the park intact.
+2. **[auto]** `workflow::limit` (each form of a reset, a time in the past, garbage), `usage/tests_gate.rs` (the route book's note: the earliest reset, unknown when one entry has none, given up once,
+   a quota failure that ends the turn, cleared by an answer).
+3. **[auto]** `workflow::worktree_tests` (temporary repositories): a folder that is no repository, no commit, a subfolder; parallel tasks in separate folders and branches from the same commit with the
+   project's tree clean; a dependent task on its parent's commit; KAgent's commit subject; the project's hooks do not run; cleanup removes a clean worktree and keeps the branch, and refuses a
+   modified tree, an untracked file, a commit on another branch, a detached HEAD with a commit, a locked one and a wrong name; `gitrun`: every command that could lose work is refused before it starts,
+   and no other file of the folder starts git.
+4. **[auto]** `tests/workflow/worktree.rs`: two parallel tasks each in `.kagent/worktrees/<run>-t<N>` with the session's project set to it, the reviewer's diff against the base, the stack in the run and
+   its report; a chain (T3 depends on T1 and T2: based on T1, T2 said not in it); a project that is no repository or has no commit refuses the run; a project with changes starts, says so and
+   is untouched; task ids `..` and `-rf` and titles with `;`, spaces, a leading `-`, backticks, `$(...)` and a newline never reach a folder, a branch or a commit subject; cleanup through the engine;
+   a coder's folder is the worktree.
+5. **[auto]** `scripts/test-runs-web.py` (mock API, dark and light, 1200x820 and 700x500): the parked run's dot, header and Overview ("parked until HH:MM", Continue now, no Pause); a parked task's
+   reason as text, Continue and Drop post; a late limit, one without automatic continue and one without a time; the stack (order, base, commits, commands, the worker's words as text, `Verified: not
+   stated`, a dependency that is not in the branch), Remove finished worktrees and what stayed. `test-workflows-web.py`: the worktree switch of the implementer step is saved as `isolation: worktree`.
+6. The owner (not verified: no real limit, coding agent or repository of his was used): run `implement-review` with `isolation: worktree` on a small repository; hit a real limit of a coding agent
+   and see the task parked with its time, then continued by itself; read the stack, run the printed commands yourself, press Remove finished worktrees and see only the clean ones go.
+
 ## S-window The main window with the system frame, the widget's drag, the one-time ticket (shell.md section 10)
 1. **[auto]** `appwin/ticket_tests.rs`: a ticket works once, is good for 30 s (an injected clock: just inside, expired at 30 s), a wrong, short, long or non-hex one uses up nothing, at most 8 are kept; only a loopback peer with no `Origin` or the daemon's own may exchange; over a real listener the token comes once, a foreign `Origin` is 403 and uses nothing up, a used ticket is 401 `ticket_refused` with the sentence, and neither the ticket nor the token is in any captured log line.
 2. **[auto]** `appwin/tests.rs`: the window's command line (with and without the systemd scope) holds `#ticket=<64 hex>` that redeems once and no `token=`; the start line prints no token; the KWin script sets `noBorder` false in full mode and true in compact; the Motif hint per mode; `custom_chrome_frame` false in the app profile, idempotent, other preferences kept; the frame geometry from `_NET_FRAME_EXTENTS`; the stored mode wins over the width after a restart and an older `window.json` still reads; `/api/ui/frame` refuses every drag in full and hidden mode and `maximize` everywhere.
