@@ -12,10 +12,20 @@ use super::*;
 use crate::web::fake::{Fake, Reply};
 use crate::web::Web;
 
-/// A "browser" that opens no window: it lives for `seconds`, as a window the owner closes.
-fn script_browser(dir: &Path, seconds: u32) -> String {
+/// The owner closes the window: the fake browser ends. The line waits in the pipe if it has not started reading yet.
+fn close_window(dir: &Path) {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(dir.join("close")).unwrap();
+    f.write_all(b"\n").unwrap();
+    std::mem::forget(f); // the pipe keeps the line while any end is open: it goes with the process
+}
+
+/// A "browser" that opens no window: it lives until the test calls `close_window`, as a window the owner closes.
+fn script_browser(dir: &Path) -> String {
     let path = dir.join("fake-browser.sh");
-    std::fs::write(&path, format!("#!/bin/sh\nsleep {seconds}\n")).unwrap();
+    let fifo = dir.join("close");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    std::fs::write(&path, format!("#!/bin/sh\nread _ < '{}'\n", fifo.display())).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path.display().to_string()
 }
@@ -36,7 +46,7 @@ fn reader_with(data: &Path, bin: Option<String>, egress: Arc<dyn crate::web::gua
 async fn the_window_is_one_at_a_time_and_the_host_is_warmed_when_it_closes() {
     let data = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let reader = reader_with(data.path(), Some(script_browser(tools.path(), 2)), Arc::new(crate::web::guard::Unchecked));
+    let reader = reader_with(data.path(), Some(script_browser(tools.path())), Arc::new(crate::web::guard::Unchecked));
     for bad in ["http://127.0.0.1:7878/", "http://localhost/", "ftp://example.com/", "https://u:p@example.com/", "not a url", ""] {
         assert!(matches!(reader.open_window(bad).await, Err(ManageError::Bad(_))), "{bad:?}");
     }
@@ -47,6 +57,7 @@ async fn the_window_is_one_at_a_time_and_the_host_is_warmed_when_it_closes() {
     assert_eq!(reader.render("https://news.example.com/").await, Err(ReaderError::WindowOpen), "the profile is in use");
     assert!(matches!(reader.forget("news.example.com").await, Err(ManageError::Busy(_))));
     assert!(matches!(reader.clear_profile().await, Err(ManageError::Busy(_))));
+    close_window(tools.path());
     until("the window closed", || !reader.window.lock().unwrap().is_some()).await;
     until("the host was saved", || !reader.sites.list().is_empty()).await;
     let status = reader.status().await;
@@ -58,7 +69,7 @@ async fn the_window_is_one_at_a_time_and_the_host_is_warmed_when_it_closes() {
 async fn the_window_is_refused_while_a_page_is_read_and_without_a_browser() {
     let data = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let reader = reader_with(data.path(), Some(script_browser(tools.path(), 1)), Arc::new(crate::web::guard::Unchecked));
+    let reader = reader_with(data.path(), Some(script_browser(tools.path())), Arc::new(crate::web::guard::Unchecked));
     let reading = reader.state.lock().await;
     assert!(matches!(reader.open_window("https://news.example.com/").await, Err(ManageError::Busy(why)) if why.contains("being read")));
     assert!(matches!(reader.forget("news.example.com").await, Err(ManageError::Busy(_))));
@@ -86,7 +97,7 @@ async fn the_routes_answer_with_their_codes() {
     use crate::web::reader::http;
     let data = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let reader = reader_with(data.path(), Some(script_browser(tools.path(), 1)), Arc::new(crate::web::guard::Unchecked));
+    let reader = reader_with(data.path(), Some(script_browser(tools.path())), Arc::new(crate::web::guard::Unchecked));
     let web = Web::with(Arc::new(std::sync::OnceLock::new()), Arc::new(crate::web::fake::MemoryKeys::default()), Arc::new(crate::web::guard::Unchecked), crate::web::Engines::default()).with_reader(reader.clone());
     let code = |r: crate::server::ApiResult<serde_json::Value>| r.err().map(|e| (e.0.as_u16(), e.1));
     assert_eq!(code(http::open_window(&web, json!({"url": "http://169.254.169.254/"})).await), Some((400, "invalid_input")));
@@ -95,6 +106,7 @@ async fn the_routes_answer_with_their_codes() {
     assert_eq!(code(http::open_window(&web, json!({"url": "https://news.example.com/"})).await), Some((409, "busy")));
     let status = http::status(&web).await.ok().unwrap();
     assert_eq!((status["enabled"].clone(), status["windowOpen"].clone()), (json!(true), json!(true)));
+    close_window(tools.path());
     until("closed", || reader.window.lock().unwrap().is_none()).await;
     let bare = Web::with(Arc::new(std::sync::OnceLock::new()), Arc::new(crate::web::fake::MemoryKeys::default()), Arc::new(crate::web::guard::Unchecked), crate::web::Engines::default());
     assert_eq!(code(http::status(&bare).await), Some((404, "not_found")));
