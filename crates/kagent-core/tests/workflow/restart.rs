@@ -28,7 +28,7 @@ async fn a_run_that_was_planning_comes_back_paused_and_continues_on_request() {
     let w = wf().await;
     w.model.script("Plan: build the thing", vec![Step::Hold, plan(&[("T1", &[], &[])])]);
     let id = w.start("plan-implement-review", "build the thing").await.id;
-    until(10, "the planner runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Plan: build the thing", 1, 1).await;
     let second = restarted(&w);
     let run = second.get(&id).unwrap();
     assert_eq!((run.state, run.reason.as_str()), (RunState::Paused, "the daemon restarted"));
@@ -62,7 +62,7 @@ async fn a_task_that_was_implementing_or_in_review_starts_that_stage_again() {
     w.model.script("Review T1: Title T1", vec![pass()]);
     let id = plan_ready(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
     let second = restarted(&w);
     assert_eq!((second.get(&id).unwrap().state, second.get(&id).unwrap().tasks[0].state), (RunState::Paused, TaskState::Implementing));
     w.engine.stop_run(&id).await.unwrap();
@@ -78,7 +78,7 @@ async fn a_task_that_was_implementing_or_in_review_starts_that_stage_again() {
     let id = plan_ready(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
     w.until_task(&id, "T1", TaskState::InReview).await;
-    until(10, "the reviewer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Review T1: Title T1", 1, 1).await;
     let second = restarted(&w);
     assert_eq!(second.get(&id).unwrap().tasks[0].state, TaskState::InReview);
     w.engine.stop_run(&id).await.unwrap();

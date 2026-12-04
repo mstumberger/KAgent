@@ -53,7 +53,7 @@ async fn parallel_tasks_work_in_their_own_worktrees_and_the_report_lists_the_bra
     w.model.script("Implement T2: Title T2", vec![gate(&r2, REPORT)]);
     pass_all(&w, &["T1", "T2"]);
     let id = w.start("iso", "two things").await.id;
-    until(10, "both worktrees", || w.run(&id).tasks.len() == 2 && w.run(&id).tasks.iter().all(|t| t.worktree.is_some()) && w.running_workers(&id) == 2).await;
+    until(10, "both worktrees", || w.run(&id).tasks.len() == 2 && w.run(&id).tasks.iter().all(|t| t.worktree.is_some()) && w.running_workers(&id) == 2 && ["T1", "T2"].iter().all(|t| w.model.of(&format!("Implement {t}: Title {t}")).len() == 1)).await;
     let run = w.run(&id);
     let (t1, t2) = (run.tasks[0].worktree.clone().unwrap(), run.tasks[1].worktree.clone().unwrap());
     let project = std::fs::canonicalize(&w.project).unwrap();

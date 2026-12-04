@@ -21,7 +21,8 @@ async fn working(w: &Wf, origin: Option<&str>, script: Vec<Step>) -> (String, St
     w.until_state(&id, RunState::AwaitingApproval).await;
     w.engine.approve_plan(&id, None).unwrap();
     w.until_task(&id, "T1", TaskState::Implementing).await;
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
+    until(10, "the implementer's record", || !w.run(&id).tasks[0].workers.is_empty()).await;
     let session = w.session_of(&id, "T1", "implementer");
     (id, session)
 }
@@ -179,7 +180,8 @@ async fn a_planner_may_ask_three_questions_and_then_must_plan() {
     let w = wf().await;
     w.model.script("Plan: build the thing", vec![Step::Hold]);
     let id = w.start("plan-only", "build the thing").await.id;
-    until(10, "the planner runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Plan: build the thing", 1, 1).await;
+    until(10, "the planner's session", || w.run(&id).planner_session.is_some()).await;
     let session = w.run(&id).planner_session.clone().unwrap();
     let cancel = CancellationToken::new();
     for n in 0..3 {

@@ -206,7 +206,7 @@ async fn a_paused_or_stopped_run_takes_no_retry_and_a_dropped_dependency_stays_b
 async fn a_restart_in_the_middle_of_an_attempt_cuts_it_and_continue_opens_the_next() {
     let w = wf().await;
     let id = one_task(&w, vec![Step::Hold, say("report 2")], vec![pass()]).await;
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, IMPL, 1, 1).await;
     let second = restarted(&w);
     let t = second.get(&id).unwrap().task("T1").unwrap().clone();
     assert_eq!(second.get(&id).unwrap().state, RunState::Paused);
