@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { Run } from "./api";
 import { runsApi, errorMessage } from "./api";
-import { activeStep, runWord } from "./model";
+import { activeStep, runWord, when } from "./model";
+import Stack from "./Stack";
 
 export default function Overview({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
@@ -24,13 +25,14 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
     <div className="rn-overview">
       <div className="rn-actions">
         {live && <button type="button" onClick={() => act(() => runsApi.pause(run.id))}>Pause</button>}
-        {run.state === "paused" && <button type="button" className="primary" onClick={() => act(() => runsApi.resume(run.id))}>Continue</button>}
+        {(run.state === "paused" || run.state === "parked") && <button type="button" className="primary" onClick={() => act(() => runsApi.resume(run.id))}>{run.state === "parked" ? "Continue now" : "Continue"}</button>}
         {!(run.state === "done" || run.state === "failed" || run.state === "stopped") && (
           <button type="button" className="danger" onClick={() => act(() => runsApi.stop(run.id))}>Stop run</button>
         )}
       </div>
       <p className="rn-state">
         <strong>{runWord(run.state)}</strong>
+        {run.state === "parked" && run.parkedUntil && <span> until {when(run.parkedUntil)}</span>}
         {run.reason && <span> ({run.reason})</span>}
       </p>
       <h3>Goal</h3>
@@ -51,6 +53,7 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
           </li>
         ))}
       </ol>
+      <Stack run={run} onError={onError} onChanged={onChanged} />
       {run.report && (
         <>
           <h3>Report</h3>

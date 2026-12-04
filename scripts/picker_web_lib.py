@@ -266,12 +266,12 @@ def runs_route(method, path, body):
              "createdAt": "2026-11-28T11:00:00Z", "updatedAt": "2026-11-28T11:00:00Z"}
         RUNS[r["id"]] = r
         return 201, r
-    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan)|/tasks/([^/]+)/(decision|diff)|/questions/([^/]+)/answer)?", path)
+    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan)|/tasks/([^/]+)/(decision|diff|continue)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
     if m:
         r = RUNS.get(m.group(1))
         if not r:
             return err(404, "not_found", f"no run '{m.group(1)}'")
-        if not m.group(2) and not m.group(3) and not m.group(5):
+        if not m.group(2) and not m.group(3) and not m.group(5) and not m.group(6):
             return 200, r
         if m.group(3) and m.group(4) == "diff":
             CALLS.append(f"GET {path}")
@@ -281,7 +281,29 @@ def runs_route(method, path, body):
         if CFG.get("run_refuse"):
             return err(409, "conflict", CFG["run_refuse"])
         what = m.group(2)
-        if what == "stop":
+        if m.group(6):
+            # The owner removes finished worktrees (workflows.md section 13.7): CFG["run_cleanup"] says which stay and why.
+            kept = CFG.get("run_cleanup", {})
+            removed = []
+            for e in r.get("stack", []):
+                if e["task"] in kept or e["worktreeState"] == "removed":
+                    continue
+                e["worktreeState"] = "removed"
+                removed.append({"task": e["task"], "path": e["worktree"]})
+            return 200, {"removed": removed, "kept": [{"task": k, "path": "", "why": w} for k, w in kept.items()]}
+        if m.group(4) == "continue":
+            t = next(x for x in r["tasks"] if x["id"] == m.group(3))
+            if t["state"] != "parked":
+                return err(409, "conflict", f"task {t['id']} is not parked")
+            t["state"] = (t.get("park") or {}).get("stage", "implementing")
+            t["park"] = None
+            r["state"] = "working"
+        elif what == "continue" and r["state"] == "parked":
+            for t in r["tasks"]:
+                if t["state"] == "parked":
+                    t["state"], t["park"] = (t.get("park") or {}).get("stage", "implementing"), None
+            r["state"] = "working"
+        elif what == "stop":
             r["state"] = "stopped"
         elif what == "pause":
             r["state"] = "paused"
