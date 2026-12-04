@@ -217,7 +217,7 @@ impl Background {
         let Some(dir) = self.0.dir.lock().unwrap().clone() else {
             return Err("background tasks are not available: their output folder is not set".into());
         };
-        let reserved = self.0.running.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < MAX_RUNNING).then_some(n + 1));
+        let reserved = self.0.running.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < MAX_RUNNING).then_some(n + 1));
         if reserved.is_err() {
             return Err(format!("too many background tasks: {MAX_RUNNING} are running. Stop one with task_stop, or wait for one to end"));
         }
