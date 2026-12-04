@@ -4728,3 +4728,32 @@ Spec first (sections 14 and 15, `usage.md` section 16), then the counting, the a
   `kagentd coders::tests::a_timeout_kills_the_group...` fail under load in the full run and pass alone. `scripts/test-runs-web.py` 141 -> 167, `test-workflows-web.py` 79, `test-shell-web.py` 128, fresh build,
   ports 18902 and 9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
 
+### 2026-12-04 - Test isolation: no suite on the owner's port or folders, a test daemon cannot reach the owner's tray, bus name or window
+
+Asked after the owner's `kagentd.service` stopped on 2026-12-04 at 10:35:22 with `kagentd::tray: tray: quit`, while build agents ran suites in two checkouts.
+
+- **What the journal shows**: at 10:35:06 the scope of the owner's window (`run-p3456826` "KAgent window", Chromium, up since 2026-12-03 13:36) ended; 16 s later `tray: quit`, `shutdown requested`,
+  `kagentd stopped`, and kded6 unregistered `org.kde.StatusNotifierItem-1317815-1`. No other kagentd wrote to the journal, no test browser started between 10:30 and 10:39, nothing else of KDE.
+- **How a quit can arrive**: `tray: quit` is logged only by `Action::Quit` (`tray.rs`), sent only by the "Quit KAgent" menu item: a DBusMenu `Event` to that daemon's own item
+  (`org.kde.StatusNotifierItem-<pid>-<n>`, unique per process, so a second daemon cannot take or reuse it). A SIGTERM logs `shutdown requested` without `tray: quit`. Nothing in the repository sends a
+  DBusMenu event, `pkill`s or `killall`s; no HTTP route quits the daemon; KRunner's `stop` stops tasks only. Conclusion: the Quit was a click in the tray menu (the owner's, most likely after his
+  window vanished); what closed the window 16 s before cannot be told from the journal, but a test daemon could do it (below).
+- **Found and fixed (safety)**: (1) the window was found and driven by the class `kagent-app` of ANY daemon: a test daemon that hid or closed "its" window ran the KWin close script (all
+  `kagent-app` windows) or `wmctrl -c` on the owner's window. A daemon under `KAGENT_HOME` now has the class `kagent-app-test-<pid>` (`instance.rs`), so every script and lookup finds only its own;
+  (2) every daemon on KDE claimed `org.kagent.KRunner`, so a test daemon took the owner's Alt+Space while his daemon was down: not under `KAGENT_HOME`; (3) the tray was off only with `KAGENT_NO_TRAY`:
+  now also off under `KAGENT_HOME` (a second icon with its own Quit next to the owner's).
+- **Suites on 7878**: `picker_web_lib.py` started its test daemon without `KAGENT_PORT`, and a daemon under `KAGENT_HOME` without it listens on 7878; when 7878 was taken it fell back to the stand-in.
+  Nothing in the page needs 7878: the page is served by the mock and talks to its own origin; the mock forwards what it does not answer to `DAEMON`. Now `DAEMON_PORT` is a free port
+  (`KAGENT_TEST_DAEMON_PORT` names one), a test daemon always runs (the stand-in only with `KAGENT_TEST_STUB=1`), and `daemon_lib.test_env(home, port)` refuses port 7878 and a home that is not a folder
+  inside a temporary folder (`daemon_lib.Refused`). Same for `test-picker-web.py`, `test-calendar-web.py`, `test-pipeline.py` (7878, and a machine-wide `pgrep kagentd`), `test-live.py` (7878 by default,
+  `pgrep kagentd`), `smoke-api.sh` (7878), `test-agent-cli.py` (no guard). The cleanup checks look at the pid the script started, not at every kagentd. `scripts/test-daemon-guard.py` (13 checks) proves the refusals.
+- **Unit tests and the owner's folders**: 108 `kagentd` unit tests resolved `Paths::resolve()` without `KAGENT_HOME`, i.e. `~/.config/kagent` and `~/.local/share/kagent` (reads only, as far as the
+  run shows: nothing of the owner's changed today). In a test build that is now `<tmp>/kagent-unit-<pid>`; `a_bad_call_is_a_clear_error` asks for KAgent's own settings file where the daemon keeps it.
+- **Not changed**: a daemon under `KAGENT_HOME` without `KAGENT_PORT` still listens on 7878 (a hand-run second instance); the suites never start one that way any more. `test-launchers.sh` uses fixed
+  ports 18977/18978 and stand-ins; the 7878 in it is the text of an old menu entry.
+- **Counts**: `cargo test --workspace` (warnings as errors) 2922 -> 2926 passed, 0 failed (one earlier full run had
+  `local_models::tests_runtime::a_server_a_crashed_daemon_left_is_stopped_at_the_next_start` fail under load; it passes alone, three times, and in the next full run). Fresh UI build, ports
+  18952/9452, `ss -ltn` showed nothing on 7878 before and after each: `test-tracker-web.py` 137, `test-shell-web.py` 129, `test-sidebar-web.py` 174, `test-runs-web.py` 167,
+  `test-daemon-isolation.py` 4, `test-launchers.sh` 15, `test-live.py` 52, `test-pipeline.py` 25 (it used to skip whenever any kagentd ran), `test-daemon-guard.py` 13; `cargo check --release -p kagentd` clean.
+- **Not verified**: the tray, KRunner and window changes on the real Plasma desktop (no test daemon was started with a display on purpose); `smoke-api.sh` was not run
+  (it needs a real Ollama model); who clicked Quit.

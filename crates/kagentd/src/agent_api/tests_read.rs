@@ -93,12 +93,14 @@ async fn a_call_that_changes_something_is_refused_and_nothing_runs_in_any_mode()
 async fn a_bad_call_is_a_clear_error() {
     let r = rig().await;
     let t = r.token("a");
+    // KAgent's own settings file, wherever this daemon keeps it (a unit test never resolves the owner's `~/.config/kagent`).
+    let own = crate::paths::Paths::resolve().settings().display().to_string();
     for (body, status, code) in [
         (json!({"tool": "nothing"}), 404, "not_found"),
         (json!({"tool": "system_info", "input": {"path": 5}}), 400, "invalid_input"),
         (json!({"tool": "system_info", "sessionId": "ui"}), 400, "invalid_input"),
         (json!({}), 400, "invalid_input"),
-        (json!({"tool": "read_file", "input": {"path": "~/.config/kagent/settings.json"}}), 403, "refused"),
+        (json!({"tool": "read_file", "input": {"path": own}}), 403, "refused"),
     ] {
         let (s, b) = r.post(&t, "/api/agent/call", body.clone()).await;
         assert_eq!((s, b["error"]["code"].as_str()), (status, Some(code)), "{body}: {b}");

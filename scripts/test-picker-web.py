@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """S41: the model picker in headless Chrome against a mocked API.
 
-A real kagentd (temporary KAGENT_HOME, port 7878) answers everything except the routes of the
+A real kagentd (temporary KAGENT_HOME, a free port of its own, never 7878) answers everything except the routes of the
 picker (GET /api/state, GET /api/models, GET /api/providers and the session routes), which a small
 proxy mocks in memory: no provider is ever reached. Screenshots go to /tmp/kagent-s41-shots/.
 Run from the repo root after `cargo build` and `npm run build` in web/."""
@@ -29,10 +29,8 @@ async def main():
         os.remove(f"{SHOTS}/{f}")
     reset()
     home = tempfile.mkdtemp(prefix="kagent-s41-web-")
-    env = daemon_lib.test_env(home)
-    # The owner's daemon on port 7878 is never started or stopped by a test: a stand-in answers instead (picker_web_lib.py).
-    STUB["on"] = port_busy()
-    proc = None if STUB["on"] else subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}/daemon.log", "wb"))
+    # A test daemon on a port and a home of its own, never the owner's 7878 (picker_web_lib.start_daemon, daemon_lib.guard).
+    proc = start_daemon(home)
     chrome = None
     results = {}
     try:

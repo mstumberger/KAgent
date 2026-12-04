@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """S45: the Calendar page in headless Chrome against a mocked API, in every connection state.
 
-A real kagentd (temporary KAGENT_HOME, port 7878) answers everything except the calendar and
+A real kagentd (temporary KAGENT_HOME, a free port of its own, never 7878) answers everything except the calendar and
 telegram routes, which a small proxy mocks: no Google host is ever reached. Screenshots go to
 /tmp/kagent-s45-shots/. Run from the repo root."""
 import asyncio, base64, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
@@ -13,8 +13,7 @@ ROOT = os.getcwd()
 DIST = os.environ.get("KAGENT_DIST") or f"{ROOT}/web/dist"
 SHOTS = "/tmp/kagent-s45-shots"
 PORT, CDP = int(os.environ.get("KAGENT_TEST_PORT", "18801")), int(os.environ.get("KAGENT_TEST_CDP", "9333"))
-from picker_web_lib import STUB, port_busy, stub  # noqa: E402
-DAEMON = "http://127.0.0.1:7878"
+from picker_web_lib import DAEMON, STUB, start_daemon, stub  # noqa: E402
 OWNER = "owner@example.com"
 MODE = {"name": "off", "paired": True, "hasKey": True, "opened": [], "calls": []}
 TOKEN = {"v": ""}
@@ -188,10 +187,8 @@ async def main():
     for f in os.listdir(SHOTS):
         os.remove(f"{SHOTS}/{f}")
     home = tempfile.mkdtemp(prefix="kagent-s45-web-")
-    env = daemon_lib.test_env(home)
-    # The owner's daemon on port 7878 is never started or stopped by a test: a stand-in answers instead (picker_web_lib.py).
-    STUB["on"] = port_busy()
-    proc = None if STUB["on"] else subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}/daemon.log", "wb"))
+    # A test daemon on a port and a home of its own, never the owner's 7878 (picker_web_lib.start_daemon, daemon_lib.guard).
+    proc = start_daemon(home)
     chrome = None
     results = {}
     try:

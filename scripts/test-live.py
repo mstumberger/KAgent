@@ -29,9 +29,9 @@ Checks (voice.md section 10):
 
 Usage: python3 scripts/test-live.py   (builds kagentd first; KAGENT_TEST_PORT=18902 runs the daemon there, the fakes on +100 and +101)
 
-The daemon needs port 7878: the script refuses to start when a kagentd process or a
-listener on 7878 exists, runs its own under a temporary KAGENT_HOME and stops it by
-its pid at the end.
+The test daemon gets a free port (never the owner's 7878; KAGENT_TEST_PORT picks one) and a
+temporary KAGENT_HOME, so the owner's daemon may run meanwhile; the script stops only the
+daemon it started, by its pid, at the end.
 """
 import asyncio, base64, datetime, json, os, shutil, struct, subprocess, sys, tempfile, threading, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,11 +39,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import websockets
 import daemon_lib
 
-# KAGENT_TEST_PORT moves the daemon off 7878 (the owner's own daemon may run there); the fake Gemini and the fake chat server follow it.
+# The daemon never runs on the owner's 7878 (daemon_lib.guard): KAGENT_TEST_PORT names its port, the fake Gemini and the fake chat
+# server follow it (+100, +101); without it all three are free ports.
 _PORT = os.environ.get("KAGENT_TEST_PORT")
-DAEMON_PORT = int(_PORT) if _PORT else 7878
-FAKE_PORT = DAEMON_PORT + 100 if _PORT else 18765
-CHAT_PORT = DAEMON_PORT + 101 if _PORT else 18766
+DAEMON_PORT = int(_PORT) if _PORT else daemon_lib.free_port()
+FAKE_PORT = DAEMON_PORT + 100 if _PORT else daemon_lib.free_port()
+CHAT_PORT = DAEMON_PORT + 101 if _PORT else daemon_lib.free_port()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXED = "**Your CPU** is at `42` degrees."  # what the chat model always answers
 SPOKEN = "Your CPU is at 42 degrees."  # the same, as speakable makes it
@@ -546,12 +547,11 @@ async def announce_scenario(files):
 
 async def main():
     subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], cwd=ROOT, check=True)
-    # On the default port any kagentd is the owner's; on a test port only a listener on the ports matters.
-    busy = "" if _PORT else subprocess.run(["pgrep", "-x", "kagentd"], capture_output=True, text=True).stdout.strip()
+    # Only a listener on this test's own ports matters: another kagentd on the machine (the owner's) is left alone.
     listening = subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
     taken = [p for p in (DAEMON_PORT, FAKE_PORT, CHAT_PORT) if f":{p} " in listening]
-    if busy or taken:
-        print(f"NOT STARTED: kagentd running (pid {busy})" if busy else "", f"ports in use: {taken}" if taken else "")
+    if taken:
+        print(f"NOT STARTED: ports in use: {taken}")
         return 3
     home = tempfile.mkdtemp(prefix="kagent-live-")
     files = tempfile.mkdtemp(prefix="kagent-live-files-")  # what the coding agent proposes to write: nothing is written
@@ -810,9 +810,9 @@ async def main():
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(files, ignore_errors=True)
     # Nothing of this test is left running.
-    left = "" if _PORT else subprocess.run(["pgrep", "-a", "-x", "kagentd"], capture_output=True, text=True).stdout.strip()
+    left = "" if daemon is None or daemon.poll() is not None else str(daemon.pid)
     listening = f":{DAEMON_PORT} " in subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
-    print(f"CLEANUP {'OK' if not left and not listening else 'FAILED'}: no kagentd process, nothing listens on {DAEMON_PORT}" if not left and not listening
+    print(f"CLEANUP {'OK' if not left and not listening else 'FAILED'}: the test daemon ended, nothing listens on {DAEMON_PORT}" if not left and not listening
           else f"CLEANUP FAILED: kagentd pid {left!r}, listening on {DAEMON_PORT}: {listening}")
     return 0 if ok and not left and not listening else 1
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """S42: the left sidebar and the projects in headless Chrome against a mocked API.
 
-A real kagentd (temporary KAGENT_HOME, port 7878) answers everything except the session routes, the
+A real kagentd (temporary KAGENT_HOME, a free port of its own, never 7878) answers everything except the session routes, the
 projects and a few fields of GET /api/state, which the proxy of picker_web_lib.py mocks in memory.
 Dark and light at 1200x820, then 700x500 (the drawer) and 340x460 (the widget); screenshots go to
 /tmp/kagent-s42-shots/. Run from the repo root after `cargo build` and `npm run build` in web/."""
