@@ -26,8 +26,11 @@ impl Agent {
         let (this, sid) = (self.clone(), session_id.to_string());
         tokio::spawn(async move {
             let via = input.via;
+            // The calls of the turn carry its session's folder (routes.md section 12.3): the provider layer applies the project's rule.
+            let project = state.meta.lock().await.project.clone();
             // The calls of the turn are counted under who started it (usage.md section 2).
-            let result = crate::model::CALL_SOURCE.scope(crate::model::CallSource::of_via(via), this.run_turn(&sid, &turn_id, input, &state, &cancel, &cell)).await;
+            let turn = crate::model::CALL_SOURCE.scope(crate::model::CallSource::of_via(via), this.run_turn(&sid, &turn_id, input, &state, &cancel, &cell));
+            let result = crate::model::CALL_PROJECT.scope(project, turn).await;
             // Hooks (hooks.md section 4): `Stop` after `TurnFinished`, not awaited: the turn
             // ends now; what the hooks add waits for a later turn.
             this.spawn_stop_hooks(&sid, &turn_id, via, result.status, result.error.clone());

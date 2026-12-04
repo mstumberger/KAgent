@@ -109,7 +109,9 @@ impl Agent {
         // The images of what is summarized become their descriptions, made now when there is none.
         let mut messages = messages.to_vec();
         self.imageless(session_id, &mut messages, brain, cancel).await;
-        let text = summarize(self.model.clone(), model_ref, old, &messages, cancel.clone()).await?;
+        // The summary request carries the session's folder (routes.md section 12.5): a compaction by hand runs outside a turn.
+        let project = state.meta.lock().await.project.clone();
+        let text = crate::model::CALL_PROJECT.scope(project, summarize(self.model.clone(), model_ref, old, &messages, cancel.clone())).await?;
         {
             let mut meta = state.meta.lock().await;
             let previous = (meta.summary.take(), meta.summary_upto.take());

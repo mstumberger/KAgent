@@ -56,6 +56,18 @@ pub fn current_source() -> CallSource {
     CALL_SOURCE.try_with(|s| *s).unwrap_or_default()
 }
 
+tokio::task_local! {
+    /// The project folder the model calls of the running task are made for (routes.md section 12.3): the provider layer refuses a
+    /// provider the project's rule does not allow. The turn sets it from its session's folder, and again around each request from the
+    /// folder read then (an inner scope wins); helpers outside a turn (a title, a compaction by hand) set it from their session.
+    pub static CALL_PROJECT: Option<String>;
+}
+
+/// The project of the calls made now, if any.
+pub fn current_project() -> Option<String> {
+    CALL_PROJECT.try_with(|p| p.clone()).ok().flatten().filter(|p| !p.trim().is_empty())
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelOptions {

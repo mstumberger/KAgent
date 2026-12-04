@@ -109,6 +109,10 @@ pub async fn change(access: &SessionsAccess, action: &str, input: &Value, listed
         },
         _ => return Ok(ToolOutput::error("`path` is a folder (a string), or empty for none")),
     };
+    // A provider rule (routes.md section 12.3): the agent does not take a conversation out from under its project's rule.
+    if let Some(words) = meta.project.as_deref().and_then(|p| agent.rule_of(p)) {
+        return Ok(ToolOutput::error(format!("{} is under the provider rule of {words}: the owner moves it on the sidebar", name_of(&meta))));
+    }
     if meta.project == target {
         return Ok(ToolOutput::error(match &target {
             Some(p) => format!("{} is already in {p}", name_of(&meta)),
@@ -264,6 +268,38 @@ mod tests {
         // An archived conversation stays where it is, as in the sidebar's menu.
         r.agent.set_archived(&id, true).await.unwrap();
         refused(&r.run(json!({"action": "move", "session": id, "path": folder})).await, "is archived");
+    }
+
+    /// routes.md section 12.3: a conversation under a provider rule is moved by the owner only.
+    struct LocalOnly(String);
+    impl crate::agent::project_rules::ProjectRules for LocalOnly {
+        fn model(&self, _: &str, _: &str) -> Option<String> {
+            None
+        }
+        fn coder(&self, _: &str, _: &str) -> Option<String> {
+            None
+        }
+        fn restricts(&self, project: &str) -> Option<String> {
+            project.starts_with(&self.0).then(|| "project acme allows only local providers".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn the_agent_does_not_take_a_conversation_out_from_under_its_projects_rule() {
+        let mut r = rig().await;
+        let folder = std::fs::canonicalize(r.folder.path()).unwrap().to_string_lossy().to_string();
+        r.agent.set_project_rules(Arc::new(LocalOnly(folder.clone())));
+        let id = r.session("Chat", SessionOrigin::Chat, None).await;
+        // Into the project: allowed (it only narrows where the conversation's requests go).
+        assert!(!r.run(json!({"action": "move", "session": id, "path": folder})).await.is_error);
+        let other = tempfile::tempdir().unwrap();
+        for path in [json!(""), json!(other.path().to_string_lossy())] {
+            refused(&r.run(json!({"action": "move", "session": id, "path": path})).await, "is under the provider rule of project acme allows only local providers: the owner moves it on the sidebar");
+        }
+        assert_eq!(r.meta(&id).await.project.as_deref(), Some(folder.as_str()), "still in the project");
+        // The owner can.
+        r.agent.set_project(&id, None).await.unwrap();
+        assert_eq!(r.meta(&id).await.project, None);
     }
 
     #[tokio::test]
