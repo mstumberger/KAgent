@@ -222,6 +222,26 @@ async fn what_lets_a_frame_leave_the_machine_is_changed_on_the_screen_only() {
     assert_eq!(h.settings().screen_watch_config().every_sec, 20);
 }
 
+/// Security (footprint.md section 7.1): the caps of the growth sweep, the keep-alive and the battery switch are the owner's. A cap the
+/// agent could set to its liking would wipe a cache of its choosing; the tool may READ them.
+#[tokio::test]
+async fn the_caps_of_the_sweep_the_keep_alive_and_the_battery_switch_are_the_owners() {
+    let h = host();
+    let t = tool(&h);
+    let before = h.settings();
+    for (key, value) in [("footprint.screenshotDays", json!(1)), ("footprint.cacheMaxMb", json!(10)), ("footprint.logsMaxMb", json!(5)), ("footprint.imageDays", json!(1)), ("footprint.taskOutDays", json!(1)), ("footprint.sweepHours", json!(1)), ("footprint.auditRotateMb", json!(1)), ("footprint.keepAliveMinutes", json!(240)), ("footprint.unloadIdle", json!(false)), ("footprint.batterySaver", json!(false))] {
+        assert!(keys::is_protected(key), "{key}");
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+    }
+    // The whole section in one patch is refused too, and nothing changed.
+    let out = run(&t, json!({"action": "set", "changes": {"footprint": {"screenshotDays": 1}}})).await;
+    assert!(out.is_error, "{}", out.content);
+    assert_eq!(h.settings(), before);
+    let got = run(&t, json!({"action": "get", "key": "footprint.screenshotDays"})).await;
+    assert!(!got.is_error && got.content.contains('7'), "the agent may read a cap: {}", got.content);
+}
+
 #[tokio::test]
 async fn an_unknown_key_suggests_the_three_nearest() {
     let h = host();

@@ -65,6 +65,8 @@ mod secrets;
 mod sections;
 mod disk_api;
 mod footprint_api;
+mod footprint_growth;
+mod footprint_settings;
 mod health_api;
 mod health_weekly;
 mod sentinel;
@@ -149,6 +151,9 @@ pub struct AppState {
     pub agent_api: Arc<agent_api::AgentApi>,
     /// The screen watch (screen-watch.md): the one watch, its tool and its routes.
     pub screen_watch: Arc<screen_watch::ScreenWatch>,
+    /// The growth sweep (footprint.md section 7.2) and the audit log it seals by size.
+    pub growth: Arc<footprint_growth::Growth>,
+    pub audit: Arc<kagent_core::audit::AuditLog>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
     pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
@@ -698,6 +703,8 @@ async fn run() -> anyhow::Result<()> {
         tickets,
         runs,
         screen_watch,
+        growth: footprint_growth::Growth::new(paths.data.clone(), settings_arc.clone()),
+        audit: audit.clone(),
         tracker,
         skills: skills.clone(),
         memory,
@@ -760,6 +767,8 @@ async fn run() -> anyhow::Result<()> {
             }
         });
     }
+    footprint_growth::after_settings(&state);
+    footprint_growth::start(&state);
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();
     let coders_on_exit = state.coders.clone();
