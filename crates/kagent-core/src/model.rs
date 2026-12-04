@@ -63,6 +63,15 @@ tokio::task_local! {
     pub static CALL_PROJECT: Option<String>;
 }
 
+/// The start of the sentence of a request a project's provider rule refused (routes.md section 12.5).
+pub const NOT_SENT: &str = "not sent: ";
+
+/// Whether an error is a refusal by a project's provider rule: never a provider's failure, so it is neither retried, compacted, cooled
+/// down nor moved to the next entry of a route (the walk left the refused entries out already).
+pub fn is_rule_refusal(error: &str) -> bool {
+    error.contains("not sent: project ") || error.contains("not sent: the project rules")
+}
+
 /// The project of the calls made now, if any.
 pub fn current_project() -> Option<String> {
     CALL_PROJECT.try_with(|p| p.clone()).ok().flatten().filter(|p| !p.trim().is_empty())

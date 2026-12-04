@@ -97,3 +97,17 @@ async fn a_subagent_carries_the_folder_of_the_session_that_started_it() {
     r.agent.wait_idle(&view.id).await;
     assert_eq!(r.model.projects.lock().unwrap().first().cloned().flatten().as_deref(), Some("/w/acme"));
 }
+
+#[tokio::test]
+async fn a_refusal_by_the_rule_ends_the_turn_and_is_never_read_as_a_busy_provider() {
+    // routes.md section 12.6: the sentence holds an address whose port looks like a 503; it is not retried, compacted or moved on.
+    let refusal = "not sent: project acme allows only local providers; m is at R (http://remote.test:50329/v1)";
+    let mut cfg = config();
+    cfg.fallback_model_ref = "fake::fallback".into();
+    let r = rig_with(ScriptedModel::scripted(vec![Err(refusal.into()), text("from the fallback")]), Arc::new(Mutex::new(Spans::default())), cfg).await;
+    r.agent.send(&r.session, "hello".into(), Via::Text).await.unwrap();
+    let end = r.agent.wait_idle(&r.session).await;
+    assert_eq!(end.error.as_deref(), Some(refusal));
+    assert_eq!(r.model.model_refs.lock().unwrap().len(), 1, "no fallback, no compaction, no retry");
+    assert!(kagent_core::model::is_rule_refusal(refusal) && !kagent_core::model::is_rule_refusal("provider error 503: busy"));
+}

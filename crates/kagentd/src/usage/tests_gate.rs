@@ -63,7 +63,7 @@ impl Rig {
     }
 
     fn walk(&self, model: &str, fallback: &str, unattended: bool) -> kagent_core::agent::routes::Walk {
-        self.book.walk(&WalkAsk { session_id: "s", turn_id: "t", model_ref: model, fallback_ref: fallback, unattended })
+        self.book.walk(&WalkAsk { session_id: "s", turn_id: "t", model_ref: model, fallback_ref: fallback, unattended, project: None })
     }
 
     fn refs(&self, unattended: bool) -> Vec<String> {

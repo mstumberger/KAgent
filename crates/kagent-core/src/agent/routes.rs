@@ -27,6 +27,8 @@ pub struct WalkAsk<'a> {
     pub fallback_ref: &'a str,
     /// A task, a workflow run or a subagent: the reserve applies (routes.md section 6.2).
     pub unattended: bool,
+    /// The folder the turn is for (routes.md section 12.6): an entry its provider rule refuses is left out.
+    pub project: Option<&'a str>,
 }
 
 /// The models a turn may use now, in order.
@@ -85,7 +87,9 @@ impl Agent {
             return Ok(old.into_iter().collect());
         };
         let unattended = matches!(crate::model::current_source(), crate::model::CallSource::Task | crate::model::CallSource::Subagent);
-        let walk = routes.walk(&WalkAsk { session_id, turn_id, model_ref: &config.model_ref, fallback_ref: &config.fallback_model_ref, unattended });
+        // The turn's folder (its scope, set from the session when the turn started).
+        let project = crate::model::current_project();
+        let walk = routes.walk(&WalkAsk { session_id, turn_id, model_ref: &config.model_ref, fallback_ref: &config.fallback_model_ref, unattended, project: project.as_deref() });
         let mut steps: VecDeque<RouteStep> = walk.steps.into();
         let Some(first) = steps.pop_front() else {
             // Nothing a route could say: the config as it is (the request fails with its own error).
