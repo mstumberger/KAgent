@@ -202,10 +202,10 @@ Does **not** protect against (said on the page, not only here):
 - **The memory store** is covered by its memories' projects (`memory.md` section 12): a memory keeps the project of the turn that
   wrote it, its vector is made only by an embedding model the rule allows, and it is recalled only into turns whose models the rule
   allows. A memory saved before that has no project and is not covered.
-- **Content of a project used in another conversation** other than a memory: a conversation of the project read with the `sessions`
-  tool or found by `session_search` from another conversation, a skill the agent wrote in the project's turn (the skills index is in
-  every prompt), the project's tickets read from another project's turn, the titles of its conversations in a `sessions` list. They
-  reach the other conversation's model under that conversation's rule, not this one's (12.10).
+- **Content of a project used in another conversation** is covered for its conversations (the `sessions` tool and `session_search`),
+  the skills the agent wrote in its turns and its tickets, as for its memories (12.11). Still not covered: a workflow run's status and
+  its workers' questions read from another conversation, the names in the scorecard and the time tool, the owner's screen and page
+  (`screen`, `ui snapshot`), and KAgent's data folder read with the file tools or the shell (12.11.3).
 - A provider the rule allows that misbehaves (keeps or trains on what it gets): the rule chooses providers, it does not judge them.
 - Content the owner pastes into a conversation that has no project: such a conversation carries none (12.3).
 - What was sent before a rule was set or before a conversation moved into a project stays sent.
@@ -286,6 +286,7 @@ refused ("the project rules cannot be read"); a request with no project is not a
 | Memory search inside a turn | the embedding of the query carries the turn's project; a refused embedder is not asked and the keyword hits stand |
 | Memory vectors made in the background (after a save, a model change, a rebuild) | each memory's request carries the memory's project (`memory.md` section 12.2); a refused one is not sent, the memory stays saved and is marked "not embedded" |
 | A memory recalled into another turn (the prompt, `memory_search`, `memory_get`, the live voice context) | the recall filter (`memory.md` section 12.3): only into turns whose models the memory's rule allows; fails closed. The provider layer cannot do it: it checks the turn's project |
+| A conversation, a skill or a ticket of a project given to another turn (`sessions`, `session_search`, the skills index, `load_skill`, a `/skill` message, `tickets list`) | the same decision as recall (12.11): left out, or answered as one that does not exist; fails closed |
 | `web_search`, `web_fetch`, MCP at an address, Telegram, media tools, the live voice model | **not covered** (12.1) |
 | Training's teacher model (`training.md`) | carries no project (a skill, not a project); not covered |
 | The provider's Test button on the Models page | the owner's own request, no project |
@@ -333,7 +334,9 @@ in a select, then for the chosen folder:
 - "Not covered by this rule" (12.1): web search and fetch (the query, the URL), MCP servers at an address (tool arguments), Telegram (the
   messages), the media tools (prompts and files), the live voice model, the project's content used in another conversation (12.1),
   coding agents not allowed above;
-- the line "Memories of this project are recalled only into conversations whose models this rule allows" (`memory.md` section 12.3);
+- the line "Memories of this project are recalled only into conversations whose models this rule allows" (`memory.md` section 12.3),
+  and under it the line "Also given to another conversation only where this rule allows its models: this project's conversations
+  (the sessions tool and session_search), the skills the agent wrote in it, its tickets." (12.11);
 - "Refused now": the Brain's current model and the workflow definitions whose workers would be refused, each with the sentence;
 - the line "Applies to runs and conversations of this project; a conversation with no project is not restricted. What was sent before
   stays sent."
@@ -355,5 +358,90 @@ plan gate's refused worker and the chat's refusal block, dark, light and narrow.
 ### 12.10 Not built
 
 Rules per file or per folder inside a project beyond the deepest-rule match; redaction; blocking `web_search`, `web_fetch`, MCP,
-Telegram or the media tools under a rule; a rule that follows content copied out of a project into another conversation (the
-`sessions` tool, `session_search`, skills, tickets and titles of 12.1; memories are covered, `memory.md` section 12); a default rule other than `any` (the owner's decision 9: a default of local only would stop every current project).
+Telegram or the media tools under a rule; the doors left open in 12.11.3; a default rule other than `any` (the owner's decision 9: a
+default of local only would stop every current project).
+
+### 12.11 A project's rule covers its conversations, skills and tickets in other turns (v0.0.3, security work, the second follow-up)
+
+The provider layer checks the **turn's** project. Content that belongs to project acme and is given to a turn of another project, or
+of none, leaves through that turn's models, whatever acme's rule says. Memories were the first such content (`memory.md` section 12.3);
+this section closes the others with the **same decision**.
+
+**The decision** (`kagent_core::content_rule::ContentRules::may_receive`, the one function every door below and the memory recall
+call): content that carries project P may be given to a turn of scope S (S: the turn's project and every model its text may reach,
+`memory.md` 12.3) when
+
+1. it carries no project, or P is the turn's own project folder (the turn's requests are checked under that same rule); else
+2. with a scope: P's rule allows every model of S that the turn's own rule does not refuse (`ProviderStore::content_may_reach`);
+3. without a scope (a call outside a turn, the live voice model, an outside agent through the MCP server): P has no rule other than
+   `any`;
+4. rules that cannot be read, no rules installed, or no model of S that resolves: no.
+
+The scope is recorded by the daemon at the start of every turn (chat, voice pipeline, a task, Telegram, a subagent, a workflow
+worker: all are turns). A tool call of the **live voice model** or of an **outside agent** is made with no scope (a task-local flag set
+around the call in `Agent::execute_call_from`), so a stale scope of the session's last pipeline turn is never used for it: those models
+are not providers a rule names, and they get nothing of a restricting project. The model is never told what was left out: no count, no
+"withheld", no project name. Origins without a model (the owner's page and its API) are not restricted.
+
+#### 12.11.1 Every kind of content and how it follows the rule
+
+| Content | Carries | Where it is given to a turn | How the rule applies |
+|---|---|---|---|
+| A memory | `project:` of the turn that saved it (`memory.md` 12.1) | the prompt's related memories, `memory_search`, `memory_get`, the live voice context | left out; `memory_get` answers as for a memory that does not exist (`memory.md` 12.3) |
+| A conversation (its title, messages, head) | `SessionMeta.project` | `sessions list` | left out of the list; the "N more" line counts only what is listed |
+| | | `sessions read`, `export`, `archive`, `move` by the agent | the same answer as for an id that does not exist ("no session <id> (see sessions list)", or the archive/move sentence for an unknown id): the conversations are filtered before the id is looked up, so it is the same branch |
+| | | `session_search` | its file is skipped before it is read: no hit, no title, no snippet |
+| A skill the agent wrote | the project of the turn that saved it, in `<config>/skill-projects.json` (skills.md section 13) | the skills index of every prompt (and its "Also available" names), `load_skill` (and the names its error lists), a message that starts with `/<skill>` | left out of the index; `load_skill` answers as for an unknown name; `/<skill>` is sent as plain text, as for an unknown skill |
+| | | `skill_save` over it, `skill_delete` of it | `skill_delete` answers as for an unknown name; `skill_save` of that name is refused as "belongs to another project" (skills.md 13) |
+| A skill the owner wrote or imported, a bundled skill | nothing | everywhere | not restricted, as before |
+| A ticket | its project (`tickets.md` section 2); the Inbox none | `tickets list` with `all_projects` | left out, and not counted in "(N more)"; the turn's own project and the Inbox always |
+| | | `tickets update`, `close` | already answered "no ticket <key>" for a ticket of another project (unchanged) |
+| A run of a workflow | the run's project | `workflow_status`, the mailbox | **not covered** (12.11.3) |
+
+#### 12.11.2 The doors that were searched for, and their classification
+
+Every tool or prompt source that reads one conversation's text into another turn:
+
+| Door | Where | Classification |
+|---|---|---|
+| `sessions list`, `read`, `export` | `kagent-core/src/tools/sessions.rs` (`call`) | closed here |
+| `sessions archive`, `move` (the title is in their answers; an id is an oracle) | `kagent-core/src/tools/sessions_edit.rs` (`change`) | closed here (they get the filtered list) |
+| `session_search` | `kagentd/src/memory/session_search.rs` (`search`, `scan`) | closed here |
+| The skills index in the prompt | `kagentd/src/turn_config.rs` (`skills_index`), `kagentd/src/skills.rs` (`index`) | closed here |
+| `load_skill` and the names in its error | `kagent-core/src/skills/tool.rs` | closed here |
+| A `/<skill>` message | `kagentd/src/api.rs` (`post_message`), `kagentd/src/skills.rs` (`turn_opts`) | closed here: the scope is computed from the conversation's folder and model before the turn |
+| `skill_save`, `skill_delete` | `kagent-core/src/skills/author.rs` | closed here |
+| `tickets list all_projects` | `kagentd/src/tickets/tool.rs` (`list`) | closed here |
+| `tickets update`, `close` of another project's key | `kagentd/src/tickets/tool.rs` (`update`) | same rule applies and was closed before ("no ticket <key>") |
+| Memories | `kagentd/src/memory/` | same rule applies and is closed (`memory.md` 12.3); now through the shared decision |
+| A tool call of the live voice model or of an outside agent with a stale scope | `kagent-core/src/agent/calls.rs` (`execute_call_from`) | closed here (no scope for those calls) |
+| The digest of a session | `kagent-core/src/session.rs` (`digest`): read for the session's own live voice context and for a subagent or coder of the same session | not a door: the same conversation and project (the live voice model itself is not covered, 12.1) |
+| Artifacts and images | `SessionStore::artifact_file(session, id)`, `image_file(session, id)` | not a door: looked up in the calling session only |
+| Subagents' results, `agent_wait`, `agent_list` | `kagent-core/src/agent/children/` | not a door: a child carries its parent's folder |
+| The importer of other agents' sessions | `kagentd/src/import/` | not a door of its own: the owner's action; the conversations it makes are sessions and follow this section |
+| Exports by the owner (the page) | `kagentd/src/api.rs` | not restricted: no model |
+| The agent API and its MCP server | `kagentd/src/agent_api/allow.rs` (`NEVER`) | not a door: `sessions`, `session_search`, `tickets`, `load_skill`, `skill_save`, `skill_delete` and the memory tools are refused there |
+| `workflow_status` (a run by id, or every run when the conversation has no project) and the questions and reports of a run's workers reaching the session that started it | `kagent-core/src/tools/workflow.rs` (`WorkflowStatus::call`), the workflow engine | **left open**: the workflow engine is out of this work; titles, task titles and questions of a ruled project's run can reach a conversation of another project. To close next with the same decision |
+| The time tool's "By project" and "By ticket" | `kagentd/src/tracker/tool.rs` | **left open**, low: project names, ticket keys and durations, no titles or text |
+| `list_changes` | `kagent-core/src/tools/undo.rs` | **left open**, low: the journal's one-line summaries (a path that was edited) |
+| The scorecard of workflows | `workflow_status {scorecard}` | **left open**, low: names of workers and models |
+| `ui snapshot`, `screen`, `read_text {screen}` | `kagentd/src/ui.rs`, the screen tools | **left open**: what the owner has open on the screen or in the page, a ruled conversation included (as `screen` is, 12.1) |
+| `read_file`, `search_files`, `shell` on KAgent's data folder (sessions, tickets, skills, memory files) | the file tools, the shell | **left open**: the agent runs as the owner (`token-guard.md` section 5); the rule is not a sandbox |
+| Telegram's notices, approval cards and run updates | `kagentd/src/bots/` | **left open** (12.1): Telegram is not a provider |
+
+#### 12.11.3 Not covered, and the page
+
+The rule card's "not covered" list after this work: web search and web fetch; MCP servers at an address; Telegram; the media tools;
+the live voice model; **a workflow run's status and its workers' questions read from another conversation, and what is on the screen
+or in the page**; coding agents not allowed. The row "This project's content used in another conversation" is gone: what of it
+follows the rule is said by the line of 12.8.
+
+#### 12.11.4 Tests
+
+Fake providers on loopback that record every request body (`project_rules/fake.rs`), and tool-level tests. For each door: a turn whose
+models acme's rule refuses gets nothing of acme (the tool's output, and the body that reaches the fake: no title, no text, no skill
+name, no ticket key or title); acme's own turn gets everything; a turn the rule allows gets it; rules that cannot be read withhold;
+`sessions read` of a withheld conversation is the same text and status as one that does not exist; the live voice model and an
+outside agent get nothing of acme even after an allowed pipeline turn in the same session; the agent cannot change or clear a skill's
+project by `skill_save`, `skill_delete`, the file tools, the shell or the agent API. A mutation check: `may_receive` made to answer
+yes fails tests at every door. Projects without a rule: every existing test of these tools passes unchanged.

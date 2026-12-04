@@ -22,6 +22,8 @@ pub const DESCRIPTION: &str = "The owner's list of tickets for the project of th
 pub struct TicketsTool {
     contract: ToolContract,
     cell: TicketsCell,
+    /// What a turn may receive of another project (routes.md section 12.11); the daemon always attaches it.
+    rules: Option<Arc<kagent_core::content_rule::ContentRules>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -64,7 +66,13 @@ impl TicketsTool {
             }}),
         )
         .mutating(SideEffect::Workspace, Risk::Low);
-        Self { contract, cell }
+        Self { contract, cell, rules: None }
+    }
+
+    /// Under the project rules: `list` with all projects leaves out the tickets of a project whose rule refuses the turn's models.
+    pub fn with_rules(mut self, rules: Arc<kagent_core::content_rule::ContentRules>) -> Self {
+        self.rules = Some(rules);
+        self
     }
 }
 
@@ -159,7 +167,7 @@ impl TicketsTool {
         }
     }
 
-    fn list(&self, hub: &Tickets, project: Option<String>, i: Input) -> ToolOutput {
+    fn list(&self, hub: &Tickets, project: Option<String>, i: Input, session: &str) -> ToolOutput {
         let scope = if i.all_projects { "all projects".to_string() } else { project_name(project.as_deref()) };
         let filter = Filter {
             project: if i.all_projects { None } else { Some(project.unwrap_or_else(|| "inbox".into())) },
@@ -167,7 +175,13 @@ impl TicketsTool {
             label: i.label.filter(|l| !l.trim().is_empty()),
             text: i.text.filter(|l| !l.trim().is_empty()),
         };
-        ToolOutput::ok(list_text(&hub.list(&filter).tickets, &scope))
+        let mut tickets = hub.list(&filter).tickets;
+        // Another project's tickets only where its rule allows this turn's models; nothing is said about the rest (routes.md 12.11).
+        if let Some(rules) = &self.rules {
+            let turn = rules.scope_for_call(session);
+            tickets.retain(|t| rules.may_receive(turn.as_ref(), t.project.as_deref()));
+        }
+        ToolOutput::ok(list_text(&tickets, &scope))
     }
 }
 
@@ -204,7 +218,7 @@ impl Tool for TicketsTool {
             "add" => self.add(hub, project, i),
             "update" => self.update(hub, project.as_deref(), i, false),
             "close" => self.update(hub, project.as_deref(), i, true),
-            "list" => self.list(hub, project, i),
+            "list" => self.list(hub, project, i, &ctx.session_id),
             other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close"),
         })
     }

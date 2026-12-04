@@ -24,6 +24,8 @@ export interface RuleView {
   coders: { profile: string; tool: string; allowed: boolean; sendsTo: string }[];
   /** What the rule does with the project's memories (memory.md section 12.3). */
   memories?: string;
+  /** What else of the project follows the rule when another conversation would get it (routes.md section 12.11). */
+  follows?: string;
   notCovered: { what: string; sends: string }[];
   refusedNow: { brain: string | null; workflows: { name: string; refused: { role: string; worker: string; why: string }[] }[] };
 }

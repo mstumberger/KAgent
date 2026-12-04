@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { skillsApi, type SkillDraft, type SkillView } from "../../skillsApi";
 import { Badge, Confirm, Toggle } from "../ui";
 import SkillEditor from "./SkillEditor";
-import { SOURCE_LABEL, ago, copyName } from "./shared";
+import { SOURCE_LABEL, ago, copyName, projectName } from "./shared";
 
 interface Props {
   /** The skill's row of the list (no body): it is read here. */
@@ -26,6 +26,7 @@ export default function SkillDetail({ skill, existing, onChanged, onPatch, onSel
   const [full, setFull] = useState<SkillView>(skill);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [general, setGeneral] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [serverError, setServerError] = useState<string | undefined>();
@@ -93,6 +94,16 @@ export default function SkillDetail({ skill, existing, onChanged, onPatch, onSel
       report(`Deleted ${view.name}`);
     });
 
+  // The owner's decision (skills.md section 13): the skill no longer follows the rule of the project it was written in.
+  const makeGeneral = () =>
+    run("Make general", async () => {
+      setGeneral(false);
+      const cleared = { ...(await skillsApi.clearProject(view.name)), project: undefined };
+      setFull((f) => ({ ...f, project: undefined }));
+      onPatch(cleared);
+      return `${view.name} is a general skill now`;
+    });
+
   if (editing) {
     return (
       <SkillEditor
@@ -149,6 +160,17 @@ export default function SkillDetail({ skill, existing, onChanged, onPatch, onSel
           <span className="hint">Updated</span>
           <span>{ago(view.updatedAt) || "unknown"}</span>
         </div>
+        {view.project && (
+          <div className="sk-fact sk-project-fact" data-testid="sk-project">
+            <span className="hint">Project</span>
+            <span>
+              Written by the agent in project <code title={view.project}>{projectName(view.project)}</code>: it is used only in conversations whose models that project's rule allows.
+              <button className="sk-general" disabled={busy} onClick={() => setGeneral(true)}>
+                Make general
+              </button>
+            </span>
+          </div>
+        )}
         {view.importedFrom && (
           <div className="sk-fact">
             <span className="hint">Imported from</span>
@@ -196,6 +218,15 @@ export default function SkillDetail({ skill, existing, onChanged, onPatch, onSel
         </button>
       </div>
 
+      {general && (
+        <Confirm
+          title={`Make ${view.name} a general skill?`}
+          body={`It will be in every conversation's prompt, whatever model it uses, including models the rule of project ${projectName(view.project ?? "")} does not allow.`}
+          confirmLabel="Make general"
+          onConfirm={() => void makeGeneral()}
+          onCancel={() => setGeneral(false)}
+        />
+      )}
       {confirm && (
         <Confirm
           title={`Delete ${view.name}?`}

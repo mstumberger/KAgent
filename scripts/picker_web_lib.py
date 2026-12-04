@@ -917,6 +917,20 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, dict(ended, state="stopped")) if ended else self.send(404, {"error": {"code": "not_found", "message": "no screen watch is running"}})
         if path == "/api/screen-watch/model" and method == "GET":
             return self.send(200, WATCH["model"])
+        if path.startswith("/api/skills") and "skills" in CFG:
+            # The skills of the Skills page (skills.md section 13): `reset(skills=[SkillView])`; Make general clears a project.
+            parts = [urllib.parse.unquote(p) for p in path.split("/")[3:]]
+            found = next((x for x in CFG["skills"] if parts and x["name"] == parts[0]), None)
+            if not parts and method == "GET":
+                return self.send(200, {"skills": [{k: v for k, v in x.items() if k != "body"} for x in CFG["skills"]]})
+            if len(parts) == 1 and method == "GET":
+                return self.send(200, found) if found else self.send(404, {"error": {"code": "not_found", "message": "unknown skill"}})
+            if len(parts) == 2 and parts[1] == "project" and method == "DELETE":
+                CALLS.append(f"DELETE /api/skills/{parts[0]}/project")
+                if not found:
+                    return self.send(404, {"error": {"code": "not_found", "message": "unknown skill"}})
+                found.pop("project", None)
+                return self.send(200, {"skill": found})
         if path == "/api/project-rules/view" and method == "GET":
             # The page of a project's provider rule (routes.md section 12.8): `reset(rule_views={folder: view})`.
             folder = urllib.parse.parse_qs(QUERY["v"]).get("folder", [""])[0]

@@ -224,6 +224,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/skills/rescan", post(crate::skills_api::rescan))
         .route("/skills/{name}", get(crate::skills_api::get_one).put(crate::skills_api::update_skill).delete(crate::skills_api::delete_skill))
         .route("/skills/{name}/enabled", put(crate::skills_api::set_enabled))
+        .route("/skills/{name}/project", delete(crate::skills_api::clear_project))
         .route("/skills/import-sources", get(crate::skills_sources_api::import_sources))
         .route("/skills/import", post(crate::skills_sources_api::import))
         .route("/skills/sources", get(crate::skills_sources_api::list_sources).post(crate::skills_sources_api::add_source))

@@ -31,6 +31,8 @@ export interface SkillView {
   updatedAt?: string;
   /** An imported skill: where it came from (S21). */
   importedFrom?: { source: string; path: string; hash: string };
+  /** The project folder of the turn the agent wrote it in (skills.md section 13); absent when none. */
+  project?: string;
 }
 
 /** A skill of another tool's folder, as the import dialog lists it (S21). */
@@ -119,6 +121,8 @@ export const skillsApi = {
   create: (draft: SkillDraft) => api.post<SkillView>("/api/skills", draft),
   update: (name: string, draft: SkillDraft) => api.put<SkillView>(`/api/skills/${encodeURIComponent(name)}`, draft),
   remove: (name: string) => api.del(`/api/skills/${encodeURIComponent(name)}`),
+  /** The owner makes a skill the agent wrote in a project a general one (skills.md section 13). */
+  clearProject: async (name: string) => (await api.del<{ skill: SkillView }>(`/api/skills/${encodeURIComponent(name)}/project`)).skill,
   setEnabled: (name: string, enabled: boolean) => api.put<SkillView>(`/api/skills/${encodeURIComponent(name)}/enabled`, { enabled }),
   rescan: () => api.post<{ count: number }>("/api/skills/rescan", {}),
   // ---- import and sources (S21)

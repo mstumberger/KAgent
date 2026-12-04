@@ -7,7 +7,8 @@ use std::sync::{Arc, RwLock};
 use chrono::{DateTime, Utc};
 use kagent_core::agent::TurnOpts;
 use kagent_core::protocol::AgentEvent;
-use kagent_core::skills::{frontmatter, LoadSkill, SkillCounter, SkillEntry, SkillLibrary, SkillRoot, SkillSource, tool::expand_dirs};
+use kagent_core::content_rule::{ContentRules, TurnScope};
+use kagent_core::skills::{frontmatter, LoadSkill, SkillCounter, SkillEntry, SkillGuard, SkillLibrary, SkillProjects, SkillRoot, SkillSource, tool::expand_dirs};
 use kagent_core::tool::Tool;
 use serde::Serialize;
 use tokio::sync::broadcast;
@@ -31,6 +32,8 @@ pub struct SkillHub {
     counter: Arc<SkillCounter>,
     /// The store of skill sources: it says where an imported skill came from.
     sources: Option<Arc<SourceStore>>,
+    /// The project a skill was written in, under the project rules (skills.md section 13). The daemon always sets it.
+    guard: Option<SkillGuard>,
 }
 
 /// One skill as the API shows it (api.md section 6).
@@ -61,6 +64,9 @@ pub struct SkillView {
     /// An imported skill: where it came from, when KAgent recorded it (S21).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub imported_from: Option<ImportedFrom>,
+    /// The project folder of the turn that wrote it (skills.md section 13); absent when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 impl SkillHub {
@@ -73,7 +79,18 @@ impl SkillHub {
             library.all().count(),
             library.roots().iter().map(|r| r.path.display().to_string()).collect::<Vec<_>>()
         );
-        Self { library: Arc::new(RwLock::new(library)), events, counter: Arc::new(SkillCounter::load(usage_path)), sources: None }
+        Self { library: Arc::new(RwLock::new(library)), events, counter: Arc::new(SkillCounter::load(usage_path)), sources: None, guard: None }
+    }
+
+    /// Under the project rules (routes.md section 12.11): `projects` records the project of each skill the agent writes.
+    pub fn with_guard(mut self, rules: Arc<ContentRules>, projects: Arc<SkillProjects>) -> Self {
+        self.guard = Some(SkillGuard { rules, projects });
+        self
+    }
+
+    /// Whether `entry` may be given to a turn of `scope`.
+    fn allows(&self, entry: &SkillEntry, scope: Option<&TurnScope>) -> bool {
+        self.guard.as_ref().is_none_or(|g| g.allows(entry, scope))
     }
 
     /// With the store of skill sources: an imported skill then says where it came from.
@@ -90,7 +107,11 @@ impl SkillHub {
 
     /// The `load_skill` tool over this library.
     pub fn tool(&self) -> LoadSkill {
-        LoadSkill::new(self.library.clone(), self.counter.clone())
+        let tool = LoadSkill::new(self.library.clone(), self.counter.clone());
+        match &self.guard {
+            Some(guard) => tool.with_guard(guard.clone()),
+            None => tool,
+        }
     }
 
     pub fn library(&self) -> &Arc<RwLock<SkillLibrary>> {
@@ -121,9 +142,32 @@ impl SkillHub {
         true
     }
 
-    /// The prompt index, within `skills.indexBudgetChars`.
-    pub fn index(&self, budget_chars: u32) -> String {
-        self.library.read().unwrap().index(budget_chars as usize)
+    /// The prompt index of a turn of `scope`, within `skills.indexBudgetChars`: a skill of a project whose rule refuses the turn's
+    /// models is not named (skills.md section 13).
+    pub fn index_for(&self, budget_chars: u32, scope: Option<&TurnScope>) -> String {
+        self.library.read().unwrap().index_where(budget_chars as usize, &|e| self.allows(e, scope))
+    }
+
+    /// The owner makes a skill general (`DELETE /api/skills/:name/project`): it no longer carries the project it was written in.
+    /// `None`: no such skill.
+    pub fn clear_project(&self, name: &str) -> Option<Result<SkillView, String>> {
+        self.view(name, false)?;
+        if let Some(guard) = &self.guard {
+            if let Err(e) = guard.projects.set(name, None) {
+                return Some(Err(e));
+            }
+        }
+        let _ = self.events.send(AgentEvent::SkillsChanged { count: self.available_count() });
+        self.view(name, false).map(Ok)
+    }
+
+    /// A skill the owner made, through the API or an import: it carries no project, whatever a stale record says.
+    pub fn owners_own(&self, name: &str) {
+        if let Some(guard) = &self.guard {
+            if let Err(e) = guard.projects.set(name, None) {
+                tracing::warn!("skill {name}: {e}");
+            }
+        }
     }
 
     /// Read every root again now, and tell the UI: after a skill was written or removed
@@ -167,6 +211,7 @@ impl SkillHub {
                 .map(|t| DateTime::<Utc>::from(t).to_rfc3339())
                 .unwrap_or_default(),
             symlink,
+            project: self.guard.as_ref().and_then(|g| g.project_of(entry).ok().flatten()),
             name: entry.name.clone(),
             description: entry.description.clone(),
             when_to_use: entry.when_to_use.clone(),
@@ -180,17 +225,30 @@ impl SkillHub {
 
     /// The skill a message names with `/<name>` (skills.md section 6): an enabled one
     /// only. Its name and its body with the directory variables expanded.
-    pub fn named(&self, text: &str) -> Option<(String, String)> {
+    pub fn named(&self, text: &str, scope: Option<&TurnScope>) -> Option<(String, String)> {
         let name = named_skill(text)?;
         let library = self.library.read().unwrap();
-        let entry = library.get(name).filter(|e| e.available())?;
+        let entry = library.get(name).filter(|e| e.available() && self.allows(e, scope))?;
         Some((entry.name.clone(), expand_dirs(&entry.body, &entry.dir)))
     }
 
-    /// What the turn of that message needs: the skill's body as its prompt block, and
-    /// one use counted. Any other message gets the defaults.
+    /// `turn_opts_in` without a turn's scope: only a skill free of a project's rule.
+    #[cfg(test)]
     pub fn turn_opts(&self, text: &str) -> TurnOpts {
-        let Some((name, body)) = self.named(text) else { return TurnOpts::default() };
+        self.turn_opts_in(text, None)
+    }
+
+    /// The prompt index of every available skill (tests: no turn).
+    #[cfg(test)]
+    pub fn index(&self, budget_chars: u32) -> String {
+        self.library.read().unwrap().index(budget_chars as usize)
+    }
+
+    /// What the turn of that message needs: the skill's body as its prompt block, and
+    /// one use counted. Any other message gets the defaults; so does a skill of a project
+    /// whose rule refuses the turn of `scope` (sent as plain text, as an unknown one).
+    pub fn turn_opts_in(&self, text: &str, scope: Option<&TurnScope>) -> TurnOpts {
+        let Some((name, body)) = self.named(text, scope) else { return TurnOpts::default() };
         self.counter.record(&name);
         TurnOpts { system_suffix: Some(crate::prompt::skill_block(&name, &body)), ..Default::default() }
     }
@@ -201,8 +259,12 @@ impl SkillHub {
     pub fn author_tools(&self) -> Vec<Arc<dyn Tool>> {
         let library = self.library.clone();
         let user_root = self.root(SkillSource::User);
-        let save = kagent_core::skills::author::SkillSave::new(library.clone(), user_root.clone(), self.notifier());
-        let delete = kagent_core::skills::author::SkillDelete::new(library, user_root, self.notifier());
+        let mut save = kagent_core::skills::author::SkillSave::new(library.clone(), user_root.clone(), self.notifier());
+        let mut delete = kagent_core::skills::author::SkillDelete::new(library, user_root, self.notifier());
+        if let Some(guard) = &self.guard {
+            save = save.with_guard(guard.clone());
+            delete = delete.with_guard(guard.clone());
+        }
         vec![Arc::new(save), Arc::new(delete)]
     }
 

@@ -350,9 +350,14 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   "not embedded" and is asked about again after every settings change); a memory of a ruled
   project is recalled (prompt, `memory_search`, `memory_get`, the live voice context) only into
   turns whose every model its rule allows, fail closed, with a withheld count on the Memory page.
-  Not built: other content of a ruled project used in another conversation (the `sessions` tool,
-  `session_search`, skills written in its turns, tickets of all projects, titles): listed on the
-  rule's page as not covered.
+  Built (second follow-up, `routes.md` section 12.11): one decision (`content_rule::may_receive`)
+  for memories, conversations (`sessions` list/read/export/archive/move, `session_search`), skills
+  the agent wrote in a project (index, `load_skill`, `/name`; the project recorded in a protected
+  `skill-projects.json`, cleared only by the owner's Make general) and `tickets list` of all
+  projects; fail closed; the live voice model and outside agents decide without a scope.
+  Not built: a workflow run's status and its workers' questions read from another project's
+  conversation (`workflow_status`, the mailbox); the time tool's names, `list_changes` summaries,
+  the scorecard (low); the screen and `ui snapshot`; the file tools and the shell on KAgent's data.
 - [x] H9 Sandboxed commands: the engine's checks run with the worktree writable, the folders
   the owner granted readable, the rest of the home folder absent and the network off unless he
   ticks it for that command.

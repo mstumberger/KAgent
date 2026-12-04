@@ -31,6 +31,28 @@ impl Fake {
 
     /// A server that answers every request with `response`, a whole HTTP response.
     pub async fn with_response(response: String) -> Self {
+        Self::with_responder(Arc::new(move |_| response.clone())).await
+    }
+
+    /// A chat provider that calls `tool` once per turn: a request that carries no tool result gets the call (the tool and its input
+    /// as `call` holds them now), the next one a short answer. The tests of the side doors (routes.md section 12.11) read what the tool
+    /// gave the model in the bodies the fake recorded.
+    pub async fn calling(call: Arc<Mutex<(String, serde_json::Value)>>) -> Self {
+        Self::with_responder(Arc::new(move |request: &str| {
+            let body = if request.contains("\"role\":\"tool\"") || !request.contains("\"tools\"") {
+                Self::sse("done")
+            } else {
+                let (name, input) = call.lock().unwrap().clone();
+                let delta = serde_json::json!({"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": name, "arguments": input.to_string()}}]});
+                format!("data: {}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"tool_calls\"}}]}}\n\ndata: [DONE]\n\n", serde_json::json!({"choices": [{"delta": delta}]}))
+            };
+            format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+        }))
+        .await
+    }
+
+    /// A server that answers each request with what `respond` makes of the request (head and body).
+    pub async fn with_responder(respond: Arc<dyn Fn(&str) -> String + Send + Sync>) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (hits, seen): (Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>) = Default::default();
@@ -39,7 +61,7 @@ impl Fake {
             loop {
                 let Ok((mut sock, _)) = listener.accept().await else { return };
                 h.fetch_add(1, Ordering::SeqCst);
-                let (response, s) = (response.clone(), s.clone());
+                let (respond, s) = (respond.clone(), s.clone());
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 1 << 20];
                     let mut got = 0;
@@ -57,7 +79,9 @@ impl Fake {
                             }
                         }
                     }
-                    s.lock().unwrap().push(String::from_utf8_lossy(&buf[..got]).to_string());
+                    let request = String::from_utf8_lossy(&buf[..got]).to_string();
+                    let response = respond(&request);
+                    s.lock().unwrap().push(request);
                     let _ = sock.write_all(response.as_bytes()).await;
                     let _ = sock.shutdown().await;
                 });

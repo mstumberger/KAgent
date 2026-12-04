@@ -89,3 +89,6 @@ export function copyName(name: string, existing: string[]): string {
     if (!existing.includes(candidate)) return candidate;
   }
 }
+
+/** The project's name in a sentence: the last component of its folder (routes.md section 12.4). */
+export const projectName = (folder: string) => folder.replace(/\/+$/, "").split("/").pop() || folder;

@@ -242,3 +242,30 @@ its skill is enabled and not shadowed. A body with a bad block is an ordinary sk
 problem). The body the page writes has a line telling the model to call `recipe_run` with the recipe's name when the owner types
 `/<name>`. Text of a recipe is data like any skill text; imported ones stay off until switched on (section 7).
 
+## 13. A skill written in a project follows that project's rule (v0.0.3, security work, `routes.md` section 12.11)
+
+A skill the agent writes in a turn of project acme can quote acme. The skills index is in every prompt, so without this it would
+reach every model.
+
+- **What it carries.** `skill_save` records the project of the turn that saves it (the session's folder as `CALL_PROJECT` carries it,
+  made canonical as the rules are), whatever the rule is now (also `any`, also no rule), in `<config>/skill-projects.json`
+  (`{"<name>": "<folder>"}`, written atomically, owner only). A turn with no project records none. Only skills of the owner's root
+  (`user`) carry one: a skill the owner writes on the page or imports, and a bundled one, carry none. A skill saved before this
+  version carries none: nothing is guessed.
+- **Where it applies.** A skill whose project has a rule other than `any` is in the skills index (its line and its name in "Also
+  available"), loadable with `load_skill` (and named in its error list) and used by a `/<name>` message only in turns the shared
+  decision allows (`routes.md` 12.11). Elsewhere it answers as a skill that does not exist: `load_skill` gives the unknown-name error,
+  `skill_delete` the unknown-name error, `/<name>` is plain text.
+- **The agent cannot change or clear it.** `skill_save` may not overwrite a skill that carries **another** project than the turn's (none
+  counts as another): "a skill named '<name>' exists and belongs to another project: choose another name" (as `memory.md` 12.1).
+  Deleting a skill removes its record with it (the text goes too). `<config>/skill-projects.json` is a protected file (`hooks.md`
+  section 5): a file tool or a shell command that changes it asks in every mode and is never remembered. The `settings` tool has no
+  key for it, and the agent API and its MCP server refuse `skill_save` and `skill_delete` and have no route to the skills API.
+- **The owner clears it.** Settings -> Skills shows the project on the row (a badge with the folder's last component, the folder as its
+  title) and in the detail with the sentence "Written by the agent in project acme: it is used only in conversations whose models
+  that project's rule allows." and the button **Make general**, which asks first: "Make <name> a general skill? It will be in every
+  conversation's prompt, whatever model it uses, including models the project's rule does not allow." On yes:
+  `DELETE /api/skills/:name/project` (owner only; 404 for an unknown skill, 200 `{"skill": SkillView}`). An edit of the skill on the
+  page keeps its project. `SkillView` adds `project` (the folder, absent when none).
+- **Unchanged.** The approval of `skill_save` and `skill_delete` (section 5: a card per permission mode with the text) is the review of
+  an agent-written skill; it is not changed. There is no separate review state of a skill.

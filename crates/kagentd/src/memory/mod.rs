@@ -39,6 +39,8 @@ use crate::settings::Settings;
 #[cfg(test)]
 mod hub_tests;
 #[cfg(test)]
+mod live_rule_tests;
+#[cfg(test)]
 mod recall_rule_tests;
 #[cfg(test)]
 mod rule_tests;

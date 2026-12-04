@@ -5078,3 +5078,35 @@ ignored, with `--skip a_sample_that_forks_without_end` (27 new tests: grants 6, 
 
 Not verified: a real project's suite inside the sandbox (which grants `cargo` and `npm` need, whether cargo works with a read-only `~/.cargo`);
 a machine without bubblewrap's AppArmor profile (only a fake `bwrap` was tried); the memory limit (the hog test is not run).
+### 2026-12-04 - H8 second follow-up: a project's rule covers its conversations, skills and tickets in other turns (`specs/routes.md` section 12.11, `skills.md` section 13, `memory.md` 12.3, `tickets.md` 5, `tools.md`, `api.md`; second checkout `v0.0.3-b`; security work)
+
+Six commits. Decisions:
+
+- **One decision**: `kagent_core::content_rule::ContentRules::may_receive(scope, project)` (moved out of the memory module, which now calls it; the
+  memory tests are unchanged and pass). No project, or the turn's own folder: yes. With a scope: `ProviderStore::content_may_reach`. Without a scope:
+  only a project with no rule other than `any` (memory's `unruled` is now this same call). No gate installed, rules unreadable, no resolvable model: no.
+  One shared copy of the gate and the turns' scopes is made in `main.rs` and given to memory, `sessions`, the skills hub and `tickets`.
+- **No scope for the live voice model and an outside agent**: a task-local `UNSCOPED` is set around the tool call in `execute_call_from` (turn id
+  `live`, or `Origin::Agent`). Found while answering the questions: before, a live model's `memory_get` used the scope of the session's last pipeline
+  turn. Closed for memory too.
+- **Sessions**: the conversations are filtered before any id is looked up, so `read`, `export`, `archive` and `move` of a withheld one take the
+  branch of a missing id (same words, same status); `list`'s "N more" counts only what is listed; `session_search` skips the file before reading it.
+- **Skills**: the project is recorded in `<config>/skill-projects.json` (not the frontmatter: the owner's skill folder is not protected, the record
+  file is, so a file tool or shell write of it asks in every mode). Only `user`-root skills carry one. `skill_save` may not overwrite a skill of another
+  project (none counts as another), as for memories; the record is written before the text. A damaged record file gives no user skill to any turn and is
+  never written over. A `/name` message is decided with the scope the conversation's turn will have (computed in `post_message`). The owner clears a
+  project with Make general (`DELETE /api/skills/:name/project`, a question first); an owner's new skill or delete clears a stale record. There is no
+  separate "review state" of a skill: the review is the approval of `skill_save` (unchanged).
+- **Tickets**: only `list` with `all_projects` needed it; `update` and `close` already answer "no ticket" for another project's key.
+- **The rule card**: "not covered" now lists a workflow run's status and questions, and the screen and the page; the old "content used in another
+  conversation" row is gone; a line says what else follows the rule. No per-kind withheld counts (not cheap without a store per kind).
+- **Left open** (routes.md 12.11.2): `workflow_status` (a run by id, or every run in a conversation without a project) and the run's questions and
+  reports to the session that started it: real text (titles, task titles, questions), medium; the workflow engine was out of scope. Low: the time
+  tool's names, `list_changes` summaries, the scorecard. The screen and `ui snapshot`; the file tools and the shell on KAgent's data folder.
+- **Mutation check** (`may_receive` always yes): sessions 6 of 6 tests fail, skills 4 of 4, tickets 2 of 2, memory 7 of 7 rule tests, `content_rule` 2 of 2.
+- Not verified: a real cloud provider and a real Ollama (loopback fakes only, the remote one through a test-only name); a real live voice session; the
+  gated Ollama scenario was not run (the prompt changes only by which skills its index names).
+- **Counts** (toolchain 1.95.0): `cargo test --workspace` (warnings as errors) 3127 -> 3143 passed, 0 failed. `test-project-rules-web.py` 45 -> 49,
+  `test-providers-web.py` 135 -> 135, `test-shell-web.py` 133 -> 133, the new `test-skills-web.py` 37, `test-tickets-web.py` 87 of 89 (the two failing
+  checks expect Runs right after Tickets in the sidebar; Time sits there since the time tracker: older than this work, not changed here); fresh build in
+  its own folder, ports 18902 and 9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean; nothing listened on 7878 before or after.
