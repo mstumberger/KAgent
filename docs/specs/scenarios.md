@@ -806,6 +806,26 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 7. **[auto]** Web: the tool card labels `not done`, `shown`, `partial`; a note message is dimmed.
 8. The owner: ask the voice "close all windows" with the television on in German; the agent asks first.
 
+## S-review The checks from the review of the export folder (health.md 4.1, tools.md sessions, agent-loop.md H, voice.md 5, 12, 13)
+1. **[auto]** `platform::procmem::tests`, `tools::swap_view::tests`, `health/tests_group.rs`: `VmSwap` of a status in the layout of a real `/proc/<pid>/status` (invented values); a fake `/proc` folder grouped by
+   program and sorted by swap; a vanished process is skipped; an unreadable status or a missing `VmSwap` line is counted ("Not readable: N processes"), never zero; the sum against `SwapTotal - SwapFree` and the
+   sentence when they differ; the answer starts with the fence and cleans names; the cause `swap:idle` fires for 5 GB in swap with 24 of 32 GB free and names the programs, has one `NotFixable` action and no
+   `mem:pressure` beside it, and does not fire when RAM is short or the swap is under 1 GiB.
+2. **[auto]** `tools/sessions.rs`: `read` and `export` start with the front matter (date, updated, session, title, origin, model, exported_by) and keep every line they kept; tool lines and a `failed:` result appear;
+   the title is a JSON string; the default model is named as the default; the tool description says `<date>-<title>.md`.
+3. **[auto]** `unasked.rs`, `tests/unasked.rs` (an INVENTED conversation, scripted model): "Ok." after information starts no tool and the model sees the refusal; "Ok." after a question or an offer runs the proposed call;
+   "Ok, check it again" runs; the first "Ok." of a session starts nothing; a vague question after a failed call is answered with the failure (the status summary is refused with the failed tool's own words); a real
+   question gets its summary; a vague question right after a summary is not given it again; a failed call is the last message of the model's next request, marked as an error. `prompt/rules.rs`: the two new rows.
+4. **[auto, local]** `KAGENT_IT_SESSION=<an exported session file> cargo test -p kagent-core --test session_export_check -- --nocapture`: counts and shapes of a real export through the same rules; without the variable
+   it prints one line and passes; nothing from the file is printed or written. The parser has its own test on an invented export.
+5. **[auto]** `live/noise.rs` (a short fragment with a one-letter word, "a dónde", is noise; a line that is half noise and half the owner's words is kept whole and a changing call after it is not held; normal lines with
+   "a" and "I" are not noise), `live/context.rs` (the vocabulary holds `KAgent`, `kagentd` and `Claude Code` after the address, also with every source full), `tools/named_target.rs` (the question of `terminal send` names
+   the tab, of `input type` the focused window, a name belongs to its input).
+6. **[auto]** `scripts/test-shell-web.py`: the daemon's `/api/state` has `daemonPath` (absolute, ends in `kagentd`); Settings -> General shows the root helper command with that path, quoted when it has a space.
+7. The owner (not verified by the agent: no live voice session, no real swap, no Konsole): in a voice session say "Ok." as the first words and after an answer that is information: no tool runs; after KAgent asks
+   "shall I...?" say "Ok.": it runs. Make a typing call fail, then say "what happened?": the failure is explained, no health summary. On a machine with swap in use ask "what is using swap?": the programs by swap, with
+   "not readable" counted. Ask a voice session to type into a terminal: the question names the tab.
+
 ## S-chooser The model chooser (chooser.md)
 1. **[auto]** `is_local_url` lives in `kagent-providers` and the screen watch uses it; `GET /api/models` rows carry `local` and
    `free`, the provider rows `local`; a model id ending in `-free` is free.
