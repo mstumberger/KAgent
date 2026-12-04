@@ -27,7 +27,7 @@ fn skip(i: &Item, why: impl Into<String>) -> Outcome {
 }
 
 /// A journal entry of tool `health`; `None` when there is no journal (a standalone context).
-fn record(ctx: &ToolContext, summary: &str, op: Value, undo: Option<Value>, before: Option<String>, after: Option<String>, note: Option<String>) -> Option<String> {
+pub(crate) fn record(ctx: &ToolContext, summary: &str, op: Value, undo: Option<Value>, before: Option<String>, after: Option<String>, note: Option<String>) -> Option<String> {
     let services = ctx.services.as_deref()?;
     let change = Change {
         id: ChangeJournal::new_id(),

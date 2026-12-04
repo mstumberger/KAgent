@@ -28,11 +28,17 @@ pub enum Ran {
 #[async_trait]
 pub trait Runner: Send + Sync {
     async fn run(&self, argv: &[&str]) -> Ran;
+    /// Whether the program can be found (the cleanup groups choose a tool's own command only when the tool is there).
+    fn has(&self, program: &str) -> bool {
+        in_path(program)
+    }
 }
 
 /// Runs through the exec helper: niced, with a timeout and an output cap.
 pub struct ExecRunner {
     ctx: ToolContext,
+    /// Where programs are looked up instead of `PATH` (tests put fake programs in a temporary folder).
+    search: Option<Vec<PathBuf>>,
 }
 
 impl ExecRunner {
@@ -40,7 +46,26 @@ impl ExecRunner {
         let mut c = ctx.clone();
         c.timeout = std::time::Duration::from_secs(20);
         c.max_output_bytes = 512_000;
-        Self { ctx: c }
+        Self { ctx: c, search: None }
+    }
+
+    /// A longer timeout, for a command that may take minutes (`cargo clean`).
+    pub fn timeout(mut self, secs: u64) -> Self {
+        self.ctx.timeout = std::time::Duration::from_secs(secs);
+        self
+    }
+
+    /// Look programs up in these folders only (the real `PATH` is not read).
+    pub fn search_path(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.search = Some(dirs);
+        self
+    }
+
+    fn find(&self, program: &str) -> Option<String> {
+        match &self.search {
+            Some(dirs) if !program.contains('/') => dirs.iter().map(|d| d.join(program)).find(|p| p.is_file()).map(|p| p.display().to_string()),
+            _ => in_path(program).then(|| program.to_string()),
+        }
     }
 }
 
@@ -54,17 +79,19 @@ pub fn in_path(program: &str) -> bool {
 
 #[async_trait]
 impl Runner for ExecRunner {
+    fn has(&self, program: &str) -> bool {
+        self.find(program).is_some()
+    }
+
     async fn run(&self, argv: &[&str]) -> Ran {
         let Some(program) = argv.first() else { return Ran::Failed { code: None, text: "empty command".into() } };
         // The one command runner of this module: it never runs root, whether or not the program exists.
         if guard::is_root_program(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>()) {
             return Ran::Failed { code: None, text: "a root command is never run by the health check".into() };
         }
-        if !in_path(program) {
-            return Ran::Missing(program.to_string());
-        }
-        let mut full: Vec<String> = vec!["nice".into(), "-n".into(), "19".into()];
-        full.extend(argv.iter().map(|s| s.to_string()));
+        let Some(found) = self.find(program) else { return Ran::Missing(program.to_string()) };
+        let mut full: Vec<String> = vec!["nice".into(), "-n".into(), "19".into(), found];
+        full.extend(argv.iter().skip(1).map(|s| s.to_string()));
         match super::super::tools::exec::exec(&self.ctx, &full).run().await {
             Err(e) => Ran::Failed { code: None, text: format!("{e:#}") },
             Ok(r) if r.timed_out => Ran::Failed { code: None, text: "timed out".into() },

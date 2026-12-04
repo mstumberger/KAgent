@@ -1,0 +1,196 @@
+//! The Disk page's cleanup groups (docs/specs/health.md section 7.1 to 7.3): list on the owner's press, cancel, remove the ticked items.
+//! Owner token only (these are `/api/disk/...` routes; the agent's own door, `/api/agent/*`, has none of them). The agent's `health`
+//! tool can list and never remove.
+
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use kagent_core::health::cleanup::{remove, state, Group, Keep, Params};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::paths::Paths;
+use crate::settings::Settings;
+use crate::AppState;
+
+fn problem(status: StatusCode, code: &str, message: String) -> Response {
+    (status, Json(json!({"error": {"code": code, "message": message}}))).into_response()
+}
+
+fn group(id: &str) -> Result<Group, Response> {
+    Group::parse(id).ok_or_else(|| problem(StatusCode::NOT_FOUND, "not_found", "no such cleanup group".into()))
+}
+
+fn ctx(st: &AppState) -> kagent_core::tool::ToolContext {
+    let mut c = kagent_core::tool::ToolContext::standalone(std::time::Duration::from_secs(60), 24_000);
+    c.services = Some(st.services.clone());
+    c
+}
+
+/// What the settings name: every `<provider>::<model>` string, every string (lowercase, for file names), and `vision.images`.
+pub fn keep_from(settings: &Value, models_dir: PathBuf, paths: &Paths) -> Keep {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) if s.len() <= 400 && out.len() < 20_000 => out.push(s.clone()),
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(m) => m.values().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut strings = Vec::new();
+    walk(settings, &mut strings);
+    let model_refs = strings.iter().filter_map(|s| s.split_once("::").map(|(_, m)| m.to_string())).filter(|m| !m.is_empty() && m.len() <= 200).collect();
+    let images = settings.get("vision").and_then(|v| v.get("images")).and_then(Value::as_str).unwrap_or("picture");
+    Keep {
+        model_refs,
+        settings_strings: strings.into_iter().map(|s| s.to_ascii_lowercase()).collect(),
+        models_dir,
+        own_dirs: vec![paths.config.clone(), paths.data.clone()],
+        ocr_root: Some(paths.data.join("ocr")),
+        ocr_in_use: matches!(images, "textFirst" | "textOnly"),
+    }
+}
+
+/// Tell the core where `Keep` comes from; read fresh at every listing and removal.
+pub fn install(settings: Arc<RwLock<Settings>>, paths: Paths) {
+    kagent_core::health::cleanup::set_keep_source(move || {
+        let s = settings.read().unwrap();
+        let home = std::env::var("HOME").ok();
+        let models_dir = s.models_config().resolve(home.as_deref());
+        keep_from(&serde_json::to_value(&*s).unwrap_or_default(), models_dir, &paths)
+    });
+}
+
+/// `GET /api/disk/cleanup`: the five groups from memory. Nothing is collected.
+pub async fn get_all() -> Response {
+    let removing = state::all().iter().any(|g| g.phase == state::Phase::Removing);
+    Json(json!({"groups": state::all(), "removing": removing})).into_response()
+}
+
+/// `GET /api/disk/cleanup/{group}`: one group's state, cheap enough to poll.
+pub async fn get_one(Path(id): Path<String>) -> Response {
+    match group(&id) {
+        Ok(g) => Json(state::status(g)).into_response(),
+        Err(r) => r,
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ListBody {
+    pub days: Option<u32>,
+    pub min_mb: Option<u64>,
+}
+
+/// `POST /api/disk/cleanup/{group}/list {days?, minMb?}`: the owner's press. Starts the collection and answers at once.
+pub async fn post_list(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Option<Json<ListBody>>) -> Response {
+    let g = match group(&id) {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    let b = body.map(|j| j.0).unwrap_or_default();
+    let params = Params { days: b.days, min_mb: b.min_mb };
+    match state::start_list(g, ctx(&st), params) {
+        Ok(()) => (StatusCode::ACCEPTED, Json(json!({"started": true}))).into_response(),
+        Err(e) if e.contains("already") || e.contains("being") => problem(StatusCode::CONFLICT, "conflict", e),
+        Err(e) => problem(StatusCode::BAD_REQUEST, "invalid_input", e),
+    }
+}
+
+/// `DELETE /api/disk/cleanup/{group}/list`: stop a running collection; what was found is kept.
+pub async fn delete_list(Path(id): Path<String>) -> Response {
+    match group(&id) {
+        Ok(g) => {
+            state::cancel(g);
+            Json(state::status(g)).into_response()
+        }
+        Err(r) => r,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveBody {
+    pub ids: Vec<String>,
+    pub confirm: remove::Confirm,
+}
+
+/// `POST /api/disk/cleanup/{group}/remove {ids, confirm}`: the owner's removal of the ticked items of the last listing.
+pub async fn post_remove(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(b): Json<RemoveBody>) -> Response {
+    let g = match group(&id) {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    match remove::remove_real(&ctx(&st), g, &b.ids, b.confirm).await {
+        Ok(out) => Json(out).into_response(),
+        Err(remove::RemoveError::ListOnly) => problem(StatusCode::BAD_REQUEST, "list_only", remove::RemoveError::ListOnly.to_string()),
+        Err(remove::RemoveError::Conflict(m)) => problem(StatusCode::CONFLICT, "conflict", m),
+        Err(remove::RemoveError::Invalid(m)) => problem(StatusCode::BAD_REQUEST, "invalid_input", m),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_name_models_by_reference_and_strings_and_the_ocr_switch() {
+        let paths = Paths { config: "/c".into(), data: "/d".into() };
+        let s = json!({"chatModel": "ollama::qwen2.5:7b-instruct", "fastModel": "or::org/Small", "vision": {"images": "textOnly"}, "x": [{"y": "My-Model.GGUF"}], "n": 3});
+        let k = keep_from(&s, "/m".into(), &paths);
+        assert_eq!(k.model_refs, vec!["qwen2.5:7b-instruct", "org/Small"]);
+        assert!(k.settings_strings.contains(&"my-model.gguf".to_string()));
+        assert!(k.ocr_in_use);
+        assert_eq!(k.ocr_root.unwrap(), PathBuf::from("/d/ocr"));
+        assert_eq!(k.own_dirs, vec![PathBuf::from("/c"), PathBuf::from("/d")]);
+        assert!(!keep_from(&json!({"vision": {"images": "picture"}}), "/m".into(), &paths).ocr_in_use);
+    }
+
+    #[test]
+    fn the_list_body_refuses_unknown_fields() {
+        assert!(serde_json::from_str::<ListBody>(r#"{"days":30,"minMb":600}"#).is_ok());
+        assert!(serde_json::from_str::<ListBody>(r#"{"path":"/"}"#).is_err());
+        assert!(serde_json::from_str::<RemoveBody>(r#"{"ids":["a"],"confirm":{"count":1,"bytes":3}}"#).is_ok());
+        assert!(serde_json::from_str::<RemoveBody>(r#"{"ids":["a"],"confirm":{"count":1,"bytes":3},"path":"/"}"#).is_err());
+        assert!(serde_json::from_str::<RemoveBody>(r#"{"ids":["a"]}"#).is_err());
+    }
+
+    async fn body(r: Response) -> (StatusCode, Value) {
+        let status = r.status();
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn the_page_reads_the_groups_from_memory_and_an_unknown_group_is_404() {
+        let (st, v) = body(get_all().await).await;
+        assert_eq!(st, StatusCode::OK);
+        let ids: Vec<&str> = v["groups"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["dev", "docker", "models", "vms", "old"]);
+        assert!(v["groups"].as_array().unwrap().iter().all(|g| g["list"].is_null() && g["phase"] == "idle"), "opening the page collects nothing: {v}");
+        assert_eq!(v["removing"], false);
+        let (st, v) = body(get_one(Path("nope".into())).await).await;
+        assert_eq!((st, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
+        assert_eq!(body(delete_list(Path("nope".into())).await).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(body(get_one(Path("vms".into())).await).await.1["blurb"].as_str().unwrap().contains("Listed only"), true);
+    }
+
+    #[test]
+    fn the_weekly_check_and_its_task_never_name_the_cleanup_groups() {
+        for (name, src) in [
+            ("mod", include_str!("health_weekly/mod.rs")),
+            ("check", include_str!("health_weekly/check.rs")),
+            ("run", include_str!("health_weekly/run.rs")),
+            ("announce", include_str!("health_weekly/announce.rs")),
+            ("http", include_str!("health_weekly/http.rs")),
+            ("settings", include_str!("health_weekly/settings.rs")),
+            ("health_api", include_str!("health_api.rs")),
+        ] {
+            assert!(!src.contains("cleanup::") && !src.contains("disk_cleanup"), "{name}.rs reaches the cleanup groups: only the owner's press on the Disk page may");
+        }
+    }
+}
