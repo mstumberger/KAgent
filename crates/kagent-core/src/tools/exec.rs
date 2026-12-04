@@ -205,36 +205,53 @@ mod tests {
     use std::time::Duration;
     use tokio_util::sync::CancellationToken;
 
+    /// Members of process group `pgid` that still run (zombies excluded), read from `/proc`. Looking at the group, not at
+    /// the program name, keeps the test blind to every other `sleep` on the machine.
+    fn group_members(pgid: u32) -> usize {
+        let Ok(entries) = std::fs::read_dir("/proc") else { return 0 };
+        entries
+            .flatten()
+            .filter(|entry| {
+                let Some(stat) = std::fs::read_to_string(entry.path().join("stat")).ok() else { return false };
+                let mut fields = stat.rsplit_once(')').map(|(_, rest)| rest).unwrap_or_default().split_whitespace();
+                let state = fields.next().unwrap_or_default();
+                fields.nth(1) == Some(pgid.to_string().as_str()) && state != "Z"
+            })
+            .count()
+    }
+
     #[tokio::test]
     async fn cancel_kills_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pgid");
         let cancel = CancellationToken::new();
         let mut ctx = ToolContext::standalone(Duration::from_secs(60), 24_000);
         ctx.cancel = cancel.clone();
+        let script = format!("echo $$ > '{}'; sleep 60 & sleep 60", pidfile.display());
         let handle = tokio::spawn(async move {
-            // Child in its own group; the whole tree must die on cancel.
-            exec(&ctx, &["bash".to_string(), "-c".into(), "sleep 60 & sleep 60".into()])
-                .run()
-                .await
+            // Child in its own group (its pid is the group id); the whole tree must die on cancel.
+            exec(&ctx, &["bash".to_string(), "-c".into(), script]).run().await
         });
-        tokio::time::sleep(Duration::from_millis(700)).await; // let children spawn
-        let before = pgrep_sleep_count();
-        assert!(before >= 1, "sleep children should be running");
+        let mut pgid = 0u32;
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if let Some(n) = std::fs::read_to_string(&pidfile).ok().and_then(|t| t.trim().parse::<u32>().ok()) {
+                if group_members(n) >= 2 {
+                    pgid = n;
+                    break;
+                }
+            }
+        }
+        assert!(pgid > 0, "the shell (or its last sleep) and the background sleep should be running in their own group");
         cancel.cancel();
         let _ = handle.await;
         // TERM (then KILL after 2 s) must reap the group quickly.
         let deadline = std::time::Instant::now() + Duration::from_secs(4);
-        while pgrep_sleep_count() > 0 && std::time::Instant::now() < deadline {
+        while group_members(pgid) > 0 && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        assert_eq!(pgrep_sleep_count(), 0, "process group survived cancellation");
-    }
-
-    fn pgrep_sleep_count() -> usize {
-        std::process::Command::new("pgrep")
-            .args(["-c", "-f", "^sleep 60$"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0))
-            .unwrap_or(0)
+        assert_eq!(group_members(pgid), 0, "process group survived cancellation");
     }
 }
 
