@@ -15,6 +15,8 @@ pub struct Sessions {
     contract: ToolContract,
     store: SessionStore,
     access: SessionsAccess,
+    /// What a turn may receive of a project (routes.md section 12.11); the daemon always attaches it.
+    rules: Option<std::sync::Arc<crate::content_rule::ContentRules>>,
 }
 
 impl Sessions {
@@ -30,13 +32,28 @@ impl Sessions {
         )
         .mutating(SideEffect::Workspace, Risk::Low);
         contract.needs_approval = false; // export writes a new file in the user's documents; archive and move are reversible changes of the owner's own list (tools.md section 15)
-        Ok(Self { contract, store: SessionStore::new(dir)?, access: SessionsAccess::default() })
+        Ok(Self { contract, store: SessionStore::new(dir)?, access: SessionsAccess::default(), rules: None })
     }
 
     /// The tool that can archive and move: `access` is attached to the agent once it exists.
     pub fn with_access(mut self, access: SessionsAccess) -> Self {
         self.access = access;
         self
+    }
+
+    /// The tool under the project rules: a conversation of a project whose rule does not allow the calling turn's models is not
+    /// listed, read, exported, archived or moved (routes.md section 12.11).
+    pub fn with_rules(mut self, rules: std::sync::Arc<crate::content_rule::ContentRules>) -> Self {
+        self.rules = Some(rules);
+        self
+    }
+
+    /// The conversations the turn of `session_id` may receive. Every action looks up its id among these only, so a conversation
+    /// left out answers exactly as one that does not exist (the same branch, the same words).
+    fn visible(&self, metas: Vec<SessionMeta>, session_id: &str) -> Vec<SessionMeta> {
+        let Some(rules) = &self.rules else { return metas };
+        let scope = rules.scope_for_call(session_id);
+        metas.into_iter().filter(|m| rules.may_receive(scope.as_ref(), m.project.as_deref())).collect()
     }
 }
 
@@ -138,7 +155,7 @@ impl Tool for Sessions {
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
-        let metas = self.store.list().await?;
+        let metas = self.visible(self.store.list().await?, &ctx.session_id);
         if action == "list" {
             let rows = metas.iter().take(30).map(|m| format!("{}  {}  {} messages  \"{}\"", m.id, m.updated_at.format("%Y-%m-%d %H:%M"), m.message_count, m.title)).collect::<Vec<_>>().join("\n");
             return Ok(ToolOutput::ok(format!("{rows}\n{}", crate::util::more_note(metas.len(), 30, "session_search finds an older conversation by its words")).trim_end().to_string()));

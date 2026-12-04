@@ -146,6 +146,10 @@ pub fn coder_refusal(settings: &RwLock<Settings>, providers: &ProviderStore, pro
 }
 
 #[cfg(test)]
+pub(crate) mod doors;
+#[cfg(test)]
+mod doors_sessions;
+#[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
 pub(crate) mod tests;
