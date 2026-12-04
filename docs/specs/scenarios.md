@@ -398,8 +398,8 @@ lists under "Tests".
 
 ## S35 coding agents: runs and Claude Code (and Antigravity, OpenCode on the same runner)
 0. **[auto]** The adapters of `agy` and `opencode` on stream samples marked "not recorded"; the probe: a tool that
-   is not installed, installed, or whose help lacks an option (not supported, never started); Codex is listed as
-   "comes with S36". No run of any real tool is made by a test.
+   is not installed, installed, or whose help lacks an option (not supported, never started); Codex came with S36.
+   No run of any real tool is made by a test.
 1. **[auto]** `tests/subagents/coder.rs` and `children/external.rs`: the scenarios of
    `coders.md` section 11 (a run is a child; the report reaches an idle and a busy
    parent; stop, the kill switch and the delete of the parent; the depth limit).
@@ -423,22 +423,37 @@ lists under "Tests".
    local qwen2.5:7b-instruct: to measure; a cloud model otherwise.)
 8. Headless Chrome (`scripts/test-coders-web.py`): the card (queued, running, done), the read-only header of
    the coder session, the Settings page with each tool's state (installed, not installed with its link, not
-   supported, Codex as "comes with S36") at 1200x820 and 700x500.
+   supported; Codex is listed from S36) at 1200x820 and 700x500.
 9. The owner (not verified by the stage agent): Antigravity: `agy` reads the job from stdin and prints the
    stream assumed in `coders.md` section 1.1 (else its adapter changes); OpenCode, once installed: the page
    shows it installed, and the Test answers.
 
-## S36 Codex and profiles
-1. **[auto]** The Codex adapter on recorded lines: each item type, `turn.failed`,
-   `error`, the report's third line without a cost.
-2. **[auto]** Profile files: every field; each refusal of `args` and `env`; an invalid
-   file is listed with its reason; a built-in name cannot be a file; `<config>/coders`
-   is protected.
-3. **[auto]** `PUT` and `DELETE /api/coders/:name`: 201, 200, 400, 409.
-4. The owner: Codex installed and logged in; Test answers OK; one job per mode; the
-   rows marked "verify" in `coders.md` section 3 are settled.
-5. "Use Codex to ...": the card says `codex-edit`; the report arrives.
-6. Headless Chrome: the profile editor; an invalid file with its reason.
+## S36 Codex and the owner's profiles
+0. **[auto]** The adapter on fixtures labelled `from source, not recorded` (the facts file `plans/facts-codex-cli.md`, local): the command of each mode (`read-only`,
+   `workspace-write`, `danger-full-access` only for a profile marked so; `--ask-for-approval never`; the job from stdin as `-`, last; no bypass flag), a normal run,
+   a run with commands and file changes (one call per command though it is printed at its start and again at its end), a usage-limit end with and without a reset
+   time, an error, unknown events and fields (counted), a line that is not JSON, missing usage (not reported, never 0), a line over 1 MiB, a stream cut mid-line,
+   Stop (the process group is killed).
+1. **[auto]** The runner with a fake `codex` on a temporary path: the same, through the runner (the thread id on the run's meta, no cost in the report, no credential
+   variable in the child's environment, a version whose `exec --help` lacks `--ask-for-approval` is "not supported" and is never started).
+2. **[auto]** The owner's profiles (`coders/owner_tests.rs`): every field and each refusal (a flag outside the tool's table, a value outside its list, a model that
+   starts with `-`, an environment name outside the table or secret-looking, a shipped or reserved name, a bad name, a field that would name a binary), a duplicate,
+   an edit, a rename and a delete refused while a workflow definition, a project rule or `coders.defaultProfile` names it (with the list), the sentence for
+   `skipPermissions`, an invalid file listed and never used, `<config>/coders` protected, `$CODEX_HOME/auth.json` a credential file, and no way for the agent: the
+   `settings` tool, the agent API and the MCP server (closed lists), a file write (protected), an agent token on the owner's routes (refused).
+3. **[auto]** Headless Chrome (`scripts/test-coders-web.py`): the tools found (Codex with its version), the shipped profiles with Duplicate only, the owner's with Edit,
+   Duplicate and Delete (two clicks), the editor with only the fixed parts of each tool (no text box in the flags and the environment), the refusals of the form, Save
+   and what it puts, the skip sentence, a refused rename or delete with where the profile is used, at 1200x820 and 700x500 in dark and light.
+4. **The owner (not verified by the stage agent: Codex is not installed on the machine it was built on, and no real run of Codex was made)**: install Codex and log in
+   in a terminal; `codex exec --help` prints `--json --sandbox --ask-for-approval --model` (else the page says "not supported" and names the missing one: the
+   adapter is corrected from the installed help, `coders.md` 1.3). Settings -> Coding agents -> Codex -> Test answers OK. Then, in a temporary Git repository, one job per
+   mode with `codex-plan` and `codex-edit`: `plan` changes nothing (`read-only` really stops a write); `edit` edits a file inside the folder and cannot write outside it;
+   a command the sandbox forbids fails and the report says so; in a folder that is not a Git repository the run fails with Codex's own message, and a profile of yours with
+   `--skip-git-repo-check` runs. Record one real `codex exec --json` stream of each kind (a normal run, commands and file changes, a failed turn) and replace the
+   fixtures with it; check the shape of every event, the exit code of a failed turn, whether `input_tokens` already holds the cached ones, and what a usage-limit message
+   and its "Try again at" time look like on the wire.
+5. "Use Codex to ...": the card says `codex-edit`; the report arrives. A profile of yours (`codex-careful`) is used by name in a workflow definition and in the rule of
+   a project; renaming or deleting it is refused with where it is used.
 
 ## S37 history, resume and the terminal
 1. **[auto]** The index on temporary stores: the folder encoding, the attribution of a

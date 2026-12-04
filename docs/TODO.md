@@ -74,7 +74,7 @@ first three are done first.
 - [ ] Coding agents (S35 to S39, `specs/coders.md`): Claude Code and Codex as agents of
   KAgent, then as workers of a workflow, with worktrees and stacked pull requests
   pushed by a run after the owner approved that step.
-  Built: S35 on one runner with Claude Code, Antigravity and OpenCode, the tool `coder_run`, the page Settings -> Coding agents and the coder step of a workflow (v0.0.3); worktrees per workflow task (W5); not built: Codex and the profiles of the owner (S36), history, resume and the terminal (S37), worktrees and review of `coder_run` (S38), scheduled coder runs (S39); no real run of any tool has been made.
+  Built: S35 on one runner with Claude Code, Antigravity and OpenCode, the tool `coder_run`, the page Settings -> Coding agents and the coder step of a workflow (v0.0.3); worktrees per workflow task (W5); S36 (2026-12-05): the Codex adapter (from the documentation and source facts, fixtures not recorded) and the owner's coder profiles on the Coders page (JSON files made from fixed flag and environment tables, renaming or deleting one a workflow or a project rule names is refused); not built: history, resume and the terminal (S37), worktrees and review of `coder_run` (S38), scheduled coder runs (S39); no real run of any tool has been made, and Codex was not installed on the machine S36 was built on (scenario S36 item 4 is the owner's).
 - [ ] GitHub Copilot as a provider, with the API format chosen per model (not decided).
 - [ ] Agent integration: expose KAgent via CLI/MCP + publish thin SKILL.md wrapper
   (Agensi / other skill marketplaces). KAgent stays a local daemon; an agent can ask,
@@ -355,9 +355,10 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   the agent wrote in a project (index, `load_skill`, `/name`; the project recorded in a protected
   `skill-projects.json`, cleared only by the owner's Make general) and `tickets list` of all
   projects; fail closed; the live voice model and outside agents decide without a scope.
-  Not built: a workflow run's status and its workers' questions read from another project's
-  conversation (`workflow_status`, the mailbox); the time tool's names, `list_changes` summaries,
-  the scorecard (low); the screen and `ui snapshot`; the file tools and the shell on KAgent's data.
+  Also, 2026-12-05: a workflow run's status, its `workflow_stop` and `workflow_answer`, the
+  scorecard and the questions, notices and report sent to the conversation that started the run
+  (`workflow_run` from another project's conversation is refused). Not built: the time tool's names,
+  `list_changes` summaries (low); the screen and `ui snapshot`; the file tools and the shell on KAgent's data.
 - [x] H9 Sandboxed commands: the engine's checks run with the worktree writable, the folders
   the owner granted readable, the rest of the home folder absent and the network off unless he
   ticks it for that command.
