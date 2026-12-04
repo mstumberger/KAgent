@@ -1400,6 +1400,9 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 6. **[auto]** `scripts/test-runs-web.py` with `runs_budget_web.py` (the bars of the run and the tasks, the overshoot line, the card with Raise, Another model and Stop, a stall's Continue,
    a hold of the run, the board's chips, markup in a reason shown as text, no bars for a run with no limits) and `scripts/test-workflows-web.py` with `workflows_budget_web.py` (the
    definition's table, the form keeps the budget when it saves); dark, light, 700 px.
+6a. **[auto]** `tests/workflow/budget_warn.rs` (section 17.12): requests of a task, tokens of the run and minutes of a task (injected clock) each say 70 % and 90 % once, with what is used and what is
+   left, and nothing at the limit itself; a raise counts both again for the new limit and nothing repeats; a coder's streamed counts say them as they come; a restart keeps `Run.warned`;
+   `workflow::budget_warn::tests` (the thresholds, a jump, past the limit). The bar's mark: `runs_budget_web.py`.
 7. The owner (not verified by the agent: no real model, no real coder, no real account): give a workflow `budget: task: {requests: 20}` and run it on a real model; see the task wait with
    "budget: requests, used 20 of 20" and one notice; Raise it and see the same worker go on; try a coder (Claude Code, OpenCode) with `minutes` and with `requests` and see it stopped; set
    `stall: {minutes: 10}` and leave a task thinking.
