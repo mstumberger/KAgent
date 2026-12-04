@@ -27,6 +27,15 @@ first three are done first.
   to return.
 - [x] Recorded sessions as tests: a real transcript is replayed against a scripted
   model as a regression test.
+- [x] Swap per process (D1 of the review of the export folder): "what is using swap" is answered from each process's own swap (`/proc`), grouped by program with its memory beside it
+  (`process_list` `view: swap`); the health check names "idle pages in swap while memory is free" and offers nothing that needs root (`specs/health.md` 4.1).
+- [x] An export says what it is (D2): date, session, voice or chat, the model, KAgent's version; the `sessions` description names the real path; the exports folder is export only, never read, never swept.
+- [x] The checks of a voice session as tests (D3, local): a bare "Ok." starts no tool, a vague question after a failure is about the failure (both enforced, `specs/agent-loop.md` H); success before the effect stays
+  guidance; an invented conversation replayed with the scripted model, and `KAGENT_IT_SESSION=<file>` for the owner's real export (counts and shapes only).
+- [x] Voice checks from that session (D5): a Latin-script noise fragment, a line that is half noise, the window named before typing, the vocabulary with `KAgent`, `kagentd` and `Claude Code`, the root helper
+  command with the daemon's full path.
+  Not built: a check with a live voice session.
+- [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.
 - [ ] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it
   as the project's backlog.
