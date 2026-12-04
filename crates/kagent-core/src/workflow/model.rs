@@ -568,6 +568,9 @@ pub struct Run {
     /// Limits an answer or a stream went past (section 17.3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub over: Vec<super::budget::Over>,
+    /// The thresholds (70 %, 90 %) of a limit that were announced (section 17.12), so a restart does not announce them again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warned: Vec<super::budget_warn::Warned>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

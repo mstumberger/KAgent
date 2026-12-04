@@ -23,11 +23,13 @@ export function Bars({ row, kind, label }: { row: BudgetRow | undefined; kind: s
         const limit = row.limits[u] as number;
         const used = usedOf(row, u);
         const pct = Math.max(0, Math.min(100, Math.round((used / limit) * 100)));
+        const warned = row.warned?.[u];
         return (
-          <div key={u} className="rn-bar" data-unit={u} data-full={used >= limit}>
+          <div key={u} className="rn-bar" data-unit={u} data-full={used >= limit} data-warned={warned}>
             <span className="rn-bar-text">{u} {used} of {limit}</span>
             <span className="rn-bar-track" role="progressbar" aria-label={`${label}: ${u}`} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}>
               <i style={{ width: `${pct}%` }} />
+              {warned !== undefined && <b className="rn-bar-mark" data-level={warned} title={`a notice was sent at ${warned}%`} style={{ left: `${warned}%` }} />}
             </span>
           </div>
         );

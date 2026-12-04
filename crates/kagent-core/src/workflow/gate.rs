@@ -154,7 +154,9 @@ impl Engine {
         if self.gate.hits.lock().unwrap().insert(session.to_string(), hold).is_some() {
             return;
         }
-        if let Some(s) = self.gate.streamed.lock().unwrap().remove(session) {
+        // Not held across `count`: it looks at the streams too (budget_warn.rs).
+        let streamed = self.gate.streamed.lock().unwrap().remove(session);
+        if let Some(s) = streamed {
             self.count(session, Reported { model: None, requests: Some(s.requests), input_tokens: s.input_tokens, output_tokens: s.output_tokens, cost: None });
         }
         let Some((run_id, _, _)) = self.owner_of(session) else { return };
@@ -171,6 +173,8 @@ impl Engine {
         let Some((run_id, task, worker)) = self.owner_of(session) else { return };
         let Some(live) = self.gate.live.lock().unwrap().get(&worker).cloned().filter(|l| l.coder) else { return };
         self.gate.streamed.lock().unwrap().insert(worker.clone(), streamed);
+        // What the stream counted may have crossed 70 % or 90 % of a limit (section 17.12).
+        self.warn_budgets(&run_id);
         let Some(run) = self.get(&run_id) else { return };
         let now = self.now();
         // A number that is out of range is not a reason to stop the tool: it counts as not reported (workflows.md section 14.3).
@@ -193,6 +197,7 @@ impl Engine {
     }
 
     fn coder_minutes_due(self: &Arc<Self>, id: &str) -> Option<DateTime<Utc>> {
+        self.warn_budgets(id);
         let run = self.get(id)?;
         let now = self.now();
         let coders: Vec<(String, Live)> = self.gate.live.lock().unwrap().iter().filter(|(_, l)| l.run == id && l.coder).map(|(s, l)| (s.clone(), l.clone())).collect();
@@ -210,6 +215,14 @@ impl Engine {
                 // The workers of the holder that run together use its minutes together: the first moment it could be reached.
                 let at = now + Duration::seconds(((cap - used.seconds) / n.max(1)).max(1) as i64);
                 next = Some(next.map_or(at, |x| x.min(at)));
+                // The driver also looks when 70 % and 90 % of the minutes would be reached (the notices of section 17.12).
+                for level in super::budget_warn::LEVELS {
+                    let mark = (cap * level as u64).div_ceil(100);
+                    if mark > used.seconds {
+                        let at = now + Duration::seconds(((mark - used.seconds) / n.max(1)).max(1) as i64);
+                        next = Some(next.map_or(at, |x| x.min(at)));
+                    }
+                }
             }
         }
         next
