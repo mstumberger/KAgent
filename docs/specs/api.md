@@ -44,7 +44,7 @@ type AuditRecord = /* config.md section 6 */;
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/state` | | `{version, settings, pendingApprovals: ApprovalRequest[], running: string[] /*session ids*/, chatModelValid: boolean, privHelper: "installed"\|"missing", alertsOpen: number, voice: {thinkMedianMs: number\|null}}` (`voice.thinkMedianMs`: the median of the last 5 brain turns of a voice session, in ms, kept in memory; `null` until one ran; Settings -> Voice warns over 4000) |
+| GET `/api/state` | | `{version, settings, pendingApprovals: ApprovalRequest[], running: string[] /*session ids*/, chatModelValid: boolean, privHelper: "installed"\|"missing", daemonPath: string /*the full path of the running daemon: `kagentd` is on no PATH after an install, so the root helper hint of Settings -> General shows this path, quoted for the shell*/, alertsOpen: number, voice: {thinkMedianMs: number\|null}}` (`voice.thinkMedianMs`: the median of the last 5 brain turns of a voice session, in ms, kept in memory; `null` until one ran; Settings -> Voice warns over 4000) |
 | PUT `/api/settings` | partial settings | full settings. Changing `permissionMode`/`rules` applies immediately to the engine |
 | GET `/api/providers/templates` | | `Template[]` |
 | GET `/api/providers` | | `ProviderView[]` in `order` |
