@@ -31,6 +31,12 @@ pub enum Op {
     FirewallStatus {},
     Bpftrace { script: String, seconds: u64, #[serde(default)] path_prefix: Option<String> },
     ShellRoot { command: String },
+    /// Refresh the package lists (priv-ops.md section 6): nothing but the name.
+    PackageUpdate {},
+    /// Install the available upgrades, never removing a package (section 6).
+    PackageUpgrade { #[serde(default)] security_only: bool },
+    PackageStop {},
+    Info {},
 }
 
 fn yes() -> bool {
@@ -65,6 +71,9 @@ pub struct Response {
     pub message: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// The answer of `info` (section 6.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<Value>,
 }
 
 #[derive(Debug)]
@@ -330,7 +339,13 @@ fn run(op: Op, sys: &mut dyn System, dry: bool, r: &mut Response) -> Result<(), 
             output(r, sys.run(&argv(&["/usr/bin/systemctl", &action, &full]), Duration::from_secs(60)));
             r.after = Some(format!("{}/{}", q(sys, "is-active"), q(sys, "is-enabled")));
         }
-        Op::Package { action, packages, simulate } => crate::pkg::run(sys, &action, &packages, simulate || dry, r)?,
+        // One package operation at a time (section 6.4); a simulation changes nothing and needs no slot.
+        Op::Package { action, packages, simulate } if simulate || dry => crate::pkg::run(sys, &action, &packages, true, r)?,
+        Op::Package { action, packages, .. } => crate::upgrade::exclusive(sys, "package", |sys| crate::pkg::run(sys, &action, &packages, false, r))?,
+        Op::PackageUpdate {} => crate::upgrade::update(sys, dry, r)?,
+        Op::PackageUpgrade { security_only } => crate::upgrade::upgrade(sys, security_only, dry, r)?,
+        Op::PackageStop {} => crate::upgrade::stop(sys, r)?,
+        Op::Info {} => crate::upgrade::info(sys, r),
         Op::WriteFile { path, content, mode, delete } => {
             if !re_mode().is_match(&mode) || content.len() > 256 * 1024 {
                 return fail("invalid_input", "bad mode or content over 256 KiB");
