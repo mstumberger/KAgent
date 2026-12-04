@@ -15,6 +15,8 @@ mod budget_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
+mod class_tests;
+#[cfg(test)]
 mod gated;
 #[cfg(test)]
 mod defs_tests;
