@@ -92,6 +92,8 @@ async fn a_coder_limit_parks_the_task_and_the_timer_wakes_it_after_the_reset() {
     w.at("12:01:05");
     let run = w.until_state(&run.id, RunState::Done).await;
     assert_eq!((run.tasks[0].state, run.tasks[0].parks, run.tasks[0].park.is_none(), run.parked_until), (TaskState::Done, 1, true, None));
+    // The scorecard's counter (18.4) is raised by the park and stays after the task went on.
+    assert_eq!(run.tasks[0].parked.get("implementer").map(|c| (c.limit, c.budget, c.stall)), Some((1, 0, 0)));
     assert_eq!(fake.started.lock().unwrap().len(), 2, "a new coder run: a coder cannot go on");
     assert!(w.notices().iter().any(|n| n.contains("go on: the limit has reset")), "{:?}", w.notices());
 }

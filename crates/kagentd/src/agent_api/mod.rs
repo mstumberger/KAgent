@@ -29,6 +29,8 @@ mod tests_read;
 #[cfg(test)]
 mod tests_walk;
 #[cfg(test)]
+mod tests_scorecard;
+#[cfg(test)]
 mod tests_workflows;
 
 use std::collections::VecDeque;

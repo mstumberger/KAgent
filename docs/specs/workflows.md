@@ -1146,8 +1146,9 @@ the page says so once, plainly.
 
 ### 18.4 Where it is kept
 
-- **New counters on a task** (`Task.limitParksTotal`, `budgetParksTotal`, `stallsTotal`, serde default 0): raised where the park is made (13.2, 17.5,
-  17.7), never lowered. `Task.parks` (cleared by Retry) is not used.
+- **New counters on a task** (`Task.parked`, a map from a role word to `{limit, budget, stall}`, serde default empty): raised where the park is made (13.2,
+  17.5, 17.7) for the role that was working (the stage the task parked in: implementing and changes are the implementer, in review the reviewer),
+  never lowered. `Task.parks` (cleared by Retry, capped at 3) is not used.
 - **The store**: `<data>/scorecard.jsonl` (mode 0600, one JSON row per line, appended; a replaced row rewrites the file atomically), read at start.
   Beside the runs, **not inside a run's folder**: a run's folder removed by the owner leaves the rows (decision: the aggregate is the owner's record of
   what the models did; deleting a run does not make the model better or worse). No run can be deleted from KAgent today. A line that cannot be read is

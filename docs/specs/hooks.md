@@ -82,13 +82,13 @@ spawned and the call path is unchanged.
 ## 5. Protecting the configuration (same stage)
 
 - `write_file` and `edit_file` on `<config>/settings.json`, `<config>/agents/*`,
-  `<config>/telegram.json`, `<data>/audit.jsonl` and `<data>/tasks.json` are
+  `<config>/telegram.json`, `<data>/audit.jsonl`, `<data>/scorecard.jsonl` and `<data>/tasks.json` are
   `destructive` in every mode (the gate that asks in `full` too, the finding of S27:
   `always_ask` is let through by `full`) and never rememberable; the card says
   "potentially destructive". The paths are read from the environment at each
   assessment (`KAGENT_HOME`, else XDG).
 - `shell`: a command whose text contains one of those paths together with a redirect or
-  an in-place edit (`>`, `>>`, `tee`, `sed -i`, `rm`, `ln`, `mv`, or `cp` into the
+  an in-place edit (`>`, `>>`, `tee`, `truncate`, `shred`, `sed -i`, `rm`, `ln`, `mv`, or `cp` into the
   path; a `cd` in the line and the call's `cwd` are followed; `~`, `$HOME` and
   `${HOME}` are read, so are quotes and wildcards) is `destructive` as well.
 - Reason: in `trusted` and `full` the agent could otherwise write a hook or a rule that
