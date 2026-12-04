@@ -162,7 +162,8 @@ export default function Memory({ title, description }: SectionProps) {
 
   const stats = overview
     ? `${count(overview.memories.length, "memory", "memories")} in ${count(overview.stats.files, "file", "files")} (${MAX_FILES} at most), ${sizeText(overview.stats.bytes)}. ` +
-      (unreviewed ? `${unreviewed} written by the agent or captured from a page ${unreviewed === 1 ? "is" : "are"} not reviewed.` : "Nothing written by the agent waits for review.")
+      (unreviewed ? `${unreviewed} written by the agent or captured from a page ${unreviewed === 1 ? "is" : "are"} not reviewed.` : "Nothing written by the agent waits for review.") +
+      (overview.stats.withheld ? ` Kept out of a conversation by a project's rule ${count(overview.stats.withheld, "time", "times")} since KAgent started.` : "")
     : "";
 
   return (

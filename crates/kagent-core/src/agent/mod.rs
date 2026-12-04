@@ -287,7 +287,7 @@ impl Agent {
         text: Arc<Mutex<String>>,
     ) -> anyhow::Result<()> {
         // Before the message is stored: for the prompt, this turn's message is the latest user message.
-        let turn = TurnContext { session_id: session_id.to_string(), user_text: input.text.clone() };
+        let turn = self.turn_context(session_id, state, &input.text).await;
         let mut config = (self.config)(turn);
         // A subagent's turn: the model, the iteration limit and the block of its job.
         self.apply_job(session_id, &mut config);

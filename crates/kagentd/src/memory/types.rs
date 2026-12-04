@@ -163,6 +163,9 @@ pub struct MemoryView {
     /// Why its vector is not made: a project's rule refuses the embedding model (memory.md section 12.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_embedded: Option<String>,
+    /// How often it was kept out of a turn by its project's rule since the daemon started (memory.md section 12.3); absent when 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<u64>,
     /// As stored: the list and the answers of writes carry it, a search does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
@@ -184,6 +187,7 @@ impl MemoryView {
             superseded_by: m.superseded_by.clone(),
             project: m.project.clone(),
             not_embedded: None,
+            withheld: None,
             content: content.then(|| m.body.clone()),
         }
     }

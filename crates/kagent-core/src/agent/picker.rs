@@ -91,6 +91,18 @@ impl Agent {
         }
     }
 
+    /// What the config source is told about a turn (memory.md section 12.3): its message, its session's folder, and the model it
+    /// answers with when that is not the chat model (a subagent's job model, else the conversation's own choice).
+    pub(super) async fn turn_context(&self, session_id: &str, state: &SessionState, user_text: &str) -> super::TurnContext {
+        let (project, origin, chosen) = {
+            let meta = state.meta.lock().await;
+            (meta.project.clone(), meta.origin, meta.model.clone())
+        };
+        let chosen = if origin == SessionOrigin::Subagent { None } else { chosen };
+        let model_ref = self.job_model(session_id).or(chosen).unwrap_or_default();
+        super::TurnContext { session_id: session_id.to_string(), user_text: user_text.to_string(), project, model_ref }
+    }
+
     /// A fallback switch keeps the level only when the fallback model offers it.
     pub(crate) fn level_for_fallback(&self, config: &mut AgentConfig) {
         let (Some(level), Some(ask)) = (config.options.reasoning_level.as_ref(), self.children.usable_models()) else { return };

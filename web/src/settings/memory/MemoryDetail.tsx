@@ -129,6 +129,14 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report }: Pro
             </span>
           </div>
         )}
+        {!!memory.withheld && (
+          <div className="mem-fact">
+            <span className="hint">Withheld</span>
+            <span className="mem-withheld">
+              Kept out of {memory.withheld === 1 ? "1 conversation turn" : `${memory.withheld} conversation turns`} since KAgent started: their models are not ones its project's rule allows.
+            </span>
+          </div>
+        )}
         {memory.notEmbedded && (
           <div className="mem-fact">
             <span className="hint">Search by meaning</span>

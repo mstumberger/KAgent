@@ -43,12 +43,18 @@ pub struct MemoryStats {
     pub bytes: u64,
     /// Written by the agent and not yet seen by the owner, the current ones.
     pub unreviewed: usize,
+    /// How often a memory was kept out of a turn by its project's rule since the daemon started (memory.md section 12.3).
+    pub withheld: u64,
 }
 
 pub fn overview(hub: &MemoryHub) -> MemoryOverview {
     let all = hub.all();
     let today = super::today();
-    let view = |m: &Memory| MemoryView { not_embedded: hub.not_embedded(m), ..MemoryView::of(m, &hub.store().path(&m.name), true) };
+    let view = |m: &Memory| MemoryView {
+        not_embedded: hub.not_embedded(m),
+        withheld: Some(hub.withheld(&m.name)).filter(|n| *n > 0),
+        ..MemoryView::of(m, &hub.store().path(&m.name), true)
+    };
     MemoryOverview {
         enabled: hub.enabled(),
         core: all.iter().filter(|m| m.is_core()).map(view).collect(),
@@ -57,6 +63,7 @@ pub fn overview(hub: &MemoryHub) -> MemoryOverview {
             files: all.len(),
             bytes: all.iter().map(|m| m.bytes).sum(),
             unreviewed: all.iter().filter(|m| !m.superseded(today) && m.unreviewed()).count(),
+            withheld: hub.withheld_total(),
         },
     }
 }

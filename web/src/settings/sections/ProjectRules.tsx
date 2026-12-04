@@ -164,6 +164,7 @@ export default function ProjectRules({ title, description }: SectionProps) {
           </GroupCard>
 
           <GroupCard title="Not covered by this rule" description="These send content elsewhere and are not providers. The rule does not block them; a rule that claimed to would be worse than a narrow one.">
+            {view.memories && <p className="hint pr-memories">{view.memories}</p>}
             <ul className="pr-uncovered" data-testid="pr-not-covered">
               {view.notCovered.map((n) => (
                 <li key={n.what}>

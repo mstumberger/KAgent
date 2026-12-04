@@ -22,6 +22,8 @@ export interface RuleView {
   text: string | null;
   providers: { id: string; name: string; baseUrl: string; local: boolean; enabled: boolean; allowed: boolean; credentials: { name: string; allowed: boolean }[] }[];
   coders: { profile: string; tool: string; allowed: boolean; sendsTo: string }[];
+  /** What the rule does with the project's memories (memory.md section 12.3). */
+  memories?: string;
   notCovered: { what: string; sends: string }[];
   refusedNow: { brain: string | null; workflows: { name: string; refused: { role: string; worker: string; why: string }[] }[] };
 }
