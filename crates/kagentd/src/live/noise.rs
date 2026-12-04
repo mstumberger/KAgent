@@ -28,13 +28,15 @@ const FOREIGN: &[&str] = &[
     "sie", "sollen", "das", "und", "ist", "ich", "nicht", "wir", "ein", "eine", "der", "den", "dem", "mit", "für", "auch", "aber", "wie", "wo",
     "bitte", "danke", "nein", "selbst", "bezahlen", "können", "müssen", "haben", "sind", "von", "bei", "nach", "auf", "dass", "wenn", "noch",
     "schon", "sehr", "heute", "guten", "tag", "es", "ya", "que", "el", "los", "las", "una", "por", "para", "muy", "bien", "gracias", "hoy",
-    "tarde", "pero", "como", "está", "esto", "eso", "hola", "est", "les", "des", "il", "elle", "nous", "vous", "suis", "pour", "dans", "avec",
+    "tarde", "pero", "como", "está", "esto", "eso", "hola", "est", "les", "des", "il", "elle", "nous", "vous", "suis", "pour", "dans", "avec", "quoi", "pourquoi", "warum", "donde", "perché",
     "bonjour", "merci", "oui", "che", "sono", "noi", "ciao", "grazie", "prego", "è", "não", "obrigado", "uma", "mais", "très", "señor",
 ];
 
 /// Common words of Slovenian and English: a text that has more of them than foreign words is not noise.
+/// One-letter words ("a", "i", "e", "o", "y") are in Spanish, Italian, Portuguese, English and Slovenian alike: they never count as
+/// evidence for English or Slovenian.
 const KNOWN: &[&str] = &[
-    "the", "is", "and", "you", "to", "a", "of", "in", "it", "that", "i", "we", "this", "for", "on", "with", "are", "was", "can", "do", "not", "what",
+    "the", "is", "and", "you", "to", "of", "in", "it", "that", "we", "this", "for", "on", "with", "are", "was", "can", "do", "not", "what",
     "how", "please", "yes", "no", "ok", "okay", "my", "me", "open", "close", "je", "da", "se", "na", "ne", "ki", "za", "tudi", "ali", "sem", "si",
     "so", "bi", "pa", "to", "ni", "ste", "smo", "kaj", "kako", "prosim", "ja", "jaz", "mi", "ti", "ga", "jo", "od", "do", "po", "pri", "kot", "ker",
 ];
@@ -106,6 +108,11 @@ mod tests {
             "Das ist nicht gut, ich bin müde",
             "Bonjour, merci beaucoup",
             "Ciao, grazie mille",
+            // Short fragments in Latin script (invented), also with a one-letter word that is in every language.
+            "por qué no",
+            "a dónde",
+            "c'est quoi",
+            "warum nicht",
         ] {
             assert!(not_sl_en(noise), "{noise}");
         }
@@ -130,9 +137,23 @@ mod tests {
             "Set the Brain to Gemma and read it to me",
             "Zdravo, KAgent!",
             "yes, reboot",
+            "I can open it",
+            "Open a new tab",
         ] {
             assert!(!not_sl_en(speech), "{speech}");
         }
+    }
+
+    /// A line that is half noise and half the owner's words (invented) is not held as a whole: the owner's half is not lost,
+    /// and a changing call after it is not asked about a fragment of another language that is not there.
+    #[test]
+    fn a_line_that_is_half_noise_and_half_the_owners_words_is_kept_whole() {
+        for mixed in ["です。 the disk is full", "the disk is full です。", "Ya es. Close the notes window please", "今日は close the notes window"] {
+            assert!(!not_sl_en(mixed), "{mixed}");
+            assert_eq!(question(mixed, &call(false)), None, "{mixed}");
+        }
+        // The same fragments alone are noise.
+        assert!(not_sl_en("です。") && not_sl_en("Ya es tarde."));
     }
 
     fn call(read_only: bool) -> CallAssessment {

@@ -115,6 +115,8 @@ pub fn is_sudo(text: &str) -> bool {
 
 pub struct Terminal {
     contract: ToolContract,
+    /// The tab the target resolved to (found by `prime`), named in the question.
+    pub(super) named: super::named_target::Named,
 }
 
 impl Terminal {
@@ -131,6 +133,7 @@ impl Terminal {
                 }}),
             )
             .mutating(SideEffect::System, Risk::Medium),
+            named: Default::default(),
         }
     }
 }
@@ -140,6 +143,19 @@ impl Tool for Terminal {
     fn contract(&self) -> &ToolContract {
         &self.contract
     }
+    /// The tab the words point at, before the owner is asked: the question names it.
+    async fn prime(&self, input: &Value) {
+        self.named.clear();
+        if input.get("action").and_then(Value::as_str) != Some("send") {
+            return;
+        }
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(10), 64_000);
+        let terms = list(&ctx).await;
+        match pick(&terms, input.get("target").and_then(Value::as_str).unwrap_or("")) {
+            Ok(t) => self.named.set(input, super::named_target::term(t)),
+            Err(e) => self.named.set(input, format!("no tab yet: {e}")),
+        }
+    }
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         if action == "list" {
@@ -147,7 +163,7 @@ impl Tool for Terminal {
         }
         let target = input.get("target").and_then(Value::as_str).unwrap_or("");
         let text = input.get("text").and_then(Value::as_str).unwrap_or("");
-        let mut a = CallAssessment::from_contract(&self.contract, format!("type into terminal '{target}': {}", crate::util::truncate_str(text, 120)), format!("terminal send {target}"));
+        let mut a = CallAssessment::from_contract(&self.contract, format!("type into terminal '{target}'{}: {}", self.named.get(input).map(|n| format!(" ({n})")).unwrap_or_default(), crate::util::truncate_str(text, 120)), format!("terminal send {target}"));
         // Each message is different: never covered by a remembered rule.
         a.always_ask = true;
         // Typing a destructive command into a terminal is the same as running it.

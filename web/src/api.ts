@@ -414,6 +414,8 @@ export interface StateView {
   running: string[];
   chatModelValid: boolean;
   privHelper: string;
+  /** The full path of the running daemon: `kagentd` is on no PATH after an install (the unit and the packages name the file). */
+  daemonPath?: string;
   alertsOpen: number;
   /** thinkMedianMs: the median of the last 5 brain turns of a voice session (null: none yet). */
   voice?: { thinkMedianMs: number | null };

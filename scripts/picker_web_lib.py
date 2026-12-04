@@ -968,6 +968,9 @@ class Mock(BaseHTTPRequestHandler):
             state["running"] = CFG.get("running", [])
             state["pendingApprovals"] = APPROVALS
             state["alertsOpen"] = CFG.get("alerts", 0)
+            # The real daemon says where it is and whether the root helper is installed; a suite may pretend otherwise.
+            state["privHelper"] = CFG.get("priv", state.get("privHelper"))
+            state["daemonPath"] = CFG.get("daemon_path", state.get("daemonPath"))
             return self.send(200, state)
         mt = re.fullmatch(r"/api/sessions/([^/]+)/(background|todo|plan)", path)
         if mt and mt.group(1) in SESSIONS:
