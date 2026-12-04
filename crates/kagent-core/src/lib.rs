@@ -7,6 +7,7 @@ pub mod context;
 pub mod footprint;
 pub mod health;
 pub mod idle;
+pub mod power;
 pub mod journal;
 pub mod model;
 pub mod permission;

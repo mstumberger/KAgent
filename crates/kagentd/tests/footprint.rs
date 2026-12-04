@@ -132,6 +132,8 @@ fn an_idle_daemon_stays_inside_its_budgets() {
     assert_eq!(helpers(&token), programs_before, "a sweep starts no program");
     let growth = get(d.port, &token, "/api/footprint/growth").expect("the growth route answered");
     assert!(growth["sweep"]["at"].as_i64().is_some() && growth["stores"].as_array().is_some_and(|a| !a.is_empty()), "{growth}");
+    assert_eq!(growth["power"]["consumers"].as_array().map(Vec::len), Some(8), "the power state lists its consumers: {growth}");
+    assert!(growth["power"]["onBattery"].is_boolean() && growth["models"]["keepAliveMinutes"] == 10, "{growth}");
     let over: Vec<&str> = checks.iter().filter(|c| !c.ok).map(|c| c.name).collect();
     assert!(over.is_empty(), "over budget: {over:?}");
 }

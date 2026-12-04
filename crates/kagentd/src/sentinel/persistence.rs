@@ -178,6 +178,11 @@ pub fn carry_over(now: &mut Snapshot, base: &Snapshot, walked: Decision) {
     }
 }
 
+/// The walks wait for mains (footprint.md section 7.3); the first baseline does not (a baseline must exist, or every setuid program would read as new).
+pub(crate) fn gate(d: Decision, has_baseline: bool) -> Decision {
+    if d.any() && has_baseline && !kagent_core::power::allow(kagent_core::power::Consumer::Scan) { Decision::default() } else { d }
+}
+
 pub async fn watch(data: PathBuf, home: PathBuf, alerts: Arc<AlertManager>, cancel: CancellationToken) -> anyhow::Result<()> {
     let first_scan = crate::startup_order::delay("first-scan");
     loop {
@@ -187,7 +192,7 @@ pub async fn watch(data: PathBuf, home: PathBuf, alerts: Arc<AlertManager>, canc
         let now_secs = chrono::Utc::now().timestamp();
         // No walk of the file system before the first-scan delay; a first baseline waits for it (it must hold the setuid programs).
         let early = crate::startup_order::since_start() < first_scan;
-        let decision = if early { Decision::default() } else { state.decide(&inputs, now_secs, base.is_some()) };
+        let decision = if early { Decision::default() } else { gate(state.decide(&inputs, now_secs, base.is_some()), base.is_some()) };
         if early && base.is_none() {
             tokio::select! { _ = tokio::time::sleep(first_scan.saturating_sub(crate::startup_order::since_start())) => {}, _ = cancel.cancelled() => return Ok(()) }
             continue;

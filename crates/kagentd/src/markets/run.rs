@@ -63,8 +63,13 @@ impl Markets {
         tokio::spawn(async move {
             loop {
                 me.tick().await;
-                tokio::time::sleep(std::time::Duration::from_secs(TICK)).await;
+                tokio::time::sleep(tick_wait()).await;
             }
         });
     }
+}
+
+/// The wait between two passes over the feeds and prices: 30 s, and on battery 4 times as long (at most 10 minutes). Not stretched while idle: a price alert is not idle work.
+pub fn tick_wait() -> std::time::Duration {
+    kagent_core::power::pace(kagent_core::power::Consumer::Markets, std::time::Duration::from_secs(TICK))
 }

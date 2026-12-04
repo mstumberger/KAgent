@@ -7,6 +7,7 @@ pub mod active;
 pub mod desktop;
 pub mod gpu;
 pub mod packages;
+pub mod power;
 
 use std::sync::OnceLock;
 
