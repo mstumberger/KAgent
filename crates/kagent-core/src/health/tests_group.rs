@@ -27,6 +27,7 @@ pub fn empty_facts() -> Facts {
         ram: blank(),
         mem: blank(),
         procs: blank(),
+        swap: blank(),
         session: Probe::ok("autostart and saved-session entries", vec![]),
         own_journals: blank(),
     }
@@ -163,4 +164,36 @@ fn memory_pressure_names_the_biggest_processes() {
     let m = find(&c, "mem:pressure");
     assert!(m.summary.contains("idea") && m.summary.contains("swap"), "{}", m.summary);
     assert!(matches!(m.actions[0], Action::NotFixable { .. }));
+}
+
+fn idle_swap(unreadable: u32) -> crate::platform::procmem::SwapUse {
+    use crate::platform::procmem::{SwapGroup, SwapUse};
+    SwapUse { groups: vec![SwapGroup { name: "java".into(), procs: 2, swap_kb: 5_000_000, rss_kb: 600_000, top_pid: 10 }], sum_kb: 5_000_000, read: 80, unreadable, swap_total_kb: 8_388_604, swap_free_kb: 3_388_604 }
+}
+
+#[test]
+fn swap_held_while_memory_is_free_is_a_cause_with_the_programs_and_nothing_to_run() {
+    let env = test_env(std::path::Path::new("/x"));
+    let mut f = empty_facts();
+    f.mem = Probe::ok("/proc/meminfo", parse_meminfo("MemTotal:       32000000 kB\nMemAvailable:   24000000 kB\nShmem:           300000 kB\nSwapTotal:       8388604 kB\nSwapFree:        3388604 kB\n"));
+    f.swap = Probe::ok("VmSwap", idle_swap(2));
+    let c = group_causes(&f, &env);
+    let s = find(&c, "swap:idle");
+    assert!(s.summary.contains("java") && s.summary.contains("Not readable: 2 processes"), "{}", s.summary);
+    assert!(s.items[0].contains("biggest pid 10"), "{:?}", s.items);
+    assert!(matches!(s.actions[0], Action::NotFixable { .. }) && s.actions.len() == 1);
+    assert!(c.iter().all(|x| x.id != "mem:pressure"), "RAM is free: not memory pressure");
+}
+
+#[test]
+fn swap_is_not_idle_when_memory_is_short_or_the_swap_is_small() {
+    let env = test_env(std::path::Path::new("/x"));
+    let mut f = empty_facts();
+    f.swap = Probe::ok("VmSwap", idle_swap(0));
+    // Memory is short (5 of 32 GB): the pressure cause covers it.
+    f.mem = Probe::ok("/proc/meminfo", parse_meminfo(MEMINFO));
+    assert!(group_causes(&f, &env).iter().all(|x| x.id != "swap:idle"));
+    // Under 1 GiB used: nothing to say.
+    f.mem = Probe::ok("/proc/meminfo", parse_meminfo("MemTotal:       32000000 kB\nMemAvailable:   24000000 kB\nSwapTotal:       2000000 kB\nSwapFree:        1100000 kB\n"));
+    assert!(group_causes(&f, &env).iter().all(|x| x.id != "swap:idle"));
 }

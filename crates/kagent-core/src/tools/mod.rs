@@ -29,6 +29,7 @@ pub mod shell;
 pub mod tasktools;
 pub mod workflow;
 pub mod terminal;
+pub mod swap_view;
 pub mod sys;
 pub mod timeline;
 pub mod trace;
