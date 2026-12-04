@@ -229,7 +229,7 @@ async fn the_caps_of_the_sweep_the_keep_alive_and_the_battery_switch_are_the_own
     let h = host();
     let t = tool(&h);
     let before = h.settings();
-    for (key, value) in [("footprint.screenshotDays", json!(1)), ("footprint.cacheMaxMb", json!(10)), ("footprint.logsMaxMb", json!(5)), ("footprint.imageDays", json!(1)), ("footprint.taskOutDays", json!(1)), ("footprint.sweepHours", json!(1)), ("footprint.auditRotateMb", json!(1)), ("footprint.keepAliveMinutes", json!(240)), ("footprint.unloadIdle", json!(false)), ("footprint.batterySaver", json!(false))] {
+    for (key, value) in [("footprint.screenshotDays", json!(1)), ("footprint.cacheMaxMb", json!(10)), ("footprint.logsMaxMb", json!(5)), ("footprint.imageDays", json!(1)), ("footprint.taskOutDays", json!(1)), ("footprint.sweepHours", json!(1)), ("footprint.auditRotateMb", json!(1)), ("footprint.keepAliveMinutes", json!(240)), ("footprint.unloadIdle", json!(false)), ("footprint.batterySaver", json!(false)), ("footprint.windowKeepWarm", json!(true)), ("footprint.windowCloseAfterSecs", json!(3600)), ("footprint.windowFlags", json!(false))] {
         assert!(keys::is_protected(key), "{key}");
         let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
         assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);

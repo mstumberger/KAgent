@@ -60,11 +60,32 @@ fn plant_old_screenshots(home: &Path) -> usize {
     300
 }
 
+fn post_json(port: u16, token: &str, path: &str, body: &str) -> Option<serde_json::Value> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(30))).ok()?;
+    write!(s, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).ok()?;
+    let mut text = String::new();
+    s.read_to_string(&mut text).ok()?;
+    serde_json::from_str(text.split_once("\r\n\r\n")?.1.trim()).ok()
+}
+
 fn start() -> Option<Daemon> {
+    start_with(&[], &[])
+}
+
+/// `set`: extra environment; `unset`: variables the daemon must not see.
+fn start_with(set: &[(&str, String)], unset: &[&str]) -> Option<Daemon> {
     let port = TcpListener::bind("127.0.0.1:0").ok()?.local_addr().ok()?.port();
     let home = std::env::temp_dir().join(format!("kagent-footprint-{}", std::process::id()));
     std::fs::create_dir_all(&home).ok()?;
-    let child = Command::new(env!("CARGO_BIN_EXE_kagentd"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kagentd"));
+    for (k, v) in set {
+        command.env(k, v);
+    }
+    for k in unset {
+        command.env_remove(k);
+    }
+    let child = command
         .arg("serve")
         .env("KAGENT_HOME", &home)
         .env("KAGENT_PORT", port.to_string())
@@ -136,4 +157,60 @@ fn an_idle_daemon_stays_inside_its_budgets() {
     assert!(growth["power"]["onBattery"].is_boolean() && growth["models"]["keepAliveMinutes"] == 10, "{growth}");
     let over: Vec<&str> = checks.iter().filter(|c| !c.ok).map(|c| c.name).collect();
     assert!(over.is_empty(), "over budget: {over:?}");
+}
+
+/// R4 (footprint.md section 8.7): a hidden window's browser is closed, and nothing looks for a window while there is none. The browser is
+/// a stand-in script (`exec sleep`) found first on `PATH`; the daemon sees no display and no desktop (`KAGENT_DESKTOP=other`), so
+/// no window manager, X server or KWin is asked anything. Gated like the test above.
+#[test]
+fn a_hidden_window_is_closed_and_nothing_looks_for_it() {
+    if std::env::var("KAGENT_FOOTPRINT").as_deref() != Ok("1") {
+        eprintln!("skipped: set KAGENT_FOOTPRINT=1 (it starts a daemon and a stand-in browser)");
+        return;
+    }
+    let bin = std::env::temp_dir().join(format!("kagent-footprint-bin-{}", std::process::id()));
+    std::fs::create_dir_all(&bin).unwrap();
+    let pid_file = bin.join("browser.pid");
+    let script = bin.join("brave-browser");
+    std::fs::write(&script, format!("#!/bin/sh\necho $$ > {}\nexec sleep 600\n", pid_file.display())).unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let d = start_with(&[("PATH", path), ("KAGENT_DESKTOP", "other".into()), ("XDG_SESSION_TYPE", "tty".into())], &["DISPLAY", "WAYLAND_DISPLAY", "INVOCATION_ID"]);
+    let Some(d) = d else {
+        let _ = std::fs::remove_dir_all(&bin);
+        eprintln!("skipped: no spare port or the daemon did not start");
+        return;
+    };
+    let token_file = d.home.join("config/token");
+    let started = Instant::now();
+    let token = loop {
+        let t = std::fs::read_to_string(&token_file).unwrap_or_default().trim().to_string();
+        if !t.is_empty() && get(d.port, &t, "/api/footprint").is_some() {
+            break t;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "the daemon did not answer");
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    let alive = |pid: &str| Path::new("/proc").join(pid).join("stat").exists() && !std::fs::read_to_string(Path::new("/proc").join(pid).join("stat")).unwrap_or_default().contains(") Z ");
+    let programs = |t: &str| get(d.port, t, "/api/footprint").map(|r| r["spawns"]["total"].as_object().map(|o| o.values().filter_map(|v| v.as_u64()).sum::<u64>()).unwrap_or(0)).unwrap_or(0);
+    // Open the window (the stand-in), then hide it.
+    let shown = post_json(d.port, &token, "/api/ui/window", r#"{"mode":"compact"}"#).expect("the window route answered");
+    assert_eq!(shown["ok"], true, "{shown}");
+    let pid = std::fs::read_to_string(&pid_file).expect("the stand-in browser started").trim().to_string();
+    assert!(alive(&pid), "the browser runs while the window is shown");
+    post_json(d.port, &token, "/api/ui/window", r#"{"mode":"hidden"}"#).expect("hide answered");
+    let hidden_at = Instant::now();
+    while alive(&pid) && hidden_at.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    println!("browser processes after hide: {} (ended {:?} after the hide)", usize::from(alive(&pid)), hidden_at.elapsed());
+    assert!(!alive(&pid), "the hidden window's browser is still running after 20 s");
+    // No lookups: with no window the programs started stay the same for 20 s (the old guard asked every second).
+    let before = programs(&token);
+    std::thread::sleep(Duration::from_secs(20));
+    let after = programs(&token);
+    println!("programs started while no window exists, 20 s: {}", after - before);
+    assert!(after - before <= 1, "something started programs while there is no window: {before} -> {after}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&bin);
 }

@@ -1,3 +1,4 @@
+import { loadDraft, saveDraft } from "../draft";
 import Approvals from "../components/Approvals";
 import CommandInput from "../components/CommandInput";
 import ModelMenu from "../components/ModelMenu";
@@ -62,7 +63,7 @@ export default function Chat() {
   const s = useStore();
   countRender("Chat");
   // Opens with the text another view left for the composer ("New skill with the agent" in Settings > Skills).
-  const [text, setText] = useState(s.composerDraft);
+  const [text, setText] = useState(() => s.composerDraft || loadDraft());
   // The Plan toggle next to Send: armed for the next message until it is sent, and on while
   // the session plans (the chip above the composer says so, with Cancel plan).
   const [planNext, setPlanNext] = useState<{ session: string | null; on: boolean }>({ session: null, on: false });
@@ -148,6 +149,11 @@ export default function Chat() {
     lastSession.current = s.activeSession;
     follow(sessionChanged || messages[messages.length - 1]?.role === "user");
   }, [messages, s.activeSession, pendingText, follow]);
+
+  // What is typed and not sent survives a closed window (draft.ts).
+  useEffect(() => {
+    saveDraft(text);
+  }, [text]);
 
   useEffect(() => {
     const onComposer = (e: Event) => setText(String((e as CustomEvent).detail));
