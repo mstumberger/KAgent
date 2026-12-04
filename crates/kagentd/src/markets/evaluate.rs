@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::measure::{clean, day_num, measure, Pt, Reading};
+use super::measure::{clean, day_num, measure_with, Pt, Reading};
+#[cfg(test)]
+use super::measure::measure;
 use super::prices::day_of;
 use super::rules::{self, Rule};
 use super::store_prices::Stored;
@@ -93,8 +95,12 @@ impl Markets {
 
     /// The reading of a rule now, without touching its state.
     pub fn read_rule(&self, rule: &Rule) -> Result<Reading, String> {
+        let pos = rule.condition.is_position().then(|| self.position(&rule.ticker));
+        if matches!(pos, Some(None)) {
+            return Err(super::measure_pos::none(&rule.ticker));
+        }
         let (series, _) = self.live_series(&rule.ticker, self.clock.now())?;
-        measure(&series, rule)
+        measure_with(&series, rule, pos.flatten().as_ref())
     }
 
     /// One look at the enabled rules of `tickers` (those that got a quote in this pass). Returns the events raised.

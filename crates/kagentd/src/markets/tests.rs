@@ -15,6 +15,7 @@ mod feed_run;
 mod holdings;
 mod api;
 mod owner_rules;
+mod position_rules;
 mod tool_tests;
 
 pub struct FakeClock(pub AtomicI64);
