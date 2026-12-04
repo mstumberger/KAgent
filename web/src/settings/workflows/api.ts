@@ -71,6 +71,35 @@ export interface CheckApproval {
   env: string[];
   files: { path: string; sha256: string }[];
   approvedAt: string;
+  /** The command's hash: the key of its network tick (workflows.md section 23.4). */
+  hash?: string;
+  /** The sandbox terms it was approved under; `legacy`: approved before the sandbox existed (valid as not sandboxed). */
+  terms?: { mode: SandboxMode; grants?: string[]; network?: boolean };
+  legacy?: boolean;
+}
+
+export type SandboxMode = "sandboxed" | "unsandboxed";
+
+/** A project's sandbox policy as it applies now (section 23.4). */
+export interface ProjectSandbox {
+  project: string;
+  mode: SandboxMode;
+  grants: string[];
+  network: string[];
+  setAt: string | null;
+  set: boolean;
+  legacy: boolean;
+}
+
+/** `GET /api/checks/sandbox` (section 23.8). */
+export interface SandboxView {
+  state: { available: boolean; tool: string; version: string; scope: boolean; reason: string };
+  projects: ProjectSandbox[];
+  deny: string[];
+  home: string;
+  limits: { memoryMb: number; tasksMax: number; tmpMb: number };
+  protects: string;
+  notProtected: string;
 }
 
 export interface RunLine {
@@ -200,6 +229,8 @@ export const workflowsApi = {
   removeSchedule: (name: string) => api.del<unknown>(`/api/workflows/${enc(name)}/schedule`),
   approvals: () => api.get<{ approvals: CheckApproval[] }>("/api/checks/approvals"),
   revokeApproval: (id: string) => api.del<unknown>(`/api/checks/approvals/${enc(id)}`),
+  sandbox: () => api.get<SandboxView>("/api/checks/sandbox"),
+  setSandbox: (body: { project: string; mode: SandboxMode; grants: string[]; network: string[] }) => api.put<ProjectSandbox>("/api/checks/sandbox", body),
 };
 
 export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,63}$/;

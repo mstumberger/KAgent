@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::facts::{CheckOutcome, CheckResult};
-use super::run::{CheckRunner, RunSpec};
+use super::run::{CheckRunner, RunSpec, SandboxSpec};
 use super::{command_problem, file_hash, ApprovalStore, CheckCommand};
 use crate::workflow::definition::{Definition, Role};
 use crate::workflow::engine::{Engine, EngineError};
@@ -38,8 +38,35 @@ pub fn scrubbed_env(extra: &[String], source: impl Fn(&str) -> Option<String>) -
 }
 
 /// What a pending command looks like on the card.
-fn pending_of(c: &CheckCommand, project: &str) -> PendingCheck {
-    PendingCheck { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), required: c.required, hash: c.hash(), files: c.named_files(Path::new(project)) }
+/// The card's key covers the command and the sandbox terms it will run under (section 23.5).
+fn pending_of(c: &CheckCommand, project: &str, store: &ApprovalStore) -> PendingCheck {
+    let terms = store.terms(project, c);
+    PendingCheck { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), required: c.required, hash: super::policy::key_of(&c.hash(), &terms), files: c.named_files(Path::new(project)), terms }
+}
+
+/// The checks of `checks` pending for `project` now, as the card shows them.
+pub(crate) fn pending_now(store: &ApprovalStore, project: &str, checks: &[CheckCommand]) -> Vec<PendingCheck> {
+    store.pending(project, checks).into_iter().map(|c| pending_of(c, project, store)).collect()
+}
+
+/// The owner's `hashes` against the card the run showed and against the commands pending NOW (the terms may have changed since the
+/// card was made): the commands to approve, or the card made again and the refusal (section 23.5).
+pub(crate) fn match_card(store: &ApprovalStore, project: &str, checks: &[CheckCommand], shown: &[PendingCheck], hashes: &[String]) -> Result<Vec<CheckCommand>, (Vec<PendingCheck>, String)> {
+    let mut card: Vec<&str> = shown.iter().map(|p| p.hash.as_str()).collect();
+    let mut given: Vec<&str> = hashes.iter().map(String::as_str).collect();
+    card.sort_unstable();
+    given.sort_unstable();
+    given.dedup();
+    let now = pending_now(store, project, checks);
+    let mut current: Vec<&str> = now.iter().map(|p| p.hash.as_str()).collect();
+    current.sort_unstable();
+    if card != given {
+        return Err((shown.to_vec(), "the commands changed: read the card again".into()));
+    }
+    if current != card {
+        return Err((now, "the commands or their sandbox terms changed: read the card again".into()));
+    }
+    Ok(checks.iter().filter(|c| card.contains(&store.key(project, c).as_str())).cloned().collect())
 }
 
 /// The run's entry of the stack (13.9): the checks of the task's last round with checks.
@@ -51,7 +78,7 @@ pub fn engine_checks(t: &Task) -> Option<EngineChecks> {
         passed,
         failed: results.len() as u32 - passed,
         commit: results.first().and_then(|r| r.commit.clone()).unwrap_or_default(),
-        lines: results.iter().map(|r| EngineCheckLine { name: r.name.clone(), required: r.required, outcome: r.outcome }).collect(),
+        lines: results.iter().map(|r| EngineCheckLine { name: r.name.clone(), required: r.required, outcome: r.outcome, ran: r.ran_words() }).collect(),
     })
 }
 
@@ -75,13 +102,19 @@ impl Engine {
         *self.check_runner.lock().unwrap() = runner;
     }
 
+    /// The sandbox of checks on this machine, as the engine's runner sees it (section 23.6); none: the runner has no sandbox.
+    pub async fn sandbox_state(&self) -> Option<crate::sandbox::checks::State> {
+        let runner = self.check_runner.lock().unwrap().clone();
+        runner.sandbox_state().await
+    }
+
     /// The checks of `def` that are not approved for `project`. An unattended start with any of them is refused (section 16.3).
     pub(crate) fn pending_checks(&self, def: &Definition, project: &str, attended: bool) -> Result<Vec<PendingCheck>, EngineError> {
         if def.checks.is_empty() {
             return Ok(Vec::new());
         }
         let store = self.approvals().ok_or_else(|| EngineError::Invalid("check approvals are not available: a run with checks cannot start".into()))?;
-        let pending: Vec<PendingCheck> = store.pending(project, &def.checks).into_iter().map(|c| pending_of(c, project)).collect();
+        let pending: Vec<PendingCheck> = pending_now(&store, project, &def.checks);
         if !pending.is_empty() && !attended {
             return Err(EngineError::Conflict(format!(
                 "the check commands of workflow {} are not approved for this project ({} of {}): start the run from the Runs page once to approve them",
@@ -99,16 +132,19 @@ impl Engine {
         if run.state != RunState::AwaitingChecks {
             return Err(EngineError::Conflict("the run does not wait for check commands to be approved".into()));
         }
-        let mut shown: Vec<&str> = run.pending_checks.iter().map(|p| p.hash.as_str()).collect();
-        let mut given: Vec<&str> = hashes.iter().map(String::as_str).collect();
-        shown.sort_unstable();
-        given.sort_unstable();
-        given.dedup();
-        if shown != given {
-            return Err(EngineError::Conflict("the commands changed: read the card again".into()));
-        }
         let store = self.approvals().ok_or_else(|| EngineError::Failed("check approvals are not available".into()))?;
-        let checks: Vec<CheckCommand> = run.definition.checks.iter().filter(|c| shown.contains(&c.hash().as_str())).cloned().collect();
+        let checks = match match_card(&store, &run.project, &run.definition.checks, &run.pending_checks, hashes) {
+            Ok(c) => c,
+            Err((card, why)) => {
+                // The card is made again from what holds now, so the page shows what an approval would cover.
+                let _ = self.modify(id, |r| {
+                    let changed = r.pending_checks != card;
+                    r.pending_checks = card.clone();
+                    changed
+                });
+                return Err(EngineError::Conflict(why));
+            }
+        };
         store.approve(&run.project, &checks, self.now()).map_err(|e| EngineError::Failed(format!("the approvals could not be saved: {e}")))?;
         let planned = run.definition.step(Role::Planner).is_some();
         let moved = self.modify(id, |r| {
@@ -146,11 +182,13 @@ impl Engine {
         let runner = self.check_runner.lock().unwrap().clone();
         let mut out = Vec::new();
         for c in &run.definition.checks {
-            let mut r = CheckResult { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), required: c.required, outcome: CheckOutcome::Error, exit_code: None, signal: None, seconds: 0.0, commit: commit.clone(), dirty, head: String::new(), tail: String::new(), bytes: 0, truncated: false, scripts_changed: Vec::new(), reason: String::new() };
-            // The approval is looked up again: a revoked or changed command does not run (fail closed).
+            let mut r = CheckResult { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), required: c.required, outcome: CheckOutcome::Error, exit_code: None, signal: None, seconds: 0.0, commit: commit.clone(), dirty, head: String::new(), tail: String::new(), bytes: 0, truncated: false, scripts_changed: Vec::new(), reason: String::new(), sandbox: None };
+            // The approval is looked up again, under the terms that hold now: a revoked or changed command, or changed terms, do not
+            // run (fail closed).
             let Some(approval) = store.as_ref().and_then(|s| s.find(&run.project, c)) else {
                 r.outcome = CheckOutcome::NotApproved;
-                r.reason = "not approved for this project (revoked or changed)".into();
+                let terms_changed = store.as_ref().is_some_and(|s| s.find_command(&run.project, c).is_some());
+                r.reason = if terms_changed { "the sandbox terms changed since the approval".into() } else { "not approved for this project (revoked or changed)".into() };
                 out.push(r);
                 continue;
             };
@@ -169,6 +207,16 @@ impl Engine {
                     continue;
                 }
             };
+            let terms = approval.sandbox.clone().unwrap_or_else(super::Terms::unsandboxed);
+            let sandbox = match sandbox_spec(store.as_deref(), &run.project, &folder, &terms) {
+                Ok(s) => s,
+                Err(why) => {
+                    r.outcome = CheckOutcome::Refused;
+                    r.reason = why;
+                    out.push(r);
+                    continue;
+                }
+            };
             r.scripts_changed = approval.files.iter().filter(|f| file_hash(&Path::new(&folder).join(&f.path)).as_deref() != Some(f.sha256.as_str())).map(|f| f.path.clone()).collect();
             let env = scrubbed_env(&c.env, |k| std::env::var(k).ok());
             // A program named by a relative path (`./check.sh`) is the one in the check's folder, whatever the daemon's own folder is.
@@ -176,13 +224,13 @@ impl Engine {
             if argv[0].contains('/') && !argv[0].starts_with('/') {
                 argv[0] = dir.join(&argv[0]).to_string_lossy().to_string();
             }
-            let spec = RunSpec { argv, dir, env, timeout: Duration::from_secs(c.timeout as u64) };
+            let spec = RunSpec { argv, dir, env, timeout: Duration::from_secs(c.timeout as u64), sandbox };
             let token = cancel.child_token();
             let live = self.agent.checks.add(token.clone());
             let got = runner.run(spec, token).await;
             drop(live);
             r.outcome = got.outcome.unwrap_or(CheckOutcome::Error);
-            (r.exit_code, r.signal, r.seconds, r.head, r.tail, r.bytes, r.truncated, r.reason) = (got.exit_code, got.signal, got.seconds, got.head, got.tail, got.bytes, got.truncated, got.error);
+            (r.exit_code, r.signal, r.seconds, r.head, r.tail, r.bytes, r.truncated, r.reason, r.sandbox) = (got.exit_code, got.signal, got.seconds, got.head, got.tail, got.bytes, got.truncated, got.error, got.sandbox);
             let cut = r.outcome == CheckOutcome::Cancelled;
             out.push(r);
             if cancel.is_cancelled() {
@@ -207,6 +255,18 @@ impl Engine {
         let related: Vec<String> = changed.into_iter().filter(|p| super::facts::related(p, &named)).take(40).collect();
         super::facts::for_reviewer(&results, &related)
     }
+}
+
+/// The sandbox of a check under `terms` (section 23.3): none when unsandboxed; the grants checked again now (a grant that moved refuses
+/// the check, never a different folder).
+fn sandbox_spec(store: Option<&ApprovalStore>, project: &str, folder: &str, terms: &super::Terms) -> Result<Option<SandboxSpec>, String> {
+    if !terms.sandboxed() {
+        return Ok(None);
+    }
+    let store = store.ok_or("check approvals are not available")?;
+    let grants = store.grants_now(project, terms)?;
+    let root = std::fs::canonicalize(folder).map_err(|e| format!("the task's folder cannot be read: {e}"))?;
+    Ok(Some(SandboxSpec { root, grants, network: terms.network, forbidden: store.forbidden().clone() }))
 }
 
 /// `folder` joined with `cwd`, canonicalised, and still inside `folder` (a symlink that leads out is refused).

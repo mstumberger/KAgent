@@ -145,6 +145,9 @@
 .rn-checks-list { margin: 6px 0; padding-left: 20px; display: grid; gap: 8px; }
 .rn-check-argv { margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
 .rn-check-meta code, .rn-checks-card code { overflow-wrap: anywhere; }
+/* How a check runs or ran (workflows.md section 23): a sandbox is plain, no sandbox stands out. */
+.rn-check-terms, .rn-check-ran { overflow-wrap: anywhere; color: var(--dim); }
+.rn-check-terms[data-terms="unsandboxed"] strong, .rn-check-ran[data-ran="owner"] { color: var(--warn, var(--bad)); }
 .rn-check-results { margin-top: 4px; font-size: 12.5px; }
 .rn-check-results summary { cursor: pointer; color: var(--dim); }
 .rn-check-argv-line { display: block; overflow-wrap: anywhere; color: var(--dim); }

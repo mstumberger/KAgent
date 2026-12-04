@@ -34,7 +34,21 @@ export interface Finding {
   why: string;
 }
 
-export type CheckOutcome = "passed" | "failed" | "timed_out" | "signalled" | "cancelled" | "refused" | "not_approved" | "error";
+export type CheckOutcome = "passed" | "failed" | "timed_out" | "signalled" | "cancelled" | "refused" | "not_approved" | "no_sandbox" | "error";
+
+/** The sandbox terms a check runs under (workflows.md section 23.5): for `unsandboxed` only the mode. */
+export interface CheckTerms {
+  mode: "sandboxed" | "unsandboxed";
+  grants?: string[];
+  network?: boolean;
+}
+
+/** How a check ran in the sandbox (section 23.7); null: unsandboxed, as the owner. */
+export interface SandboxFacts {
+  tool: string;
+  network: boolean;
+  grants: string[];
+}
 
 /** A check KAgent ran itself after a round (workflows.md section 16.5). `head` and `tail` were printed by the project's code: text only. */
 export interface CheckResult {
@@ -54,6 +68,7 @@ export interface CheckResult {
   truncated: boolean;
   scriptsChanged: string[];
   reason: string;
+  sandbox?: SandboxFacts | null;
 }
 
 /** A check command that waits for the owner's approval for the run's project (workflows.md section 16.3). */
@@ -66,6 +81,7 @@ export interface PendingCheck {
   required: boolean;
   hash: string;
   files: string[];
+  terms?: CheckTerms;
 }
 
 export interface Round {
@@ -189,7 +205,7 @@ export interface StackEntry {
   notVerified: string;
   alsoDepends: string[];
   /** The checks KAgent ran itself on the task's last round with checks. */
-  engineChecks?: { run: number; passed: number; failed: number; commit: string; lines: { name: string; required: boolean; outcome: CheckOutcome }[] } | null;
+  engineChecks?: { run: number; passed: number; failed: number; commit: string; lines: { name: string; required: boolean; outcome: CheckOutcome; ran?: string }[] } | null;
 }
 
 /** One pair of the merge check (workflows.md section 20): facts, nothing was merged. `files` are escaped paths from the repository: text only. */

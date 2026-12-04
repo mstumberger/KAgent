@@ -11,6 +11,7 @@ mod budget_warn;
 mod stall;
 mod checks;
 mod checks_run;
+mod checks_sandbox;
 mod class;
 mod coder;
 mod compare;

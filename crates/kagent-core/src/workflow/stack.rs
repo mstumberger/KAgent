@@ -76,7 +76,11 @@ pub fn text(run: &Run, stack: &[StackEntry]) -> String {
         match &e.engine_checks {
             Some(c) => {
                 let lines: Vec<String> = c.lines.iter().map(|l| format!("{} {}{}", l.name, l.outcome.word(), if l.required { "" } else { " (informational)" })).collect();
-                out.push_str(&format!("   checks run by KAgent on {}: {} of {} passed ({})\n", c.commit.chars().take(8).collect::<String>(), c.passed, c.run, lines.join(", ")));
+                let mut how: Vec<&str> = c.lines.iter().map(|l| l.ran.as_str()).filter(|r| !r.is_empty()).collect();
+                how.sort_unstable();
+                how.dedup();
+                let how = if how.is_empty() { String::new() } else { format!("; {}", how.join(", ")) };
+                out.push_str(&format!("   checks run by KAgent on {}: {} of {} passed ({}){how}\n", c.commit.chars().take(8).collect::<String>(), c.passed, c.run, lines.join(", ")));
             }
             None => out.push_str("   checks run by KAgent: none\n"),
         }

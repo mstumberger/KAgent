@@ -71,3 +71,29 @@ async fn a_definition_with_a_root_or_destructive_check_is_refused_with_the_field
     let made = runs.create(&json!({"definition": def})).unwrap();
     assert_eq!(made.checks[0].env, ["SSH_AUTH_SOCK"]);
 }
+
+/// workflows.md section 23.8: the owner's sandbox route sets a project's policy, refuses a grant on the deny list with its reason, and
+/// the state says whether the sandbox is there.
+#[tokio::test]
+async fn the_owner_sets_a_projects_sandbox_and_a_denied_grant_is_refused_with_its_reason() {
+    let (runs, dir) = rig().await;
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let p = project.to_string_lossy().to_string();
+    let view = checks::sandbox_json(&runs.engine).await.unwrap();
+    assert!(view["state"]["available"].is_boolean() && view["deny"].as_array().unwrap().iter().any(|d| d.as_str().unwrap().ends_with("/.ssh")));
+    assert!(view["protects"].as_str().unwrap().contains("cannot read your home folder") && view["notProtected"].as_str().unwrap().contains("Workers themselves are not sandboxed"));
+    // Paths of the deny list that are not the owner's files (the real home folder is never touched by a test).
+    for (g, why) in [("/", "whole system"), ("/proc", "never sees"), (p.as_str(), "project")] {
+        let (s, m) = status(checks::set_policy(&runs.engine, &json!({"project": p, "mode": "sandboxed", "grants": [g]})));
+        assert!(s == StatusCode::BAD_REQUEST && m.contains(why), "{g}: {s} {m}");
+    }
+    assert_eq!(status(checks::set_policy(&runs.engine, &json!({"project": p, "mode": "open"}))).0, StatusCode::BAD_REQUEST);
+    assert_eq!(status(checks::set_policy(&runs.engine, &json!({"project": "/no/such/folder", "mode": "sandboxed"}))).0, StatusCode::BAD_REQUEST);
+    let row = checks::set_policy(&runs.engine, &json!({"project": p, "mode": "unsandboxed"})).unwrap();
+    assert_eq!((row["mode"].as_str(), row["set"].as_bool()), (Some("unsandboxed"), Some(true)));
+    let view = checks::sandbox_json(&runs.engine).await.unwrap();
+    assert_eq!(view["projects"][0]["mode"], "unsandboxed");
+    // Stored in KAgent's protected file, never in the project.
+    assert!(std::fs::read_to_string(dir.path().join("check-approvals.json")).unwrap().contains("unsandboxed") && !project.join(".kagent").exists());
+}

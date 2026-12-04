@@ -277,8 +277,8 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   scrubbed environment, a time limit, Stop and Stop all, head and tail of the output; a required
   failure goes back as a finding within the round cap; facts for the reviewer (fenced), the
   attempt, the report and the stack; approvals listed and revoked on Settings -> Workflows.
-  Not built: the sandbox (H9: checks run unsandboxed as the owner until then); a check cannot
-  stop a worker from changing what an approved command does (it is reported, not refused).
+  The sandbox came with H9 (below). Not built: a check cannot stop a worker from changing what
+  an approved command does (it is reported, not refused).
 - [x] H4 A budget per run and task, and a stall limit: at most N requests, tokens and minutes,
   checked before each request outside the model; at the limit, or after N minutes, N requests
   or K repeats of one call without progress, the task waits for the owner (raise, another
@@ -353,9 +353,21 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   Not built: other content of a ruled project used in another conversation (the `sessions` tool,
   `session_search`, skills written in its turns, tickets of all projects, titles): listed on the
   rule's page as not covered.
-- [ ] H9 Sandboxed commands for workers (optional, later): a worker's shell runs with the
-  worktree writable, named caches readable, the rest of the home folder absent and the network
-  off unless the definition allows it. Decided after H3.
+- [x] H9 Sandboxed commands: the engine's checks run with the worktree writable, the folders
+  the owner granted readable, the rest of the home folder absent and the network off unless he
+  ticks it for that command.
+  Built: `workflows.md` section 23; one sandbox module `kagent_core::sandbox` for the training
+  validator and the checks (bubblewrap only for checks: binds at their own paths, the git folder
+  read-only with a stripped config, credential files masked in grants, `--unshare-pid`,
+  `--disable-userns`, `--new-session`, `--clearenv`, the scope's limits); a policy per project
+  (Sandboxed by default, Not sandboxed by the owner's choice) in the protected approvals file,
+  the approval covers its terms (mode, grants, network tick); approvals from before H9 stay
+  valid as not sandboxed; no sandbox on the machine: a sandboxed project's checks do not run
+  and the task fails with the reason; Settings -> Workflows has the Sandbox card, the run page
+  the terms and how each check ran; ten escape tests through the real `bwrap` here.
+  Not built: workers' own commands (a subagent's `shell`, a coder) are not sandboxed (the next
+  task, section 23.10); a network allow-list by host; the fork bomb and memory hog tests are
+  described, not run on this machine.
 - [x] H10 One task on several models: the owner runs one task once per worker, each in its own
   worktree from one base, with the engine's checks and a reviewer that does not see the worker
   names; the results side by side. Built: `specs/workflows.md` section 22; a comparison is a
