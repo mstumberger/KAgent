@@ -137,9 +137,10 @@ Each sample gets one verdict in `verdicts.jsonl`: `accepted`, `rejected` with a 
 line, or `needs a dependency`, `test failed: <name>`, `timed out`, `clippy: <first line>`, `sandbox stopped it`), or `skipped`
 with a reason (`no cargo`, `no clippy`, `no sandbox`). The counts and the top ten reasons are on the page.
 
-### The sandbox (`sandbox.rs`)
+### The sandbox (`kagent_core::sandbox`)
 
-The sample is untrusted code. A check runs in:
+The module lives in `crates/kagent-core/src/sandbox/` since H9 and is shared with the workflow engine's checks (`workflows.md` section 23);
+`training/sandbox.rs` re-exports it, and its behaviour for training is unchanged. The sample is untrusted code. A check runs in:
 
 - **no network**: a new network namespace holds only a loopback with nothing listening;
 - **a private temporary folder**: the crate is in a folder made for this check (`work/<id>/`) and nothing else of the
