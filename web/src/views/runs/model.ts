@@ -4,13 +4,14 @@ import type { Run, RunRow, RunState, Step, Task, TaskState } from "./api";
 
 export type Dot = "wait" | "run" | "owner" | "done" | "fail" | "off";
 
-const RUN_WORD: Record<RunState, string> = { planning: "planning", awaiting_approval: "awaiting approval", working: "working", paused: "paused", done: "done", stopped: "stopped", failed: "failed" };
+const RUN_WORD: Record<RunState, string> = { planning: "planning", awaiting_approval: "awaiting approval", working: "working", paused: "paused", parked: "parked", done: "done", stopped: "stopped", failed: "failed" };
 const TASK_WORD: Record<TaskState, string> = {
   waiting: "waiting",
   blocked: "blocked",
   implementing: "implementing",
   in_review: "in review",
   changes: "changes requested",
+  parked: "parked",
   needs_owner: "needs you",
   done: "done",
   dropped: "dropped",
@@ -31,6 +32,7 @@ export function runDot(r: Pick<RunRow, "state" | "needsOwner">): Dot {
     case "awaiting_approval":
       return "owner";
     case "paused":
+    case "parked":
       return "wait";
     case "done":
       return "done";
@@ -59,6 +61,24 @@ export function taskDot(s: TaskState): Dot {
     default:
       return "wait";
   }
+}
+
+/** `15:00` for today, `Dec 5 15:00` for another day, in the machine's time. */
+export function when(iso: string, now: number = Date.now()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const hm = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return at.toDateString() === new Date(now).toDateString() ? hm : `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${hm}`;
+}
+
+/** What a parked task says: when it goes on, or why it does not by itself. */
+export function parkLine(t: Task, now: number = Date.now()): string {
+  const p = t.park;
+  if (!p) return "";
+  if (!p.until) return "parked: no reset time known";
+  const late = now > Date.parse(p.until) + 30 * 60_000;
+  if (!p.auto) return `parked: the limit resets at ${when(p.until, now)}; no automatic continue`;
+  return late ? `parked: the limit reset at ${when(p.until, now)}; press Continue` : `parked until ${when(p.until, now)}`;
 }
 
 export interface ProjectGroup {
@@ -115,7 +135,8 @@ export function workerOfTask(t: Task): string | null {
 
 export function stateLine(run: Run): string {
   const done = run.tasks.filter((t) => t.state === "done").length;
-  return `${runWord(run.state)}${run.reason ? ` (${run.reason})` : ""}, ${done} of ${run.tasks.length} tasks done`;
+  const until = run.state === "parked" && run.parkedUntil ? ` until ${when(run.parkedUntil)}` : "";
+  return `${runWord(run.state)}${until}${run.reason && run.state !== "parked" ? ` (${run.reason})` : ""}, ${done} of ${run.tasks.length} tasks done`;
 }
 
 /** The step the run is at: the planner while it plans, the implementer or reviewer while a task is in them, the wrap at the end. */
