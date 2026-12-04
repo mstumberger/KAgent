@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::{Geom, Mode, CLASS, COMPACT, FULL};
+use super::{class, Geom, Mode, COMPACT, FULL};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DragKind {
@@ -82,7 +82,7 @@ pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool, flags: bool) ->
     let mut out = vec![
         bin.to_string(),
         format!("--app={url}"),
-        format!("--class={CLASS}"),
+        format!("--class={}", class()),
         format!("--user-data-dir={}", profile.display()),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
@@ -107,7 +107,7 @@ pub enum Place {
 
 /// KWin script that puts the app window into a mode (pure, tested).
 pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
-    let c = serde_json::to_string(CLASS).unwrap_or_default();
+    let c = serde_json::to_string(class()).unwrap_or_default();
     // The main window has KWin's frame (KWin moves and resizes it); the widget is frameless (shell.md section 10).
     let body = match mode {
         Mode::Compact => "w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
@@ -133,7 +133,7 @@ pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
 
 /// KWin script that asks the app window to close, like its close button (pure, tested).
 pub fn kwin_close_script() -> String {
-    let c = serde_json::to_string(CLASS).unwrap_or_default();
+    let c = serde_json::to_string(class()).unwrap_or_default();
     format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  w.closeWindow();\n}}\n")
 }
 
