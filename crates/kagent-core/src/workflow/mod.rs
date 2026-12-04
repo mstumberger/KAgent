@@ -9,6 +9,7 @@ mod count;
 mod control;
 pub mod definition;
 pub mod emit;
+mod choose;
 mod drive;
 mod gate;
 mod hold;

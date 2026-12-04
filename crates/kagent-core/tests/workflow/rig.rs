@@ -93,6 +93,7 @@ pub fn changes(what: &str) -> Step {
 #[derive(Debug, Clone)]
 pub struct Seen {
     pub tag: String,
+    pub model: String,
     pub system: String,
     pub users: Vec<String>,
     pub n_messages: usize,
@@ -139,6 +140,7 @@ impl ModelClient for RoleModel {
         let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
         self.seen.lock().unwrap().push(Seen {
             tag: tag.clone(),
+            model: request.model_ref.clone(),
             system: request.system.clone(),
             users: request.messages.iter().filter(|m| m.role == Role::User).map(|m| m.content.clone()).collect(),
             n_messages: request.messages.len(),

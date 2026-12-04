@@ -284,6 +284,18 @@ pub fn used_of(run: &Run, task: &str, live_task: u64, live_run: u64) -> (Used, U
     (mine, Used::of(&run.usage, live_run))
 }
 
+/// "requests 12 of 40, tokens not limited, minutes 3 of 30": what the engine enforces beside what is used.
+pub fn describe(limits: &Limits, used: &Used) -> String {
+    Unit::ALL
+        .iter()
+        .map(|u| match limits.get(*u) {
+            Some(l) => format!("{} {} of {l}", u.word(), used.in_unit(*u)),
+            None => format!("{} not limited", u.word()),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// A refused request: who ran out of what.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reached {
