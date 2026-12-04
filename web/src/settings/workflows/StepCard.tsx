@@ -91,6 +91,34 @@ export default function StepCard({ step, index, count, workers, models, implemen
         )}
         {step.role === "implementer" && (
           <label className="ui-field">
+            <span className="ui-field-label">Worker for hard tasks</span>
+            <Select
+              value={step.hard ? `${step.hard.worker.kind}:${step.hard.worker.profile}` : ""}
+              aria-label={`Step ${index + 1} worker for hard tasks`}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return set({ hard: null });
+                const [kind, ...rest] = v.split(":");
+                set({ hard: { worker: { kind: kind as "subagent" | "coder", profile: rest.join(":") }, ...(kind === "coder" || !step.hard?.model ? {} : { model: step.hard.model }) } });
+              }}
+            >
+              <option value="">none: one worker for every task</option>
+              {workers.subagent.map((p) => (
+                <option key={p} value={`subagent:${p}`}>
+                  {p}
+                </option>
+              ))}
+              {coders.map((c) => (
+                <option key={c.name} value={`coder:${c.name}`}>
+                  {c.name} (coding agent)
+                </option>
+              ))}
+            </Select>
+            <span className="hint">The planner marks each task routine or hard and you can change it before you approve. Routine tasks go to the worker above, hard ones to this one. Without it the class is not used.</span>
+          </label>
+        )}
+        {step.role === "implementer" && (
+          <label className="ui-field">
             <span className="ui-field-label">Workers at once</span>
             <input type="number" min={1} max={8} step={1} value={step.parallel ?? 1} aria-label={`Step ${index + 1} workers at once`} onChange={(e) => set({ parallel: e.target.value === "" ? null : Number(e.target.value) })} />
             <span className="hint">1 to 8 tasks at the same time. Tasks that touch the same files never run together.</span>

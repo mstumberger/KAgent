@@ -82,6 +82,7 @@ export default function Tree({ groups, run, selectedRun, selectedTask, onRun, on
                         <StatusDot dot={taskDot(t.state)} label={taskWord(t.state)} />
                         <span className="rn-id">{t.id}</span>
                         <span className="rn-name">{t.title}</span>
+                        {run.hasClasses && t.class === "hard" && <span className="rn-key rn-chip-hard" data-class-chip="hard">hard</span>}
                         {(t.ticket ?? t.kaTicket) && <span className="rn-key">{t.ticket ?? t.kaTicket}</span>}
                         {holdWord(t) && <span className="rn-key rn-chip-hold" data-hold-chip="task">{holdWord(t)}</span>}
                         {requestsShort(t.usage) && <span className="rn-key" data-usage="task" title="Model requests of this task">{requestsShort(t.usage)}</span>}

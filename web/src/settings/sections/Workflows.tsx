@@ -14,6 +14,7 @@ import ScheduleCard from "../workflows/ScheduleCard";
 import StepsTable from "../workflows/StepsTable";
 import { Approvals, ChecksTable } from "../workflows/Checks";
 import { BudgetTable } from "../workflows/Budget";
+import Scorecard from "../workflows/Scorecard";
 import "../workflows/workflows.css";
 
 type Item = { key: string; workflow?: Row; broken?: Invalid };
@@ -245,6 +246,7 @@ export default function Workflows({ title, description }: SectionProps) {
         </p>
       )}
       <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
+      <Scorecard onChanged={(m, bad) => report(m, bad)} />
       {confirmDelete && (
         <Confirm
           body={confirmDelete.workflow ? `The file ${confirmDelete.workflow.name}.yaml is deleted${confirmDelete.workflow.schedule ? ", and its schedule with it" : ""}. Runs that started from it go on.` : `The file ${confirmDelete.broken?.file} is deleted.`}
