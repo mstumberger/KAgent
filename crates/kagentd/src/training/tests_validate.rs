@@ -11,12 +11,22 @@ use super::types::{Cell, Outcome, Pause, RunState, Sample, Stage, Verdict};
 use super::types::tests::test_config;
 use super::*;
 
-async fn env(probe: Probe, root: &std::path::Path, require_clippy: bool) -> Option<Env> {
-    let toolchain = discover("", std::env::var("HOME").ok().as_deref());
-    if toolchain.is_err() {
+/// The cargo of this machine with clippy decided by the test, never by what is installed: `with_clippy` false switches it off, true
+/// needs the machine's clippy (and says so and returns `None` when there is none).
+pub(crate) fn real_toolchain(with_clippy: bool) -> Option<Toolchain> {
+    let Ok(tc) = discover("", std::env::var("HOME").ok().as_deref()) else {
         eprintln!("NO CARGO on this machine, the validator tests do not run");
         return None;
+    };
+    if with_clippy && !tc.has_clippy {
+        eprintln!("NO CLIPPY on this machine, the test that runs the real clippy does not run");
+        return None;
     }
+    Some(Toolchain { has_clippy: with_clippy, ..tc })
+}
+
+async fn env(probe: Probe, root: &std::path::Path, require_clippy: bool) -> Option<Env> {
+    let toolchain = Ok(real_toolchain(false)?);
     Some(Env { probe, toolchain, require_clippy, compile: Duration::from_secs(120), test: Duration::from_secs(8), memory_mb: 4096, tasks_max: 256, root: root.to_path_buf() })
 }
 
@@ -35,7 +45,7 @@ async fn a_good_sample_is_accepted_and_each_kind_of_bad_one_is_rejected_with_its
     let root = tmp_root("kinds");
     let Some(env) = env(p, &root, false).await else { return };
     let (o, why) = env.check(0, GOOD, GOOD_TESTS).await;
-    assert_eq!((o, why.as_str()), (Outcome::Accepted, "cargo check, clippy and test"), "{why}");
+    assert_eq!((o, why.as_str()), (Outcome::Accepted, "cargo check and test"), "{why}");
     let (o, why) = env.check(0, "pub fn f() -> i32 { missing_name }", "").await;
     assert_eq!(o, Outcome::Rejected);
     assert!(why.starts_with("error[E0425]"), "the compiler's first error line: {why}");
@@ -71,6 +81,61 @@ async fn a_missing_toolchain_missing_clippy_or_missing_sandbox_is_skipped_and_ne
     env.probe = Probe { mechanism: None, scope: false, tried: Vec::new(), missing: Some(super::sandbox::MISSING.into()) };
     assert_eq!(env.check(0, GOOD, GOOD_TESTS).await, (Outcome::Skipped, "no sandbox".into()));
     assert_eq!(env.unavailable().unwrap().0, "sandbox");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A toolchain that is only a script: it records the subcommand of every call in `$CARGO_TARGET_DIR/calls`, answers `clippy` the way
+/// the test says and succeeds at everything else, so what the validator does with clippy is decided by the test alone.
+fn fake_toolchain(dir: &std::path::Path, clippy_says: &str, has_clippy: bool) -> Toolchain {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!("#!/bin/bash\necho \"$1\" >> \"$CARGO_TARGET_DIR/calls\"\nif [ \"$1\" = clippy ]; then\n{clippy_says}\nfi\nexit 0\n");
+    std::fs::write(bin.join("cargo"), script).unwrap();
+    std::fs::set_permissions(bin.join("cargo"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    Toolchain { cargo: bin.join("cargo"), sysroot: dir.to_path_buf(), has_clippy }
+}
+
+fn calls(root: &std::path::Path) -> Vec<String> {
+    let text = std::fs::read_to_string(root.join("cache/target-0/calls")).unwrap_or_default();
+    std::fs::remove_file(root.join("cache/target-0/calls")).ok();
+    text.lines().map(str::to_string).collect()
+}
+
+#[tokio::test]
+async fn a_denied_lint_rejects_a_sample_with_its_reason_and_whether_clippy_runs_is_the_toolchains_flag() {
+    let Some(p) = probe_or_skip().await else { return };
+    let root = tmp_root("fakeclippy");
+    let tc_dir = root.join("fake-toolchain");
+    let say = "echo 'src/lib.rs:1:20: error: empty `loop {}` wastes CPU cycles' >&2\nexit 101";
+    let mut env = Env { probe: p, toolchain: Ok(fake_toolchain(&tc_dir, say, true)), require_clippy: true, compile: Duration::from_secs(60), test: Duration::from_secs(20), memory_mb: 1024, tasks_max: 64, root: root.clone() };
+    // Clippy on and it denies: rejected with the first line, and the tests are never reached.
+    let (o, why) = env.check(0, GOOD, GOOD_TESTS).await;
+    assert_eq!((o, why.as_str()), (Outcome::Rejected, "clippy: error: empty `loop {}` wastes CPU cycles"));
+    assert_eq!(calls(&root), ["check", "clippy"]);
+    // Clippy on and it is silent: all phases run, and the verdict says clippy was one of them.
+    env.toolchain = Ok(fake_toolchain(&tc_dir, "exit 0", true));
+    assert_eq!(env.check(0, GOOD, GOOD_TESTS).await, (Outcome::Accepted, "cargo check, clippy and test".into()));
+    assert_eq!(calls(&root), ["check", "clippy", "test", "test"]);
+    // The flag is off: clippy is not called even though the fake would deny, and the verdict does not claim it.
+    env.toolchain = Ok(fake_toolchain(&tc_dir, say, false));
+    env.require_clippy = false;
+    assert_eq!(env.check(0, GOOD, GOOD_TESTS).await, (Outcome::Accepted, "cargo check and test".into()));
+    assert_eq!(calls(&root), ["check", "test", "test"]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn the_real_clippy_when_the_machine_has_one_rejects_a_warning_of_the_compiler_itself() {
+    let Some(p) = probe_or_skip().await else { return };
+    let Some(tc) = real_toolchain(true) else { return };
+    let root = tmp_root("realclippy");
+    let env = Env { probe: p, toolchain: Ok(tc), require_clippy: true, compile: Duration::from_secs(120), test: Duration::from_secs(8), memory_mb: 4096, tasks_max: 256, root: root.clone() };
+    // An unused variable is a warning of rustc in every version, so `-D warnings` of the clippy phase rejects it (the check phase passes).
+    let (o, why) = env.check(0, "pub fn f() { let unused = 1; }", "").await;
+    assert_eq!(o, Outcome::Rejected, "{why}");
+    assert!(why.starts_with("clippy: error: unused variable"), "{why}");
+    assert_eq!(env.check(0, GOOD, GOOD_TESTS).await, (Outcome::Accepted, "cargo check, clippy and test".into()));
     let _ = std::fs::remove_dir_all(root);
 }
 
