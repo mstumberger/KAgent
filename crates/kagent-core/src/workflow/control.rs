@@ -24,6 +24,7 @@ impl Engine {
             run.state = RunState::Stopped;
             run.reason = "stopped by the owner".into();
             for t in run.tasks.iter_mut().filter(|t| matches!(t.state, TaskState::Waiting | TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::Parked | TaskState::NeedsOwner)) {
+                Engine::stopped_note(t);
                 t.state = TaskState::Stopped;
                 t.ended_at = Some(Utc::now());
             }
@@ -152,6 +153,7 @@ impl Engine {
             }
             match run.task(task) {
                 None => return Err(EngineError::NotFound(format!("no task '{task}' in this run"))),
+                Some(t) if t.state == TaskState::Parked && choice != Decision::Drop && Engine::hold_of(t).is_some() => return Err(EngineError::Conflict(format!("task {task} waits for you ({}): raise it, pick another model, continue it or drop it", Engine::hold_of(t).map(|h| h.reason()).unwrap_or_default()))),
                 Some(t) if t.state == TaskState::Parked && choice != Decision::Drop => return Err(EngineError::Conflict(format!("task {task} is parked for a usage limit: continue it, or drop it"))),
                 Some(t) if t.state == TaskState::Parked => {}
                 Some(t) if t.state != TaskState::NeedsOwner => return Err(EngineError::Conflict(format!("task {task} is {}, it does not need a decision", t.state.word()))),
@@ -172,6 +174,7 @@ impl Engine {
                     t.ended_at = Some(Utc::now());
                 }
                 Decision::Drop => {
+                    Engine::stopped_note(t);
                     t.park = None;
                     t.state = TaskState::Dropped;
                     t.ended_at = Some(Utc::now());

@@ -47,7 +47,7 @@ use crate::context::history_budget_tokens;
 use state::{SessionState, Taken, TurnInput};
 pub use config::{AgentConfig, AgentDeps, CompactionSource, ConfigSource, RuleSink, SendOutcome, TurnContext, TurnOpts};
 pub use hooks::{AgentHooks, HookEvent, HookInput, HookVerdict, ToolHooks};
-pub use tap::UsageTap;
+pub use tap::{call_hash, CallTap, Permit, RequestGate, StreamTap, Streamed, UsageTap};
 pub use turn::{TurnHandle, TurnResult};
 pub use crate::compact::is_capacity_error;
 pub const DEFAULT_TITLE: &str = "New session";
@@ -342,6 +342,9 @@ impl Agent {
             if iteration > config.max_iterations.max(1) {
                 anyhow::bail!("stopped after {} model requests (max iterations)", config.max_iterations);
             }
+            // A budget of a workflow run (workflows.md section 17.3): asked before the request is built, outside the model. A refusal ends the
+            // turn and the provider is never called; the permit stays until the answer is counted.
+            let permit = self.request_permit(session_id).map_err(anyhow::Error::msg)?;
 
             // The tools of this session: a subagent is offered only those of its profile.
             // The latest user message decides which groups win when not all fit, and which are declared in `core` mode.
@@ -440,6 +443,7 @@ impl Agent {
             usage.output_tokens += response.usage.output_tokens;
             // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).
             self.tap_usage(session_id, crate::workflow::usage::Reported::answer(&config.model_ref, response.usage.input_tokens, response.usage.output_tokens, response.usage.cost));
+            drop(permit);
             // The provider's count of the prompt calibrates the estimate (compaction.md section 6).
             state.last_input_tokens.store(response.usage.input_tokens, std::sync::atomic::Ordering::Relaxed);
 

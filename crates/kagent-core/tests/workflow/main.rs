@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod attempts;
+mod budget;
 mod checks;
 mod checks_run;
 mod coder;

@@ -104,12 +104,14 @@ impl Agent {
     /// the parent in its meta, the description as its title) whose turn runs now or waits
     /// for a free slot. A subagent cannot start subagents.
     pub async fn start_child(self: &Arc<Self>, req: ChildRequest) -> anyhow::Result<ChildView> {
-        self.start_child_in(req, None).await
+        self.start_child_in(req, None, None).await
     }
 
     /// As `start_child`, in `folder` instead of the parent's (a workflow's worktree for one task, workflows.md section 13.6). The
     /// folder is where the child's prompt and its tools' defaults point; the caller checked it.
-    pub async fn start_child_in(self: &Arc<Self>, req: ChildRequest, folder: Option<String>) -> anyhow::Result<ChildView> {
+    /// `created` is called with the new session's id before its first turn can start (the workflow engine registers the worker there, so
+    /// its first model request is already checked against a budget, workflows.md section 17.3).
+    pub async fn start_child_in(self: &Arc<Self>, req: ChildRequest, folder: Option<String>, created: Option<Box<dyn FnOnce(&str) + Send>>) -> anyhow::Result<ChildView> {
         let description = req.description.trim();
         let prompt = req.prompt.trim();
         if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
@@ -144,6 +146,9 @@ impl Agent {
             self.store.save_meta(&meta).await?;
         }
         let id = meta.id;
+        if let Some(created) = created {
+            created(&id);
+        }
         // The child of a planning session gets the plan restriction (plan-todo.md section 2):
         // the engine's flag for its own session id, without the prompt block of plan mode.
         self.state(&id).await?;
@@ -293,6 +298,7 @@ impl Agent {
 
     /// A tool call of `session_id` started: a child tells where it is (steering.md section 2).
     pub(crate) fn live_start(&self, session_id: &str, name: &str, input: &serde_json::Value, summary: &str) {
+        self.tap_call(session_id, name, &input.to_string(), live::touched(name, input));
         if let Some((parent, view)) = self.children.note_call(session_id, name, input, summary) {
             self.child_event(&parent, &view);
         }

@@ -86,6 +86,11 @@ impl Engine {
                     self.park_task(run_id, task_id, cancel, &hit);
                     return;
                 }
+                // A budget or a stall: the task waits for the owner (workflows.md section 17.5).
+                Err(Stop::Budget(hold)) => {
+                    self.park_hold(run_id, task_id, cancel, &hold);
+                    return;
+                }
                 // One new attempt after a transient failure of a subagent, then the task fails (workflows.md section 15.2).
                 Err(Stop::Transient(why)) => match self.auto_retry(run_id, task_id, cancel, &why, transient_kind(&why)) {
                     Retried::Again(_) => {}
@@ -122,7 +127,13 @@ impl Engine {
         // A worker of an earlier attempt is not resumed: a new attempt starts a new worker (workflows.md section 15.1).
         let last = task.workers.iter().rev().find(|w| w.role == Role::Implementer.word() && w.attempt == task.attempt_n()).map(|w| w.session.clone());
         // After a usage limit the same session goes on with one line (workflows.md section 13.2); else with the findings.
-        let resume = if task.after_limit { last.map(|s| (s, super::park::RESET_LINE.to_string())) } else { last.filter(|_| task.state == TaskState::Changes).map(|s| (s, prompts::findings_back(task.round, &findings))) };
+        let resume = if let Some(line) = task.resume_line.clone() {
+            last.map(|s| (s, line))
+        } else if task.after_limit {
+            last.map(|s| (s, super::park::RESET_LINE.to_string()))
+        } else {
+            last.filter(|_| task.state == TaskState::Changes).map(|s| (s, prompts::findings_back(task.round, &findings)))
+        };
         let what = format!("Implement {}: {}", task.id, task.title);
         let out = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh, resume }, task.round, cancel).await?;
         let round = task.round;
@@ -138,6 +149,7 @@ impl Engine {
                 }
             }
             t.after_limit = false;
+            t.resume_line = None;
             after_checks(t, Round { round, report: out.text.clone(), verdict: None, findings: Vec::new(), checks: checks.clone() }, limit);
         });
         if !applied {
@@ -169,6 +181,7 @@ impl Engine {
                 t.rounds.push(Round { round: t.round, report: String::new(), verdict: None, findings: Vec::new(), checks: Vec::new() });
             }
             t.after_limit = false;
+            t.resume_line = None;
             let last = t.rounds.last_mut().expect("a round was just made");
             last.verdict = Some(verdict);
             last.findings = findings;

@@ -24,6 +24,8 @@ pub enum Play {
     Fail(&'static str),
     /// Never ends by itself (Stop does).
     Hold,
+    /// Streams what the tool has counted so far (requests, input tokens, output tokens; sums), one event after the other, then holds.
+    Streaming(&'static [(u64, Option<u64>, Option<u64>)]),
 }
 
 #[derive(Default)]
@@ -91,6 +93,12 @@ impl CoderLauncher for FakeCoder {
                 }
                 Play::Fail(error) => agent.coder_ended(&id, CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(error.into()), usage: Default::default() }).await,
                 Play::Hold => {}
+                Play::Streaming(events) => {
+                    for (requests, input_tokens, output_tokens) in events {
+                        agent.coder_streamed(&id, kagent_core::agent::Streamed { requests: *requests, input_tokens: *input_tokens, output_tokens: *output_tokens });
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                }
             }
         });
         Ok(())

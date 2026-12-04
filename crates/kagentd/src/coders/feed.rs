@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kagent_core::agent::children::live::ActionStatus;
 use kagent_core::agent::children::{cut, report_line, ChildStatus, CoderEnd, CoderTool};
-use kagent_core::agent::Agent;
+use kagent_core::agent::{Agent, Streamed};
 use kagent_core::protocol::{Message, ToolCall, Via};
 use kagent_core::workflow::usage::Reported;
 
@@ -96,6 +96,7 @@ impl Feed {
             }
             Event::Turn(cost) => {
                 self.turns += 1;
+                self.streamed();
                 if let Some(c) = cost {
                     // A cost that is negative or not finite is data to refuse: the sum becomes NaN, which the totals do not take.
                     *self.cost.get_or_insert(0.0) += if c.is_finite() && c >= 0.0 { c } else { f64::NAN };
@@ -107,11 +108,17 @@ impl Feed {
                         *sum = Some(sum.unwrap_or(0).saturating_add(n));
                     }
                 }
+                self.streamed();
             }
             Event::Final(v) => self.final_verdict = Some(v),
             Event::Error(message) => self.errors.push((self.redact)(&message)),
             Event::Ignored => self.ignored += 1,
         }
+    }
+
+    /// What the stream has counted so far goes to the engine's budget (workflows.md section 17.4): after the fact, at each event.
+    fn streamed(&self) {
+        self.agent.coder_streamed(&self.id, Streamed { requests: self.turns, input_tokens: self.tokens_in, output_tokens: self.tokens_out });
     }
 
     async fn store(&self, message: Message) {

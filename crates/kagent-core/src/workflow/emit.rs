@@ -13,6 +13,7 @@ pub fn to_yaml(def: &Definition) -> Result<String, String> {
     for (i, s) in def.steps.iter().enumerate() {
         out.push_str(&step(s, i)?);
     }
+    out.push_str(&budget(&def.budget));
     if !def.checks.is_empty() {
         out.push_str("checks:\n");
         for (i, c) in def.checks.iter().enumerate() {
@@ -20,6 +21,30 @@ pub fn to_yaml(def: &Definition) -> Result<String, String> {
         }
     }
     Ok(out)
+}
+
+fn limits(l: &super::budget::Limits) -> String {
+    let parts: Vec<String> = [("requests", l.requests), ("tokens", l.tokens), ("minutes", l.minutes)].iter().filter_map(|(k, v)| v.map(|v| format!("{k}: {v}"))).collect();
+    format!("{{{}}}", parts.join(", "))
+}
+
+/// The `budget` of section 17.2; numbers only.
+fn budget(b: &super::budget::Budget) -> String {
+    if b.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("budget:\n");
+    if !b.run.is_none() {
+        out.push_str(&format!("  run: {}\n", limits(&b.run)));
+    }
+    if !b.task.is_none() {
+        out.push_str(&format!("  task: {}\n", limits(&b.task)));
+    }
+    if !b.stall.is_none() {
+        let parts: Vec<String> = [("minutes", b.stall.minutes), ("requests", b.stall.requests), ("repeats", b.stall.repeats)].iter().filter_map(|(k, v)| v.map(|v| format!("{k}: {v}"))).collect();
+        out.push_str(&format!("  stall: {{{}}}\n", parts.join(", ")));
+    }
+    out
 }
 
 /// One check of section 16.2, every text double quoted.
@@ -44,8 +69,8 @@ fn check(c: &super::checks::CheckCommand, i: usize) -> Result<String, String> {
 pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<Definition, String> {
     let object = value.as_object().ok_or("the definition must be an object {name, description, steps}")?;
     for key in object.keys() {
-        if !matches!(key.as_str(), "name" | "description" | "steps" | "checks") {
-            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`, `checks`"));
+        if !matches!(key.as_str(), "name" | "description" | "steps" | "checks" | "budget") {
+            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`, `checks`, `budget`"));
         }
     }
     let text = |key: &str| object.get(key).and_then(|v| v.as_str()).map(str::to_string).ok_or_else(|| format!("{key}: a text is needed"));
@@ -58,7 +83,8 @@ pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -
         None | Some(serde_json::Value::Null) => Vec::new(),
         Some(v) => super::definition::parse_checks(v.as_array().cloned().ok_or("checks: a list of checks is needed")?)?,
     };
-    let def = Definition { name: text("name")?, description: text("description")?, steps, checks };
+    let budget = super::definition::parse_budget(object.get("budget").cloned())?;
+    let def = Definition { name: text("name")?, description: text("description")?, steps, checks, budget };
     def.check(known_profile)?;
     Ok(def)
 }
@@ -115,6 +141,9 @@ fn step(s: &Step, i: usize) -> Result<String, String> {
     }
     if let Some(o) = &s.isolation {
         out.push_str(&format!("    isolation: {}\n", quote(&at("isolation"), o)?));
+    }
+    if !s.budget.is_none() {
+        out.push_str(&format!("    budget: {}\n", limits(&s.budget)));
     }
     debug_assert!(s.role != Role::Orchestrator || s.worker.is_none());
     Ok(out)

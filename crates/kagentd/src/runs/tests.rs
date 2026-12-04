@@ -205,7 +205,7 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         stack: vec![],
         usage: Default::default(),
         planner_usage: Default::default(),
-            pending_checks: Vec::new(),
+            pending_checks: Vec::new(), raised: Default::default(), over: Vec::new(),
         created_at: now,
         updated_at: now,
     }
