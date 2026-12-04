@@ -131,6 +131,8 @@ async fn the_master_switch_hides_every_tool() {
         master: Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst)),
         redact: None,
         admit: Arc::new(super::connect::Open),
+        oauth_vault: Arc::new(super::oauth::MemVault::default()),
+        oauth_http_loopback: true,
         limits: super::tests::fast(),
     });
     mcp.add(server("fake", "normal", &[]), Default::default()).await.unwrap();

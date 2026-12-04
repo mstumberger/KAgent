@@ -172,6 +172,7 @@ export default function Mcp({ title, description }: SectionProps) {
             });
           }}
           onRemove={() => setConfirm(s.name)}
+          onChanged={() => setRound((n) => n + 1)}
           onTool={(tool, body) => void act(`Changing ${tool}`, async () => {
             await mcpApi.setTool(s.name, tool, body);
             return `Saved ${tool}`;

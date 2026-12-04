@@ -2,7 +2,7 @@
 
 Plan: `plans/mcp-client.md` (local). KAgent is an MCP server since S12 (`kagentd mcp`, `mcp.rs`); this is the other
 direction: KAgent uses the tools of MCP servers that run as local commands over stdio, through its own permission engine.
-Servers at an address (HTTP with a header token) are section 8 (C2). Out of scope: OAuth and direct calls from modules (C3). The importer's step for servers at an address is `import.md` section 8.
+Servers at an address (HTTP with a header token) are section 8 (C2); the sign-in (OAuth) of a server at an address is section 9 (C2d). Out of scope: direct calls from modules (C3). The importer's step for servers at an address is `import.md` section 8.
 
 An MCP server is somebody else's program. It runs with the owner's rights, and what it says about itself (its tool names, their
 descriptions, their schemas) and what it returns is untrusted text. Everything below follows from that.
@@ -178,7 +178,7 @@ rules, the page and the command line. The protocol facts were read from the spec
   not a reason to fall back. Its data is a URI, resolved against the URL; another origin (scheme, host or port) is REFUSED. Every
   later message is POSTed to it (any 2xx), and every server message, responses too, arrives as a `message` event of that stream,
   which stays open until the end. The stream ending is a fault of the connection.
-- **Not built**: OAuth (C2d). The optional GET stream and `Last-Event-ID` are section 8.7. No client is kept between requests: each request has its own connection (8.3).
+- **Sign-in**: OAuth is section 9 (C2d). The optional GET stream and `Last-Event-ID` are section 8.7. No client is kept between requests: each request has its own connection (8.3).
 - **Redirects are never followed**: a `3xx` fails the server with "the server redirected to <host>; the token was not sent there"
   and the request is not repeated anywhere. `401` and `403`: state `failed`, "the server refused the token (HTTP 401)". `429` and
   `5xx`: the call fails with the status ("the server answered HTTP 503"; the server stays); at connecting a failure counts as a start
@@ -298,3 +298,231 @@ KAgent's own choice where the pages are silent or say MAY.
   A program on this machine has none (`null`). The sentence passes the redactor and the untrusted-text rules like every error.
 - **Tests**: the fake server of `http_fake.rs` takes a script of answers to GET (405, events then end, events then hold, endless junk,
   an oversized event, a redirect to a second listener that must see no request). Each rule above has a test named after it.
+
+## 9. C2d: the sign-in of a server at an address (OAuth)
+
+Security work. Each sentence is marked: **(facts)** is read from the specification pages 2025-06-18 and 2025-03-26 on 2026-12-04
+(`plans/mcp-oauth-facts.md`); **(RFC n, not read today)** is general OAuth behaviour of a standard the facts NAME, written here from
+that standard's known text and NOT read from it today (every such field is listed in 9.12); **(KAgent)** is KAgent's own choice where
+the pages are silent. OpenID Connect discovery, client credentials, the device flow, token exchange, an embedded browser, KAgent as an
+authorization server or a proxy, and a sign-in for a program on this machine are out of scope (facts: stdio SHOULD NOT use it).
+
+### 9.1 What can go wrong (the threat model in plain words)
+
+- **A hostile or compromised MCP server** chooses what its 401 and its metadata say. It can name any authorization server, so it can
+  try to send the owner's browser to a page of its choice (a phishing page that looks like a sign-in), make KAgent send requests to
+  any address (a host on the owner's network, a metadata service), learn that KAgent exists and when the owner signs in, and get a
+  token meant for another server if KAgent sent one. It cannot learn a token KAgent holds for another server, because tokens are per
+  server and sent to that server's own origin only.
+  Rules: discovery runs only on the owner's press; nothing is fetched from an origin other than the server's own before the owner said
+  yes to that origin for this server (9.4); every origin KAgent will contact or open the browser at is shown in full; the address guard
+  holds for every request (9.3); endpoints are https (facts); no redirect is followed.
+- **A local attacker on loopback** (another program of another user, or a page in the browser) can connect to the listener and send
+  it a request, or race the browser's redirect with a code of its own. Rules: the listener lives only during one attempt (at most
+  5 minutes), on a random port and a random path; only a request with the attempt's `state` is taken (random, 32 bytes); anything else
+  is answered 400 and does not end the attempt, so a stray request cannot cancel the owner's sign-in; an injected code is worthless
+  without the PKCE verifier, which never leaves the daemon.
+- **A token sent to the wrong host**: an access token goes on a request only when its URL has the server's own origin (checked in
+  the code that adds the header, not only by the caller); never on a redirect (none is followed); never in a query string (facts);
+  never to the authorization server (it gets only the refresh token, at its token endpoint).
+- **A refresh race**: two requests that find an expired token at once must not both spend the refresh token (a public client's
+  refresh token is rotated, facts: the second use would fail and lose the sign-in). Rule: refresh is serialized per server (9.8).
+- **A stolen redirect**: the code in the redirect is useless without the verifier (PKCE, facts); `state` binds the answer to the
+  attempt; the listener's page echoes nothing (no code, no token).
+- **The agent itself**: a model must never start a sign-in, confirm an origin, type a client id or read a token (9.10).
+
+### 9.2 The entry and the states
+
+- An `http` entry may carry `"auth": "oauth"` **(KAgent)**: `{"name": "gozd", "type": "http", "url": "https://gozd.example/mcp",
+  "auth": "oauth", "enabled": true, "tools": {}}`. `auth` on a `stdio` entry is refused (facts: stdio SHOULD NOT). With `oauth`, a
+  header named `Authorization` is refused (KAgent sets it). Without `auth` the entry is as in section 8.
+- An `http` entry WITHOUT headers whose server answers `401` is in the state `sign-in` ("the server asks you to sign in") **(KAgent)**,
+  not `failed`: the server is not restarted and not retried by the restart rule. The owner's successful sign-in writes `"auth":
+  "oauth"` into the entry. An entry WITH headers that gets a `401` stays `failed` with "the server refused the token" (section 8.2).
+- A server with `auth: oauth` and no token is in the state `sign-in` without a request to it **(KAgent)**: a request without the token
+  would only be refused.
+- States on the card (`GET /api/mcp`, per server `oauth`): `signed-in` ("signed in until <time>", the access token's expiry; "renews
+  itself" when there is a refresh token), `sign-in` ("sign in" or, after a failed refresh, "sign in again"), `waiting` ("waiting for the
+  browser... Cancel", with the attempt's end time), `confirm` is never a state: it is an answer of the start route.
+- A tool call of a server in `sign-in` fails at once with "sign in to <name> in Settings -> MCP servers (or: kagent mcp login <name>)"
+  **(KAgent)**. Nothing else happens: no discovery, no listener, no browser.
+
+### 9.3 Every request of the sign-in goes through the guard (KAgent, from section 8.3)
+
+The probe, the protected resource metadata, the authorization server metadata, the registration, the token and the revocation requests
+go through the same `Admit` as the server's own requests: the host is resolved once per request and the request goes to that address;
+a public name that resolves to a loopback, private or link-local address is refused unless the owner ticked "on my network" for that
+host (the server's own origin: the entry's `local`; any other origin: the tick of the confirmation of 9.4, kept with that approval);
+no redirect is followed (a `3xx` is a refusal that names the host); a body over 64 KiB is cut and refused; a JSON answer must have the
+media type `application/json` and be one JSON object, else it is refused. A request has 20 s. Every authorization server endpoint
+(metadata, authorization, token, registration, revocation) MUST use https (facts); plain http to a loopback address is accepted only in a
+debug build with the seam `KAGENT_FAKE_OAUTH_HTTP` (`seams.rs`; ignored in a release build), which the tests use.
+
+### 9.4 Discovery (only on the owner's press)
+
+Discovery starts when the owner presses Sign in (page) or runs `kagent mcp login <name>`; never at connect, never on a tool call
+**(KAgent)**. It runs in this order:
+
+1. **The probe** (facts: the client sends an MCP request without a token): `POST` of `initialize` to the server URL without
+   `Authorization`. A `401` goes on; a `2xx` is "the server does not ask for a sign-in"; anything else is refused with its status.
+2. **`WWW-Authenticate`** (facts: clients MUST be able to parse it): the `Bearer` challenge's parameters `resource_metadata` and `scope`
+   are read (the `auth-param` syntax of RFC 6750 section 3, not read today: `name=token` or `name="quoted"` with `\` escapes; another
+   scheme's challenge is skipped). Each value is at most 2048 characters.
+3. **2025-06-18 way** (a `resource_metadata` is given): its URL must have the server's own origin **(KAgent: a URL on another origin is
+   refused with "the server named its metadata at another address", so a hostile server cannot make KAgent fetch an arbitrary URL
+   before the owner saw it)**. It is fetched with `GET` (facts: RFC 9728). It MUST have `authorization_servers` with at least one entry
+   (facts); KAgent takes the FIRST **(KAgent; facts: the choice lies with the client)**. When the metadata has `resource`, it must equal
+   the canonical URI of 9.6 (RFC 9728, not read today), else refused. `scopes_supported` is read for 9.9 (RFC 9728, not read today).
+   The issuer's metadata is at `https://<issuer host>/.well-known/oauth-authorization-server` followed by the issuer's path, if any
+   (RFC 8414 section 3, not read today; facts: the path is NOT on the page, the diagram shows the well-known name).
+4. **2025-03-26 way** (no `resource_metadata`): the authorization base URL is the server URL with its path discarded (facts); the
+   metadata is at `<base>/.well-known/oauth-authorization-server`, requested with `MCP-Protocol-Version: 2025-03-26` (facts: SHOULD).
+   ONLY a `404` of that request means "no metadata" **(KAgent)**, and then the fallback endpoints `<base>/authorize`, `<base>/token`,
+   `<base>/register` are used (facts: only after metadata). Any other failure (no answer, `5xx`, a bad body, a mismatch) is a refusal:
+   KAgent does not guess endpoints for a server whose metadata is broken.
+5. **The owner's yes before another origin** **(KAgent)**: before the FIRST request to any origin other than the server's own, the start
+   route answers `confirm` instead of making it. So, for a cross-origin issuer, the metadata is fetched only AFTER the owner confirmed
+   the issuer's origin. After the metadata is read, the origins of the authorization, token, registration and revocation endpoints are
+   checked: one that is not yet approved for this server asks again with every origin listed. The browser is never opened at an origin
+   the owner did not confirm, even when it is the server's own: the first sign-in of a server always shows the confirmation once.
+   The sentence: "Server <name> at <mcp origin> asks you to sign in at <authorization origin>. KAgent will open your browser there."
+   with both origins in full (scheme, host, port); "Tokens are fetched from <token origin>." when the token endpoint's origin differs
+   from the authorization endpoint's; the scopes when any are requested (9.9); and the tick "<host> is on my network" when a host is a
+   local name or address. The owner's yes is kept with the server's sign-in record for that server's origin and those origins only; a
+   server whose metadata later names another origin asks again. Removing the server forgets it.
+6. **Metadata checks**: `issuer` must equal the issuer identifier the metadata was derived from, character for character (RFC 8414
+   section 3.3, not read today; for the 2025-03-26 way the base URL); `authorization_endpoint` and `token_endpoint` must be present
+   (RFC 8414, not read today), and every endpoint https (facts, 9.3). When `code_challenge_methods_supported` is present and does not
+   list `S256`, the sign-in is refused with "the sign-in server does not offer PKCE with S256, which KAgent requires" (RFC 8414 and
+   RFC 7636, not read today; facts: clients MUST implement PKCE).
+
+### 9.5 Registration
+
+- **Dynamic** (facts: clients SHOULD support RFC 7591) when the metadata has `registration_endpoint` (or the 2025-03-26 fallback
+  `/register`): `POST` JSON `{"client_name": "KAgent", "redirect_uris": [<the attempt's redirect>], "grant_types":
+  ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"}` (field names RFC 7591, not
+  read today): a public client, no secret wanted. The answer is a `2xx` JSON object with a string `client_id` (RFC 7591, not read today);
+  a `client_secret` issued anyway is kept too and sent on the token requests as `client_secret` in the form (KAgent). Both are kept in
+  the sign-in record (9.7), never in `mcp.json`.
+- **A new registration for each sign-in** **(KAgent)**: the redirect has a fresh port and path at each attempt and the authorization
+  server MUST match it exactly (facts), so an old registration cannot be reused for a new attempt. The tokens of a sign-in go with the
+  client id they were issued to.
+- **By hand** (facts: without registration the user enters a client id he registered himself): when there is no registration
+  endpoint, or the 2025-03-26 `/register` fallback does not answer `2xx`, the start route answers `client` with the redirect address the
+  owner must register: `http://127.0.0.1:<port>/kagent-oauth/<path>`, a port and a path chosen once and kept with his client
+  **(KAgent: a hand-registered client needs a fixed redirect)**. The owner types the client id (and an optional secret) on the page or
+  with `kagent mcp login <name> --client-id <id> [--client-secret-from-env VAR]`; later attempts listen on that port (a port in use is a
+  sentence, not another port). A hand-typed client is kept until the server is removed.
+
+### 9.6 The canonical URI of the server (the `resource`)
+
+`resource` MUST be sent in BOTH the authorization and the token request, MUST identify the MCP server by its canonical URI, and is sent
+whether or not the server supports it (facts; KAgent sends it in the 2025-03-26 way too, and on the refresh). The rule
+(facts; the trailing slash: KAgent): the configured URL, scheme and host in lower case, the default port dropped, the query kept, no
+fragment (a URL with a fragment is refused); the path as configured, except that a path that is only `/` is dropped. So
+`https://mcp.example.com/mcp`, `https://mcp.example.com`, `https://mcp.example.com:8443` and `https://mcp.example.com/server/mcp` are
+themselves (the valid examples of the facts), `HTTPS://MCP.Example.COM/mcp` is `https://mcp.example.com/mcp`, `https://mcp.example.com/`
+is `https://mcp.example.com`, `https://mcp.example.com/mcp/` keeps its slash (the owner wrote it, it may matter), and `mcp.example.com`
+(no scheme) and `https://mcp.example.com/mcp#x` (a fragment) are refused (the invalid examples).
+
+### 9.7 The attempt: PKCE, `state` and the one-time listener
+
+- **PKCE** (facts: MUST): a fresh verifier per attempt, 48 random bytes in base64url (64 characters), the challenge its SHA-256 in
+  base64url, method `S256` (RFC 7636, not read today). The verifier stays in the daemon's memory and goes only into the token request.
+- **`state`** (facts: SHOULD use and verify; discard a mismatch): 32 random bytes in base64url, fresh per attempt. Every random value of
+  the sign-in comes from the operating system's generator (`OsRng`); if it fails, the attempt fails **(KAgent)**.
+- **The listener** **(KAgent)**: a TCP listener on `127.0.0.1`, port 0 (a free port the system picks; a hand-registered client: its kept
+  port), path `/kagent-oauth/<16 random bytes, base64url>`. Redirect URI `http://127.0.0.1:<port>/kagent-oauth/<path>` (facts: a
+  redirect is `localhost` or https; KAgent writes the loopback address `127.0.0.1` itself so that a browser that resolves `localhost`
+  to `::1` still reaches the listener). It is open ONLY for the attempt: at most 5 minutes; it takes exactly one good request and is
+  closed at once after it; Cancel, a new attempt of the same server, Remove, Disable and the daemon's end close it. Each connection has
+  5 s to send at most 8 KiB of head. A request that is not `GET` of the path, or has no `state`, or a `state` that differs (compared in
+  constant time), is answered `400` with "This is not the sign-in answer KAgent waits for." and the attempt goes on. The good request is
+  answered `200` with a page that says "You can close this tab." and nothing else (no code, no token, no name).
+- **The authorization request**: the browser is sent to `authorization_endpoint` with `response_type=code`, `client_id`, `redirect_uri`,
+  `state`, `code_challenge`, `code_challenge_method=S256`, `resource` and `scope` when 9.9 gives one (names RFC 6749 and RFC 7636, not
+  read today), added to any query the endpoint already has. The daemon never opens a browser: the page opens the URL with
+  `window.open` (as Settings -> Calendar does) and `kagent mcp login` runs `xdg-open` (as the Disk page does) and prints the URL too,
+  for a machine without a browser. The URL is given to the owner's route or command only, never in `GET /api/mcp`.
+- **The answer**: an `error` with the right `state` ends the attempt with "the sign-in server said: <error>" (one line, untrusted
+  text). A `code` with the right `state` is exchanged at once: `POST` form to `token_endpoint` with `grant_type=authorization_code`,
+  `code`, `redirect_uri`, `client_id`, `code_verifier`, `resource` (and `client_secret` when one was issued). The answer must be a `2xx`
+  JSON object with a string `access_token` and `token_type` `Bearer` (any case), optionally `expires_in` (seconds) and `refresh_token`
+  (RFC 6749 section 5.1, not read today). An error answer names its `error` code only.
+- A sign-in attempt ends as `signed-in`, `failed` (the sentence), `cancelled` or `timed out`; the page and the command learn it from
+  `POST .../oauth/wait`. A signed-in server is restarted at once so its tools are listed.
+
+### 9.8 The tokens
+
+- **Where** (facts: clients MUST store tokens securely): one JSON text for all servers in the keyring (Secret Service `app=kagent,
+  kind=mcp-oauth, id=tokens`), or, without one (and under `KAGENT_HOME`), `<config>/mcp-oauth.secret` (0600, written through
+  `kagent_core::atomic`). Per server: the server's origin, the approved origins and their tick, the metadata used, the client (id,
+  secret, how registered, a hand client's redirect), the access token, the refresh token, the expiry. Never in `mcp.json`, a view, an
+  event, a log line, an error, `kagent mcp get`, or Copy as JSON (which writes no `auth` secret at all). Every token, refresh token and
+  client secret is added to the module's redactor.
+- **Sending** (facts): `Authorization: Bearer <access token>` on EVERY request to the server, the change stream and the session's
+  `DELETE` included, and never in a query string. Only to the server's own origin: the wire checks the URL of each request before it
+  adds the header **(KAgent)**. The probe of 9.4 has no token.
+- **Renewal** **(KAgent)**: an access token that expires within 60 s is renewed before the request; a request answered `401` renews
+  once and is repeated once; a second `401` is "sign in again". The refresh: `POST` form to the token endpoint with
+  `grant_type=refresh_token`, `refresh_token`, `client_id`, `resource` (facts: in the token request) and the secret if any. A new
+  refresh token in the answer REPLACES the old one in the same write (facts: authorization servers MUST rotate a public client's refresh
+  tokens); none in the answer keeps the old one.
+- **One renewal at a time per server** **(KAgent)**: renewals of a server are serialized; a request that waited sees the token was
+  renewed meanwhile (the token it used is not the current one) and takes the new one instead of renewing again. The store's writes are
+  serialized too (read, change, write the whole text).
+- **A failed renewal** **(KAgent)**: an answer of the authorization server that refuses (`400` or `401` with an `error`) deletes the
+  tokens and puts the server in `sign-in` ("sign in again"), with one notice; never a loop, never a browser. A renewal that could not
+  reach the server (no answer, `5xx`) fails that request with the sentence and keeps the tokens.
+- **403** (facts: invalid scopes or insufficient permissions): "the server refused: missing permission (HTTP 403)", no renewal, no
+  retry.
+- **Sign out**: the tokens and a dynamically registered client are deleted (the approvals and a hand-typed client stay). When the
+  metadata names `revocation_endpoint` (RFC 8414 and RFC 7009, not read today) the refresh token (else the access token) is posted there
+  first (`token`, `client_id`), through the guard; its answer is ignored. Remove deletes the whole record.
+
+### 9.9 Scopes (KAgent; scopes are NOT on the pages)
+
+No `scope` is requested unless the `WWW-Authenticate` of the probe names `scope` (then exactly those) or, failing that, the protected
+resource metadata lists `scopes_supported` (then exactly those). The scopes are shown on the confirmation. A server that answers `403`
+for want of a scope is shown as such (9.8); KAgent does not widen the request by itself.
+
+### 9.10 Owner only
+
+The routes of 9.11 take the owner's token (an agent token is `403` on every `/api` route but `/api/agent/*`). The agent has no tool that
+starts a sign-in, answers a confirmation, sets a client id or reads a token; `kagentd mcp` (KAgent's own MCP server) offers none;
+the key `mcp` is protected for the `settings` tool; `<config>/mcp-oauth.secret` is a credential file for the file tools and the shell
+(`hooks/protect.rs`, token-guard.md section 1). A tool call that meets a `401` never starts a sign-in (9.2).
+
+### 9.11 Routes and commands
+
+`POST /api/mcp/servers/<name>/oauth/start` `{approve?: {origins: [..], local: bool}}` answers one of `{"step": "confirm", "sentence",
+"mcpOrigin", "origins", "authOrigin", "tokenOrigin", "scopes", "localHosts"}`, `{"step": "client", "redirect", "authOrigin"}`,
+`{"step": "browser", "url", "endsAt"}`; `POST .../oauth/client` `{clientId, clientSecret?}`; `POST .../oauth/wait` `{seconds?}` (at most
+100; answers the attempt's end or `{"state": "waiting"}`); `POST .../oauth/cancel`; `POST .../oauth/logout`. The page: the add form has
+"Sign-in" as a third way beside headers (`auth: oauth`, no header rows); the card shows the state and Sign in / Sign in again / Cancel /
+Sign out; the confirmation shows the sentence, both origins in full, the scopes, the tick; the client form shows the redirect to
+register. `kagent mcp login <name> [--yes] [--auth-on-my-network] [--client-id ID] [--client-secret-from-env VAR] [--no-browser]` and
+`kagent mcp logout <name>`; `list` and `get` show the state, never a token.
+
+### 9.12 From named RFCs, not read today
+
+Fields and rules used from standards the facts only name: RFC 9728 `authorization_servers` (its name is in the facts), `resource`,
+`scopes_supported`; RFC 8414 the well-known path with an issuer path, `issuer` and its equality, `authorization_endpoint`,
+`token_endpoint`, `registration_endpoint`, `revocation_endpoint`, `code_challenge_methods_supported`; RFC 7636 `S256`, `code_challenge`,
+`code_challenge_method`, `code_verifier`, the verifier's length; RFC 7591 `client_name`, `redirect_uris`, `grant_types`,
+`response_types`, `token_endpoint_auth_method`, `client_id`, `client_secret`; RFC 6749 / OAuth 2.1 `response_type`, `client_id`,
+`redirect_uri`, `state`, `scope`, `code`, `grant_type`, `refresh_token`, `access_token`, `token_type`, `expires_in`, `error`; RFC 6750
+the `WWW-Authenticate` parameter syntax; RFC 7009 the revocation request. Each is to be checked against the standard's text before a
+real server is trusted with it.
+
+### 9.13 Tests (no network: fakes on loopback)
+
+A fake MCP server (`http_fake.rs`, with a `401` and `WWW-Authenticate`) and a fake authorization server on ANOTHER port, so another
+origin (`oauth/fake_as.rs`), with metadata, registration, authorize (it answers the browser with a redirect to the listener), token
+(codes bound to their challenge and `resource`; refresh tokens rotated and single use) and revocation. The browser is a test request
+that follows the authorization server's redirect once. Each rule above has a test named after it: both discovery ways; the
+confirmation before any request to the second origin; the metadata URL on another origin refused; issuer mismatch; an http endpoint
+refused without the seam; PKCE; `state` mismatch and a stray request not ending the attempt; the listener closed after use and after
+the time limit; the canonical `resource` in both requests; dynamic registration and the hand-typed client; the Bearer header on every
+request, on no other origin, never after a redirect; renewal before expiry, on a `401`, rotation, two renewals at once; the failed
+renewal; the secrets in no response, log or file but the store (a grep with fake tokens); every refusal for the agent.

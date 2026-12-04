@@ -157,6 +157,9 @@ pub const HF_TOKEN: Slot = Slot { kind: "hub", id: "huggingface", label: "KAgent
 /// The calendar's OAuth record (calendar.md section 1): client secret and refresh token, one JSON text.
 pub const CALENDAR: Slot = Slot { kind: "calendar", id: "oauth", label: "KAgent Google Calendar", file: "calendar.json" };
 
+/// The sign-in records of MCP servers at an address (mcp-client.md section 9.8): one JSON text for every server.
+pub const MCP_OAUTH: Slot = Slot { kind: "mcp-oauth", id: "tokens", label: "KAgent MCP sign-in", file: "mcp-oauth.secret" };
+
 /// The Jira API token or personal access token of the time tracker (time-tracker.md section 12.3), kept with the origin it was entered for.
 pub const JIRA: Slot = Slot { kind: "jira", id: "time-tracker", label: "KAgent Jira", file: "jira.secret" };
 

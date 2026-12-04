@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::config::{self, Kind, ServerConfig, ServerSecrets, ToolPref};
+use super::config::{self, Auth, Kind, ServerConfig, ServerSecrets, ToolPref};
 use super::remote;
 use super::{Mcp, State};
 
@@ -24,7 +24,7 @@ impl Mcp {
     fn server_view(&self, s: &ServerConfig) -> Value {
         let state = self.state_of(&s.name);
         let error = match &state {
-            State::Failed(reason) => Some(self.redact(reason)),
+            State::Failed(reason) | State::SignIn(reason) => Some(self.redact(reason)),
             _ => None,
         };
         let listed = self.listed(&s.name);
@@ -49,9 +49,28 @@ impl Mcp {
         };
         json!({
             "changeStream": stream.as_ref().map(super::session::Stream::word), "changeStreamNote": note,
+            "auth": if s.auth == Auth::Oauth { "oauth" } else { "headers" }, "oauth": self.oauth_view(s, &state),
             "name": s.name, "type": s.kind.word(), "url": s.url, "headers": s.headers, "local": s.local, "command": s.command, "args": s.args, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
             "state": state.word(), "error": error, "tools": tools, "log": self.log_tail(&s.name, 40),
         })
+    }
+
+    /// The sign-in of a server at an address, for its card (section 9.2): a server you sign in to, or one that asks for it. Never a
+    /// token, never the address of the browser.
+    fn oauth_view(&self, s: &ServerConfig, state: &State) -> Value {
+        if s.kind != Kind::Http || (s.auth != Auth::Oauth && !matches!(state, State::SignIn(_))) {
+            return Value::Null;
+        }
+        let sum = self.oauth.summary(&s.name);
+        let waiting = self.oauth_waiting(&s.name);
+        let word = if waiting.is_some() {
+            "waiting"
+        } else if sum.signed_in {
+            "signed-in"
+        } else {
+            "sign-in"
+        };
+        json!({"state": word, "until": sum.expires_at, "renews": sum.renews, "again": sum.again, "authOrigin": sum.auth_origin, "scopes": sum.scopes, "endsAt": waiting})
     }
 
     /// `POST /api/mcp/servers`: the server is added (enabled) and started; its tools are all off.
@@ -118,6 +137,7 @@ impl Mcp {
                 let _ = mcp.restart(&name).await;
             });
         } else {
+            self.oauth_cancel(name);
             self.stop(name, State::Off).await;
         }
         Ok(())
@@ -133,8 +153,13 @@ impl Mcp {
                 return Err(format!("no MCP server '{name}'"));
             }
         }
+        self.oauth_cancel(name);
         self.stop(name, State::Off).await;
         self.servers.lock().unwrap().remove(name);
+        // The sign-in goes with the server: its tokens, its client and the owner's yes (section 9.8).
+        if let Err(e) = self.oauth.forget(name).await {
+            tracing::warn!("the sign-in of {name} was not forgotten: {e}");
+        }
         self.save();
         let mut secrets = config::load_secrets(&self.deps.secret_path);
         if secrets.remove(name).is_some() {

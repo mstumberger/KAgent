@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Method, Response, Url};
 use serde_json::{json, Value};
 use tokio::sync::Mutex as AsyncMutex;
@@ -26,6 +26,17 @@ pub const ACCEPTED: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 #[async_trait]
 pub trait Admit: Send + Sync {
     async fn admit(&self, url: &Url, local: bool) -> Result<Vec<SocketAddr>, String>;
+}
+
+/// The access token of a signed-in server (mcp-client.md section 9.8). Its errors are the fault's reason (a sign-in is marked).
+#[async_trait]
+pub trait Bearer: Send + Sync {
+    /// The token to send now (renewed first when it is about to expire).
+    async fn token(&self) -> Result<String, String>;
+    /// The server answered `401` to `used`: a renewed token (or the one another request renewed meanwhile).
+    async fn renew(&self, used: &str) -> Result<String, String>;
+    /// The server refused the renewed token too: the reason (the sign-in is over).
+    async fn rejected(&self) -> String;
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -52,10 +63,21 @@ pub struct HttpWire {
     /// The owner's "this server is on my network".
     local: bool,
     admit: Arc<dyn Admit>,
+    /// A signed-in server's token source; it goes to the server's own origin only.
+    bearer: Option<Arc<dyn Bearer>>,
     pub(super) max: usize,
     pub(super) st: Mutex<St>,
     reinit: AsyncMutex<()>,
     ids: AtomicU64,
+}
+
+/// A token that could not be had: a sign-in that is over cuts the connection (marked), anything else fails this one request.
+fn token_error(reason: String) -> SendError {
+    if super::oauth::sign_in_reason(&reason).is_some() {
+        SendError::Fault(reason)
+    } else {
+        SendError::Failed(reason)
+    }
 }
 
 /// `application/json` -> false, `text/event-stream` -> true.
@@ -70,7 +92,7 @@ pub(super) fn media(resp: &Response) -> Result<bool, SendError> {
 
 impl HttpWire {
     /// The values are marked sensitive; a name or value that cannot be a header is an error sentence (without the value).
-    pub fn new(url: Url, local: bool, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, max: usize) -> Result<Self, String> {
+    pub fn new(url: Url, local: bool, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, bearer: Option<Arc<dyn Bearer>>, max: usize) -> Result<Self, String> {
         let mut headers = HeaderMap::new();
         for (name, value) in values {
             let n = HeaderName::from_bytes(name.as_bytes()).map_err(|_| format!("'{name}' is not a header name"))?;
@@ -78,7 +100,7 @@ impl HttpWire {
             v.set_sensitive(true);
             headers.insert(n, v);
         }
-        Ok(Self { url, headers, local, admit, max, st: Mutex::new(St::default()), reinit: AsyncMutex::new(()), ids: AtomicU64::new(1 << 40) })
+        Ok(Self { url, headers, local, admit, bearer, max, st: Mutex::new(St::default()), reinit: AsyncMutex::new(()), ids: AtomicU64::new(1 << 40) })
     }
 
     pub(super) fn snapshot(&self) -> (Mode, Option<String>, Option<String>) {
@@ -96,11 +118,45 @@ impl HttpWire {
         builder.build().map_err(|_| SendError::Fault("the HTTP client could not be made".into()))
     }
 
-    /// One request. `resume` is the `Last-Event-ID` of a GET that resumes a stream.
+    /// One request. `resume` is the `Last-Event-ID` of a GET that resumes a stream. A signed-in server's token goes on it, and a `401`
+    /// renews the token once and repeats the request once (section 9.8).
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn call(&self, method: Method, url: &Url, sid: Option<&str>, version: Option<&str>, body: Option<&Value>, stream: bool, resume: Option<&str>) -> Result<Response, SendError> {
+        let mut token = match &self.bearer {
+            Some(b) => Some(b.token().await.map_err(token_error)?),
+            None => None,
+        };
+        let mut renewed = false;
+        loop {
+            let resp = self.call_once(method.clone(), url, sid, version, body, stream, resume, token.as_deref()).await?;
+            match (resp.status().as_u16(), &self.bearer, token.as_deref()) {
+                (401, Some(b), Some(used)) if !renewed => {
+                    renewed = true;
+                    token = Some(b.renew(used).await.map_err(token_error)?);
+                }
+                (401, Some(b), _) => return Err(SendError::Fault(b.rejected().await)),
+                // A server without a header of the owner's asks for a sign-in (section 9.2).
+                (401, None, _) if self.headers.is_empty() => return Err(SendError::Fault(super::oauth::mark("the server asks you to sign in"))),
+                (403, Some(_), _) => return Err(SendError::Fault("the server refused: missing permission (HTTP 403)".into())),
+                (code @ (401 | 403), None, _) => return Err(SendError::Fault(format!("the server refused the token (HTTP {code})"))),
+                _ => return Ok(resp),
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn call_once(&self, method: Method, url: &Url, sid: Option<&str>, version: Option<&str>, body: Option<&Value>, stream: bool, resume: Option<&str>, token: Option<&str>) -> Result<Response, SendError> {
         let http = self.http(url).await?;
         let mut rb = http.request(method, url.clone()).headers(self.headers.clone());
+        if let Some(t) = token {
+            // The token goes to the server's own origin and nowhere else, whoever asked for the request.
+            if url.origin() != self.url.origin() {
+                return Err(SendError::Fault(format!("a request to {} was refused: the token goes to the server's own address only", untrusted::line(url.host_str().unwrap_or("?"), 80))));
+            }
+            let mut v = HeaderValue::from_str(&format!("Bearer {t}")).map_err(|_| SendError::Fault("the sign-in token cannot be sent in a header: sign in again".into()))?;
+            v.set_sensitive(true);
+            rb = rb.header(AUTHORIZATION, v);
+        }
         rb = match (body, stream) {
             (Some(_), _) => rb.header(ACCEPT, "application/json, text/event-stream").header(CONTENT_TYPE, "application/json"),
             (None, true) => rb.header(ACCEPT, "text/event-stream"),
@@ -126,9 +182,6 @@ impl HttpWire {
         if status.is_redirection() {
             let to = resp.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).and_then(|l| url.join(l).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "another address".into());
             return Err(SendError::Fault(format!("the server redirected to {}; the token was not sent there", untrusted::line(&to, 80))));
-        }
-        if status.as_u16() == 401 || status.as_u16() == 403 {
-            return Err(SendError::Fault(format!("the server refused the token (HTTP {})", status.as_u16())));
         }
         Ok(resp)
     }
