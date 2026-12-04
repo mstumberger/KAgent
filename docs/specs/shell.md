@@ -122,7 +122,7 @@ Rules, written once (CSS in `web/src/styles/shell.css`, parts in `web/src/compon
    while it is open).
 7. **No native `<select>`**: the existing `Dropdown` (`settings/Dropdown.tsx`) in its place, with its keyboard behaviour.
    `settings/Select.tsx` takes a select's `<option>` children and an `onChange` that reads `e.target.value`, so the 33 selects of the
-   tree changed one tag; the settings jump (`.settings-jump`, under 900 px) is a `Dropdown`. The trigger has `value` and the options
+   tree changed one tag (and an `<optgroup>` becomes the option's dim hint); the last eight (Jira, the workflow step form, the New run dialog, the run page, Coders, the token expiry) changed with the dropdown check. The rule is kept two ways: the matrix's `native-select` finding (the pages it opens, including Coders, Time tracker, Workflows, Training and Outside agents) and `shell_matrix_lib.native_selects_in_source()`, run first by `test-shell-web.py`, which fails on any `<select` in `web/src` outside `settings/Select.tsx` and `settings/Dropdown.tsx`: the New run and step dialogs are not opened by the matrix, only the source check covers them. The settings jump (`.settings-jump`, under 900 px) is a `Dropdown`. The trigger has `value` and the options
    `data-value` (what the headless suites read and click).
 8. No nested scroll containers on a page: a list inside a page frame grows with the page; a pane that must scroll on
    its own (a transcript, a diff) is a page of its own (the frame is `overflow: hidden` there, `.fill`).
