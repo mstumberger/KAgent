@@ -151,3 +151,18 @@ async fn the_rows_of_the_watchlist_show_change_delay_and_a_sparkline() {
     let row = &r.markets.rows()[0];
     assert!(row.json()["ticker"] == "BTC");
 }
+
+#[tokio::test]
+async fn a_pass_evaluates_the_rules_of_the_assets_it_priced() {
+    let (r, _src) = with(Script::crypto(vec![Ok(vec![q(100.0, T0)]), Ok(vec![q(94.0, T0 + 120)])])).await;
+    let input = serde_json::from_value(serde_json::json!({"name": "BTC under 95", "ticker": "BTC", "condition": "price_below", "value": 95.0})).unwrap();
+    r.markets.create_rule(input).unwrap();
+    r.markets.set_rule_enabled("r1", true).unwrap();
+    assert!(r.markets.poll_prices().await.is_empty(), "100 is over the line");
+    r.advance(120);
+    let raised = r.markets.poll_prices().await;
+    assert_eq!(raised.len(), 1);
+    assert_eq!(r.markets.store.event(&raised[0]).unwrap().kind, "rule");
+    r.advance(120);
+    assert!(r.markets.poll_prices().await.is_empty());
+}

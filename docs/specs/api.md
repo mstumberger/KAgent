@@ -802,6 +802,12 @@ their own; the section is protected, so the `settings` tool cannot touch it).
 | PUT `/api/markets/stocks-key` | `{key}` | `{configured: true}`; 16 to 128 printable characters without a space; kept in Secret Service (`kind=market-data`, `id=alphavantage`), else `<config>/market-data.secret` (0600); never returned |
 | DELETE `/api/markets/stocks-key` | | 204 |
 | POST `/api/markets/refresh` | | `{ran, changed}`; a pass now (the 5 minute rule per feed and the budgets of the sources still hold); `{ran: false}` while off |
+| GET `/api/markets/rules` | | `{rules: [rule + words, text, state: {armed, lastFired, fired, lastEval, note}, now: {text} or {why}], conditions, limits}`; owner only |
+| POST `/api/markets/rules` | `{name, ticker, condition, value, days?, cooldownHours?}` | 201, the rule, created OFF (`enabled` is ignored) with `notes`; 400 with the sentence of markets.md 13.2 |
+| PUT `/api/markets/rules/:id` | the same fields | the rule, switched off and its state reset; 404 for no rule |
+| PUT `/api/markets/rules/:id/enabled` | `{enabled}` | the rule; switching on a rule already true does not fire it |
+| DELETE `/api/markets/rules/:id` | | 204 |
+| POST `/api/markets/rules/backtest` | `{ruleId}` or `{rule: {...fields}}` or `{text}` | `{ok, name, rule, words, ticker, firstDay, lastDay, candles, skipped, evaluated, fires, fireList, horizons: [{days, n, missing, higher, lower, equal, tooFew, changes, dist}], worstDrawdown20, notes, series, limits, text}`; saves nothing; 400 with a sentence (no history, not on the watchlist) |
 
 An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title, ts}], assets, tags, classes, types, opinion, urgency, rule, why, numbers, kind: "news"|"price", alerted, held, told}`.
 

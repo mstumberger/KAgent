@@ -380,3 +380,17 @@ async fn the_agent_cannot_change_what_a_training_run_spends_executes_or_holds() 
     assert!(group.is_error, "{}", group.content);
     assert!(h.settings().training_config().require_clippy, "it stayed on");
 }
+
+#[tokio::test]
+async fn the_agent_cannot_make_or_switch_on_an_owner_market_rule_through_settings() {
+    // markets.md section 13.2: the owner's rules are in their own file, not in settings.json, and every markets key is protected.
+    let h = host();
+    let t = tool(&h);
+    let before = h.settings();
+    for key in ["markets.rules", "markets.ownerRules", "markets.ownerRules.r1.enabled", "marketRules", "markets.enabled"] {
+        let out = run(&t, json!({"action": "set", "changes": {key: true}})).await;
+        assert!(out.is_error, "{key}: {}", out.content);
+    }
+    assert_eq!(h.settings(), before);
+    assert!(!h.dir.path().join("market-rules.json").exists());
+}

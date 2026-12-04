@@ -1051,6 +1051,13 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 8. The owner (not verified by the stage agent: no real daemon, bot, key or model was used): switch it on in Settings -> Markets with BTC and ETH on the list; see the quotes and the sparkline after a minute; add an Alpha Vantage key and a stock; Test one of your own feeds; wait for or provoke a `now`
    event and see the Telegram card with Details and Mute, the desktop notification and (when switched on) the spoken line; try at night; read the morning report with the block.
 
+## S-markets-f4 The owner's market rules and the backtest (markets.md section 13)
+1. **[auto]** Conditions with known answers, holes, constants, NaN, single point, empty (`markets/measure/tests.rs`); validation sentences and the text form (`rules/tests.rs`).
+2. **[auto]** The gate, cooldown and arming (`evaluate/tests.rs`); created off, edit turns off, the switch, enabling while true, stale quote, the cap and cooldown on the existing alert path, a poll pass evaluating (`tests/owner_rules.rs`, `poll/tests.rs`).
+3. **[auto]** The backtest: known counts and distributions, too few cases, no look-ahead for every condition and every prefix, edge histories (`backtest/tests.rs`); the alert's context lines and the backtest text (`context/tests.rs`, `tests/owner_rules.rs`).
+4. **[auto]** Owner only: the agent token is refused by the rules routes (`agent_api/tests_walk.rs`), the `settings` tool cannot make a rule (`settings_tool/tests.rs`), the `market` tool has `rules` and `backtest` and no write (`tests/owner_rules.rs`); feed text never reaches a rule or context.
+5. **[auto]** `scripts/test-markets-web.py`: the Rules card (empty, inline validation, draft backtest, saved off, switch, backtest table with fire points, error states, 700x500).
+6. The owner (not verified: no real prices): with BTC on the watchlist and a few weeks of history, write "BTC drawdown 5% 30d", backtest it, switch it on, and see the alert and its numbers when it fires.
 
 ## A1-A3 agent integration (v0.0.3, `agent-integration.md`)
 
