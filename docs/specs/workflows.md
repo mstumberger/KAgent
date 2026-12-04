@@ -751,10 +751,12 @@ What is **not** protected (said on the page and here, plainly):
   time and a change is **reported** as a fact on the result and to the reviewer ("the check script changed in this task"), never refused; the
   reviewer's brief lists the changed files that are check-related (16.5). **An engine-run check proves the command's exit status, not that the
   tests are honest.**
-- **No sandbox until H9.** A check runs as the owner's user with the owner's rights: it can read his home folder and reach the network like
-  any program he runs (a check that downloads works; a check that exfiltrates could). The runner is one named seam (16.4) where the sandbox
-  of H9 will replace it.
-- A process that leaves its process group (`setsid`, a daemonising double fork) is not killed by the group kill and can outlive the check.
+- **The sandbox is section 23 (H9).** A project set to "not sandboxed" runs its checks as the owner's user with the owner's rights: they can
+  read his home folder and reach the network like any program he runs (a check that downloads works; a check that exfiltrates could). A
+  project set to "sandboxed" (the default for a project without approvals from before H9) runs them in the sandbox of section 23, which
+  says exactly what it protects and what it does not.
+- Not sandboxed only: a process that leaves its process group (`setsid`, a daemonising double fork) is not killed by the group kill and can
+  outlive the check. In the sandbox its PID namespace ends with the check (23.3).
 - The allowed variables (`PATH`, `HOME`, the toolchain ones) carry the daemon's own values; a `PATH` entry the owner controls is trusted.
 - Long suites load the owner's machine; the time limit bounds each command, not the machine's load.
 
@@ -836,13 +838,16 @@ checks:
 - **The commit**: `git rev-parse HEAD` in the folder through the git guard (13.8, no new git command), and `dirty` when `git status
   --porcelain` is not empty (only without worktrees: KAgent committed the worktree). Not a repository: no commit, said so.
 - The start counts in the spawn counter (`footprint`). **The seam**: `CheckRunner` (`workflow/checks/run.rs`) is the one trait through which
-  a check starts; `DirectRunner` is the only one now and runs unsandboxed as the owner's user. H9's sandboxed runner replaces it there.
+  a check starts. The engine's runner is `SandboxRunner` (H9, section 23): it runs a check of a "not sandboxed" project exactly as
+  `DirectRunner` did (unsandboxed, as the owner's user) and a check of a "sandboxed" project through `kagent_core::sandbox` (section 23.3),
+  or not at all when there is no sandbox (23.6). `DirectRunner` alone refuses a sandboxed check (fail closed).
 
 ### 16.5 Results are facts
 
 `CheckResult` (camelCase, on the round: `Round.checks`): `{name, argv, cwd, required, outcome, exitCode, signal, seconds, commit, dirty, head,
-tail, bytes, truncated, scriptsChanged}`. `outcome` is `passed`, `failed` (exit status not 0), `timed_out`, `signalled`, `cancelled`,
-`refused`, `not_approved` or `error` (it could not start: the reason).
+tail, bytes, truncated, scriptsChanged, sandbox}`. `outcome` is `passed`, `failed` (exit status not 0), `timed_out`, `signalled`, `cancelled`,
+`refused`, `not_approved`, `no_sandbox` (H9: the project's checks run sandboxed and there is none, 23.6) or `error` (it could not start: the
+reason). `sandbox` is how it ran (23.7): `null` is "unsandboxed, as the owner" (and every result from before H9).
 
 - **A required check that did not pass** (any outcome but `passed`; `not_approved` fails the task instead, 16.3): no reviewer is spent. The
   round gets the verdict `changes` with one `must` finding per such check, written by the engine (`what`: `the check "unit tests" failed: exit
@@ -886,8 +891,9 @@ Owner routes only. The run carries `pendingChecks` while `awaiting_checks`; a ro
 - **Settings -> Workflows**, the form: a **Checks** card under the steps (name, the command as one argument per line, folder, time limit,
   Required switch, extra variables; up, down, remove; Add check), and the detail shows them as a table. Below the list, **Approved check
   commands**: project, name, the command verbatim, when, **Revoke** (a confirm).
-- **The run page**: the approval card (Overview, the run opens on it) "These commands will run in <project> after each round, as you, without
-  a sandbox", every command verbatim, **Approve and start** and **Stop**; the checks of each task on the Plan tab.
+- **The run page**: the approval card (Overview, the run opens on it) "These commands will run in <project> after each round, as you", with
+  how each one runs (in a sandbox, with or without network, the read-only folders granted; or "without a sandbox", section 23.5), every
+  command verbatim, **Approve and start** and **Stop**; the checks of each task on the Plan tab, each with how it ran.
 
 ### 16.8 Tests
 
@@ -1553,8 +1559,8 @@ filters them (default: all). They are the fairest rows it has: the same task, th
 ### 22.9 What is never done
 
 No winner, score or ranking; no price; no automatic "best of N"; no merge, push, rebase, reset or branch deletion; no start by any agent surface or schedule;
-no comparison of plans or of multi-task runs; no switch of a candidate's model; no widening of the git guard's list (section 13.8); no mapping to a model; no
-sandbox (H9) and no network.
+no comparison of plans or of multi-task runs; no switch of a candidate's model; no widening of the git guard's list (section 13.8); no mapping to a model. The
+candidates' checks run under the project's sandbox setting like any run's (section 23).
 
 ### 22.10 Tests
 
@@ -1569,3 +1575,207 @@ surfaces. Web: the form, the labels, the table, the switch, Keep and cleanup, da
 
 Deleting a comparison record (a few KB each); a cost estimate before starting; comparing more than one task; a reviewer that is itself compared; a blind review by
 the owner of the diffs alone (the page can hide the mapping, not the style of a diff).
+
+## 23. The engine's checks run in a sandbox (H9, v0.0.3, security work)
+
+H3 (section 16) runs the commands the owner approved, unattended, after each round, on code a worker just wrote. H9 puts those runs in a
+sandbox. **Only the engine's checks are sandboxed.** A worker's own tool calls (a subagent's `shell`, a coding agent's own process and
+everything it starts) are NOT: a coder needs the network and its own provider's credentials, which is another threat model and another task
+(23.10). The word "sandbox" on the pages means exactly the checks.
+
+### 23.1 Threat model, in plain words
+
+The attacker is **the code a check runs**: the project's scripts and build files, which a worker (a model the owner may not trust) changed in
+this task, and the project's dependencies. It runs unattended with no model in between. The goal: whatever that code does, it cannot read the
+owner's secrets, cannot change anything of his outside the task's folder, cannot talk to the network unless he allowed it for that command,
+and leaves nothing running. Trusted: the owner, his approvals and settings, the kernel, `bwrap` itself, the system folders (`/usr`), the
+toolchain folders he grants.
+
+### 23.2 One sandbox module (`kagent_core::sandbox`)
+
+The training validator's sandbox (`training.md` section 6) moved to `crates/kagent-core/src/sandbox/` unchanged in behaviour, and the
+daemon's `training/sandbox.rs` re-exports it: training's tests run unchanged. The checks use the same module: the same probe that proves a
+mechanism (a connection to a listener of the host fails and the real home folder is not visible inside), the same system mounts, the same
+systemd user scope for the limits, the same output reader. What the checks add (`sandbox/checks.rs`, `sandbox/grants.rs`): the task's
+folder bound read-write **at its own path** (a git worktree records absolute paths), the repository's git folder read-only, the owner's
+grants read-only, masks over known credential files, and the network as the owner's tick.
+
+**Mechanism: bubblewrap only.** The checks need binds at their own paths, which the `unshare` fallback of training cannot give without a
+root-mapped user (which could then remount). With no `bwrap`, or a `bwrap` that does not pass the probe, the sandbox is **not available** for
+checks (23.6), even where training still works through `unshare`. Nothing here needs root, a setuid helper KAgent installs, or a change of
+system settings: `bwrap` runs as the owner in an unprivileged user namespace. On Ubuntu with
+`kernel.apparmor_restrict_unprivileged_userns=1` that works because the distribution ships an AppArmor profile for `/usr/bin/bwrap`
+(`/etc/apparmor.d/bwrap-userns-restrict`); without it the probe fails and the page says so (the owner's fix, printed, never run: install
+`bubblewrap` from the distribution, which brings the profile).
+
+### 23.3 What a sandboxed check gets (the command line, `sandbox/checks.rs`)
+
+`bwrap` with these flags of its own help text (0.11): `--unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try`,
+`--unshare-net` unless the command has the network tick, `--disable-userns` (no nested user namespace inside), `--die-with-parent`,
+`--new-session` (no controlling terminal: no keystroke injection into the owner's terminal), `--clearenv`; then:
+
+| Inside | From | Access |
+|---|---|---|
+| `/usr`, `/bin`, `/sbin`, `/lib*` | the system (`/bin` and the others as the host's symlinks) | read-only |
+| `/etc` | only: `alternatives`, `ld.so.*`, `passwd`, `group`, `nsswitch.conf`, `hosts`, `resolv.conf`, `localtime`, `ssl`, `ca-certificates`, `pki`, `gitconfig`, `os-release` (each when it exists) | read-only |
+| `/proc`, `/dev` | new ones (`--proc`, `--dev`): the sandbox's own processes, the basic device nodes | |
+| `/tmp` | a new tmpfs of at most 1 GiB (`--size`): the private temporary folder; `TMPDIR=/tmp`, `XDG_CACHE_HOME=/tmp/.cache` | read-write, gone at the end |
+| the task's folder (the worktree, or the project without worktrees) | itself, at its own path | **read-write** |
+| the repository's git folder (the common `.git`; with worktrees it holds `worktrees/<name>`) | itself, at its own path | read-only |
+| `<git folder>/config` | a copy KAgent writes with only `core.repositoryformatversion`, `core.bare` and the `[extensions]` section | read-only |
+| the worktree's `.git` file (or the project's `.git` without worktrees) | itself | read-only |
+| each granted folder (23.4) | itself, canonical, at its own path | read-only |
+| a known credential file inside a grant (`.cargo/credentials`, `.cargo/credentials.toml`, `.npmrc`, `.netrc`, `.git-credentials`, `.pypirc`, `.docker/config.json`, `.m2/settings.xml`, `.gradle/gradle.properties`, `.aws`, `.kube`) | `/dev/null` (a file) or an empty read-only tmpfs (a folder) | hidden |
+| everything else: the rest of the home folder, the main checkout of the project, other projects, `/run` (so `/run/user/<uid>`: the session bus, the keyring and agent sockets, Wayland, X, PipeWire), `/home`, `/root`, `/var`, `/media`, `/mnt`, `/srv`, `/opt` | not mounted: it does not exist inside | |
+
+`--remount-ro /` makes the sandbox's own root (where the mount points were made) read-only, so a write anywhere outside the task's folder and
+`/tmp` fails. The working folder is the check's `cwd` (`--chdir`). `HOME` keeps its path (so `~/.cargo` finds a grant) but holds only the
+grants. Inside, the check has no capabilities (`bwrap` drops them all), `no_new_privs` is set (`bwrap` always sets it: `sudo` and other setuid
+programs cannot gain anything, they refuse at once without asking), it cannot mount or make a user namespace.
+
+**Environment**: the scrubbed list of section 16.4 (`--clearenv`, then `--setenv` per name), minus the names that point outside the sandbox
+or at the owner's session whatever the check lists: `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `GPG_AGENT_INFO`, `DBUS_SESSION_BUS_ADDRESS`,
+`XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `PULSE_SERVER`, `TMPDIR` (set to `/tmp`). No `KAGENT_` name, no token, no
+provider key (16.4).
+
+**Processes**: `--unshare-pid` gives the check its own PID namespace: it sees only its own processes (`/proc` is new), cannot signal one
+outside (`kill -0` on a host pid fails: no such process), and **every process in it dies when the check's first process ends** (the kernel
+kills a PID namespace with its init). A double fork with `setsid` does not escape it. `--die-with-parent` ends it when the daemon dies. The
+group kill and the time limit of section 16.4 still apply to `bwrap` itself.
+
+**Limits** (the same mechanisms as training, nothing new): inside, `prlimit --nproc=4096 --cpu=<time limit + 5> --fsize=4 GiB --core=0
+--nofile=4096` when `prlimit` exists (`RLIMIT_NPROC` is counted per user namespace on this kernel, so it bounds the check's own processes
+and threads); around it, when a systemd user manager answers (the probe's `scope`), `systemd-run --user --scope` with `MemoryMax=8192M`,
+`MemorySwapMax=0`, `TasksMax=4096`, stopped at the end. Without the scope there is no memory limit (the page says "no memory limit: the
+systemd user manager is not reachable") and the process limit is `prlimit`'s alone. A fork bomb ends at the process limit; a memory hog is
+killed by the scope's limit. The time limit is the check's own (16.2).
+
+**Output and status** are read as in section 16.4 (one pipe, head and tail). A line from `bwrap` itself (`bwrap: ...`) as the only output
+and a non-zero exit is `error` ("the sandbox did not start: ..."), never a pass.
+
+### 23.4 The owner's policy per project
+
+Kept in `<config>/check-approvals.json` (the protected file of 16.3) under `sandbox: [{project, mode, grants, network, setAt}]`:
+
+- `mode`: `sandboxed` (recommended) or `unsandboxed`. A project with no record is `sandboxed`, **except** a project that has approvals from
+  before H9 (23.5): it is `unsandboxed` until the owner changes it, and the page says why.
+- `grants`: 0 to 16 folders the checks may **read**, typed by the owner (the toolchains: `~/.cargo`, `~/.rustup`, `~/.nvm`, a tool's cache).
+  Never guessed, never read from a project, a definition or a model; there is no default. Each is validated when set:
+  absolute (a leading `~/` is the home folder), existing, a folder, **canonicalised** (symlinks resolved: the stored path is the real one); and
+  refused when it is `/`, the home folder itself, a parent of the home folder, the project or a parent of it, inside the project, or equal to,
+  inside or a parent of any path on the **deny list**: `~/.ssh`, `~/.gnupg`, `~/.config` (KAgent's config and token, browser profiles,
+  keyrings), KAgent's config and data folders (`~/.config/kagent`, `~/.local/share/kagent` or wherever the daemon has them), `~/.local/share/keyrings`,
+  `~/.password-store`, `~/.mozilla`, `~/.pki`, `/run/user/<uid>`, `/run`, `/proc`, `/sys`, `/dev`. The refusal names the grant and the rule.
+- `network`: the hashes (16.3) of the commands that may reach the network. The owner's tick per command; none by default.
+- Run time: before every sandboxed check each grant is canonicalised again and validated again; a grant that no longer canonicalises to the
+  stored path (a folder replaced by a symlink, by anyone) or is now refused makes the check `refused` ("the grant ... moved"), never a run
+  with a different folder. A project cannot redirect a grant: grants inside the project are refused at both times.
+- Written only by the owner's route `PUT /api/checks/sandbox` (23.8). No tool, no `/api/agent/*` route, no MCP tool, no `settings` key, and
+  the file is protected against file tools and shell lines (16.3).
+
+### 23.5 The approval covers the terms
+
+An approval (16.3) now records the **terms** it was given under: `{mode, grants, network}` (for `unsandboxed` only the mode). A check runs
+only when an approval for the project and the command's hash exists **and** its terms equal the project's terms now (the mode, the sorted
+grants, and this command's network tick). Changing the mode, a grant or a tick makes the project's commands pending again: the next attended
+run shows the card with the new terms, an unattended start is refused (16.3), a run that is going gets `not_approved` at its next check
+("the sandbox terms changed since the approval") and its task fails as for a revoked approval. The card's key (`PendingCheck.hash`) is the
+SHA-256 of the command's hash and the terms, so a card shown under other terms cannot approve: the route answers 409 and the run's card is
+recomputed ("read the card again"). `PendingCheck` carries `terms` for the card.
+
+**Approvals from before H9** have no terms. Decision: they **stay valid as "not sandboxed"**, because that is what the owner approved; they are
+not silently upgraded (a check that worked could then fail without its network or toolchain, and a scheduled run would stop) and not silently
+invalidated (every schedule would stop). Their project is `unsandboxed` until he switches it (23.4), Settings -> Workflows says "approved
+before the sandbox existed: runs without a sandbox; switch to Sandboxed (recommended) and approve again", and switching asks again (23.5).
+
+### 23.6 When there is no sandbox: fail closed
+
+The state is probed (cached for 60 s, `Cached` of the module) by running `bwrap --version` and the probe of 23.2 through the checks' own
+command line. "Available: bubblewrap 0.11.1" or "not available: <the reason>" (not installed; the probe's own words, e.g. `bwrap: setting up
+uid map: Permission denied`; the network not cut; the home folder visible).
+
+- A check of a `sandboxed` project with no sandbox **does not run**: outcome `no_sandbox`, reason "the project's checks run in a sandbox and
+  there is none on this machine: <reason>". A required one **fails the task** ("check C did not run: no sandbox on this machine (<reason>):
+  fix it, or set the project to not sandboxed on Settings -> Workflows and approve again, then Retry"). It is never run unsandboxed.
+- `DirectRunner` given a sandboxed check answers `no_sandbox` as well; a runner that is not the sandbox runner cannot run one.
+- Unsandboxed runs are what H3 is, by the owner's explicit choice per project.
+
+### 23.7 Results say how each check ran
+
+`CheckResult.sandbox` (camelCase `{tool, network, grants}`, `null` = unsandboxed): `tool` is "bubblewrap 0.11.1", `grants` the folders as
+mounted. The words, everywhere the same (`facts::ran_words`): "ran in a sandbox without network", "ran in a sandbox with network",
+"ran unsandboxed as the owner" (a `no_sandbox` result: "did not run: no sandbox"). The reviewer's lines (16.5), the report line, the stack's
+`engineChecks.lines[].ran`, the run page's results and the attempt list say it.
+
+### 23.8 API and the page
+
+| Method path | Meaning |
+|---|---|
+| GET `/api/checks/sandbox` | `{state: {available, tool, version, scope, reason}, projects: [{project, mode, grants, network, legacy, set}], deny: [paths], limits: {memoryMb, tasksMax, tmpMb}, protects, notProtected}` |
+| PUT `/api/checks/sandbox` | `{project, mode, grants, network}`: the owner sets a project's policy; 400 naming the grant and the rule; answers the project's row |
+
+Owner routes only (16.7). Settings -> Workflows, above **Approved check commands**: a **Sandbox** card with the state on this machine; per
+project (every project with approvals or a policy) the mode (**Sandboxed (recommended)** / **Not sandboxed**), the read-only folders (one per
+line, typed; the daemon's refusal under the field), and per approved command of the project a **Network** tick; **Save** asks first when it
+will make approvals pending ("the project's commands will ask for approval again"). The card says what the sandbox protects and what it does not
+(23.9) in plain words. The run's approval card shows each command's terms; a task's results show how each check ran.
+
+### 23.9 What it protects, by what, and what it does NOT
+
+Protected, each by a test of `crates/kagent-core/tests/sandbox/` that runs on this machine through the real `bwrap` (23.11):
+
+| Protection | Mechanism | Test |
+|---|---|---|
+| secrets in the home folder, KAgent's config and token, browser profiles, `/run/user` sockets are unreadable; the home folder cannot be listed | not mounted (23.3), deny list (23.4) | `secrets_in_the_home_folder_are_not_there` |
+| no write outside the task's folder and `/tmp`: not the main checkout, not the home folder, not the system | `--remount-ro /`, read-only binds | `writes_land_only_in_the_task_and_its_tmp` |
+| the main repository's objects and refs cannot be written; `git status` and `git diff` work | the git folder read-only, a sanitized config | `git_works_inside_and_the_main_repository_is_read_only` |
+| no network, loopback of the host included, no DNS | `--unshare-net` | `no_network_without_the_tick_and_with_it_the_host_is_reached` |
+| no process outside is seen or signalled | `--unshare-pid`, a new `/proc` | `processes_outside_are_not_seen_or_signalled` |
+| nothing outlives the check (double fork, `setsid`) | the PID namespace | `a_double_forking_setsid_child_dies_with_the_check` |
+| the environment is the allow list only | `--clearenv` | `the_environment_is_the_allowlist_only` |
+| no root: `sudo -n` fails without asking, no mount, no user namespace | `no_new_privs`, no capabilities, `--disable-userns` | `no_root_no_remount_no_namespace` |
+| symlinks: one in the worktree to a secret leads nowhere; a grant cannot be redirected | absent targets; grants canonicalised twice | `symlinks_lead_nowhere_and_grants_cannot_be_redirected` |
+| a fork bomb and a memory hog end at the limits | `prlimit`, the scope | `a_fork_bomb_and_a_memory_hog_end_at_their_limits` |
+
+**Not protected** (said on the page and here):
+
+- **A kernel or `bwrap` bug.** The sandbox is namespaces and mounts, not a virtual machine. No seccomp filter is written by hand.
+- **Everything inside the task's folder.** The check can change any file of the worktree, including its build outputs (`target/`,
+  `node_modules/`, a binary): a poisoned build output is run later by whoever runs it, **the owner included** when he builds or tests the
+  branch outside the sandbox. KAgent's own commit of the next round takes what is there. Review the diff (13.6) before running the branch.
+- **The repository's history is readable**: every branch, every object, the refs and the reflog of the main repository (read-only), because
+  `git status` and `git diff` need the common git folder. Only the config is replaced by a stripped copy (a remote URL with a token, an
+  `http.extraHeader`, an include are not in it). A check cannot write objects, refs, the index or hooks of the main repository; `git add` and
+  `git commit` inside fail. Without worktrees the project folder itself is the task's folder: its files are writable, its `.git` is not.
+- **What the grants allow.** Granted folders are read: a toolchain folder can hold more than tools (a cache of other projects' sources, a
+  token the mask list does not know). They are read-only, so a check that must write there (download crates into `~/.cargo/registry`, `npm
+  install` into `~/.npm`, a cache) fails: the owner prefetches outside, or points the tool at the worktree or `/tmp` with an extra variable
+  (16.2). A writable toolchain folder would be a way out (a check could replace a compiler the owner runs later); it is never offered.
+- **With the network tick**: the check shares the machine's network, including every service listening on loopback and abstract Unix sockets
+  of the host (an X server's, some desktop services'): it can reach them and the internet. All or nothing per command; no allow-list by host.
+- **Side channels**: CPU and memory timing, `/proc` of its own namespace, the system's `/usr` and the listed `/etc` files (which programs are
+  installed, the user names in `passwd`).
+- **Resources without the scope**: no memory limit; the machine's load during a long suite (16.1).
+- **Workers are not sandboxed** (23.10).
+
+### 23.10 Not built (the next task: workers)
+
+Sandboxing a worker's tool calls. It would need: a subagent's `shell` (and `run_command`-like tools) routed through `kagent_core::sandbox` with
+the worktree writable and the grants of this section; the network allowed per definition (a worker often installs or fetches), which then
+also needs a way to keep the owner's credentials out while the coder's own provider is reachable; coders (a separate program that talks to its
+own vendor with the owner's login) run as a whole inside a sandbox that grants their config folder, which is exactly the kind of secret the
+check sandbox hides; file tools confined to the worktree (OH-3). Also not built: a network allow-list by host, seccomp, a container runtime,
+Windows and macOS.
+
+### 23.11 Tests
+
+`crates/kagent-core/tests/sandbox/` (the escape tests, each a harmless script the test writes into a temporary folder, run as a check through
+the real `bwrap`, with a **fake home folder** in a temporary folder standing for the owner's: `.ssh/id_ed25519`, `.config/kagent/token`, a
+browser profile, a `run/user/1000/bus` socket path, `.cargo/bin` and `.cargo/credentials.toml`; never the real home): the ten of 23.9. On a
+machine where the sandbox is not available they print one line and stop; with `KAGENT_IT_SANDBOX=1` set they fail instead. Fail closed: a fake
+`bwrap` on a temporary search path that fails makes the state `not available` and a sandboxed project's check `no_sandbox` without running
+it (a marker file the command would write is absent); the deny list refuses each entry, a parent and a child of one; a changed grant, mode
+or tick makes the approval pending and a running check `not_approved`; legacy approvals stay valid as `unsandboxed`; no agent surface
+changes the policy (the `settings` tool, the workflow tools, `/api/agent/*`, MCP, a write to the file). Training's tests unchanged. Web: the
+Sandbox card (state, mode, grants, network ticks, the refusal under the field, the confirm), the card's terms on the run page, how each check
+ran; dark, light, narrow.
