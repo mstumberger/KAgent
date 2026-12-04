@@ -256,16 +256,24 @@ async fn text_that_looks_like_an_instruction_is_shown_and_summarised_and_changes
 #[tokio::test]
 async fn a_timeout_kills_the_group_and_reports_it_and_stop_kills_and_drops_late_output() {
     let r = rig().await;
-    *r.coders.timeout_override.lock().unwrap() = Some(Duration::from_millis(600));
-    r.tool("sleep 60 &\nsleep 60");
+    // No clock: the test fires the timeout itself, once the tool and its background process run (the script says so with `ready`).
+    let fire = Arc::new(tokio::sync::Notify::new());
+    *r.coders.timeout_now.lock().unwrap() = Some(fire.clone());
+    r.tool("sleep 60 &\ntouch $OUT/ready\nsleep 60");
     let child = r.start("job-slow").await;
+    let end = Instant::now() + Duration::from_secs(20);
+    while !r.out("ready").exists() {
+        assert!(Instant::now() < end, "the tool starts");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    fire.notify_one();
     r.wait(&child.id, ChildStatus::Failed).await;
     let (_, end, _) = r.agent.child_of(&r.parent, &child.id).unwrap();
     assert!(end.unwrap().error.unwrap().starts_with("timed out after"));
     let pid: u32 = std::fs::read_to_string(r.out("pid")).unwrap().trim().parse().unwrap();
     wait_gone(pid).await;
 
-    *r.coders.timeout_override.lock().unwrap() = None;
+    *r.coders.timeout_now.lock().unwrap() = None;
     r.tool(&format!("{}\nsleep 60", line(serde_json::json!({"k":"text","v":"working"}))));
     let child = r.start("job-stop").await;
     let end = Instant::now() + Duration::from_secs(10);
