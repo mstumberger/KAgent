@@ -58,7 +58,7 @@ def data():
                 "ab12": {"title": "A conversation with a hex id", "updatedAt": "2026-11-26T07:00:00Z"},
                 "s3": {"title": "Why is the fan loud and what can be done about it in the long run", "updatedAt": "2026-11-27T07:00:00Z"}}
     # The Local models page asks the daemon about Ollama: without this view the answer is the real machine's (a test daemon probing
-    # 127.0.0.1:11434) or, when port 7878 is busy, the stand-in's "not running", so the Find card (and its Sort by control) was on the page
+    # 127.0.0.1:11434) or, with the stand-in (KAGENT_TEST_STUB=1), its "not running", so the Find card (and its Sort by control) was on the page
     # in one run and not in the next. Ollama is up here, with nothing installed: the page is the same on every machine.
     local = {"ollama": {"reachable": True, "version": "0.9.0", "baseUrl": "http://127.0.0.1:11434"}, "gpu": None, "ramTotalMb": 32000, "installed": [], "recommended": [], "pulls": []}
     return dict(local=local, sessions=sessions, dirs=[KA], messages=messages, runs=runs, workflows=workflows, tickets=tickets, ticket_projects=projects, changes=changes, alerts=2,

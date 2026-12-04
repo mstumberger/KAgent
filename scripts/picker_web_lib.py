@@ -10,7 +10,10 @@ DIST = os.environ.get("KAGENT_DIST") or f"{ROOT}/web/dist"
 SHOTS = "/tmp/kagent-s41-shots"
 # Two checkouts can run their suites at the same time when each sets its own pair of ports.
 PORT, CDP = int(os.environ.get("KAGENT_TEST_PORT", "18802")), int(os.environ.get("KAGENT_TEST_CDP", "9334"))
-DAEMON = "http://127.0.0.1:7878"
+# The test daemon's own port, never the owner's 7878 (daemon_lib.guard); the page talks only to the mock on PORT, which forwards what it
+# does not answer to this address.
+DAEMON_PORT = int(os.environ.get("KAGENT_TEST_DAEMON_PORT") or daemon_lib.free_port())
+DAEMON = f"http://127.0.0.1:{DAEMON_PORT}"
 TOKEN = {"v": ""}
 
 
@@ -591,8 +594,8 @@ def folder_refusal(path):
     return None
 
 
-# When the owner's own daemon holds port 7878 the tests must not start (or stop) one: the routes that are not mocked
-# are answered by a small in-memory stand-in instead (state and settings only; everything else is 404).
+# KAGENT_TEST_STUB=1: no test daemon at all, the routes that are not mocked are answered by a small in-memory stand-in (state and settings
+# only; everything else is 404). By default a test daemon runs on its own port and home, whether the owner's daemon runs or not.
 STUB = {"on": False, "settings": json.loads('{"schemaVersion":1,"chatModel":"","fastModel":"","knownToolGroups":[],"fallbackModel":"","liveModel":"","liveVoice":"Kore","permissionMode":"ask","rules":[],"toolOverrides":{},"toolGroups":["system","kernel","services","files","shell","hardware","skills","change","desktop","security","trace","tasks","agent","memory","web"],"mcpToolGroups":[],"privilege":"sudo","maxIterations":40,"approvalTimeoutSec":600,"options":{"reasoningLevel":null,"maxOutputTokens":null,"temperature":null},"persona":{"name":"KAgent","address":"","language":"auto"},"startup":{"autostart":true,"greeting":{"enabled":true,"text":""}}}')}
 
 # The stand-in's settings as they start: a section a suite changes or adds differs from this.
@@ -602,7 +605,7 @@ STUB_BASE = json.loads(json.dumps(STUB["settings"]))
 def suite_settings():
     """The sections of the settings a suite set in `STUB["settings"]` (the tracker on, a market watch, a Telegram bot...): the stand-in
     answers them as they are, and with a test daemon they are laid over its `GET /api/state`, so a suite sees the same page whether the
-    owner's daemon holds port 7878 or not (a test daemon starts with every such section at its default, the tracker off)."""
+    stand-in answers or a test daemon (a test daemon starts with every such section at its default, the tracker off)."""
     return {k: v for k, v in STUB["settings"].items() if STUB_BASE.get(k, object()) != v}
 
 
@@ -739,11 +742,28 @@ def routing_put(body):
 PATHQ = {"v": ""}
 
 
-def port_busy(port=7878):
+def port_busy(port):
     import socket
     with socket.socket() as c:
         c.settimeout(0.5)
         return c.connect_ex(("127.0.0.1", port)) == 0
+
+
+def use_stub():
+    """Whether the stand-in answers instead of a test daemon (KAGENT_TEST_STUB=1)."""
+    return os.environ.get("KAGENT_TEST_STUB") == "1"
+
+
+def start_daemon(home, log_name="daemon.log"):
+    """A test daemon on DAEMON_PORT under `home` (guarded: never 7878, never a home outside a temporary folder); None with the stand-in."""
+    env = daemon_lib.test_env(home, DAEMON_PORT)
+    STUB["on"] = use_stub()
+    if STUB["on"]:
+        print("NOTE: KAGENT_TEST_STUB=1: the daemon routes the mock does not answer come from a stand-in", file=sys.stderr)
+        return None
+    if port_busy(DAEMON_PORT):
+        raise daemon_lib.Refused(f"port {DAEMON_PORT} is taken: set KAGENT_TEST_DAEMON_PORT to a free one")
+    return subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}/{log_name}", "wb"))
 
 
 def daemon(method, path, body=None):
@@ -1284,12 +1304,7 @@ class Env:
     async def __aenter__(self):
         reset()
         self.home = tempfile.mkdtemp(prefix=f"{self.prefix}-web-")
-        env = daemon_lib.test_env(self.home)
-        STUB["on"] = port_busy()
-        if STUB["on"]:
-            print("NOTE: port 7878 is in use (the owner's daemon): the daemon routes the mock does not answer come from a stand-in", file=sys.stderr)
-        else:
-            self.proc = subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{self.home}/daemon.log", "wb"))
+        self.proc = start_daemon(self.home)
         for _ in range(0 if STUB["on"] else 100):
             if os.path.exists(f"{self.home}/config/token"):
                 TOKEN["v"] = open(f"{self.home}/config/token").read().strip()

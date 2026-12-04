@@ -5,6 +5,7 @@ The owner answers every card through the OWNER'S API, as the window does. The pr
 $HOME (the write tools take paths inside it) and is undone; nothing else on the machine changes. Run from the repo root after
 `cargo build -p kagentd` (it builds the daemon and `kagent`)."""
 import json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import daemon_lib
 
 ROOT = os.getcwd()
 PORT = int(os.environ.get("KAGENT_TEST_PORT", "18902")) + 1
@@ -76,7 +77,7 @@ def owner_says(decision):
 proc = None
 try:
     subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], check=False, timeout=600) if "--build" in sys.argv else None
-    env = dict(os.environ, KAGENT_HOME=home, KAGENT_PORT=str(PORT), KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1")
+    env = daemon_lib.test_env(home, PORT)
     proc = subprocess.Popen([KAGENTD, "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}-daemon.log", "wb"))
     for _ in range(150):
         if os.path.exists(f"{home}/config/token"):

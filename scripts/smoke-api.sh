@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH"
 export KAGENT_HOME=$(mktemp -d /tmp/kagent-smoke.XXXXXX)
 export KAGENT_NO_TRAY=1
-PORT=7878
+# A port of its own, never the owner's 7878 (scripts/daemon_lib.py): the daemon honours KAGENT_PORT under KAGENT_HOME.
+PORT=$(cd scripts && python3 -c 'import daemon_lib; print(daemon_lib.free_port())')
+export KAGENT_PORT=$PORT
 BASE="http://127.0.0.1:$PORT"
 MODEL="qwen2.5:7b-instruct"
 
