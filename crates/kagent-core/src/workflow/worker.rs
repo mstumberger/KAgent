@@ -96,7 +96,7 @@ impl Engine {
             (Some(s), _) => s,
             (None, None) => self.start_coder_worker(role, worker, &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
             (None, Some(profile)) => {
-                let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true };
+                let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest: run.compare.is_some() && role == Role::Reviewer };
                 match self.agent.start_child_in(req, folder.clone(), Some(created)).await {
                     Ok(view) => view.id,
                     Err(e) => return Err(Stop::Failed(format!("the {} could not start: {e:#}", role.word()))),

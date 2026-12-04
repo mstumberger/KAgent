@@ -213,7 +213,7 @@ impl Tool for WorkflowStatus {
         if runs.is_empty() {
             return Ok(ToolOutput::ok("No workflow runs yet."));
         }
-        let lines: Vec<String> = runs.iter().take(20).map(|r| format!("{} \"{}\" ({}): {}, {} of {} tasks done", r.id, r.title, r.workflow, r.state.word(), r.counts().0, r.counts().1)).collect();
+        let lines: Vec<String> = runs.iter().take(20).map(|r| format!("{} \"{}\" ({}{}): {}, {} of {} tasks done", r.id, r.title, r.workflow, report::candidate_note(r), r.state.word(), r.counts().0, r.counts().1)).collect();
         Ok(ToolOutput::ok(lines.join("\n")))
     }
 }
@@ -257,6 +257,10 @@ impl Tool for WorkflowStop {
             Ok(e) => e,
             Err(e) => return Ok(e),
         };
+        // A candidate belongs to its comparison: the owner stops them together on the Compare page (workflows.md section 22.2).
+        if engine.get(a.run.trim()).is_some_and(|r| r.compare.is_some()) {
+            return Ok(ToolOutput::not_done("this run belongs to a comparison: the owner stops it on the Compare page", "tell the owner; nothing was stopped"));
+        }
         Ok(match engine.stop_run(a.run.trim()).await {
             Ok(run) => ToolOutput::ok(format!("Run {} is stopped; its unfinished tasks are marked stopped.", run.id)),
             Err(e) => refused(e, "the run was not stopped"),

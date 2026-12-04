@@ -3,6 +3,7 @@
 //! the facts are shown side by side (`facts.rs`). Nothing is scored, ranked or merged.
 
 mod advance;
+pub mod blind;
 mod start;
 mod store;
 

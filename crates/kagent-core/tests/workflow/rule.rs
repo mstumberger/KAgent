@@ -122,7 +122,7 @@ async fn a_subagent_with_a_refused_model_is_refused_before_it_exists_and_another
     ruled(&w, &["p::cloud"], &[]);
     let parent = w.store.create("t").await.unwrap().id;
     w.agent.set_project(&parent, Some(std::fs::canonicalize(&w.project).unwrap().display().to_string())).await.unwrap();
-    let req = |model: &str| ChildRequest { parent: parent.clone(), description: "look".into(), prompt: "look".into(), profile: Profile::general(), model: Some(model.into()), worker: false };
+    let req = |model: &str| ChildRequest { parent: parent.clone(), description: "look".into(), prompt: "look".into(), profile: Profile::general(), model: Some(model.into()), worker: false, no_digest: false };
     let before = w.store.list().await.unwrap().len();
     let e = w.agent.start_child(req("p::cloud")).await.unwrap_err();
     assert!(format!("{e:#}").starts_with("not sent: project acme"), "{e:#}");
