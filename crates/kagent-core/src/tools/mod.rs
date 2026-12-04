@@ -24,6 +24,7 @@ pub mod security;
 pub mod seen;
 pub mod services;
 pub mod sessions;
+pub mod sessions_edit;
 pub mod shell;
 pub mod tasktools;
 pub mod workflow;
