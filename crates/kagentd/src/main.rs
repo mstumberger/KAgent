@@ -281,6 +281,9 @@ async fn run() -> anyhow::Result<()> {
     audit.append_start(VERSION).ok();
     // One skills library for the prompt, `load_skill` and the skills API, rescanned between turns.
     let skill_sources = Arc::new(skills_sources::SourceStore::load(paths.config.join("skill-sources.json"), paths.data.join("skill-sources")).map_err(anyhow::Error::msg)?);
+    // What a turn may receive of a project (routes.md section 12.11): one decision and one record of the turns' scopes, shared by
+    // memory recall, the sessions tools, the skills and the tickets.
+    let content_rules = Arc::new(kagent_core::content_rule::ContentRules::default());
     let skills = Arc::new(skills::SkillHub::new(&paths.skills_roots(), &settings.skills_config().disabled, events.clone(), paths.skill_usage()).with_sources(skill_sources.clone()));
     let alerts = watch::AlertManager::new(paths.data.join("alerts.json"), events.clone(), Some(audit.clone()), std::env::var_os("KAGENT_NO_NOTIFY").is_none());
     if let Some(q) = settings.extra.get("watchers").and_then(|w| w.get("quietHours")).and_then(serde_json::Value::as_str) {
@@ -380,7 +383,8 @@ async fn run() -> anyhow::Result<()> {
     // settings from the cell the screen tool uses, set once the settings are loaded.
     let memory = Arc::new(
         memory::MemoryHub::new(memory::MemoryStore::new(paths.config.join("memory")), paths.sessions(), settings_cell.clone(), events.clone())
-            .with_vectors(memory::vectors::VectorIndex::new(Some(paths.data.join("memory-vectors.json")))),
+            .with_vectors(memory::vectors::VectorIndex::new(Some(paths.data.join("memory-vectors.json"))))
+            .with_content_rules(content_rules.clone()),
     );
     memory.set_embedder(Arc::new(memory::ProviderEmbedder::new(providers.clone())));
     // A memory of a ruled project is recalled only into turns its rule allows (memory.md section 12.3).
