@@ -110,6 +110,9 @@ pub struct Template {
     pub live_models: Vec<String>,
     #[serde(default)]
     pub voices: Vec<String>,
+    /// The kind of quota endpoint this provider has (usage.md section 15.1): a name, never a URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<crate::usage::quota::QuotaKind>,
 }
 
 /// A user-added provider (providers.json).

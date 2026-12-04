@@ -183,6 +183,11 @@ impl ProviderStore {
         &self.catalog.templates
     }
 
+    /// The kind of quota endpoint of provider `id` (its template's; usage.md section 15.1).
+    pub fn quota_kind(&self, id: &str) -> Option<crate::usage::quota::QuotaKind> {
+        crate::usage::quota::QuotaKind::of(&self.provider(id)?, &self.catalog.templates)
+    }
+
     /// Route API keys to a keyring from now on (see `SecretSink`). Existing plain keys
     /// migrate on the next `save()`.
     pub fn set_secret_sink(&self, sink: std::sync::Arc<dyn SecretSink>) {

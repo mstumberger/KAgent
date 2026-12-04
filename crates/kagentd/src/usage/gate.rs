@@ -9,10 +9,11 @@ use super::UsageHub;
 use crate::routes::{when, Blocked, Gate};
 
 impl Gate for UsageHub {
-    fn blocked(&self, account: &str, unattended: bool, now: DateTime<Utc>) -> Option<Blocked> {
+    fn blocked(&self, account: &str, model: &str, unattended: bool, now: DateTime<Utc>) -> Option<Blocked> {
         let base = kagent_providers::split_account(account).0;
         let local = self.providers.providers().providers.get(base).is_some_and(|p| kagent_providers::is_local_url(&p.api.base_url));
-        let limits = self.provider_limits_at(account, local, now.with_timezone(&Local));
+        // A stale answer of a quota endpoint is never current, and a limit of some models counts only for them (usage.md section 15).
+        let limits: Vec<_> = self.provider_limits_at(account, local, now.with_timezone(&Local)).into_iter().filter(|l| !l.stale && l.applies_to(model)).collect();
         // Out first: the provider said so (or the owner's known limit is spent), until the reset.
         if let Some(l) = limits.iter().filter(|l| l.level == Level::Out).min_by_key(|l| l.resets().map_or(i64::MAX, |t| t.timestamp())) {
             let until = l.resets();

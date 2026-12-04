@@ -81,8 +81,8 @@ impl RouteBook {
     /// The limits' say (U3): an entry that is out is not asked before its reset, and unattended work keeps the owner's reserve.
     fn gated(&self, cand: &Cand, unattended: bool) -> Option<Why> {
         let gate = self.gate.read().unwrap().clone()?;
-        let account = kagent_providers::split_ref(&cand.concrete)?.0;
-        gate.blocked(account, unattended, self.now()).map(|b| Why { state: b.state, text: b.text, until: b.until })
+        let (account, model) = kagent_providers::split_ref(&cand.concrete)?;
+        gate.blocked(account, model, unattended, self.now()).map(|b| Why { state: b.state, text: b.text, until: b.until })
     }
 
     /// The walk of a turn (routes.md section 3) and the line the record keeps of it.

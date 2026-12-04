@@ -295,6 +295,7 @@
     "auth": "bearer"
    },
    "keyUrl": "https://openrouter.ai/keys",
+   "quota": "openrouter_key",
    "models": [
     "anthropic/claude-fable-5.1",
     "openai/gpt-6-astra",
