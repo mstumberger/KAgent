@@ -2,6 +2,7 @@
 //! that runs a run with KAgent's own subagents.
 
 pub mod attempts;
+pub mod checks;
 mod coder;
 mod count;
 mod control;

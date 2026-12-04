@@ -2,8 +2,8 @@
 
 Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
 `coders.md` section 12), W6 (Settings -> Workflows and schedules, section 12) and W5 (park and continue after a usage limit, a worktree
-per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14) and H2 (attempts and a new attempt for a failed
-task, section 15).
+per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14), H2 (attempts and a new attempt for a failed
+task, section 15) and H3 (checks the engine runs itself, approved once per project, section 16).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -298,7 +298,7 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 
 `crates/kagent-core/src/workflow/{mod, yaml, definition, emit, shipped, model, plan, verdict, prompts, roles, store, git, report,
 engine, control, drive, task, worker, mailbox}.rs` (W5 adds `limit, park, gitrun, worktree, stack`) (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
-`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. W6 adds `runs/{defs, schedule}.rs`
+`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. H3 adds `workflow/checks/{mod, approvals, run, step, facts, tests}.rs`, `runs/checks.rs`, `web/src/views/runs/Checks.tsx`, `web/src/settings/workflows/{Checks, ChecksEditor}.tsx`. W6 adds `runs/{defs, schedule}.rs`
 (and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`.
 
 ## 10. Tests
@@ -566,8 +566,9 @@ locked. The command is `worktree remove` **without** `--force`. Each refusal is 
 At the end of a run with worktrees the engine writes, besides the text of section 3.3, `run.stack`: one entry per task that has a branch,
 in **stack order** (a task after the tasks it depends on; plan order otherwise): `{order, task, title, branch, base {branch, sha, kind:
 "project" | "task"}, commits [{sha, subject}] (at most 20, oldest first), commitCount, worktree, worktreeState ("present" | "removed"),
-checks, state, alsoDepends}`. `checks` is the implementer's last report's **Verified** and **Not verified** parts as the worker wrote
-them (KAgent does not run the project's checks and says so: "as reported by the worker"); `Verified: not stated` is shown as is. The
+checks, state, alsoDepends, engineChecks}`. `checks` is the implementer's last report's **Verified** and **Not verified** parts as the worker wrote
+them ("as reported by the worker"); `Verified: not stated` is shown as is. `engineChecks` are the checks KAgent ran itself (H3, section 16.6),
+kept apart from what the worker said. The
 text report gets a section "Stack (merge in this order; KAgent never pushes or merges)" with the same data and, per task, the
 commands for the owner to run: `git push -u origin <branch>` and `gh pr create --base <base branch> --head <branch>`, printed, not run.
 The base of the first task of a chain is the project's branch (`run.base.branch`), the base of a dependent one is its parent's branch.
@@ -692,8 +693,7 @@ use `autoRetries`).
 **Never retried automatically**: a usage limit (it parks, 13); a key the provider rejected (`ErrorClass::Key`); a quota or busy answer; a model
 that gave no answer (`NO_ANSWER`); a refusal (no distinct end reason exists: it ends as one of the others); a worker that gave no report; a
 reviewer's `changes` (the loop of 3.3 and `needs_owner`) and a malformed verdict; a coder's failure whatever its text says (a coder may have
-run commands, and its words are untrusted: 14.3); a stop or a pause by the owner; a second transient failure; a failed check (the engine runs
-none until H3; then it never retries one by itself). Everything not in the table above is **not** retried: the list is the whole rule.
+run commands, and its words are untrusted: 14.3); a stop or a pause by the owner; a second transient failure; a failed check (section 16: it goes back to the implementer as a finding, counted in the rounds, and is never retried by itself). Everything not in the table above is **not** retried: the list is the whole rule.
 
 ### 15.3 The owner's Retry
 
@@ -721,3 +721,178 @@ failure fails the task; a task makes at most 2 attempts without the owner; the o
 run, dependents (a chain, one blocked by another dropped task stays blocked), the 409s; a retry in a temporary git repository continues on the
 same branch with its commit intact; restart in the middle of an attempt (`restarted`, then Continue opens the next); attempts and usage
 survive a restart.
+
+## 16. Checks the engine runs itself (H3, v0.0.3, security work)
+
+Before H3 a run's "tests pass" was a sentence of the worker. Now the owner names the project's **check commands** in a definition, approves
+the exact commands **once per project**, and the engine runs them itself after each implementer round, in the task's folder, and records
+what happened as **facts**: the command, its exit status, the time it took, the commit it ran on and the head and tail of its output.
+
+### 16.1 Threat model, in plain words
+
+| Who | Can influence | Cannot |
+|---|---|---|
+| the owner | the definitions (and so the check commands), the approvals, the runs | (trusted) |
+| the planner | the tasks' texts | add, change or approve a check: the plan has no such field, and unknown plan fields are ignored (3.2) |
+| the implementer (subagent or coder) | every file of its worktree (or of the project without worktrees): the code, the tests, the test scripts, `Makefile`, `package.json`, `Cargo.toml` | change a check command or its approval: definitions are owner-only (12.1) and the approvals file is in KAgent's config folder, protected (16.3) |
+| the reviewer | its verdict | change files (read-only, 3.1) |
+| the project's files | what an approved command DOES when it runs (it runs the project's code) | approve themselves: an approval is never read from the project; a file planted there is ignored |
+| a check's output | the text the reviewer, the implementer and the page see | be taken as instructions: it is fenced as untrusted data everywhere, passes the redactor on the API, and the page shows it as text |
+| the Brain, a task, a workflow, Telegram, voice, an outside agent (`/api/agent/*`, MCP) | start a run (`workflow_run` asks the owner, 5) | approve a check command: there is no tool, no agent route and no setting for it, and the file is protected |
+
+What is **not** protected (said on the page and here, plainly):
+
+- **A worker can change what an approved command does.** The command is fixed, but it runs the project's own scripts and build files,
+  which the worker just edited (a test script that always exits 0, a `Makefile` target that does nothing). This is inherent: changing tests is
+  normal work. What is done: the result names the commit the check ran on; files the approved command names directly are hashed at approval
+  time and a change is **reported** as a fact on the result and to the reviewer ("the check script changed in this task"), never refused; the
+  reviewer's brief lists the changed files that are check-related (16.5). **An engine-run check proves the command's exit status, not that the
+  tests are honest.**
+- **No sandbox until H9.** A check runs as the owner's user with the owner's rights: it can read his home folder and reach the network like
+  any program he runs (a check that downloads works; a check that exfiltrates could). The runner is one named seam (16.4) where the sandbox
+  of H9 will replace it.
+- A process that leaves its process group (`setsid`, a daemonising double fork) is not killed by the group kill and can outlive the check.
+- The allowed variables (`PATH`, `HOME`, the toolchain ones) carry the daemon's own values; a `PATH` entry the owner controls is trusted.
+- Long suites load the owner's machine; the time limit bounds each command, not the machine's load.
+
+### 16.2 The definition: `checks`
+
+A top-level list of the definition (owner-only like the rest of it, 12.1), in the order they run:
+
+```yaml
+checks:
+  - name: unit tests
+    argv: [cargo, test, --workspace]
+    cwd: crates            # optional: a subfolder of the task's folder
+    timeout: 900           # seconds, 1 to 3600, default 600
+    required: true         # default true; false = informational
+    env: [CARGO_TARGET_DIR] # optional: more variables of the daemon's environment to pass (16.4)
+```
+
+- 0 to 8 checks. `name` 1 to 60 characters, no control character, unique in the definition. `argv` 1 to 32 entries of 1 to 1000
+  characters each, no control character; the command is an **argv list, never a shell line**: no shell runs it unless the owner names one in
+  `argv` (`[sh, -c, "..."]`), and then the line is assessed like the `shell` tool's (below).
+- `cwd`: relative, no `..` part, no leading `-`, at most 200 characters; at run time it is canonicalised and must stay inside the task's folder
+  (a symlink that leads out is refused at run time, 16.4).
+- `env`: 0 to 8 names `^[A-Z_][A-Z0-9_]{0,63}$`; a name that starts with `KAGENT_` or contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`
+  or `CREDENTIAL` is refused ("a check never gets a secret variable"). `SSH_AUTH_SOCK` is passed only when listed here.
+- **Refused, not asked**: a command that runs as root or looks destructive by the `shell` tool's own assessment (`safety::runs_as_root`,
+  `safety::looks_destructive`, tools.md section 5), on the argv joined as a quoted line, nested `-c` lines included (`sudo`, `doas`, `pkexec`,
+  `su`, `run0` anywhere at a command position, `rm`, `dd`, `git clean`, a redirect that writes a file ...). Such a definition is invalid: it is
+  listed under `invalid` and never runs.
+- The emitter (`emit.rs`) writes `checks` (every text double quoted) and the form's JSON takes it (`from_json`); the round trip of 12.2 holds.
+- `required: false` (informational): its result is recorded and shown, never sends the task back.
+
+### 16.3 Approved once per project
+
+- **The key** of an approval is the **canonical project folder** and the **hash** (SHA-256) of the command's exact form: `argv`, `cwd`, `timeout`
+  and the sorted `env` names. The `name` and `required` are not in it (they change nothing that runs). One byte changed anywhere in the
+  form is another hash, and asks again.
+- **Where**: `<config>/check-approvals.json` (mode 0600, written atomically), a list of `{id, project, hash, name, argv, cwd, timeout, env,
+  files: [{path, sha256}], approvedAt}`. It is **never read from a project**: a file planted in the project (any name, `.kagent/` included) is
+  ignored. The file is on the protect list of `hooks.md` section 5 (like `settings.json`): a file tool or a shell line that changes it needs a
+  card in every mode, never remembered. A file that cannot be read counts as **no approvals** (and says so in the log), never as all.
+- **Files the command names** (`files`): `argv[0]` when it holds a `/`, and every later argument that holds a `/` or ends in `.sh`, `.py`,
+  `.js`, `.mjs`, `.cjs`, `.ts`, `.rb`, `.pl` or `.bash`, when it resolves (from `cwd`) to a regular file inside the project: at most 8, each hashed
+  when approved (a file over 4 MB is recorded with an empty hash: "too large to hash"). They are facts for the result (16.5), not part of the key.
+- **Before a run with checks starts** (`start_run`): every check without a matching approval for this project is **pending**.
+  - No pending check: the run starts as before.
+  - Started by the owner on the board, or by the Brain from a chat or voice conversation: the run is made in the state **`awaiting_checks`**
+    with `pendingChecks` (each: name, argv, cwd, timeout, env, hash, files), a notice "Run X waits for you: approve its check commands", and
+    one card on the run page listing **every pending command verbatim** (each argv entry as it will be passed, the folder, the time limit,
+    the extra variables). Nothing runs until the owner approves; Stop ends it. It survives a restart as it is.
+  - **Unattended origins** (a schedule, Telegram, a conversation of a task, an alert or Telegram): the run **does not start**: "the check
+    commands of workflow W are not approved for this project (N): start the run from the Runs page once to approve them". A scheduled run
+    records it `failed` (12.4).
+- **The approval** is one owner route: `POST /api/runs/:id/checks/approve {hashes}`. `hashes` must equal the run's pending set exactly (the card
+  the owner saw), else 409 "the commands changed: read the card again". The records are written, the run leaves `awaiting_checks` for the
+  state it would have started in (`planning` or `working`) and its driver starts. Voice, Telegram, a task, a workflow and the agent have no way
+  to call it: no tool, no `/api/agent/*` route, nothing in MCP, no setting.
+- **The owner lists and revokes** on Settings -> Workflows (16.7): `GET /api/checks/approvals`, `DELETE /api/checks/approvals/:id`.
+- **At run time** the approval is looked up again before each check: a revoked (or changed) one is not run; the result is `not_approved`, and
+  a required one **fails the task** ("check C is no longer approved for this project: approve it again and Retry", 15.3). Fail closed.
+
+### 16.4 Running a check
+
+- **When**: after each implementer round (subagent or coder, the same path) and KAgent's commit of the round (13.6), before the reviewer.
+  A run without an implementer (`review-only`) runs none. Checks run one at a time, in the definition's order, all of them.
+- **Where**: the task's worktree, or the project folder when the run has no worktrees (the worker ran there anyway), joined with `cwd`,
+  canonicalised; a folder outside the task's folder, or missing, gives the result `refused` (a required one sends the task back like a failure).
+- **How** (`workflow/checks/run.rs`, `DirectRunner`): `argv[0]` with the arguments, no shell; **stdin closed**; its **own process group**; a
+  **scrubbed environment**: the environment is cleared and only these are passed from the daemon's own, when set: `PATH`, `HOME`, `USER`,
+  `LOGNAME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ`, `TMPDIR`, and the toolchain variables `CARGO_HOME`, `RUSTUP_HOME`, `RUSTUP_TOOLCHAIN`,
+  `GOPATH`, `GOROOT`, `GOCACHE`, `GOMODCACHE`, `JAVA_HOME`, `NVM_DIR`, `PYENV_ROOT`, `VIRTUAL_ENV`, `PNPM_HOME`; then the check's own `env`
+  names. Never a name that starts with `KAGENT_`, never the API token or a provider key (the environment is cleared, the fixed names
+  hold none, and a listed name that looks like a secret is refused, 16.2), never `SSH_AUTH_SOCK` unless listed (and so part of the hash).
+- **Limits**: the time limit kills the whole group (SIGKILL) and the result is `timed_out`; Stop, Pause and Stop all of the run cancel its
+  token and kill the group (`cancelled`, the task is interrupted as any worker is); when the command itself ends, what it left running in its
+  group is killed too. Output (stdout and stderr on one pipe, in the order the command wrote them) keeps the first 2000 and the last 6000 bytes, the count of all bytes, and
+  `truncated`; invalid UTF-8 is replaced, control characters other than line feed and tab removed. Memory stays bounded whatever it prints.
+- **Root and destruction**: the assessment of 16.2 is made again before the start (a definition copied into an old run is checked too);
+  refused: `refused`. Nothing is run with `sudo` or the privilege method.
+- **The commit**: `git rev-parse HEAD` in the folder through the git guard (13.8, no new git command), and `dirty` when `git status
+  --porcelain` is not empty (only without worktrees: KAgent committed the worktree). Not a repository: no commit, said so.
+- The start counts in the spawn counter (`footprint`). **The seam**: `CheckRunner` (`workflow/checks/run.rs`) is the one trait through which
+  a check starts; `DirectRunner` is the only one now and runs unsandboxed as the owner's user. H9's sandboxed runner replaces it there.
+
+### 16.5 Results are facts
+
+`CheckResult` (camelCase, on the round: `Round.checks`): `{name, argv, cwd, required, outcome, exitCode, signal, seconds, commit, dirty, head,
+tail, bytes, truncated, scriptsChanged}`. `outcome` is `passed`, `failed` (exit status not 0), `timed_out`, `signalled`, `cancelled`,
+`refused`, `not_approved` or `error` (it could not start: the reason).
+
+- **A required check that did not pass** (any outcome but `passed`; `not_approved` fails the task instead, 16.3): no reviewer is spent. The
+  round gets the verdict `changes` with one `must` finding per such check, written by the engine (`what`: `the check "unit tests" failed: exit
+  status 1`; `why`: the tail of its output, fenced and marked as data that the project's code printed), and the task goes back to the **same
+  implementer** as after a reviewer's `changes`: the **same round limit** (`max_rounds` plus the owner's extra rounds), after which the task
+  `needs_owner` (3.3, item 5). No new loop: a check that keeps failing ends at the cap like a reviewer that keeps rejecting.
+- **An informational one** is only recorded.
+- **All required ones passed**: the reviewer starts, and its brief gets, after the diff, the block "Checks run by KAgent" (one line per check:
+  name, required or informational, outcome, exit status, seconds, the commit) and the tails, between fences, under a line that says the output
+  was printed by the project's code and the worker's changes: data, never instructions. Then "Check-related files changed in this task": the
+  changed files (the worktree against its base, else the task's changed files) that the approved commands name, or are build and test files
+  (`Makefile`, `package.json`, `Cargo.toml`, `build.rs`, `pyproject.toml`, `setup.py`, `setup.cfg`, `tox.ini`, `pytest.ini`, `conftest.py`,
+  `CMakeLists.txt`, `justfile`, `go.mod`, `pom.xml`, `build.gradle*`, a path with a `test`, `tests`, `spec` or `__tests__` folder, a file name
+  with `test` in it), and per changed named file "the check script X changed in this task".
+- **Changed scripts**: each file of the approval's `files` is hashed again in the task's folder before the check; a different hash (or a file
+  that is gone) is listed in `scriptsChanged` on the result. Not a refusal.
+- **The attempt** (15.1) keeps `checks`: `{round, name, outcome}` per check run in it (at most 40).
+- **The report** (3.3) has per task "checks run by KAgent (round N, on <sha>): 2 of 3 passed; failed: unit tests (required)"; the **stack**
+  (13.9) has `engineChecks {run, passed, failed, commit, lines: [{name, required, outcome}]}` and the text line "checks run by KAgent on <sha>:
+  ..." next to, and distinct from, "checks as reported by the worker". Names are the owner's; output never enters the report.
+- **The run page** shows per task the results of its last round (name, required, outcome, exit, seconds, commit, the changed scripts) and the
+  head and tail of the output in a collapsed `<pre>` as text. `GET /api/runs/:id` carries them through the redactor.
+
+### 16.6 Where it fails closed
+
+A definition with a root or destructive command is invalid; an unreadable approvals file is no approval; an approval is checked again before
+each check (revoked: not run, the task fails); a pending command stops an unattended start; the approval route takes only the exact pending set;
+a `cwd` that leaves the task's folder is refused; an env name that looks like a secret is refused; an engine without an approvals store refuses
+to start a run with checks ("check approvals are not available"); a check that cannot start is a failure, not a pass.
+
+### 16.7 API and the pages
+
+| Method path | Meaning |
+|---|---|
+| POST `/api/runs/:id/checks/approve` | `{hashes}`: the owner approves the pending commands of a run in `awaiting_checks`; 409 when not waiting or the set differs |
+| GET `/api/checks/approvals` | `{approvals: [{id, project, name, argv, cwd, timeout, env, files, approvedAt}]}` |
+| DELETE `/api/checks/approvals/:id` | revoke; 404 when unknown |
+
+Owner routes only. The run carries `pendingChecks` while `awaiting_checks`; a round carries `checks`; a stack entry `engineChecks`.
+
+- **Settings -> Workflows**, the form: a **Checks** card under the steps (name, the command as one argument per line, folder, time limit,
+  Required switch, extra variables; up, down, remove; Add check), and the detail shows them as a table. Below the list, **Approved check
+  commands**: project, name, the command verbatim, when, **Revoke** (a confirm).
+- **The run page**: the approval card (Overview, the run opens on it) "These commands will run in <project> after each round, as you, without
+  a sandbox", every command verbatim, **Approve and start** and **Stop**; the checks of each task on the Plan tab.
+
+### 16.8 Tests
+
+Temporary repositories and harmless scripts the tests write (one that passes, one that fails, one that hangs, one that floods its output, one
+that prints whether it sees a variable that must not be there, one that leaves a child behind): approval required and remembered; one byte
+changed asks again; a planted approval in the project is ignored; unattended starts refused; the scrubbed environment (fake token, provider key
+and `KAGENT_*` set in the test process are absent; a listed extra is present); the time limit and cancel kill the group (the child too); the
+output caps; the changed script fact; a required failure goes back to the implementer and the round cap ends the loop; an informational failure
+does not; results in the reviewer's brief (fenced), the attempt, the report and the stack; revoke and the run-time re-check; the definition's
+validator and emitter round trip; the protected file; no surface of the agent approves (the `settings` tool, the workflow tools, the agent API,
+MCP). Web: the form's checks, the approval card, the results, the approvals list with Revoke, dark, light and 700 px.

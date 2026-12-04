@@ -148,9 +148,14 @@ async fn a_child_of_a_session_with_a_choice_keeps_the_model_of_its_job() {
     r.access.set_profiles(vec![Profile { name: "small".into(), model: "small::model".into(), ..Profile::general() }, Profile { name: "plain".into(), model: String::new(), ..Profile::general() }]);
     r.agent.set_model_choice(&r.session, Some("picked::big".into()), Some("high".into())).await.unwrap();
     turn(&r, "two jobs").await;
-    wait_turns(&r, &r.session, 2).await;
+    // A job's report starts a turn only when the parent is idle; one that lands in a running turn is read there. So the number of
+    // turns is not fixed: wait for what the test needs, both jobs reported, the parent's five answers given and the parent idle.
+    until(10, "both jobs done and the parent idle after its five answers", || {
+        let kids = children(&r);
+        kids.len() == 2 && kids.iter().all(|c| c.status == ChildStatus::Done) && r.model.of("parent").len() == 5 && started_turns(&r, &r.session) == finished(&r, &r.session)
+    })
+    .await;
     turn(&r, "again").await;
-    wait_turns(&r, &r.session, 4).await;
 
     assert!(r.model.of("parent").iter().all(|s| s.model_ref == "picked::big"), "the parent answers with its choice");
     let job = r.model.of("job-m");

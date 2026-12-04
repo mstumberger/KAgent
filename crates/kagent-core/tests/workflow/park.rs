@@ -305,7 +305,7 @@ async fn a_working_run_with_a_parked_task_comes_back_paused_with_the_park_intact
     w.model.script("Review T1: Title T1", vec![pass()]);
     w.model.script("Review T2: Title T2", vec![pass()]);
     let id = w.start("par2", "two").await.id;
-    until(10, "T1 parked, T2 running", || w.run(&id).tasks.len() == 2 && w.run(&id).tasks[0].state == TaskState::Parked && w.running_workers(&id) == 1).await;
+    until(10, "T1 parked, T2 running", || w.run(&id).tasks.len() == 2 && w.run(&id).tasks[0].state == TaskState::Parked && w.running_workers(&id) == 1 && w.model.of("Implement T2: Title T2").len() == 1).await;
     assert_eq!(w.run(&id).state, RunState::Working, "T2 still works");
     let clock = Arc::new(Mutex::new(hm("10:30:00")));
     let second = restarted(&w, &clock);

@@ -140,7 +140,7 @@ impl BotRuns for DaemonAgent {
 
     async fn start_run(&self, workflow: &str, project: &str, goal: &str) -> Result<String, String> {
         let body = json!({"workflow": workflow, "project": project, "goal": goal});
-        crate::runs::http::start(&self.runs.engine, &body).await.map(|r| r.id).map_err(why)
+        crate::runs::http::start(&self.runs.engine, &body, false).await.map(|r| r.id).map_err(why)
     }
 
     async fn pause_run(&self, id: &str) -> Result<(), String> {

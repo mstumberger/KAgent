@@ -190,7 +190,7 @@ async fn stop_ends_the_run_and_kills_the_coder() {
 async fn a_run_whose_tool_is_not_installed_is_refused_at_start_with_the_install_link() {
     let (w, fake) = coded().await;
     fake.unavailable.store(true, Ordering::SeqCst);
-    let err = w.engine.start_run(StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None }).await.unwrap_err();
+    let err = w.engine.start_run(StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true }).await.unwrap_err();
     let text = err.to_string();
     assert!(text.contains("the implementer step needs claude-edit") && text.contains("Claude Code is not installed") && text.contains("https://docs.claude.com"), "{text}");
     assert!(w.engine.list(None).is_empty(), "no run was made");
@@ -199,7 +199,7 @@ async fn a_run_whose_tool_is_not_installed_is_refused_at_start_with_the_install_
 #[tokio::test]
 async fn a_planner_or_a_reviewer_that_is_a_coder_needs_a_plan_profile_and_never_a_profile_that_skips_checks() {
     let (w, _fake) = coded().await;
-    let start = |name: &str| StartRequest { workflow: name.into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None };
+    let start = |name: &str| StartRequest { workflow: name.into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true };
     w.defs.lock().unwrap().insert("coded-reviewer".into(), CODED.replace("name: coded", "name: coded-reviewer").replace("kind: subagent, profile: reviewer", "kind: coder, profile: claude-edit").replace("kind: coder, profile: claude-edit}\n    for_each: task\n    worker: {kind: coder, profile: claude-edit}", "x"));
     // Both steps name claude-edit: the reviewer step changes things, and the reviewer equals the implementer.
     let err = w.engine.start_run(start("coded-reviewer")).await.unwrap_err().to_string();
@@ -224,6 +224,6 @@ async fn the_shipped_workflow_with_a_coder_is_valid_and_has_a_subagent_reviewer(
     // And a run of it is refused with a clear message when Claude Code is not installed.
     let (w, fake) = coded().await;
     fake.unavailable.store(true, Ordering::SeqCst);
-    let err = w.engine.start_run(StartRequest { workflow: "implement-review-coder".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None }).await.unwrap_err();
+    let err = w.engine.start_run(StartRequest { workflow: "implement-review-coder".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true }).await.unwrap_err();
     assert!(err.to_string().contains("not installed"), "{err}");
 }

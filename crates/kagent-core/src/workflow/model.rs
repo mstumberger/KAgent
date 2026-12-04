@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::attempts::Attempt;
+use super::checks::{CheckOutcome, CheckResult};
 use super::definition::Definition;
 use super::usage::Totals;
 
@@ -13,6 +14,8 @@ use super::usage::Totals;
 pub enum RunState {
     Planning,
     AwaitingApproval,
+    /// The definition's check commands wait for the owner's approval for this project (workflows.md section 16.3).
+    AwaitingChecks,
     Working,
     Paused,
     /// No worker runs and a task waits for a usage limit to reset (workflows.md section 13).
@@ -29,13 +32,14 @@ impl RunState {
 
     /// Counts against `workflows.maxRuns`.
     pub fn is_active(self) -> bool {
-        matches!(self, Self::Planning | Self::AwaitingApproval | Self::Working)
+        matches!(self, Self::Planning | Self::AwaitingApproval | Self::AwaitingChecks | Self::Working)
     }
 
     pub fn word(self) -> &'static str {
         match self {
             Self::Planning => "planning",
             Self::AwaitingApproval => "awaiting approval",
+            Self::AwaitingChecks => "waiting for check approval",
             Self::Working => "working",
             Self::Paused => "paused",
             Self::Parked => "parked",
@@ -119,7 +123,7 @@ pub enum Verdict {
 }
 
 /// One round of a task: what the implementer reported and what the reviewer said.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Round {
     pub round: u32,
@@ -128,6 +132,47 @@ pub struct Round {
     pub verdict: Option<Verdict>,
     #[serde(default)]
     pub findings: Vec<Finding>,
+    /// The checks KAgent ran after this round (workflows.md section 16.5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckResult>,
+}
+
+/// A check command of the run's definition that waits for the owner's approval for the run's project (workflows.md section 16.3):
+/// what the card lists verbatim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingCheck {
+    pub name: String,
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    pub timeout: u32,
+    #[serde(default)]
+    pub env: Vec<String>,
+    pub required: bool,
+    pub hash: String,
+    /// The files of the project the command names (hashed when approved).
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// The checks of the engine as one entry of the stack (workflows.md section 16.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineChecks {
+    pub run: u32,
+    pub passed: u32,
+    pub failed: u32,
+    pub commit: String,
+    pub lines: Vec<EngineCheckLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineCheckLine {
+    pub name: String,
+    pub required: bool,
+    pub outcome: CheckOutcome,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +284,9 @@ pub struct StackEntry {
     pub not_verified: String,
     #[serde(default)]
     pub also_depends: Vec<String>,
+    /// The checks KAgent ran itself on the task's last round with checks (section 16.5), apart from what the worker said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_checks: Option<EngineChecks>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -347,6 +395,11 @@ impl Task {
     /// The report of the latest round.
     pub fn last_report(&self) -> &str {
         self.rounds.last().map_or("", |r| r.report.as_str())
+    }
+
+    /// The checks of the latest round that ran any (workflows.md section 16.5), with its number.
+    pub fn last_checks(&self) -> Option<(u32, &[CheckResult])> {
+        self.rounds.iter().rev().find(|r| !r.checks.is_empty()).map(|r| (r.round, r.checks.as_slice()))
     }
 
     /// The `must` findings of the latest round.
@@ -472,6 +525,9 @@ pub struct Run {
     /// Of that, what the planner used (it has no task).
     #[serde(default)]
     pub planner_usage: Totals,
+    /// While `awaiting_checks`: the commands the owner is asked to approve (workflows.md section 16.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_checks: Vec<PendingCheck>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

@@ -4,7 +4,7 @@ import type { Run, RunRow, RunState, Step, Task, TaskState, Totals } from "./api
 
 export type Dot = "wait" | "run" | "owner" | "done" | "fail" | "off";
 
-const RUN_WORD: Record<RunState, string> = { planning: "planning", awaiting_approval: "awaiting approval", working: "working", paused: "paused", parked: "parked", done: "done", stopped: "stopped", failed: "failed" };
+const RUN_WORD: Record<RunState, string> = { planning: "planning", awaiting_approval: "awaiting approval", awaiting_checks: "waiting for check approval", working: "working", paused: "paused", parked: "parked", done: "done", stopped: "stopped", failed: "failed" };
 const TASK_WORD: Record<TaskState, string> = {
   waiting: "waiting",
   blocked: "blocked",
@@ -30,6 +30,7 @@ export function runDot(r: Pick<RunRow, "state" | "needsOwner">): Dot {
     case "working":
       return "run";
     case "awaiting_approval":
+    case "awaiting_checks":
       return "owner";
     case "paused":
     case "parked":

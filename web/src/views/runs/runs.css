@@ -40,7 +40,7 @@
 
 .rn-state-badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rim-strong); }
 .rn-state-badge[data-state="working"], .rn-state-badge[data-state="planning"] { color: var(--ice); }
-.rn-state-badge[data-state="awaiting_approval"] { color: var(--signal); }
+.rn-state-badge[data-state="awaiting_approval"], .rn-state-badge[data-state="awaiting_checks"] { color: var(--signal); }
 .rn-state-badge[data-state="done"] { color: var(--ok); }
 .rn-state-badge[data-state="failed"] { color: var(--bad); }
 .rn-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rim); margin-bottom: 12px; overflow-x: auto; }
@@ -138,3 +138,18 @@
 .rn-attempts ol { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 6px; }
 .rn-attempt-reason { overflow-wrap: anywhere; }
 .rn-attempts li[data-outcome="failed"] > div:first-child strong { color: var(--bad); }
+/* The project's checks KAgent runs itself (workflows.md section 16): the approval card and the results. */
+.rn-checks-card { border: 1px solid var(--signal); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: var(--glass); }
+.rn-checks-card h3 { margin-top: 0; }
+.rn-checks-card p { overflow-wrap: anywhere; }
+.rn-checks-list { margin: 6px 0; padding-left: 20px; display: grid; gap: 8px; }
+.rn-check-argv { margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.rn-check-meta code, .rn-checks-card code { overflow-wrap: anywhere; }
+.rn-check-results { margin-top: 4px; font-size: 12.5px; }
+.rn-check-results summary { cursor: pointer; color: var(--dim); }
+.rn-check-argv-line { display: block; overflow-wrap: anywhere; color: var(--dim); }
+.rn-check-outcome[data-outcome="passed"] { color: var(--ok); }
+.rn-check-outcome:not([data-outcome="passed"]) { color: var(--bad); }
+.rn-check-changed { color: var(--signal); }
+.rn-check-out pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--rim); border-radius: 6px; padding: 6px; }
+.rn-stack-engine { margin-top: 4px; }

@@ -19,6 +19,40 @@ fn transient_kind(why: &str) -> &'static str {
     transient_reason(why).unwrap_or("a transient failure")
 }
 
+/// A round of the implementer is recorded with the engine's checks (workflows.md section 16.5): a check that is no longer approved
+/// fails the task; a required one that did not pass sends the task back as the reviewer's `changes` would, within the same round
+/// limit, without a reviewer; else the reviewer is next.
+pub(super) fn after_checks(t: &mut Task, mut round: Round, limit: u32) {
+    let n = round.round;
+    for c in &round.checks {
+        if t.attempts.last().is_some_and(|a| a.checks.len() < 40) {
+            let a = t.attempts.last_mut().expect("checked");
+            a.checks.push(super::attempts::AttemptCheck { round: n, name: c.name.clone(), outcome: c.outcome });
+        }
+    }
+    let revoked: Vec<String> = round.checks.iter().filter(|c| c.required && c.outcome == super::checks::CheckOutcome::NotApproved).map(|c| c.name.clone()).collect();
+    let blocking: Vec<Finding> = round.checks.iter().filter(|c| c.blocks()).map(super::checks::facts::finding).collect();
+    if !revoked.is_empty() {
+        t.rounds.push(round);
+        t.state = TaskState::Failed;
+        t.error = format!("check {} is no longer approved for this project: approve it again and Retry", revoked.join(", "));
+        t.ended_at = Some(Utc::now());
+    } else if !blocking.is_empty() {
+        round.verdict = Some(Verdict::Changes);
+        round.findings = blocking;
+        t.rounds.push(round);
+        if t.round >= limit {
+            t.state = TaskState::NeedsOwner;
+        } else {
+            t.round += 1;
+            t.state = TaskState::Changes;
+        }
+    } else {
+        t.rounds.push(round);
+        t.state = TaskState::InReview;
+    }
+}
+
 impl Engine {
     pub(super) async fn task_loop(self: &Arc<Self>, run_id: &str, task_id: &str, cancel: &CancellationToken) {
         loop {
@@ -94,22 +128,31 @@ impl Engine {
         let round = task.round;
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
         self.commit_round(run, task, round).await?;
+        // The project's checks, run by the engine itself, before any reviewer (workflows.md section 16).
+        let checks = if run.definition.checks.is_empty() { Vec::new() } else { self.run_checks(run, task, round, cancel).await? };
+        let limit = run.definition.max_rounds() + task.extra_rounds;
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
-            t.rounds.push(Round { round, report: out.text.clone(), verdict: None, findings: Vec::new() });
             for f in &out.changed {
                 if !t.changed_files.contains(f) {
                     t.changed_files.push(f.clone());
                 }
             }
-            t.state = TaskState::InReview;
             t.after_limit = false;
+            after_checks(t, Round { round, report: out.text.clone(), verdict: None, findings: Vec::new(), checks: checks.clone() }, limit);
         });
-        if applied { Ok(()) } else { Err(Stop::Interrupted) }
+        if !applied {
+            return Err(Stop::Interrupted);
+        }
+        if self.get(&run.id).and_then(|r| r.task(&task.id).map(|t| t.state)) == Some(TaskState::NeedsOwner) {
+            self.needs_owner(&run.id, &format!("task {}: a required check still fails after {limit} rounds: keep going, accept it or drop it", task.id));
+        }
+        Ok(())
     }
 
     async fn review_stage(self: &Arc<Self>, run: &Run, task: &Task, cancel: &CancellationToken) -> Result<(), Stop> {
         let diff = self.task_diff(run, task).await;
-        let fresh = prompts::reviewer(&run.goal, task, task.last_report(), &diff);
+        // The checks KAgent ran are facts for the reviewer, their output fenced as data (workflows.md section 16.5).
+        let fresh = format!("{}{}", prompts::reviewer(&run.goal, task, task.last_report(), &diff), self.checks_for_reviewer(run, task).await);
         let what = format!("Review {}: {}", task.id, task.title);
         let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None }, task.round, cancel).await?;
         let (verdict, findings) = match super::verdict::parse(&first.text) {
@@ -123,7 +166,7 @@ impl Engine {
         let (implementer, limit) = (run.definition.step(Role::Implementer).is_some(), run.definition.max_rounds() + task.extra_rounds);
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
             if t.rounds.last().is_none_or(|r| r.verdict.is_some()) {
-                t.rounds.push(Round { round: t.round, report: String::new(), verdict: None, findings: Vec::new() });
+                t.rounds.push(Round { round: t.round, report: String::new(), verdict: None, findings: Vec::new(), checks: Vec::new() });
             }
             t.after_limit = false;
             let last = t.rounds.last_mut().expect("a round was just made");

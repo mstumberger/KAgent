@@ -28,7 +28,7 @@ pub fn task_state(state: TaskState) -> State {
 pub fn run_state(state: RunState) -> State {
     match state {
         RunState::Planning | RunState::Working | RunState::Paused | RunState::Parked => State::InProgress,
-        RunState::AwaitingApproval => State::InReview,
+        RunState::AwaitingApproval | RunState::AwaitingChecks => State::InReview,
         RunState::Done => State::Done,
         RunState::Failed | RunState::Stopped => State::Backlog,
     }

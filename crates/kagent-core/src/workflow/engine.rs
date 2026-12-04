@@ -91,6 +91,9 @@ pub struct StartRequest {
     pub models: HashMap<String, String>,
     /// The id of the scheduled task that starts it (workflows.md section 12.4), else none.
     pub schedule: Option<String>,
+    /// The owner can be shown a card now (the board, a chat or voice conversation). A schedule, Telegram, a task: false, and a run
+    /// whose check commands are not approved does not start (workflows.md section 16.3).
+    pub attended: bool,
 }
 
 pub struct Engine {
@@ -104,6 +107,10 @@ pub struct Engine {
     pub(super) differ: Mutex<Differ>,
     pub(super) cfg: Mutex<EngineConfig>,
     pub(super) clock: Mutex<Clock>,
+    /// The owner's approvals of check commands (`<config>/check-approvals.json`); none: a run with checks does not start.
+    pub(super) approvals: Mutex<Option<Arc<super::checks::ApprovalStore>>>,
+    /// The seam where a check starts (workflows.md section 16.4): the direct runner until the sandbox of H9.
+    pub(super) check_runner: Mutex<Arc<dyn super::checks::CheckRunner>>,
 }
 
 impl Engine {
@@ -118,6 +125,8 @@ impl Engine {
             differ: Mutex::new(Arc::new(super::git::diff)),
             cfg: Mutex::new(EngineConfig::default()),
             clock: Mutex::new(Arc::new(Utc::now)),
+            approvals: Mutex::new(None),
+            check_runner: Mutex::new(Arc::new(super::checks::DirectRunner)),
         });
         // What the workers' answers said is counted against their run and task (workflows.md section 14).
         let weak = Arc::downgrade(&engine);
@@ -253,6 +262,7 @@ impl Engine {
         })
         .map_err(EngineError::Invalid)?;
         self.check_coders(&def)?;
+        let attended = req.attended;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
             return Err(EngineError::Invalid(format!("goal: 1 to {MAX_GOAL_CHARS} characters")));
@@ -263,6 +273,8 @@ impl Engine {
             let p = project.clone();
             tokio::task::spawn_blocking(move || super::worktree::inspect(&p)).await.map_err(|e| EngineError::Failed(e.to_string()))?.map_err(|e| EngineError::Invalid(format!("isolation: worktree: {e}")))?;
         }
+        // Check commands not approved for this project: the owner is shown them, or an unattended start is refused (section 16.3).
+        let pending = self.pending_checks(&def, &project, attended)?;
         let max = self.config().max_runs;
         if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
@@ -280,7 +292,7 @@ impl Engine {
             project,
             goal: goal.clone(),
             title,
-            state: if planned { RunState::Planning } else { RunState::Working },
+            state: if !pending.is_empty() { RunState::AwaitingChecks } else if planned { RunState::Planning } else { RunState::Working },
             reason: String::new(),
             origin_session: req.origin_session.filter(|s| !s.is_empty()),
             run_session: meta.id,
@@ -299,6 +311,7 @@ impl Engine {
             stack: Vec::new(),
             usage: Default::default(),
             planner_usage: Default::default(),
+            pending_checks: pending,
             created_at: now,
             updated_at: now,
         };
@@ -311,7 +324,11 @@ impl Engine {
         let out = run.clone();
         self.insert_cell(run);
         self.announce(&out);
-        self.spawn_driver(&out.id);
+        if out.state == RunState::AwaitingChecks {
+            self.needs_owner(&out.id, "approve its check commands for this project: they run after each round, as you, without a sandbox");
+        } else {
+            self.spawn_driver(&out.id);
+        }
         Ok(out)
     }
 

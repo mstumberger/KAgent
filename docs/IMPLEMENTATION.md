@@ -4757,3 +4757,37 @@ Asked after the owner's `kagentd.service` stopped on 2026-12-04 at 10:35:22 with
   `test-daemon-isolation.py` 4, `test-launchers.sh` 15, `test-live.py` 52, `test-pipeline.py` 25 (it used to skip whenever any kagentd ran), `test-daemon-guard.py` 13; `cargo check --release -p kagentd` clean.
 - **Not verified**: the tray, KRunner and window changes on the real Plasma desktop (no test daemon was started with a display on purpose); `smoke-api.sh` was not run
   (it needs a real Ollama model); who clicked Quit.
+
+### 2026-12-04 - H3: checks the engine runs itself, approved once per project (`specs/workflows.md` section 16; plan `plans/hybrid-harness.md`, local; second checkout `v0.0.3-b`; security work)
+
+Spec first (section 16 with the threat model and what is not protected), then the definition and the approvals, the runner, the facts, the pages.
+
+- **Questions answered before coding** (file:line on the starting tree): a definition is parsed and checked in `workflow/definition.rs:132` (`parse`) and `:148` (`check`), written only by
+  the owner's routes (`runs/defs.rs:110`, the folder protected by `hooks/protect.rs:43-45`, the agent's routes and MCP have none: `agent_api/tests_workflows.rs`); a round ends in
+  `workflow/task.rs:96` (`commit_round`, then the round is pushed and the task goes `in_review`) and the reviewer starts in `review_stage` (`task.rs:110`); a process runs through
+  `tools/exec.rs:82` (own group, timeout, cancel, but the whole environment inherited and the output collected whole, so checks have their own runner); a worker's commands get the
+  daemon's environment (`exec.rs:101`, no `env_clear`); an approval per project had no home (the `<config>` files of `protect.rs:43` are the place for an owner-only file); the
+  stacked report records facts in `workflow/stack.rs:25` (`build_stack`) and the text in `stack.rs:57`.
+- **Built** (`workflow/checks/`): `CheckCommand` on `Definition.checks` (`mod.rs`: rules, the hash, named files), `ApprovalStore` (`approvals.rs`, `<config>/check-approvals.json`),
+  `CheckRunner` and `DirectRunner` (`run.rs`: no shell, stdin closed, `process_group(0)`, `env_clear` plus the allowlist, the time limit, cancel and Stop all kill the group with
+  SIGKILL, also after a normal end; head 2000 and tail 6000 bytes, a byte count), the engine's side (`step.rs`: pending at start, `approve_checks`, `run_checks` with the approval
+  looked up again, the folder confined, the changed-script fact, the reviewer's block), the facts (`facts.rs`). `RunState::AwaitingChecks`; `StartRequest.attended`; routes in
+  `runs/checks.rs`; the page in `views/runs/Checks.tsx` and `settings/workflows/{Checks, ChecksEditor}.tsx`.
+- **Decisions**: (1) checks live on the **definition** (the plan's sketch), not the start form: definitions are already owner-only; (2) **argv only**, no shell line; `[sh, -c, "..."]`
+  is allowed and its line is assessed like the `shell` tool's, and a root or destructive command is refused when the definition is checked (invalid file, never asked);
+  (3) checks run **without worktrees too**, in the project folder (the worker ran there anyway), with `dirty` recorded; (4) the hash holds argv, folder, the exact time limit
+  (no classes: one second more asks again) and the sorted variable names; the name and `required` are not in it; (5) **attended** = the board, and a `workflow_run` from a chat or
+  voice conversation (the run waits with a card on the page; nothing approves by voice); **unattended** = a schedule, Telegram, a conversation of a task, an alert or Telegram:
+  refused at start; (6) a revoked approval found at run time **fails the task** (fail closed; the owner approves again and uses Retry); (7) Stop all reaches a running check through
+  the agent's own list of running checks (`checks::run::LiveChecks`, held by the `Agent` and cancelled by its `stop_all`; never a process-wide list, so another agent's Stop all cannot reach it), and a check cut that way fails the task instead of sending it back; (8) a required check that does not pass
+  makes the round's verdict `changes` with engine-written `must` findings and uses the same round limit, then `needs_owner` (no new loop); (9) all checks run, in order, even after
+  a failure (more facts); (10) env names with `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL` or `KAGENT_` are refused (an owner who needs `GITHUB_TOKEN` in a check
+  cannot have it: said in the spec); (11) the approval route takes exactly the shown set of hashes; (12) no sandbox: the seam is `CheckRunner`, and the card says "without a sandbox".
+- **Kept as the specs say** (no rule was loosened): the git guard's list is unchanged (`rev-parse`, `status`, `diff` were in it), nothing is pushed or merged, cleanup never forces;
+  a restarted run still never continues by itself (a run in `awaiting_checks` stays so across a restart).
+- **Not verified**: a real project's checks (`cargo test`, `npm test`) and what a real toolchain needs from the environment beyond the allowlist (a missing variable shows as a failing
+  check, not a pass); a check that leaves its process group (`setsid`) is not killed and is not tested; the page against the real daemon (mock API).
+- **Counts**: `cargo test --workspace` (warnings as errors) 2921 passed before -> 2950 passed, 0 failed; one run in between had
+  `kagent-core --test workflow mailbox::messages_have_ids_receipts_limits_and_a_prefix_nobody_can_forge` fail under load (a 1 ms expiry) and pass alone three times.
+  `scripts/test-runs-web.py` 167 -> 191, `test-workflows-web.py` 79 -> 101, `test-shell-web.py` 128, fresh build, ports 18902 and 9434; `cargo check --release -p kagentd` and
+  `tsc --noEmit` clean.

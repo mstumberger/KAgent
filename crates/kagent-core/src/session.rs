@@ -1,7 +1,7 @@
 //! Sessions persisted as `<dir>/<id>.jsonl` (one message per line) plus
 //! `<dir>/<id>.meta.json`. The JSONL doubles as the audit trail of every tool call.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,9 @@ pub mod artifacts;
 pub mod images;
 pub mod imported;
 pub mod last_turn;
+mod atomic;
 
+pub use atomic::write_atomic;
 pub use imported::ImportedFrom;
 
 /// A message of a digest is cut to this many characters (compaction.md section 5).
@@ -288,13 +290,6 @@ impl SessionStore {
 
 fn sanitize(id: &str) -> String {
     id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
-}
-
-pub async fn write_atomic(path: &Path, data: &[u8]) -> anyhow::Result<()> {
-    let tmp = path.with_extension("tmp");
-    tokio::fs::write(&tmp, data).await?;
-    tokio::fs::rename(&tmp, path).await?;
-    Ok(())
 }
 
 #[cfg(test)]

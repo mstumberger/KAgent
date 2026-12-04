@@ -540,11 +540,17 @@ Spec: `workflows.md`.
   edited by hand counts at once. The name is the file's. A file with a shipped name, a profile that does not
   exist or any other error is not used and is listed with its reason by `GET /api/workflows`. The agent has no tool that writes here, and the folder is protected like `agents/`
   (a card in every mode: `workflows.md` section 12.1); the owner's page writes it (section 12.2). The shipped definitions are built into the daemon (`workflows/*.yaml` in the source tree).
+  A definition may name `checks` (H3, `workflows.md` section 16.2): `[{name, argv, cwd?, timeout (1..3600, default 600), required (default true), env? (names)}]`, 0 to 8;
+  a check that runs as root or looks destructive, or names a secret or `KAGENT_` variable, makes the file invalid.
+- `<config>/check-approvals.json` (H3, mode 0600, atomic): `{approvals: [{id, project, hash, name, argv, cwd, timeout, env, files: [{path, sha256}], approvedAt}]}`, the
+  owner's approvals of exact check commands, keyed by the canonical project folder and the SHA-256 of `{v, argv, cwd, timeout, env (sorted)}` (`workflows.md` section 16.3).
+  Written only by the owner's route `POST /api/runs/:id/checks/approve`; revoked by `DELETE /api/checks/approvals/:id`. Protected like `settings.json` (a card in every
+  mode for a file tool or a shell line, `hooks/protect.rs`). Never read from a project; a file that cannot be read counts as no approval.
 - `<data>/runs/<runId>/`: `run.json` (mode 0600, atomic write, the whole run with a copy of its definition), `plan.json`, `plan.md`,
   `messages/<id>.txt` for a long message to a worker. A file that cannot be read is skipped with a warning and left on disk. A run that
   was planning or working comes back `paused` ("the daemon restarted") when the daemon starts.
 - `settings.workflows` (a typed section; protected from the `settings` tool, which decides how much runs unattended): `maxRuns`, 1 to 4,
-  default 2, how many runs are `planning`, `awaiting_approval` or `working` at once (a `parked` run holds no worker and does not count); `continueAfterLimit`, default true: a task parked for a usage limit goes on by itself a minute after the reset (not when the wake is more than 30 minutes late). A value outside the range makes the file invalid;
+  default 2, how many runs are `planning`, `awaiting_approval`, `awaiting_checks` or `working` at once (a `parked` run holds no worker and does not count); `continueAfterLimit`, default true: a task parked for a usage limit goes on by itself a minute after the reset (not when the wake is more than 30 minutes late). A value outside the range makes the file invalid;
   an unknown key is refused with the suggestion.
 - Session meta: the session of a run has `origin: "run"` (the workers are its children).
 

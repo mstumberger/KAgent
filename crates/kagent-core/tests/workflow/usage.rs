@@ -153,7 +153,9 @@ async fn a_session_a_worker_started_counts_toward_the_workers_task() {
     let id = w.start("plan-implement-review", "build the thing").await.id;
     w.until_state(&id, RunState::AwaitingApproval).await;
     w.engine.approve_plan(&id, None).unwrap();
-    until(10, "the implementer runs", || w.running_workers(&id) == 1 && !w.run(&id).tasks[0].workers.is_empty()).await;
+    // Its request is made (and held): the turn has saved its session before the test changes it below.
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
+    until(10, "the implementer's record", || !w.run(&id).tasks[0].workers.is_empty()).await;
     let worker = w.session_of(&id, "T1", "implementer");
     // The depth rule keeps a worker from starting a subagent today; to see the counting, the worker's session is made an ordinary one.
     let mut meta = w.store.meta(&worker).await.unwrap();
