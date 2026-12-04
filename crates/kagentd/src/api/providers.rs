@@ -231,6 +231,8 @@ pub async fn add_provider(State(st): State<Arc<AppState>>, Json(body): Json<Valu
             view = st.providers.view(&p);
         }
     }
+    // Its quota endpoint, when its template names one, is asked at once (usage.md section 15.2).
+    let _ = st.usage.ask_quota(&id, crate::usage::schedule::Reason::Added);
     Ok((StatusCode::CREATED, Json(view)).into_response())
 }
 
@@ -246,6 +248,8 @@ pub async fn provider_order(State(st): State<Arc<AppState>>, Json(body): Json<Va
 
 pub async fn update_provider(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let view = update(&st.providers, &st.settings.read().unwrap(), &id, &body)?;
+    // A new key or an enabled provider: its quota endpoint is asked (the gap of the schedule still holds).
+    let _ = st.usage.ask_quota(&id, crate::usage::schedule::Reason::Added);
     Ok(super::ok_json(view))
 }
 
@@ -350,6 +354,7 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let result = tokio::time::timeout(std::time::Duration::from_secs(30), client.complete(request, tx, cancel)).await;
     let latency = start.elapsed().as_millis() as u64;
+    let _ = st.usage.ask_quota(&id, crate::usage::schedule::Reason::Added);
     // A free model that answers only inside OpenCode's own client: the result of a test with the owner's key is remembered for it, so a
     // 200 makes it selectable and a refusal keeps it locked (models.md section 15). Any other failure says nothing about it.
     let gated = provider.models.iter().find(|m| m.id == mid).and_then(|m| m.details.as_ref()).is_some_and(|d| d.gated);

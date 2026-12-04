@@ -8,6 +8,7 @@ use chrono::{DateTime, Local};
 use kagent_core::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
+use super::tool_quota::{age_text, quota_lines};
 use super::UsageHub;
 
 pub type UsageCell = Arc<OnceLock<Arc<UsageHub>>>;
@@ -21,7 +22,7 @@ impl UsageTool {
     pub fn new(cell: UsageCell) -> Self {
         let contract = ToolContract::read_only(
             "usage",
-            "How much of each provider's limits is used, and what went through KAgent: per provider its limits (a name, used of total, a percentage, when it resets, and where the number comes from: the provider, or 'counted by KAgent' which does not include other apps using the same key) and today's and this month's requests and tokens. Use it for 'how much do I have left on Gemini?'. A local provider has no limits. Live voice is not counted. Give `provider` (its id or name) for one, none for all.",
+            "How much of each provider's limits is used, and what went through KAgent: per provider its limits (a name, used of total, a percentage, when it resets, and where the number comes from: the provider, or 'counted by KAgent' which does not include other apps using the same key) and today's and this month's requests and tokens. Use it for 'how much do I have left on Gemini?'. A local provider has no limits. Live voice is not counted. Give `provider` (its id or name) for one, none for all. It reads what KAgent already holds (what the provider's own quota endpoint said, with its age) and never asks the provider.",
             json!({"type":"object","properties":{"provider":{"type":"string","description":"The id or name of one provider; leave out for all."}}}),
         );
         Self { contract, cell }
@@ -64,6 +65,11 @@ fn dollars(n: f64) -> String {
     }
 }
 
+/// Whole hundredths of a credit: `9.40 credits`.
+fn credits(n: u64) -> String {
+    format!("{}.{:02} credits", n / 100, n % 100)
+}
+
 /// "Spent today $0.42, this month $7.80 (as the provider reports it)." Only what the provider reported: none when it reported no cost.
 fn spent(p: &Value) -> Option<String> {
     let part = |when: &str, key: &str| p[key]["costUsd"].as_f64().map(|n| format!("{when} {}", dollars(n)));
@@ -83,16 +89,29 @@ fn level_words(level: &str) -> &'static str {
 /// One limit as a line: "Requests per day 47 of 50 (94 %, nearly out), resets 09:00."
 fn limit_line(l: &Value, now: DateTime<Local>) -> String {
     let name = l["name"].as_str().unwrap_or("Limit");
-    let usd = l["unit"] == "usd";
-    let no_reset = if usd { ", a balance that does not reset" } else { ", no reset time known" };
-    let reset = l["resetsAt"].as_str().map(|r| time_text(r, now)).filter(|t| !t.is_empty()).map(|t| format!(", resets {t}")).unwrap_or_else(|| no_reset.into());
-    let amount = |n: u64| if usd { money(n) } else { count(n) };
+    let (usd, credit) = (l["unit"] == "usd", l["unit"] == "credits");
+    let no_reset = match (usd || credit, l["note"].as_str()) {
+        (_, Some(note)) => format!(", {note}"),
+        (true, None) => ", a balance that does not reset".to_string(),
+        _ => ", no reset time known".to_string(),
+    };
+    let reset = l["resetsAt"].as_str().map(|r| time_text(r, now)).filter(|t| !t.is_empty()).map(|t| format!(", resets {t}")).unwrap_or(no_reset);
+    let amount = |n: u64| if usd { money(n) } else if credit { credits(n) } else { count(n) };
     let mut line = match (l["used"].as_u64(), l["total"].as_u64()) {
         (Some(u), Some(t)) if t > 0 => format!("{name} {} of {} ({} %, {}){reset}", amount(u), amount(t), (u * 100 / t).min(100), level_words(l["level"].as_str().unwrap_or(""))),
         _ => format!("{name}: {}{reset}", level_words(l["level"].as_str().unwrap_or("out"))),
     };
     if l["source"] == "kagent" {
         line.push_str(" [counted by KAgent: other apps using this key are not included]");
+    }
+    if l["scope"] == "freeModels" {
+        line.push_str(" [applies only to models whose id ends in :free]");
+    }
+    if l["stale"] == true {
+        let age = l["askedAt"].as_str().and_then(|t| age_text(t, now.with_timezone(&chrono::Utc))).unwrap_or_default();
+        line.push_str(&format!(" [asked {age}: old, not used to decide anything]"));
+    } else if let Some(age) = l["askedAt"].as_str().and_then(|t| age_text(t, now.with_timezone(&chrono::Utc))) {
+        line.push_str(&format!(" [asked from the provider {age}]"));
     }
     line.push('.');
     line
@@ -105,7 +124,7 @@ fn totals(t: &Value) -> String {
 fn one(p: &Value, now: DateTime<Local>) -> String {
     let mut out = vec![format!("{} ({}):", p["name"].as_str().unwrap_or("?"), p["id"].as_str().unwrap_or("?"))];
     let limits = p["limits"].as_array().cloned().unwrap_or_default();
-    if limits.is_empty() {
+    if limits.is_empty() && p["quota"]["noLimit"] != true {
         out.push(if p["local"] == true {
             "  No limits: a local provider.".into()
         } else {
@@ -113,6 +132,7 @@ fn one(p: &Value, now: DateTime<Local>) -> String {
         });
     }
     out.extend(limits.iter().map(|l| format!("  {}", limit_line(l, now))));
+    out.extend(quota_lines(p, now.with_timezone(&chrono::Utc)));
     out.push(format!("  Through KAgent today: {}; this month: {}.", totals(&p["today"]), totals(&p["month"])));
     out.extend(spent(p));
     if let Some(source) = p["billedFrom"].as_str() {

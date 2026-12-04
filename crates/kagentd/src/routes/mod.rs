@@ -41,7 +41,7 @@ pub struct Blocked {
 
 /// The limits' say: the usage hub.
 pub trait Gate: Send + Sync {
-    fn blocked(&self, account: &str, unattended: bool, now: DateTime<Utc>) -> Option<Blocked>;
+    fn blocked(&self, account: &str, model: &str, unattended: bool, now: DateTime<Utc>) -> Option<Blocked>;
 }
 
 #[derive(Debug, Clone, Copy)]

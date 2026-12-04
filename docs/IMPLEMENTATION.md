@@ -4473,3 +4473,25 @@ tag field (`schedule`, the id of the scheduled task that started the run).
 - **Counts**: `cargo test --workspace` 2561 -> 2578 passed (one flaky test of local models, `a_server_a_crashed_daemon_left_is_stopped_at_the_next_start`, failed once in the
   full run and passes alone, unrelated); `scripts/test-workflows-web.py` new, 77 of 77; `scripts/test-shell-web.py` 122 of 122; `scripts/test-runs-web.py` 107 of 109
   (the sidebar entry order check, before this item: the sidebar has the Time view since a commit that did not update that suite); `cargo check --release -p kagentd` and `tsc --noEmit` clean.
+
+### 2026-12-04 - U4: quota endpoints per template, OpenRouter first (`plans/provider-usage.md`; spec `docs/specs/usage.md` section 15)
+
+- **The mechanism**: `Template.quota` names a kind (`openrouter_key`), never a URL (a URL there fails to parse). A kind is code in `kagent-providers/src/usage/quota/`: its host,
+  its path, its parser. The ask goes to the provider's own configured base URL only when its host is the kind's, with that provider's key as a bearer, no redirect followed, 15 s,
+  at most 64 KB. Provider calls have no address guard (a local provider is allowed), so the host check is the guard; it is stricter. Only the default key is asked (a named credential is not).
+- **When** (`usage/schedule.rs`, pure, tested with an injected clock): on add, enable, update and the provider test (not within 30 s of the last ask); when the card, chooser or Usage page reads
+  `GET /api/usage` and the last answer is older than **N = 5 minutes**; after a 402, 403 or 429; by a timer once a minute (stretched by `idle::stretch`) when the provider is in use (answered in the last hour or today)
+  and the last ask is older than **M = 15 minutes**; the owner's Refresh (`POST /api/usage/refresh`, 30 s apart). A failed ask doubles the wait (1, 2, 4 ... 60 minutes) for every reason except the button. It is one HTTPS GET in the
+  daemon's process, no program started, so the footprint budgets (CPU, programs per minute) are untouched.
+- **Mapping**: the key's credit is a Limit in unit `credits` (whole hundredths; the page says "credits", never that a credit is a dollar; it was `usd` in the first version of section 10), the free-model count is a Limit
+  with `scope: freeModels` (the gate takes the model now: `Gate::blocked(account, model, ...)`; it is left out of `tightest`), `effective_budget` is a `usd` Limit, usage is information. Null `limit` is "no limit on this key".
+  Hostile numbers (negative, above 1e12, not a number, a remainder above the limit) are refused with a sentence and never shown. `limit_source` of a 402 or 403 gives an out Limit and a sentence that holds "out of credit" or "quota" so
+  the loop sends it to the fallback. OpenRouter's own 429 headers have no suffix: `x-ratelimit-limit/-remaining/-reset` are now read (a reset of 1e12 or more is milliseconds, already the rule of `parse_reset`).
+- **Staleness**: an answer older than 45 minutes is shown with its age and is never `out` for the gate, `tightest` or the ring. Limits from the endpoint end at their reset (the free day ends at midnight UTC).
+- **Decisions taken (defaults)**: N 5 min, M 15 min, stale 45 min, min gap 30 s; the unit `credits`; `label`, `is_free_tier`, `rate_limit`, `budgets` are not read; a negative remainder is refused, not clamped (the 402 body gives "out" anyway);
+  the reset boundary of `limit_reset` is not computed (only the word is shown); the tool never asks (it reads what is held); the old `credit.rs` and its tests were replaced; `has_credit` (host based) is gone, the template decides.
+- **Not built**: Copilot's quota (its provider does not exist; add a kind with it), Google Cloud monitoring (P6), other providers' endpoints, `GET /api/v1/credits` (not documented in what was read).
+- **Not verified**: the real endpoint and a real key (no network was used); which kind of key `GET /api/v1/key` needs; the 402 and 403 bodies and the unsuffixed 429 headers were written from the limits page of 2026-12-04, not recorded.
+- **Counts**: `cargo test --workspace` (warnings as errors) 2631 -> 2664 passed, 0 failed (the two known flaky tests passed in the runs that counted); `cargo check --release -p kagentd` and `tsc --noEmit` clean;
+  `scripts/test-usage-web.py` 125 of 125 (24 new), `test-shell-web.py` 128, `test-chooser-web.py` 118, `test-picker-web.py` 106, `test-providers-web.py` 123, all on a fresh build.
+  `test-usage-page-web.py` has 8 failures per theme (30 days, a picked month, the table, the CSV) that fail the same on a build of the commit before this item: they depend on today's date (2026-12-04); not fixed here.

@@ -1,6 +1,6 @@
 # Usage and limits of the model in use
 
-Status: v0.0.3, stages U1 to U3 and P4. Plan: `plans/provider-usage.md` (local, not committed). A **limit** is one line: a name, a
+Status: v0.0.3, stages U1 to U4 and P4. Plan: `plans/provider-usage.md` (local, not committed). A **limit** is one line: a name, a
 bar, "used / total" or a percentage, and when it resets. A provider has zero or more.
 
 ## 1. What is built, and what is not
@@ -8,8 +8,8 @@ bar, "used / total" or a percentage, and when it resets. A provider has zero or 
 Built: the counters (U1); limits from response headers, from the body of a 429 and from a known limit the owner types (U2);
 the ring, the card, the bar per provider, the Usage block, the 90 % line, the tool `usage`; skipping an entry that is out, the
 reserve for unattended work and known limits editable in place (U3, section 12 and `routes.md` section 6); counters and limits per
-credential (section 11); reports and the Usage page (P4, section 13). Not built: quota endpoints per template other than
-OpenRouter's key (U4), cloud monitoring of Gemini (P6).
+credential (section 11); reports and the Usage page (P4, section 13). Quota endpoints per template (U4, section 15): OpenRouter's key. Not built: the quota endpoint of Copilot (its provider does not exist yet; the
+template field is the hook), cloud monitoring of Gemini (P6).
 
 ## 2. Counters (U1)
 
@@ -34,7 +34,7 @@ Limit {id, name, used, total, unit, resetsAt, source, level}
 ```
 
 `used` and `total` are numbers, or `null` for a limit that is known to be out but whose size is not (a bare `retry-after`).
-`unit` is `requests`, `tokens` or `usd` (`used` and `total` are whole cents: the credit of a key, section 10). `resetsAt` is an RFC 3339 time or `null`. `source` is `provider` (a header
+`unit` is `requests`, `tokens`, `usd` (`used` and `total` are whole cents: a budget or a plan's allowance) or `credits` (whole hundredths of a credit: the credit of a key, section 15). `resetsAt` is an RFC 3339 time or `null`. `source` is `provider` (a header
 or an error body) or `kagent` (KAgent's own count against a known limit). `level` is `fine` (under 70 %), `close` (70 to 90 %
 inclusive), `nearlyOut` (over 90 %) or `out` (100 %, or a 429 that names a limit). `used / total` is capped at 1.
 
@@ -144,6 +144,8 @@ An answer may say what it cost. KAgent counts only what an answer reports: a pro
 
 ## 10. A key's credit as a Limit (OpenRouter)
 
+**Replaced by section 15 (U4)**: the same endpoint is now asked on the schedule of 15.2, gives more than the credit, and the unit of the credit is `credits`, not `usd`. What follows is the history of the first version.
+
 `GET https://openrouter.ai/api/v1/key` with the key (bearer) answers `{data: {limit, limit_remaining, usage, is_free_tier, ...}}`
 (USD; `limit` is null for a key with no cap). When `limit` is a number above 0 and `limit_remaining` a number between 0 and `limit`:
 a Limit `{id: "credit", name: "Credit", unit: "usd", used: limit - limit_remaining, total: limit, resetsAt: null, source: "provider"}` (`used` and `total` in whole cents, so $9.40 of $10 is 940 of 1000; the card shows dollars)
@@ -222,3 +224,127 @@ Rust: the report's rows from known counters (days, sources, cost null and not), 
 accounts of a credential counted apart, the walk (`routes.md` section 10). Web (`scripts/test-usage-page-web.py`): the four ranges,
 the chart's bars and their stacking, the export's columns and content for CSV and JSON (with a cell that starts with `=`), empty and
 loading states, dark and light, no request to the daemon on export.
+
+## 15. Quota endpoints: the provider is asked how much is left (U4)
+
+Plan: `plans/provider-usage.md` stage U4. Facts: read from OpenRouter's limits page on 2026-12-04 (`plans/openrouter-key-facts.md`); everything
+below is built only from them. Sections 10 (the key's credit) is replaced by this one for OpenRouter: the `credit` limit is now one of
+several that the same answer gives, and its unit is `credits` (the page says "credits used", never that a credit is a dollar).
+
+### 15.1 The template names a kind
+
+`Template` (`kagent-providers/src/config.rs`, `config/providers.builtin.json`) gains `quota`: optional, the name of a **kind**, never a URL.
+One kind exists: `openrouter_key`. A kind is code (`kagent-providers/src/usage/quota/`): the fixed host it may ask (`openrouter.ai`), the
+fixed path (`/api/v1/key`), the parser and the mapping. A provider has the kind of its template (`ProviderEntry.template_id`); a provider
+added by hand with no template has none. The hook for Copilot is another kind added with its provider; nothing of it is built.
+
+Guard of the request: it goes to the provider's own configured base URL **only when its host is the kind's host**, with that provider's own
+key as a bearer, and nothing else of the owner's. The client follows **no redirect** (a key in a header must not travel to another host),
+has a 15 s timeout and reads at most 64 KB of the body (more is refused: "answer too large"). Provider calls have no other address guard
+(a local provider is allowed, `chooser.md` section 2), so the kind's host check is the guard; it is stricter than the provider calls. A
+disabled provider, one with no key or one with no kind is never asked.
+
+### 15.2 When it is asked, and how often
+
+One ask is one HTTPS GET in the daemon's own process (no program is started: `footprint.md` section 1 budget "programs started" is untouched; the
+body is under 64 KB). `Schedule` (pure, tested with an injected clock) decides, per provider (the default key only: a named credential is not asked):
+
+| Reason | Asked when | Not before |
+|---|---|---|
+| Added or tested | the provider was added, enabled or its test ran | at once (but not within 30 s of the last ask) |
+| Looked at | the card, the chooser or the Usage page read `GET /api/usage` | the last answer is older than **N = 5 minutes** |
+| After a failure | an answer of the provider had status 402, 403 or 429 | 30 s since the last ask |
+| In use | a timer, once a minute (stretched by `idle::stretch`: 4 x while idle, 10 minutes at most) | **M = 15 minutes** since the last ask, and the provider is in use |
+| Refresh | the owner's button (`POST /api/usage/refresh`) | 30 s since the last ask |
+
+In use: it had a counted answer today, or an answer in the last hour (kept in memory). A provider that is not configured (no key, disabled,
+deleted) or not in use is never asked by the timer; "Looked at" and "Added" are the owner's own acts.
+Why N and M: the page gives no limit of the key route except a burst limit per IP and asks for exponential back-off; 15 minutes in use is 4
+requests an hour per provider, a few hundred bytes each and no process, which is far under the footprint budget (CPU and programs), and a
+credit that moves slower than that is shown with its age (15.5). 5 minutes keeps a hovered card from asking again and again.
+
+**Back-off.** Each failed ask (network, status, parse) doubles the wait before the next ask of any reason except the owner's refresh: 1, 2,
+4, 8 ... minutes, at most 60; a good answer resets it. The wait and the sentence of the failure are kept (15.6). The agent cannot ask: the
+`usage` tool reads the answer already held (15.7).
+
+### 15.3 What is asked, field by field (OpenRouter, `GET /api/v1/key`)
+
+The answer is `{data: {...}}`. Unknown fields are ignored. Every number is checked: it must be finite, not negative and at most 1e12 (money,
+credits) or 1e9 (counts); a field that is not is **refused with a sentence** ("`limit_remaining` is negative: not shown") kept in `quota.refused`
+and never displayed as a number. A missing `data`, or one that is not an object, is an error (15.6).
+
+| Field(s) | Becomes | Notes |
+|---|---|---|
+| `limit` (number), `limit_remaining` (number) | Limit `credit` "Credit on this key", unit `credits`, `used = limit - remaining`, `total = limit`, whole hundredths | both needed; `remaining > limit` is refused; `limit_reset` `daily`, `weekly` or `monthly` gives the note "resets daily/weekly/monthly" (any other text: no note; it is never shown) |
+| `limit` null (and `limit_remaining` null) | no Limit; `quota.noLimit = true`: the card says "no limit on this key" | never 0 and never 100 % |
+| `limit` number and `limit_remaining` null or missing | refused with a sentence | a remainder is not guessed |
+| `usage`, `usage_daily`, `usage_weekly`, `usage_monthly`, `byok_usage` (credits) | `quota.usage` `{total, today, week, month, byok}`, information only, no Limit | week is the UTC week from Monday, as the page says |
+| `free_model_daily_requests` `{used, limit, remaining?}` | Limit `free-requests` "Free-model requests today", unit `requests`, scope `freeModels`, `total = limit`, `used = min(used, limit)`, `resetsAt` = the next 00:00 UTC | `remaining` is not used (it may be absent): `used` and `limit` decide; `used 1004, limit 1000` is `1000 of 1000`, out, never a negative remainder |
+| `effective_budget` (object) | Limit `budget` "Budget", unit `usd` (whole cents), `total = limit_usd`, `used = limit_usd - left`, `left = remaining_usd` or `limit_usd - spend_usd`; `resetsAt` from `resets_at` when it is an RFC 3339 time | `null` or absent: none. `budgets` (the array) is not read. USD, as the page says |
+| `label`, `is_free_tier`, `rate_limit`, the rest | not read | `label` never reaches the UI, a prompt or a log |
+
+A **scoped** limit (`scope: freeModels`) applies only to models whose id ends in `:free` (any case). It is shown on the card and the row, it is
+left out of the provider's `tightest` (so the ring of a paid model is not red because the free count is spent), and `Gate::blocked` takes the
+model: a scoped limit blocks only a model of its scope.
+
+**Out** from an answer: a limit whose `used >= total` has level `out` as in section 3 and feeds the skip-to-fallback (section 12) exactly as a
+429-learned one does. It leaves the moment a later answer replaces it with room (the ids `credit`, `free-requests`, `budget` are replaced as a
+set by each answer: one that no longer has the field removes the limit).
+
+### 15.4 Errors of the model calls (402, 403, 429), the same page
+
+`error.metadata.limit_source` of a 402 or 403 body becomes a Limit at level `out` (no total, no reset) and one sentence in the error the owner
+and the fallback see (the word "out of credit" or "quota" keeps it a quota error for `notice.rs`):
+
+| `limit_source` (status) | Limit id, name | Sentence |
+|---|---|---|
+| `openrouter_key_limit` (402, 403) | `credit`, "Credit on this key" | "OpenRouter: out of credit on this key, its spending limit is used up (raise it on openrouter.ai/keys)" |
+| `openrouter_credits` (402) | `account-credits`, "Account credits" | "OpenRouter: the credits of the account are used up (out of credit; add credits)" |
+| `openrouter_in_flight_budget` (402) | `in-flight`, "Budget of running requests" | "OpenRouter: requests that are still running use the whole budget; wait for them (out of quota for now)" |
+| `openrouter_guardrail_budget` (403) | `guardrail`, "Guardrail budget" | "OpenRouter: a guardrail budget is spent (out of quota)" |
+| `openrouter_workspace_budget` (403) | `workspace`, "Workspace budget" | "OpenRouter: the budget of the workspace is spent (out of quota)" |
+
+Any other value, or none: no Limit from the body, and the old text ("out of credit (HTTP 402)" for a 402). The id `credit` is the same as the
+asked one, so the next answer of the endpoint replaces it. A limit from a body ends as in section 3 (10 minutes with no reset).
+**429 of OpenRouter**: its own 429 has `X-RateLimit-Limit`, `-Remaining`, `-Reset` with no `-requests` suffix. They are read as the limit
+`requests` (section 3.1 reads only the suffixed families, so these were missed). The reset is read by `parse_reset` as before: a number of 1e12
+or more is **milliseconds since the epoch** (`1795856400000` is 2026-11-28 09:00 UTC; read as seconds it would be the year 58000). The 429 limit
+`rate` takes its reset from `retry-after`, else from that header.
+
+### 15.5 Staleness
+
+Each asked limit carries `askedAt`. Older than **45 minutes** (three asks) it is **stale**: still listed with its age ("asked 52 min ago"),
+`stale: true`, never `out` for the gate, never in `tightest`, not red in the ring. A failed ask leaves the last answer in place (it ages).
+The card says "asked from OpenRouter 3 min ago".
+
+### 15.6 API and view
+
+`GET /api/usage` rows of a provider with a kind gain `quota`: `{kind: "openrouter_key", askedAt: string | null, stale: bool, noLimit: bool, usage: {total,
+today, week, month, byok} | null (credits, numbers or null), refused: [string], error: string | null, backoffSeconds: number | null}`; `error` is a
+sentence ("OpenRouter did not answer: HTTP 500", "the key was refused (HTTP 401)", "answer too large"), never a body or a key. `Limit` gains
+`scope: "freeModels" | null`, `note: string | null`, `askedAt: string | null`, `stale: bool`; `Unit` gains `credits` (whole hundredths of a credit).
+`POST /api/usage/refresh {provider}` asks now: `{asked: true}` or `{asked: false, waitSeconds}` when within 30 s of the last ask; 404 for an unknown
+provider, 400 for one with no kind, no key or disabled.
+
+### 15.7 UI, tool
+
+Ring and row bar: the tightest unscoped, non-stale limit. Card and Usage block: each limit as a bar (a credit as "9.40 credits", a budget as
+dollars, free requests as "412 / 1000 today, free models (`:free`) only"), the line "asked from OpenRouter 3 min ago" (or "asked ... , old"), "no limit on
+this key" for a null limit, the usage of the key as information, the refused sentences, the error with its back-off, and a **Refresh** button
+(rate limited by the daemon: too soon, it says "try again in N s"). The `usage` tool reads the held answer, words the same lines, and never asks.
+
+### 15.8 Security
+
+The answer of a provider is untrusted data: strings of it are never rendered as HTML (React text only), never put in a prompt as instructions,
+and `label` is not read; numbers are checked as in 15.3; the body is size-limited; no redirect. The key is in the bearer header only: not in a log
+line, an error, a view or a test output (tested by searching all of them for a fake key).
+
+### 15.9 Not verified, tests
+
+Not verified: the real endpoint and a real key (no network was used); the kind of key the route needs; the 402 and 403 bodies and the unsuffixed
+429 headers are written from the page, not recorded; the reset boundaries of `limit_reset` (only the words are shown). Fixtures are marked "from
+documentation (limits page, 2026-12-04), not recorded".
+Rust: the mapping of the documented example, null limit, absent fields, hostile numbers, `used 1004 limit 1000`, budget, each `limit_source`, the
+millisecond reset, scope in `Gate::blocked`, staleness with an injected clock, the schedule and back-off (injected clock), a fake server on
+loopback (host pinned, no redirect followed, size limit, no call when unused or unconfigured, key never in output). Web: the card and ring in dark
+and light (`scripts/test-usage-web.py`). Built (2026-12-04): see `IMPLEMENTATION.md`.
