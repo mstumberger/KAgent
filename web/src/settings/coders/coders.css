@@ -17,3 +17,16 @@
   .cd-test { align-items: flex-start; }
   .cd-profiles th:nth-child(4), .cd-profiles td:nth-child(4) { display: none; }
 }
+.cd-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cd-actions button { padding: 3px 8px; }
+.cd-editor { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--border, #3333); border-radius: 8px; }
+.cd-choice { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 1px solid var(--border, #3333); border-radius: 6px; padding: 6px 10px; }
+.cd-choice legend { padding: 0 4px; font-size: 0.9em; opacity: 0.85; }
+.cd-choice label { display: inline-flex; align-items: center; gap: 5px; }
+.cd-valued { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.cd-skip { border-color: var(--danger, #c33); }
+.cd-invalid { color: var(--danger, #c33); font-size: 0.9em; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .cd-profiles th:nth-child(3), .cd-profiles td:nth-child(3) { display: none; }
+}
+.cd-profiles .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
