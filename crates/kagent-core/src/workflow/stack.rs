@@ -85,5 +85,7 @@ pub fn text(run: &Run, stack: &[StackEntry]) -> String {
             out.push_str(&format!("   | commit {}: {}\n", c.sha.chars().take(8).collect::<String>(), c.subject));
         }
     }
+    // Which branches would not merge cleanly (workflows.md section 20): facts, nothing was merged.
+    out.push_str(&super::conflict_text::report(&run.conflicts));
     out
 }

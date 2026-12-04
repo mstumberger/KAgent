@@ -12,6 +12,7 @@ mod checks;
 mod checks_run;
 mod class;
 mod coder;
+mod conflict;
 mod mailbox;
 mod park;
 mod rig;

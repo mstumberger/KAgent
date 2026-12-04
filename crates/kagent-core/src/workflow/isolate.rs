@@ -77,6 +77,21 @@ impl Engine {
         blocking(move || worktree::commit_round(&path, &id, n, round)).await.map_err(Stop::Failed)?.map(|_| ()).map_err(|e| Stop::Failed(format!("the work of task {} could not be committed: {e}", task.id)))
     }
 
+    /// The merge check (workflows.md section 20): of one task's pairs after its round was committed, or of all when the report is
+    /// built. Facts only: a failure here never stops, parks or holds anything.
+    pub(super) async fn check_conflicts(self: &Arc<Self>, id: &str, only: Option<String>, cancel: Option<&CancellationToken>) {
+        let Some(run) = self.get(id) else { return };
+        let branches = super::conflict::branches(&run);
+        if !run.definition.isolated() || branches.is_empty() {
+            return;
+        }
+        let (project, previous) = (run.project.clone(), run.conflicts.clone());
+        let now = self.now();
+        if let Ok(c) = blocking(move || super::conflict::check(&project, &branches, only.as_deref(), &previous, &super::conflict::Limits::default(), now)).await {
+            let _ = self.modify_if(id, cancel, |r| r.conflicts = c);
+        }
+    }
+
     /// The reviewer's diff of a task: against its base when it has a worktree, else what the project's differ says.
     pub(super) async fn task_diff(self: &Arc<Self>, run: &Run, task: &Task) -> String {
         let files = if task.changed_files.is_empty() { task.files.clone() } else { task.changed_files.clone() };
