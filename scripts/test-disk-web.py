@@ -4,6 +4,7 @@ the states. The mock and the page driver are picker_web_lib.py (its cleanup rout
 /tmp/kagent-v003-disk-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import asyncio, json, sys, time
 from picker_web_lib import Env, calls, report
+import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
 
 HASH = "&view=system"
 H = "/home/me"
