@@ -11,8 +11,9 @@ spoken as a question and a spoken yes resolves its card; a noise fragment is ask
 turn; a stop phrase and the kill switch stop a turn; an utterance while the screen is locked costs no request; a low-confidence transcript
 starts no turn; the requests are counted as stt and tts.
 
-Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The daemon needs port 7878: when a kagentd process or a listener on it
-exists (the owner's daemon) the script SKIPS and says so; the same paths have Rust tests (`live/pipeline/`)."""
+Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The test daemon, the fake chat and the fake speech server each get a free
+port (never the owner's 7878) and the daemon a temporary KAGENT_HOME, so the owner's daemon may run meanwhile; only the started daemon is
+stopped, by its pid."""
 import asyncio, base64, json, os, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -20,7 +21,7 @@ import websockets
 import daemon_lib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DAEMON_PORT, CHAT_PORT, SPEECH_PORT = 7878, 18766, 18767
+DAEMON_PORT, CHAT_PORT, SPEECH_PORT = daemon_lib.free_port(), daemon_lib.free_port(), daemon_lib.free_port()
 FIXED = "Your CPU is at 42 degrees. Everything else looks fine."
 S = {"base": "", "token": "", "chat": [], "stt": [], "tts": [], "queue": [], "gate": threading.Event(), "tts_delay": 0.0}
 
@@ -165,15 +166,14 @@ def chat_texts():
 
 async def main():
     subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], cwd=ROOT, check=True)
-    busy = subprocess.run(["pgrep", "-x", "kagentd"], capture_output=True, text=True).stdout.strip()
     listening = subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
     taken = [p for p in (DAEMON_PORT, CHAT_PORT, SPEECH_PORT) if f":{p} " in listening]
-    if busy or taken:
-        print(f"SKIPPED: kagentd is running (pid {busy}), or ports are in use {taken}: the owner's daemon holds port {DAEMON_PORT}. The same paths have Rust tests (live/pipeline/).")
-        return 0
+    if taken:
+        print(f"NOT STARTED: ports in use {taken}")
+        return 3
     home = tempfile.mkdtemp(prefix="kagent-pipeline-")
     lock = f"{home}/locked"
-    env = daemon_lib.test_env(home, KAGENT_FAKE_LOCKED=lock)
+    env = daemon_lib.test_env(home, DAEMON_PORT, KAGENT_FAKE_LOCKED=lock)
     log = open(f"{home}/kagentd.log", "wb")
     chat = ThreadingHTTPServer(("127.0.0.1", CHAT_PORT), Chat)
     speech = ThreadingHTTPServer(("127.0.0.1", SPEECH_PORT), Speech)
@@ -339,7 +339,8 @@ async def main():
     bad = [k for k, v in checks.items() if not v]
     for k, v in checks.items():
         print("PASS" if v else "FAIL", k)
-    left = subprocess.run(["pgrep", "-a", "-x", "kagentd"], capture_output=True, text=True).stdout.strip()
+    # Only the daemon this script started is looked at: another kagentd on the machine (the owner's) is none of its business.
+    left = "" if daemon is None or daemon.poll() is not None else str(daemon.pid)
     listening = f":{DAEMON_PORT} " in subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
     print(f"PIPELINE {'OK' if not bad else 'FAILED'}: {len(checks) - len(bad)}/{len(checks)} checks; cleanup {'OK' if not left and not listening else 'FAILED'}")
     return 0 if not bad and not left and not listening else 1
