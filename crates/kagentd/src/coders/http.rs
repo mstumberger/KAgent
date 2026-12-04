@@ -19,7 +19,10 @@ use super::Coders;
 pub async fn view(coders: &Arc<Coders>) -> Value {
     let me = coders.clone();
     let tools = tokio::task::spawn_blocking(move || me.tool_states(false)).await.unwrap_or_default();
-    let profiles: Vec<Value> = coders.profiles().iter().map(|p| json!({"name": p.name, "description": p.description, "builtIn": true, "source": "builtin", "tool": p.tool.id(), "mode": p.mode.id(), "model": p.model, "skipPermissions": p.skip_permissions})).collect();
+    let shipped = coders.shipped_names();
+    let mut profiles: Vec<Value> = super::profiles::builtin(&coders.tool_ids()).iter().map(|p| json!({"name": p.name, "description": p.description, "builtIn": true, "source": "builtin", "tool": p.tool.id(), "mode": p.mode.id(), "model": p.model, "flags": [], "env": [], "skipPermissions": p.skip_permissions})).collect();
+    let owned = coders.owner.load(&shipped);
+    profiles.extend(owned.profiles.iter().map(super::owner_http::view_of));
     let mut running = Vec::new();
     if let Some(agent) = coders.agent() {
         for (parent, child) in agent.coder_runs() {
@@ -27,7 +30,7 @@ pub async fn view(coders: &Arc<Coders>) -> Value {
             running.push(json!({"id": child.id, "parent": parent, "title": child.title, "profile": child.profile, "status": child.status, "startedAt": child.started_at, "endedAt": child.ended_at, "project": project, "tool": child.tool}));
         }
     }
-    json!({"tools": tools, "profiles": profiles, "invalid": [], "running": running, "defaultProfile": coders.default_profile(), "timeoutMin": coders.settings().timeout_min})
+    json!({"tools": tools, "profiles": profiles, "invalid": owned.invalid, "tables": super::owner_http::tables(), "skipSentence": super::owner::SKIP_SENTENCE, "running": running, "defaultProfile": coders.default_profile(), "timeoutMin": coders.settings().timeout_min})
 }
 
 pub async fn list(State(st): State<Arc<AppState>>) -> ApiResult<Response> {

@@ -81,6 +81,12 @@ impl Adapter for Codex {
         Some(out)
     }
 
+    fn with_flags(&self, mut args: Vec<String>, extra: Vec<String>) -> Vec<String> {
+        let at = if args.last().is_some_and(|a| a == "-") { args.len() - 1 } else { args.len() };
+        args.splice(at..at, extra);
+        args
+    }
+
     /// The words of Codex's own errors (the source's strings) on top of the shared ones: no credits left, a spend limit.
     fn usage_limit(&self, text: &str) -> Option<String> {
         const MORE: [&str; 3] = ["out of credits", "spend cap", "spend limit"];
