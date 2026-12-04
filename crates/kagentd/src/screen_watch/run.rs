@@ -88,6 +88,12 @@ pub async fn run(sw: Arc<ScreenWatch>, watch: Watch, model: Option<LocalModel>, 
     r.go().await;
 }
 
+/// The wait between two looks: `every` seconds, twice that (at most 60 s) on battery (footprint.md section 7.3).
+pub fn look_every(every: u64) -> Duration {
+    let base = Duration::from_secs(every);
+    if kagent_core::power::pace(kagent_core::power::Consumer::ScreenWatch, base) > base { Duration::from_secs((every * 2).min(60).max(every)) } else { base }
+}
+
 impl Run {
     /// Wait `secs` (never past the end of the time). False when the watch was ended meanwhile.
     async fn nap(&self, d: Duration) -> bool {
@@ -261,7 +267,7 @@ impl Run {
             let png = match self.frame().await {
                 Frame::Png(p) => p,
                 Frame::Wait => {
-                    if !self.nap(Duration::from_secs(self.every)).await {
+                    if !self.nap(look_every(self.every)).await {
                         return;
                     }
                     continue;
@@ -272,7 +278,7 @@ impl Run {
                 return;
             }
             self.slow();
-            if !self.nap(Duration::from_secs(self.every)).await {
+            if !self.nap(look_every(self.every)).await {
                 return;
             }
         }

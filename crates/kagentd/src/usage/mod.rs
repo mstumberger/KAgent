@@ -5,7 +5,7 @@ mod gate;
 pub mod http;
 pub mod report;
 pub mod limits;
-mod quota;
+pub mod quota;
 pub mod schedule;
 pub mod settings;
 pub mod store;

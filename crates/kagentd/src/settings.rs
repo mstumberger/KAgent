@@ -352,6 +352,7 @@ impl Settings {
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::local_models::settings::ModelsSection>("models")?.validate()?;
         self.section::<crate::health_weekly::HealthSection>("health")?.validate()?;
+        self.section::<crate::footprint_settings::FootprintSection>("footprint")?.validate()?;
         self.section::<crate::ocr::settings::OcrSection>("ocr")?.validate()?;
         self.section::<crate::ocr::settings::VisionSection>("vision")?.validate()?;
         self.section::<crate::training::settings::TrainingSection>("training")?.validate()?;

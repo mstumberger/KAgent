@@ -52,7 +52,7 @@ pub fn status(run: &Run) -> String {
         let round = if t.round > 0 && matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes) { format!(", round {}", t.round) } else { String::new() };
         out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, t.state.word()));
         if let Some(p) = t.park.as_ref().filter(|_| t.state == TaskState::Parked) {
-            let until = p.until.map_or("no reset time known; the owner continues it".to_string(), |u| format!("until {}", super::park::when(u, chrono::Utc::now())));
+            let until = p.until.map_or("no reset time known; parked until the owner continues it".to_string(), |u| format!("until {}", super::park::when(u, chrono::Utc::now())));
             out.push_str(&format!("    parked {until}: {}\n", cut(&p.reason, 200)));
         }
     }

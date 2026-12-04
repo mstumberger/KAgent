@@ -120,7 +120,7 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
             if live.halt.is_cancelled() {
                 return StageEnd::Halt;
             }
-            let req = ModelRequest { model_ref: model_ref.clone(), system: SYSTEM.into(), messages: vec![Message::user(prompt(instruction))], tools: Vec::new(), options: ModelOptions { max_output_tokens: Some(2048), temperature: Some(0.0), ..Default::default() } };
+            let req = ModelRequest { model_ref: model_ref.clone(), system: SYSTEM.into(), messages: vec![Message::user(prompt(instruction))], tools: Vec::new(), options: ModelOptions { max_output_tokens: Some(2048), temperature: Some(0.0), keep_alive: Some("30s".into()), ..Default::default() } };
             let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
             let answer = tokio::select! {
                 a = hub.client.complete(req, tx, live.kill.child_token()) => a,

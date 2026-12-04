@@ -5,6 +5,7 @@ The mock and the page driver are picker_web_lib.py (its health routes). The Disk
 /tmp/kagent-v003-health-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import asyncio, json, sys
 from picker_web_lib import Env, calls, dd_set, report
+import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
 
 ROOTCMD = "sudo find /var/lib/systemd/coredump -type f -mtime +7 -delete"
 CRASH = {"id": "crash:jcef_helper", "title": "jcef_helper: 285 crashes (signal 6 ABRT)", "area": "crashes", "count": 285, "bytes": 285 * 117440512, "confidence": "high",

@@ -16,6 +16,7 @@ impl TaskStore {
         let mut free = (max_agent.max(1) as usize).saturating_sub(busy);
         let mut claimed = Vec::new();
         let mut missed = Vec::new();
+        let mut postponed = false;
         for i in 0..inner.tasks.len() {
             let task = &inner.tasks[i];
             let id = task.id.clone();
@@ -29,6 +30,12 @@ impl TaskStore {
             }
             let agent = task.kind == "agent";
             let limit = if matches!(task.schedule, Some(Schedule::Once { .. })) { ON_TIME_ONCE } else { ON_TIME };
+            // The weekly health check waits for mains (footprint.md section 7.3): its slot moves 30 minutes on. "Run now" still runs it.
+            if !requested && task.builtin.as_deref() == Some(super::WEEKLY_HEALTH) && !kagent_core::power::allow(kagent_core::power::Consumer::WeeklyCheck) {
+                inner.tasks[i].next_run = Some(now + chrono::Duration::minutes(30));
+                postponed = true;
+                continue;
+            }
             // "Run now" was asked: the task runs, however late its slot is.
             if due.is_some_and(|slot| now - slot > limit) && !requested {
                 self.miss(&mut inner, i, now, &mut missed);
@@ -45,7 +52,7 @@ impl TaskStore {
                 claimed.push(task);
             }
         }
-        if !claimed.is_empty() || !missed.is_empty() {
+        if !claimed.is_empty() || !missed.is_empty() || postponed {
             self.save(&inner);
         }
         for (id, run) in missed {

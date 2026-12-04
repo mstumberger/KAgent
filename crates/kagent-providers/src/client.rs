@@ -28,6 +28,8 @@ pub struct ProvidersClient {
     usage: Option<Arc<dyn UsageSink>>,
     /// A test's own limit for the start of an answer; None is the rule of `start_limit`.
     start_limit: Option<Duration>,
+    /// The daemon's keeper of local Ollama models (footprint.md section 7.4). None in tests that do not keep.
+    keep: Option<crate::keepalive::SharedKeepAlive>,
 }
 
 /// How long a hosted provider may take to START answering (its response headers). A provider that holds a request longer is
@@ -48,6 +50,7 @@ impl ProvidersClient {
                 .expect("reqwest client"),
             usage: None,
             start_limit: None,
+            keep: None,
         }
     }
 
@@ -60,6 +63,17 @@ impl ProvidersClient {
     /// The limit for the start of an answer: `START_LIMIT` for a hosted provider, none (the request's own 600 s) for a local one.
     fn start_limit(&self, resolved: &ResolvedModel) -> Option<Duration> {
         self.start_limit.or_else(|| (!crate::local::is_local_url(&resolved.provider.api.base_url)).then_some(START_LIMIT))
+    }
+
+    /// Every request to a local Ollama model asks this which `keep_alive` to send (and is told when the request ends).
+    pub fn with_keep_alive(mut self, keep: crate::keepalive::SharedKeepAlive) -> Self {
+        self.keep = Some(keep);
+        self
+    }
+
+    /// A request to a model of an Ollama on this machine or network: the native API type, or a provider made from the `ollama` template.
+    fn is_local_ollama(resolved: &ResolvedModel) -> bool {
+        (resolved.api_type() == ApiType::OllamaNative || resolved.provider.template_id == "ollama") && crate::local::is_local_url(&resolved.provider.api.base_url)
     }
 
     /// The usage module counts every answer that ends well (usage.md section 2).
@@ -177,7 +191,20 @@ impl ProvidersClient {
         if !resolved.provider.enabled {
             anyhow::bail!("provider '{}' is disabled", resolved.provider.id);
         }
-        let (body, mut reducer) = Self::build(&resolved, &request);
+        let (mut body, mut reducer) = Self::build(&resolved, &request);
+        // The keeper says how long a local Ollama model stays loaded; the native API takes it in the body, the `/v1` route does not (it
+        // still counts the use, so that the model is let go after idle). The guard is held until this request is over.
+        let _in_flight = match (&self.keep, Self::is_local_ollama(&resolved)) {
+            (Some(keep), true) => {
+                let native = resolved.api_type() == ApiType::OllamaNative;
+                let begun = keep.begin(&resolved.provider.api.base_url, &resolved.model.id, request.options.keep_alive.as_deref(), native);
+                if let (Some(v), true) = (&begun.send, native) {
+                    body["keep_alive"] = serde_json::json!(v);
+                }
+                Some(begun.guard)
+            }
+            _ => None,
+        };
 
         // Retries only before the first byte (429/5xx), twice with backoff.
         let mut response = None;

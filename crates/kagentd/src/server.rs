@@ -189,6 +189,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/disk/open", post(crate::disk_api::post_open))
         .route("/footprint", get(crate::footprint_api::get))
         .route("/footprint/unit", get(crate::footprint_api::get_unit).post(crate::footprint_api::post_unit))
+        .route("/footprint/growth", get(crate::footprint_growth::get))
+        .route("/footprint/sweep", post(crate::footprint_growth::post_sweep))
         .route("/health", get(crate::health_api::get_last))
         .route("/health/scan", post(crate::health_api::post_scan))
         .route("/health/weekly", get(crate::health_weekly::http::get).put(crate::health_weekly::http::put))

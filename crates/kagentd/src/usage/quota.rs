@@ -107,7 +107,7 @@ impl UsageHub {
         let (weak, Ok(runtime)) = (self.me.clone(), tokio::runtime::Handle::try_current()) else { return };
         runtime.spawn(async move {
             loop {
-                tokio::time::sleep(kagent_core::idle::stretch(TICK)).await;
+                tokio::time::sleep(quota_wait()).await;
                 let Some(hub) = weak.upgrade() else { return };
                 hub.quota_tick();
             }
@@ -181,4 +181,9 @@ impl UsageHub {
             "backoffSeconds": state.schedule.backoff_left(now),
         })
     }
+}
+
+/// The wait between two passes of the quota poll: a minute, stretched while idle and on battery.
+pub fn quota_wait() -> std::time::Duration {
+    kagent_core::power::pace_idle(kagent_core::power::Consumer::Quota, TICK)
 }
