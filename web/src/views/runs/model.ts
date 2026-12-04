@@ -75,7 +75,7 @@ export function when(iso: string, now: number = Date.now()): string {
 export function parkLine(t: Task, now: number = Date.now()): string {
   const p = t.park;
   if (!p) return "";
-  if (!p.until) return "parked: no reset time known";
+  if (!p.until) return "parked until you continue: no reset time known";
   const late = now > Date.parse(p.until) + 30 * 60_000;
   if (!p.auto) return `parked: the limit resets at ${when(p.until, now)}; no automatic continue`;
   return late ? `parked: the limit reset at ${when(p.until, now)}; press Continue` : `parked until ${when(p.until, now)}`;
