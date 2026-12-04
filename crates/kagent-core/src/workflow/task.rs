@@ -139,6 +139,8 @@ impl Engine {
         let round = task.round;
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
         self.commit_round(run, task, round).await?;
+        // Which branches its work would not merge cleanly with: facts for the reviewer and the owner (workflows.md section 20).
+        self.check_conflicts(&run.id, Some(task.id.clone()), Some(cancel)).await;
         // The project's checks, run by the engine itself, before any reviewer (workflows.md section 16).
         let checks = if run.definition.checks.is_empty() { Vec::new() } else { self.run_checks(run, task, round, cancel).await? };
         let limit = run.definition.max_rounds() + task.extra_rounds;

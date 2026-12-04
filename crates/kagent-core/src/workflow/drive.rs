@@ -197,6 +197,8 @@ impl Engine {
 
     /// Every task is settled: the run's report and its end.
     async fn finish(self: &Arc<Self>, id: &str, cancel: &CancellationToken) {
+        // The merge check of all pairs first (workflows.md section 20), so the report and the page have it.
+        self.check_conflicts(id, None, Some(cancel)).await;
         let Some(run) = self.get(id) else { return };
         let (state, reason) = outcome(&run);
         // The stack of branches (workflows.md section 13.9), read from git now, then the report with it.
@@ -312,7 +314,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {

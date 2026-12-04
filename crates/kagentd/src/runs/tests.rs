@@ -203,6 +203,7 @@ pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         parked_until: None,
         base: None,
         stack: vec![],
+        conflicts: Default::default(),
         usage: Default::default(),
         planner_usage: Default::default(),
         pending_checks: Vec::new(),
