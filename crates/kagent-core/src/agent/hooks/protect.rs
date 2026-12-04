@@ -16,6 +16,8 @@ struct Protected {
     folders: Vec<PathBuf>,
     /// The API token, and the secret files of the features that have a file fallback.
     credentials: Vec<PathBuf>,
+    /// `<data>`: the sealed files of the audit log (`audit.<time>.jsonl`, footprint.md section 7.5) are the audit log too.
+    data: PathBuf,
 }
 
 fn home() -> PathBuf {
@@ -41,13 +43,21 @@ fn protected() -> Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), config.join("mcp.json")].map(|p| lexical(&p)).to_vec(),
         folders: [config.join("agents"), config.join("workflows")].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
+        data: lexical(&data),
     }
 }
 
 impl Protected {
     /// `path` is one of the files, or inside the folder of the profiles or of the workflows.
     fn holds(&self, path: &Path) -> bool {
-        self.files.iter().any(|f| path == f) || self.folders.iter().any(|d| path.starts_with(d))
+        self.files.iter().any(|f| path == f) || self.folders.iter().any(|d| path.starts_with(d)) || self.sealed_audit(path)
+    }
+
+    /// `<data>/audit.<digits, T, Z>.jsonl`.
+    fn sealed_audit(&self, path: &Path) -> bool {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        path.parent() == Some(self.data.as_path())
+            && name.strip_prefix("audit.").and_then(|r| r.strip_suffix(".jsonl")).is_some_and(|mid| !mid.is_empty() && mid.chars().all(|c| c.is_ascii_digit() || c == 'T' || c == 'Z'))
     }
 
     /// `holds`, or `path` is a folder above one of them: removing it takes the file too.

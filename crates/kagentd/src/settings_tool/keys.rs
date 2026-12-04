@@ -72,6 +72,9 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "markets",
     // local-models.md section 9: where downloaded models are written; the owner picks the folder on the screen.
     "models",
+    // footprint.md section 7.1: the caps of the growth sweep (a cap of the agent's choosing could wipe a cache), the keep-alive of local
+    // models and the battery switch: the owner's, on the screen. The agent may read them.
+    "footprint",
     // training.md section 1: a run spends money, executes model-written code and holds the card; the owner starts it and sets its limits on the screen.
     "training",
     // health.md section 9.2: it lets an unattended run delete KAgent's own temp files; the other health.weekly keys are free.
@@ -138,6 +141,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
         ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
         ("health", section::<crate::health_weekly::HealthSection>(s, "health")),
+        ("footprint", section::<crate::footprint_settings::FootprintSection>(s, "footprint")),
         ("ocr", section::<crate::ocr::settings::OcrSection>(s, "ocr")),
         ("vision", section::<crate::ocr::settings::VisionSection>(s, "vision")),
         ("training", section::<crate::training::settings::TrainingSection>(s, "training")),
