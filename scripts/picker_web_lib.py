@@ -248,7 +248,7 @@ def run_row(r):
     """The row of GET /api/runs for a run."""
     needs = r["state"] in ("awaiting_approval", "awaiting_checks") or any(t["state"] == "needs_owner" for t in r["tasks"]) or any(q["state"] == "escalated" for q in r.get("questions", []))
     return {"id": r["id"], "title": r["title"], "workflow": r["workflow"], "project": r["project"], "state": r["state"], "reason": r.get("reason", ""),
-            "done": sum(t["state"] == "done" for t in r["tasks"]), "total": len(r["tasks"]), "needsOwner": needs, "ticket": r.get("ticket"), "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
+            "done": sum(t["state"] == "done" for t in r["tasks"]), "total": len(r["tasks"]), "needsOwner": needs, "ticket": r.get("ticket"), "comparison": r.get("comparison"), "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
 
 
 def runs_route(method, path, body):
