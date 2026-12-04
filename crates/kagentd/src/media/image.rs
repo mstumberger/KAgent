@@ -129,6 +129,11 @@ pub(super) fn assess_call(contract: &ToolContract, media: Option<&Media>, input:
     a
 }
 
+/// The estimate of a call, for the page (`POST /api/media/recipes/:name/render`).
+pub(super) fn estimate_input(media: &Media, input: &Value, model: Option<&str>) -> Option<Estimate> {
+    Some(estimate_of(&plan(media, model)?, count_of(input), input.get("size").and_then(Value::as_str)))
+}
+
 /// The card's text: provider, model, the estimate with what is left of the budget, and the prompt in full.
 pub(super) fn preview_call(media: &Media, input: &Value, model: Option<&str>) -> Option<String> {
     let plan = plan(media, model)?;

@@ -82,6 +82,12 @@ fn stt_estimate(media: &Media, p: &Picked, seconds: Option<f64>) -> Estimate {
     estimate(price.as_ref(), p.entry.local, "transcribe", &Quantity { millis, ..Default::default() }, None)
 }
 
+/// The estimate of a speech call, for the page.
+pub(super) fn estimate_input(media: &Media, input: &Value) -> Option<Estimate> {
+    let p = media.speech.pick(Kind::Tts).ok()?;
+    Some(tts_estimate(media, &p, input.get("text").and_then(Value::as_str).map_or(0, |t| t.chars().count())))
+}
+
 /// What the assessment adds after the model: `, estimated 0.02 USD`, `, price unknown`, nothing for a free call.
 fn tail(e: &Estimate) -> String {
     if e.is_free() { String::new() } else { format!(", {}", e.text()) }

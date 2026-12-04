@@ -29,6 +29,15 @@ impl Estimate {
         }
     }
 
+    /// For the API: `{"kind": "free"|"priced"|"unknown", "text", "amount", "currency", "why"}`.
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            Self::Free => serde_json::json!({"kind": "free", "text": self.text()}),
+            Self::Priced { micro, currency, .. } => serde_json::json!({"kind": "priced", "text": self.text(), "amount": kagent_providers::price::format_micro(*micro), "currency": currency}),
+            Self::Unknown { why } => serde_json::json!({"kind": "unknown", "text": self.text(), "why": why}),
+        }
+    }
+
     pub fn is_free(&self) -> bool {
         matches!(self, Self::Free)
     }

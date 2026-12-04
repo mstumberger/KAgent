@@ -69,6 +69,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     registry.register(Arc::new(crate::media::image::CreateImage::new(Default::default())));
     registry.register(Arc::new(crate::media::audio::CreateAudio::new(Default::default())));
     registry.register(Arc::new(crate::media::audio::Transcribe::new(Default::default())));
+    registry.register(Arc::new(crate::media::recipe_run::RecipeRun::new(Default::default())));
     registry.register(Arc::new(crate::ocr::tool::ReadText::new(Default::default())));
     let hub = Arc::new(memory::MemoryHub::new(memory::MemoryStore::new(config.join("memory")), dir.join("sessions"), cell, events));
     hub.register(&mut registry);
