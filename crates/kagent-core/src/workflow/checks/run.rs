@@ -53,32 +53,37 @@ pub trait CheckRunner: Send + Sync {
 /// The direct runner: as the owner's user, no sandbox (H9 replaces it).
 pub struct DirectRunner;
 
-/// The checks running now, each with its own token: Stop all (the kill switch) cancels them all (section 16.4).
-static LIVE: Mutex<Vec<(u64, CancellationToken)>> = Mutex::new(Vec::new());
-static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// The checks running now, each with its own token: Stop all (the kill switch) of the agent that holds this list cancels them all
+/// (section 16.4). It belongs to that agent, not to the process: another agent's Stop all never reaches these checks.
+#[derive(Default)]
+pub struct LiveChecks {
+    next: std::sync::atomic::AtomicU64,
+    live: Mutex<Vec<(u64, CancellationToken)>>,
+}
 
-/// A check counted as running until this is dropped.
-pub struct Live(u64);
+impl LiveChecks {
+    /// The check with this token counts as running until the returned guard is dropped.
+    pub fn add(self: &Arc<Self>, token: CancellationToken) -> Live {
+        let n = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.live.lock().unwrap().push((n, token));
+        Live(self.clone(), n)
+    }
 
-impl Live {
-    pub fn new(token: CancellationToken) -> Self {
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        LIVE.lock().unwrap().push((n, token));
-        Self(n)
+    /// Stop all: every running check is cancelled (its group killed); how many.
+    pub fn stop_all(&self) -> usize {
+        let live = self.live.lock().unwrap();
+        live.iter().for_each(|(_, t)| t.cancel());
+        live.len()
     }
 }
+
+/// A check counted as running until this is dropped.
+pub struct Live(Arc<LiveChecks>, u64);
 
 impl Drop for Live {
     fn drop(&mut self) {
-        LIVE.lock().unwrap().retain(|(n, _)| *n != self.0);
+        self.0.live.lock().unwrap().retain(|(n, _)| *n != self.1);
     }
-}
-
-/// Stop all: every running check is cancelled (its group killed); how many.
-pub fn stop_all_checks() -> usize {
-    let live = LIVE.lock().unwrap();
-    live.iter().for_each(|(_, t)| t.cancel());
-    live.len()
 }
 
 /// The first `HEAD_BYTES` and the last `TAIL_BYTES` of what was printed, and how much it was.
