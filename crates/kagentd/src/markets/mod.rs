@@ -22,6 +22,7 @@ pub mod http;
 pub mod kraken;
 pub mod matching;
 pub mod measure;
+pub mod measure_pos;
 pub mod model;
 pub mod pipeline;
 pub mod poll;

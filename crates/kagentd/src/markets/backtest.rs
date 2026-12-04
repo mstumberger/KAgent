@@ -5,7 +5,8 @@
 use serde_json::{json, Value};
 
 use super::evaluate::{step, RuleState};
-use super::measure::{day_str, measure, Pt};
+use super::holdings::Pos;
+use super::measure::{day_str, measure_with, Pt};
 use super::rules::Rule;
 
 pub const HORIZONS: [i64; 3] = [1, 5, 20];
@@ -120,14 +121,23 @@ fn thin(series: &[Pt]) -> Vec<(i64, f64)> {
 }
 
 /// The walk. `series` is the cleaned stored history, oldest first; `skipped` is how many candles `clean` left out.
+#[cfg(test)]
 pub fn run(series: &[Pt], skipped: usize, rule: &Rule) -> Backtest {
+    run_with(series, skipped, rule, None)
+}
+
+/// What a result of a rule on the owner's position says about itself (markets.md 14.6).
+pub const POSITION_NOTE: &str = "as if you had held today's position (its quantity and average cost now, and your stop now) over the whole period; what you held then is not known";
+
+/// The walk with the position a rule on holdings reads (the position as it is now, at every past close).
+pub fn run_with(series: &[Pt], skipped: usize, rule: &Rule, pos: Option<&Pos>) -> Backtest {
     let cooldown = ((i64::from(rule.cooldown_hours) + 23) / 24).max(1) * 86_400;
     let mut state = RuleState::default();
     let (mut fires, mut evaluated) = (Vec::new(), 0);
     let mut why = "there is no stored daily history yet".to_string();
     for i in 0..series.len() {
         // Only what was known at the close of day `i`.
-        let reading = measure(&series[..=i], rule);
+        let reading = measure_with(&series[..=i], rule, pos);
         match &reading {
             Ok(_) => evaluated += 1,
             Err(e) => why = e.clone(),
@@ -143,6 +153,9 @@ pub fn run(series: &[Pt], skipped: usize, rule: &Rule) -> Backtest {
         _ => 0,
     };
     let mut notes = Vec::new();
+    if rule.condition.is_position() {
+        notes.push(POSITION_NOTE.to_string());
+    }
     if skipped > 0 {
         notes.push(format!("{skipped} candle{} with an unusable price {} left out", if skipped == 1 { "" } else { "s" }, if skipped == 1 { "was" } else { "were" }));
     }
