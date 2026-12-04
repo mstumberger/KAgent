@@ -10,8 +10,28 @@ KA = "/home/me/code/kagent"
 # What every page is opened with: the legacy fragment (still a link that works after the router), so the same script measures
 # the window before and after the router.
 VIEWS = ["chat", "voice", "tasks", "tickets", "runs", "alerts", "changes", "security", "system"]
-SECTIONS = ["general", "appearance", "models", "local-models", "voice", "browser", "desktop", "watchers", "web", "skills", "memory", "tools", "agents", "tasks", "calendar", "hooks", "telegram"]
+SECTIONS = ["general", "appearance", "models", "local-models", "voice", "browser", "desktop", "watchers", "web", "skills", "memory", "tools", "agents", "tasks", "calendar", "hooks", "telegram",
+            # Pages that had a native select (shell.md section 3.1), opened in the state the mock gives them (nothing connected, nothing listed).
+            "coders", "time-tracker", "workflows", "training", "outside-agents"]
 PAGES = [(v, f"&view={v}") for v in VIEWS] + [(f"settings-{s}", f"&view=settings&section={s}") for s in SECTIONS]
+
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "src")
+
+
+def native_selects_in_source():
+    """Every `<select` in web/src outside settings/Select.tsx and settings/Dropdown.tsx (the themed one's own files, which only name it in a
+    comment): the rule "no native select" (shell.md section 4, rule 7) at the source, for the places the matrix cannot open."""
+    found = []
+    for root, _, files in os.walk(SRC):
+        for f in files:
+            if not f.endswith((".tsx", ".ts", ".jsx", ".js")) or f in ("Select.tsx", "Dropdown.tsx") and root.endswith("settings"):
+                continue
+            path = os.path.join(root, f)
+            for n, line in enumerate(open(path, encoding="utf-8"), 1):
+                if "<select" in line:
+                    found.append(f"{os.path.relpath(path, SRC)}:{n}")
+    return found
+
 
 LONG = "A long reply that goes on and on about the disk, the logs and what to do next. " * 6
 CODE = "```bash\n" + "sudo journalctl -u kagentd --since yesterday --no-pager | grep -i 'error' | awk '{print $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12}' | sort | uniq -c | sort -rn | head -50\n" + "```"

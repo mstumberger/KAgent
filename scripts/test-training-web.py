@@ -319,7 +319,7 @@ async def run_pages(env, results, theme):
     results[f"{t}: the offer is said with its numbers and its rule"] = await page.js("(() => { const o = document.querySelector('[data-testid=offer]').textContent; return o.includes('Offered.') && o.includes('at least 20 held-out tasks') && o.includes('5 points better'); })()")
     results[f"{t}: the files are listed and the model's file is named"] = await page.js("document.querySelector('[data-testid=files]').textContent.includes('samples.jsonl') && document.querySelector('[data-testid=model-files]').textContent.endsWith('rust-coder-v5.gguf')")
     await page.shot(f"run-done-{theme}")
-    results[f"{t}: Use this model offers the fast model and the owner's subagent profiles, not the built-in one"] = await page.js("[...document.querySelectorAll('[aria-label=Job] option')].map(o => o.value).join() === 'fast,subagent:rustacean'")
+    results[f"{t}: Use this model offers the fast model and the owner's subagent profiles, not the built-in one"] = ",".join(await lib.dd_values(page, "button[aria-label=Job]")) == "fast,subagent:rustacean"
     before = len(calls())
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Use this model').click()")
     await page.until("!!document.querySelector('[role=status]') && document.body.textContent.includes('is now used for the fast model')", "the result")

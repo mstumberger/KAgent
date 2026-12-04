@@ -179,9 +179,9 @@ async def settings_checks(env, results, theme):
     results[f"{t}: Remove drops a step and Add offers the role that is free"] = await page.js("[...document.querySelectorAll('.wf-step')].map(e => e.dataset.role)") == ["implementer", "reviewer", "orchestrator"] and await page.js(f"!!{BTN('Add planner step')}")
     await click(page, "Add planner step")
     results[f"{t}: a new step goes where its role belongs"] = await page.js("[...document.querySelectorAll('.wf-step')].map(e => e.dataset.role)") == ["planner", "implementer", "reviewer", "orchestrator"]
-    await put(page, "select[aria-label=\"Step 2 worker\"]", "coder:claude-edit")
+    await lib.dd_set(page, "button[aria-label=\"Step 2 worker\"]", "coder:claude-edit")
     results[f"{t}: a coding agent has no model of its own"] = "model of its profile" in await page.js("document.querySelector('.wf-step[data-role=implementer]').textContent")
-    await put(page, "select[aria-label=\"Step 2 worker\"]", "subagent:implementer")
+    await lib.dd_set(page, "button[aria-label=\"Step 2 worker\"]", "subagent:implementer")
     switch = "input[aria-label=\"Each task works in its own git worktree\"]"
     results[f"{t}: the implementer step has the switch for a git worktree per task, off by default, with what it needs"] = await page.js(f"document.querySelector('{switch}').checked") is False and "git repository with a commit" in await page.js("document.querySelector('.wf-step[data-role=implementer]').textContent") and "worktrees are not built" not in await page.js("document.body.textContent")
     await page.js(f"document.querySelector('{switch}').click()")

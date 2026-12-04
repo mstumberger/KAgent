@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge, Confirm, GroupCard } from "../ui";
 import { when } from "./format";
 import { agentsApi, TOKEN_FILE, type AgentToken, type AgentsView, type MadeToken } from "./api";
+import Select from "../Select";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -113,13 +114,13 @@ export function TokensCard({ view, reload, report }: { view: AgentsView | null; 
         </label>
         <label>
           <span className="hint">Expires</span>
-          <select aria-label="Token expiry" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <Select aria-label="Token expiry" value={days} onChange={(e) => setDays(Number(e.target.value))}>
             {EXPIRY.map((x) => (
               <option key={x.days} value={x.days}>
                 {x.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <button className="primary" type="submit" disabled={!name.trim() || working}>
           Make a token

@@ -9,6 +9,7 @@ import { readJiraView, type JiraView } from "../../views/Time/api";
 import { Field, GroupCard, Row, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
+import Select from "../Select";
 
 const STATE: Record<string, string> = {
   notConfigured: "No backend is connected",
@@ -84,18 +85,18 @@ export function Jira() {
       </Row>
       {view && <p className="hint" data-testid="jira-card-why">{view.backend.why}</p>}
       <Row label="Backend" hint="Auto takes the first that is available: an MCP server, then acli, then KAgent's own client.">
-        <select aria-label="Jira backend" value={backend} onChange={(e) => setBackend(e.target.value)}>
+        <Select aria-label="Jira backend" value={backend} onChange={(e) => setBackend(e.target.value)}>
           <option value="auto">Auto</option>
           <option value="mcp">MCP server</option>
           <option value="acli">acli</option>
           <option value="rest">KAgent's own client (REST)</option>
-        </select>
+        </Select>
       </Row>
       <Row label="Kind" hint="Jira Cloud, or Server and Data Center.">
-        <select aria-label="Jira kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+        <Select aria-label="Jira kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="cloud">Cloud</option>
           <option value="server">Server / Data Center</option>
-        </select>
+        </Select>
       </Row>
       <Field label="Address" hint="https://your-site.atlassian.net. https only; the credential is sent to this address and no other.">
         <input aria-label="Jira address" value={address} spellCheck={false} onChange={(e) => setAddress(e.target.value)} />
