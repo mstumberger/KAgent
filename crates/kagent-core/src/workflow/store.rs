@@ -105,6 +105,7 @@ mod tests {
             rejections: 0,
             schedule: None,
             report: String::new(),
+            parked_until: None,
             created_at: now,
             updated_at: now,
         };

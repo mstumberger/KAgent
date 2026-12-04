@@ -191,6 +191,12 @@ pub async fn post_decision(State(st): State<Arc<AppState>>, Path((id, task)): Pa
     Ok(redacted(&st, StatusCode::OK, run_json(&run)))
 }
 
+/// One parked task goes on now (workflows.md section 13.4).
+pub async fn task_continue(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>) -> ApiResult<Response> {
+    let run = st.runs.engine.continue_parked(&id, Some(&task))?;
+    Ok(redacted(&st, StatusCode::OK, run_json(&run)))
+}
+
 pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &qid, &body)?;
     Ok(redacted(&st, StatusCode::OK, run_json(&run)))

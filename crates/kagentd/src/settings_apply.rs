@@ -83,8 +83,9 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     // At most `workflows.maxRuns` runs are active at once (workflows.md section 3.4).
     // A change of the memory's embedding model makes every vector stale: they are made again (memory.md section 9).
     st.memory.sync_in_background();
-    let max_runs = st.settings.read().unwrap().workflows_config().max_runs;
-    st.runs.set_max_runs(max_runs);
+    let workflows = st.settings.read().unwrap().workflows_config();
+    st.runs.set_max_runs(workflows.max_runs);
+    st.runs.set_continue_after_limit(workflows.continue_after_limit);
     // Apply the systemd user unit change outside the settings lock (spawns
     // systemctl; slow paths must never hold the lock).
     if let Some(want) = wants_autostart {

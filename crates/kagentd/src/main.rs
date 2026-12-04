@@ -547,7 +547,7 @@ async fn run() -> anyhow::Result<()> {
             kagent_core::tools::xdg::projects(&roots).into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).find(|p| *p == wanted).map(|p| p.to_string_lossy().to_string())
         })
     };
-    let runs = runs::Runs::start(agent.clone(), workflow_access, subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, project_check);
+    let runs = runs::Runs::start(agent.clone(), workflow_access, subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, settings_arc.read().unwrap().workflows_config().continue_after_limit, project_check);
     // A run's tasks are tickets (workflows.md section 7).
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());
     // Compaction (compaction.md section 1) reads its settings before every model request.

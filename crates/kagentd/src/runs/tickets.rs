@@ -16,7 +16,7 @@ use crate::tickets::{By, Create, State, Tickets, Update};
 pub fn task_state(state: TaskState) -> State {
     match state {
         TaskState::Waiting | TaskState::Blocked => State::Todo,
-        TaskState::Implementing | TaskState::Changes => State::InProgress,
+        TaskState::Implementing | TaskState::Changes | TaskState::Parked => State::InProgress,
         TaskState::InReview | TaskState::NeedsOwner => State::InReview,
         TaskState::Done => State::Done,
         TaskState::Dropped => State::Dropped,
@@ -27,7 +27,7 @@ pub fn task_state(state: TaskState) -> State {
 /// The ticket state of a run.
 pub fn run_state(state: RunState) -> State {
     match state {
-        RunState::Planning | RunState::Working | RunState::Paused => State::InProgress,
+        RunState::Planning | RunState::Working | RunState::Paused | RunState::Parked => State::InProgress,
         RunState::AwaitingApproval => State::InReview,
         RunState::Done => State::Done,
         RunState::Failed | RunState::Stopped => State::Backlog,

@@ -8,6 +8,8 @@ pub mod emit;
 mod drive;
 pub mod engine;
 mod git;
+pub mod limit;
+mod park;
 pub mod mailbox;
 pub mod model;
 pub mod prompts;
@@ -23,6 +25,6 @@ pub mod yaml;
 
 pub use definition::{Definition, Kind, Role};
 pub use model::{Run, RunState, Task, TaskState};
-pub use engine::{Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit};
+pub use engine::{Clock, Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit};
 pub use git::relative as relative_files;
 pub use mailbox::Answerer;

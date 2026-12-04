@@ -48,8 +48,13 @@ impl Engine {
                         self.end_run(id, RunState::Failed, &why, &cancel);
                         return;
                     }
+                    // A planner has no task to park and nothing to lose: the run fails with the limit's text (workflows.md section 13.1).
+                    Err(Stop::Limited(hit)) => {
+                        self.end_run(id, RunState::Failed, &format!("the planner ran into a usage limit: {}", hit.said), &cancel);
+                        return;
+                    }
                 },
-                RunState::Working => {
+                RunState::Working | RunState::Parked => {
                     self.work_phase(id, &cancel).await;
                     return;
                 }
@@ -98,7 +103,9 @@ impl Engine {
         }
     }
 
-    /// Tasks in plan order, as many at once as the definition says.
+    /// Tasks in plan order, as many at once as the definition says. A task that waits for a usage limit holds no worker: when
+    /// nothing else runs the run is `parked`, and one timer (the earliest wake-up) is the only thing the driver waits on besides
+    /// its workers (workflows.md section 13.3).
     async fn work_phase(self: &Arc<Self>, id: &str, cancel: &CancellationToken) {
         let Ok(cell) = self.cell(id) else { return };
         let mut set: JoinSet<String> = JoinSet::new();
@@ -107,11 +114,15 @@ impl Engine {
             if cancel.is_cancelled() {
                 break;
             }
-            let run = cell.run.lock().unwrap().clone();
-            if run.state != RunState::Working {
+            if !matches!(cell.run.lock().unwrap().state, RunState::Working | RunState::Parked) {
                 break;
             }
             self.block_dependents(id, cancel);
+            let next_wake = self.wake_due(id, cancel);
+            let run = cell.run.lock().unwrap().clone();
+            if !matches!(run.state, RunState::Working | RunState::Parked) {
+                break;
+            }
             let ready = pick_ready(&run, &running);
             for task in &ready {
                 running.insert(task.clone());
@@ -122,12 +133,23 @@ impl Engine {
                 });
             }
             if running.is_empty() {
-                let waiting_owner = run.tasks.iter().any(|t| t.state == TaskState::NeedsOwner);
-                if !waiting_owner {
+                if run.tasks.iter().any(|t| t.state == TaskState::Parked) {
+                    self.settle_parked(id, cancel);
+                } else if !run.tasks.iter().any(|t| t.state == TaskState::NeedsOwner) {
                     self.finish(id, cancel);
                     break;
                 }
             }
+            if run.state == RunState::Parked && (!running.is_empty() || !run.tasks.iter().any(|t| t.state == TaskState::Parked)) {
+                // Something runs again, or the last parked task was dropped: the run works.
+                let _ = self.modify_if(id, Some(cancel), |r| {
+                    if r.state == RunState::Parked {
+                        r.state = RunState::Working;
+                        r.reason = String::new();
+                    }
+                });
+            }
+            let delay = next_wake.map(|at| (at - self.now()).to_std().unwrap_or_default().min(self.config().park_chunk));
             tokio::select! {
                 joined = set.join_next(), if !set.is_empty() => {
                     if let Some(Ok(done)) = joined {
@@ -136,6 +158,7 @@ impl Engine {
                 }
                 _ = cell.wake.notified() => {}
                 _ = cancel.cancelled() => break,
+                _ = async { match delay { Some(d) => tokio::time::sleep(d).await, None => std::future::pending::<()>().await } } => {}
             }
         }
         // Workers that were cancelled answer quickly.
@@ -267,7 +290,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {

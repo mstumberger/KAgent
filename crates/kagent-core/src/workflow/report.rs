@@ -51,6 +51,10 @@ pub fn status(run: &Run) -> String {
     for t in &run.tasks {
         let round = if t.round > 0 && matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes) { format!(", round {}", t.round) } else { String::new() };
         out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, t.state.word()));
+        if let Some(p) = t.park.as_ref().filter(|_| t.state == TaskState::Parked) {
+            let until = p.until.map_or("no reset time known; the owner continues it".to_string(), |u| format!("until {}", super::park::when(u, chrono::Utc::now())));
+            out.push_str(&format!("    parked {until}: {}\n", cut(&p.reason, 200)));
+        }
     }
     for q in run.questions.iter().filter(|q| q.answer.is_none()) {
         out.push_str(&format!("Open question {} from task {}: {}\n", q.id, q.task, cut(&q.text, 300)));
