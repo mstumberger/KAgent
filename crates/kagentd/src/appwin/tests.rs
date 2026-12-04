@@ -112,3 +112,36 @@ fn the_daemon_moves_the_widget_only() {
     assert!(frame_refusal(Mode::Full, "resize:se").is_some() && frame_refusal(Mode::Hidden, "move").is_some());
     assert!(frame_refusal(Mode::Compact, "maximize").is_some(), "no maximize from the page any more");
 }
+
+#[test]
+fn the_window_is_closed_with_the_close_request_of_its_window_manager() {
+    let s = kwin_close_script();
+    assert!(s.contains(r#"String(w.resourceClass) !== "kagent-app""#) && s.contains("w.closeWindow()"), "{s}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_count_of_a_hidden_window_starts_when_it_is_hidden_and_ends_when_it_is_shown() {
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    assert!(w.hidden_since().is_none());
+    w.note_hidden(Mode::Compact, Mode::Hidden);
+    let first = w.hidden_since().expect("hidden: the count starts");
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    w.note_hidden(Mode::Hidden, Mode::Hidden);
+    assert_eq!(w.hidden_since(), Some(first), "hiding again does not restart it");
+    w.note_hidden(Mode::Hidden, Mode::Full);
+    assert!(w.hidden_since().is_none(), "shown: no count");
+    assert_eq!(w.current_mode(), Mode::Hidden, "the mode is the daemon's, the count is only the clock");
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_change_of_the_window_wakes_the_corner_guard_and_the_lifecycle() {
+    // A `Notify` wakes one waiter: the two loops that sleep on the window each have their own (the first test of the
+    // lifecycle against a real daemon found the guard taking the only wake-up).
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    w.bump();
+    let guard = tokio::time::timeout(Duration::from_millis(1), w.changed().notified()).await;
+    let lifecycle = tokio::time::timeout(Duration::from_millis(1), w.lifecycle_changed.notified()).await;
+    assert!(guard.is_ok() && lifecycle.is_ok(), "both were told");
+}

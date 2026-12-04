@@ -116,6 +116,12 @@ pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
     format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  {body}{g}\n}}\n")
 }
 
+/// KWin script that asks the app window to close, like its close button (pure, tested).
+pub fn kwin_close_script() -> String {
+    let c = serde_json::to_string(CLASS).unwrap_or_default();
+    format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  w.closeWindow();\n}}\n")
+}
+
 /// The Motif hint for other window managers: the system frame in full mode, none for the widget
 /// (`flags, functions, decorations, input mode, status`; flag 2 says the decorations field is set).
 pub fn motif_hint(mode: Mode) -> &'static str {

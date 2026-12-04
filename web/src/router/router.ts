@@ -94,7 +94,27 @@ function commit(path: string, mode: "push" | "replace") {
     requestAnimationFrame(() => document.querySelectorAll<HTMLElement>("[data-scroll-root]").forEach((el) => { el.scrollTop = 0; }));
   }
   save();
+  rememberPlace(path);
   emit();
+}
+
+const PLACE_KEY = "kagent.place";
+
+/** The place of the window is kept in its profile, so a window that was closed while hidden opens where it was (footprint.md section 8). */
+function rememberPlace(path: string) {
+  try {
+    localStorage.setItem(PLACE_KEY, path);
+  } catch {
+    // no storage: the window then opens at the chat
+  }
+}
+
+function lastPlace(): Place | null {
+  try {
+    return parsePath(localStorage.getItem(PLACE_KEY) ?? "");
+  } catch {
+    return null;
+  }
 }
 
 function onStore() {
@@ -247,7 +267,9 @@ export function startRouter(legacy: { view: string | null; section: string | nul
   const fromAddress = parsePath(location.pathname);
   const old = fromLegacy(legacy.view, legacy.section, legacy.session);
   // An old link says where to go and wins; else the address; an address that is not one becomes the chat.
-  const first = old ?? fromAddress ?? place("chat");
+  // A window the daemon opened (`?resume`) at the bare address (no old link, no stack of its own) opens where the last window was.
+  const bare = !old && new URLSearchParams(location.search).has("resume") && (location.pathname === "/" || location.pathname === "/chat") && !(restored && restored.entries.some((x) => x.key === history.state?.key));
+  const first = old ?? (bare ? lastPlace() : null) ?? fromAddress ?? place("chat");
   const known = restored && Array.isArray(restored.entries) ? restored.entries.findIndex((x) => x.key === history.state?.key) : -1;
   if (restored && known >= 0 && !old) {
     entries = restored.entries;
