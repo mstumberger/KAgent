@@ -147,6 +147,8 @@ export interface Limits {
 export interface BudgetRow {
   limits: Limits;
   used: { requests: number; tokens: number; seconds: number };
+  /** The threshold (70 or 90) announced for a unit at its limit now (workflows.md section 17.12). */
+  warned?: { requests?: number; tokens?: number; minutes?: number };
 }
 
 /** What the engine enforces and what is used, computed by the daemon (workflows.md section 17.8). `null`: nothing is limited. */

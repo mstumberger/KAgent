@@ -4,6 +4,7 @@
 pub mod attempts;
 pub mod budget;
 pub mod budget_view;
+pub mod budget_warn;
 pub mod checks;
 pub mod class;
 pub mod conflict;

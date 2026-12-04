@@ -86,14 +86,7 @@ impl Runs {
         let internal = |e: std::io::Error| HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the file cannot be written: {e}"));
         std::fs::create_dir_all(&self.dir).map_err(internal)?;
         let path = self.path(&def.name)?;
-        let tmp = self.dir.join(format!(".{}.tmp{}", def.name, std::process::id()));
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(internal)?;
-            f.write_all(text.as_bytes()).and_then(|_| f.sync_all()).map_err(internal)?;
-        }
-        std::fs::rename(&tmp, path).map_err(internal)
+        kagent_core::atomic::write_with(&path, text.as_bytes(), kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(internal)
     }
 
     fn taken(&self, name: &str) -> Result<(), HttpError> {

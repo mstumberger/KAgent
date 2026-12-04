@@ -22,6 +22,8 @@ impl Engine {
     pub(super) fn count(&self, session: &str, reported: Reported) {
         let Some((run_id, task, worker)) = self.owner_of(session) else { return };
         let role = self.gate.live.lock().unwrap().get(&worker).map_or(Role::Implementer, |l| l.role);
+        // The report replaces what the stream counted: never both at once (budget_warn.rs).
+        self.gate.streamed.lock().unwrap().remove(&worker);
         let _ = self.modify(&run_id, |run| {
             run.usage.add(&reported);
             if task.is_empty() {

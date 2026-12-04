@@ -170,8 +170,9 @@
 .rn-budget > strong { color: var(--ink); font-weight: 600; }
 .rn-bar { display: grid; grid-template-columns: minmax(14ch, 22ch) minmax(60px, 1fr); align-items: center; gap: 8px; max-width: 420px; }
 .rn-bar-text { color: var(--dim); overflow-wrap: anywhere; }
-.rn-bar-track { display: block; height: 6px; border-radius: 3px; background: var(--rim); overflow: hidden; }
+.rn-bar-track { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--rim); overflow: hidden; }
 .rn-bar-track i { display: block; height: 100%; background: var(--signal); }
+.rn-bar-mark { position: absolute; top: 0; width: 2px; height: 100%; background: var(--ink); opacity: 0.7; }
 .rn-bar[data-full="true"] .rn-bar-track i { background: var(--bad); }
 .rn-over { margin: 2px 0; color: var(--bad); font-size: 12.5px; overflow-wrap: anywhere; }
 .rn-hold { border: 1px solid var(--signal); border-radius: 8px; padding: 8px 10px; background: var(--glass); max-width: 56ch; }

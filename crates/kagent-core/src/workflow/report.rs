@@ -55,7 +55,7 @@ fn budget_lines(run: &Run) -> String {
     let mut out = String::new();
     let limits = budget::run_limits(run);
     if !limits.is_none() {
-        out.push_str(&format!("Budget of the run: {}\n", budget::describe(&limits, &budget::Used::of(&run.usage, 0))));
+        out.push_str(&format!("Budget of the run: {}{}\n", budget::describe(&limits, &budget::Used::of(&run.usage, 0)), warned_note(run, "", &limits)));
     }
     for o in &run.over {
         let who = if o.scope == budget::Scope::Run { "the run".to_string() } else { format!("task {}", o.task) };
@@ -64,13 +64,19 @@ fn budget_lines(run: &Run) -> String {
     out
 }
 
+/// " (notices sent: requests 70%, minutes 90%)": the thresholds announced for the limits shown (section 17.12).
+fn warned_note(run: &Run, task: &str, limits: &budget::Limits) -> String {
+    let said: Vec<String> = budget::Unit::ALL.iter().filter_map(|u| super::budget_warn::level_of(run, task, *u, limits.get(*u)?).map(|l| format!("{} {l}%", u.word()))).collect();
+    if said.is_empty() { String::new() } else { format!(" (notices sent: {})", said.join(", ")) }
+}
+
 /// What a task has used against its limits, and what it waits for.
 fn task_budget(run: &Run, t: &super::model::Task) -> String {
     let role = if t.state == TaskState::InReview { super::definition::Role::Reviewer } else { super::definition::Role::Implementer };
     let limits = budget::task_limits(run, &t.id, role);
     let mut out = String::new();
     if !limits.is_none() {
-        out.push_str(&format!("    budget: {}\n", budget::describe(&limits, &budget::Used::of(&t.usage, 0))));
+        out.push_str(&format!("    budget: {}{}\n", budget::describe(&limits, &budget::Used::of(&t.usage, 0)), warned_note(run, &t.id, &limits)));
     }
     if let Some(h) = super::engine::Engine::hold_of(t) {
         out.push_str(&format!("    waiting for the owner: {}\n", h.reason()));
