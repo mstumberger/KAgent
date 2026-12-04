@@ -13,7 +13,7 @@ mod choose;
 mod drive;
 mod gate;
 mod hold;
-mod stall;
+pub mod stall;
 pub mod engine;
 mod git;
 mod gitrun;
