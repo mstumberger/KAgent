@@ -13,6 +13,7 @@ mod alerts;
 mod classify;
 mod feed_run;
 mod holdings;
+mod holdings_privacy;
 mod api;
 mod owner_rules;
 mod position_rules;

@@ -101,12 +101,12 @@ export const fmtPct = (c: number) => `${c >= 0 ? "+" : "-"}${Math.abs(c).toFixed
 export const fmtTime = (ts: number) => new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 // The owner's rules (markets.md section 13). The daemon is the judge of every rule; the ranges here only let the form say so before sending.
-export type RuleCondition = "drawdown" | "fall" | "rise" | "price_below" | "price_above" | "below_average" | "above_average" | "volatility_ratio" | "volume_ratio";
+export type RuleCondition = "drawdown" | "fall" | "rise" | "price_below" | "price_above" | "below_average" | "above_average" | "volatility_ratio" | "volume_ratio" | "position_gain_pct" | "position_gain_money" | "stop_distance";
 
 export interface ConditionInfo {
   label: string;
   /** What the number is: percent, times, or a price. */
-  unit: "%" | "x" | "price";
+  unit: "%" | "x" | "price" | "money";
   value: [number, number];
   days: [number, number] | null;
 }
@@ -121,6 +121,10 @@ export const CONDITIONS: Record<RuleCondition, ConditionInfo> = {
   above_average: { label: "is over its average close by", unit: "%", value: [0, 1000], days: [2, 400] },
   volatility_ratio: { label: "daily changes vary more than before, by", unit: "x", value: [1.1, 20], days: [5, 200] },
   volume_ratio: { label: "last day's volume is above the average, by", unit: "x", value: [1.1, 100], days: [2, 200] },
+  // Rules on the owner's position (markets.md 14.5): a positive number is a gain, a negative one a loss; the stop is the one he set on the Holdings card.
+  position_gain_pct: { label: "the gain of my position (negative: loss) reaches", unit: "%", value: [0.5, 1000], days: null },
+  position_gain_money: { label: "the gain of my position in money (negative: loss) reaches", unit: "money", value: [0.01, 1e12], days: null },
+  stop_distance: { label: "is at or within this far above my stop", unit: "%", value: [0, 50], days: null },
 };
 
 export interface MarketRule {
@@ -178,9 +182,19 @@ export interface BacktestResult {
   limits: string;
 }
 
+/** The conditions on a position take a sign. `null` for the others; "" when the value is fine. */
+function signedValue(f: RuleFields): string | null {
+  const v = f.value;
+  if (f.condition === "position_gain_pct") return Number.isFinite(v) && Math.abs(v) >= 0.5 && Math.abs(v) <= 1000 && v >= -95 ? "" : "value for position_gain_pct is 0.5 to 1000 (a gain) or -95 to -0.5 (a loss), in percent";
+  if (f.condition === "position_gain_money") return Number.isFinite(v) && Math.abs(v) >= 0.01 && Math.abs(v) <= 1e12 ? "" : "value for position_gain_money is 0.01 to 1e12 (a gain) or -1e12 to -0.01 (a loss)";
+  return null;
+}
+
 /** The sentence the daemon would give for a form that cannot be right, or "" when it may be sent. Mirrors `Rule::check`. */
 export function checkRule(f: RuleFields, tickers: string[]): string {
   const c = CONDITIONS[f.condition];
+  const signedProblem = signedValue(f);
+  if (signedProblem !== null && f.name.trim().length >= 1 && f.name.trim().length <= 60 && tickers.includes(f.ticker)) return signedProblem || (Number.isInteger(f.cooldownHours) && f.cooldownHours >= 1 && f.cooldownHours <= 720 ? "" : "cooldown is 1 to 720 hours");
   if (f.name.trim().length < 1 || f.name.trim().length > 60) return "give a name of 1 to 60 characters";
   if (!tickers.includes(f.ticker)) return f.ticker ? `${f.ticker} is not on the watchlist` : "pick an asset from the watchlist";
   if (!Number.isFinite(f.value) || f.value < c.value[0] || f.value > c.value[1]) {
