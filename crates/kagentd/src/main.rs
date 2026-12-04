@@ -781,6 +781,9 @@ async fn run() -> anyhow::Result<()> {
     }
     footprint_growth::after_settings(&state);
     footprint_growth::start(&state);
+    state.windows.set_policy(state.settings.read().unwrap().footprint_config().window_policy());
+    appwin::closing::start(state.windows.clone(), state.ui.clone());
+    appwin::card_notice::start(state.clone());
     power_loop::start(&state);
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();

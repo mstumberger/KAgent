@@ -30,11 +30,17 @@ pub struct FootprintSection {
     pub unload_idle: bool,
     /// Slow the background work on battery (footprint.md section 7.3).
     pub battery_saver: bool,
+    /// Keep the window's browser alive while it is hidden (the behaviour before R4; footprint.md section 8). Off: it is closed.
+    pub window_keep_warm: bool,
+    /// Seconds a hidden window waits before its browser is closed (0..=3600; 0 = at once, the owner's decision of 2026-11-27).
+    pub window_close_after_secs: u32,
+    /// Start the window's browser with the memory flags of the plan (footprint.md section 8.4); off if one breaks the microphone or the orb.
+    pub window_flags: bool,
 }
 
 impl Default for FootprintSection {
     fn default() -> Self {
-        Self { sweep_hours: 24, screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, audit_rotate_mb: 50, keep_alive_minutes: 10, unload_idle: true, battery_saver: true }
+        Self { sweep_hours: 24, screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, audit_rotate_mb: 50, keep_alive_minutes: 10, unload_idle: true, battery_saver: true, window_keep_warm: false, window_close_after_secs: 0, window_flags: true }
     }
 }
 
@@ -49,7 +55,13 @@ impl FootprintSection {
         range("logsMaxMb", self.logs_max_mb, 5, 2000)?;
         range("cacheMaxMb", self.cache_max_mb, 10, 5000)?;
         range("auditRotateMb", self.audit_rotate_mb, 1, 1000)?;
-        range("keepAliveMinutes", self.keep_alive_minutes, 0, 240)
+        range("keepAliveMinutes", self.keep_alive_minutes, 0, 240)?;
+        range("windowCloseAfterSecs", self.window_close_after_secs, 0, 3600)
+    }
+
+    /// What the window's lifecycle reads.
+    pub fn window_policy(&self) -> crate::appwin::lifecycle::Policy {
+        crate::appwin::lifecycle::Policy { keep_warm: self.window_keep_warm, close_after: std::time::Duration::from_secs(u64::from(self.window_close_after_secs)), flags: self.window_flags }
     }
 
     /// The caps the sweep keeps to.
@@ -75,7 +87,7 @@ mod tests {
         let c = FootprintSection::default();
         assert_eq!((c.sweep_hours, c.screenshot_days, c.image_days, c.keep_alive_minutes, c.unload_idle, c.battery_saver), (24, 7, 90, 10, true, true));
         assert!(c.validate().is_ok());
-        for (key, v) in [("sweepHours", 0), ("sweepHours", 169), ("logsMaxMb", 4), ("cacheMaxMb", 9), ("auditRotateMb", 0), ("keepAliveMinutes", 241), ("screenshotDays", 4000)] {
+        for (key, v) in [("sweepHours", 0), ("sweepHours", 169), ("logsMaxMb", 4), ("cacheMaxMb", 9), ("auditRotateMb", 0), ("keepAliveMinutes", 241), ("screenshotDays", 4000), ("windowCloseAfterSecs", 3601)] {
             let mut j = serde_json::to_value(FootprintSection::default()).unwrap();
             j[key] = json!(v);
             let s: FootprintSection = serde_json::from_value(j).unwrap();

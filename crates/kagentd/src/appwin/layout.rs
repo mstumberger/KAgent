@@ -65,10 +65,21 @@ pub fn window_url(port: u16, query: &str, ticket: &str, hash: &str) -> String {
     url
 }
 
-/// Browser argv for the app window (pure, tested).
-pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool) -> Vec<String> {
+/// The flags `plans/resources.md` section 3.1 names for the app window, and nothing else
+/// (footprint.md section 8.4: what each does). `--disk-cache-size` is in bytes (20 MB).
+pub const MEMORY_FLAGS: [&str; 6] = [
+    "--renderer-process-limit=1",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-features=Translate,MediaRouter",
+    "--disk-cache-size=20000000",
+];
+
+/// Browser argv for the app window (pure, tested). `flags`: add the memory flags (`footprint.windowFlags`).
+pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool, flags: bool) -> Vec<String> {
     let (w, h) = if compact { COMPACT } else { FULL };
-    vec![
+    let mut out = vec![
         bin.to_string(),
         format!("--app={url}"),
         format!("--class={CLASS}"),
@@ -78,7 +89,11 @@ pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool) -> Vec<String> 
         // Voice must start from the tray or a hotkey without a click in the page.
         "--autoplay-policy=no-user-gesture-required".into(),
         format!("--window-size={w},{h}"),
-    ]
+    ];
+    if flags {
+        out.extend(MEMORY_FLAGS.iter().map(|f| (*f).to_string()));
+    }
+    out
 }
 
 /// Where the window goes when its mode changes.
@@ -114,6 +129,12 @@ pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
         _ => String::new(),
     };
     format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  {body}{g}\n}}\n")
+}
+
+/// KWin script that asks the app window to close, like its close button (pure, tested).
+pub fn kwin_close_script() -> String {
+    let c = serde_json::to_string(CLASS).unwrap_or_default();
+    format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  w.closeWindow();\n}}\n")
 }
 
 /// The Motif hint for other window managers: the system frame in full mode, none for the widget

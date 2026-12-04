@@ -8,8 +8,13 @@
 //! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
 
 pub mod drag;
+pub(crate) mod card_notice;
+pub(crate) mod apply;
+pub(crate) mod closing;
 mod drag_x11;
 mod layout;
+pub mod lifecycle;
+pub mod profile;
 pub(crate) mod scope;
 pub mod ticket;
 
@@ -19,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kagent_core::platform::{desktop, Desktop};
 use kagent_core::tool::ToolContext;
 use kagent_core::tools::exec::exec;
 use kagent_core::tools::xdg::which;
@@ -89,6 +93,14 @@ pub struct AppWindows {
     dragging: std::sync::atomic::AtomicBool,
     /// Wakes the running drag for the page's stop.
     waker: Mutex<Option<drag_x11::Waker>>,
+    /// Told when the window is started, adopted, changes mode or ends: what wakes the corner guard (`rounded.rs`).
+    changed: Arc<tokio::sync::Notify>,
+    /// The same news for the lifecycle loop (`closing.rs`): a `Notify` wakes one waiter, and two loops wait.
+    lifecycle_changed: Arc<tokio::sync::Notify>,
+    /// Since when the window is hidden (`None` while it is shown or gone): what the lifecycle counts from (`closing.rs`).
+    hidden_since: Mutex<Option<tokio::time::Instant>>,
+    /// `footprint.windowKeepWarm`, `windowCloseAfterSecs`, `windowFlags`.
+    policy: Mutex<lifecycle::Policy>,
 }
 
 fn ctx() -> ToolContext {
@@ -109,6 +121,10 @@ impl AppWindows {
             drag_gen: std::sync::atomic::AtomicU64::new(0),
             dragging: std::sync::atomic::AtomicBool::new(false),
             waker: Mutex::new(None),
+            changed: Arc::default(),
+            lifecycle_changed: Arc::default(),
+            hidden_since: Mutex::new(None),
+            policy: Mutex::new(lifecycle::Policy::default()),
         }
     }
 
@@ -125,9 +141,9 @@ impl AppWindows {
     /// The command line that starts the window (pure apart from the ticket it makes; tested): the address
     /// carries a one-time ticket, never the token.
     pub fn command_line(&self, bin: &str, query: &str, hash: &str, under_systemd: bool, systemd_run: Option<&Path>) -> Vec<String> {
-        let profile = self.data.join("app-profile");
+        let profile = profile::path(&self.data);
         let url = window_url(self.port, query, &self.tickets.issue(std::time::Instant::now()), hash);
-        scope::in_own_scope(argv(bin, &profile, &url, query.contains("compact")), under_systemd, systemd_run)
+        scope::in_own_scope(argv(bin, &profile, &url, query.contains("compact"), self.policy().flags), under_systemd, systemd_run)
     }
 
     fn saved_path(&self) -> PathBuf {
@@ -164,6 +180,27 @@ impl AppWindows {
             Some(id) => Some(id),
             None => self.window_id().await,
         }
+    }
+
+    /// The window id the daemon already knows (no scan).
+    pub fn known_id(&self) -> Option<String> {
+        self.cached_id.lock().unwrap().clone()
+    }
+
+    /// The window is gone: drop its id.
+    pub fn forget_id(&self) {
+        *self.cached_id.lock().unwrap() = None;
+    }
+
+    /// What the corner guard sleeps on: a window was started, adopted, changed mode or closed.
+    pub fn changed(&self) -> Arc<tokio::sync::Notify> {
+        self.changed.clone()
+    }
+
+    /// Something about the window changed: wake both loops that sleep on it.
+    pub(super) fn bump(&self) {
+        self.changed.notify_one();
+        self.lifecycle_changed.notify_one();
     }
 
     /// Window id for frequent callers (cached; re-scanned when unknown).
@@ -216,24 +253,14 @@ impl AppWindows {
         ours || self.window_id().await.is_some()
     }
 
-    async fn screen_size(&self) -> (u32, u32) {
-        // Size of the X screen; good enough for a default place the user can drag elsewhere.
-        let r = exec(&ctx(), &["xdpyinfo"]).run().await.map(|r| r.stdout).unwrap_or_default();
-        r.lines()
-            .find_map(|l| l.trim().strip_prefix("dimensions:"))
-            .and_then(|d| d.split_whitespace().next())
-            .and_then(|d| d.split_once('x'))
-            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-            .unwrap_or((1920, 1080))
-    }
-
     /// Start the window. `query` e.g. `compact&listen=<marker>`.
     async fn launch(&self, query: &str, hash: &str) -> Result<(), String> {
         let Some(bin) = Self::browser() else {
             return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
         };
-        let profile = self.data.join("app-profile");
+        let profile = profile::path(&self.data);
         let _ = std::fs::create_dir_all(&profile);
+        profile::migrate(&self.data);
         if let Err(e) = grant_mic(&profile, &format!("http://127.0.0.1:{}", self.port)) {
             tracing::warn!("could not pre-allow the microphone: {e}");
         }
@@ -256,6 +283,7 @@ impl AppWindows {
                 break;
             }
         }
+        self.bump();
         Ok(())
     }
 
@@ -271,9 +299,9 @@ impl AppWindows {
             if mode == Mode::Hidden {
                 return Ok(());
             }
-            let q = if mode == Mode::Compact { "compact" } else { "" };
+            // `resume`: the page opens at the place the last window was closed at (footprint.md section 8.2).
+            let q = if mode == Mode::Compact { "compact&resume" } else { "resume" };
             let q = match extra {
-                Some(extra) if q.is_empty() => extra.to_string(),
                 Some(extra) => format!("{q}&{extra}"),
                 None => q.to_string(),
             };
@@ -303,10 +331,12 @@ impl AppWindows {
         };
         self.apply(mode, place).await;
         *self.mode.lock().unwrap() = mode;
+        self.note_hidden(previous, mode);
         if mode != Mode::Hidden {
             *self.last_visible.lock().unwrap() = mode;
             self.save(|s| s.mode = Some(mode));
         }
+        self.bump();
         Ok(())
     }
 
@@ -328,9 +358,11 @@ impl AppWindows {
         *self.last_visible.lock().unwrap() = visible;
         let mode = if hidden { Mode::Hidden } else { visible };
         *self.mode.lock().unwrap() = mode;
+        self.note_hidden(Mode::Compact, mode);
         if mode != Mode::Hidden {
             self.apply(mode, Place::Keep).await;
         }
+        self.bump();
         true
     }
 
@@ -350,43 +382,12 @@ impl AppWindows {
         }
     }
 
-    async fn apply(&self, mode: Mode, place: Place) {
-        let c = ctx();
-        if desktop() == Desktop::Kde {
-            let _ = kagent_core::tools::apps::run_kwin_script(&c, &kwin_mode_script(mode, place)).await;
-            return;
-        }
-        let (sw, sh) = self.screen_size().await;
-        let geom = match (place, mode) {
-            (Place::At(g), _) => Some(g),
-            (Place::Default, Mode::Compact) => Some(default_compact(sw, sh)),
-            (Place::Default, Mode::Full) => Some(centered_full(sw, sh)),
-            _ => None,
-        };
-        let Some(id) = self.window_id().await else { return };
-        // Other window managers: the Motif hint is the common way to ask for decorations or none.
-        if mode != Mode::Hidden {
-            let _ = exec(&c, &["xprop", "-id", &id, "-f", "_MOTIF_WM_HINTS", "32c", "-set", "_MOTIF_WM_HINTS", motif_hint(mode)]).run().await;
-        }
-        match mode {
-            Mode::Hidden => {
-                let _ = exec(&c, &["xdotool", "windowminimize", &id]).run().await;
-            }
-            m => {
-                let state = if m == Mode::Compact { "add,above,sticky" } else { "remove,above,sticky" };
-                let _ = exec(&c, &["wmctrl", "-i", "-r", &id, "-b", state]).run().await;
-                if let Some(g) = geom {
-                    let _ = exec(&c, &["wmctrl".to_string(), "-i".into(), "-r".into(), id.clone(), "-e".into(), format!("0,{},{},{},{}", g.x, g.y, g.w, g.h)]).run().await;
-                }
-                let _ = exec(&c, &["wmctrl", "-i", "-a", &id]).run().await;
-            }
-        }
-    }
-
     pub fn close(&self) {
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
         }
+        self.forget_id();
+        self.bump();
     }
 }
 

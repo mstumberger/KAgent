@@ -1,0 +1,123 @@
+//! The parts of `AppWindows` that close the window's browser when it has been hidden (footprint.md section 8, `lifecycle.rs`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kagent_core::platform::{desktop, Desktop};
+use kagent_core::tools::exec::exec;
+use tokio::time::Instant;
+
+use super::lifecycle::{self, Fut, Host, Policy};
+use super::{ctx, layout, AppWindows, Mode};
+
+/// How long the browser has to end after the window manager asked it to close; after that it is told to end, then killed.
+const GRACE: Duration = Duration::from_secs(5);
+
+impl AppWindows {
+    pub fn policy(&self) -> Policy {
+        *self.policy.lock().unwrap()
+    }
+
+    /// The settings changed: a switch turned off or a shorter delay counts from the hide that already happened.
+    pub fn set_policy(&self, policy: Policy) {
+        *self.policy.lock().unwrap() = policy;
+        self.bump();
+    }
+
+    /// Since when the window is hidden (`None` while it is shown or closed).
+    pub fn hidden_since(&self) -> Option<Instant> {
+        *self.hidden_since.lock().unwrap()
+    }
+
+    /// The mode went from `previous` to `mode`: hiding starts the count, showing ends it.
+    pub(super) fn note_hidden(&self, previous: Mode, mode: Mode) {
+        let mut since = self.hidden_since.lock().unwrap();
+        *since = match (mode, previous) {
+            (Mode::Hidden, Mode::Hidden) => since.or(Some(Instant::now())),
+            (Mode::Hidden, _) => Some(Instant::now()),
+            _ => None,
+        };
+    }
+
+    /// Close the window's browser: the window manager is asked first (the page saves what it keeps while it ends), the process is
+    /// told to end after `GRACE` and killed after that. The mode stays hidden; a reopen starts a browser again in the place
+    /// `window.json` stored when the window was hidden.
+    pub async fn close_browser(&self) {
+        let c = ctx();
+        let id = match self.known_id() {
+            Some(id) => Some(id),
+            None => self.window_id().await,
+        };
+        if desktop() == Desktop::Kde {
+            let _ = kagent_core::tools::apps::run_kwin_script(&c, &layout::kwin_close_script()).await;
+        } else if let Some(id) = &id {
+            let _ = exec(&c, &["wmctrl", "-i", "-c", id]).run().await;
+        }
+        let ended = |this: &Self| this.child_ended();
+        let mut waited = Duration::ZERO;
+        while !ended(self) && waited < GRACE && self.window_id().await.is_some() {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            waited += Duration::from_millis(250);
+        }
+        if let Some(pid) = self.pid().filter(|_| !ended(self)) {
+            let _ = kagent_core::footprint::tokio_command("kill").args(["-TERM", &pid.to_string()]).status().await;
+            for _ in 0..12 {
+                if ended(self) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+        self.close();
+        *self.hidden_since.lock().unwrap() = None;
+        tracing::info!("window: closed after it was hidden");
+    }
+
+    /// Whether the browser this daemon started has ended (or none was started by it).
+    fn child_ended(&self) -> bool {
+        let mut ch = self.child.lock().unwrap();
+        match ch.as_mut() {
+            Some(c) => !matches!(c.try_wait(), Ok(None)),
+            None => true,
+        }
+    }
+}
+
+/// The window and the page's voice state as the loop reads them.
+pub struct Live {
+    pub windows: Arc<AppWindows>,
+    pub ui: Arc<crate::ui::UiHub>,
+}
+
+impl Host for Live {
+    fn hidden_since(&self) -> Option<Instant> {
+        self.windows.hidden_since()
+    }
+    fn voice_active(&self) -> bool {
+        voice_is_active(&self.ui.voice())
+    }
+    fn policy(&self) -> Policy {
+        self.windows.policy()
+    }
+    fn running(&self) -> Fut<bool> {
+        let w = self.windows.clone();
+        Box::pin(async move { w.running().await })
+    }
+    fn close_browser(&self) -> Fut<()> {
+        let w = self.windows.clone();
+        Box::pin(async move { w.close_browser().await })
+    }
+    fn changed(&self) -> Arc<tokio::sync::Notify> {
+        self.windows.lifecycle_changed.clone()
+    }
+}
+
+/// A voice session lives in the page: its status is not `idle` or `error` (the page reports it every few seconds).
+pub fn voice_is_active(voice: &serde_json::Value) -> bool {
+    voice.get("status").and_then(serde_json::Value::as_str).is_some_and(|s| s != "idle" && s != "error")
+}
+
+/// Start the loop: the window is closed when it has been hidden.
+pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>) {
+    tokio::spawn(async move { lifecycle::run(&Live { windows, ui }).await });
+}
