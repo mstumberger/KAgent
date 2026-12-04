@@ -38,15 +38,18 @@ pub fn summary(run: &Run) -> Value {
     let needs_owner = matches!(run.state, kagent_core::workflow::RunState::AwaitingApproval | kagent_core::workflow::RunState::AwaitingChecks)
         || run.tasks.iter().any(|t| t.state == kagent_core::workflow::TaskState::NeedsOwner)
         || run.questions.iter().any(|q| q.state == kagent_core::workflow::model::QuestionState::Escalated);
+    // A task that waits at a budget or a stall is the owner's to decide (workflows.md section 17.5).
+    let waiting = run.tasks.iter().any(|t| Engine::hold_of(t).is_some());
+    let needs_owner = needs_owner || waiting;
     json!({"id": run.id, "title": run.title, "workflow": run.workflow, "project": run.project, "state": run.state, "reason": run.reason,
-        "done": done, "total": total, "needsOwner": needs_owner, "ticket": run.ticket, "createdAt": run.created_at, "updatedAt": run.updated_at})
+        "done": done, "total": total, "needsOwner": needs_owner, "waiting": waiting, "ticket": run.ticket, "createdAt": run.created_at, "updatedAt": run.updated_at})
 }
 
 pub fn workflows_json(runs: &Runs, tasks: &crate::tasks::TaskStore) -> Value {
     let (defs, invalid) = runs.workflows();
     let rows: Vec<Value> = defs
         .iter()
-        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "checks": d.checks, "schedule": runs.schedule_summary(tasks, &d.name)}))
+        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "checks": d.checks, "budget": d.budget, "schedule": runs.schedule_summary(tasks, &d.name)}))
         .collect();
     json!({"workflows": rows, "invalid": invalid, "workers": runs.workers()})
 }
@@ -141,7 +144,12 @@ pub(super) fn redacted(st: &AppState, status: StatusCode, value: Value) -> Respo
 }
 
 pub(super) fn run_json(run: &Run) -> Value {
-    serde_json::to_value(run).unwrap_or(Value::Null)
+    let mut v = serde_json::to_value(run).unwrap_or(Value::Null);
+    // The limits that apply and what is used, from the gate's own functions (workflows.md section 17.8); null when nothing is limited.
+    if let Some(o) = v.as_object_mut() {
+        o.insert("budget".into(), kagent_core::workflow::budget_view::view(run));
+    }
+    v
 }
 
 fn get_run(st: &AppState, id: &str) -> Result<Run, HttpError> {
