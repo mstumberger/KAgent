@@ -4636,3 +4636,29 @@ Code: `kagent_providers::price` (money, price, units), `kagentd/src/media/{estim
   `test-shell-web.py` 128 of 128 on a fresh build (one run showed a native select on the Local models page, `Find.tsx`, which this change does not touch; it was not seen again).
 - **Not verified**: a real provider's charged amount (the `usage.cost` shape is from documentation, not recorded), any real price, a real paid call, the cards against a running daemon of the owner (the suites use the mock plus a
   real daemon on a temporary home for settings), a recipe run by a real model from `/name` (a scripted call only), the unattended rule inside a real task or workflow run (tested per origin on the tool, not through the task runner).
+
+### 2026-12-04 - The importer's address entries and the MCP change stream (`specs/import.md` section 8, `specs/mcp-client.md` section 8.7; plan `plans/mcp-http-facts.md`, local)
+
+Code: `import/mcp.rs`, `import/mcp_http.rs` (`GET` and `POST /api/import/mcp`), `Mcp::add_checked` and `check_pasted` (`mcp_client/ops.rs`), `paste::from_entry` (was private); `mcp_client/http_stream.rs`, `Wire::listen`, `Client::listen`
+and `Stream` (`session.rs`), `Limits.relist_gap`, `changeStream` in `GET /api/mcp`; `SseParser::last_event_id`; the page `import/McpOffers.tsx` and the line of `ServerCard.tsx`.
+
+- **The importer had no MCP step at all.** The brief said it "adds the local-command ones and shows `http` as not supported yet"; `import.md` and the code say the step (M4) was never built (no scanner, no route, no page). It was built
+  for address entries only, through the paste code (`paste::from_entry`, `Pasted::check`, `Mcp::add_checked`, the same function that `paste_confirm` now calls). Entries that start a program are COUNTED ("N more start a program: add
+  them with Paste a config"), not offered: adding a program is a different decision and the brief asked for address entries.
+- **Only Claude Code's files are read** (`~/.claude.json`: `mcpServers` and `projects.<folder>.mcpServers`; the `.mcp.json` of each folder named there, at most 50, a link not followed, over 1 MiB skipped). The code takes a list of
+  files, but no other agent's shape was read from documentation, so none was added.
+- **Nothing is read before the owner presses "Look for MCP servers"; nothing connects; one server per confirm.** The confirm reads the file AGAIN and takes the value from it: a header value never reaches the page. A secret in an
+  address (a `user:password@` part, the VALUES of a query) is never shown (`shown_url`); a placeholder shows only its variable NAME, never its default. A value typed for a placeholder goes only into the confirm body.
+- **A name that breaks the rule is offered corrected, one that exists as `name-2`** (the page's field is editable and re-checks on blur). The tick "on my network" is offered UNticked (paste ticks it for the address the owner typed;
+  here the owner did not type it), and the entry cannot be confirmed without it.
+- **The change stream is opened once, when a server at an address reaches `running`** (not at a Test, not for the older transport, which already has its GET stream). Decisions where the specification pages are silent or say MAY:
+  (1) a fault of the stream ends the STREAM with a sentence (shown on the card) and leaves the server running; (2) a RESPONSE on the stream is dropped, never delivered, and a message whose `method` is not a text is dropped too
+  (the session code would read it as a response and a hostile server could answer a pending call by naming its id: a test fails if either is delivered); (3) limits: the 4 MiB event and between-reads limit of `SseReader`, plus
+  600 events and 16 MiB a minute; (4) reconnect after a break with `Last-Event-ID` by GET after 1 s, 5 s, 30 s, three empty reconnects in a row end it; without an id to send the reconnect is followed by one re-list (a change may have been
+  missed), with one it is not; (5) a `404` to a GET that carried the session id starts one new session and one re-list; (6) at most one re-list at a time and one per `relist_gap` (2 s).
+- **A rule kept that the brief would have loosened:** none disagreed. The spec rules "a secret is never shown, logged or put into a view" and "agents never add servers" hold: the walk over the route table (`agent_api/tests_walk.rs`) covers
+  `/api/import/mcp`, and the `settings` tool refuses the `mcp` key.
+- **Counts**: `RUSTFLAGS="-D warnings" cargo test --workspace --no-fail-fast` 2868 passed, 0 failed before -> 2889 passed, 0 failed after (7 importer, 13 stream, 1 parser); `cargo check --release -p kagentd` clean; `tsc --noEmit` clean;
+  `test-mcp-import-web.py` 130 -> 166, `test-mcp-remote-web.py` 70 -> 88 (both dark, light and narrow dark, on a fresh build); `test-shell-web.py` 128 of 128 on the final fresh build (an earlier run of the same tree was 127 of 128: the known native "Sort by" select on the Local models page, `Find.tsx`, which this work does not touch).
+- **Not verified**: any real MCP server (the change stream was run only against the fake on loopback; no real server's event ids, replay or `404` behaviour was seen), any real agent's configuration (the fixtures are invented, from the shape
+  `mcpServers` and `projects` known from documentation, not recorded), the two new routes against a running daemon (the functions and the table walk are tested; the pages use the mock), a `${VAR:-default}` as Claude Code really writes it.
