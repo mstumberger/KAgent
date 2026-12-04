@@ -71,7 +71,7 @@ impl Engine {
     /// The planner makes the plan; a malformed one is sent back once (workflows.md section 3.2).
     async fn plan_phase(self: &Arc<Self>, id: &str, cancel: &CancellationToken) -> Result<(), Stop> {
         let run = self.get(id).ok_or_else(|| Stop::Failed("the run is gone".into()))?;
-        let fresh = prompts::planner(&run.goal, &run.project, run.feedback.as_deref());
+        let fresh = prompts::planner(&run.goal, &run.project, run.feedback.as_deref(), run.definition.has_classes());
         let resume = run.planner_session.clone().zip(run.feedback.as_deref().map(prompts::rejected));
         let what = format!("Plan: {}", run.title);
         let out = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: fresh.clone(), resume }, 0, cancel).await?;
@@ -94,13 +94,21 @@ impl Engine {
         let applied = self.modify_if(id, Some(cancel), |r| {
             r.plan_summary = plan.summary.clone();
             r.tasks = plan.tasks.clone();
+            // A definition without a gate takes the plan as it is: the classes are fixed now (workflows.md section 19.4).
+            if !gated {
+                r.tasks.iter_mut().for_each(|t| t.class_fixed = true);
+            }
             r.feedback = None;
             r.state = if gated { RunState::AwaitingApproval } else { RunState::Working };
         });
         match applied {
             Ok(Some(())) => {
                 if gated {
-                    self.needs_owner(id, "the plan is ready: approve it, or reject it with a reason");
+                    let hard = plan.tasks.iter().filter(|t| t.class == super::class::TaskClass::Hard).count();
+                    let unread = plan.tasks.iter().filter(|t| t.class_note.is_some()).count();
+                    let classes = if run.definition.has_classes() { format!(" ({hard} hard)") } else { String::new() };
+                    let notes = if unread > 0 { format!("; {unread} class value(s) could not be read and are routine") } else { String::new() };
+                    self.needs_owner(id, &format!("the plan is ready{classes}{notes}: approve it, or reject it with a reason"));
                 }
                 Ok(())
             }

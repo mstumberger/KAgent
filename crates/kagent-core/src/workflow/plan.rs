@@ -34,6 +34,9 @@ struct RawTask {
     depends_on: Vec<String>,
     #[serde(default)]
     files: Vec<String>,
+    /// `routine` or `hard`; read as a value only (workflows.md section 19.1).
+    #[serde(default)]
+    class: Option<Value>,
 }
 
 /// The text of the JSON the message holds, read tolerantly (workflows.md section 3.2): the last fenced block marked `json` (any case), else the last
@@ -120,7 +123,8 @@ pub fn schema() -> Value {
                         "description": {"type": "string"},
                         "done_when": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
                         "depends_on": {"type": "array", "items": {"type": "string"}},
-                        "files": {"type": "array", "maxItems": 30, "items": {"type": "string"}}
+                        "files": {"type": "array", "maxItems": 30, "items": {"type": "string"}},
+                        "class": {"type": "string", "enum": ["routine", "hard"]}
                     }
                 }
             }
@@ -195,6 +199,7 @@ pub fn parse(text: &str) -> Result<PlanDoc, String> {
             task.depends_on = t.depends_on;
             task.files = t.files;
             task.ticket = t.ticket.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+            (task.class, task.class_note) = super::class::read_class(t.class.as_ref());
             task
         })
         .collect();
@@ -229,6 +234,8 @@ pub fn single(goal: &str) -> PlanDoc {
     let mut task = Task::new("T1", &super::model::title_of(goal));
     task.description = goal.trim().to_string();
     task.done_when = vec!["the goal is met".into()];
+    // No gate, no planner: the one task is taken as it is, its class (routine) fixed at once (workflows.md section 19.4).
+    task.class_fixed = true;
     PlanDoc { summary: String::new(), tasks: vec![task] }
 }
 

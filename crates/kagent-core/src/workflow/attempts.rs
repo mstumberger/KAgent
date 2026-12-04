@@ -111,11 +111,13 @@ impl Task {
     }
 }
 
-/// The attempt label of a definition: the implementer's worker, else the reviewer's.
-pub(super) fn label(def: &Definition) -> (String, Option<String>) {
-    let step = def.step(Role::Implementer).or_else(|| def.step(Role::Reviewer));
-    let worker = step.and_then(|s| s.worker.as_ref()).map_or("none".to_string(), |w| format!("{}:{}", serde_json::to_value(w.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), w.profile));
-    (worker, step.and_then(|s| s.model.clone()))
+/// The attempt label of a definition for a task of `class`: the implementer's worker (the one the class picks), else the reviewer's.
+pub(super) fn label(def: &Definition, class: super::class::TaskClass) -> (String, Option<String>) {
+    if let Some((w, model)) = def.implementer_for(class) {
+        return (super::scorecard::worker_word(w), model.map(str::to_string));
+    }
+    let step = def.step(Role::Reviewer);
+    (step.and_then(|s| s.worker.as_ref()).map_or("none".to_string(), super::scorecard::worker_word), step.and_then(|s| s.model.clone()))
 }
 
 /// The model the owner picked for the role the attempt is labelled with (workflows.md section 17.6).
@@ -167,7 +169,7 @@ impl Engine {
         if !task.state.is_working() || task.has_open_attempt() {
             return false;
         }
-        let (worker, model) = label(&run.definition);
+        let (worker, model) = label(&run.definition, task.class);
         let (now, implementer) = (self.now(), run.definition.step(Role::Implementer).is_some());
         self.set_task(&run.id, &task.id, cancel, |t| {
             if t.state.is_working() && !t.has_open_attempt() {
@@ -180,7 +182,7 @@ impl Engine {
     /// A worker of `task` failed in a transient way (15.2): one new attempt, else the task fails.
     pub(super) fn auto_retry(&self, run_id: &str, task_id: &str, cancel: &CancellationToken, why: &str, kind: &str) -> Retried {
         let now = self.now();
-        let (worker, model) = self.get(run_id).map_or(("none".into(), None), |r| label(&r.definition));
+        let (worker, model) = self.get(run_id).map_or(("none".into(), None), |r| label(&r.definition, r.task(task_id).map(|t| t.class).unwrap_or_default()));
         let implementer = self.get(run_id).is_some_and(|r| r.definition.step(Role::Implementer).is_some());
         let out = self.modify_if(run_id, Some(cancel), |run| {
             let t = run.task_mut(task_id)?;

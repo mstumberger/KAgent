@@ -10,7 +10,11 @@ const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the chang
 const PLAN_FORMAT: &str = "```json\n{\"summary\": \"Add a /health route and a test for it.\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"Add the route\", \"description\": \"Add GET /health to src/server.py; it answers {\\\"ok\\\": true}.\", \"done_when\": [\"GET /health answers 200 with {\\\"ok\\\": true}\"], \"depends_on\": [], \"files\": [\"src/server.py\"]},\n  {\"id\": \"T2\", \"title\": \"Test the route\", \"description\": \"Add a test of the route in tests/test_server.py.\", \"done_when\": [\"the new test passes\"], \"depends_on\": [\"T1\"], \"files\": [\"tests/test_server.py\"]}\n]}\n```\nAn example of the form only: your tasks come from the job below.";
 const VERDICT_FORMAT: &str = "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```\nor, when something must change:\n```json\n{\"verdict\": \"changes\", \"findings\": [{\"severity\": \"must\", \"file\": \"path\", \"line\": 12, \"what\": \"what is wrong\", \"why\": \"why it matters\"}]}\n```\n`changes` needs at least one `must` finding; `pass` has none. Use `should` for what is only worth saying.";
 
-pub fn planner(goal: &str, project: &str, feedback: Option<&str>) -> String {
+/// The two classes, said once, with one example (workflows.md section 19.1). Only in the brief of a definition that has a second worker.
+const CLASS_RULE: &str = "give each task a `class`: \"routine\" for work that is mechanical or well defined (tests, documentation, a change that follows an existing pattern), \"hard\" for work that needs design or touches several modules; when unsure write \"routine\"; for example {\"id\": \"T3\", ..., \"class\": \"hard\"} for a task that changes how two modules talk to each other";
+const INTERFACE_FIRST: &str = "when tasks touch neighbouring modules, plan the interface first: one task defines it and the tasks that use it depend on that one";
+
+pub fn planner(goal: &str, project: &str, feedback: Option<&str>, classes: bool) -> String {
     let mut known = vec![format!("the project folder is {project} (source: the run)")];
     if let Some(f) = feedback {
         known.push(format!("you planned this before and the owner rejected the plan: {} (source: the owner)", f.trim().replace('\n', " ")));
@@ -21,10 +25,17 @@ pub fn planner(goal: &str, project: &str, feedback: Option<&str>) -> String {
             "your last message holds the plan as ONE fenced json block in the form below".to_string(),
             "it has 1 to 30 tasks; each has a unique short id, a title, a description, 1 to 8 `done_when` lines that can be checked, the ids it `depends_on` and the `files` you expect it to change".to_string(),
         ])
-        .constraints(&[
-            "you change nothing: read the project, do not edit it".to_string(),
-            "decide from what you read and write your assumptions into the descriptions; ask the owner only when the job cannot be planned at all, one question once".to_string(),
-        ])
+        .constraints(&{
+            let mut c = vec![
+                "you change nothing: read the project, do not edit it".to_string(),
+                "decide from what you read and write your assumptions into the descriptions; ask the owner only when the job cannot be planned at all, one question once".to_string(),
+            ];
+            if classes {
+                c.push(CLASS_RULE.to_string());
+                c.push(INTERFACE_FIRST.to_string());
+            }
+            c
+        })
         .returns(Returns::Format(format!("The plan as ONE fenced json block:\n{PLAN_FORMAT}")))
         .render()
 }

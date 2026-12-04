@@ -380,6 +380,9 @@ pub struct TaskEdit {
     pub id: String,
     #[serde(default)]
     pub title: Option<String>,
+    /// The owner's class for the task: exactly `routine` or `hard` (workflows.md section 19.4).
+    #[serde(default)]
+    pub class: Option<String>,
 }
 
 pub fn state_word(state: RunState) -> String {

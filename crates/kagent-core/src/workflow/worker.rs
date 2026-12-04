@@ -44,7 +44,14 @@ impl Engine {
     pub(super) async fn run_worker(self: &Arc<Self>, run_id: &str, task: &str, role: Role, what: &str, prompt: Prompt, round: u32, cancel: &CancellationToken) -> Result<Outcome, Stop> {
         let run = self.get(run_id).ok_or_else(|| Stop::Failed("the run is gone".into()))?;
         let step = run.definition.step(role).ok_or_else(|| Stop::Failed(format!("the workflow has no {} step", role.word())))?;
-        let worker = step.worker.as_ref().ok_or_else(|| Stop::Failed(format!("the {} step has no worker", role.word())))?;
+        // The implementer's worker is the one the task's class picks (workflows.md section 19.3); every other role has one worker.
+        let class = run.task(task).map(|t| t.class).unwrap_or_default();
+        let (worker, step_model) = match role {
+            Role::Implementer => run.definition.implementer_for(class).map(|(w, m)| (Some(w), m.map(str::to_string))),
+            _ => Some((step.worker.as_ref(), step.model.clone())),
+        }
+        .unwrap_or((None, None));
+        let worker = worker.ok_or_else(|| Stop::Failed(format!("the {} step has no worker", role.word())))?;
         let coder = worker.kind == Kind::Coder;
         // A limit that is reached already: a coder is not started (a subagent is refused at its first request, 17.3).
         if coder {
@@ -60,7 +67,7 @@ impl Engine {
             }
         }
         // The model the owner picked for this role of the task wins over the step's (workflows.md section 17.6).
-        let model = run.task(task).and_then(|t| t.models.get(role.word()).cloned()).or_else(|| step.model.clone());
+        let model = run.task(task).and_then(|t| t.models.get(role.word()).cloned()).or(step_model);
         // A task with its own worktree works there, reviewer included (workflows.md section 13.6).
         let folder = run.task(task).and_then(|t| t.worktree.as_ref()).map(|w| w.path.clone());
         if cancel.is_cancelled() {

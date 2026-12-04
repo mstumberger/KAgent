@@ -145,6 +145,13 @@ fn step(s: &Step, i: usize) -> Result<String, String> {
     if !s.budget.is_none() {
         out.push_str(&format!("    budget: {}\n", limits(&s.budget)));
     }
+    if let Some(h) = &s.hard {
+        let model = match &h.model {
+            Some(m) => format!(", model: {}", quote(&at("hard.model"), m)?),
+            None => String::new(),
+        };
+        out.push_str(&format!("    hard: {{worker: {{kind: {}, profile: {}}}{model}}}\n", kind_word(h.worker.kind), quote(&at("hard.worker.profile"), &h.worker.profile)?));
+    }
     debug_assert!(s.role != Role::Orchestrator || s.worker.is_none());
     Ok(out)
 }

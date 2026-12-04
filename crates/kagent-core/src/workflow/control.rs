@@ -10,6 +10,7 @@ use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
 use super::engine::{Decision, Engine, EngineError, TaskEdit, MAX_REJECTIONS};
+use super::class::{ClassBy, TaskClass};
 use super::model::{PlanDoc, Run, RunState, Task, TaskState};
 
 impl Engine {
@@ -96,10 +97,12 @@ impl Engine {
         if run.state != RunState::AwaitingApproval {
             return Err(EngineError::Conflict(format!("the run is {}, there is no plan to approve", run.state.word())));
         }
-        let tasks = match edits {
+        let mut tasks = match edits {
             None => run.tasks.clone(),
             Some(edits) => apply_edits(&run.tasks, &edits)?,
         };
+        // Approving fixes every task's class: nothing changes it afterwards (workflows.md section 19.4).
+        tasks.iter_mut().for_each(|t| t.class_fixed = true);
         let plan = PlanDoc { summary: run.plan_summary.clone(), tasks: tasks.clone() };
         if let Err(e) = self.store.save_plan(id, &plan) {
             tracing::warn!(run = id, "the plan could not be saved: {e}");
@@ -226,6 +229,14 @@ fn apply_edits(tasks: &[Task], edits: &[TaskEdit]) -> Result<Vec<Task>, EngineEr
             }
             t.title = title.to_string();
         }
+        if let Some(word) = e.class.as_deref() {
+            // The owner's typing is never guessed: exactly one of the two words.
+            let class = TaskClass::parse(word).ok_or_else(|| EngineError::Invalid(format!("tasks: the class of '{}' is routine or hard, not '{}'", e.id, super::attempts::clean(word).chars().take(40).collect::<String>())))?;
+            if class != t.class {
+                t.class = class;
+                t.class_by = ClassBy::Owner;
+            }
+        }
         out.push(t);
     }
     for t in &out {
@@ -249,12 +260,12 @@ mod tests {
     #[test]
     fn edits_reorder_rename_and_remove() {
         let tasks = vec![t("a", &[]), t("b", &["a"]), t("c", &[])];
-        let out = apply_edits(&tasks, &[TaskEdit { id: "c".into(), title: Some("First".into()) }, TaskEdit { id: "a".into(), title: None }, TaskEdit { id: "b".into(), title: None }]).unwrap();
+        let out = apply_edits(&tasks, &[TaskEdit { id: "c".into(), title: Some("First".into()), class: None }, TaskEdit { id: "a".into(), title: None, class: None }, TaskEdit { id: "b".into(), title: None, class: None }]).unwrap();
         assert_eq!(out.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect::<Vec<_>>(), [("c", "First"), ("a", "Title a"), ("b", "Title b")]);
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "b".into(), title: None }]).unwrap_err().to_string().contains("depends on 'a', which was removed"));
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "zz".into(), title: None }]).is_err());
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "b".into(), title: None, class: None }]).unwrap_err().to_string().contains("depends on 'a', which was removed"));
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "zz".into(), title: None, class: None }]).is_err());
         assert!(apply_edits(&tasks, &[]).is_err());
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: Some(" ".into()) }]).is_err());
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: None }, TaskEdit { id: "a".into(), title: None }]).is_err());
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: Some(" ".into()), class: None }]).is_err());
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: None, class: None }, TaskEdit { id: "a".into(), title: None, class: None }]).is_err());
     }
 }

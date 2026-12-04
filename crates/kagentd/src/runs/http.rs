@@ -148,6 +148,15 @@ pub(super) fn run_json(run: &Run) -> Value {
     // The limits that apply and what is used, from the gate's own functions (workflows.md section 17.8); null when nothing is limited.
     if let Some(o) = v.as_object_mut() {
         o.insert("budget".into(), kagent_core::workflow::budget_view::view(run));
+        // What each task will get and whether its class picks it (workflows.md section 19.4): computed from the definition, so the page shows what runs.
+        o.insert("hasClasses".into(), Value::Bool(run.definition.has_classes()));
+    }
+    if let Some(tasks) = v.get_mut("tasks").and_then(Value::as_array_mut) {
+        for (json, task) in tasks.iter_mut().zip(&run.tasks) {
+            if let Some(o) = json.as_object_mut() {
+                o.insert("assigned".into(), serde_json::to_value(run.definition.assigned(task.class)).unwrap_or(Value::Null));
+            }
+        }
     }
     v
 }

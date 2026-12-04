@@ -10,6 +10,7 @@ mod budget_shown;
 mod stall;
 mod checks;
 mod checks_run;
+mod class;
 mod coder;
 mod mailbox;
 mod park;
@@ -262,8 +263,8 @@ async fn the_owner_edits_the_plan_before_approving() {
     w.model.script("Implement T2: Renamed", vec![say("ok")]);
     w.model.script("Review T2: Renamed", vec![pass()]);
     let id = planned(&w, &[("T1", &[], &[]), ("T2", &[], &[])]).await;
-    assert!(w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T9".into(), title: None }])).is_err());
-    w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T2".into(), title: Some("Renamed".into()) }])).unwrap();
+    assert!(w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T9".into(), title: None, class: None }])).is_err());
+    w.engine.approve_plan(&id, Some(vec![TaskEdit { id: "T2".into(), title: Some("Renamed".into()), class: None }])).unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert_eq!(run.tasks.len(), 1);
     assert_eq!(run.tasks[0].title, "Renamed");
