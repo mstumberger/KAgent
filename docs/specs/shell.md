@@ -263,7 +263,8 @@ copilot" (the Copilot desktop app has the system frame, `"decorations": true`).
 KAgent's window is ONE browser `--app` window of a Chromium-family browser (class `kagent-app`, profile
 `<data>/app-profile`, `?app` in the address), started by the daemon (`appwin.rs`), in one of three modes: **full** (the
 main window), **compact** (the widget, 340x460, above every window) and **hidden** (in the tray). The page draws the full
-layout or the widget layout; the mode switch does not reload the page, so a voice session goes on.
+layout or the widget layout; the mode switch does not reload the page, so a voice session goes on. **Hidden is closed (R4, section 10.7):** a hidden
+window's browser is ended after `footprint.windowCloseAfterSecs` (default 0) and started again, in the same profile and place, when the window is shown.
 
 ### 10.1 What there was, and why it flickered
 
@@ -365,6 +366,21 @@ description was fixed). Same for `xdg-open` in the KRunner "Open", the menu entr
   the header on standard input), the menu entry "KAgent" of `desktop-integrate.sh` runs it (the entry is rewritten in
   place, so running the script again updates an older installation), `kagent-overlay.sh` opens its window with a
   ticket, KRunner's "Open" shows the daemon's window (and the conversation) instead of opening the default browser.
+
+### 10.7 Hidden is closed, one profile, flags (R4; `footprint.md` section 8)
+
+- **Hidden** (the tray, "Hide to tray", `{mode: "hidden"}`) used to be a minimized browser with all its processes. Now the daemon
+  counts from the hide and, when `footprint.windowCloseAfterSecs` (default 0: at once) has passed and no voice session lives in the page, asks
+  the window manager to close the window and ends the browser (it never closes a window while it is shown, and `footprint.windowKeepWarm`
+  keeps the old behaviour). The mode stays `hidden`; "show", the tray's toggle, KRunner and "Listen" start a new browser with a new one-time ticket
+  (section 10.4), in the mode and place of `window.json`, and the address carries `?resume` so the page opens at the place the last window was closed at.
+- **One profile** for the main window and the widget, `<data>/app-profile`; an older `<data>/widget-profile` is retired once
+  (`footprint.md` section 8.3). The reader's browser keeps `<data>/reader-profile`; neither is the owner's browser profile.
+- **The command line** gains the six memory flags of the plan (`footprint.md` section 8.4) and nothing else; it still carries no token and no ticket
+  beyond the one-time `#ticket=` fragment.
+- **A pending approval** is not answered by the closing; the owner is told on the desktop (`footprint.md` section 8.6).
+- The corner guard (`rounded.rs`) does nothing while there is no widget: it wakes when the daemon starts, adopts or changes the window, scans for
+  the widget with a backoff that ends, and compares the shape once a second only while the widget exists (it asked the X server about 100 times a second with no window before).
 
 ### 10.5 The look
 
