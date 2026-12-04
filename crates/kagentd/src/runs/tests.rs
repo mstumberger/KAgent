@@ -150,6 +150,9 @@ async fn the_routes_check_their_bodies_and_answer_with_a_status_that_says_why() 
     // Continue of a task that is not parked, and of a run that is not there (workflows.md section 13.10).
     assert_eq!(refused(engine.continue_parked(&run.id, Some("T1")).map_err(HttpError::from)).0, StatusCode::CONFLICT);
     assert_eq!(refused(engine.continue_parked("run_nope", None).map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
+    // Cleanup of a run that has no worktree removes nothing; of a run that is not there it is 404.
+    assert!(engine.cleanup_worktrees(&run.id).await.unwrap().is_empty());
+    assert_eq!(refused(engine.cleanup_worktrees("run_nope").await.map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
 }
 
 #[test]
@@ -192,6 +195,8 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         schedule: None,
         report: String::new(),
         parked_until: None,
+        base: None,
+        stack: vec![],
         created_at: now,
         updated_at: now,
     }

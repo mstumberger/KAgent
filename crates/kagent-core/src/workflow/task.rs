@@ -55,6 +55,15 @@ impl Engine {
     }
 
     async fn implement_stage(self: &Arc<Self>, run: &Run, task: &Task, cancel: &CancellationToken) -> Result<(), Stop> {
+        // `isolation: worktree`: the task's own folder and branch first (workflows.md section 13.6).
+        let made;
+        let task = if run.definition.isolated() && task.worktree.is_none() {
+            self.ensure_worktree(run, task, cancel).await?;
+            made = self.get(&run.id).and_then(|r| r.task(&task.id).cloned()).ok_or(Stop::Interrupted)?;
+            &made
+        } else {
+            task
+        };
         let deps: Vec<(&Task, String)> = task.depends_on.iter().filter_map(|d| run.task(d)).map(|d| (d, d.last_report().to_string())).collect();
         let findings: Vec<&Finding> = if task.state == TaskState::Changes { task.open_findings() } else { Vec::new() };
         let restarted = task.workers.iter().any(|w| w.role == Role::Implementer.word() && w.round == task.round) && task.rounds.iter().all(|r| r.round != task.round);
@@ -67,6 +76,8 @@ impl Engine {
         let what = format!("Implement {}: {}", task.id, task.title);
         let out = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh, resume }, task.round, cancel).await?;
         let round = task.round;
+        // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
+        self.commit_round(run, task, round).await?;
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
             t.rounds.push(Round { round, report: out.text.clone(), verdict: None, findings: Vec::new() });
             for f in &out.changed {
@@ -81,9 +92,7 @@ impl Engine {
     }
 
     async fn review_stage(self: &Arc<Self>, run: &Run, task: &Task, cancel: &CancellationToken) -> Result<(), Stop> {
-        let files = if task.changed_files.is_empty() { task.files.clone() } else { task.changed_files.clone() };
-        let (differ, project) = (self.differ.lock().unwrap().clone(), run.project.clone());
-        let diff = tokio::task::spawn_blocking(move || differ(&project, &files)).await.unwrap_or_else(|_| "the diff could not be made".into());
+        let diff = self.task_diff(run, task).await;
         let fresh = prompts::reviewer(&run.goal, task, task.last_report(), &diff);
         let what = format!("Review {}: {}", task.id, task.title);
         let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None }, task.round, cancel).await?;

@@ -247,6 +247,11 @@ impl Engine {
             return Err(EngineError::Invalid(format!("goal: 1 to {MAX_GOAL_CHARS} characters")));
         }
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
+        // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
+        if def.isolated() {
+            let p = project.clone();
+            tokio::task::spawn_blocking(move || super::worktree::inspect(&p)).await.map_err(|e| EngineError::Failed(e.to_string()))?.map_err(|e| EngineError::Invalid(format!("isolation: worktree: {e}")))?;
+        }
         let max = self.config().max_runs;
         if self.list(None).iter().filter(|r| r.state.is_active()).count() >= max {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
@@ -279,6 +284,8 @@ impl Engine {
             schedule: req.schedule.filter(|s| !s.is_empty()),
             report: String::new(),
             parked_until: None,
+            base: None,
+            stack: Vec::new(),
             created_at: now,
             updated_at: now,
         };

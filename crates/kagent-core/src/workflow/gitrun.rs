@@ -1,0 +1,164 @@
+//! The one place the workflow engine runs git (workflows.md section 13.8, security work): a fixed list of subcommands, arguments
+//! as separate argv entries (never a shell), the project's hooks switched off, and refusals before anything starts for every call
+//! that could lose work or leave the project: no push, merge, rebase, reset, clean, checkout, branch, stash or tag, no `--force`,
+//! no `-D`, no `--hard`, `worktree remove` never forced.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Every subcommand the engine may run. Nothing else is started.
+pub const ALLOWED: [&str; 11] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore"];
+/// Flags that are refused in any call, whatever the subcommand: they discard or overwrite.
+const FORBIDDEN: [&str; 6] = ["--force", "-f", "--hard", "-D", "--delete", "--no-preserve-root"];
+const TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_OUTPUT: usize = 4_000_000;
+
+pub struct Git {
+    dir: PathBuf,
+    identity: bool,
+}
+
+/// What git printed.
+#[derive(Debug)]
+pub struct Out {
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Why a call is refused before it starts, or `None`.
+pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
+    if !ALLOWED.contains(&sub) {
+        return Some(format!("git {sub} is not one of the commands KAgent runs on a project"));
+    }
+    if let Some(bad) = args.iter().find(|a| FORBIDDEN.contains(a) || a.starts_with("--force")) {
+        return Some(format!("git {sub} {bad} is refused: it could discard work"));
+    }
+    if args.iter().any(|a| a.contains('\0')) {
+        return Some("an argument holds a NUL".into());
+    }
+    match (sub, args.first().copied()) {
+        ("worktree", Some("add" | "list" | "remove")) => None,
+        ("worktree", other) => Some(format!("git worktree {} is not one of the commands KAgent runs (add, list, remove)", other.unwrap_or(""))),
+        ("config", Some("--get")) => None,
+        ("config", _) => Some("git config is only read (--get)".into()),
+        _ => None,
+    }
+}
+
+impl Git {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into(), identity: false }
+    }
+
+    /// A commit of this handle is made as `KAgent <kagent@localhost>` (the repository has no identity of its own).
+    pub fn with_identity(mut self) -> Self {
+        self.identity = true;
+        self
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Run `git <sub> <args>` in the folder. `Err` when refused or git could not run; a git that failed is `Ok` with
+    /// `success == false`.
+    pub fn run(&self, sub: &str, args: &[&str]) -> Result<Out, String> {
+        if let Some(why) = refusal(sub, args) {
+            return Err(why);
+        }
+        crate::footprint::note_spawn("git");
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(&self.dir)
+            .args(["--no-pager", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "commit.gpgsign=false", "-c", "core.editor=true"])
+            .args(if self.identity { vec!["-c", "user.name=KAgent", "-c", "user.email=kagent@localhost"] } else { vec![] })
+            .arg(sub)
+            .args(args)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // A variable of the environment that moves git to another repository or index.
+        for (k, _) in std::env::vars_os() {
+            let k = k.to_string_lossy().to_string();
+            if matches!(k.as_str(), "GIT_DIR" | "GIT_WORK_TREE" | "GIT_INDEX_FILE" | "GIT_COMMON_DIR" | "GIT_OBJECT_DIRECTORY" | "GIT_NAMESPACE" | "GIT_PREFIX") || k.starts_with("GIT_CONFIG") {
+                cmd.env_remove(k);
+            }
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("git could not run: {e}"))?;
+        let (mut so, mut se) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
+        let read = |r: &mut dyn Read| {
+            let mut buf = Vec::new();
+            let _ = r.take(MAX_OUTPUT as u64).read_to_end(&mut buf);
+            buf
+        };
+        let (out, err, status) = std::thread::scope(|scope| {
+            let a = scope.spawn(|| read(&mut so));
+            let b = scope.spawn(|| read(&mut se));
+            let deadline = Instant::now() + TIMEOUT;
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(s)) => break Some(s),
+                    Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break None;
+                    }
+                }
+            };
+            (a.join().unwrap_or_default(), b.join().unwrap_or_default(), status)
+        });
+        let status = status.ok_or_else(|| format!("git {sub} did not end in {} s and was stopped", TIMEOUT.as_secs()))?;
+        Ok(Out { success: status.success(), stdout: String::from_utf8_lossy(&out).to_string(), stderr: String::from_utf8_lossy(&err).trim().to_string() })
+    }
+
+    /// The trimmed output of a call that must succeed.
+    pub fn ok(&self, sub: &str, args: &[&str]) -> Result<String, String> {
+        let out = self.run(sub, args)?;
+        if out.success { Ok(out.stdout.trim().to_string()) } else { Err(format!("git {sub} failed: {}", if out.stderr.is_empty() { out.stdout.trim() } else { &out.stderr })) }
+    }
+
+    /// Whether a call that answers by its exit code succeeded.
+    pub fn yes(&self, sub: &str, args: &[&str]) -> bool {
+        self.run(sub, args).is_ok_and(|o| o.success)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_listed_commands_run_and_what_could_lose_work_is_refused_before_it_starts() {
+        for sub in ["push", "merge", "rebase", "reset", "clean", "checkout", "switch", "branch", "fetch", "pull", "stash", "tag", "restore", "gc", "prune", "remote", "cherry-pick", "revert", "am", "apply"] {
+            assert!(refusal(sub, &[]).is_some_and(|w| w.contains("not one of the commands")), "{sub}");
+        }
+        for (sub, args) in [("worktree", vec!["remove", "--force", "x"]), ("worktree", vec!["remove", "-f", "x"]), ("worktree", vec!["prune"]), ("worktree", vec!["move", "a", "b"]), ("worktree", vec!["lock", "a"]), ("worktree", vec![]), ("commit", vec!["--force"]), ("diff", vec!["--hard"]), ("log", vec!["-D"]), ("add", vec!["--force-with-lease"]), ("config", vec!["user.name", "x"]), ("config", vec![]), ("status", vec!["--delete"])] {
+            assert!(refusal(sub, &args).is_some(), "{sub} {args:?}");
+        }
+        for (sub, args) in [("worktree", vec!["add", "-b", "kagent/run_00000000/t1", "--", "/p", "abc"]), ("worktree", vec!["list", "--porcelain"]), ("worktree", vec!["remove", "/p"]), ("config", vec!["--get", "user.email"]), ("commit", vec!["--no-verify", "-m", "x"]), ("add", vec!["--all"])] {
+            assert!(refusal(sub, &args).is_none(), "{sub} {args:?}");
+        }
+        assert!(Git::new("/tmp").run("push", &["origin"]).unwrap_err().contains("not one of the commands"));
+    }
+
+    #[test]
+    fn no_other_place_of_the_workflow_folder_starts_git() {
+        // The diff of the reviewer (git.rs) reads only; everything that writes goes through `Git::run`.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workflow");
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".rs") || matches!(name.as_str(), "gitrun.rs" | "git.rs" | "worktree_tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(entry.path()).unwrap();
+            assert!(!text.contains("Command::new(\"git\")"), "{name} starts git by itself");
+        }
+    }
+}

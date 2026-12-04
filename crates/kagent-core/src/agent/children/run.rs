@@ -104,6 +104,12 @@ impl Agent {
     /// the parent in its meta, the description as its title) whose turn runs now or waits
     /// for a free slot. A subagent cannot start subagents.
     pub async fn start_child(self: &Arc<Self>, req: ChildRequest) -> anyhow::Result<ChildView> {
+        self.start_child_in(req, None).await
+    }
+
+    /// As `start_child`, in `folder` instead of the parent's (a workflow's worktree for one task, workflows.md section 13.6). The
+    /// folder is where the child's prompt and its tools' defaults point; the caller checked it.
+    pub async fn start_child_in(self: &Arc<Self>, req: ChildRequest, folder: Option<String>) -> anyhow::Result<ChildView> {
         let description = req.description.trim();
         let prompt = req.prompt.trim();
         if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
@@ -133,8 +139,8 @@ impl Agent {
         let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
         // The child works in the folder of its parent (sidebar.md section 4.2), before its first turn.
-        if parent.project.is_some() {
-            meta.project = parent.project.clone();
+        if folder.is_some() || parent.project.is_some() {
+            meta.project = folder.or_else(|| parent.project.clone());
             self.store.save_meta(&meta).await?;
         }
         let id = meta.id;
