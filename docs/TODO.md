@@ -227,3 +227,50 @@ first three are done first.
   host, only if decided), the Plasma widget's "Open" (`plasmoid/`, still `/#token=`, now refused by the page: it should ask
   `POST /api/ui/window` or a ticket), the stale Tauri shell `app/` (unused, opens `/#token=`; remove or keep for its icons).
   Not verified: everything on a real KWin and Brave (`scenarios.md` S-window item 6).
+
+
+## Hybrid harness
+
+What is worth taking from a design document for a multi-model coding harness (a strong model
+plans, cheaper ones build, every request counted), compared with `specs/workflows.md`,
+`routes.md`, `usage.md` and the "Orchestration hardening" items. Most of that design is
+already W1 to W6; these are the gaps. Nothing here is started and no spec is written; the
+plan with the comparison table, the conflicts and the decisions for the owner is
+`plans/hybrid-harness.md` (local, git-ignored). H1 to H6 first and H7 to H10 at the end of the list (the owner, 2026-12-04); file scope, reported states
+and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and are not repeated here.
+
+- [ ] H1 Usage per run, task and worker: every model request of a worker is counted against
+  its run and task (requests, tokens, the cost when the provider reports one, "not reported"
+  otherwise); shown on the board, in the run's report and by `workflow_status`.
+- [ ] H2 A new attempt for a failed task: a task keeps its attempts; one automatic new attempt
+  after an unreachable provider, a request timeout or a daemon restart, never after a refusal
+  or a limit; the owner's Retry on a failed task unblocks what depends on it.
+- [ ] H3 Checks the engine runs itself: a definition names the project's check commands (the
+  owner writes them); the engine runs them in the task's worktree after each round, in the
+  sandbox when one is available, and records command, exit status and output as facts for the
+  reviewer and the stack report; a failing check goes back to the implementer.
+- [ ] H4 A budget per run and task, and a stall limit: at most N requests, tokens and minutes,
+  checked before each request outside the model; notices at 70 % and 90 %; at the limit, or
+  after N minutes without a tool call or a file change, the task waits for the owner (raise,
+  accept, drop). No price list, no silent change of model.
+- [ ] H5 A scorecard per role and model: one row per ended task attempt (first review passed,
+  rounds, parks, failures, minutes, requests, tokens, owner decisions); a card on Settings ->
+  Workflows with counts beside every rate, so builders and reviewers are picked from the
+  owner's own runs.
+- [ ] H6 A task's class picks its worker: the planner marks a task `routine` or `hard`, the
+  implementer step names a worker and model per class, the approval card shows both and the
+  owner can change the class before approving; nothing is chosen by a score.
+- [ ] H7 A conflict check without a merge: at the end of a run with worktrees the sibling
+  branches are compared with `git merge-tree --write-tree` (no ref, index or file changes) and
+  the stack report names the files that conflict. Needs the owner's yes to one new entry in
+  the fixed git list.
+- [ ] H8 A provider rule per project (security): a protected setting names the providers a
+  project's content may go to, or local only; the route walk and every other caller leave out
+  the rest and say why. Coding agents and tool calls that reach the network are outside it,
+  and the page says so.
+- [ ] H9 Sandboxed commands for workers (optional, later): a worker's shell runs with the
+  worktree writable, named caches readable, the rest of the home folder absent and the network
+  off unless the definition allows it. Decided after H3.
+- [ ] H10 One task on several models (optional, later): the owner runs one task once per
+  model, each in its own worktree, with the engine's checks and a reviewer that does not see
+  the model names; the results side by side. Decided after H5.
