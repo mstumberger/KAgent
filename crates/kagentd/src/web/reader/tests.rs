@@ -71,12 +71,14 @@ async fn a_page_that_needs_javascript_is_read_after_the_script_ran() {
 async fn the_browser_is_closed_after_the_idle_time() {
     let fake = site().await;
     let data = tempfile::tempdir().unwrap();
-    let Some(reader) = reader(&fake, data.path(), Duration::from_millis(600)) else { return };
+    // The idle time is long: the test ends it itself (`fire_idle`), so a loaded machine cannot close the browser early.
+    let Some(reader) = reader(&fake, data.path(), IDLE) else { return };
     reader.render(&fake.url("/js")).await.unwrap();
     assert!(reader.running().await, "right after a read it runs");
+    reader.fire_idle();
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     while reader.running().await && tokio::time::Instant::now() < until {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(!reader.running().await, "the idle timer closed it");
     // And the next read starts it again.
