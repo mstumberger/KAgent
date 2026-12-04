@@ -151,6 +151,8 @@ impl Pasted {
             url: self.url,
             headers: self.headers.keys().cloned().collect(),
             local: self.local,
+            // A pasted entry has no sign-in of its own: one without headers that is refused is signed in to on the page (section 9.2).
+            auth: Default::default(),
             enabled: true,
             tools: BTreeMap::new(),
         };

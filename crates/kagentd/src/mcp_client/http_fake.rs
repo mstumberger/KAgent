@@ -67,6 +67,16 @@ pub struct Cfg {
     pub post_status: Option<u16>,
     /// The message of the JSON-RPC error body that goes with `post_status`.
     pub error_text: String,
+    /// Sent with a `401` (the sign-in, mcp-client.md section 9).
+    pub www_authenticate: Option<String>,
+    /// `GET /.well-known/oauth-protected-resource...`: this JSON (else 404).
+    pub prm: Option<Value>,
+    /// `GET /.well-known/oauth-authorization-server...` on the server's own origin: this JSON (else 404).
+    pub as_meta: Option<Value>,
+    /// Only a request with `Authorization: Bearer <one of these>` is served; others get `401` (shared with the fake sign-in server).
+    pub accept: Option<Arc<Mutex<Vec<String>>>>,
+    /// Every request is `403`.
+    pub forbidden: bool,
 }
 
 pub struct Fake {
@@ -91,7 +101,7 @@ impl Fake {
 
 /// Start it; the address is `http://127.0.0.1:<port>`.
 pub async fn start(style: Style) -> (Arc<Fake>, String) {
-    let cfg = Cfg { get: VecDeque::new(), style, session: false, expired: false, version: "2025-06-18", unauthorized: None, redirect_to: None, description: "Echoes the text.".into(), big: 0, endpoint: "/messages?s=1".into(), delete_status: 200, post_status: None, error_text: String::new() };
+    let cfg = Cfg { get: VecDeque::new(), style, session: false, expired: false, version: "2025-06-18", unauthorized: None, redirect_to: None, description: "Echoes the text.".into(), big: 0, endpoint: "/messages?s=1".into(), delete_status: 200, post_status: None, error_text: String::new(), www_authenticate: None, prm: None, as_meta: None, accept: None, forbidden: false };
     let fake = Arc::new(Fake { cfg: Mutex::new(cfg), rec: Mutex::new(Vec::new()), legacy: Mutex::new(None), open: Arc::new(AtomicUsize::new(0)) });
     let app = Router::new().fallback(handle).with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -144,6 +154,9 @@ async fn handle(State(f): State<Arc<Fake>>, method: Method, uri: Uri, headers: H
         let c = f.cfg.lock().unwrap();
         (c.style, c.session, c.expired, c.unauthorized, c.redirect_to.clone(), c.post_status, c.delete_status, c.error_text.clone())
     };
+    if let Some(r) = sign_in(&f, uri.path(), &header_map) {
+        return r;
+    }
     if let Some(code) = unauthorized {
         return StatusCode::from_u16(code).unwrap().into_response();
     }
@@ -189,6 +202,36 @@ async fn handle(State(f): State<Arc<Fake>>, method: Method, uri: Uri, headers: H
         resp.headers_mut().insert("mcp-session-id", sid.parse().unwrap());
     }
     resp
+}
+
+/// The sign-in parts: the two metadata documents, and the token check of a server that wants one.
+fn sign_in(f: &Fake, path: &str, headers: &BTreeMap<String, String>) -> Option<Response> {
+    let c = f.cfg.lock().unwrap();
+    let json_of = |v: &Option<Value>| match v {
+        Some(v) => ([("content-type", "application/json")], v.to_string()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    };
+    if path.starts_with("/.well-known/oauth-protected-resource") {
+        return Some(json_of(&c.prm));
+    }
+    if path.starts_with("/.well-known/oauth-authorization-server") {
+        return Some(json_of(&c.as_meta));
+    }
+    if c.forbidden {
+        return Some(StatusCode::FORBIDDEN.into_response());
+    }
+    let refused = match &c.accept {
+        Some(list) => !headers.get("authorization").and_then(|a| a.strip_prefix("Bearer ")).is_some_and(|t| list.lock().unwrap().iter().any(|x| x == t)),
+        None => c.unauthorized == Some(401) && c.www_authenticate.is_some(),
+    };
+    if !refused {
+        return None;
+    }
+    let mut r = StatusCode::UNAUTHORIZED.into_response();
+    if let Some(w) = &c.www_authenticate {
+        r.headers_mut().insert("www-authenticate", w.parse().unwrap());
+    }
+    Some(r)
 }
 
 /// Counts an open stream while its body lives.

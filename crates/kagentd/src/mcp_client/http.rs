@@ -11,7 +11,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::config::{Kind, ServerConfig, ServerSecrets};
+use super::config::{Auth, Kind, ServerConfig, ServerSecrets};
 use crate::server::{bad_request, not_found, ApiResult};
 use crate::AppState;
 
@@ -39,6 +39,9 @@ pub struct AddBody {
     pub headers: BTreeMap<String, String>,
     #[serde(default)]
     pub local: bool,
+    /// `oauth`: the server is signed in to (mcp-client.md section 9); `headers` or nothing: section 8.
+    #[serde(default)]
+    pub auth: Option<String>,
 }
 
 impl AddBody {
@@ -51,6 +54,11 @@ impl AddBody {
             None if !self.url.is_empty() => Kind::Http,
             None => Kind::Stdio,
         };
+        let auth = match self.auth.as_deref() {
+            None | Some("headers") => Auth::Headers,
+            Some("oauth") => Auth::Oauth,
+            Some(other) => return Err(format!("auth is headers or oauth, not '{}'", other.chars().take(20).collect::<String>())),
+        };
         let cfg = ServerConfig {
             name: self.name,
             kind,
@@ -61,6 +69,7 @@ impl AddBody {
             url: self.url.trim().to_string(),
             headers: self.headers.keys().cloned().collect(),
             local: self.local,
+            auth,
             enabled: true,
             tools: BTreeMap::new(),
         };
@@ -86,7 +95,7 @@ pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 }
 
 pub async fn add(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let b: AddBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{name, command, args?, env?, cwd?}} or {{name, url, headers?, local?}}: {e}")))?;
+    let b: AddBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{name, command, args?, env?, cwd?}} or {{name, url, headers?, local?, auth?}}: {e}")))?;
     let (cfg, values) = b.into_entry().map_err(bad_request)?;
     st.mcp.add(cfg, values).await.map_err(|e| bad_request(st.mcp.redact(&e)))?;
     Ok((StatusCode::CREATED, Json(st.mcp.view())).into_response())
