@@ -8,7 +8,8 @@ use kagent_core::model::{ModelRequest, ModelResponse};
 use serde_json::json;
 
 use super::eval::{extract_code, general};
-use super::rust_check::{discover, Env};
+use super::rust_check::Env;
+use super::tests_validate::real_toolchain;
 use super::tests::{rig_with, Rig, Scripted};
 use super::tests_sandbox::probe_or_skip;
 use super::types::tests::test_config;
@@ -41,14 +42,15 @@ async fn every_reference_solution_of_the_general_tasks_passes_the_validator() {
     let Some(p) = probe_or_skip().await else { return };
     let root = std::env::temp_dir().join(format!("kagent-gen-{}-{:08x}", std::process::id(), rand::random::<u32>()));
     std::fs::create_dir_all(&root).unwrap();
-    let toolchain = discover("", std::env::var("HOME").ok().as_deref());
-    if toolchain.is_err() {
-        return;
-    }
-    let env = Env { probe: p, toolchain, require_clippy: false, compile: Duration::from_secs(120), test: Duration::from_secs(10), memory_mb: 4096, tasks_max: 256, root: root.clone() };
-    for t in general() {
-        let (o, why) = env.check(0, &t.solution, &t.tests).await;
-        assert_eq!((o, why.as_str()), (types::Outcome::Accepted, "cargo check, clippy and test"), "{}: {why}", t.id);
+    // Without clippy always; with the machine's clippy too, when it has one (the reference solutions are meant to be clippy clean).
+    for with_clippy in [false, true] {
+        let Some(toolchain) = real_toolchain(with_clippy) else { continue };
+        let env = Env { probe: p.clone(), toolchain: Ok(toolchain), require_clippy: false, compile: Duration::from_secs(120), test: Duration::from_secs(10), memory_mb: 4096, tasks_max: 256, root: root.clone() };
+        let said = if with_clippy { "cargo check, clippy and test" } else { "cargo check and test" };
+        for t in general() {
+            let (o, why) = env.check(0, &t.solution, &t.tests).await;
+            assert_eq!((o, why.as_str()), (types::Outcome::Accepted, said), "{} (clippy: {with_clippy}): {why}", t.id);
+        }
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -68,10 +70,7 @@ fn tasks() -> Vec<(String, String, String)> {
 
 async fn run_eval(case: Case, try_pipeline: bool, with_base: bool) -> Option<(Rig, String)> {
     let p = probe_or_skip().await?;
-    let toolchain = discover("", std::env::var("HOME").ok().as_deref());
-    if toolchain.is_err() {
-        return None;
-    }
+    let toolchain = Ok(real_toolchain(false)?);
     let held = tasks();
     let gen = general();
     let answers = {
