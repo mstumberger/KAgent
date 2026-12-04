@@ -284,7 +284,13 @@ async fn a_timeout_kills_the_group_and_reports_it_and_stop_kills_and_drops_late_
     let pid: u32 = std::fs::read_to_string(r.out("pid")).unwrap().trim().parse().unwrap();
     assert_eq!(r.agent.cancel_child(&r.parent, &child.id).await, Ok(ChildStatus::Cancelled));
     wait_gone(pid).await;
-    assert!(!r.dir.path().join("data/coders").join(format!("{}.json", child.id)).exists());
+    // The runner removes the record after it has reaped the process: a moment after the group is gone, not before.
+    let record = r.dir.path().join("data/coders").join(format!("{}.json", child.id));
+    let end = Instant::now() + Duration::from_secs(10);
+    while record.exists() {
+        assert!(Instant::now() < end, "the record of a stopped run is removed");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert!(r.notes().await.iter().all(|n| !n.contains("job-stop")), "a stopped run reports nothing");
 }
 
