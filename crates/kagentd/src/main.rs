@@ -164,6 +164,8 @@ pub struct AppState {
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.
     pub tracker: Arc<tracker::Tracker>,
     pub skills: Arc<skills::SkillHub>,
+    /// Models that make pictures and speech (media.md): the budgets and the recipes behind `/api/media`.
+    pub media: Arc<media::Media>,
     /// The memory store, behind the routes and the memory tools (memory.md).
     pub memory: Arc<memory::MemoryHub>,
     /// Git sources of skills; its lock serializes every change to imported skills.
@@ -428,7 +430,8 @@ async fn run() -> anyhow::Result<()> {
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
     speech.load_keys().await;
-    let _ = media_cell.set(media::Media::new(providers.clone(), settings_arc.clone(), SessionStore::new(paths.sessions())?, usage.clone(), speech.clone(), web.transport.clone()));
+    let media_svc = media::Media::new(providers.clone(), settings_arc.clone(), SessionStore::new(paths.sessions())?, usage.clone(), speech.clone(), web.transport.clone());
+    let _ = media_cell.set(media_svc.clone());
     let tickets = tickets::Tickets::new(paths.data.join("tickets"), events.clone());
     let _ = tickets_cell.set(tickets.clone());
     // Hooks (hooks.md): the owner's own commands at the points of the agent's life. The agent
@@ -719,6 +722,7 @@ async fn run() -> anyhow::Result<()> {
         audit: audit.clone(),
         tracker,
         skills: skills.clone(),
+        media: media_svc,
         memory,
         skill_sources,
         browser,

@@ -138,8 +138,11 @@ pub(super) fn preview_call(media: &Media, input: &Value, model: Option<&str>) ->
     match &e {
         Estimate::Free => {}
         Estimate::Unknown { why } => lines.push_str(&format!("\nEstimate: price unknown ({why}).")),
-        Estimate::Priced { .. } => {
+        Estimate::Priced { currency, .. } => {
             lines.push_str(&format!("\nEstimate: {} for {}.", e.text(), plural(n, "picture")));
+            if let Some(left) = media.budget_left_line(currency) {
+                lines.push_str(&format!("\n{left}"));
+            }
         }
     }
     lines.push_str(&format!("\nPrompt:\n{}", prompt_of(input)));
@@ -215,23 +218,32 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
             }
         }
     };
+    // The budget (media.md section 8.3): checked, and the money held, before anything is sent.
+    let estimate = estimate_of(&plan, n as usize, input.size.as_deref());
+    let ticket = match media.authorize("create_image", &estimate, &ctx.session_id, &plan.provider_id, &plan.model, &format!("{} ({})", plan.model, plan.provider)).await {
+        Ok(t) => t,
+        Err(refusal) => return refusal.output(),
+    };
     let base = api_base(&r.provider.api, ApiType::OpenaiChatCompletions);
     let maker = OpenAiImages::new(media.http.clone(), &base, &r.provider.api_key);
     let request = ImageRequest { model: plan.model.clone(), prompt: prompt.clone(), n, size: input.size.clone(), from };
     let made = tokio::select! {
-        r = maker.make(request) => r,
-        () = ctx.cancel.cancelled() => return ToolOutput::not_done("the owner stopped the call", "ask what to do instead"),
+        r = maker.make_charged(request) => r,
+        () = ctx.cancel.cancelled() => { ticket.release(); return ToolOutput::not_done("the owner stopped the call", "ask what to do instead") }
     };
     let made = match made {
         Ok(m) => m,
-        Err(e) => return ToolOutput::not_done(&e.plain(&plan.provider), refusal_next(&e)),
+        Err(e) => {
+            ticket.release();
+            return ToolOutput::not_done(&e.plain(&plan.provider), refusal_next(&e));
+        }
     };
     // One request, one count, whatever it gave (usage.md).
     media.count(&plan.provider_id, &plan.model);
     let local_base = plan.local.then_some(base.as_str());
     let by = MadeBy { provider: plan.provider_id.clone(), model: plan.model.clone() };
     let (mut kept, mut failed): (Vec<ArtifactRef>, Vec<String>) = (Vec::new(), Vec::new());
-    for item in made {
+    for item in made.items {
         let bytes = match item {
             Generated::Bytes(b) => Ok(b),
             Generated::Url(url) => super::fetch::fetch_picture(&media.transport, &media.http, &url, local_base).await,
@@ -245,13 +257,17 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
             Err(why) => failed.push(why),
         }
     }
+    // The provider was asked and answered: the money counts, whatever of it could be kept (a stored picture is not what is charged for).
+    let spent = ticket.settle(made.charged_usd_micro.map(|m| (m, "USD")));
     let line = markers(&kept);
+    let cost = spent.map(|s| format!("\n{s}.")).unwrap_or_default();
     match (kept.len(), failed.first()) {
         (0, Some(why)) => ToolOutput::not_done(&format!("no picture could be kept ({why})"), "try again, or tell the owner"),
         (0, None) => ToolOutput::not_done("the provider gave no picture", "try again, or tell the owner"),
-        (k, None) => ToolOutput::ok(format!("made {}, shown to the owner.\n{line}", plural(k, "image"))),
+        (k, None) => ToolOutput::ok(format!("made {}, shown to the owner.{cost}\n{line}", plural(k, "image"))),
         (k, Some(why)) => {
             let mut out = ToolOutput::partial(&format!("{} of {n} made and shown to the owner", k), &format!("{} failed ({why})", failed.len()), "tell the owner, or ask again for the rest");
+            out.content.push_str(&cost);
             out.content.push('\n');
             out.content.push_str(&line);
             out

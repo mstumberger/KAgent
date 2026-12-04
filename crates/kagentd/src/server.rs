@@ -215,6 +215,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tasks/templates", get(crate::tasks::http::templates))
         .route("/tasks/templates/{id}", post(crate::tasks::http::add_template))
         .route("/tasks/preview", get(crate::tasks::http::preview))
+        .route("/media/budget", get(crate::media::budget::get_budget))
         .route("/skills", get(crate::skills_api::list).post(crate::skills_api::create_skill))
         .route("/skills/rescan", post(crate::skills_api::rescan))
         .route("/skills/{name}", get(crate::skills_api::get_one).put(crate::skills_api::update_skill).delete(crate::skills_api::delete_skill))
