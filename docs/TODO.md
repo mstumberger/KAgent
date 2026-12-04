@@ -36,10 +36,10 @@ first three are done first.
   workers run in their own systemd scopes.
   Built: R1 to R3, the spawn counter, `doctor --self`, the budget test, the setuid walk by inputs, a staggered start, the unit's limits on a click and file reads instead of helper programs (v0.0.3, `specs/footprint.md`); the window (R4) and voice in the daemon (R6) are open.
   Built: R5, every store has a cap and a sweep that keeps to it (the audit log is sealed, never trimmed), local models are let go after idle (keep-alive, the unload told apart from another program's use), and on battery the background work slows down, with the state and a Sweep now button on System (v0.0.3, `specs/footprint.md` section 7). Open: a Settings form for the `footprint` keys; the screen watch asking before it starts on battery; the footprint test's idle CPU row is over because of `rounded.rs`'s per-second window scan (R4).
-- [ ] A Disk page (a usage treemap and the largest files) with an optional, itemised
+- [x] A Disk page (a usage treemap and the largest files) with an optional, itemised
   cleanup: KAgent's own files, system and developer caches, crash dumps, Docker,
   unused models and virtual machines, old large files.
-  Built: the Disk tab of System, the file systems, a usage treemap of the home folder and `health {action: "disk"}`, with the health groups that free space as the cleanup (v0.0.3, `specs/health.md` section 7); the other cleanup groups (developer caches, Docker beyond the commands, models, virtual machines, old large files) are not built.
+  Built: the Disk tab of System, the file systems, a usage treemap of the home folder and `health {action: "disk"}`, with the health groups that free space as the cleanup (v0.0.3, `specs/health.md` section 7); and the five cleanup groups under it (developer caches, Docker and Podman, models, virtual machines listed only, old large files to the trash): listed on the owner's press, ticked item by item, confirmed with the count and the total, measured again after (`specs/health.md` sections 7.1 to 7.6). Open: a recording of each CLI's output (the fixtures are from documentation), a real removal on the owner's machine, the Flatpak and snap leftovers as a group.
 
 ## Features
 
