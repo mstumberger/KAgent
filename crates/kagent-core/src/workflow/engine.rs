@@ -180,6 +180,7 @@ impl Engine {
                 return Ok(None);
             }
             let out = f(&mut run);
+            super::attempts::sync_attempts(&mut run, self.now());
             run.parked_until = run.earliest_park();
             run.updated_at = Utc::now();
             if let Err(e) = self.store.save(&run) {
@@ -211,6 +212,8 @@ impl Engine {
                 run.state = RunState::Paused;
                 run.reason = "the daemon restarted".into();
                 run.updated_at = Utc::now();
+                // The workers died with the daemon: their attempts were cut off (workflows.md section 15.2); Continue opens the next.
+                Engine::cut_attempts(&mut run, "restarted", "the daemon restarted", true, Utc::now());
                 if let Err(e) = self.store.save(&run) {
                     tracing::warn!(run = %run.id, "the run could not be saved: {e}");
                 }

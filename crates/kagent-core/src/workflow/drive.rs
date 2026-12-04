@@ -44,7 +44,7 @@ impl Engine {
                 RunState::Planning => match self.plan_phase(id, &cancel).await {
                     Ok(()) => {}
                     Err(Stop::Interrupted) => return,
-                    Err(Stop::Failed(why)) => {
+                    Err(Stop::Failed(why) | Stop::Transient(why)) => {
                         self.end_run(id, RunState::Failed, &why, &cancel);
                         return;
                     }

@@ -29,6 +29,9 @@ impl Engine {
                     w.usage.add(&reported);
                     w.model = reported.model.clone().or(w.model.take());
                 }
+                if let Some(a) = t.attempts.last_mut().filter(|a| a.ended_at.is_none()) {
+                    a.usage.add(&reported);
+                }
             }
         });
     }
@@ -43,6 +46,9 @@ impl Engine {
                 t.usage.add_seconds(seconds);
                 if let Some(w) = t.workers.iter_mut().find(|w| w.session == session) {
                     w.usage.add_seconds(seconds);
+                }
+                if let Some(a) = t.attempts.last_mut().filter(|a| a.ended_at.is_none()) {
+                    a.usage.add_seconds(seconds);
                 }
             }
         });

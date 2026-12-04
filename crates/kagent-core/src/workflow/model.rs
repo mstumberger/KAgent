@@ -4,6 +4,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::attempts::Attempt;
 use super::definition::Definition;
 use super::usage::Totals;
 
@@ -157,6 +158,9 @@ pub struct WorkerRecord {
     /// What this worker used (workflows.md section 14).
     #[serde(default)]
     pub usage: Totals,
+    /// The attempt of the task it belongs to (section 15.1); 0 in a run written before attempts.
+    #[serde(default)]
+    pub attempt: u32,
     /// The model of its last answer, when it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -295,6 +299,12 @@ pub struct Task {
     /// What every worker of the task used, all attempts (workflows.md section 14).
     #[serde(default)]
     pub usage: Totals,
+    /// The tries at the task (section 15.1).
+    #[serde(default)]
+    pub attempts: Vec<Attempt>,
+    /// New attempts the engine started by itself since the owner last decided (at most one, section 15.2).
+    #[serde(default)]
+    pub auto_retries: u32,
 }
 
 impl Task {
@@ -324,6 +334,8 @@ impl Task {
             started_at: None,
             ended_at: None,
             usage: Totals::default(),
+            attempts: Vec::new(),
+            auto_retries: 0,
         }
     }
 

@@ -1,6 +1,7 @@
 //! Workflows (workflows.md): the definitions, the states of a run, the plan and verdict parsers, and (further down) the engine
 //! that runs a run with KAgent's own subagents.
 
+pub mod attempts;
 mod coder;
 mod count;
 mod control;
