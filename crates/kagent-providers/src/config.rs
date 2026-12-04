@@ -113,6 +113,9 @@ pub struct Template {
     /// The kind of quota endpoint this provider has (usage.md section 15.1): a name, never a URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota: Option<crate::usage::quota::QuotaKind>,
+    /// What a call of a media model costs, by model id (media.md section 8.1). A field of the template; no shipped template has a value.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub media_prices: BTreeMap<String, crate::price::Price>,
 }
 
 /// A user-added provider (providers.json).

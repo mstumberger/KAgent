@@ -201,10 +201,10 @@ async fn a_cloud_call_names_the_provider_and_the_model_asks_once_and_a_local_one
     let tool = CreateImage::new(cloud.cell.clone());
     let input = json!({"prompt": "a lighthouse at dusk", "n": 2});
     let a = tool.assess(&input);
-    assert!(a.summary.contains("2 pictures with flux (Pictures)") && a.summary.contains("about $0.08") && a.summary.contains("the prompt goes to Pictures") && a.summary.contains("a lighthouse at dusk"), "{}", a.summary);
+    assert!(a.summary.contains("2 pictures with flux (Pictures)") && a.summary.contains("estimated 0.08 USD for 2 pictures") && a.summary.contains("the prompt goes to Pictures") && a.summary.contains("a lighthouse at dusk"), "{}", a.summary);
     assert!(a.ask_first && a.needs_approval && !a.read_only);
     let preview = tool.preview(&input, &ctx(&cloud)).await.unwrap();
-    assert!(preview.contains("Provider: Pictures (custom)") && preview.contains("Model: flux") && preview.contains("about $0.08") && preview.contains("a lighthouse at dusk"), "{preview}");
+    assert!(preview.contains("Provider: Pictures (custom)") && preview.contains("Model: flux") && preview.contains("Estimate: estimated 0.08 USD for 2 pictures.") && preview.contains("a lighthouse at dusk"), "{preview}");
     // The first call in a conversation asks, in the default mode and in trusted mode; "for this conversation" covers the next one.
     for mode in [PermissionMode::Ask, PermissionMode::Trusted] {
         let engine = PermissionEngine::new(mode, vec![]);
@@ -234,4 +234,30 @@ async fn a_stopped_call_does_nothing_and_says_so() {
     c.cancel.cancel();
     let out = CreateImage::new(r.cell.clone()).call(json!({"prompt": "x"}), c).await.unwrap();
     assert!(out.is_error && out.content.contains("the owner stopped the call"), "{}", out.content);
+}
+
+#[tokio::test]
+async fn the_price_of_a_model_gives_the_estimate_on_the_card_and_an_unknown_one_says_so() {
+    use kagent_providers::price::{Price, Unit};
+    // A local model with no price of the owner's is free: no word about money. With one of his it is an estimate, rounded up.
+    let r = rig().await;
+    let tool = CreateImage::new(r.cell.clone());
+    let a = tool.assess(&json!({"prompt": "x", "n": 2}));
+    assert!(!a.summary.contains("USD") && !a.summary.contains("unknown") && !a.needs_approval, "{}", a.summary);
+    r.media.providers.update("custom", |p| p.models.iter_mut().find(|m| m.id == "flux").unwrap().capabilities.price = Some(Price::new(Unit::Megapixel, "0.10", "EUR").unwrap())).unwrap();
+    let a = tool.assess(&json!({"prompt": "x"}));
+    assert!(a.summary.contains("estimated 0.104858 EUR (assuming 1024x1024) for 1 picture") && !a.needs_approval, "{}", a.summary);
+    let a = tool.assess(&json!({"prompt": "x", "size": "512x512", "n": 4}));
+    assert!(a.summary.contains("estimated 0.104858 EUR for 4 pictures") && !a.summary.contains("assuming"), "{}", a.summary);
+    // A cloud model takes the price of its list (USD per picture); without one the price is unknown, never 0.
+    let cloud = rig_at(Some("https://api.example.com/v1".into()), "sk-test-0123456789", Arc::new(Unchecked)).await;
+    let tool = CreateImage::new(cloud.cell.clone());
+    assert!(tool.assess(&json!({"prompt": "x", "n": 3})).summary.contains("estimated 0.12 USD for 3 pictures"));
+    cloud.media.providers.update("custom", |p| p.models.iter_mut().find(|m| m.id == "flux").unwrap().details = None).unwrap();
+    let a = tool.assess(&json!({"prompt": "x", "n": 3}));
+    assert!(a.summary.contains(", price unknown;") && !a.summary.contains("0.00") && a.ask_first, "{}", a.summary);
+    assert!(tool.preview(&json!({"prompt": "x"}), &ctx(&cloud)).await.unwrap().contains("Estimate: price unknown (no price is set for it)."));
+    // A price in a unit the tool cannot use is price unknown too.
+    cloud.media.providers.update("custom", |p| p.models.iter_mut().find(|m| m.id == "flux").unwrap().capabilities.price = Some(Price::new(Unit::Second, "0.01", "USD").unwrap())).unwrap();
+    assert!(tool.preview(&json!({"prompt": "x"}), &ctx(&cloud)).await.unwrap().contains("price unknown (its price is per second of audio, which create_image cannot use)"));
 }
