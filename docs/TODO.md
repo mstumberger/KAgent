@@ -256,10 +256,20 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   the owner's Continue opens the next (a restarted run still never continues by itself, 3.5);
   `POST /api/runs/:id/tasks/:task/retry` (owner only) reopens a failed run and unblocks the
   dependents; a worktree task goes on in its own branch and folder.
-- [ ] H3 Checks the engine runs itself: a definition names the project's check commands (the
+- [x] H3 Checks the engine runs itself: a definition names the project's check commands (the
   owner writes them); the engine runs them in the task's worktree after each round, in the
   sandbox when one is available, and records command, exit status and output as facts for the
   reviewer and the stack report; a failing check goes back to the implementer.
+  Built: `workflows.md` section 16; `checks` on a definition (argv lists, never root or destructive,
+  no secret variable); approved once per project by the exact command's hash in
+  `<config>/check-approvals.json` (protected, never read from a project), a run with an unapproved
+  command waits in `awaiting_checks` with a card, an unattended start is refused; the engine runs
+  them after each implementer round with no shell, stdin closed, its own process group, a
+  scrubbed environment, a time limit, Stop and Stop all, head and tail of the output; a required
+  failure goes back as a finding within the round cap; facts for the reviewer (fenced), the
+  attempt, the report and the stack; approvals listed and revoked on Settings -> Workflows.
+  Not built: the sandbox (H9: checks run unsandboxed as the owner until then); a check cannot
+  stop a worker from changing what an approved command does (it is reported, not refused).
 - [ ] H4 A budget per run and task, and a stall limit: at most N requests, tokens and minutes,
   checked before each request outside the model; notices at 70 % and 90 %; at the limit, or
   after N minutes without a tool call or a file change, the task waits for the owner (raise,
