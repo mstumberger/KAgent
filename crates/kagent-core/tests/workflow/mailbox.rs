@@ -133,9 +133,9 @@ async fn messages_have_ids_receipts_limits_and_a_prefix_nobody_can_forge() {
     let err = w.engine.send_message(&id, "T1", Some("q9"), "one too many").unwrap_err();
     assert!(err.to_string().contains("8 messages waiting"), "{err}");
     assert!(w.run(&id).messages.iter().filter(|m| m.state == Delivery::Queued).count() == 8);
-    // Without an idle moment for the expiry time they expire, and room is free again.
-    w.engine.set_config(EngineConfig { ask_wait: Duration::from_millis(1), ..Default::default() });
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    // Without an idle moment for the expiry time (30 minutes on the engine's clock) they expire, and room is free again; the new
+    // message is not expired by the same flush.
+    w.at("10:30:01");
     w.engine.send_message(&id, "T1", Some("fresh"), "after the expiry").unwrap();
     let run = w.run(&id);
     assert_eq!(run.messages.iter().filter(|m| m.state == Delivery::Expired).count(), 8);
