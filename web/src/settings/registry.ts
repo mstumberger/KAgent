@@ -218,7 +218,7 @@ export const SECTIONS: Section[] = [
     id: "coders",
     title: "Coding agents",
     group: "Agent capabilities",
-    description: "Claude Code, Antigravity and OpenCode as workers for a programming job: which are installed, what a run may do, and for how long.",
+    description: "Claude Code, Antigravity, OpenCode and Codex as workers for a programming job: which are installed, the profiles (yours too), what a run may do, and for how long.",
     keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement"],
     icon: "terminal",
     component: Coders,

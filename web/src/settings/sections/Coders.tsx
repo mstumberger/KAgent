@@ -1,13 +1,15 @@
 // Coding agents (coders.md section 5): each tool with its state (installed with its version, not installed with the link to
-// install it, not supported, Codex as coming with S36), the shipped profiles, and the time limit, the start cap and the binaries.
-// There is no switch here that skips a tool's own permission checks: that is a profile the owner makes (S36).
+// install it, not supported), the profiles (shipped, read-only, and the owner's own with their editor), and the time limit, the
+// start cap and the binaries. No switch here skips a tool's own permission checks: that is a field of a profile the owner makes
+// and confirms in words (coders.md section 3.1).
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useStore } from "../../store";
 import type { SectionProps } from "../registry";
 import { Badge, EmptyState, Field, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
-import { codersApi, type CoderTestResult, type CoderToolView, type CodersSettings, type CodersView, type ToolStateWord } from "../coders/api";
+import { codersApi, type CoderProfileView, type CoderTestResult, type CoderToolView, type CodersSettings, type CodersView, type ToolStateWord } from "../coders/api";
+import ProfileEditor, { type EditorStart } from "../coders/ProfileEditor";
 import Select from "../Select";
 import "../coders/coders.css";
 
@@ -17,7 +19,6 @@ const WORDS: Record<ToolStateWord, { text: string; tone: "ok" | "neutral" | "war
   installed: { text: "Installed", tone: "ok" },
   not_installed: { text: "Not installed", tone: "neutral" },
   not_supported: { text: "Not supported", tone: "warn" },
-  comes_with_s36: { text: "Comes with S36", tone: "neutral" },
 };
 
 function ToolRow({ tool }: { tool: CoderToolView }) {
@@ -70,7 +71,6 @@ function ToolRow({ tool }: { tool: CoderToolView }) {
             )}
           </>
         )}
-        {tool.state === "comes_with_s36" && <span className="muted">Its adapter and the profiles of your own come with S36.</span>}
       </div>
       <div className="cd-test">
         {tool.state === "installed" && (
@@ -105,6 +105,10 @@ export default function Coders({ title, description }: SectionProps) {
   const [claude, setClaude, claudeDirty] = useDraft(section?.claudeBinary ?? "");
   const [agy, setAgy, agyDirty] = useDraft(section?.agyBinary ?? "");
   const [opencode, setOpencode, opencodeDirty] = useDraft(section?.opencodeBinary ?? "");
+  const [codex, setCodex, codexDirty] = useDraft(section?.codexBinary ?? "");
+  const [editor, setEditor] = useState<EditorStart | null>(null);
+  const [armed, setArmed] = useState("");
+  const [profileError, setProfileError] = useState("");
   const load = useCallback(() => {
     codersApi.list().then(
       (v) => {
@@ -120,12 +124,26 @@ export default function Coders({ title, description }: SectionProps) {
   const timeoutOk = Number.isInteger(Number(timeout)) && Number(timeout) >= 1 && Number(timeout) <= 1440;
   const capOk = Number.isInteger(Number(cap)) && Number(cap) >= 1 && Number(cap) <= 30;
   const binaryOk = (v: string) => v === "" || v.startsWith("/");
-  const dirty = timeoutDirty || capDirty || profileDirty || claudeDirty || agyDirty || opencodeDirty;
-  const valid = timeoutOk && capOk && binaryOk(claude) && binaryOk(agy) && binaryOk(opencode);
+  const dirty = timeoutDirty || capDirty || profileDirty || claudeDirty || agyDirty || opencodeDirty || codexDirty;
+  const valid = timeoutOk && capOk && binaryOk(claude) && binaryOk(agy) && binaryOk(opencode) && binaryOk(codex);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!dirty || !valid) return;
-    void save("coders", { defaultProfile: profile, timeoutMin: Number(timeout), launchesPerMinute: Number(cap), claudeBinary: claude.trim(), agyBinary: agy.trim(), opencodeBinary: opencode.trim() }).then(load);
+    void save("coders", { defaultProfile: profile, timeoutMin: Number(timeout), launchesPerMinute: Number(cap), claudeBinary: claude.trim(), agyBinary: agy.trim(), opencodeBinary: opencode.trim(), codexBinary: codex.trim() }).then(load);
+  };
+  const remove = async (p: CoderProfileView) => {
+    if (armed !== p.name) {
+      setArmed(p.name);
+      return;
+    }
+    setArmed("");
+    setProfileError("");
+    try {
+      await codersApi.remove(p.name);
+      load();
+    } catch (e) {
+      setProfileError(why(e));
+    }
   };
   return (
     <SectionPage title={title} description={description}>
@@ -138,7 +156,7 @@ export default function Coders({ title, description }: SectionProps) {
           ))}
         </div>
       </GroupCard>
-      <GroupCard title="Profiles" description="What a run may do. A run asks you the first time in each conversation, and every time from voice.">
+      <GroupCard title="Profiles" description="What a run may do. A run asks you the first time in each conversation, and every time from voice. The shipped profiles cannot be changed: duplicate one to make your own.">
         {view && view.profiles.length === 0 && <EmptyState title="No profile" hint="A tool that is not installed has no profile here." />}
         {view && view.profiles.length > 0 && (
           <table className="cd-profiles" aria-label="Coding profiles">
@@ -148,21 +166,65 @@ export default function Coders({ title, description }: SectionProps) {
                 <th>Tool</th>
                 <th>May</th>
                 <th>Description</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {view.profiles.map((p) => (
-                <tr key={p.name} data-profile={p.name}>
+                <tr key={p.name} data-profile={p.name} data-source={p.source}>
                   <td>
-                    {p.name} {p.builtIn && <Badge tone="neutral">built-in</Badge>}
+                    {p.name} {p.builtIn ? <Badge tone="neutral">built-in</Badge> : <Badge tone="accent">yours</Badge>} {p.skipPermissions && <Badge tone="bad">skips the tool's checks</Badge>}
                   </td>
                   <td>{p.tool}</td>
                   <td>{p.mode === "plan" ? "read and answer" : "edit files, run tests"}</td>
                   <td>{p.description}</td>
+                  <td>
+                    <div className="cd-actions">
+                      {!p.builtIn && (
+                        <button type="button" aria-label={`Edit ${p.name}`} onClick={() => setEditor({ kind: "edit", from: p })}>
+                          Edit
+                        </button>
+                      )}
+                      <button type="button" aria-label={`Duplicate ${p.name}`} onClick={() => setEditor({ kind: "copy", from: p })}>
+                        Duplicate
+                      </button>
+                      {!p.builtIn && (
+                        <button type="button" aria-label={`Delete ${p.name}`} data-armed={String(armed === p.name)} onClick={() => void remove(p)} onBlur={() => setArmed("")}>
+                          {armed === p.name ? "Really delete" : "Delete"}
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        )}
+        {profileError && <p className="sb-error" role="alert" data-error="delete">{profileError}</p>}
+        {view?.invalid.map((i) => (
+          <p key={i.file} className="cd-invalid" data-invalid={i.file}>
+            {i.file} is not used: {i.reason}
+          </p>
+        ))}
+        {view && !editor && (
+          <div className="row">
+            <button type="button" onClick={() => setEditor({ kind: "new" })}>
+              New profile
+            </button>
+          </div>
+        )}
+        {view && editor && (
+          <ProfileEditor
+            key={`${editor.kind}:${editor.from?.name ?? ""}`}
+            view={view}
+            start={editor}
+            onDone={(changed) => {
+              setEditor(null);
+              if (changed) load();
+            }}
+          />
         )}
       </GroupCard>
       <GroupCard title="Limits" description="One form for the rows below. A run that goes on longer than the time limit is stopped and reported as failed.">
@@ -191,6 +253,9 @@ export default function Coders({ title, description }: SectionProps) {
             </Field>
             <Field label="OpenCode binary" hint="Empty: opencode on PATH.">
               <input type="text" aria-label="OpenCode binary" value={opencode} disabled={!settings} onChange={(e) => setOpencode(e.target.value)} />
+            </Field>
+            <Field label="Codex binary" hint="Empty: codex on PATH. The path belongs to the tool, never to a profile.">
+              <input type="text" aria-label="Codex binary" value={codex} disabled={!settings} onChange={(e) => setCodex(e.target.value)} />
             </Field>
           </div>
           <div className="row">
