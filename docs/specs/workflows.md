@@ -3,7 +3,8 @@
 Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
 `coders.md` section 12), W6 (Settings -> Workflows and schedules, section 12) and W5 (park and continue after a usage limit, a worktree
 per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14), H2 (attempts and a new attempt for a failed
-task, section 15) and H3 (checks the engine runs itself, approved once per project, section 16).
+task, section 15), H3 (checks the engine runs itself, approved once per project, section 16) and H4 (a budget and a stall limit per run
+and task, section 17).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -896,3 +897,192 @@ output caps; the changed script fact; a required failure goes back to the implem
 does not; results in the reviewer's brief (fenced), the attempt, the report and the stack; revoke and the run-time re-check; the definition's
 validator and emitter round trip; the protected file; no surface of the agent approves (the `settings` tool, the workflow tools, the agent API,
 MCP). Web: the form's checks, the approval card, the results, the approvals list with Revoke, dark, light and 700 px.
+
+## 17. A budget and a stall limit per run and task (H4, v0.0.3)
+
+A run must not spend without end or hang unnoticed. A definition may give a **budget** (at most so many requests, tokens and minutes) to the run
+and to each task, and a **stall limit** (no progress for so long). The check is made by the engine, **before** each model request of a worker,
+outside the model: it is code, not a line of a prompt. A task that reaches a limit **waits for the owner**; nothing raises a budget, changes a
+model or continues the task but the owner.
+
+### 17.1 Units, and what is counted
+
+- **Units are requests, tokens and minutes.** There is no price list and no money budget (`usage.md` section 9): a cost is never made from tokens.
+- **A request** is what H1 counts (14.1): one answer of a model in a subagent's loop, or for a coder what the tool counts as a turn. **Tokens**
+  are input plus output tokens as reported (a coder's cached input is not added). **Minutes** are the wall time the workers of the holder ran
+  (14.1: the time a worker ran, not the time it queued); workers that run at the same time add up. The numbers are the ones of H1, so the page
+  shows what the engine enforces.
+- **Holders.** The **run** (every worker, the planner's too), a **task** (every worker of it, every attempt and role: a new attempt does not
+  start a new count, so an automatic or a manual retry never makes room by itself).
+
+### 17.2 The definition
+
+```yaml
+budget:
+  run:   {requests: 400, tokens: 2000000, minutes: 120}
+  task:  {requests: 60,  tokens: 300000,  minutes: 30}      # the default of every task
+  stall: {minutes: 15, requests: 25, repeats: 8}             # 17.7; none unless given
+steps:
+  - id: review
+    role: reviewer
+    budget: {requests: 20}                                   # replaces the task default for what a reviewer asks
+```
+
+- Every field is optional; **no limit set means no limit** (what a definition without `budget` does today, and so do all shipped ones). A set
+  number is a whole number: `requests` 1 to 1000000, `tokens` 1 to 1000000000000, `minutes` 1 to 100000, `stall.minutes` 1 to 1440,
+  `stall.requests` 1 to 1000, `stall.repeats` 2 to 100. Types are `deny_unknown_fields`; an error names the field ("budget.task.requests: 1 to
+  1000000, not 0"). `budget` on the orchestrator step is refused (it has no worker). `{}` is the same as no limit.
+- **The limit that applies.** For the run: the owner's raise (17.6), else `budget.run`. For a request of a worker of role R in a task: the
+  owner's raise for the task, else the `budget` of R's step, else `budget.task`, **unit by unit**. A step `budget` only changes what the workers
+  of that role are checked against; the count is the task's whole (17.1). The planner has no task: its requests are checked against the run, and
+  against the `budget` of the planner step when it has one, counted from the planner's own usage; `budget.task` does not apply to it.
+- Owner-only like the rest of a definition (12.1): no tool, no agent route and no setting writes it. The form of Settings -> Workflows keeps
+  it when the owner saves (it is part of the definition) and shows it; the file is where it is set.
+- A raise (17.6) is **stored on the run** (`Run.raised`), never written back into the definition.
+
+### 17.3 The check before each request
+
+A gate in the loop of a worker (`Agent::set_request_gate`, called at the top of each pass of the loop in `agent/mod.rs`, before the request is
+built, so also before a retry after a full context and before a fallback): the engine answers "go" or a refusal. Order: the run's units, then the task's;
+in each, requests, tokens, minutes; the first that is at its limit refuses.
+
+| Unit | A request is refused when | Exactness |
+|---|---|---|
+| requests | requests used **plus those in flight** of the holder have reached the limit | exact: the request that would be number limit + 1 is not sent. The requests in flight are counted (reserved before they are sent), so two tasks of one run cannot both take the last one |
+| minutes | the seconds used (workers that ended, plus the workers running now, read from the engine's clock) have reached `minutes * 60` | exact at every request; a request that is already running is not cut (it has its own 300 s limit, 15.2) |
+| tokens | the tokens used have reached the limit | **not exact, by nature**: the size of the next answer is unknown, so the check cannot keep the sum under the limit. The answer that crosses it is kept, and the **overshoot is recorded** (`Run.over`: holder, unit, used, limit) and shown ("tokens: 312000 of 300000, the last answer passed the limit"); it is never hidden or cut from the numbers |
+
+- A refused request is **not sent**: the provider is not called (a test counts the calls of the scripted model). The turn of the worker ends with
+  the error `budget: ...`; the engine does not read that text: it holds the refusal it made (the holder, the unit, the numbers) and the task parks (17.5).
+- **Not covered**, plainly: requests a worker's session makes outside its loop (a compaction summary, an image description, a title: 14.1 counts
+  them in `usage.sqlite` only) are neither counted nor refused. A worker whose answers report **no tokens** is not limited by tokens (the page
+  says "tokens not reported"); requests and minutes still hold. The limit of a run does not look at the planner's request that is in flight when
+  a task reaches it.
+- **The planner** has no task to park and nothing to lose: at its limit the run **fails** with the budget text ("stopped at its budget: requests,
+  used 5 of 5") and starting it again is cheap (as a limit of a provider, 13.1).
+- A limit that is **already reached** when a task starts parks it at its first request (a coder: before it starts), so a run budget "parks every task
+  that would make a request": the running ones at their next request, the waiting ones when they start.
+
+### 17.4 A coding agent
+
+A coder makes its own requests inside its tool, so nothing can be refused before they are sent. What is done, and what is not:
+
+- **Minutes: stopped on time.** The run's driver has one timer (13.3); when a worker of the run is a coder with a minutes limit, the driver also
+  wakes at the moment the limit would be reached (the earliest of the run's and the task's, from the seconds used and the engine's clock, in
+  pieces of at most `park_chunk`, the clock read again each time) and stops the coder through the **existing stop path** (`Agent::cancel_child`:
+  the run is cancelled, the process group is killed). No timer is made per worker.
+- **Requests and tokens: checked after the fact, per streamed event.** The adapter's stream says what the tool did as it goes: each turn
+  (Claude Code: an assistant message; OpenCode: a `step_finish`) and the tokens of a step (OpenCode). The feed passes the running sums to the
+  engine (`Agent::coder_streamed`); the engine adds what the holders used **before this worker** and stops the coder when a limit is **reached**
+  (`>=`, as for a subagent: the next request would be beyond it). The event that shows the limit was already made by the tool: a coder can pass a
+  limit by what one event carries, and the page says so ("stopped at its budget: 41 of 40 requests"; the overshoot is in `Run.over`).
+- **What cannot be stopped.** Claude Code reports its tokens only in its final `result` line, so a **token** budget does not stop it in flight (it
+  is only seen when the run ends: the overshoot is recorded and the next worker of the task is refused at its first request, so the task parks there); Antigravity reports no counts at all, so only
+  minutes (and the stall limit) apply to it. A request the tool has sent cannot be recalled. A coder that is stopped never sends its end report: the
+  engine adds the streamed sums it has to the usage of the holders ("as streamed", the tool's own total never came).
+- A coder's numbers are untrusted data (14.3): the sums are range-checked as H1 does before they are compared, and a refused value is not
+  a reason to stop a coder (it counts as not reported).
+
+### 17.5 At the limit: the task waits for the owner
+
+- The task goes to the state `parked` (13.2) with `park.hold = {kind: "budget", scope: "task" | "run", unit, used, limit, over}` and the reason
+  **`budget: <unit>, used N of M`** (a task) or `budget: <unit> of the whole run, used N of M` (the run's). Minutes are shown in minutes. There
+  is **no wake time and no timer** (`until` empty, `auto: false`: the driver waits on its Notify and the cancel token only, as for a limit with no reset
+  time, 13.2); it never wakes by itself whatever the clock says, and Continue (13.4) is refused for it ("raise the budget, pick another model, or stop").
+- **Parks for budget do not count** toward the three parks of 13.2: `parks` is not raised by them, and a task that has used its three parks for
+  usage limits can still park for a budget (every budget park is the owner's decision, so there is no cap to protect him from). A stalled park
+  (17.7) is the same.
+- The worker's files stay as they are. The run goes on with the tasks that have budget left, and becomes `parked` when nothing else can run, with
+  the reason "waiting for you: <the first hold>". The other tasks that have budget are not touched; a run-level hold parks each task as it asks (17.3).
+- **Restart.** The park and its hold are in `run.json`. A `parked` run stays parked and its driver starts again; a `working` run with a parked task
+  comes back `paused` with the task still parked; Continue of the run starts the driver and the task **still waits** for the owner.
+- **Notice.** One notice (`warn`, key `run:<id>:budget:<task>`) "Run X: task T stopped at its budget: requests, used 40 of 40. Raise it, pick another
+  model, or stop." and the line to the conversation that started the run (13.5). **Unattended runs** (a schedule, Telegram, a task) use the same
+  path: the task parks, one notice goes out, and it waits; nothing retries, nothing raises, nothing is sent again.
+- The report and `workflow_status` say it: "stopped at its budget: 40 of 40 requests" for a task that was dropped or stopped there, and "waiting
+  for the owner: budget: requests, used 40 of 40" while it waits.
+
+### 17.6 The owner's choices (owner-only)
+
+| Choice | Route | What happens |
+|---|---|---|
+| **Raise** | `POST /api/runs/:id/tasks/:task/budget` `{scope: "task" \| "run", requests?, tokens?, minutes?}` | the **new limits** (absolute numbers) are stored on the run (`Run.raised`, per task or for the run); each must be above what is used (400 otherwise, so the task would not park again at once) and within the ranges of 17.2; the scope must be the hold's (409: "this task stopped at the run's budget: raise the run's"). The parked tasks of that scope go back to their stage and the same worker session goes on with "The owner raised your budget. Continue the task you were working on." (a coder starts anew with the prompt that says files may be changed) |
+| **Continue with another model** | `POST /api/runs/:id/tasks/:task/model` `{model, requests?, tokens?, minutes?}` | the open attempt ends with the outcome `budget` ("stopped at its budget: ..., continued with <model>") and **attempt n+1 opens** (H2, 15.1; `auto: false`) with `model` = the ref, so the attempt records the choice; the stage's role (the implementer for implementing and changes, the reviewer for in review) uses the model for the rest of the task (`Task.models`, shown on the page); the new worker is new, never resumed |
+| **Stop** | `POST .../tasks/:task/decision` `{choice: "drop"}` (the task: `dropped`, its dependents `blocked`), or Stop of the run (13.4) | nothing is sent after it; the report says "stopped at its budget" |
+
+- **Another model** needs a model of a **subagent** step: a coder uses the model of its profile (a `kind: coder` step is refused, 409, with that
+  sentence). The ref must be one the owner has configured (the model chooser's list; 400 otherwise) and the reviewer may not become the same as the
+  implementer (workflows.md section 2, 409). Because the count is the task's whole, the new worker would be refused at its first request unless the
+  limit moves: when the hold is a **task** budget the body must carry the raise that clears it as well (409 otherwise: "the new attempt would be
+  refused at its first request: raise the budget with it"); for a hold of the **run** the owner raises the run's first; for a stalled task no raise is needed.
+- **Nothing silent.** No change of model, no raise, no continue happens without one of these routes. There is no tool of the Brain, no
+  route under `/api/agent/*` and no MCP tool for them, and the other surfaces (the `settings` tool, the workflow tools, Telegram, voice, a
+  schedule, the files of the definitions) cannot do it either (section 12.1 style tests per surface: 17.11).
+- Raise and Another model are allowed while the run is `working`, `parked` or `paused` (in a paused run the task is put back to its stage and
+  Continue starts it); 409 for a run that ended.
+
+### 17.7 The stall limit
+
+`budget.stall` (17.2) gives any of: **minutes** without progress, **requests** without progress, **repeats**: the same call so many times in a
+row. **Off unless the definition gives it** (the plan gives no default and no shipped definition has one). A task that is **making progress** is
+never parked by it.
+
+**Progress**, exactly, for a task whose worker is running. The state is the engine's, in memory, for the task, and starts again (clock now, counters 0)
+whenever a new worker of the task starts. A worker that waits for an answer to its `ask` is not judged. Only these are progress:
+
+1. **A commit**: the head of the task's own worktree (`isolation: worktree`) is not the one seen before. The head is read from the files of the
+   repository (no process), when the stall is evaluated. A task without a worktree has no commit signal.
+2. **A new edit**: a call that changes a file (a subagent's `write_file` or `edit_file`; for a coder the calls its adapter says change a file:
+   Edit, Write, MultiEdit, NotebookEdit, patch) whose **tool and input are new** for this worker. The same edit sent again, the classic loop of
+   one failing call, is not progress. (It is cheap to vary an input and costs a real edit: this is why a file change counts and a message does not.)
+3. **A `report_progress` that finishes a step**: the number of `completed` steps is higher than before. Rewording the list or marking a step as in
+   progress is not progress.
+4. **A new call by a worker that cannot change files** (the planner, the reviewer): a call whose tool and input it has not made before.
+
+**Not progress**: a model's text, a request, tokens, a read call by a worker that can change files, the same call again.
+
+**Stalled** when, for a running worker, any of: no progress for `stall.minutes` (engine clock, from the later of the last progress and the
+moment the worker began to run, not queued); `stall.requests` requests were sent since the last progress; or the last `stall.repeats` calls (of
+any kind) were the **same tool with the same input**. It is evaluated before each request (the gate, 17.3: the request is not sent) and by the
+driver's one timer (17.4: no timer per worker; the driver wakes at `last progress + stall.minutes`, only for a run with `stall.minutes`), which stops
+the worker through the stop path; for a coder also when its stream shows the repeats. The task goes to `parked` with
+`hold {kind: "stall", unit: "minutes" | "requests" | "repeats", used, limit}` and the reason `stalled: no progress for N minutes`,
+`stalled: no progress for M requests` or `stalled: the same call K times in a row`; no wake time, no timer, not counted as a park (17.5).
+The owner's **Continue** (13.4) is the choice here: it starts the task again with a worker that is told files may be changed; the clock begins anew
+and the same limit applies. Another model (17.6) and Stop are also open to him.
+
+### 17.8 Shown
+
+`GET /api/runs/:id` carries `raised`, `over`, a task's `park.hold` and `models`, and a computed `budget {run: {limits, used}, tasks: {id:
+{limits, used}}, stall}` (the effective limits of 17.2 and what is used, from the same functions the gate uses, so the page, `workflow_status`
+and the report show what is enforced). The run page: a bar per limit (requests, tokens, minutes) for the run and per task (the bar of the usage
+meter, `UsageRing`'s family), the park with its reason and the three choices, the overshoot lines, and the stall limit; the board: a chip "at its
+budget" on a run and a task that waits. `workflow_status`: "budget: requests 12 of 40, tokens not limited, minutes 3 of 30" per task and for the
+run, and "waiting for the owner: ..." for a hold. The report: a "Budget" line and "stopped at its budget: 40 of 40 requests" per task.
+
+### 17.9 Files
+
+`workflow/budget.rs` (types, ranges, effective limits, the check, the view), `workflow/gate.rs` (the engine's side of the gate: in flight, live
+workers, the coder stream), `workflow/hold.rs` (the park, Raise, Another model), `workflow/stall.rs` (progress and the evaluation),
+`agent/tap.rs` (the gate and the taps), `runs/http.rs` (the two routes), `web/src/views/runs/Budget.tsx`.
+
+### 17.10 Not built, and what is not proven
+
+- The brief's `Budget:` line (agent-loop.md F.1) still says "the limits of your profile": it counts tool calls and the engine's unit is a request,
+  so the line is not filled from this budget.
+- Budgets of a coder are enforced by the stream; Claude Code's tokens and Antigravity's counts cannot stop it in flight (17.4). The stream lines
+  are from documentation and one recorded fixture, not from a live account.
+- A budget across runs (a global one), money, a notice at 70 % and 90 %, an automatic raise or an automatic change of model: not built, on purpose.
+- The progress signals are those the engine has; a worker that edits a file and undoes it with new inputs is progress by definition.
+
+### 17.11 Tests
+
+Core, scripted model, a fake coder stream and an injected clock: each unit refuses the request that would pass it and the provider is not called
+(the scripted model's calls are counted); requests in flight are reserved; the token overshoot is recorded; the run-level budget parks every task
+that asks; a step override and the planner; Raise (task and run, the stored limit, below-used refused, wrong scope refused), Another model (the new
+attempt records the model, the reviewer rule, a coder step refused, the raise needed), Stop (Drop and the run); a restart while parked for budget
+(still parked, no wake, nothing continues it); the clock far past does not wake it; budget parks do not count toward the three; a coder stopped on
+minutes (the driver's timer, the stop path) and on streamed requests and tokens, its streamed sums kept; progress by each signal and a task that is
+progressing not parked; the repeated identical call; the stall by minutes and by requests; no timer without a limit; one notice for an unattended
+run; the definition's parser, emitter round trip and ranges. Daemon: the routes, the refusals per surface (no agent route, no tool, no MCP tool, the
+protected files, the owner's routes refuse an agent token). Web: the bars, the park card and its three choices, the board chip, dark, light and 700 px.
