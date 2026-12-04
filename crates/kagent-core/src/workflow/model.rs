@@ -362,6 +362,12 @@ pub struct Task {
     /// New attempts the engine started by itself since the owner last decided (at most one, section 15.2).
     #[serde(default)]
     pub auto_retries: u32,
+    /// `routine` or `hard` (workflows.md section 19): what picks the implementer's worker when the definition has two.
+    #[serde(default)]
+    pub class: super::class::TaskClass,
+    /// Times the task parked for a usage limit, at a budget and stalled, by the role that was working: never reset (workflows.md section 18.4).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parked: std::collections::BTreeMap<String, super::scorecard::ParkCount>,
 }
 
 impl Task {
@@ -395,6 +401,8 @@ impl Task {
             models: Default::default(),
             resume_line: None,
             auto_retries: 0,
+            class: Default::default(),
+            parked: Default::default(),
         }
     }
 

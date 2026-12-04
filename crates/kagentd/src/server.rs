@@ -278,6 +278,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/tasks/{task}/diff", get(crate::runs::http::task_diff))
         .route("/runs/{id}/questions/{qid}/answer", post(crate::runs::http::post_answer))
         .route("/runs/{id}/checks/approve", post(crate::runs::checks::approve))
+        .route("/scorecard", get(crate::runs::scorecard::get_route))
+        .route("/scorecard/reset", post(crate::runs::scorecard::post_reset))
         .route("/checks/approvals", get(crate::runs::checks::list))
         .route("/checks/approvals/{id}", delete(crate::runs::checks::revoke))
         .route("/tickets", get(crate::tickets::http::get).post(crate::tickets::http::post))

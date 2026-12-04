@@ -57,6 +57,7 @@ async fn a_coder_that_keeps_making_new_edits_is_not_parked_and_one_that_repeats_
     let h = t.park.as_ref().unwrap().hold.as_ref().unwrap();
     assert_eq!((h.kind, h.unit.as_str(), h.used, h.limit), (HoldKind::Stall, "minutes", 1, 1));
     assert_eq!(t.park.as_ref().unwrap().until, None);
+    assert_eq!(t.parked.get("implementer").map(|c| (c.limit, c.budget, c.stall)), Some((0, 0, 1)), "the scorecard counts a stall (18.4)");
 
     // The same edit again is the classic loop of one failing call: no progress.
     let (w, _fake, id, session) = coder_with("{minutes: 1}").await;

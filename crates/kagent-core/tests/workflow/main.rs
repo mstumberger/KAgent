@@ -15,6 +15,7 @@ mod mailbox;
 mod park;
 mod rig;
 mod restart;
+mod scorecard;
 mod worktree;
 mod tools;
 mod usage;

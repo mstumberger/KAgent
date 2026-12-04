@@ -189,6 +189,7 @@ priority of the daemon's own blocking pool, never in a request. It is postponed 
 | `audit.jsonl` | `auditRotateMb`: the file is **sealed** to `audit.<UTC time>.jsonl` and a new one starts whose first record chains to the last hash of the sealed one | nothing is deleted: a sealed file is the audit log and has no retention rule in the specs, so it is kept | all of it; `verify` reads the sealed files and the live one as one chain |
 | `changes/` | none by the sweep | the weekly check's cleanup rows (`health.md` section 7) offer entries older than 180 days to the owner, who confirms | the journal |
 | `alerts.json`, `sentinel/`, `tickets/`, `memory*`, `models/`, `calendar-state.json`, `tasks.json`, `window.json`, `last-kernel`, `heartbeat` | none | | all of it |
+| `scorecard.jsonl` (the scorecard of finished runs, `workflows.md` section 18) | 20 000 rows, kept by the store itself (it drops the oldest and counts them); the sweep never opens it | | all of it: it is the owner's record, emptied only by his Reset |
 | crash dumps of its own | none are written (no panic hook writes a file); the system's dumps are `health.md`'s | | |
 | KAgent's temp files in `/tmp` | the weekly check removes them (`health.md` section 9.3, `own_temp`) | | |
 

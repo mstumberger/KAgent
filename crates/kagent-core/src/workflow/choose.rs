@@ -31,7 +31,7 @@ fn check_raise(run: &Run, task: &str, role: Role, scope: Scope, new: &Limits, li
 }
 
 /// The role whose worker a parked task goes back to.
-fn stage_role(stage: TaskState) -> Role {
+pub(super) fn stage_role(stage: TaskState) -> Role {
     if stage == TaskState::InReview { Role::Reviewer } else { Role::Implementer }
 }
 

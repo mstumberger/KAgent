@@ -10,7 +10,7 @@ fn the_owners_content_survives_a_sweep_with_every_cap_at_its_smallest() {
     let big = 3 * MB as usize;
     let keep = [
         "sessions/s1.jsonl", "sessions/s1.meta.json", "sessions/s1.artifacts/made.png", "sessions/s1.artifacts/a.json", "sessions/s1.images/a.json",
-        "changes/chg_1.json", "changes/chg_1.bak", "audit.jsonl", "audit.20260101T000000Z.jsonl", "alerts.json", "tasks.json", "tickets/T-1.json",
+        "changes/chg_1.json", "changes/chg_1.bak", "audit.jsonl", "audit.20260101T000000Z.jsonl", "alerts.json", "tasks.json", "scorecard.jsonl", "tickets/T-1.json",
         "tracker.sqlite", "usage.sqlite", "markets.sqlite", "net.sqlite", "memory-vectors.json", "calendar-state.json", "window.json", "last-kernel", "heartbeat",
         "models/m.gguf", "browser-profile/Default/Cookies", "browser-profile/Default/Cache/data_0", "sentinel/baseline.json", "sentinel/honeytokens.json",
         "app-profile/Default/Cookies", "app-profile/Local State", "reader-profile/Default/Preferences", "worktrees/w/file",

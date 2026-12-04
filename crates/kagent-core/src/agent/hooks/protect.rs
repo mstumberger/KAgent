@@ -40,7 +40,7 @@ pub fn dirs() -> (PathBuf, PathBuf) {
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
-        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), config.join("mcp.json"), config.join("check-approvals.json")].map(|p| lexical(&p)).to_vec(),
+        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), config.join("mcp.json"), config.join("check-approvals.json")].map(|p| lexical(&p)).to_vec(),
         folders: [config.join("agents"), config.join("workflows")].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
@@ -257,7 +257,7 @@ fn part_changes(part: &str, base: &Path, protected: &Protected) -> bool {
     let operands = || args.iter().copied().filter(|a| !a.starts_with('-'));
     let files = || operands().any(|a| hits(a, base, protected));
     let inplace = args.iter().any(|a| *a == "-i" || a.starts_with("--in-place") || (a.starts_with('-') && a.contains('i')));
-    if any(&["rm", "rmdir", "tee", "ln"]) {
+    if any(&["rm", "rmdir", "tee", "ln", "truncate", "shred"]) {
         files()
     } else if program == "sed" {
         inplace && files()

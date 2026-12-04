@@ -219,3 +219,17 @@ fn the_approvals_of_check_commands_are_protected() {
     assert!(!is_credential(&path));
     assert!(!is_protected("/tmp/project/.kagent/check-approvals.json"), "a file of that name in a project is nothing: it is never read");
 }
+
+/// workflows.md section 18.4: the scorecard is the engine's and the owner's record; the agent may not write or empty it without a card.
+#[test]
+fn the_scorecard_file_is_protected_in_every_written_form() {
+    let f = files();
+    let path = format!("{}/scorecard.jsonl", f.data);
+    for p in [path.clone(), format!("{}/../kagent/scorecard.jsonl", f.data), format!("{}/./scorecard.jsonl", f.data)] {
+        assert!(is_protected(&p), "{p}");
+    }
+    for cmd in [format!("echo '{{}}' > {path}"), format!("rm {path}"), format!("truncate -s 0 {path}"), format!("cd {} && tee scorecard.jsonl", f.data)] {
+        assert!(protected_command(&cmd, None), "{cmd}");
+    }
+    assert!(!is_protected("/tmp/project/scorecard.jsonl"), "a file of that name elsewhere is nothing");
+}
