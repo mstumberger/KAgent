@@ -799,16 +799,16 @@ Do:
 Tests: `specs/coders.md` section 11 (the S35 blocks); `crates/kagent-core/tests/subagents/coder.rs`.
 Check: the standard checks with `web/`, the gated Ollama test and the in-process run (raw replays of "use Claude Code to ..." first: does the local model call `coder_run`?); headless Chrome (scenario S35 item 8); items 5 and 6 are the owner's, or the agent's when the owner allowed real runs.
 
-### S36 - Codex and the profiles of the owner (~1300 lines)
-Spec: `specs/coders.md` (section 1, the `codex` column; section 3, the profile files; sections 5, 6 and 11); `specs/tools.md` section 25 (the `codex-*` names); `specs/api.md` section 6 (`PUT` and `DELETE /api/coders/:name`); `specs/config.md` section 11 (`codexBinary`, the profiles folder); `specs/scenarios.md` S36.
-Read: the files of S35 (`coders/`, `children/external.rs`, `tools/coders.rs`), `crates/kagentd/src/subagents/profiles.rs` (the files of the agent profiles: `parse`, `check`, `render`), `crates/kagent-core/src/agent/hooks/protect.rs` (the `agents` entry of `Protected`), `web/src/settings/sections/Subagents.tsx` (the editor).
-Do:
-- Daemon: `coders/codex.rs` (the argv of each profile and the lines of a run: `thread.started`, `turn.*`, `item.*`, `error`), `coders/profiles.rs` (the files of `<config>/coders`, on the pattern of `subagents/profiles.rs`), `coders/http.rs` (`PUT`, `DELETE`), `coders/settings.rs` (`codexBinary`); `protect.rs` protects `<config>/coders`.
-- Core: `CoderProfile` gets the fields of the owner (`model`, `effort`, `allowedTools`, `args`, `env`, `prompt`) and the refusals of `coders.md` section 3; `tools/coders.rs` describes the `codex-*` profiles.
-- Web: the profiles and their editor on the Coding agents page.
-- Before the adapter: the lines of one real run of each kind, recorded under `crates/kagentd/src/coders/fixtures/` (the owner's, or the agent's with the owner's leave). Without them the fixtures are written from the documentation and say so.
-Tests: `specs/coders.md` section 11 (the S36 block).
-Check: the standard checks with `web/`; headless Chrome (scenario S36 item 6); items 4 and 5 are the owner's.
+### S36 - Codex and the profiles of the owner (built 2026-12-05; the text below is what was built, the spec is `specs/coders.md` sections 1.3 and 3.1)
+Spec: `specs/coders.md` (section 1.3 Codex; section 3.1 the owner's profiles; sections 5, 6 and 11); `specs/token-guard.md` section 1 (the Codex login file); `specs/scenarios.md` S36.
+Read: the files of S35 (`coders/`, `children/external.rs`, `tools/coders.rs`), `crates/kagent-core/src/agent/hooks/protect.rs`, `web/src/settings/sections/Coders.tsx`, and `plans/facts-codex-cli.md` (local; the only source of the adapter).
+Built:
+- Daemon: `coders/codex.rs` (the argv of each mode and the tolerant reading of the stream), `coders/lines.rs` (a bounded line reader for every tool: 1 MiB), `coders/owner.rs` (the profile files `<config>/coders/<name>.json`, the fixed flag and environment tables, the checks), `coders/owner_http.rs` (`PUT`, `DELETE`, where a profile is used), `coders/settings.rs` (`codexBinary`); `protect.rs` protects `<config>/coders` and lists `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) as a credential file.
+- Core: `CoderTool::Codex` only. The profile's flags and environment are kept in the daemon and applied where the command is made (`runner::prepare`), so `CoderProfile` did not grow.
+- Web: the tools found, the profiles with Duplicate, Edit and Delete and the editor (`settings/coders/ProfileEditor.tsx`).
+- No real run of Codex: it is not installed on the build machine; the fixtures are `from source, not recorded` (scenario S36 item 4 is the owner's).
+Tests: `specs/coders.md` section 11 (the S36 blocks).
+Check: the standard checks with `web/`; `scripts/test-coders-web.py` (scenario S36 item 3).
 
 ### S37 - History, resume and the terminal (~1500 lines)
 Spec: `specs/coders.md` section 7; `specs/tools.md` section 25 (`coder_sessions`, `resume`); `specs/api.md` section 6 (`POST /api/coders/terminal`); `specs/config.md` section 11 (`coder.resume`); `specs/scenarios.md` S37.
@@ -4125,7 +4125,7 @@ Follow-up after phase 4
 
 Phase 5 (planned 2026-11-27; S35 built on v0.0.3 with Antigravity and OpenCode and the coder step W4; the order is the dependency order)
 - [x] S35 coding agents: runs and Claude Code, with Antigravity and OpenCode on the same runner (`specs/coders.md` sections 0 to 6, 10 to 13; items 0 to 4 and 8 checked, items 5, 6 and 9 are the owner's, with the real tools; section E, 2026-11-28)
-- [ ] S36 Codex and the profiles of the owner
+- [x] S36 Codex and the profiles of the owner (the adapter on fixtures from the facts file, not recorded; the owner's profiles as JSON files made from fixed tables; items 0 to 3 automatic, items 4 and 5 are the owner's: no real run of Codex; section E, 2026-12-05)
 - [ ] S37 history, resume and the terminal
 - [ ] S38 worktree, review and notifications
 - [ ] S39 automation: scheduled coder runs
@@ -5110,3 +5110,51 @@ Six commits. Decisions:
   `test-providers-web.py` 135 -> 135, `test-shell-web.py` 133 -> 133, the new `test-skills-web.py` 37, `test-tickets-web.py` 87 of 89 (the two failing
   checks expect Runs right after Tickets in the sidebar; Time sits there since the time tracker: older than this work, not changed here); fresh build in
   its own folder, ports 18902 and 9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean; nothing listened on 7878 before or after.
+
+### 2026-12-05 - S36: Codex as a coding agent and the owner's coder profiles; and a project's rule covers the workflow runs (`specs/coders.md` sections 1.3 and 3.1, `specs/routes.md` 12.11, `specs/token-guard.md`, `api.md`, `config.md`; facts `plans/facts-codex-cli.md`, local; security work)
+
+Six commits. Part 0 (security): the open door of 12.11, `workflow_status` by run id or for every run, and the questions and report of a run reaching the
+conversation that started it, is closed with the SAME decision (`ContentRules::may_receive`), no second copy.
+
+- **Where it is asked** (`workflow/visible.rs`): the engine holds the daemon's `ContentRules`; `may_receive_run(session, project)`, `run_for`, `list_for`,
+  `origin_hears(origin, project)`. A run belongs to its project folder. `workflow_status` (a run by id, the list with or without a project of the conversation,
+  the scorecard), `workflow_stop` and `workflow_answer` answer for a withheld run as for one that does not exist (same branch, same words, nothing is stopped
+  or answered). A rig with no rules installed restricts nothing; the daemon always installs them.
+- **A run started from another project's conversation** (decision, from the rule's intent): refused at the start with a sentence when the run's project is not the
+  conversation's and its rule does not allow the conversation's models (`workflow_run`). Besides, at delivery the same decision is asked again for the origin
+  session (its own project folder, else the scope of its last turn; none recorded means no model that resolves, so no): a worker's question then goes to the owner
+  at once as a card, and the "needs you" and "ended" notices and the report go to the owner only. This covers a run started from the owner's page with a session.
+- **The scorecard**: rows are not changed; a row is left out when its run is known and its project is withheld; a row of a run that is gone cannot be attributed and stays
+  (counts and names of workers and models only). The labels of a comparison (H10) never reach the Brain: candidates are excluded from its scorecard text.
+- **Not covered, still**: the time tool's names, `list_changes` summaries, the screen and `ui snapshot`, the file tools and the shell. The rule card's "not covered"
+  list lost the workflow entry; its "also follows the rule" line names the runs.
+- **Mutation check** (`may_receive` always yes): 7 of the 8 new tests fail (the eighth is the one where a turn reads its own project's runs, which must pass).
+- **The Codex adapter** (`coders/codex.rs`, from the facts file only): `codex exec --json --sandbox <read-only|workspace-write> --ask-for-approval never [--model m] -`,
+  the job on stdin, the project folder as the process's working directory (no `--cd`). `danger-full-access` only for a profile the owner marked `skipPermissions` with his
+  sentence; never `--yolo`, `--approve-for-me`, `-c`, `--profile`, `--add-dir`, never `--skip-git-repo-check` unless the owner's profile carries it. Probe: `codex exec --help`
+  must print `--json --sandbox --ask-for-approval --model`. The stream is read tolerantly: unknown events and fields are counted, a missing field is not reported (never 0),
+  a line that is not JSON is plain text, a line over 1 MiB is dropped whole (`coders/lines.rs`, for every tool: the old reader had no limit), `turn.completed` is the run's
+  verdict and one request, `turn.failed` is a failure with the usage-limit words (the shared reader gives the reset time, or "no reset time known"), the thread id is
+  kept on the run's meta (S37 resumes). Usage: `input_tokens` and `output_tokens` only; the cached, cache-write and reasoning counts are not added (the source does not say whether
+  they are inside), and no cost is shown. Small changes in the shared feed: a call printed twice with one id is one call; a verdict with no text takes the last thing the tool said;
+  the error text of a verdict is redacted too.
+- **Fixtures** (all `from source, not recorded`; the event names are from the documentation, the fields from `exec_events.rs`; the "Try again at 11:59 PM." format is an assumption):
+  `codex-normal`, `codex-work`, `codex-limit`, `codex-limit-later`, `codex-error`, `codex-odd`. A recording replaces them (scenario S36 item 4).
+- **The owner's profiles**: JSON files `<config>/coders/<name>.json` (not `.md`: typed, `deny_unknown_fields`). The fields are a name, a description, the tool, the mode, a model by pattern,
+  flags and environment names from a FIXED table per tool (Claude Code and Antigravity `--effort` with five values, Claude `--strict-mcp-config`, Codex `--skip-git-repo-check` and
+  `--ephemeral` and the names `CODEX_CA_CERTIFICATE` and `RUST_LOG`), and `skipPermissions` with a typed sentence. No free text reaches a command line, there is no binary field, the
+  environment value is the daemon's own. Shipped profiles are read-only; renaming or deleting a profile that a workflow definition, a project rule or `coders.defaultProfile` names is
+  refused with the list. The old text of coders.md (free `args`, `allowedTools`, `prompt`) is replaced by this narrower one: the brief's fixed allowlist wins. `CoderProfile` did not grow:
+  the daemon applies the flags where the command is made.
+- **The agent has no way in**: `<config>/coders` is protected (a card in every mode); `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is a credential file the agent may not read; every
+  `coders.*` key is protected in the `settings` tool and a profile exists only as a file; the agent API and MCP lists are closed and name no profile route; an agent token on the owner's route is refused.
+- **Web**: Codex among the tools, the profiles table with Duplicate, Edit, Delete (two clicks), the editor with checkboxes and radios only for the fixed parts, the skip sentence, what a refused rename
+  or delete says, the Codex binary row; dark, light, 1200x820 and 700x500.
+- **Decisions taken without asking**: `--ask-for-approval never` is required in the help (a version without it is "not supported", never a guess run); no `--cd`; `--skip-git-repo-check` is an
+  option of a profile; JSON files for profiles; skip needs mode edit and is refused in a workflow as before.
+- **Not verified**: a real `codex` (not installed: `which codex` empty, so no flag was compared with its help, no stream recorded), every event shape, the exit code of a failed turn, what a limit
+  message and its time look like, that `read-only` stops a write and `workspace-write` stays in the folder, a real run of any other tool; a real cloud provider for Part 0 (loopback fakes only);
+  `scripts/project_rules_web.py` was edited for the rule card and not run.
+- **Counts** (toolchain 1.95.0, `-D warnings`): `cargo test --workspace` 3250 -> 3282 passed, 0 failed, 3 ignored; `test-coders-web.py` 51 -> 87, `test-runs-web.py` 287 -> 287,
+  `test-shell-web.py` 133 -> 133 on a fresh build in its own folder; `cargo check --release -p kagentd` and `tsc --noEmit` clean. Port 7878 was listening before and after: the owner's own daemon, not
+  touched (the suites use a mocked API on their own ports).
