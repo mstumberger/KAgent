@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { MemoryDraft, MemoryView } from "./client";
 import { memoryApi } from "./client";
 import MemoryEditor from "./MemoryEditor";
-import { TYPE_LABEL, isCandidate, state } from "./shared";
+import { TYPE_LABEL, isCandidate, projectName, state } from "./shared";
 import { ago } from "../skills/shared";
 import { Badge, Confirm } from "../ui";
 
@@ -121,6 +121,20 @@ export default function MemoryDetail({ memory, onChanged, onPatch, report }: Pro
             {updated ? ` (${updated})` : ""}
           </span>
         </div>
+        {memory.project && (
+          <div className="mem-fact">
+            <span className="hint">Project</span>
+            <span className="mem-project" title={memory.project}>
+              {projectName(memory.project)}: written in a conversation of this project, used only where its provider rule allows
+            </span>
+          </div>
+        )}
+        {memory.notEmbedded && (
+          <div className="mem-fact">
+            <span className="hint">Search by meaning</span>
+            <span className="mem-not-embedded">{memory.notEmbedded}</span>
+          </div>
+        )}
         {gone && (
           <div className="mem-fact">
             <span className="hint">Recall</span>

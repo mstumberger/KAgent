@@ -37,6 +37,7 @@ pub(super) fn parse(name: &str, raw: &str, today: NaiveDate) -> Option<Memory> {
         reviewed: true,
         valid_until: None,
         superseded_by: None,
+        project: None,
         modified: None,
         bytes: raw.len() as u64,
     };
@@ -51,6 +52,8 @@ pub(super) fn parse(name: &str, raw: &str, today: NaiveDate) -> Option<Memory> {
             "reviewed" => m.reviewed = value.eq_ignore_ascii_case("true"),
             "validUntil" if core.is_none() => m.valid_until = date(value),
             "supersededBy" if core.is_none() => m.superseded_by = (!value.is_empty()).then(|| value.to_string()),
+            // A core file never carries a project (memory.md section 12.1).
+            "project" if core.is_none() => m.project = (!value.is_empty()).then(|| value.to_string()),
             _ => {}
         }
     }
@@ -76,6 +79,9 @@ pub(super) fn render(m: &Memory) -> String {
         }
         if let Some(by) = &m.superseded_by {
             out.push_str(&format!("supersededBy: {by}\n"));
+        }
+        if let Some(project) = &m.project {
+            out.push_str(&format!("project: {}\n", one_line(project)));
         }
         out.push_str("---\n");
     }
@@ -200,6 +206,7 @@ mod tests {
             let mut m = Memory::sample("note", MemoryType::Feedback, "2026-11-20", description, body);
             m.valid_until = Some(today());
             m.superseded_by = Some("new-note".into());
+            m.project = Some("/home/o/work/acme corp".into());
             let text = render(&m);
             let mut back = parse("note", &text, today()).unwrap();
             back.bytes = m.bytes;

@@ -48,7 +48,7 @@ pub struct MemoryStats {
 pub fn overview(hub: &MemoryHub) -> MemoryOverview {
     let all = hub.all();
     let today = super::today();
-    let view = |m: &Memory| MemoryView::of(m, &hub.store().path(&m.name), true);
+    let view = |m: &Memory| MemoryView { not_embedded: hub.not_embedded(m), ..MemoryView::of(m, &hub.store().path(&m.name), true) };
     MemoryOverview {
         enabled: hub.enabled(),
         core: all.iter().filter(|m| m.is_core()).map(view).collect(),
@@ -126,6 +126,7 @@ pub fn insert(hub: &MemoryHub, body: &Value) -> Result<Memory, HttpError> {
             r#type: type_of(body.get("type").unwrap_or(&Value::Null), None)?,
             body: text(body, "content")?.to_string(),
             source: MemorySource::User,
+            project: None,
         },
         None,
         SaveMode::Create,
