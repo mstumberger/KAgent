@@ -53,7 +53,12 @@ pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let binary = super::probe::find(cfg.binary(profile.tool), adapter.command()).unwrap_or_else(|| PathBuf::from(adapter.command()));
     let deny = [coders.config.clone(), coders.data.clone()];
-    let launch = adapter.launch(&RunSpec { profile, model, run_id,  deny: &deny });
+    let mut launch = adapter.launch(&RunSpec { profile, model, run_id,  deny: &deny });
+    // A profile of the owner: the flags of the tool's fixed table, and the daemon's own value of each name the table allows.
+    if let Some(own) = coders.owner_profile(&profile.name).filter(|o| o.tool == profile.tool) {
+        launch.args = adapter.with_flags(launch.args, own.argv());
+        launch.env.extend(own.env_pairs(|n| std::env::var(n).ok()));
+    }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let systemd_run = crate::appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten();
     let description = format!("KAgent coder {}", run_id.chars().take(8).collect::<String>());

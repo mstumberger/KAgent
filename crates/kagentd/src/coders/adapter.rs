@@ -81,6 +81,12 @@ pub trait Adapter: Send + Sync {
     fn launch(&self, spec: &RunSpec) -> Launch;
     /// A line of stdout: its events. `None`: the line is not one this tool's stream has (plain text).
     fn parse_line(&self, line: &str) -> Option<Vec<Event>>;
+    /// The command with the fixed flags of an owner's profile added (coders.md section 3.1): after the tool's own, before the
+    /// stdin marker a tool puts last.
+    fn with_flags(&self, mut args: Vec<String>, extra: Vec<String>) -> Vec<String> {
+        args.extend(extra);
+        args
+    }
     /// Whether the stream has a line that says how the run ended (Claude Code's `result`); OpenCode's does not: its last text is
     /// the answer of a run that exited 0.
     fn has_result_line(&self) -> bool {
