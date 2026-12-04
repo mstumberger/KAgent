@@ -91,6 +91,16 @@ async fn a_flood_of_output_keeps_head_and_tail_only() {
     assert!(out.tail.ends_with("END\n") && out.tail.len() <= 6000, "{}", &out.tail[out.tail.len().saturating_sub(20)..]);
 }
 
+/// stdout and stderr are one pipe, as on a terminal: the output keeps the order the command wrote it, so the last line on stderr
+/// (a test runner's "test failed") is the last line of the tail.
+#[tokio::test]
+async fn stdout_and_stderr_are_one_stream_in_the_order_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = "[ \"$(readlink /proc/$$/fd/1)\" = \"$(readlink /proc/$$/fd/2)\" ] && echo one pipe || echo two pipes\nfor i in 1 2 3; do echo out$i; echo err$i >&2; done";
+    let out = DirectRunner.run(spec(dir.path(), body, 60), CancellationToken::new()).await;
+    assert_eq!(out.head, "one pipe\nout1\nerr1\nout2\nerr2\nout3\nerr3\n");
+}
+
 #[tokio::test]
 async fn a_program_that_cannot_start_is_no_pass() {
     let dir = tempfile::tempdir().unwrap();

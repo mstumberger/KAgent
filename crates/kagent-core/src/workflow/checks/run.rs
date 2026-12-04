@@ -131,6 +131,26 @@ async fn read_into<R: tokio::io::AsyncRead + Unpin>(mut r: R, cap: Arc<Mutex<Cap
     }
 }
 
+/// Start the check with stdin closed and stdout and stderr on one pipe; the read end of it, and the child.
+fn spawn_with_one_pipe(program: &str, spec: &RunSpec) -> std::io::Result<(tokio::net::unix::pipe::Receiver, tokio::process::Child)> {
+    let (read, write) = std::io::pipe()?;
+    let mut cmd = tokio::process::Command::new(program);
+    cmd.args(&spec.argv[1..])
+        .env_clear()
+        .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .current_dir(&spec.dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(write.try_clone()?))
+        .stderr(Stdio::from(write))
+        .kill_on_drop(true)
+        .process_group(0);
+    let child = cmd.spawn()?;
+    // The command holds the daemon's copies of the write end: they close here, so the pipe ends when the command's group does.
+    drop(cmd);
+    let pipe = tokio::net::unix::pipe::Receiver::from_owned_fd(std::os::fd::OwnedFd::from(read))?;
+    Ok((pipe, child))
+}
+
 #[async_trait]
 impl CheckRunner for DirectRunner {
     async fn run(&self, spec: RunSpec, cancel: CancellationToken) -> RunOutput {
@@ -142,18 +162,11 @@ impl CheckRunner for DirectRunner {
             return out;
         };
         crate::footprint::note_argv(&spec.argv);
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.args(&spec.argv[1..])
-            .env_clear()
-            .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .current_dir(&spec.dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .process_group(0);
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
+        // stdout and stderr share ONE pipe, as on a terminal: the output is kept in the order the command wrote it. Two pipes read
+        // by two readers lost that order: the last lines on stderr (a test runner's "test failed") could land before a pipe's worth
+        // of earlier stdout and fall out of the tail.
+        let (pipe, mut child) = match spawn_with_one_pipe(program, &spec) {
+            Ok(p) => p,
             Err(e) => {
                 out.outcome = Some(CheckOutcome::Error);
                 out.error = format!("it could not start: {e}");
@@ -162,7 +175,7 @@ impl CheckRunner for DirectRunner {
         };
         let pgid = child.id().unwrap_or(0);
         let cap = Arc::new(Mutex::new(Capture::default()));
-        let readers = [child.stdout.take().map(|s| tokio::spawn(read_into(s, cap.clone()))), child.stderr.take().map(|s| tokio::spawn(read_into(s, cap.clone())))];
+        let reader = tokio::spawn(read_into(pipe, cap.clone()));
         let status = tokio::select! {
             s = child.wait() => Some(s),
             _ = tokio::time::sleep(spec.timeout) => { out.outcome = Some(CheckOutcome::TimedOut); None }
@@ -175,12 +188,10 @@ impl CheckRunner for DirectRunner {
         if status.is_none() {
             let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
         }
-        // The pipes close when the group is gone; a process that left the group may hold one: it is not waited for.
-        for r in readers.into_iter().flatten() {
-            let abort = r.abort_handle();
-            if tokio::time::timeout(Duration::from_secs(2), r).await.is_err() {
-                abort.abort();
-            }
+        // The pipe closes when the group is gone; a process that left the group may hold it: it is not waited for.
+        let abort = reader.abort_handle();
+        if tokio::time::timeout(Duration::from_secs(2), reader).await.is_err() {
+            abort.abort();
         }
         out.seconds = started.elapsed().as_secs_f64();
         if let Some(Ok(s)) = status {
