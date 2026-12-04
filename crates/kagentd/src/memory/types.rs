@@ -98,6 +98,8 @@ pub struct NewMemory {
     pub r#type: MemoryType,
     pub body: String,
     pub source: MemorySource,
+    /// The project of the turn that writes it (memory.md section 12.1); none for the owner's own and a capture.
+    pub project: Option<String>,
 }
 
 /// Whether a save may take the name of a memory that exists.
@@ -155,6 +157,12 @@ pub struct MemoryView {
     pub valid_until: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<String>,
+    /// The project folder of the turn that wrote it (memory.md section 12.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Why its vector is not made: a project's rule refuses the embedding model (memory.md section 12.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_embedded: Option<String>,
     /// As stored: the list and the answers of writes carry it, a search does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
@@ -174,6 +182,8 @@ impl MemoryView {
             reviewed: m.reviewed,
             valid_until: m.valid_until.map(|d| d.to_string()),
             superseded_by: m.superseded_by.clone(),
+            project: m.project.clone(),
+            not_embedded: None,
             content: content.then(|| m.body.clone()),
         }
     }

@@ -11,7 +11,7 @@ SECTION = "&view=settings&section=project-rules"
 TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
 NOT_COVERED = [{"what": w, "sends": s} for w, s in [("Web search and web fetch", "the search query to the search engine, the address to the site"), ("MCP servers at an address", "the arguments of their tool calls"),
     ("Telegram", "the messages a conversation sends there"), ("Media tools (create_image, create_audio, transcribe)", "the prompt or the file, to the media provider"), ("The live voice model", "what is said on its socket"),
-    ("The memory store's vectors", "memories saved during a turn of this project, embedded later without a project"), ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter")]]
+    ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter")]]
 BRAIN = f"not sent: project acme allows only local providers; gemini-3.8-flash {HOSTILE} is at Google Gemini (https://generativelanguage.googleapis.com/v1beta)"
 
 

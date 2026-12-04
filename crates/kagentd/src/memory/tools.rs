@@ -110,8 +110,13 @@ fn save_args(input: &Value) -> Result<SaveArgs, String> {
 
 impl SaveArgs {
     fn new(&self) -> NewMemory {
-        NewMemory { name: self.name.clone(), description: self.description.clone(), r#type: self.r#type, body: self.content.clone(), source: MemorySource::Agent }
+        NewMemory { name: self.name.clone(), description: self.description.clone(), r#type: self.r#type, body: self.content.clone(), source: MemorySource::Agent, project: turn_project() }
     }
+}
+
+/// The project of the turn that saves (memory.md section 12.1): its folder made canonical, as the project rules are keyed.
+fn turn_project() -> Option<String> {
+    kagent_core::model::current_project().map(|p| kagent_providers::project_rule::canonical(p.trim()).to_string_lossy().to_string())
 }
 
 const SAVE_DESCRIPTION: &str = "Save one durable fact about the owner or this machine, for later sessions: a \

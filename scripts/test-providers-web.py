@@ -35,6 +35,12 @@ def provider(pid, name, models, api="openai-chat-completions", base="https://x.e
 
 
 MEMORY = {"enabled": True, "core": [], "memories": [], "stats": {"files": 2, "bytes": 100, "unreviewed": 0}}
+# A memory written in a turn of a project whose rule refuses the embedding model (memory.md section 12): its project and its mark; the
+# mark is the daemon's text and is shown as text.
+NOT_EMBEDDED = "not embedded: project acme allows only local providers; the embedding model <b>m</b> is at OpenCode (https://x.example/v1). It is found by words only until an embedding model the rule allows is set."
+RULED = {"name": "acme-build", "description": "how acme builds", "type": "project", "path": "/home/me/.config/kagent/memory/acme-build.md", "bytes": 40,
+         "createdAt": "2026-12-01", "updatedAt": "2026-12-01", "source": "user", "reviewed": True, "project": "/home/me/code/acme", "notEmbedded": NOT_EMBEDDED,
+         "content": "acme builds with make release"}
 
 
 def route(method, path, body):
@@ -251,6 +257,19 @@ async def memory_checks(env, results, theme):
     await page.until("[...document.querySelectorAll('.ui-row .hint')].some(h => h.textContent.includes('are being made again with this model'))", "the stale count after a change of model")
     results[f"{t}: choosing a model saves memory.embeddingModel"] = STATE["settings_puts"] == [{"embeddingModel": "opencode::text-embedding-3-small"}]
     await page.shot(f"memory-{theme}")
+    # A memory of a ruled project: its project on the row and in the detail, and why it has no vector.
+    MEMORY["memories"] = [RULED]
+    STATE["embedding"] = {"model": "opencode::text-embedding-3-small", "known": True, "candidates": cand, "index": {"total": 1, "indexed": 0, "stale": 0, "refused": 1}}
+    await env.open(theme, hash="&view=settings&section=memory", ready=".mem-row")
+    row = await page.js("document.querySelector('.mem-row').textContent")
+    results[f"{t}: a memory of a project shows the project and 'not embedded' on its row"] = "acme" in row and "not embedded" in row
+    results[f"{t}: the embedding row counts the memories a rule keeps from the model"] = await page.js("[...document.querySelectorAll('.ui-row .hint')].some(h => h.textContent.includes('1 not embedded: their project') && h.textContent.includes('found by words'))")
+    await page.js("document.querySelector('.mem-row').click()")
+    await page.until("!!document.querySelector('.mem-not-embedded')", "the detail of the ruled memory")
+    results[f"{t}: the detail names the project, with its folder as the title"] = await page.js("document.querySelector('.mem-project').textContent.startsWith('acme: written in a conversation of this project') && document.querySelector('.mem-project').title === '/home/me/code/acme'")
+    results[f"{t}: the detail says why it is not embedded, as text"] = await page.js("document.querySelector('.mem-not-embedded').textContent") == NOT_EMBEDDED and await page.js("!document.querySelector('.mem-not-embedded b')")
+    await page.shot(f"memory-ruled-{theme}")
+    MEMORY["memories"] = []
 
 
 async def main():

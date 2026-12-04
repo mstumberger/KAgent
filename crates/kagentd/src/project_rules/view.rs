@@ -16,7 +16,6 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
     ("Telegram", "the messages a conversation sends there"),
     ("Media tools (create_image, create_audio, transcribe)", "the prompt or the file, to the media provider"),
     ("The live voice model", "what is said on its socket"),
-    ("The memory store's vectors", "memories saved during a turn of this project, embedded later without a project"),
     ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter"),
 ];
 

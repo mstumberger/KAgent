@@ -37,6 +37,8 @@ use crate::settings::Settings;
 #[cfg(test)]
 mod hub_tests;
 #[cfg(test)]
+mod rule_tests;
+#[cfg(test)]
 mod semantic_tests;
 #[cfg(test)]
 mod tests;
@@ -117,6 +119,9 @@ pub struct Memory {
     pub valid_until: Option<NaiveDate>,
     /// The memory that replaced this one.
     pub superseded_by: Option<String>,
+    /// The project folder (canonical) of the turn that wrote it (memory.md section 12.1): its rule decides where the memory may go.
+    /// None: written outside a project, by the owner, or before memories kept their project.
+    pub project: Option<String>,
     /// When the file was last written. Among memories updated the same day, the one
     /// written last is the newer (memory.md section 2).
     pub modified: Option<DateTime<Utc>>,
@@ -175,6 +180,7 @@ impl Memory {
             reviewed: true,
             valid_until: None,
             superseded_by: None,
+            project: None,
             modified: None,
             bytes: body.len() as u64,
         }
@@ -207,7 +213,7 @@ pub(super) mod testing {
 
     /// A memory the agent writes.
     pub fn new(name: &str, r#type: MemoryType, body: &str) -> NewMemory {
-        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent }
+        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent, project: None }
     }
 
     /// What a tool answers: whether it is an error, and the text.

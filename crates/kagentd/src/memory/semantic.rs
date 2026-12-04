@@ -2,10 +2,11 @@
 //! Settings -> Memory (`memory.embeddingModel`, empty: none, the default), blended into `memory_search` and the search route.
 //! The prompt's recall stays keywords only: a turn pays no latency for it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use kagent_core::model::{is_rule_refusal, CALL_PROJECT, NOT_SENT};
 
 use super::vectors::{IndexStatus, VectorIndex};
 use super::{today, Memory, MemoryHub};
@@ -49,22 +50,51 @@ impl MemoryHub {
 
     /// Make the vectors that are missing or stale for the model in use. A change of model makes every vector stale, and they
     /// are made again here; a failure leaves what is stale as it is and is returned.
+    ///
+    /// A request holds the memories of one project and carries that project (memory.md section 12.2), so the provider layer applies
+    /// the project's rule to it as to a turn's request. A memory the rule refuses is not sent: it is marked, and asked about again at
+    /// the next sync (the start, a save, any change of the settings).
     pub async fn sync_vectors(&self) -> anyhow::Result<usize> {
         let model = self.embedding_model();
         let Some(embedder) = self.embedder.get().filter(|_| !model.is_empty()) else { return Ok(0) };
         let all = self.topics();
         self.vectors.keep_only(&all.iter().map(|m| m.name.clone()).collect::<HashSet<_>>());
+        let mut by_project: BTreeMap<Option<String>, Vec<(String, String, String)>> = BTreeMap::new();
+        for item in self.vectors.needing(&all, &model) {
+            let project = all.iter().find(|m| m.name == item.0).and_then(|m| m.project.clone());
+            by_project.entry(project).or_default().push(item);
+        }
         let mut made = 0;
-        for chunk in self.vectors.needing(&all, &model).chunks(CHUNK) {
-            let texts: Vec<String> = chunk.iter().map(|(_, text, _)| text.clone()).collect();
-            let vectors = embedder.embed(&model, &texts).await?;
-            // The model may have been changed while this ran: what it made is of the model it was asked for, and is stored as such.
-            for ((name, _, hash), vector) in chunk.iter().zip(vectors) {
-                self.vectors.put(name, &model, hash, vector);
-                made += 1;
+        for (project, items) in by_project {
+            for chunk in items.chunks(CHUNK) {
+                let texts: Vec<String> = chunk.iter().map(|(_, text, _)| text.clone()).collect();
+                // Always a scope, none for a memory without a project: a caller's scope never stands in for the memory's.
+                let vectors = match CALL_PROJECT.scope(project.clone(), embedder.embed(&model, &texts)).await {
+                    Ok(vectors) => vectors,
+                    Err(e) if is_rule_refusal(&format!("{e:#}")) => {
+                        let why = not_embedded(&format!("{e:#}"));
+                        tracing::info!("memory vectors: {why}");
+                        for (name, _, hash) in &items {
+                            self.vectors.refuse(name, &model, hash, &why);
+                        }
+                        break;
+                    }
+                    Err(e) => return Err(e),
+                };
+                // The model may have been changed while this ran: what it made is of the model it was asked for, and is stored as such.
+                for ((name, _, hash), vector) in chunk.iter().zip(vectors) {
+                    self.vectors.put(name, &model, hash, vector);
+                    made += 1;
+                }
             }
         }
         Ok(made)
+    }
+
+    /// Why the vector of `m` is not made with the model in use: its project's rule refused that model (memory.md section 12.2).
+    pub fn not_embedded(&self, m: &Memory) -> Option<String> {
+        let model = self.embedding_model();
+        (!model.is_empty()).then(|| self.vectors.refusal(m, &model)).flatten()
     }
 
     /// `sync_vectors` without waiting: after a change of the model, a save, and at the start.
@@ -110,4 +140,13 @@ impl MemoryHub {
         }
         hits
     }
+}
+
+/// The mark of a memory the rule refused, from the provider layer's sentence ("not sent: project acme allows only local providers; m is
+/// at R (url)"): "not embedded: project acme allows only local providers; the embedding model m is at R (url). It is found by words
+/// only until an embedding model the rule allows is set."
+pub fn not_embedded(refusal: &str) -> String {
+    let rest = refusal.find(NOT_SENT).map_or(refusal, |i| &refusal[i + NOT_SENT.len()..]);
+    let rest = if rest.starts_with("project ") { rest.replacen("; ", "; the embedding model ", 1) } else { rest.to_string() };
+    format!("not embedded: {rest}. It is found by words only until an embedding model the rule allows is set.")
 }
