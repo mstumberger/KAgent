@@ -3,8 +3,9 @@ import { useState } from "react";
 import { Badge, GroupCard, Toggle, type BadgeTone } from "../ui";
 import { asJson, mcpApi, type BulkChange, type BulkWhich, type McpServer, type McpTool, type ServerState, type TestResult } from "./api";
 import Bulk from "./Bulk";
+import SignIn from "./SignIn";
 
-const TONE: Record<ServerState, BadgeTone> = { off: "neutral", idle: "neutral", starting: "accent", running: "ok", failed: "bad" };
+const TONE: Record<ServerState, BadgeTone> = { off: "neutral", idle: "neutral", starting: "accent", running: "ok", failed: "bad", "sign-in": "accent" };
 /** What the card says of the change stream (mcp-client.md section 8.7). */
 function streamLine(server: McpServer): string | null {
   switch (server.changeStream) {
@@ -21,7 +22,7 @@ function streamLine(server: McpServer): string | null {
   }
 }
 
-const WORD: Record<ServerState, string> = { off: "off", idle: "stopped", starting: "starting", running: "running", failed: "failed" };
+const WORD: Record<ServerState, string> = { off: "off", idle: "stopped", starting: "starting", running: "running", failed: "failed", "sign-in": "sign in" };
 
 function ToolRow({ server, tool, busy, onChange }: { server: string; tool: McpTool; busy: boolean; onChange: (body: { enabled?: boolean; readOnly?: boolean }) => void }) {
   return (
@@ -67,9 +68,11 @@ interface Props {
   onTool: (tool: string, body: { enabled?: boolean; readOnly?: boolean }) => void;
   onBulkList: (which: BulkWhich) => Promise<BulkChange[]>;
   onBulkApply: (which: BulkWhich) => Promise<void>;
+  /** Read the view again (after a sign-in step). */
+  onChanged?: () => void;
 }
 
-export default function ServerCard({ server, busy, onEnabled, onRestart, onRemove, onTool, onBulkList, onBulkApply }: Props) {
+export default function ServerCard({ server, busy, onEnabled, onRestart, onRemove, onTool, onBulkList, onBulkApply, onChanged }: Props) {
   const [log, setLog] = useState(false);
   const [json, setJson] = useState(false);
   const [copied, setCopied] = useState("");
@@ -129,8 +132,9 @@ export default function ServerCard({ server, busy, onEnabled, onRestart, onRemov
           <>
             <code className="mcp-cmd">{server.url}</code>
             <div className="hint">
-              Headers: {server.headers?.length ? server.headers.map((h) => `${h} <set>`).join(", ") : "none"}.{server.local ? " On my network." : ""}
+              {server.auth === "oauth" ? "Signs in (OAuth). " : ""}Headers: {server.headers?.length ? server.headers.map((h) => `${h} <set>`).join(", ") : "none"}.{server.local ? " On my network." : ""}
             </div>
+            <SignIn server={server} busy={busy} onChanged={onChanged ?? (() => {})} />
             {streamLine(server) && (
               <div className="hint" data-change-stream={server.changeStream}>
                 {streamLine(server)}
@@ -156,7 +160,7 @@ export default function ServerCard({ server, busy, onEnabled, onRestart, onRemov
             {copied && <p className="hint">{copied}</p>}
           </>
         )}
-        {server.error && (
+        {server.error && server.state !== "sign-in" && (
           <p className="mcp-error" role="alert">
             {server.error}
           </p>

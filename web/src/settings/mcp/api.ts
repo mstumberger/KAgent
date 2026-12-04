@@ -1,7 +1,33 @@
 // The MCP servers (mcp-client.md; api.md section 14). The types and the client of Settings -> MCP servers.
 import { api } from "../../api";
 
-export type ServerState = "off" | "idle" | "starting" | "running" | "failed";
+export type ServerState = "off" | "idle" | "starting" | "running" | "failed" | "sign-in";
+
+/** The sign-in of a server at an address (mcp-client.md section 9.2): never a token, never the browser's address. */
+export interface OAuthView {
+  state: "signed-in" | "sign-in" | "waiting";
+  /** Unix seconds: when the access token expires. */
+  until: number | null;
+  /** A refresh token is kept: the token renews itself. */
+  renews: boolean;
+  /** A renewal was refused: "sign in again". */
+  again: boolean;
+  authOrigin: string | null;
+  scopes: string[];
+  /** Unix seconds: when the waiting listener closes. */
+  endsAt: number | null;
+}
+
+/** What the start of a sign-in answers (mcp-client.md section 9.11). */
+export type SignInStep =
+  | { step: "confirm"; sentence: string; mcpOrigin: string; origins: string[]; authOrigin: string; tokenOrigin: string | null; scopes: string[]; localHosts: string[] }
+  | { step: "client"; redirect: string; authOrigin: string }
+  | { step: "browser"; url: string; endsAt: number };
+
+export interface SignInEnd {
+  state: "signed-in" | "failed" | "cancelled" | "timed-out" | "waiting" | "none";
+  error: string | null;
+}
 
 export interface McpTool {
   /** The server's own name of the tool. */
@@ -30,6 +56,10 @@ export interface McpServer {
   /** The header NAMES only: a value is never sent back. */
   headers?: string[];
   local?: boolean;
+  /** `oauth`: the server is signed in to (mcp-client.md section 9). */
+  auth?: "oauth" | "headers";
+  /** The sign-in, for a server signed in to or one that asks for it; null otherwise. */
+  oauth?: OAuthView | null;
   /** The optional GET stream of a server at an address (mcp-client.md section 8.7); null for a program or a server that is not running. */
   changeStream?: "connecting" | "open" | "none" | "ended" | null;
   changeStreamNote?: string | null;
@@ -67,6 +97,8 @@ export interface NewRemote {
   url: string;
   headers: Record<string, string>;
   local: boolean;
+  /** `oauth`: no header rows; the owner signs in after saving. */
+  auth?: "oauth";
 }
 
 export interface TestResult {
@@ -121,6 +153,11 @@ export const mcpApi = {
   remove: (name: string) => api.del<void>(server(name)),
   restart: (name: string) => api.post<{ ok: boolean; error: string | null; view: McpView }>(`${server(name)}/restart`),
   setTool: (name: string, tool: string, body: { enabled?: boolean; readOnly?: boolean }) => api.put<McpView>(`${server(name)}/tools/${encodeURIComponent(tool)}`, body),
+  signInStart: (name: string, approve?: { origins: string[]; local: boolean }) => api.post<SignInStep>(`${server(name)}/oauth/start`, approve ? { approve } : {}),
+  signInClient: (name: string, clientId: string, clientSecret: string) => api.post<{ ok: boolean }>(`${server(name)}/oauth/client`, clientSecret ? { clientId, clientSecret } : { clientId }),
+  signInWait: (name: string, seconds: number) => api.post<SignInEnd>(`${server(name)}/oauth/wait`, { seconds }),
+  signInCancel: (name: string) => api.post<{ cancelled: boolean }>(`${server(name)}/oauth/cancel`),
+  signOut: (name: string) => api.post<McpView>(`${server(name)}/oauth/logout`),
   /** The master switch lives in the settings (`mcp.enabled`). */
   setMaster: (enabled: boolean) => api.put<unknown>("/api/settings", { mcp: { enabled } }),
 };
@@ -183,9 +220,13 @@ export function remoteProblem(name: string, url: string, rows: { name: string; v
 
 /** The entry in the usual shape, with `<token>` in place of every secret (nothing secret is in the view). */
 export function asJson(s: McpServer): string {
+  const headers = Object.fromEntries((s.headers ?? []).map((h) => [h, "<token>"]));
+  // A server signed in to has no secret of its own in the entry: its sign-in is done again where the entry is pasted.
   const entry =
     s.type === "http"
-      ? { type: "http", url: s.url ?? "", headers: Object.fromEntries((s.headers ?? []).map((h) => [h, "<token>"])) }
+      ? s.auth === "oauth" && !s.headers?.length
+        ? { type: "http", url: s.url ?? "" }
+        : { type: "http", url: s.url ?? "", headers }
       : { command: s.command, args: s.args, env: Object.fromEntries(s.env.map((n) => [n, "<token>"])) };
   return JSON.stringify({ mcpServers: { [s.name]: entry } }, null, 2);
 }

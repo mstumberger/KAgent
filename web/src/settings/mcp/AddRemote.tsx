@@ -12,18 +12,20 @@ export default function AddRemote({ busy, serverError, onCancel, onAdd }: { busy
   const [url, setUrl] = useState("");
   const [rows, setRows] = useState<Row[]>([{ name: "Authorization", value: "" }]);
   const [ticked, setTicked] = useState(false);
+  const [oauth, setOauth] = useState(false);
   const [shown, setShown] = useState(false);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
   const forced = isLocalAddress(url);
   const local = ticked || forced;
-  const problem = remoteProblem(name, url, rows);
+  const problem = remoteProblem(name, url, oauth ? [] : rows);
   const body = (): NewRemote => ({
     name,
     type: "http",
     url: url.trim(),
-    headers: Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value])),
+    headers: oauth ? {} : Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value])),
     local,
+    ...(oauth ? { auth: "oauth" as const } : {}),
   });
   const setRow = (i: number, patch: Partial<Row>) => {
     setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -62,6 +64,21 @@ export default function AddRemote({ busy, serverError, onCancel, onAdd }: { busy
         <input className="hk-mono" value={url} aria-label="Server address" placeholder="https://example.com/mcp" onChange={(e) => { setUrl(e.target.value); setResult(null); }} />
         <span className="hint">https:// only (http:// for this computer). A token never goes in the address: use a header.</span>
       </label>
+      <div className="ui-field" role="radiogroup" aria-label="How KAgent signs in">
+        <span className="ui-field-label">Sign-in</span>
+        <label className="chip" style={{ alignSelf: "flex-start" }}>
+          <input type="radio" name="mcp-auth" checked={!oauth} aria-label="A token in a header" onChange={() => { setOauth(false); setResult(null); }} /> A token in a header
+        </label>
+        <label className="chip" style={{ alignSelf: "flex-start" }}>
+          <input type="radio" name="mcp-auth" checked={oauth} aria-label="Sign in with the browser (OAuth)" onChange={() => { setOauth(true); setResult(null); }} /> Sign in with the browser (OAuth)
+        </label>
+        {oauth && (
+          <span className="hint" data-note="oauth">
+            After you save, press Sign in on the server's card. KAgent shows where the server sends you before your browser opens there; the tokens are kept in your keyring, never shown.
+          </span>
+        )}
+      </div>
+      {!oauth && (
       <div className="ui-field">
         <span className="ui-field-label">Headers</span>
         {rows.map((r, i) => (
@@ -80,6 +97,7 @@ export default function AddRemote({ busy, serverError, onCancel, onAdd }: { busy
         </div>
         <span className="hint">The value is kept in a file only you can read and is never shown again.</span>
       </div>
+      )}
       <label className="chip" style={{ alignSelf: "flex-start" }}>
         <input type="checkbox" checked={local} disabled={forced} aria-label="This server is on my network" onChange={(e) => setTicked(e.target.checked)} /> This server is on my network
       </label>

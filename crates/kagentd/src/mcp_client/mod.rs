@@ -8,8 +8,6 @@ pub mod http;
 pub mod http_remote;
 mod http_stream;
 pub mod http_wire;
-// Wired to the routes with the page (mcp-client.md section 9.11); until then the tests use it.
-#[allow(dead_code)]
 pub mod oauth;
 pub mod ops;
 pub mod paste;
