@@ -736,6 +736,11 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if path == "/api/usage" and method == "GET":
             return self.send(200, CFG.get("usage") or {"providers": []})
+        if path == "/api/usage/refresh" and method == "POST":
+            # The owner's Refresh of a quota endpoint (usage.md section 15.6): `usage_refresh_wait` seconds says "too soon".
+            CALLS.append(f"POST /api/usage/refresh {(body or {}).get('provider')}")
+            wait = CFG.get("usage_refresh_wait")
+            return self.send(200, {"asked": False, "waitSeconds": wait} if wait else {"asked": True})
         if path == "/api/ticket/redeem" and method == "POST":
             # The window's one-time ticket (shell.md section 10.4): any ticket gives the suites' token, one that starts with
             # "used" is refused as the daemon refuses a used or expired one.
@@ -903,9 +908,9 @@ class Mock(BaseHTTPRequestHandler):
                 return {"id": m["id"], "name": m["id"], "enabled": enabled, "roles": ["chat"], "smart": True, "config": {}, "inherited": m["config"], "effective": m["config"]}
             gone = dict(model("anthropic", "Anthropic", "gone-model"))
             providers = []
-            for pid, pname in (("anthropic", "Anthropic"), ("gemini", "Google Gemini")):
+            for pid, pname in (("anthropic", "Anthropic"), ("gemini", "Google Gemini"), *CFG.get("extraProviders", ())):
                 base = "http://127.0.0.1:11434/v1" if pid in CFG.get("localProviders", ()) else CFG.get("baseUrls", {}).get(pid, "https://x.example/v1")
-                rows = [row(m) for m in MODELS if m["providerId"] == pid] + ([row(gone, False)] if pid == "anthropic" else [])
+                rows = [row(m) for m in CFG["models"] if m["providerId"] == pid] + ([row(gone, False)] if pid == "anthropic" else [])
                 providers.append({"id": pid, "name": pname, "templateId": pid, "enabled": True, "api": {"type": "openai-chat-completions", "baseUrl": base, "headers": {}},
                                   "apiKeyMasked": "sk-...abcd", "hasKey": True, "credentials": CFG.get("credentials", {}).get(pid, []), "models": rows, "modelsFetchedAt": None, "lastError": "",
                                   "local": pid in CFG.get("localProviders", ()),

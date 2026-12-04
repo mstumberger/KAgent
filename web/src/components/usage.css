@@ -202,3 +202,26 @@
 .ub-cost {
   color: var(--dim);
 }
+
+/* What a provider's quota endpoint said (usage.md section 15.7). */
+.uc-stale {
+  opacity: 0.6;
+}
+.uc-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.uc-quota-old {
+  color: var(--signal);
+}
+.uc-quota-bad {
+  color: var(--bad);
+}
+.ub-refresh {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
