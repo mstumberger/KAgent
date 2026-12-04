@@ -42,6 +42,8 @@
 }
 .page-head .hint {
   margin: 0;
+  /* A description is read as lines: on a wide page it stops at a readable length and the actions stay at the column's edge. */
+  max-width: 100ch;
 }
 .page-head-text {
   min-width: 0;
