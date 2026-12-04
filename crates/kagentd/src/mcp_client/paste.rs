@@ -74,7 +74,9 @@ fn map_of(entry: &Map<String, Value>, key: &str, problems: &mut Vec<String>) -> 
     out
 }
 
-fn entry(name: &str, e: &Value) -> Pasted {
+/// One entry of a client's config (`{type, url, headers}` or `{command, args, env}`) as a proposed server. The importer reads the
+/// files of other agents through this too: there is one set of rules.
+pub fn from_entry(name: &str, e: &Value) -> Pasted {
     let mut p = Pasted { original: name.to_string(), name: name.to_string(), ..Default::default() };
     let Some(obj) = e.as_object() else {
         p.problems.push("the entry is not an object".into());
@@ -124,16 +126,16 @@ pub fn parse(text: &str) -> Result<Vec<Pasted>, String> {
     let Some(top) = value.as_object() else { return Err("expected a JSON object".into()) };
     if let Some(servers) = top.get("mcpServers") {
         let Some(map) = servers.as_object() else { return Err("mcpServers is not an object of servers".into()) };
-        return Ok(map.iter().map(|(n, e)| entry(n, e)).collect());
+        return Ok(map.iter().map(|(n, e)| from_entry(n, e)).collect());
     }
     if top.contains_key("url") || top.contains_key("command") {
         let Some(name) = top.get("name").and_then(Value::as_str) else { return Err("this is one server: add a \"name\" field to say what to call it".into()) };
-        return Ok(vec![entry(name, &value)]);
+        return Ok(vec![from_entry(name, &value)]);
     }
     if top.is_empty() || !top.values().all(Value::is_object) {
         return Err("expected {\"mcpServers\": {...}}, a map of servers, or one server with a name".into());
     }
-    Ok(top.iter().map(|(n, e)| entry(n, e)).collect())
+    Ok(top.iter().map(|(n, e)| from_entry(n, e)).collect())
 }
 
 impl Pasted {
