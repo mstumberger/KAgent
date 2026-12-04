@@ -273,6 +273,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/worktrees/cleanup", post(crate::runs::http::worktrees_cleanup))
         .route("/runs/{id}/tasks/{task}/continue", post(crate::runs::http::task_continue))
         .route("/runs/{id}/tasks/{task}/retry", post(crate::runs::http::task_retry))
+        .route("/runs/{id}/tasks/{task}/budget", post(crate::runs::budget::post_raise))
+        .route("/runs/{id}/tasks/{task}/model", post(crate::runs::budget::post_model))
         .route("/runs/{id}/tasks/{task}/diff", get(crate::runs::http::task_diff))
         .route("/runs/{id}/questions/{qid}/answer", post(crate::runs::http::post_answer))
         .route("/runs/{id}/checks/approve", post(crate::runs::checks::approve))

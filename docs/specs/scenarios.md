@@ -1354,3 +1354,32 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    approvals with Revoke and its confirm), dark, light, 700 px.
 6. The owner (not verified by the agent: no real project's checks, no real toolchain): add `cargo test` as a check of an own workflow, start a run on a real repository, approve
    the card once, see the results after each round; change the command by one byte and see the card again; revoke it on Settings -> Workflows.
+
+## HH4 A budget and a stall limit per run and task (workflows.md section 17)
+
+1. **[auto]** `workflow::budget::tests` and `tests/workflow/budget.rs`: a definition's `budget` (run, task, stall, a step's own) reads, writes back and reads again the same; every range
+   names its field; money (`cost`) is an unknown field; `budget` on the orchestrator step is refused; none set is no limit.
+2. **[auto]** `tests/workflow/budget.rs` (scripted model that counts its calls, injected clock): the request that would pass the task's requests, tokens (refused once reached) or
+   minutes is **not sent** (the model's call count stops); the answer that crossed a token limit is recorded in `over`; the run's budget parks every task that asks; a request in
+   flight is reserved (two tasks cannot take the last one); a step's budget replaces the default while the count stays the task's; a planner at its limit fails the run; the park has no
+   wake time and no timer (the clock far ahead changes nothing), is not a park of 13.2 (three limit parks and then a budget park, no failure), survives a restart, and Continue is refused;
+   one notice for an unattended run; a coder is stopped on minutes (the driver's timer, the stop path) and on requests and tokens its stream shows, its streamed sums kept; a number
+   that is not a count does not stop it.
+3. **[auto]** `tests/workflow/budget_owner.rs`: Raise (stored on the run, the definition untouched, below-used and wrong scope refused, the same worker goes on, the run's raise
+   sends every task back); Another model (a new attempt that records the model, the model's request really uses it, the raise needed, the reviewer rule, a coder step refused, the
+   run's budget refused); Stop (Drop, the run's Stop, the report line "stopped at its budget: 2 of 2 requests"); no tool of a worker or of the Brain raises, switches or continues.
+   `tests/workflow/budget_shown.rs`: `workflow_status`, the report and the page's view say what the gate enforces (with the overshoot); the other tasks that have budget go on while one
+   waits; Continue of a parked run (Telegram, the board) does not start a task at a budget.
+4. **[auto]** `tests/workflow/stall.rs`: a coder that keeps making new edits is not parked and one that repeats an edit is (injected clock); the same call K times in a row stops a coder and
+   another call between starts the count again; a subagent is refused its next request after M without progress and the owner's Continue starts it with a worker told why; a repeated
+   call; another model needs no raise for a stall; a subagent in a long request is stopped by the driver's timer; a finished `report_progress` step is progress and an in-progress one is not;
+   a commit in the task's worktree is progress; a reviewer is judged by calls it has not made before; the head of a worktree is read without a process.
+5. **[auto]** daemon: `runs/budget_tests.rs` (the bodies, the run's `budget`, the row's `waiting`), `runs/defs_tests.rs` (a budget written, read back and kept by the form's save),
+   `coders/tests_others.rs` (the feed reports the stream's sums at each turn and step), `agent_api/tests_workflows.rs` (no agent route, no owner route with an agent token, no tool,
+   no MCP tool, no file an agent may write).
+6. **[auto]** `scripts/test-runs-web.py` with `runs_budget_web.py` (the bars of the run and the tasks, the overshoot line, the card with Raise, Another model and Stop, a stall's Continue,
+   a hold of the run, the board's chips, markup in a reason shown as text, no bars for a run with no limits) and `scripts/test-workflows-web.py` with `workflows_budget_web.py` (the
+   definition's table, the form keeps the budget when it saves); dark, light, 700 px.
+7. The owner (not verified by the agent: no real model, no real coder, no real account): give a workflow `budget: task: {requests: 20}` and run it on a real model; see the task wait with
+   "budget: requests, used 20 of 20" and one notice; Raise it and see the same worker go on; try a coder (Claude Code, OpenCode) with `minutes` and with `requests` and see it stopped; set
+   `stall: {minutes: 10}` and leave a task thinking.

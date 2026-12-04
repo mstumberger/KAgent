@@ -153,3 +153,25 @@
 .rn-check-changed { color: var(--signal); }
 .rn-check-out pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--rim); border-radius: 6px; padding: 6px; }
 .rn-stack-engine { margin-top: 4px; }
+
+/* budgets, the stall limit and the owner's choices at a hold (workflows.md section 17.8) */
+.rn-budgets { margin: 6px 0; display: grid; gap: 6px; }
+.rn-budget { display: grid; gap: 4px; margin: 4px 0; font-size: 12.5px; }
+.rn-budget > strong { color: var(--ink); font-weight: 600; }
+.rn-bar { display: grid; grid-template-columns: minmax(14ch, 22ch) minmax(60px, 1fr); align-items: center; gap: 8px; max-width: 420px; }
+.rn-bar-text { color: var(--dim); overflow-wrap: anywhere; }
+.rn-bar-track { display: block; height: 6px; border-radius: 3px; background: var(--rim); overflow: hidden; }
+.rn-bar-track i { display: block; height: 100%; background: var(--signal); }
+.rn-bar[data-full="true"] .rn-bar-track i { background: var(--bad); }
+.rn-over { margin: 2px 0; color: var(--bad); font-size: 12.5px; overflow-wrap: anywhere; }
+.rn-hold { border: 1px solid var(--signal); border-radius: 8px; padding: 8px 10px; background: var(--glass); max-width: 56ch; }
+.rn-hold-choices { display: grid; gap: 8px; margin-top: 6px; }
+.rn-hold-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.rn-hold-choice label { display: grid; gap: 2px; font-size: 12.5px; color: var(--dim); }
+.rn-hold-choice input[type="number"] { width: 12ch; }
+.rn-hold-choice [data-hint] { font-size: 12px; flex-basis: 100%; }
+.rn-chip-hold { color: var(--signal); }
+@media (max-width: 899px) {
+  .rn-bar { grid-template-columns: 1fr; gap: 2px; }
+  .rn-hold { max-width: none; }
+}

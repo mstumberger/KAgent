@@ -1,5 +1,6 @@
 //! The run's report (`do: summary`, workflows.md section 3.3): written by the engine from the tasks, no model.
 
+use super::budget;
 use super::model::{Run, TaskState};
 use crate::agent::children::cut;
 
@@ -7,6 +8,7 @@ pub fn summary(run: &Run) -> String {
     let (done, total) = run.counts();
     let mut out = format!("Run {} of {}: {done} of {total} tasks done.\n", run.id, run.workflow);
     out.push_str(&usage_lines(run, "Usage"));
+    out.push_str(&budget_lines(run));
     if !run.plan_summary.is_empty() {
         out.push_str(&format!("\nPlan: {}\n", run.plan_summary));
     }
@@ -19,6 +21,7 @@ pub fn summary(run: &Run) -> String {
             out.push_str(&format!("    {}\n", cut(&t.error, 300)));
         }
         out.push_str(&task_usage(t));
+        out.push_str(&task_budget(run, t));
         // The engine's own facts (workflows.md section 16.5): names and outcomes, never the output.
         if let Some((round, results)) = t.last_checks() {
             out.push_str(&super::checks::facts::report_line(results, round));
@@ -42,6 +45,34 @@ pub fn summary(run: &Run) -> String {
     files.dedup();
     if !files.is_empty() {
         out.push_str(&format!("\nFiles changed: {}\n", files.join(", ")));
+    }
+    out
+}
+
+/// The run's budget line and the limits an answer or a stream went past (workflows.md section 17.8). Numbers made by the engine.
+fn budget_lines(run: &Run) -> String {
+    let mut out = String::new();
+    let limits = budget::run_limits(run);
+    if !limits.is_none() {
+        out.push_str(&format!("Budget of the run: {}\n", budget::describe(&limits, &budget::Used::of(&run.usage, 0))));
+    }
+    for o in &run.over {
+        let who = if o.scope == budget::Scope::Run { "the run".to_string() } else { format!("task {}", o.task) };
+        out.push_str(&format!("Over its limit: {who}, {}: {} of {} (the last answer passed the limit)\n", o.unit.word(), o.used, o.limit));
+    }
+    out
+}
+
+/// What a task has used against its limits, and what it waits for.
+fn task_budget(run: &Run, t: &super::model::Task) -> String {
+    let role = if t.state == TaskState::InReview { super::definition::Role::Reviewer } else { super::definition::Role::Implementer };
+    let limits = budget::task_limits(run, &t.id, role);
+    let mut out = String::new();
+    if !limits.is_none() {
+        out.push_str(&format!("    budget: {}\n", budget::describe(&limits, &budget::Used::of(&t.usage, 0))));
+    }
+    if let Some(h) = super::engine::Engine::hold_of(t) {
+        out.push_str(&format!("    waiting for the owner: {}\n", h.reason()));
     }
     out
 }
@@ -87,12 +118,14 @@ pub fn status(run: &Run) -> String {
         let round = if t.round > 0 && matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes) { format!(", round {}", t.round) } else { String::new() };
         out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, t.state.word()));
         out.push_str(&task_usage(t));
-        if let Some(p) = t.park.as_ref().filter(|_| t.state == TaskState::Parked) {
+        out.push_str(&task_budget(run, t));
+        if let Some(p) = t.park.as_ref().filter(|_| t.state == TaskState::Parked && t.park.as_ref().is_some_and(|p| p.hold.is_none())) {
             let until = p.until.map_or("no reset time known; parked until the owner continues it".to_string(), |u| format!("until {}", super::park::when(u, chrono::Utc::now())));
             out.push_str(&format!("    parked {until}: {}\n", cut(&p.reason, 200)));
         }
     }
     out.push_str(&usage_lines(run, "Usage so far"));
+    out.push_str(&budget_lines(run));
     for q in run.questions.iter().filter(|q| q.answer.is_none()) {
         out.push_str(&format!("Open question {} from task {}: {}\n", q.id, q.task, cut(&q.text, 300)));
     }

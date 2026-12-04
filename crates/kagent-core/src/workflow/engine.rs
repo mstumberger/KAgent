@@ -111,6 +111,8 @@ pub struct Engine {
     pub(super) approvals: Mutex<Option<Arc<super::checks::ApprovalStore>>>,
     /// The seam where a check starts (workflows.md section 16.4): the direct runner until the sandbox of H9.
     pub(super) check_runner: Mutex<Arc<dyn super::checks::CheckRunner>>,
+    /// Which workers run now, the requests in flight and what a budget stopped (workflows.md section 17).
+    pub(super) gate: super::gate::GateState,
 }
 
 impl Engine {
@@ -127,7 +129,9 @@ impl Engine {
             clock: Mutex::new(Arc::new(Utc::now)),
             approvals: Mutex::new(None),
             check_runner: Mutex::new(Arc::new(super::checks::DirectRunner)),
+            gate: Default::default(),
         });
+        engine.install_gate();
         // What the workers' answers said is counted against their run and task (workflows.md section 14).
         let weak = Arc::downgrade(&engine);
         agent.set_usage_tap(Arc::new(move |session, reported| {
@@ -312,6 +316,8 @@ impl Engine {
             usage: Default::default(),
             planner_usage: Default::default(),
             pending_checks: pending,
+            raised: Default::default(),
+            over: Vec::new(),
             created_at: now,
             updated_at: now,
         };

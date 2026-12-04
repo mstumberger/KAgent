@@ -143,3 +143,17 @@ async fn an_opencode_run_reports_the_tokens_and_cost_of_its_steps_summed_and_ant
     let said: Vec<_> = log.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
     assert_eq!((said[0].input_tokens, said[0].output_tokens, said[0].cost), (None, None, None));
 }
+
+#[tokio::test]
+async fn the_feed_tells_the_engine_what_the_stream_has_counted_at_each_turn_and_each_step() {
+    let r = rig().await;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    {
+        let seen = seen.clone();
+        r.agent.set_stream_tap(Arc::new(move |_, s| seen.lock().unwrap().push((s.requests, s.input_tokens, s.output_tokens))));
+    }
+    r.tool("echo '{\"k\":\"turn\"}'\necho '{\"k\":\"tokens\",\"input\":20,\"output\":5}'\necho '{\"k\":\"turn\"}'\necho '{\"k\":\"tokens\",\"input\":10,\"output\":2}'\necho '{\"k\":\"final\",\"ok\":true,\"text\":\"x\"}'");
+    let child = r.start("job-stream").await;
+    r.wait(&child.id, ChildStatus::Done).await;
+    assert_eq!(*seen.lock().unwrap(), [(1, None, None), (1, Some(20), Some(5)), (2, Some(20), Some(5)), (2, Some(30), Some(7))], "sums so far, one report per event");
+}

@@ -112,10 +112,16 @@ impl Task {
 }
 
 /// The attempt label of a definition: the implementer's worker, else the reviewer's.
-fn label(def: &Definition) -> (String, Option<String>) {
+pub(super) fn label(def: &Definition) -> (String, Option<String>) {
     let step = def.step(Role::Implementer).or_else(|| def.step(Role::Reviewer));
     let worker = step.and_then(|s| s.worker.as_ref()).map_or("none".to_string(), |w| format!("{}:{}", serde_json::to_value(w.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), w.profile));
     (worker, step.and_then(|s| s.model.clone()))
+}
+
+/// The model the owner picked for the role the attempt is labelled with (workflows.md section 17.6).
+pub(super) fn picked(t: &Task, implementer: bool) -> Option<String> {
+    let role = if implementer { Role::Implementer } else { Role::Reviewer };
+    t.models.get(role.word()).cloned()
 }
 
 /// A task that ended closes its attempt (the one place that does it for the final states).
@@ -162,9 +168,10 @@ impl Engine {
             return false;
         }
         let (worker, model) = label(&run.definition);
-        let now = self.now();
+        let (now, implementer) = (self.now(), run.definition.step(Role::Implementer).is_some());
         self.set_task(&run.id, &task.id, cancel, |t| {
             if t.state.is_working() && !t.has_open_attempt() {
+                let model = picked(t, implementer).or(model);
                 t.open_attempt(worker, model, false, now);
             }
         })
@@ -174,6 +181,7 @@ impl Engine {
     pub(super) fn auto_retry(&self, run_id: &str, task_id: &str, cancel: &CancellationToken, why: &str, kind: &str) -> Retried {
         let now = self.now();
         let (worker, model) = self.get(run_id).map_or(("none".into(), None), |r| label(&r.definition));
+        let implementer = self.get(run_id).is_some_and(|r| r.definition.step(Role::Implementer).is_some());
         let out = self.modify_if(run_id, Some(cancel), |run| {
             let t = run.task_mut(task_id)?;
             if !t.state.is_working() {
@@ -188,6 +196,7 @@ impl Engine {
                 return Some(Retried::Failed);
             }
             t.auto_retries += 1;
+            let model = picked(t, implementer).or(model);
             t.open_attempt(worker, model, true, now);
             Some(Retried::Again(t.attempt_n()))
         });

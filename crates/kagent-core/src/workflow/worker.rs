@@ -21,6 +21,8 @@ pub(super) enum Stop {
     Transient(String),
     /// The worker ended on a usage limit (workflows.md section 13.1): the task parks, or fails when no reset is known.
     Limited(super::limit::LimitHit),
+    /// A request was refused or a worker was stopped at a budget or a stall limit (workflows.md section 17): the task waits for the owner.
+    Budget(super::budget::Hold),
 }
 
 pub(super) struct Outcome {
@@ -44,6 +46,12 @@ impl Engine {
         let step = run.definition.step(role).ok_or_else(|| Stop::Failed(format!("the workflow has no {} step", role.word())))?;
         let worker = step.worker.as_ref().ok_or_else(|| Stop::Failed(format!("the {} step has no worker", role.word())))?;
         let coder = worker.kind == Kind::Coder;
+        // A limit that is reached already: a coder is not started (a subagent is refused at its first request, 17.3).
+        if coder {
+            if let Some(hold) = self.gate_start(&run, task, role) {
+                return Err(Stop::Budget(hold));
+            }
+        }
         let mut profile = if coder { None } else { Some((self.profiles)(&worker.profile).ok_or_else(|| Stop::Failed(format!("no profile '{}'", worker.profile)))?) };
         // A planner and a reviewer cannot change anything, whatever their profile says (workflows.md section 3.1).
         if matches!(role, Role::Planner | Role::Reviewer) {
@@ -51,7 +59,8 @@ impl Engine {
                 p.read_only = true;
             }
         }
-        let model = step.model.clone();
+        // The model the owner picked for this role of the task wins over the step's (workflows.md section 17.6).
+        let model = run.task(task).and_then(|t| t.models.get(role.word()).cloned()).or_else(|| step.model.clone());
         // A task with its own worktree works there, reviewer included (workflows.md section 13.6).
         let folder = run.task(task).and_then(|t| t.worktree.as_ref()).map(|w| w.path.clone());
         if cancel.is_cancelled() {
@@ -59,18 +68,29 @@ impl Engine {
         }
         let description = cut(what, MAX_DESCRIPTION_CHARS).to_string();
         let mut resumed = None;
+        // The guard takes the worker out of the engine's list of running workers however this function ends.
+        let live = super::gate::LiveGuard::new(self);
         // A coding agent cannot go on with a second message (coders.md section 12): a new run with the first one's text.
         if let Some((session, text)) = prompt.resume.as_ref().filter(|_| !coder) {
+            self.register_worker(run_id, task, role, session, false, &live.slot);
             if self.agent.resume_child(&run.run_session, session, text).await.is_ok() {
                 resumed = Some(session.clone());
+            } else {
+                self.gate.live.lock().unwrap().remove(session);
+                *live.slot.lock().unwrap() = None;
             }
         }
+        // The worker is registered before its first turn can ask for a request, so the budget is checked from the first one.
+        let created = {
+            let (this, run_id, task, slot) = (self.clone(), run_id.to_string(), task.to_string(), live.slot.clone());
+            Box::new(move |id: &str| this.register_worker(&run_id, &task, role, id, coder, &slot)) as Box<dyn FnOnce(&str) + Send>
+        };
         let session = match (resumed, profile) {
             (Some(s), _) => s,
-            (None, None) => self.start_coder_worker(role, worker, &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone()).await?,
+            (None, None) => self.start_coder_worker(role, worker, &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
             (None, Some(profile)) => {
                 let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true };
-                match self.agent.start_child_in(req, folder.clone()).await {
+                match self.agent.start_child_in(req, folder.clone(), Some(created)).await {
                     Ok(view) => view.id,
                     Err(e) => return Err(Stop::Failed(format!("the {} could not start: {e:#}", role.word()))),
                 }
@@ -106,6 +126,7 @@ impl Engine {
                 None => return Err(Stop::Failed("the worker is gone".into())),
             },
             _ = cancel.cancelled() => {
+                self.gate.hits.lock().unwrap().remove(&session);
                 let _ = self.agent.cancel_child(&run.run_session, &session).await;
                 // The time it ran counts too: from its start, as it has no end to read.
                 self.count_seconds(run_id, task, &session, (Utc::now() - record_start).num_seconds().max(0) as u64);
@@ -119,7 +140,12 @@ impl Engine {
             }
         });
         self.count_seconds(run_id, task, &session, end.seconds);
-        let limit = if end.status == ChildStatus::Failed { self.limit_of(&session, coder, &end) } else { None };
+        // A request the gate refused, or a worker the engine stopped, at a budget or a stall (workflows.md section 17): not the owner's stop.
+        let held = self.gate.hits.lock().unwrap().remove(&session).filter(|_| !cancel.is_cancelled());
+        let limit = if end.status == ChildStatus::Failed && held.is_none() { self.limit_of(&session, coder, &end) } else { None };
+        if let Some(hold) = held {
+            return Err(Stop::Budget(hold));
+        }
         match end.status {
             ChildStatus::Done if end.output.trim().is_empty() => Err(Stop::Failed(format!("the {} gave no answer", role.word()))),
             ChildStatus::Done => Ok(Outcome { session, text: end.output, changed }),
