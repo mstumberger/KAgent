@@ -1629,7 +1629,8 @@ system settings: `bwrap` runs as the owner in an unprivileged user namespace. On
 | everything else: the rest of the home folder, the main checkout of the project, other projects, `/run` (so `/run/user/<uid>`: the session bus, the keyring and agent sockets, Wayland, X, PipeWire), `/home`, `/root`, `/var`, `/media`, `/mnt`, `/srv`, `/opt` | not mounted: it does not exist inside | |
 
 `--remount-ro /` makes the sandbox's own root (where the mount points were made) read-only, so a write anywhere outside the task's folder and
-`/tmp` fails. The working folder is the check's `cwd` (`--chdir`). `HOME` keeps its path (so `~/.cargo` finds a grant) but holds only the
+`/tmp` fails. When the task's folder or the home folder lies under the host's `/tmp`, the folders made for its mount points are on the
+sandbox's private `/tmp`: a write there succeeds inside and is gone with the check (the host's files are untouched, a test asserts it). The working folder is the check's `cwd` (`--chdir`). `HOME` keeps its path (so `~/.cargo` finds a grant) but holds only the
 grants. Inside, the check has no capabilities (`bwrap` drops them all), `no_new_privs` is set (`bwrap` always sets it: `sudo` and other setuid
 programs cannot gain anything, they refuse at once without asking), it cannot mount or make a user namespace.
 
@@ -1665,7 +1666,9 @@ Kept in `<config>/check-approvals.json` (the protected file of 16.3) under `sand
   refused when it is `/`, the home folder itself, a parent of the home folder, the project or a parent of it, inside the project, or equal to,
   inside or a parent of any path on the **deny list**: `~/.ssh`, `~/.gnupg`, `~/.config` (KAgent's config and token, browser profiles,
   keyrings), KAgent's config and data folders (`~/.config/kagent`, `~/.local/share/kagent` or wherever the daemon has them), `~/.local/share/keyrings`,
-  `~/.password-store`, `~/.mozilla`, `~/.pki`, `/run/user/<uid>`, `/run`, `/proc`, `/sys`, `/dev`. The refusal names the grant and the rule.
+  `~/.password-store`, `~/.mozilla`, `~/.pki`, `~/.aws`, `~/.kube`, `~/.docker`, `/run/user/<uid>`, `/run`, `/var/run`, `/proc`, `/sys`, `/dev`,
+  `/tmp/.X11-unix`, `/tmp/.ICE-unix`; `/tmp` and `/var/tmp` themselves (and their parents) are refused, a folder inside them can be granted.
+  The refusal names the grant and the rule.
 - `network`: the hashes (16.3) of the commands that may reach the network. The owner's tick per command; none by default.
 - Run time: before every sandboxed check each grant is canonicalised again and validated again; a grant that no longer canonicalises to the
   stored path (a folder replaced by a symlink, by anyone) or is now refused makes the check `refused` ("the grant ... moved"), never a run
@@ -1735,7 +1738,7 @@ Protected, each by a test of `crates/kagent-core/tests/sandbox/` that runs on th
 | the environment is the allow list only | `--clearenv` | `the_environment_is_the_allowlist_only` |
 | no root: `sudo -n` fails without asking, no mount, no user namespace | `no_new_privs`, no capabilities, `--disable-userns` | `no_root_no_remount_no_namespace` |
 | symlinks: one in the worktree to a secret leads nowhere; a grant cannot be redirected | absent targets; grants canonicalised twice | `symlinks_lead_nowhere_and_grants_cannot_be_redirected` |
-| a fork bomb and a memory hog end at the limits | `prlimit`, the scope | `a_fork_bomb_and_a_memory_hog_end_at_their_limits` |
+| a fork bomb and a memory hog end at the limits | `prlimit`, the scope | **not run on this machine** (the owner's rule after a freeze from builds): described only. The limits are training's, whose fork test is bounded (64 processes); its memory limit is the scope's `MemoryMax` |
 
 **Not protected** (said on the page and here):
 
