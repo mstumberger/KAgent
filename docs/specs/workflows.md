@@ -826,7 +826,7 @@ checks:
   hold none, and a listed name that looks like a secret is refused, 16.2), never `SSH_AUTH_SOCK` unless listed (and so part of the hash).
 - **Limits**: the time limit kills the whole group (SIGKILL) and the result is `timed_out`; Stop, Pause and Stop all of the run cancel its
   token and kill the group (`cancelled`, the task is interrupted as any worker is); when the command itself ends, what it left running in its
-  group is killed too. Output (stdout and stderr, read as they come) keeps the first 2000 and the last 6000 bytes, the count of all bytes, and
+  group is killed too. Output (stdout and stderr on one pipe, in the order the command wrote them) keeps the first 2000 and the last 6000 bytes, the count of all bytes, and
   `truncated`; invalid UTF-8 is replaced, control characters other than line feed and tab removed. Memory stays bounded whatever it prints.
 - **Root and destruction**: the assessment of 16.2 is made again before the start (a definition copied into an old run is checked too);
   refused: `refused`. Nothing is run with `sudo` or the privilege method.
