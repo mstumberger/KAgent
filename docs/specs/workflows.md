@@ -982,6 +982,8 @@ A coder makes its own requests inside its tool, so nothing can be refused before
   engine adds the streamed sums it has to the usage of the holders ("as streamed", the tool's own total never came).
 - A coder's numbers are untrusted data (14.3): the sums are range-checked as H1 does before they are compared, and a refused value is not
   a reason to stop a coder (it counts as not reported).
+- A **coder that plans** (a planner step with a coder profile) has no task and no timer of this kind: only the tool's own time limit (`coders.md` section 2)
+  ends it; its requests and tokens are not stopped in flight.
 
 ### 17.5 At the limit: the task waits for the owner
 
@@ -1039,7 +1041,8 @@ whenever a new worker of the task starts. A worker that waits for an answer to i
    progress is not progress.
 4. **A new call by a worker that cannot change files** (the planner, the reviewer): a call whose tool and input it has not made before.
 
-**Not progress**: a model's text, a request, tokens, a read call by a worker that can change files, the same call again.
+**Not progress**: a model's text, a request, tokens, a read call by a worker that can change files, the same call again. A file changed through a
+**shell command** is not seen as an edit (only the file tools and a coder's edit calls are); a commit it makes is progress by signal 1.
 
 **Stalled** when, for a running worker, any of: no progress for `stall.minutes` (engine clock, from the later of the last progress and the
 moment the worker began to run, not queued); `stall.requests` requests were sent since the last progress; or the last `stall.repeats` calls (of
@@ -1054,7 +1057,8 @@ and the same limit applies. Another model (17.6) and Stop are also open to him.
 ### 17.8 Shown
 
 `GET /api/runs/:id` carries `raised`, `over`, a task's `park.hold` and `models`, and a computed `budget {run: {limits, used}, tasks: {id:
-{limits, used}}, stall}` (the effective limits of 17.2 and what is used, from the same functions the gate uses, so the page, `workflow_status`
+{limits, used}}, stall}` (`null` when nothing is limited; `used` is `{requests, tokens, seconds}` from the totals, so the minutes of a worker that runs now are added
+when it ends, while the engine enforces them live); the list row of `GET /api/runs` has `waiting` (a task waits at a hold) and then `needsOwner` (the effective limits of 17.2 and what is used, from the same functions the gate uses, so the page, `workflow_status`
 and the report show what is enforced). The run page: a bar per limit (requests, tokens, minutes) for the run and per task (the bar of the usage
 meter, `UsageRing`'s family), the park with its reason and the three choices, the overshoot lines, and the stall limit; the board: a chip "at its
 budget" on a run and a task that waits. `workflow_status`: "budget: requests 12 of 40, tokens not limited, minutes 3 of 30" per task and for the
@@ -1064,7 +1068,8 @@ run, and "waiting for the owner: ..." for a hold. The report: a "Budget" line an
 
 `workflow/budget.rs` (types, ranges, effective limits, the check, the view), `workflow/gate.rs` (the engine's side of the gate: in flight, live
 workers, the coder stream), `workflow/hold.rs` (the park, Raise, Another model), `workflow/stall.rs` (progress and the evaluation),
-`agent/tap.rs` (the gate and the taps), `runs/http.rs` (the two routes), `web/src/views/runs/Budget.tsx`.
+`workflow/choose.rs` (Raise and another model), `workflow/budget_view.rs` (the computed view), `agent/tap.rs` (the gate and the taps), `runs/budget.rs`
+(the two routes), `web/src/views/runs/Budget.tsx` (bars and the card), `web/src/settings/workflows/Budget.tsx` (the read-only table of a definition).
 
 ### 17.10 Not built, and what is not proven
 

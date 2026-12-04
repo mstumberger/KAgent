@@ -270,10 +270,23 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   attempt, the report and the stack; approvals listed and revoked on Settings -> Workflows.
   Not built: the sandbox (H9: checks run unsandboxed as the owner until then); a check cannot
   stop a worker from changing what an approved command does (it is reported, not refused).
-- [ ] H4 A budget per run and task, and a stall limit: at most N requests, tokens and minutes,
-  checked before each request outside the model; notices at 70 % and 90 %; at the limit, or
-  after N minutes without a tool call or a file change, the task waits for the owner (raise,
-  accept, drop). No price list, no silent change of model.
+- [x] H4 A budget per run and task, and a stall limit: at most N requests, tokens and minutes,
+  checked before each request outside the model; at the limit, or after N minutes, N requests
+  or K repeats of one call without progress, the task waits for the owner (raise, another
+  model, stop). No price list, no silent change of model.
+  Built: `workflows.md` section 17; `budget` on a definition (`run`, `task`, `stall`) and on a
+  step (replaces the task default for that role), each unit optional, none set is no limit; a
+  gate before each model request of a subagent worker (requests in flight reserved; minutes
+  from the clock; tokens refused once reached, the overshoot recorded), a coder stopped through
+  the stop path on minutes (the driver's one timer) and on the counts its stream shows;
+  the task is `parked` with a hold, no wake time and no timer, not counted as a park of a usage
+  limit, one notice, kept across a restart; the owner's Raise (stored on the run), Continue with
+  another model (a new attempt that records it) and Stop; progress read from a commit in the
+  task's worktree, a new edit, a finished `report_progress` step and, for a reviewer, a new call;
+  bars on the run page and the board, in `workflow_status` and the report.
+  Not built: a notice at 70 % and 90 %; the brief's `Budget:` line is not filled from it; Claude
+  Code's tokens and Antigravity's counts cannot stop a coder in flight; a shell command's change
+  is not an edit (its commit is progress); a budget across runs; money.
 - [ ] H5 A scorecard per role and model: one row per ended task attempt (first review passed,
   rounds, parks, failures, minutes, requests, tokens, owner decisions); a card on Settings ->
   Workflows with counts beside every rate, so builders and reviewers are picked from the
