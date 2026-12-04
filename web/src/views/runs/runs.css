@@ -203,3 +203,9 @@
 .rn-classpick button:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
 .rn-scorecard { min-width: 0; overflow-x: auto; }
 .rn-head { flex-wrap: wrap; gap: 6px; }
+
+/* The project's provider rule (workflows.md section 21). */
+.rn-rule { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; min-width: 0; overflow-wrap: anywhere; }
+.rn-rule.refused { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.rn-rule-refused { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
+.rn-rule-why { overflow-wrap: anywhere; }

@@ -137,6 +137,10 @@ impl Agent {
         if !model.is_empty() && !(model.contains("::") && self.children.model_window().is_none_or(|read| read(model).is_some())) {
             anyhow::bail!("model '{model}' is not a model the providers know: pass a model ref (<providerId>::<modelId>), or leave `model` out (the profile's model, else the chat model)");
         }
+        // The project's provider rule (routes.md section 12.5): a model it refuses is refused before the child exists.
+        if let Some(why) = self.rule_refuses_model(folder.as_deref().or(parent.project.as_deref()), model) {
+            anyhow::bail!(why);
+        }
         let state = self.state(&req.parent).await?;
         let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;

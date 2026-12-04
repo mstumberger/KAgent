@@ -101,6 +101,8 @@ impl Engine {
             None => run.tasks.clone(),
             Some(edits) => apply_edits(&run.tasks, &edits)?,
         };
+        // The project's provider rule (workflows.md section 21): no task's worker may be one it refuses.
+        self.check_rule_at_gate(&Run { tasks: tasks.clone(), ..run.clone() })?;
         // Approving fixes every task's class: nothing changes it afterwards (workflows.md section 19.4).
         tasks.iter_mut().for_each(|t| t.class_fixed = true);
         let plan = PlanDoc { summary: run.plan_summary.clone(), tasks: tasks.clone() };

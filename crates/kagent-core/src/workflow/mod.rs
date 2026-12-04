@@ -41,6 +41,7 @@ pub mod worktree;
 mod worktree_tests;
 pub mod plan;
 pub mod roles;
+pub mod rule;
 pub mod scorecard;
 pub mod shipped;
 pub mod verdict;

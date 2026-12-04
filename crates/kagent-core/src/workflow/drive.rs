@@ -204,6 +204,7 @@ impl Engine {
         // The stack of branches (workflows.md section 13.9), read from git now, then the report with it.
         let stack = self.build_stack(&run).await;
         let mut report = super::report::summary(&run);
+        report.push_str(&self.rule_lines(&run));
         report.push_str(&super::stack::text(&run, &stack));
         let _ = self.modify_if(id, Some(cancel), |r| {
             r.report = report;
