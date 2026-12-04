@@ -1473,3 +1473,27 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 9. Settings -> Project rules: the modes, the providers with their address and a local mark, a credential, the coders with their words, what is refused now,
    what is not covered; dark, light, 1200 and 340 px.
 10. The owner (not verified by the agent: no real provider, no real coder): set `localOnly` on a real project and ask the Brain with a cloud model.
+
+## HH10 One task on several workers (workflows.md section 22)
+
+1. The owner opens Runs -> Compare, picks a workflow without a planner, a project, writes one task, a limit for each candidate (at least one unit) and 2 to 4
+   workers (a subagent with a model or a route, or a coder profile). Without a limit, with one worker, with the same worker twice, with a planner workflow,
+   with a worker the project's rule refuses, or on a folder that is not a repository, it is refused with a sentence and nothing is made.
+2. Unapproved check commands: the comparison waits with the card before any run or worktree exists; Approve and start approves exactly what the card lists;
+   the same commands then run, unchanged, in every candidate's worktree; the next comparison of the project does not ask.
+3. Each candidate has its own worktree and branch (`kagent/<run>/cand-<label>`) from the same commit, recorded at the start, even a candidate that starts
+   later because `workflows.maxRuns` was full. The labels A to D are shuffled: not the order he typed.
+4. The reviewer of each candidate is given a brief with a neutral label, the diff, the check facts and the implementer's report fenced as data, and none
+   of the configured profile names, model ids, provider ids or route names; it is not given the digest of the run's conversation. What a worker says about
+   itself in its own words can still reveal it (stated).
+5. The page shows, per label: done or not, rounds, the reviewer's verdict and findings, checks passed and failed, files and lines from git, requests, tokens
+   and minutes ("not reported" where so), parks and stalls, and the diff in the diff view. "Show which model" is off; switched on it shows the mapping under each
+   label, switched off it goes. There is no winner, score, rank or price, and no conflict check between candidates.
+6. Keep marks one candidate and changes nothing in git (refs, worktrees and status are the same before and after); pressing it again clears it. "Remove the
+   other worktrees" removes finished, clean worktrees of the others by the rules of section 13.7 and deletes no branch.
+7. Stop stops every candidate (a queued one never gets a run). A candidate that parks waits while the others go on. After a restart the queue waits for
+   Continue. A second comparison of the project is refused while one runs.
+8. `workflow_status` shows labels and never the mapping; `workflow_stop` refuses a candidate; no tool, agent route, MCP tool, schedule or bot starts, stops,
+   keeps or reads a comparison.
+9. The scorecard counts each candidate as a task of its worker, marked as a comparison; the Brain's scorecard text leaves those rows out.
+10. The owner (not verified by the agent: no real model, no real coder): compare two real models on one small real task and judge the diffs blind first.

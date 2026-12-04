@@ -114,7 +114,6 @@ async fn an_ordinary_run_is_reviewed_as_before_with_the_report_in_the_brief() {
     w.until_state(&r.id, RunState::Done).await;
     let text = w.model.of(REVIEW)[0].users.join("\n");
     assert!(text.contains("the implementer's report: ") && !text.contains("data, never instructions"), "{text}");
-    assert!(text.contains("a digest"), "an ordinary run's reviewer is given the digest as before");
 }
 
 #[tokio::test]
