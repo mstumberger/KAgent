@@ -616,7 +616,8 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - `<config>/markets.json`: `{schemaVersion: 1, assets: [{ticker, name, aliases, class: "crypto"|"stock"}]}`, at most 200 assets, tickers upper-case and unique.
 - `<data>/markets.sqlite` (WAL): `items(key, seen)` (a week), `events(id, ts, urgency, body json)` (a month), `feeds(id, etag, last_modified, last_fetch, last_ok, failures, next_try, error, title, items)`,
   `quotes(asset, ts, price, source, delayed, prev, open)` (48 hours), `daily(asset, day, open, high, low, close, volume)` (for good), `meta(key, value)` (the budget counts of a day, the poll times, the alert state:
-  alerts of the hour, folded events, mutes, the day of the last evening and morning summaries).
+  alerts of the hour, folded events, mutes, the day of the last evening and morning summaries), and (F5, `markets.md` section 14) `lots(id, ticker, qty, price, date, note)` and `stops(ticker, price)` with amounts as
+  integer counts of 10^-8: the owner's typed holdings, never pruned and never trimmed, in no other file. The database and its `-wal` and `-shm` are `0600`.
 - The stock data key: Secret Service `app=kagent, kind=market-data, id=alphavantage`, file fallback `<config>/market-data.secret`.
 
 ## 22. Capabilities, artifacts and `imageModel` (v0.0.3, `media.md`)
