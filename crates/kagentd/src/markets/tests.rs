@@ -12,6 +12,7 @@ use crate::web::Transport;
 mod alerts;
 mod classify;
 mod feed_run;
+mod holdings;
 mod api;
 mod owner_rules;
 mod tool_tests;

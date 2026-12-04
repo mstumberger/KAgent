@@ -18,8 +18,15 @@ const ITEM_KEEP: i64 = 7 * 86_400;
 const EVENT_KEEP: i64 = 30 * 86_400;
 
 impl Store {
+    /// Holdings are in this file (markets.md 14.1): it and its WAL files are the owner's alone (0600).
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        Self::with(Connection::open(path)?)
+        let store = Self::with(Connection::open(path)?)?;
+        for suffix in ["", "-wal", "-shm"] {
+            let mut f = path.as_os_str().to_owned();
+            f.push(suffix);
+            let _ = std::fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+        }
+        Ok(store)
     }
 
     pub fn memory() -> anyhow::Result<Self> {
@@ -38,6 +45,8 @@ impl Store {
                title TEXT NOT NULL DEFAULT '', items INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS quotes(asset TEXT NOT NULL, ts INTEGER NOT NULL, price REAL NOT NULL, source TEXT NOT NULL, delayed INTEGER NOT NULL DEFAULT 0, prev REAL, open REAL, PRIMARY KEY(asset, ts)) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS daily(asset TEXT NOT NULL, day TEXT NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL, PRIMARY KEY(asset, day)) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS lots(id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT NOT NULL, qty INTEGER NOT NULL, price INTEGER NOT NULL, date TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
+             CREATE TABLE IF NOT EXISTS stops(ticker TEXT PRIMARY KEY, price INTEGER NOT NULL) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;",
         )?;
         Ok(Self { conn: Mutex::new(conn) })
