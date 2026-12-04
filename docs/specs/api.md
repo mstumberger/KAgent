@@ -947,3 +947,21 @@ A turn that ended without an answer must leave a trace in the conversation, also
 
 The tool `recipe_run {name, variables}` (group `media`) is not a route: it runs a recipe in the chat with the card of the tool the recipe names.
 
+
+## 28. Project provider rules (v0.0.3, `routes.md` section 12)
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/project-rules/view?folder=` | | `{folder, rule: {mode, providers?, coders?}\|null, inherited: string\|null, text: string\|null, providers: [{id, name, baseUrl, local, enabled, allowed, credentials: [{name, allowed}]}], coders: [{profile, tool, allowed, sendsTo}], notCovered: [{what, sends}], refusedNow: {brain: string\|null, workflows: [{name, refused: [{role, worker, why}]}]}}`; 400 for a folder that is not absolute. No key in it |
+
+Changes to earlier answers (additions only):
+
+- The rule is written with `PUT /api/settings {"projectRules": {"rules": {"<folder>": {...} | null}}}` (owner only; config.md section 27). The agent routes
+  (`/api/agent/*`), the MCP server and the `settings` tool cannot write it.
+- A run's view (`GET /api/runs/:id` and the other answers of section 13 that return a run) gains `providerRule: {text, refused: [{task, role, worker, why}]}`
+  or `null` when the project has no rule that restricts anything.
+- `POST /api/runs` is refused (400) when the planner, the reviewer or the default implementer is refused by the project's rule ("the reviewer (reviewer): not
+  sent: project acme allows only local providers; ..."); `POST /api/runs/:id/plan {"action": "approve"}` is refused (409) while a task's worker is;
+  `POST /api/runs/:id/tasks/:task/continue` with a model the rule refuses is a 400 with the sentence.
+- A turn whose request the rule refused ends `failed` with the sentence as its error (`lastTurn.error`, section 21): `not sent: project <name> allows only
+  local providers; <model> is at <provider> (<address>)`.

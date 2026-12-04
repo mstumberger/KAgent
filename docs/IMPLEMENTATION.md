@@ -4916,3 +4916,44 @@ Code: `mcp_client/oauth/` (`canon.rs`, `fetch.rs`, `discover.rs`, `flow.rs`, `li
 - **Kept rules**: no redirect is followed, the token never goes to another origin, the agent never adds or enables a server (the `settings` tool refuses `mcp`, no agent route, no MCP tool), a tool call never starts a sign-in.
 - **Not verified**: any real MCP or authorization server (fakes on loopback only: the fixtures follow the spec text, not recorded), a real browser (the page's `window.open` after an awaited request may be blocked by a popup blocker; the CLI's `xdg-open` was never run, tests use the seam `KAGENT_FAKE_BROWSER`), the real keyring (tests use an in-memory vault and the 0600 file), the routes against a running daemon (handlers are thin; the page used the mock API), the importer's step for OAuth entries (an `http` entry without headers is added and asks for a sign-in on its card).
 - **Counts**: `RUSTFLAGS="-D warnings" cargo test --workspace --no-fail-fast` 3093 -> 3136 passed, 0 failed; `cargo check --release -p kagentd` and `tsc --noEmit` clean; on a fresh build in its own folder: `test-mcp-remote-web.py` 88 -> 136, `test-mcp-import-web.py` 166, `test-shell-web.py` 133; nothing listened on 7878 before or after.
+### 2026-12-04 - H8: a provider rule per project (`specs/routes.md` section 12, `specs/workflows.md` section 21; plan `plans/hybrid-harness.md`, local; second checkout `v0.0.3-b`; security work)
+
+Six commits. Decisions:
+
+- **Where it is enforced**: one check, `ProviderStore::refusal_of`, called by `ProvidersClient::complete` right after the model is resolved and before the
+  body is built, the keep-alive is asked or anything is counted. A refused request returns the sentence as its error; nothing reaches the network (tests
+  assert the refused fake gets no connection at all). The embedder (`memory/embedder.rs`) calls the same check.
+- **What carries a project**: the task-local `kagent_core::model::CALL_PROJECT` (beside `CALL_SOURCE`). The turn's task sets it from the session's
+  folder; the loop sets it again around every request from the folder read then, so a conversation moved during a turn is under the new rule from the next
+  request; the vision describer, the summary (compaction in a turn and by hand) and the title task (spawned, so explicitly) set it from their session.
+  A subagent's and a worker's session has the parent's folder or a worktree under the project, so they carry it with no extra code.
+- **The canonical key**: saved canonical by `PUT /api/settings` (a missing folder refused); at lookup both sides are canonical (lexical for a folder that
+  no longer exists); a folder or anything under it by whole components; the deepest rule wins (the owner's own rule for a subfolder).
+- **Credential granularity**: `providerId` allows every key of the provider, `providerId#name` only that named key (routes.md section 4 names keys this
+  way). There is no entry for "only the provider's default key".
+- **Fail closed**: rules that cannot be read refuse every request that carries a project (and every coder start in a project); a request with no
+  project is not affected. A refusal is never read as a busy provider (`is_rule_refusal`): an address with a port such as 5032x would otherwise match
+  "503" and move the turn to the fallback (tested).
+- **The walk**: a refused entry is left out with the state `not allowed` and a reason in the record; when nothing allowed is left the turn ends with the
+  rule's sentence before any request, also for a plain model ref (the old "a static reason lets the request fail on its own" does not apply).
+- **Workflows**: at the start the planner, the reviewer and the default (routine) implementer are checked; each task's implementer of its class and the
+  reviewer at the plan gate (`providerRule` in the run's view; approval 409 while one is refused); "Continue with another model" checks its model; and
+  `start_child` / `start_coder` refuse at every worker start. The rule is not stored on the run (no change to `run.json`); the report line and the view are
+  computed from the current rule.
+- **Coders**: refused under `localOnly` and `allow` unless the rule names the profile with `sendsTo` (required, the owner's words); checked in
+  `Agent::start_coder` and again in the daemon's `Coders::start` where the process would start. This is stricter than the plan's sketch ("a coder is outside
+  it and the page says so"): the brief asked for refusal by default; taken.
+- **Not covered, not blocked** (as the plan says: "tool calls that reach the network are outside it"): web search and fetch, MCP at an address, Telegram,
+  the media tools, the live voice model, the memory store's background vectors. The page lists them with what each sends.
+- **The agent cannot move a conversation out from under a rule**: the `sessions` tool's `move` is refused when the conversation's folder has a rule other
+  than `any` (moving into a project is allowed: it only narrows). The owner moves it on the sidebar.
+- The page is a new Settings section "Project rules" after Desktop and apps (the plan said "the Projects settings"; the projects are listed from
+  `GET /api/projects` plus every folder with a rule).
+- The routes web suite (`scripts/test-routes-web.py`) fails at its own "the move" check before and after these changes (a 400 of the test daemon on a
+  routing save; not investigated here); the page's checks are their own suite, `scripts/test-project-rules-web.py`.
+- Not verified: a real cloud provider and a real local Ollama under a rule (only loopback fakes, one of them reached through a test-only name that is not
+  local by the rule); a real coding agent under a rule; the gated Ollama scenario was not run (the prompt and the tools did not change).
+- **Counts** (toolchain 1.95.0): `cargo test --workspace` (warnings as errors) 3084 passed, 0 failed -> 3115 passed, 0 failed (31 new tests).
+  `scripts/test-runs-web.py` 267 -> 279, `test-loop-web.py` 167 -> 179, `test-chooser-web.py` 118 -> 118, `test-shell-web.py` 133 -> 133, the new
+  `test-project-rules-web.py` 37, on a fresh build in its own folder, ports 18902 and 9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean;
+  nothing listened on 7878 before or after.

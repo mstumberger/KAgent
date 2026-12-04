@@ -724,3 +724,18 @@ default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClipp
   `done`, marked estimated, at the next open.
 - A recipe is a skill (`skills.md` section 12): `<config>/skills/<name>/SKILL.md` with a fenced `recipe` block; no new file or setting.
 
+
+## 27. settings.projectRules (v0.0.3, `routes.md` section 12)
+
+A typed section (`deny_unknown_fields`, `rename_all = "camelCase"`), PROTECTED for the `settings` tool (it decides where a project's content may go):
+
+```json
+{"projectRules": {"rules": {"/home/o/work/acme": {"mode": "localOnly"},
+  "/home/o/work/beta": {"mode": "allow", "providers": ["ollama", "anthropic#work"], "coders": [{"profile": "claude-edit", "sendsTo": "Anthropic, the work account"}]}}}}
+```
+
+The key is a folder, saved canonical (`PUT /api/settings` resolves symlinks and `..`; a folder that does not exist is refused). `mode` is `any` (the default:
+no restriction), `localOnly` or `allow`. `providers` (for `allow`, at most 32): a provider id (any of its keys) or `<providerId>#<credential>` (that key only);
+an id that names no provider allows nothing. `coders` (at most 16): `{profile, sendsTo}`, `sendsTo` 1 to 200 characters, a profile once. At most 100 rules.
+In a patch, `null` for a folder removes its rule. A folder under a rule's folder gets that rule; the deepest rule wins. Rules that cannot be read refuse every
+request that carries a project.
