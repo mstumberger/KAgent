@@ -5,7 +5,7 @@
 use kagent_core::agent::children::{CoderMode, CoderTool};
 use serde_json::{json, Value};
 
-use super::adapter::{content_text, usage_limit, Adapter, Event, Launch, RunSpec, Verdict, EDIT_COMMANDS};
+use super::adapter::{content_text, reported_count, usage_limit, Adapter, Event, Launch, RunSpec, Verdict, EDIT_COMMANDS};
 
 pub struct Claude;
 
@@ -139,6 +139,9 @@ fn verdict(v: &Value) -> Verdict {
         error,
         turns: v.get("num_turns").and_then(Value::as_u64),
         cost: v.get("total_cost_usd").and_then(Value::as_f64),
+        // From documentation, not recorded: the `usage` object of the result line (cached input is not added).
+        input_tokens: reported_count(v.pointer("/usage/input_tokens")),
+        output_tokens: reported_count(v.pointer("/usage/output_tokens")),
         denied,
     }
 }

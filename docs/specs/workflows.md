@@ -2,7 +2,8 @@
 
 Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
 `coders.md` section 12), W6 (Settings -> Workflows and schedules, section 12) and W5 (park and continue after a usage limit, a worktree
-per task and the stacked report, section 13).
+per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14) and H2 (attempts and a new attempt for a failed
+task, section 15).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -161,7 +162,8 @@ the planner is free again after the pass; the question limits), and the gated pl
    picks `more_round` (one more round, the limit of this task is raised by one), `accept` (done as it is, marked accepted) or
    `drop` (`dropped`; its dependents are `blocked`).
 6. A worker that fails (its turn ends in error, is cancelled by something else than a stop, or gives no report): the task is
-   `failed` with the error; its dependents are `blocked`; other tasks go on.
+   `failed` with the error; its dependents are `blocked`; other tasks go on. A transient failure of a subagent gets one new attempt first, and
+   the owner's Retry starts a failed task again and unblocks its dependents (section 15).
 
 States. Run: `planning`, `awaiting_approval`, `working`, `paused`, `parked` (W5, section 13), `done`, `stopped`, `failed`.
 Task: `waiting`, `blocked`, `implementing`, `in_review`, `changes` (with `round`), `parked` (W5), `needs_owner`, `done`, `dropped`, `failed`,
@@ -606,3 +608,116 @@ task, the header, Continue, the stack and the cleanup button in dark and light; 
 Parking the planner; a `fallback` on a step; the board's push step (`do: push`) and pull requests; merging a task with two branch parents;
 cleaning up by itself; a real usage limit of a real coding agent (the words and reset formats come from documentation and one recorded
 fixture, not from a live account).
+
+## 14. Usage per run, task and worker (H1, v0.0.3)
+
+The owner sees what a run, a task and a worker used: requests, tokens, the cost **when the answer reports one**, and wall time. It is
+kept **in addition** to `usage.md` section 2: `usage.sqlite` counts every request as before (per provider, model and source) and is
+not changed; this is a second count that knows the run and the task.
+
+### 14.1 What is counted, per kind of worker
+
+`Totals` (camelCase JSON, stored in `run.json`): `requests`, `inputTokens`, `outputTokens`, `cost` (USD), each a number or **`null` =
+not reported** (never 0 for "unknown"); `seconds` (wall time of the workers, always known); `unreportedRequests` (requests counted
+whose answer carried no token counts, while others did: the page says "n without counts"); `unpricedRequests` (as that, for cost);
+`refused` (reports that held a value out of range, 14.3).
+
+| Worker | Source of the numbers | Not reported when |
+|---|---|---|
+| a subagent (planner, implementer, reviewer) | every model answer that ends well in the loop of its session (`Agent::set_usage_tap`, called where `usage.md` section 2 counts the turn's tokens): `requests` +1, tokens from `ModelResponse.usage`, `cost` from `usage.cost` | the answer has 0 input and 0 output tokens (a real answer always has input), or no cost |
+| a coder, Claude Code | the `result` line: `num_turns` as `requests` (turns of the tool, as it counts them), `usage.input_tokens` and `usage.output_tokens` (cached input is not added), `total_cost_usd` (the tool's own figure, shown "as the tool reports it") | any field the line lacks |
+| a coder, OpenCode | each `step_finish`: one request, `part.tokens.input`, `part.tokens.output`, `part.cost`, summed | a step without them |
+| a coder, Antigravity | nothing: its output has no counts | always |
+
+A request that failed has no usage and is not counted (as `usage.md` section 2). Requests a worker's session makes outside its turn loop
+(a compaction summary, an image description, a title) are in `usage.sqlite` only. A **price list is never used**: no cost is made from
+tokens, and a model whose answers report no cost has `cost: null` ("not reported").
+
+**Which task**: the engine knows the session of every worker (`Engine.workers`: session -> run, task). A session whose parent chain in
+the subagent registry reaches a worker counts toward the worker's task (a subagent a worker started). Today the depth rule (`agents.md`
+section 2) stops a worker from starting one, so the chain is one link long; a coder's own helpers are inside the tool's totals. The planner has
+no task: its numbers go to the run only (`plannerUsage` and `usage`). Wall time is the end's `seconds` of each worker (the time it ran, not
+the time it queued).
+
+### 14.2 Where it is stored and shown
+
+`Run.usage` (everything, planner included), `Run.plannerUsage`, `Task.usage` (all attempts), `WorkerRecord.usage`, `Attempt.usage` (15.1). They
+are written with each change of the run (`run.json`, atomically), so they survive a restart and stay with a finished run. Shown: on the board
+(the run's header, the task row), on the run page (Plan tab: a column per task and a line with the run's total; Overview), in the run's report
+(a total line and a line per task; engine-written numbers only), and in `workflow_status` (the same lines). `GET /api/runs/:id` carries all of it.
+
+### 14.3 Numbers from a tool are untrusted data (security work)
+
+What a coder's stream says is data. Every number is range-checked before it is added: tokens at most 1e9 per report, requests at most 100000,
+cost finite, not negative and at most 10000; a value out of range (negative, fractional where a count is meant, absurd, NaN) is **refused**:
+it counts as not reported, `refused` rises, and the page says "n values refused". The sums saturate and never overflow. Text that comes with
+them (an end reason, an error) is cut, has control characters removed, is shown as text by the page (escaped, never HTML) and in the report
+stands on lines that start with `|`; the report reaches a model only fenced as data (13.8).
+
+### 14.4 Tests
+
+Core, scripted model (usage set per answer): counts per task and run, a worker with no usage ("not reported", not 0), a partial one, the
+planner in the run only, a worker's helper counted to the task, a coder fake stream with and without numbers, the range check on each field,
+the totals after a restart and in a finished run, the numbers in the report and in `workflow_status`. Daemon: the adapters' parse of the
+documented lines ("from documentation, not recorded", listed as not verified) and the API.
+
+## 15. A new attempt for a failed task (H2, v0.0.3)
+
+### 15.1 Attempts
+
+A task keeps its **attempts** (`Task.attempts`, at most 20): `{n, startedAt, endedAt, worker, model, auto, outcome, transient, reason,
+usage}`. An attempt opens when a worker is about to start for a task that has none open (the first time, after a new attempt, after Continue)
+and ends when its task reaches a final state (`done`, `failed`, `dropped`, `stopped`; `reason` is the error for `failed`), or is cut off
+(`paused`, `restarted`). A task that waits for a usage limit keeps its attempt open (parking is not a failure). `auto` says the attempt was
+started by the engine after a transient failure. `worker` is the implementer's `kind:profile` (the reviewer's when there is none). A worker
+of attempt n+1 is always **new**: the implementer session of an earlier attempt is not resumed.
+
+### 15.2 The one automatic new attempt
+
+Only these ends are **transient**, and they are read from the engine's own error text of a **subagent**, never from words a tool or a model wrote:
+
+| End reason | Where it comes from |
+|---|---|
+| the provider could not be reached | the turn's error is of class `down` (`ErrorClass::of`, `agent/notice.rs`: connection refused or reset, unreachable, DNS, timed out, 502, 504, gateway) and not one of the classes tested first (quota, key) |
+| a request timeout | the error starts with `the model did not answer in ` (the 300 s limit of a worker's request, `agent/mod.rs`) |
+| the daemon restarted | `recover` ends the open attempt of a task that was working with `restarted` |
+
+A subagent failure of the first two kinds gives **one** new attempt: the attempt ends `failed` with `transient: true`, `Task.autoRetries` becomes
+1, attempt n+1 opens with `auto: true`, the task keeps its stage (implementing, changes or in review), and a notice says so. A second transient
+failure of the same task (without the owner's Retry between) fails the task: `<reason> (the new attempt failed the same way)`. So a task
+makes **at most 2 attempts without the owner**. A restart is different on purpose: a restarted run is `paused` and never continues by itself
+(3.5, unchanged); the cut attempt ends `restarted` and the owner's **Continue** opens the next one (not an automatic retry, so it does not
+use `autoRetries`).
+
+**Never retried automatically**: a usage limit (it parks, 13); a key the provider rejected (`ErrorClass::Key`); a quota or busy answer; a model
+that gave no answer (`NO_ANSWER`); a refusal (no distinct end reason exists: it ends as one of the others); a worker that gave no report; a
+reviewer's `changes` (the loop of 3.3 and `needs_owner`) and a malformed verdict; a coder's failure whatever its text says (a coder may have
+run commands, and its words are untrusted: 14.3); a stop or a pause by the owner; a second transient failure; a failed check (the engine runs
+none until H3; then it never retries one by itself). Everything not in the table above is **not** retried: the list is the whole rule.
+
+### 15.3 The owner's Retry
+
+`POST /api/runs/:id/tasks/:task/retry` (owner routes only; no tool of the Brain, no route of `/api/agent/*`, not in MCP): a `failed` task goes
+back to the stage it failed in (derived from its rounds: no round -> implementing; a round with no verdict -> in review; a `changes` verdict
+-> changes), `error` and `park` are cleared, `parks` and `autoRetries` are 0 (the owner's decision renews both), and the next worker opens attempt
+n+1 with `auto: false`. Its dependents: a `blocked` task whose blocking tasks are no longer failed, dropped, stopped or blocked goes back to `waiting`
+with its error cleared, repeatedly (a chain), so `blocked` is no longer final for them. Today (before H2) a failed task leaves its dependents
+`blocked` for good and the run `failed` when nothing else runs. Allowed when the run is `working` or `parked`, and when it is `failed` (the run
+**reopens**: `working`, report and stack are written again when it ends); 409 for `paused` ("continue it first"), `stopped`, `done`, or a task
+that is not `failed`. A task with 20 attempts is refused. The Brain's tools are unchanged: `workflow_run` and `workflow_stop` ask
+(`always_ask`), `workflow_answer` and `workflow_status` do not, and none can retry a task.
+
+### 15.4 Worktrees
+
+A new attempt of a task with `isolation: worktree` works in the task's **existing** worktree on its **existing** branch: `ensure_worktree`
+runs only when the task has none, nothing is reset, cleaned or recreated, the commits of earlier rounds stay, and the implementer's brief
+says files may already be changed (as after Continue). KAgent's commit after the round (13.6) goes on top.
+
+### 15.5 Tests
+
+Injected clock and scripted model: each transient end retries once (unreachable, request timeout); each other end never retries (key, quota,
+no answer, a coder failure with "connection refused" in its text, a limit parks instead, a reviewer's rejection, a stop); a second transient
+failure fails the task; a task makes at most 2 attempts without the owner; the owner's Retry from `failed` in a working run and in a failed
+run, dependents (a chain, one blocked by another dropped task stays blocked), the 409s; a retry in a temporary git repository continues on the
+same branch with its commit intact; restart in the middle of an attempt (`restarted`, then Continue opens the next); attempts and usage
+survive a restart.

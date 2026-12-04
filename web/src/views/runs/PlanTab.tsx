@@ -4,7 +4,8 @@ import { useState } from "react";
 import Icon from "../../components/Icon";
 import { errorMessage, runsApi, type Choice, type Run, type Task, type TaskEdit } from "./api";
 import { StatusDot } from "./Tree";
-import { parkLine, taskDot, taskWord, workerOfTask } from "./model";
+import { noUsage, parkLine, taskDot, taskWord, usageLine, workerOfTask } from "./model";
+import { Attempts, UsageLine } from "./Usage";
 
 interface Props {
   run: Run;
@@ -166,11 +167,40 @@ function Parked({ run, task, onError, onChanged }: { run: Run; task: Task; onErr
   );
 }
 
+/** A failed task can be started again by the owner: a new attempt, and what waited for it goes on (workflows.md section 15.3). */
+function Retry({ run, task, onError, onChanged }: { run: Run; task: Task; onError: (m: string) => void; onChanged: (r: Run) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="rn-actions">
+      <button
+        type="button"
+        className="primary"
+        disabled={busy}
+        aria-label={`Retry ${task.id}`}
+        onClick={() => {
+          setBusy(true);
+          runsApi.retry(run.id, task.id).then(
+            (r) => {
+              onChanged(r);
+              onError("");
+            },
+            (e) => onError(errorMessage(e)),
+          ).finally(() => setBusy(false));
+        }}
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
 export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, onError }: Props) {
   return (
     <div className="rn-plan">
       {run.state === "awaiting_approval" && <Approval key={run.id + run.tasks.length} run={run} onError={onError} onChanged={onChanged} />}
       <Questions run={run} onError={onError} onChanged={onChanged} />
+      <UsageLine usage={run.usage} label="Run total" kind="run" />
+      <UsageLine usage={run.plannerUsage} label="of which the planner" kind="planner" />
       {run.tasks.length === 0 ? (
         <p className="rn-none">No plan yet.</p>
       ) : (
@@ -184,7 +214,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
               return (
                 <tr key={t.id} data-task={t.id}>
                   <td><span className="rn-id">{t.id}</span> {t.title}</td>
-                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}</td>
+                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
                   <td>{worker ? <button type="button" className="rn-link" onClick={() => onOpenWorker(worker, `${t.id}`)}>Open worker</button> : ""}</td>
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>

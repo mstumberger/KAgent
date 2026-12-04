@@ -239,12 +239,23 @@ plan with the comparison table, the conflicts and the decisions for the owner is
 `plans/hybrid-harness.md` (local, git-ignored). H1 to H6 first and H7 to H10 at the end of the list (the owner, 2026-12-04); file scope, reported states
 and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and are not repeated here.
 
-- [ ] H1 Usage per run, task and worker: every model request of a worker is counted against
+- [x] H1 Usage per run, task and worker: every model request of a worker is counted against
   its run and task (requests, tokens, the cost when the provider reports one, "not reported"
   otherwise); shown on the board, in the run's report and by `workflow_status`.
-- [ ] H2 A new attempt for a failed task: a task keeps its attempts; one automatic new attempt
+  Built: `workflows.md` section 14; `Agent::set_usage_tap` hears each answer of a worker's loop and
+  a coder's end, `workflow/count.rs` adds them to the run, task, worker and attempt; coders: Claude
+  Code (`result.usage`) and OpenCode (`step_finish`) from documentation, not recorded, Antigravity
+  reports nothing; numbers from a tool are range-checked; the board, the report and `workflow_status`
+  show them. Not built: compaction, title and image requests of a worker's session are in
+  `usage.sqlite` only.
+- [x] H2 A new attempt for a failed task: a task keeps its attempts; one automatic new attempt
   after an unreachable provider, a request timeout or a daemon restart, never after a refusal
   or a limit; the owner's Retry on a failed task unblocks what depends on it.
+  Built: `workflows.md` section 15; one automatic new attempt for a subagent's unreachable provider
+  or request timeout (never a coder's failure: its words are data); a restart cuts the attempt and
+  the owner's Continue opens the next (a restarted run still never continues by itself, 3.5);
+  `POST /api/runs/:id/tasks/:task/retry` (owner only) reopens a failed run and unblocks the
+  dependents; a worktree task goes on in its own branch and folder.
 - [ ] H3 Checks the engine runs itself: a definition names the project's check commands (the
   owner writes them); the engine runs them in the task's worktree after each round, in the
   sandbox when one is available, and records command, exit status and output as facts for the

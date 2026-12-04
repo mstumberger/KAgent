@@ -3,6 +3,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod attempts;
 mod coder;
 mod mailbox;
 mod park;
@@ -10,6 +11,7 @@ mod rig;
 mod restart;
 mod worktree;
 mod tools;
+mod usage;
 
 use std::sync::Arc;
 

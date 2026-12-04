@@ -1,6 +1,6 @@
 // What the board knows about runs and tasks (workflows.md section 8): the dot of a status, its words, the tree of the left
 // column, the time of a worker. Nothing here reads the DOM.
-import type { Run, RunRow, RunState, Step, Task, TaskState } from "./api";
+import type { Run, RunRow, RunState, Step, Task, TaskState, Totals } from "./api";
 
 export type Dot = "wait" | "run" | "owner" | "done" | "fail" | "off";
 
@@ -150,3 +150,26 @@ export function activeStep(run: Run): string | null {
   if (run.tasks.some((t) => t.state === "in_review")) return by("reviewer");
   return null;
 }
+
+const dur = (s: number) => {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+};
+
+/** Nothing was counted at all (a task that never ran). */
+export const noUsage = (u: Totals | undefined | null): boolean => !u || (u.requests === null && u.inputTokens === null && u.outputTokens === null && u.cost === null && u.seconds === 0 && u.unreportedRequests === 0 && u.refused === 0);
+
+/** The words of what workers used (workflows.md section 14.1), the same as the report's: "not reported" where a number is `null`. */
+export function usageLine(u: Totals): string {
+  const requests = u.requests === null ? "requests not reported" : `${u.requests} request${u.requests === 1 ? "" : "s"}`;
+  const tokens =
+    u.inputTokens === null && u.outputTokens === null
+      ? "tokens not reported"
+      : `${u.inputTokens ?? 0} in / ${u.outputTokens ?? 0} out tokens${u.unreportedRequests > 0 ? ` (${u.unreportedRequests} requests without counts)` : ""}`;
+  const cost = u.cost === null ? "cost not reported" : `cost $${u.cost.toFixed(4)} (${u.unpricedRequests > 0 ? "partial, " : ""}as reported)`;
+  return `${requests}, ${tokens}, ${cost}, ${dur(u.seconds)}${u.refused > 0 ? `, ${u.refused} values refused` : ""}`;
+}
+
+/** A short count for the tree: "3 req", or nothing when the requests were not reported. */
+export const requestsShort = (u: Totals | undefined | null): string => (u && u.requests !== null ? `${u.requests} req` : "");

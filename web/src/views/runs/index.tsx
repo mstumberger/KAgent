@@ -10,7 +10,7 @@ import { getStore, patch, setPlace, useStore } from "../../store";
 import type { ChildView } from "../../settings/subagents/api";
 import { errorMessage, runsApi, type Run, type RunRow } from "./api";
 import ChangesTab from "./ChangesTab";
-import { groupRuns, runWord, stateLine, workerOfTask } from "./model";
+import { groupRuns, noUsage, runWord, stateLine, usageLine, workerOfTask } from "./model";
 import NewRunForm from "./NewRun";
 import Overview from "./Overview";
 import PlanTab from "./PlanTab";
@@ -195,6 +195,7 @@ export default function Runs() {
               <h2>{run.title}</h2>
               <span className="rn-state-badge" data-state={run.state}>{runWord(run.state)}</span>
               <span className="rn-none">{run.workflow}. {stateLine(run)}</span>
+              {!noUsage(run.usage) && <span className="rn-none rn-head-usage" data-usage="run-head">Used: {usageLine(run.usage!)}</span>}
             </div>
             {error && <div className="rn-error" role="alert">{error}</div>}
             <div className="rn-tabs" role="tablist" aria-label="The run" onKeyDown={onTab}>

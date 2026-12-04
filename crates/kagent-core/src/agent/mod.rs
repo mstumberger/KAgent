@@ -36,6 +36,7 @@ pub mod project;
 mod recording;
 pub mod routes;
 mod spawn;
+mod tap;
 pub mod task_file;
 mod turn;
 pub mod vision;
@@ -46,6 +47,7 @@ use crate::context::history_budget_tokens;
 use state::{SessionState, Taken, TurnInput};
 pub use config::{AgentConfig, AgentDeps, CompactionSource, ConfigSource, RuleSink, SendOutcome, TurnContext, TurnOpts};
 pub use hooks::{AgentHooks, HookEvent, HookInput, HookVerdict, ToolHooks};
+pub use tap::UsageTap;
 pub use turn::{TurnHandle, TurnResult};
 pub use crate::compact::is_capacity_error;
 pub const DEFAULT_TITLE: &str = "New session";
@@ -99,6 +101,8 @@ pub struct Agent {
     described: Mutex<std::collections::HashMap<String, String>>,
     /// The outside agents whose calls run now (`outside.rs`).
     callers: outside::Callers,
+    /// The workflow engine's ear on the answers of every session (`tap.rs`).
+    pub(crate) tap: tap::TapSlot,
 }
 
 impl Agent {
@@ -131,6 +135,7 @@ impl Agent {
             routes: Mutex::new(None),
             described: Mutex::new(std::collections::HashMap::new()),
             callers: Default::default(),
+            tap: Default::default(),
         })
     }
 
@@ -401,7 +406,7 @@ impl Agent {
             });
             let limit = self.restriction(session_id).is_some_and(|r| r.worker).then_some(children::WORKER_REQUEST_LIMIT);
             let response = match limit {
-                Some(limit) => tokio::time::timeout(limit, self.model.complete(request, tx, cancel.clone())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("the model did not answer in {} s (a worker's request is limited)", limit.as_secs()))),
+                Some(limit) => tokio::time::timeout(limit, self.model.complete(request, tx, cancel.clone())).await.unwrap_or_else(|_| Err(anyhow::anyhow!("{}{} s (a worker's request is limited)", children::REQUEST_TIMEOUT_PREFIX, limit.as_secs()))),
                 None => self.model.complete(request, tx, cancel.clone()).await,
             };
             let _ = forward.await;
@@ -430,6 +435,8 @@ impl Agent {
             }
             usage.input_tokens += response.usage.input_tokens;
             usage.output_tokens += response.usage.output_tokens;
+            // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).
+            self.tap_usage(session_id, crate::workflow::usage::Reported::answer(&config.model_ref, response.usage.input_tokens, response.usage.output_tokens, response.usage.cost));
             // The provider's count of the prompt calibrates the estimate (compaction.md section 6).
             state.last_input_tokens.store(response.usage.input_tokens, std::sync::atomic::Ordering::Relaxed);
 

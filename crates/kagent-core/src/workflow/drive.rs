@@ -44,7 +44,7 @@ impl Engine {
                 RunState::Planning => match self.plan_phase(id, &cancel).await {
                     Ok(()) => {}
                     Err(Stop::Interrupted) => return,
-                    Err(Stop::Failed(why)) => {
+                    Err(Stop::Failed(why) | Stop::Transient(why)) => {
                         self.end_run(id, RunState::Failed, &why, &cancel);
                         return;
                     }
@@ -298,7 +298,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], usage: Default::default(), planner_usage: Default::default(), created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {

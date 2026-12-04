@@ -7,11 +7,17 @@ use std::sync::Arc;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
+use super::attempts::{transient_reason, Retried};
 use super::definition::Role;
 use super::engine::Engine;
 use super::model::{Finding, Round, Run, Task, TaskState, Verdict};
 use super::prompts;
 use super::worker::{Prompt, Stop};
+
+/// The words of the transient reason of an error.
+fn transient_kind(why: &str) -> &'static str {
+    transient_reason(why).unwrap_or("a transient failure")
+}
 
 impl Engine {
     pub(super) async fn task_loop(self: &Arc<Self>, run_id: &str, task_id: &str, cancel: &CancellationToken) {
@@ -22,6 +28,10 @@ impl Engine {
             let Some(run) = self.get(run_id) else { return };
             let Some(task) = run.task(task_id).cloned() else { return };
             let implementer = run.definition.step(Role::Implementer).is_some();
+            // A task that is about to get a worker has an attempt open (workflows.md section 15.1).
+            if self.ensure_attempt(&run, &task, cancel) {
+                continue;
+            }
             let next = match task.state {
                 TaskState::Waiting => {
                     let applied = self.set_task(run_id, task_id, cancel, |t| {
@@ -42,6 +52,11 @@ impl Engine {
                     self.park_task(run_id, task_id, cancel, &hit);
                     return;
                 }
+                // One new attempt after a transient failure of a subagent, then the task fails (workflows.md section 15.2).
+                Err(Stop::Transient(why)) => match self.auto_retry(run_id, task_id, cancel, &why, transient_kind(&why)) {
+                    Retried::Again(_) => {}
+                    Retried::Failed | Retried::Gone => return,
+                },
                 Err(Stop::Failed(why)) => {
                     self.set_task(run_id, task_id, cancel, |t| {
                         t.state = TaskState::Failed;
@@ -70,7 +85,8 @@ impl Engine {
         // A brief without what done means fails its worker before it starts (agent-loop.md F.1).
         let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
         // The same implementer session goes on with the findings (workflows.md section 3.3), when it still can.
-        let last = task.workers.iter().rev().find(|w| w.role == Role::Implementer.word()).map(|w| w.session.clone());
+        // A worker of an earlier attempt is not resumed: a new attempt starts a new worker (workflows.md section 15.1).
+        let last = task.workers.iter().rev().find(|w| w.role == Role::Implementer.word() && w.attempt == task.attempt_n()).map(|w| w.session.clone());
         // After a usage limit the same session goes on with one line (workflows.md section 13.2); else with the findings.
         let resume = if task.after_limit { last.map(|s| (s, super::park::RESET_LINE.to_string())) } else { last.filter(|_| task.state == TaskState::Changes).map(|s| (s, prompts::findings_back(task.round, &findings))) };
         let what = format!("Implement {}: {}", task.id, task.title);
