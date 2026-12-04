@@ -1,5 +1,5 @@
 //! KAgent's own window (no Tauri needed): ONE app window of a Chromium-family browser
-//! (own profile, class `kagent-app`) that switches between three states without
+//! (own profile, class `kagent-app`, `instance.rs`) that switches between three states without
 //! reloading, so a voice session keeps running (shell.md section 10):
 //! - `compact`: the small orb widget, frameless, above all windows, on every desktop,
 //!   out of the taskbar, where the user last put it (default: bottom-right);
@@ -30,7 +30,10 @@ use kagent_core::tools::xdg::which;
 use serde::{Deserialize, Serialize};
 
 const BINARIES: [&str; 7] = ["brave-browser", "brave", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"];
-pub const CLASS: &str = "kagent-app";
+/// The class of this daemon's window: `kagent-app` for the owner's, one of its own for a daemon under `KAGENT_HOME` (`instance.rs`).
+pub fn class() -> &'static str {
+    crate::instance::window_class()
+}
 pub const COMPACT: (u32, u32) = (340, 460);
 pub const FULL: (u32, u32) = (1200, 820);
 /// The widget's corner radius (the X shape, `rounded.rs`).
@@ -220,14 +223,14 @@ impl AppWindows {
 
     async fn find_window(&self) -> Option<String> {
         // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
-        if let Some(found) = crate::tracker::x11::client_with_class(CLASS) {
+        if let Some(found) = crate::tracker::x11::client_with_class(class()) {
             return found;
         }
         let c = ctx();
         let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
         for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
             if let Ok(p) = exec(&c, &["xprop", "-id", &id, "WM_CLASS"]).run().await {
-                if p.stdout.contains(&format!("\"{CLASS}\"")) {
+                if p.stdout.contains(&format!("\"{}\"", class())) {
                     return Some(id);
                 }
             }

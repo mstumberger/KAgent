@@ -44,6 +44,7 @@ mod capture;
 mod hooks;
 mod image_readers;
 mod import;
+mod instance;
 mod krunner;
 mod listen_start;
 mod provider_migration;
@@ -755,7 +756,8 @@ async fn run() -> anyhow::Result<()> {
 
     // KRunner (Alt+Space "ka ..."): keep the connection alive for the daemon's lifetime.
     // KRunner is Plasma's launcher; other desktops have no consumer for it.
-    let _krunner = if kagent_core::platform::desktop() == kagent_core::platform::Desktop::Kde { krunner::serve(state.clone()).await } else { None };
+    // A daemon under KAGENT_HOME (tests) claims no session bus name: the owner's daemon may hold it (`instance.rs`).
+    let _krunner = if instance::krunner_wanted(instance::second(), kagent_core::platform::desktop() == kagent_core::platform::Desktop::Kde) { krunner::serve(state.clone()).await } else { None };
     tracing::info!("platform: {}", kagent_core::platform::summary());
     tasks::start(state.clone());
     state.bots.start(state.notifier.clone(), state.alerts.clone());
