@@ -250,6 +250,8 @@ async fn a_server_a_crashed_daemon_left_is_stopped_at_the_next_start() {
     let r = rig(gpu(12288, 12000), 64000).await;
     let child = std::process::Command::new("bash").args(["-c", "exec -a llama-server sleep 60"]).process_group(0).spawn().unwrap();
     let pid = child.id();
+    // Until bash has exec'd, the process is `bash -c ...`, which the daemon rightly does not take for a llama-server.
+    wait_for("the fake has become llama-server", || std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).starts_with("llama-server"))).await;
     let rec = json!({"pid": pid, "port": 1, "path": "/m/x.gguf"});
     std::fs::create_dir_all(r.lm.dirs.data.join("models")).unwrap();
     std::fs::write(r.lm.dirs.data.join("models/servers.json"), rec.to_string()).unwrap();
