@@ -1,8 +1,8 @@
 # Spec: import from other agents (v0.0.3, stages M1 and M2)
 
 Plan: `plans/importer.md` (local). Past sessions of Claude Code and ZCode on this machine become KAgent conversations.
-Out of scope: Copilot readers and commands as skills (M3), the MCP step (M4), skills, AGENTS.md (steps 2 to 4 of the plan's
-guide; the Skills page has its own import).
+Out of scope: Copilot readers and commands as skills (M3), skills, AGENTS.md (steps 2 to 4 of the plan's guide; the Skills page has
+its own import). The MCP step (M4) is section 8: it offers the servers at an address only; programs stay with Paste a config.
 
 An imported session is untrusted text: it was written partly by other models and by the web pages they read. It is **history**.
 
@@ -113,3 +113,43 @@ sources (twice is one conversation, a grown session updates and keeps the owner'
 does not stop the rest, the dry run writes nothing, the source tree is unchanged, a locked database); the quote for the model (a
 session with an injected instruction, a long one); no `toolCalls` in any stored message; the CLI parse and output; the secrets
 redaction. Web: the guide on the real routes against fixture folders.
+
+## 8. The MCP step: servers at an address (M4, v0.0.3)
+
+Another agent's configuration lists MCP servers. The step finds the ones that are an ADDRESS (`type` `http`, `streamable-http` or `sse`,
+or an entry with a `url`) and offers each to the owner through the SAME code as Settings -> MCP servers -> Paste a config
+(`mcp-client.md` section 8.4: `paste::entry`, `Pasted::check`, `Mcp::add_checked`). There is no second copy of a rule.
+
+- **Where it looks** (read only, `Sources::home()` so `KAGENT_IMPORT_HOME` replaces the home folder): Claude Code's `~/.claude.json`
+  (`mcpServers` of the user, and `projects.<folder>.mcpServers`) and the `.mcp.json` of each folder named in its `projects` (at most 50
+  folders; a file over 1 MiB is skipped with a line saying so). Other agents are not read yet; the code takes a list of files, so one
+  is added by naming its path and shape. A file that does not parse is reported with its name and the parser's position, never its
+  content. An entry that starts a program (`command`) is only counted ("N entries start a program: add them with Paste a config"):
+  adding a program is a different decision (its warning is in section 7 of `mcp-client.md`) and this step does not make it.
+- **When**: only when the owner presses "Look for MCP servers" (`GET /api/import/mcp`). It reads the files and connects to NOTHING: no
+  Test, no lookup of a name, no request. Connecting happens only on the owner's Test of the saved server, or after Confirm (the server
+  starts as any added server does).
+- **What the owner sees per entry**: where it was found (the agent and the file), the name (the corrected one when the other agent's
+  breaks the rule or exists here: `my-server`, `gozd-2`; editable), the address, the header NAMES, the tick "this server is on my
+  network" (offered unticked; an address on this machine or a local network cannot be confirmed without it), "ignored: <keys>", and
+  this line: "The value of each header will be copied from the other agent's file into KAgent's secret file (mcp.secret). It is not
+  shown here." A header value is never shown, in any view, event, log line or error of this step. An address is shown without a
+  `user:password@` part and with the VALUES of its query dropped (`?a=...`), because such a part may be a secret.
+- **A placeholder** (`${VAR}` or `${VAR:-x}` in a header value): the entry is offered with the variable NAME ("needs a value:
+  GOZD_TOKEN") and a field for the value. KAgent expands nothing and does not read the daemon's environment. Confirm stays off until
+  every placeholder has a value; the value typed goes to `mcp.secret` like a pasted one and is never sent back.
+- **What is refused, and why** (the paste checks, unchanged): not `https` (plain `http` only for a loopback address); a
+  `user:password@` part or a `#` part; a query parameter whose name looks like a secret (the secret is in the URL: put it in a header);
+  an address that is local without the tick; a header the transport sets itself (`Host`, `Accept`, `Content-Type`...); a name that
+  breaks `[a-z][a-z0-9-]{0,19}` (offered corrected); a name that exists (offered `name-2`...). Such an entry shows its reasons and has
+  no Confirm.
+- **Confirm** (`POST /api/import/mcp` with `confirm: true`), one server at a time: the file is read AGAIN, the entry is found by its
+  key, the owner's name, tick and values are applied, the paste checks run again, and the server is added enabled with EVERY tool off.
+  The secret values come from the file at that moment, never from the page. Nothing is added before it; there is no "add all".
+- **Owner only** (security work): the routes are in the owner's table, so an agent token is 403 there (the walk over the table in
+  `agent_api/tests_walk.rs` covers them), and the key `mcp` stays protected for the `settings` tool. A file of another agent is
+  untrusted text: its server names, addresses and header names are shown as data and change nothing by themselves.
+- **Tests**: fixture folders in a temporary home with invented servers and a fake token that is searched for in every response and
+  every log line of a scan, a preview and a confirm; the scan opens no socket (a listener on loopback sees nothing); placeholder, bad
+  name, existing name, local address, secret in the query, `sse` and `streamable-http` types, a program entry counted only; a confirm
+  puts the value in `mcp.secret` and not in `mcp.json`; two confirms of one key give "exists". Web: `scripts/test-mcp-import-web.py`.
