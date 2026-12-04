@@ -31,3 +31,7 @@
   .imp-result { grid-template-columns: 1fr; }
   .imp-result .imp-why { grid-column: 1; }
 }
+.imp-offer { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--rim, var(--border, #444)); }
+.imp-offer:first-of-type { border-top: 0; }
+.imp-offer-head { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.imp-tick { display: flex; gap: 8px; align-items: center; font-size: 13px; }

@@ -17,8 +17,8 @@ def tool(name, description, hint=None, enabled=False):
             "destructiveHint": None, "changed": False, "acceptedDescription": "", "refused": None}
 
 
-def remote(name="gozd", state="running", error=None, tools=None):
-    return {"name": name, "type": "http", "url": "https://gozd.example/mcp", "headers": ["Authorization"], "local": False, "command": "", "args": [], "env": [], "cwd": "",
+def remote(name="gozd", state="running", error=None, tools=None, stream=None, note=None):
+    return {"changeStream": stream, "changeStreamNote": note, "name": name, "type": "http", "url": "https://gozd.example/mcp", "headers": ["Authorization"], "local": False, "command": "", "args": [], "env": [], "cwd": "",
             "enabled": True, "state": state, "error": error, "tools": tools or [], "log": []}
 
 
@@ -215,12 +215,34 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: the pasted value is not shown anywhere afterwards"] = await page.js("!document.body.textContent.includes('abc123')")
 
 
+async def stream_checks(env, results, theme, w, h):
+    """The card of a server at an address says whether it listens for changes (mcp-client.md section 8.7)."""
+    page = env.page
+    t = f"stream {theme} {w}x{h}"
+    await env.size(w, h)
+    lib.CALLS.clear()
+    want = [("open", None, "Listens for changes"), ("none", None, "No change stream (the server does not offer one)"),
+            ("connecting", None, "Change stream: connecting"), ("ended", "the change stream sent too much (over 600 events or 16 MiB a minute)", "Change stream ended: the change stream sent too much")]
+    MCP.update(enabled=True, error=None, servers=[remote(f"s-{k}", stream=k, note=n) for k, n, _ in want])
+    MCP["servers"].append(remote("stopped", state="idle"))
+    MCP["servers"].append({**remote("prog"), "type": "stdio", "url": "", "headers": [], "command": "python3", "changeStream": None})
+    await env.open(theme, ready=".ui-section-scroll", hash=SECTION)
+    await page.until(f"!!{CARD('s-open')}", "the cards")
+    for k, _, text in want:
+        results[f"{t}: a server whose change stream is {k} says so"] = await page.js(f"{CARD('s-' + k)}.querySelector('[data-change-stream={k}]')?.textContent.includes({js_str(text)}) === true")
+    results[f"{t}: a server that is not running and a program say nothing of a stream"] = await page.js(f"!{CARD('stopped')}.querySelector('[data-change-stream]') && !{CARD('prog')}.querySelector('[data-change-stream]')")
+    results[f"{t}: nothing is asked of the daemon but the list"] = [c for c in calls() if not c.startswith("GET")] == []
+    await page.shot(f"stream-{theme}-{w}")
+
+
 async def main():
     results = {}
     async with Env("kagent-mcp-remote", SHOTS) as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme, 1200, 820)
+            await stream_checks(env, results, theme, 1200, 820)
         await checks(env, results, "dark", 700, 500)
+        await stream_checks(env, results, "dark", 700, 500)
         results["no console errors"] = not env.page.errors
         if env.page.errors:
             print("ERRORS", env.page.errors[:5])
