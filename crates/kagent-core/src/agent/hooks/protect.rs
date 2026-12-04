@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 /// files that hold a credential.
 struct Protected {
     files: Vec<PathBuf>,
-    /// `<config>/agents` and `<config>/workflows`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1).
+    /// `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1).
     folders: Vec<PathBuf>,
     /// The API token, and the secret files of the features that have a file fallback.
     credentials: Vec<PathBuf>,
@@ -37,12 +37,17 @@ pub fn dirs() -> (PathBuf, PathBuf) {
     (xdg("XDG_CONFIG_HOME", ".config").join("kagent"), xdg("XDG_DATA_HOME", ".local/share").join("kagent"))
 }
 
+/// The login file of the Codex coding tool (coders.md section 1.3): not KAgent's credential, but it holds access tokens.
+fn codex_auth() -> PathBuf {
+    std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".codex")).join("auth.json")
+}
+
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("workflows")].map(|p| lexical(&p)).to_vec(),
-        credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("workflows"), config.join("coders")].map(|p| lexical(&p)).to_vec(),
+        credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
     }
 }

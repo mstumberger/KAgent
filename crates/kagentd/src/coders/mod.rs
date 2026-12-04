@@ -1,5 +1,5 @@
 //! Coding agents (coders.md): the daemon's side of `coder_run` and of the `coder` steps of a workflow. One runner for every tool
-//! (`runner.rs`: process, limits, records) and one thin adapter per tool (`claude.rs`, `agy.rs`, `opencode.rs`: command, stream,
+//! (`runner.rs`: process, limits, records) and one thin adapter per tool (`claude.rs`, `agy.rs`, `opencode.rs`, `codex.rs`: command, stream,
 //! permission profile). The core never starts a process: it calls the `CoderLauncher` this module implements.
 
 pub mod adapter;
@@ -8,8 +8,10 @@ mod agy;
 mod claude;
 mod opencode;
 pub mod env;
+mod codex;
 mod feed;
 pub mod folder;
+mod lines;
 pub mod http;
 pub mod probe;
 mod profiles;
@@ -133,11 +135,9 @@ impl Coders {
         state
     }
 
-    /// Every tool of the page, with Codex as what comes later.
+    /// Every tool of the page, in the order the adapters are registered.
     pub fn tool_states(&self, fresh: bool) -> Vec<probe::ToolState> {
-        let mut out: Vec<probe::ToolState> = self.tools().iter().map(|t| self.tool_state(*t, fresh)).collect();
-        out.push(probe::ToolState::codex());
-        out
+        self.tools().iter().map(|t| self.tool_state(*t, fresh)).collect()
     }
 
     /// Daemon exit: every running run gets TERM, then KILL after two seconds.

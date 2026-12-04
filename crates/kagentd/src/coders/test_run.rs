@@ -52,7 +52,7 @@ pub struct TestResult {
 impl Coders {
     pub async fn test(self: &std::sync::Arc<Self>, tool: CoderTool, run: bool) -> TestResult {
         let me = self.clone();
-        let state = tokio::task::spawn_blocking(move || me.tool_state(tool, true)).await.unwrap_or_else(|_| super::probe::ToolState::codex());
+        let state = tokio::task::spawn_blocking(move || me.tool_state(tool, true)).await.unwrap_or_else(|_| super::probe::ToolState { tool: tool.id().into(), label: tool.label().into(), state: super::probe::State::NotSupported, installed: false, path: None, version: None, install_link: None, reason: Some("the probe did not finish".into()) });
         let mut out = TestResult { tool: tool.id().into(), installed: state.installed, path: state.path.clone(), version: state.version.clone(), state: Some(state.state), ..Default::default() };
         if let Some(why) = state.refusal() {
             out.error = Some(why);

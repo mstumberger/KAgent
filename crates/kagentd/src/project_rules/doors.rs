@@ -36,7 +36,7 @@ pub struct Doors {
     pub skills: Arc<SkillHub>,
     pub tickets: Arc<crate::tickets::Tickets>,
     pub tools: Vec<Arc<dyn Tool>>,
-    pub engine: Arc<kagent_core::workflow::Engine>,
+    pub _engine: Arc<kagent_core::workflow::Engine>,
     pub agent: Arc<Agent>,
     pub local: Fake,
     pub remote: Fake,
@@ -116,7 +116,7 @@ pub async fn doors(rule: Value) -> Doors {
     // Runs on disk before the engine reads them: the run of acme is in `doors_runs.rs`.
     let engine = super::doors_runs::engine(&agent, dir.path(), &acme, &beta, &rules);
     waccess.attach(&engine);
-    Doors { dir, acme, beta, settings, providers, rules, _memory: memory, skills, tickets, tools, engine, agent, local, remote, call }
+    Doors { dir, acme, beta, settings, providers, rules, _memory: memory, skills, tickets, tools, _engine: engine, agent, local, remote, call }
 }
 
 impl Doors {
