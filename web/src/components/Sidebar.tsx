@@ -1,6 +1,7 @@
-// The left sidebar (sidebar.md section 5): the navigation of the whole window. New session,
-// the search, the switch between Projects and Recent, the list, and the views at the bottom.
-// Expanded (240 px) or a rail (48 px) from 900 px of width; below it a drawer over the content.
+// The left sidebar (sidebar.md section 5): the navigation of the whole window. The top bar and the status row
+// (the controls of the former title bar, shell.md section 10.2), New session, the search, the switch between
+// Projects and Recent, the list, and the views at the bottom. Expanded (240 px) or a rail (48 px) from 900 px
+// of width; below it the rail, with the drawer over the content beside it.
 import { useEffect, useRef, useState } from "react";
 import { setSidebarView as setView, closeDrawer, createSession, showFromSidebar } from "./sidebar/store";
 import { useNarrow } from "./sidebar/useNarrow";
@@ -11,6 +12,7 @@ import SessionList from "./sidebar/SessionList";
 import Icon from "./Icon";
 import { PermissionRow } from "./PermissionPicker";
 import ThemeSwitch from "./ThemeSwitch";
+import SidebarBar, { type WindowActions } from "./sidebar/SidebarBar";
 import "./sidebar.css";
 import "./sidebar-foot.css";
 import { useOverlay } from "../router/overlays";
@@ -25,10 +27,13 @@ interface BodyProps {
   onView?: (view: View) => void;
   /** The permission mode and the theme above Settings (the sidebar, not the widget's sheet: its picker is in the widget). */
   foot?: boolean;
+  /** The top bar and the status row (the sidebar of the full layout, not the drawer or the widget's sheet). */
+  bar?: boolean;
+  win?: WindowActions;
 }
 
 /** The content of the sidebar: the frame below and the widget's sheet both draw it. */
-export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false }: BodyProps) {
+export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, win }: BodyProps) {
   const s = useStore();
   const [query, setQuery] = useState("");
   // The search leaves archived conversations out unless this filter is pressed (shell.md section 5).
@@ -45,6 +50,7 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
 
   return (
     <>
+      {bar && <SidebarBar rail={rail} win={win} />}
       <div className="sb-top">
         {rail ? (
           <button type="button" className="sb-icon-btn" aria-label="New session" title="New session" onClick={() => void createSession()}>
@@ -124,14 +130,14 @@ function Drawer() {
   return (
     <>
       <div className="sidebar-scrim" onClick={closeDrawer} />
-      <aside ref={box} id="sidebar" className="sidebar drawer" aria-label="Sidebar">
+      <aside ref={box} id="sidebar-drawer" className="sidebar drawer" aria-label="Sidebar">
         <SidebarBody foot />
       </aside>
     </>
   );
 }
 
-export default function Sidebar() {
+export default function Sidebar({ win }: { win?: WindowActions }) {
   const s = useStore();
   countRender("Sidebar");
   const narrow = useNarrow();
@@ -139,10 +145,13 @@ export default function Sidebar() {
     // A window that grew past 900 px has no drawer to leave open.
     if (!narrow && s.sidebarDrawer) closeDrawer();
   }, [narrow, s.sidebarDrawer]);
-  if (narrow) return s.sidebarDrawer ? <Drawer /> : null;
+  const rail = narrow || s.sidebarCollapsed;
   return (
-    <aside id="sidebar" className={`sidebar inline${s.sidebarCollapsed ? " rail" : ""}`} aria-label="Sidebar">
-      <SidebarBody rail={s.sidebarCollapsed} foot />
-    </aside>
+    <>
+      <aside id="sidebar" className={`sidebar inline${rail ? " rail" : ""}${narrow ? " narrow" : ""}`} aria-label="Sidebar">
+        <SidebarBody rail={rail} foot bar win={win} />
+      </aside>
+      {narrow && s.sidebarDrawer && <Drawer />}
+    </>
   );
 }

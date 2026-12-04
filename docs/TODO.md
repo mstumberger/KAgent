@@ -219,4 +219,8 @@ first three are done first.
   with the provider's own words; a mark on the model's row; "Test all" for a provider.
 - [x] A chat is never silent: the end of a turn is part of the conversation (`lastTurn`, "No answer: ..." with Try again and Choose another model, "Stopped."), a turn that waits says so ("Waiting for <model>... <n> s", the status line of the turn, Stop after 20 s), also after a reload and a daemon restart (`docs/specs/api.md` section 21).
   Built: `lastTurn`, the retry route, the usage hub's one clock, `TurnEnd` and `WaitingLine`. Not verified: a real provider failing, a real daemon restart during a turn.
-
+- [ ] The main window: the system frame, the widget's drag in the daemon, the token on no command line.
+  Built: M1 (`docs/specs/shell.md` section 10). Not built: M2 (a resize sweep in `scripts/perf-web.py` and its budgets), M3 (a Qt WebEngine
+  host, only if decided), the Plasma widget's "Open" (`plasmoid/`, still `/#token=`, now refused by the page: it should ask
+  `POST /api/ui/window` or a ticket), the stale Tauri shell `app/` (unused, opens `/#token=`; remove or keep for its icons).
+  Not verified: everything on a real KWin and Brave (`scenarios.md` S-window item 6).

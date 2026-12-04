@@ -38,9 +38,9 @@ export function logUi(level: LogEntry["level"], message: string, stack?: string)
   if (queue.length > 200) queue.splice(0, queue.length - 200);
 }
 
-/** What the sidebar is: expanded, a rail, a drawer, or hidden (below 900 px with the drawer closed). */
+/** What the sidebar is: expanded, a rail (also below 900 px with the drawer closed), or a drawer. */
 function sidebarState(s: Store): string {
-  if (innerWidth < DRAWER_BELOW) return s.sidebarDrawer ? "drawer" : "hidden";
+  if (innerWidth < DRAWER_BELOW) return s.sidebarDrawer ? "drawer" : "rail";
   return s.sidebarCollapsed ? "rail" : "expanded";
 }
 
@@ -84,12 +84,12 @@ async function flush() {
 }
 
 function snapshot(requestId: string) {
-  const top = document.querySelector(".widget-top, header");
+  const top = document.querySelector(".widget-top, .sb-bar");
   const body = {
     view: getStore().view,
     url: location.pathname + location.search,
     text: document.body.innerText.slice(0, 12000),
-    // Layout of the title bar for diagnosing missing controls.
+    // Layout of the widget's top or the sidebar's top bar, for diagnosing missing controls.
     titlebar: top ? [...top.children].map((c) => `${c.tagName.toLowerCase()}.${c.className} ${Math.round(c.getBoundingClientRect().x)}+${Math.round(c.getBoundingClientRect().width)}`).join(" | ") : "",
     viewport: `${innerWidth}x${innerHeight} dpr ${devicePixelRatio}`,
   };

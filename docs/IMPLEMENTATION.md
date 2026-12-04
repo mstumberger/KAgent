@@ -4000,6 +4000,60 @@ Plan `plans/mcp-remote.md` and the transport facts `plans/mcp-http-facts.md` (re
 
 - **A redirect is destructive only with a file target**, and root in the command text asks: the owner in `full` got 11 cards for `... 2>/dev/null` (the old test `contains("> /")` matched `/dev/null`) while `sudo swapoff -a && sudo swapon -a` ran with none (only the argument `sudo: true` was privileged). A hand-written scanner (`safety/scan.rs`, no crate) reads quotes, comments, substitutions and redirects; what it cannot read surely is destructive or root (fail closed). Text sudo is privileged like `sudo: true` but still runs as the user (no root helper), and its card says why.
 
+### Session 2026-11-30 (v0.0.3: the main window with the system frame, the widget's drag, the one-time ticket; `specs/shell.md` section 10)
+
+Plan `plans/main-window.md` (local); the owner's decisions of 2026-11-30: the main window gets the system frame "as Copilot" (KWin moves
+and resizes it), KAgent's own title bar goes, the widget stays frameless and is dragged in the daemon's own process (square while it
+moves), and the API token leaves every command line.
+
+- **The frame per mode.** The daemon's KWin script sets `noBorder` false in full mode and true in compact (other window managers: the
+  Motif hint per mode); the app profile asks for the system title bar (`browser.custom_chrome_frame` false). No KWin rule or script was
+  ever installed on disk: the frameless state was the daemon's transient KWin script, so the new daemon fixes an existing window when it
+  adopts it (`adopt_existing` now applies the mode's frame). `/api/ui/frame` does nothing in full or hidden mode; `move`, `size`,
+  `maximize` and the 20 s follower are gone.
+- **The shape** is wanted only for the widget at rest (`rounded::wanted(mode, maximized, dragging)`): none on the main window, hands off
+  while a drag runs. The drag puts it once at its end, for the final size; the guard takes over again after that.
+- **The drag** (`appwin/drag.rs`, `drag_x11.rs`): one X connection per drag, XInput 2 raw motion and raw button release on the root
+  (they arrive while the browser holds the pointer), all pending events drained per wake-up, one `QueryPointer`, one `ConfigureWindow`
+  (a resize from the top or left is one request, not two). It ends when the button is up (read from the pointer, so a lost pointer-up
+  cannot leave it running), on the page's stop (a client message to the drag's own unmapped window wakes the blocking read) or when the
+  window is gone (the id cache is cleared). The logic is behind a trait and tested with a fake; the X side is not tested (no display
+  here). `x11rb` gained its `xinput` feature (no new crate; `Cargo.lock` unchanged).
+- **The window's place**: the widget's as before; the main window's is left to KWin while it is full and stored with its frame
+  (`_NET_FRAME_EXTENTS`) when it leaves full mode, so it comes back there from the widget or the tray (it was always re-centred). The
+  mode is stored too: a restart no longer guesses "widget" for a main window made narrower than 700 px by its frame.
+- **The ticket** (`appwin/ticket.rs`): 64 hex, 30 s, one use, at most 8, memory only; `POST /api/ui/ticket` (bearer) for launchers,
+  `POST /api/ticket/redeem` (no bearer, loopback peer, no or own `Origin`). The page removes the fragment first, then exchanges it. A
+  `#token=` address is refused with a sentence (decision: no old launch line is kept, the widget is the daemon's own window). KRunner's
+  "Open" shows the daemon's window instead of `xdg-open` with the token; `kagent-overlay.sh` sends the bearer header on standard input
+  (`curl -H @-`; it was an argument) and opens its window with a ticket; new `kagent-open.sh`; the menu entry of `desktop-integrate.sh`
+  runs it (rewritten in place: running the script again updates an older installation); `install-service.sh` and the daemon's start
+  line print no token.
+- **The page**: no `<header>` in the full layout. The toggle, Back and Forward, Shrink to widget and Hide to tray are the sidebar's top
+  bar; Stop all and the watch, tracker and voice chips its status row; the rail shows them as a column of named icon buttons. "KAgent"
+  is the system title bar (the page's title); Maximize, the double click, the drag area, the grip and the resize edges are the frame's.
+  Below 900 px the sidebar is the rail (it was hidden) and the drawer opens beside it. The toasts sit 12 px from the top (they were
+  placed under the first `<header>`, which would now be a page's head). `backdrop-filter` is gone from the `header` rule and the
+  composer (translucent colour tokens `--bar-bg`, `--composer-bg` in both themes); the chat bubble is capped at the column width
+  (`min(640px, 100%)`) and the model menu below 900 px at `100vw - 88px` (at 340 px it stuck out of the column, the column
+  scrolled and the menu closed itself), both made necessary by the 48 px rail; the rail's alert badge stays inside its button.
+- **Suites changed**: `test-sidebar-web.py`: the header checks (36 px, its children, the window controls at its right end, Shift+Tab
+  from them) replaced by the top bar, status row, keyboard order, window buttons and the rail's column; the drawer checks for the rail
+  beside it; six checks that still counted nine views (the Time view made ten, failing before this work: 162 of 168) brought up to date.
+  `test-shell-web.py`: three ticket checks per theme. `test-work-web.py`: the toasts at 12 px. `test-screen-watch-web.py`,
+  `test-tracker-web.py`: the chip is in the status row. `test-calendar-web.py`: the exchange route in its own stand-in, and its ports
+  from `KAGENT_TEST_PORT` and `KAGENT_TEST_CDP` like the shared library (they were fixed at 18801 and 9333). Every suite opens the window
+  with `#ticket=` (the stand-in exchanges it).
+- **Not verified**: anything on the owner's KWin, X server and Brave: the frame, KWin's move, snap and synced resize, the widget's drag
+  over XInput 2 (raw events during the browser's grab, the configure request on a KWin-managed window), the frame preference in a real
+  profile, the frame extents, the adopted window after a restart, the launchers against the real desktop (tested with stand-ins only).
+- **Counts**: `cargo test --workspace` (warnings as errors) 2561 -> 2580 passed, 0 failed, 3 ignored; `cargo check --release -p kagentd`
+  and `tsc --noEmit` clean; on a fresh build: `test-shell-web.py` 122 -> 128, `test-sidebar-web.py` 168 (162 passing) -> 174 (all passing),
+  `test-loop-web.py` 167, `test-chooser-web.py` 118, `test-picker-web.py` 106, `test-calendar-web.py` 60, `test-tracker-web.py` 137,
+  `test-screen-watch-web.py` 70 (one run of the 404 of `/api/local-models/library` as a console error, not again in two runs),
+  `test-listen-web.py` 59, `test-work-web.py` 229 of 233 (the same four "a failed turn is a local error toast" checks fail on the tree
+  before this work: they predate "a chat is never silent"), `scripts/test-launchers.sh` new, 15.
+
 ## F. Progress
 
 - [x] S0 compile drafts
@@ -4056,6 +4110,7 @@ v0.0.2
 - [x] S46 images in chat and "look at my screen" (`specs/vision.md`; the automatic items pass, `test-live.py` has the checks and was not run, the owner's checks are left; section E, 2026-11-28)
 - [x] S47 recommended local models (`specs/local-models.md`; items 1 to 5 automatic, item 6 is the owner's, with a real Ollama; section E, 2026-11-28)
 - [x] S48 screen watch (`specs/screen-watch.md`; items 1 to 8 automatic with the gated real-model test, item 9 is the owner's, by voice on a real build; section E, 2026-11-28)
+- [x] M1 the main window with the system frame, the widget's in-process drag, the one-time ticket (`specs/shell.md` section 10; items 1 to 5 of S-window automatic, item 6 is the owner's, on his KWin; section E, 2026-11-30)
 
 Phase 6 (planned 2026-11-27; S40 and S41 done)
 - [x] S40 models and providers (items 1 to 9 checked; item 10 is the owner's, on the real Gemini provider; section E)

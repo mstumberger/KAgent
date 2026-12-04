@@ -63,6 +63,14 @@ only; Google's own error text is scrubbed of the key and the token before it is 
 key travels in a header, never in a URL. `calendar/tests/secrets.rs` runs a whole session against
 the fake Google with the log captured and greps all of it.
 
+## 4.1 The token on no command line (2026-11-30)
+
+The daemon started its window with the token in the address of the browser's command line, which every process of
+the owner can read (`ps`, `/proc/<pid>/cmdline`). Now no program KAgent starts carries the token in an argument: a
+window opens with a one-time ticket (30 s, one use, loopback only) that the page exchanges for the token once
+(`shell.md` section 10.4); shell launchers send the bearer header on standard input. A `#token=` address is refused by
+the page. Tests: `appwin/ticket.rs`, `appwin/tests.rs` (the command lines), `scripts/test-launchers.sh`.
+
 ## 5. Known limits
 
 - A copy of the token that a command transforms before the output (`journalctl ... | sed
@@ -73,5 +81,7 @@ the fake Google with the log captured and greps all of it.
 - The token is also in the local storage of the app's browser profiles on disk
   (`<data>/app-profile`, `<data>/widget-profile`). Reading it there brings it into the
   output, where the redactor takes it out; an encoded copy is not covered.
+- A ticket is a credential for 30 seconds: a process of the owner that reads the browser's command line in that time
+  (before the page used it) can exchange it first. The page then shows the refusal, and the owner sees it.
 - Journal entries written before this stage still hold the start line with the token;
   `journalctl` on the daemon asks from now on.

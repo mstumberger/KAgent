@@ -1,7 +1,7 @@
-// Frameless window chrome for KAgent's own window: the page's title bar drags the
-// window, a corner grip resizes it, double-click maximizes. The daemon moves the real
-// X11 window (POST /api/ui/frame): the page only says start/stop, the daemon follows
-// the real pointer (browser screen coordinates do not match X11 on multi-monitor setups).
+// The frameless widget's chrome (shell.md section 10.3): its top drags it, its edges resize it. The daemon moves
+// the real X11 window in its own process (POST /api/ui/frame): the page only says start/stop, the daemon follows the
+// real pointer (browser screen coordinates do not match X11 on multi-monitor setups). The main window has the system
+// frame: the window manager moves, resizes and maximizes it, and nothing here is used there.
 import type React from "react";
 import { api } from "./api";
 
@@ -27,7 +27,7 @@ function daemonDrag(e: React.PointerEvent<HTMLElement>, kind: string) {
   el.addEventListener("lostpointercapture", up);
 }
 
-/** onPointerDown for a drag handle (title bar, widget top). */
+/** onPointerDown for the widget's top. */
 export function startDrag(e: React.PointerEvent<HTMLElement>) {
   if (!isAppWindow() || e.button !== 0 || interactive(e.target) || e.detail > 1) return;
   daemonDrag(e, "move");
@@ -41,7 +41,3 @@ export function startResize(e: React.PointerEvent<HTMLElement>, edge = "se") {
   daemonDrag(e, `resize:${edge}` as "resize");
 }
 
-export function toggleMaximize(e?: React.MouseEvent) {
-  if (!isAppWindow() || (e && interactive(e.target))) return;
-  void api.post("/api/ui/frame", { maximize: true });
-}

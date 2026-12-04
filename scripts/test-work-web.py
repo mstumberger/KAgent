@@ -99,7 +99,7 @@ async def notice_checks(env, results, theme, label, compact, first):
     if compact:
         results[f"{t}: in the widget the stack is the whole width less 8 px a side, at the top"] = (place["l"], place["r"], place["t"]) == (8, 8, 8)
     else:
-        results[f"{t}: the stack is 12 px from the right edge, under the title bar"] = place["r"] == 12 and place["t"] >= place["hb"] and place["t"] - place["hb"] <= 12
+        results[f"{t}: the stack is 12 px from the right edge and the top (no title bar: the system frame)"] = place["r"] == 12 and place["t"] == 12
     results[f"{t}: the stack is over the content and under the dialogs (z-index 18 < sheets 19, menus 20, approvals 21)"] = place["z"] == "18"
     await page.shot(f"notices-error-{t.replace(' ', '-')}")
     # --- a different key and no key
