@@ -115,6 +115,11 @@ async def checks(env, results, theme):
 
     # The switch closes the door: Show a code is disabled.
     await page.js("document.querySelector('input[aria-label=\"Allow the extension\"]').click()")
+    # The button follows the answer of the PUT, which arrives after the click: wait for it, then look.
+    try:
+        await page.until(f"!!{button('Show a code')} && {button('Show a code')}.disabled", "Show a code disabled after the switch", seconds=5)
+    except RuntimeError:
+        pass  # the check below fails and says what was wrong
     results[f"{t}: the switch is a protected setting saved with PUT /api/settings and it disables Show a code"] = any(c.startswith("PUT /api/settings") and '"extension": {"enabled": false}' in c for c in calls()) and await page.js(f"{button('Show a code')}.disabled")
     await shot(page, f"off-{theme}")
 
