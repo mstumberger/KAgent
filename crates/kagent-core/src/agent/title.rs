@@ -77,7 +77,7 @@ pub async fn summarize(model: Arc<dyn ModelClient>, model_ref: &str, text: &str)
         system: "You name conversations. Reply with only a title of 3 to 6 words in the same language as the text: no quotes, no trailing period.".into(),
         messages: vec![Message::user(format!("Conversation starts with:\n{}", truncate_str(text, 600)))],
         tools: vec![],
-        options: ModelOptions { max_output_tokens: Some(24), ..Default::default() },
+        options: ModelOptions { max_output_tokens: Some(24), keep_alive: Some("30s".into()), ..Default::default() },
     };
     let (tx, _rx) = mpsc::unbounded_channel();
     let r = tokio::time::timeout(std::time::Duration::from_secs(20), model.complete(req, tx, CancellationToken::new())).await.ok()?.ok()?;

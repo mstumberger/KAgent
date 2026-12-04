@@ -186,7 +186,7 @@ pub fn summary_request(model_ref: &str, old_summary: Option<&str>, messages: &[M
         system: SUMMARY_SYSTEM.into(),
         messages: summary_messages(old_summary, messages),
         tools: vec![],
-        options: ModelOptions { max_output_tokens: Some(1_500), ..Default::default() },
+        options: ModelOptions { max_output_tokens: Some(1_500), keep_alive: Some("30s".into()), ..Default::default() },
     }
 }
 

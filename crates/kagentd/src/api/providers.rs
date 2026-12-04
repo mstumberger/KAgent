@@ -342,7 +342,7 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
         return Ok(super::ok_json(reason::no_endpoint()));
     }
     let start = std::time::Instant::now();
-    let client = kagent_providers::ProvidersClient::new(st.providers.clone()).with_usage(st.usage.clone());
+    let client = kagent_providers::ProvidersClient::new(st.providers.clone()).with_usage(st.usage.clone()).with_keep_alive(st.keeper.handle());
     let cancel = CancellationToken::new();
     let request = kagent_core::model::ModelRequest {
         model_ref: format!("{id}::{mid}"),

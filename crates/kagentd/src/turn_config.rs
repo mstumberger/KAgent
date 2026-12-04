@@ -69,6 +69,7 @@ impl TurnConfig {
                 max_output_tokens: resolved.as_ref().map(|r| r.config.max_output_tokens),
                 temperature: s.options.temperature,
                 response_schema: None,
+                keep_alive: None,
             },
             privilege: s.privilege_method(),
             context_tokens,

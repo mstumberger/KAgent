@@ -69,6 +69,10 @@ pub struct ModelOptions {
     /// config says `supportsJsonSchema`, and to no other provider. Never read from or written to a file.
     #[serde(skip)]
     pub response_schema: Option<Value>,
+    /// How long a local Ollama model stays loaded after this request ("30s", "10m", "0"): a one-off caller (a title, an image read) says
+    /// "30s"; none lets the keeper decide (docs/specs/footprint.md section 7.4). Never read from or written to a file.
+    #[serde(skip)]
+    pub keep_alive: Option<String>,
 }
 
 #[derive(Debug, Clone)]

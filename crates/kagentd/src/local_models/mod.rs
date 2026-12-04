@@ -15,6 +15,7 @@ pub mod hub_api;
 pub mod hub_http;
 pub mod library;
 pub mod llama_args;
+pub mod keeper;
 pub mod llama_server;
 pub mod library_http;
 pub mod manage;
@@ -32,6 +33,8 @@ pub mod vision;
 
 #[cfg(test)]
 mod tests_download;
+#[cfg(test)]
+mod tests_keeper;
 #[cfg(test)]
 mod tests_hub;
 #[cfg(test)]

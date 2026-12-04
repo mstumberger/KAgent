@@ -96,3 +96,65 @@ async fn a_good_answer_says_nothing_about_retries() {
         assert!(!matches!(d, ModelDelta::Status(_)));
     }
 }
+
+/// A keeper that records what it was asked and answers a fixed value.
+struct Keeper {
+    asked: std::sync::Mutex<Vec<(String, String, Option<String>)>>,
+    ended: Arc<std::sync::atomic::AtomicUsize>,
+    answer: Option<String>,
+}
+
+struct EndGuard(Arc<std::sync::atomic::AtomicUsize>);
+impl Drop for EndGuard {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl crate::keepalive::KeepAlive for Keeper {
+    fn begin(&self, base: &str, model: &str, asked: Option<&str>, _native: bool) -> crate::keepalive::Begun {
+        self.asked.lock().unwrap().push((base.into(), model.into(), asked.map(String::from)));
+        crate::keepalive::Begun { send: self.answer.clone(), guard: Box::new(EndGuard(self.ended.clone())) }
+    }
+}
+
+fn ndjson_answer() -> String {
+    let body = "{\"message\":{\"role\":\"assistant\",\"content\":\"hello\"},\"done\":false}\n{\"message\":{\"content\":\"\"},\"done\":true,\"prompt_eval_count\":3,\"eval_count\":2}\n";
+    format!("HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+}
+
+#[tokio::test]
+async fn a_local_ollama_request_carries_the_keepers_keep_alive_and_the_keeper_is_told_when_it_ends() {
+    let (base, _, seen) = super::tests::serve_seen(ndjson_answer()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_at(dir.path(), &base);
+    store.update("ollama", |p| p.api.api_type = ApiType::OllamaNative).unwrap();
+    let keeper = Arc::new(Keeper { asked: Default::default(), ended: Default::default(), answer: Some("600s".into()) });
+    let client = ProvidersClient::new(store).with_keep_alive(keeper.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut req = request_for("ollama::m");
+    req.options.keep_alive = Some("30s".into());
+    client.complete(req, tx, CancellationToken::new()).await.unwrap();
+    let body: serde_json::Value = serde_json::from_str(seen.lock().unwrap()[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["keep_alive"], "600s", "the native body carries what the keeper answered");
+    assert_eq!(keeper.asked.lock().unwrap()[0].2.as_deref(), Some("30s"), "the caller's own value reaches the keeper");
+    assert_eq!(keeper.ended.load(std::sync::atomic::Ordering::SeqCst), 1, "the guard is dropped when the request is over");
+}
+
+#[tokio::test]
+async fn the_v1_route_and_a_hosted_provider_get_no_field_and_a_hosted_one_is_not_asked_at_all() {
+    let (base, _, seen) = super::tests::serve_seen(sse_answer("")).await;
+    let dir = tempfile::tempdir().unwrap();
+    let keeper = Arc::new(Keeper { asked: Default::default(), ended: Default::default(), answer: Some("600s".into()) });
+    // The OpenAI-compatible route of a local Ollama: counted, but nothing is added to the body.
+    let client = ProvidersClient::new(store_at(dir.path(), &base)).with_keep_alive(keeper.clone());
+    let (tx, _rx) = mpsc::unbounded_channel();
+    client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap();
+    assert!(!seen.lock().unwrap()[0].contains("keep_alive"));
+    assert_eq!(keeper.asked.lock().unwrap().len(), 1);
+    // A provider that is not on this machine or network is never the keeper's business.
+    let hosted = tempfile::tempdir().unwrap();
+    let store = store_at(hosted.path(), &base);
+    store.update("ollama", |p| p.api.base_url = "https://api.example.com/v1".into()).unwrap();
+    assert!(!ProvidersClient::is_local_ollama(&store.resolve("ollama::m").unwrap()));
+}

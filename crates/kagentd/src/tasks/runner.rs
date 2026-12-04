@@ -87,6 +87,8 @@ pub trait TaskRunner: Send + Sync {
 /// The agent of the daemon.
 pub struct AgentRunner {
     pub agent: Arc<Agent>,
+    /// An unattended run that ends lets its local model go (footprint.md section 7.4).
+    pub keeper: Option<Arc<crate::local_models::keeper::Keeper>>,
     pub events: broadcast::Sender<AgentEvent>,
 }
 
@@ -100,11 +102,17 @@ impl TaskRunner for AgentRunner {
     }
 
     async fn send(&self, session: &str, prompt: &str) -> anyhow::Result<()> {
+        if let Some(k) = &self.keeper {
+            k.task_started();
+        }
         self.agent.send(session, prompt.to_string(), Via::Task).await.map(|_| ())
     }
 
     async fn wait_idle(&self, session: &str) -> TurnEnd {
         let result = self.agent.wait_idle(session).await;
+        if let Some(k) = &self.keeper {
+            k.task_ended_now();
+        }
         let messages = self.agent.messages(session).await.unwrap_or_default();
         let last = messages.iter().rev().find(|m| m.role == Role::Assistant && !m.content.trim().is_empty()).map(|m| m.content.trim().to_string()).unwrap_or_default();
         // The last assistant message is this turn's answer when it ends the text the
@@ -364,7 +372,7 @@ pub fn start(st: Arc<AppState>) {
     st.tasks.set_defaults(Arc::new(move || settings.read().unwrap().tasks_config()));
     let runner = Arc::new(Runner {
         store: st.tasks.clone(),
-        runner: Arc::new(AgentRunner { agent: st.agent.clone(), events: st.events.clone() }),
+        runner: Arc::new(AgentRunner { agent: st.agent.clone(), keeper: Some(st.keeper.clone()), events: st.events.clone() }),
         deliver: st.notifier.clone(),
         now: Arc::new(|| schedule::stamp(Local::now())),
         checks: Some(Arc::new(crate::health_weekly::Check::new(st.clone()))),
