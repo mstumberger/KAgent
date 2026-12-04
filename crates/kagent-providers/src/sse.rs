@@ -14,9 +14,17 @@ pub struct SseParser {
     buffer: String,
     event: Option<String>,
     data: Vec<String>,
+    /// An `id:` line seen in the event being read; it becomes the last event id when the event ends (a blank line).
+    pending_id: Option<String>,
+    last_id: Option<String>,
 }
 
 impl SseParser {
+    /// The `id` of the last event that ended (even one without data), for a client that resumes with `Last-Event-ID`.
+    pub fn last_event_id(&self) -> Option<&str> {
+        self.last_id.as_deref()
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -33,6 +41,9 @@ impl SseParser {
                 line.pop();
             }
             if line.is_empty() {
+                if let Some(id) = self.pending_id.take() {
+                    self.last_id = Some(id);
+                }
                 if let Some(ev) = self.take_event() {
                     out.push(ev);
                 }
@@ -48,6 +59,7 @@ impl SseParser {
             match field {
                 "event" => self.event = Some(value.to_string()),
                 "data" => self.data.push(value.to_string()),
+                "id" if !value.contains('\0') => self.pending_id = Some(value.to_string()),
                 _ => {}
             }
         }
@@ -151,5 +163,19 @@ mod tests {
         let evs = p.finish();
         assert_eq!(evs.len(), 1);
         assert_eq!(evs[0].data, "tail");
+    }
+
+    #[test]
+    fn the_last_event_id_is_kept_when_an_event_ends() {
+        let mut p = SseParser::new();
+        assert_eq!(p.last_event_id(), None);
+        let evs = p.feed(b"id: 7\ndata: a\n\n");
+        assert_eq!((evs.len(), p.last_event_id()), (1, Some("7")));
+        p.feed(b"id: 8\ndata: b");
+        assert_eq!(p.last_event_id(), Some("7"), "not before the event ends");
+        p.feed(b"\n\n:keep\n\nid: 9\n\n");
+        assert_eq!(p.last_event_id(), Some("9"), "an event with an id and no data still moves it");
+        p.feed(b"id: a\0b\ndata: c\n\n");
+        assert_eq!(p.last_event_id(), Some("9"), "an id with a NUL is ignored");
     }
 }

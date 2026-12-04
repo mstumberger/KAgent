@@ -13,7 +13,7 @@ use reqwest::{Method, Response, Url};
 use serde_json::{json, Value};
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::session::Client;
+use super::session::{Client, Stream};
 use super::sse_pump::{message_of, pump, Sink, SseReader};
 use super::untrusted;
 use super::wire::{SendError, Wire};
@@ -29,7 +29,7 @@ pub trait Admit: Send + Sync {
 }
 
 #[derive(Clone, Default, PartialEq)]
-enum Mode {
+pub(super) enum Mode {
     /// Before the answer to `initialize`: a 4xx may mean the older transport.
     #[default]
     Detecting,
@@ -39,27 +39,27 @@ enum Mode {
 }
 
 #[derive(Default)]
-struct St {
-    mode: Mode,
-    session: Option<String>,
-    version: Option<String>,
-    init: Option<Value>,
+pub(super) struct St {
+    pub(super) mode: Mode,
+    pub(super) session: Option<String>,
+    pub(super) version: Option<String>,
+    pub(super) init: Option<Value>,
 }
 
 pub struct HttpWire {
-    url: Url,
+    pub(super) url: Url,
     headers: HeaderMap,
     /// The owner's "this server is on my network".
     local: bool,
     admit: Arc<dyn Admit>,
-    max: usize,
-    st: Mutex<St>,
+    pub(super) max: usize,
+    pub(super) st: Mutex<St>,
     reinit: AsyncMutex<()>,
     ids: AtomicU64,
 }
 
 /// `application/json` -> false, `text/event-stream` -> true.
-fn media(resp: &Response) -> Result<bool, SendError> {
+pub(super) fn media(resp: &Response) -> Result<bool, SendError> {
     let ct = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     match ct.as_str() {
         "application/json" => Ok(false),
@@ -81,7 +81,7 @@ impl HttpWire {
         Ok(Self { url, headers, local, admit, max, st: Mutex::new(St::default()), reinit: AsyncMutex::new(()), ids: AtomicU64::new(1 << 40) })
     }
 
-    fn snapshot(&self) -> (Mode, Option<String>, Option<String>) {
+    pub(super) fn snapshot(&self) -> (Mode, Option<String>, Option<String>) {
         let st = self.st.lock().unwrap();
         (st.mode.clone(), st.session.clone(), st.version.clone())
     }
@@ -96,7 +96,9 @@ impl HttpWire {
         builder.build().map_err(|_| SendError::Fault("the HTTP client could not be made".into()))
     }
 
-    async fn call(&self, method: Method, url: &Url, sid: Option<&str>, version: Option<&str>, body: Option<&Value>, stream: bool) -> Result<Response, SendError> {
+    /// One request. `resume` is the `Last-Event-ID` of a GET that resumes a stream.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn call(&self, method: Method, url: &Url, sid: Option<&str>, version: Option<&str>, body: Option<&Value>, stream: bool, resume: Option<&str>) -> Result<Response, SendError> {
         let http = self.http(url).await?;
         let mut rb = http.request(method, url.clone()).headers(self.headers.clone());
         rb = match (body, stream) {
@@ -109,6 +111,9 @@ impl HttpWire {
         }
         if let Some(v) = version {
             rb = rb.header("MCP-Protocol-Version", v);
+        }
+        if let Some(id) = resume {
+            rb = rb.header("Last-Event-ID", id);
         }
         if let Some(body) = body {
             rb = rb.body(serde_json::to_vec(body).unwrap_or_default());
@@ -129,11 +134,11 @@ impl HttpWire {
     }
 
     async fn post(&self, url: &Url, msg: &Value, sid: Option<&str>, version: Option<&str>) -> Result<Response, SendError> {
-        self.call(Method::POST, url, sid, version, Some(msg), false).await
+        self.call(Method::POST, url, sid, version, Some(msg), false, None).await
     }
 
     /// An answer that is not a success: its status, and the message of a JSON-RPC error body when there is one (untrusted text).
-    async fn status_error(status: u16, mut resp: Response) -> SendError {
+    pub(super) async fn status_error(status: u16, mut resp: Response) -> SendError {
         let mut body: Vec<u8> = Vec::new();
         while body.len() < 4096 {
             match resp.chunk().await {
@@ -172,7 +177,7 @@ impl HttpWire {
     }
 
     /// A 404 for a request that carried the session id: ONE new session (initialize and `initialized`, without the id).
-    async fn new_session(&self, old: &str) -> Result<(), SendError> {
+    pub(super) async fn new_session(&self, old: &str) -> Result<(), SendError> {
         let _one = self.reinit.lock().await;
         let init = {
             let mut st = self.st.lock().unwrap();
@@ -207,7 +212,7 @@ impl HttpWire {
     /// The POST of `initialize` was answered 4xx: ask for the stream of the older transport and read its `endpoint` event.
     async fn go_legacy(&self, client: &Arc<Client>, init: &Value, posted: u16) -> Result<(), SendError> {
         let neither = |got: String| SendError::Fault(format!("neither transport works: HTTP {posted} to the POST, {got} to the GET"));
-        let resp = self.call(Method::GET, &self.url, None, None, None, true).await?;
+        let resp = self.call(Method::GET, &self.url, None, None, None, true, None).await?;
         if !resp.status().is_success() {
             return Err(neither(format!("HTTP {}", resp.status().as_u16())));
         }
@@ -224,6 +229,8 @@ impl HttpWire {
             return Err(SendError::Fault(format!("the server named an endpoint at {}, which is another address; the token was not sent there", untrusted::line(endpoint.host_str().unwrap_or("?"), 80))));
         }
         self.st.lock().unwrap().mode = Mode::Legacy(endpoint.clone());
+        // The one GET stream of the older transport carries every message, the change notices too.
+        client.set_stream(Stream::Open);
         let client = client.clone();
         tokio::spawn(async move {
             loop {
@@ -327,10 +334,14 @@ impl Wire for HttpWire {
         }
     }
 
+    async fn listen(&self, client: &Arc<Client>, delays: [Duration; 3]) {
+        self.change_stream(client, delays).await;
+    }
+
     async fn close(&self) {
         let (mode, sid, version) = self.snapshot();
         if let (Mode::Streamable, Some(sid)) = (mode, sid) {
-            let _ = tokio::time::timeout(Duration::from_secs(3), self.call(Method::DELETE, &self.url, Some(&sid), version.as_deref(), None, false)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.call(Method::DELETE, &self.url, Some(&sid), version.as_deref(), None, false, None)).await;
         }
     }
 }
