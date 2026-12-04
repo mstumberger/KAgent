@@ -8,6 +8,7 @@ import { Badge, EmptyState, Field, GroupCard, Row, SectionPage, Toggle } from ".
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import { codersApi, type CoderTestResult, type CoderToolView, type CodersSettings, type CodersView, type ToolStateWord } from "../coders/api";
+import Select from "../Select";
 import "../coders/coders.css";
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -167,13 +168,13 @@ export default function Coders({ title, description }: SectionProps) {
       <GroupCard title="Limits" description="One form for the rows below. A run that goes on longer than the time limit is stopped and reported as failed.">
         <form className="ui-form" onSubmit={submit}>
           <Field label="Default profile" hint="Used when a call names none.">
-            <select aria-label="Default profile" value={profile} disabled={!settings} onChange={(e) => setProfile(e.target.value)}>
+            <Select aria-label="Default profile" value={profile} disabled={!settings} onChange={(e) => setProfile(e.target.value)}>
               {[...new Set([profile, ...(view?.profiles.map((p) => p.name) ?? [])])].map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Time limit (minutes)" hint="1 to 1440. The default is 60.">
             <input type="number" min={1} max={1440} step={1} aria-label="Time limit in minutes" value={timeout} disabled={!settings} onChange={(e) => setTimeoutMin(e.target.value)} />
