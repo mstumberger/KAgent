@@ -75,6 +75,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     // footprint.md section 7.1: the caps of the growth sweep (a cap of the agent's choosing could wipe a cache), the keep-alive of local
     // models and the battery switch: the owner's, on the screen. The agent may read them.
     "footprint",
+    // media.md section 8.3: the media budgets and the prices of speech providers: the agent can never raise or remove a limit on what it spends.
+    "media",
     // training.md section 1: a run spends money, executes model-written code and holds the card; the owner starts it and sets its limits on the screen.
     "training",
     // health.md section 9.2: it lets an unattended run delete KAgent's own temp files; the other health.weekly keys are free.
@@ -134,6 +136,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("coders", section::<crate::coders::CodersSection>(s, "coders")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
+        ("media", section::<crate::media::settings::MediaSection>(s, "media")),
         ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
         ("extension", section::<crate::capture::settings::ExtensionSection>(s, "extension")),
         ("agents", section::<crate::agent_api::settings::AgentsSection>(s, "agents")),

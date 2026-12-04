@@ -7,8 +7,11 @@ use kagent_providers::voice::{wav, AudioFormat, Kind, VoiceError, MAX_SPEECH_CHA
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use kagent_providers::price::{Quantity, Unit};
+
+use super::estimate::{estimate, speech_price, Estimate};
 use super::{markers, Media, MediaCell};
-use crate::speech::SpeechError;
+use crate::speech::{Picked, SpeechError};
 
 pub struct CreateAudio {
     contract: ToolContract,
@@ -22,9 +25,9 @@ pub struct Transcribe {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SpeakInput {
-    text: String,
-    voice: Option<String>,
+pub(super) struct SpeakInput {
+    pub(super) text: String,
+    pub(super) voice: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -66,6 +69,32 @@ impl Transcribe {
     }
 }
 
+/// The estimate of `chars` characters spoken by `p` (media.md section 8.1).
+fn tts_estimate(media: &Media, p: &Picked, chars: usize) -> Estimate {
+    let price = speech_price(&media.settings.read().unwrap(), &p.entry, Kind::Tts);
+    estimate(price.as_ref(), p.entry.local, "create_audio", &Quantity { chars: Some(chars as u64), ..Default::default() }, None)
+}
+
+/// The estimate of hearing `seconds` of audio with `p`; a length that is not known is price unknown when the price is per second.
+fn stt_estimate(media: &Media, p: &Picked, seconds: Option<f64>) -> Estimate {
+    let price = speech_price(&media.settings.read().unwrap(), &p.entry, Kind::Stt);
+    let millis = seconds.filter(|s| s.is_finite() && *s >= 0.0).map(|s| (s * 1000.0).ceil() as u64);
+    estimate(price.as_ref(), p.entry.local, "transcribe", &Quantity { millis, ..Default::default() }, None)
+}
+
+/// What the assessment adds after the model: `, estimated 0.02 USD`, `, price unknown`, nothing for a free call.
+fn tail(e: &Estimate) -> String {
+    if e.is_free() { String::new() } else { format!(", {}", e.text()) }
+}
+
+fn estimate_lines(e: &Estimate) -> String {
+    match e {
+        Estimate::Free => String::new(),
+        Estimate::Unknown { why } => format!("\nEstimate: price unknown ({why})."),
+        Estimate::Priced { .. } => format!("\nEstimate: {}.", e.text()),
+    }
+}
+
 fn not_done_of(e: &SpeechError) -> ToolOutput {
     let next = match e {
         SpeechError::NotSet(_) => "ask the owner to set the provider in Settings -> Voice",
@@ -88,7 +117,8 @@ impl Tool for CreateAudio {
         let chars = input.get("text").and_then(Value::as_str).map_or(0, |t| t.chars().count());
         let picked = self.cell.get().and_then(|m| m.speech.pick(Kind::Tts).ok());
         let Some(p) = picked else { return CallAssessment::from_contract(&self.contract, "say a text aloud (no text-to-speech provider is set)".into(), "create_audio".into()) };
-        let mut a = CallAssessment::from_contract(&self.contract, format!("say {chars} characters aloud with {} ({}){}", p.entry.name, p.model, if p.entry.local { ", on this machine" } else { "; the text goes there" }), format!("create_audio {}", p.entry.id));
+        let priced = self.cell.get().map(|m| tail(&tts_estimate(m, &p, chars))).unwrap_or_default();
+        let mut a = CallAssessment::from_contract(&self.contract, format!("say {chars} characters aloud with {} ({}){priced}{}", p.entry.name, p.model, if p.entry.local { ", on this machine" } else { "; the text goes there" }), format!("create_audio {}", p.entry.id));
         if p.entry.local {
             a.needs_approval = false;
         } else {
@@ -98,8 +128,11 @@ impl Tool for CreateAudio {
     }
 
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
-        let p = self.cell.get()?.speech.pick(Kind::Tts).ok()?;
-        Some(format!("Provider: {}\nModel: {}\nText:\n{}", p.entry.name, p.model, input.get("text").and_then(Value::as_str).unwrap_or("")))
+        let media = self.cell.get()?;
+        let p = media.speech.pick(Kind::Tts).ok()?;
+        let text = input.get("text").and_then(Value::as_str).unwrap_or("");
+        let e = estimate_lines(&tts_estimate(media, &p, text.chars().count()));
+        Some(format!("Provider: {}\nModel: {}{e}\nText:\n{text}", p.entry.name, p.model))
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -112,7 +145,7 @@ impl Tool for CreateAudio {
     }
 }
 
-async fn say(media: &Media, input: SpeakInput, ctx: &ToolContext) -> ToolOutput {
+pub(super) async fn say(media: &Media, input: SpeakInput, ctx: &ToolContext) -> ToolOutput {
     let text = input.text.trim();
     if text.is_empty() || text.chars().count() > MAX_SPEECH_CHARS {
         return ToolOutput::not_done(&format!("the text is empty or over {MAX_SPEECH_CHARS} characters"), "say less, in several calls");
@@ -158,13 +191,24 @@ impl Tool for Transcribe {
         let id = input.get("audio").and_then(Value::as_str).unwrap_or("?");
         let picked = self.cell.get().and_then(|m| m.speech.pick(Kind::Stt).ok());
         let Some(p) = picked else { return CallAssessment::from_contract(&self.contract, format!("transcribe audio {id} (no speech-to-text provider is set)"), "transcribe".into()) };
-        let mut a = CallAssessment::from_contract(&self.contract, format!("transcribe audio {id} with {} ({}){}", p.entry.name, p.model, if p.entry.local { ", on this machine" } else { "; the audio goes there" }), format!("transcribe {}", p.entry.id));
+        // The length of the audio is read from the file: the assessment cannot, so a price per second is said on the card (the preview).
+        let priced = self.cell.get().map(|m| if matches!(speech_price(&m.settings.read().unwrap(), &p.entry, Kind::Stt).map(|x| x.unit), Some(Unit::Second)) { ", priced per second of audio (the estimate is on the card)".to_string() } else { tail(&stt_estimate(m, &p, None)) }).unwrap_or_default();
+        let mut a = CallAssessment::from_contract(&self.contract, format!("transcribe audio {id} with {} ({}){priced}{}", p.entry.name, p.model, if p.entry.local { ", on this machine" } else { "; the audio goes there" }), format!("transcribe {}", p.entry.id));
         if p.entry.local {
             a.needs_approval = false;
         } else {
             a.ask_first = true;
         }
         a
+    }
+
+    async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
+        let media = self.cell.get()?;
+        let p = media.speech.pick(Kind::Stt).ok()?;
+        let id = input.get("audio").and_then(Value::as_str)?.trim();
+        let seconds = media.sessions.artifact_ref(&ctx.session_id, id).await.ok().and_then(|a| a.seconds);
+        let e = estimate_lines(&stt_estimate(media, &p, seconds));
+        Some(format!("Provider: {}\nModel: {}{e}\nAudio: {id}{}", p.entry.name, p.model, seconds.map(|s| format!(", {s:.1} s")).unwrap_or_default()))
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {

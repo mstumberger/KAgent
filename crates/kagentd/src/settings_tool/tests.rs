@@ -414,3 +414,24 @@ async fn the_agent_cannot_make_or_switch_on_an_owner_market_rule_through_setting
     assert_eq!(h.settings(), before);
     assert!(!h.dir.path().join("market-rules.json").exists());
 }
+
+#[tokio::test]
+async fn the_media_budgets_and_prices_are_changed_on_the_screen_only() {
+    // media.md section 8.3: the agent can never raise or remove a limit on what it spends, or lower a price to get under one.
+    let h = host();
+    let t = tool(&h);
+    h.settings.write().unwrap().patch(json!({"media": {"budgets": {"USD": {"day": "1.00"}}}})).unwrap();
+    let before = h.settings();
+    for (key, value) in [
+        ("media.budgets.USD.day", json!("999")),
+        ("media.budgets.EUR", json!({"day": "5"})),
+        ("media.budgets", json!({})),
+        ("media.speechPrices", json!({})),
+        ("media", json!({"budgets": {}})),
+    ] {
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && (out.content.contains("changed on the screen only") || out.content.contains("is a group of settings")), "{key}: {}", out.content);
+    }
+    assert_eq!(h.settings(), before, "and nothing changed");
+    assert!(keys::is_protected("media.budgets.USD.month") && keys::is_protected("media"));
+}

@@ -3,8 +3,10 @@
 //! file anywhere.
 
 pub mod audio;
+pub mod estimate;
 pub mod fetch;
 pub mod image;
+pub mod settings;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
@@ -67,9 +69,4 @@ pub fn markers(artifacts: &[ArtifactRef]) -> String {
 /// "a" or the count as a word of the result: `1 image`, `2 images`.
 pub fn plural(n: usize, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
-}
-
-/// A price as dollars for a card: `$0.08`, `<$0.01` below a cent.
-pub fn dollars(n: f64) -> String {
-    if n < 0.005 { "<$0.01".into() } else { format!("${n:.2}") }
 }
