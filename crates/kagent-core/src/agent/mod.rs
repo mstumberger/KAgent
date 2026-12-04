@@ -39,6 +39,7 @@ mod spawn;
 mod tap;
 pub mod task_file;
 mod turn;
+mod unasked;
 pub mod vision;
 
 pub use crate::context::sanitize_history;
@@ -479,7 +480,7 @@ impl Agent {
                 }
                 continue;
             }
-            let results = self.execute_calls_from(session_id, turn_id, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
+            let results = self.execute_asked_calls(session_id, turn_id, state, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
             if let Some((recorder, _, _)) = recording.as_ref() {
                 self.record_results(recorder, session_id, &calls, &results);
             }

@@ -344,7 +344,7 @@ impl Agent {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn finish(
+    pub(super) fn finish(
         &self,
         session_id: &str,
         turn_id: &str,
