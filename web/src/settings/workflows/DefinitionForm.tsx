@@ -2,7 +2,8 @@
 // daemon validates it and its sentence is shown under the step it names, or above the form.
 import { useState, type FormEvent } from "react";
 import type { PickerModel } from "../../picker";
-import { NAME_RULE, freeRoles, insertAt, newStep, stepOfError, type Definition, type Role, type Step, type Workers } from "./api";
+import { NAME_RULE, checkOfError, freeRoles, insertAt, newStep, stepOfError, type Definition, type Role, type Step, type Workers } from "./api";
+import ChecksEditor from "./ChecksEditor";
 import StepCard from "./StepCard";
 
 interface Props {
@@ -30,6 +31,7 @@ export default function DefinitionForm({ initial, isNew, workers, models, busy, 
   const nameBad = isNew && !NAME_RULE.test(def.name);
   const descBad = def.description.trim() === "" || def.description.length > 300;
   const at = serverError ? stepOfError(serverError) : -1;
+  const checkAt = serverError ? checkOfError(serverError) : null;
   const free = freeRoles(def.steps);
 
   const setStep = (i: number, step: Step) => setDef((d) => ({ ...d, steps: renamed(d.steps, i, step) }));
@@ -65,7 +67,7 @@ export default function DefinitionForm({ initial, isNew, workers, models, busy, 
 
   return (
     <form className="ui-form wf-form" onSubmit={submit} noValidate aria-label={isNew ? "New workflow" : `Edit ${def.name}`}>
-      {serverError && at < 0 && (
+      {serverError && at < 0 && checkAt === null && (
         <p className="sb-error" role="alert" data-error="form">
           {serverError}
         </p>
@@ -118,6 +120,7 @@ export default function DefinitionForm({ initial, isNew, workers, models, busy, 
           ))
         )}
       </div>
+      <ChecksEditor checks={def.checks ?? []} error={serverError && checkAt !== null ? { at: checkAt, text: serverError } : undefined} onChange={(checks) => setDef((d) => ({ ...d, checks }))} />
       <div className="row">
         <button className="primary" type="submit" disabled={busy}>
           Save
