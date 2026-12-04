@@ -134,6 +134,19 @@ pub fn may_run(due: i64, now: i64, idle: bool) -> bool {
     idle || now - due >= IDLE_WAIT_SECS
 }
 
+/// A due sweep on battery waits (mains is `true`), until it is `BATTERY_WAIT_SECS` late. Pure.
+pub fn postponed(due: i64, now: i64, mains: bool) -> bool {
+    !mains && now - due < BATTERY_WAIT_SECS
+}
+
+/// Is the sweep due at `due` postponed now (battery)?
+pub fn sweep_postponed(due: i64, now: i64) -> bool {
+    postponed(due, now, kagent_core::power::allow(kagent_core::power::Consumer::Sweep))
+}
+
+/// The longest a sweep waits for mains.
+pub const BATTERY_WAIT_SECS: i64 = 3 * 86_400;
+
 /// The loop: one sleep to the next due time (re-read from the settings and the clock each time it wakes, at most an hour at a time).
 pub fn start(st: &Arc<AppState>) {
     let (growth, started) = (st.growth.clone(), st.growth.now());
@@ -147,6 +160,11 @@ pub fn start(st: &Arc<AppState>) {
             }
             if !may_run(due, growth.now(), kagent_core::idle::idle_now()) {
                 tokio::time::sleep(Duration::from_secs(60)).await;
+                continue;
+            }
+            // On battery the sweep waits for mains, at most 3 days past its time (footprint.md section 7.3).
+            if sweep_postponed(due, growth.now()) {
+                tokio::time::sleep(Duration::from_secs(300)).await;
                 continue;
             }
             let _ = growth.sweep_now().await;
@@ -169,12 +187,15 @@ pub async fn get(State(st): State<Arc<AppState>>) -> Response {
     })
     .await
     .unwrap_or_default();
+    let (tracked, notes) = st.keeper.snapshot();
+    let power = kagent_core::power::snapshot();
+    let slowed: Vec<_> = kagent_core::power::CONSUMERS.iter().map(|(c, what, rate)| json!({"consumer": c, "what": what, "onBattery": rate, "slowed": power.on_battery})).collect();
     Json(json!({
-        "power": serde_json::Value::Null,
+        "power": {"onBattery": power.on_battery, "since": power.since, "enabled": power.enabled, "reading": power.reading, "consumers": slowed},
         "stores": stores,
         "sweep": growth.last(),
         "running": growth.running(),
-        "models": {"keepAliveMinutes": cfg.keep_alive_minutes, "unloadIdle": cfg.unload_idle},
+        "models": {"keepAliveMinutes": cfg.keep_alive_minutes, "unloadIdle": cfg.unload_idle, "tracked": tracked, "notes": notes},
     }))
     .into_response()
 }

@@ -67,6 +67,9 @@ mod disk_api;
 mod footprint_api;
 mod footprint_growth;
 mod footprint_settings;
+mod power_loop;
+#[cfg(test)]
+mod power_consumers;
 mod health_api;
 mod health_weekly;
 mod sentinel;
@@ -479,6 +482,7 @@ async fn run() -> anyhow::Result<()> {
     // How long a local Ollama model stays loaded, and its unload after idle (footprint.md section 7.4).
     let keeper = local_models::keeper::Keeper::system(settings_arc.clone());
     keeper.start();
+    keeper.set_battery(Arc::new(kagent_core::power::on_battery));
 
     let agent = Agent::new(AgentDeps {
         services: Some(services.clone()),
@@ -774,6 +778,7 @@ async fn run() -> anyhow::Result<()> {
     }
     footprint_growth::after_settings(&state);
     footprint_growth::start(&state);
+    power_loop::start(&state);
     let audit_on_exit = audit.clone();
     let web_on_exit = state.web.clone();
     let coders_on_exit = state.coders.clone();

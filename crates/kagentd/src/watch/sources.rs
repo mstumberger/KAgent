@@ -135,7 +135,7 @@ async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok:
         if daily.due(now) {
             daily_checks(&alerts, priv_ok).await;
         }
-        tokio::select! { _ = tokio::time::sleep(kagent_core::idle::stretch(Duration::from_secs(30))) => {}, _ = cancel.cancelled() => return Ok(()) }
+        tokio::select! { _ = tokio::time::sleep(periodic_wait()) => {}, _ = cancel.cancelled() => return Ok(()) }
     }
 }
 
@@ -227,4 +227,9 @@ pub fn start(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool
             periodic(a, c, priv_ok, data_dir).await
         }
     });
+}
+
+/// The wait between two passes of the periodic checks: 30 s, stretched while idle and on battery (footprint.md sections 4 and 7.3).
+pub fn periodic_wait() -> Duration {
+    kagent_core::power::pace_idle(kagent_core::power::Consumer::Periodic, Duration::from_secs(30))
 }
