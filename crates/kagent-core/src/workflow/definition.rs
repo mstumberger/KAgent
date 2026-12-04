@@ -103,6 +103,9 @@ pub struct Step {
     /// What the workers of this role are checked against in place of the task default (workflows.md section 17.2).
     #[serde(default, skip_serializing_if = "super::budget::Limits::is_none")]
     pub budget: super::budget::Limits,
+    /// The implementer's second worker, for tasks of the class `hard` (workflows.md section 19.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard: Option<super::class::HardWorker>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,9 +196,14 @@ impl Definition {
         let find = |role| self.steps.iter().find(|s| s.role == role);
         let (build, review) = (find(Role::Implementer), find(Role::Reviewer));
         if let (Some(b), Some(r)) = (build, review) {
-            let (bw, rw) = (b.worker.as_ref().unwrap(), r.worker.as_ref().unwrap());
-            if bw.kind == rw.kind && bw.profile == rw.profile && b.model == r.model {
-                return Err(format!("steps[{}].worker: the reviewer is the same as the implementer (profile {}, same model): a review by the same model is not a review", self.index(&r.id), rw.profile));
+            let rw = r.worker.as_ref().unwrap();
+            // Every worker the implementer step can give a task (the routine one and the hard one, workflows.md section 19.2).
+            let mut implementers = vec![(b.worker.as_ref().unwrap(), &b.model)];
+            implementers.extend(b.hard.iter().map(|h| (&h.worker, &h.model)));
+            for (bw, model) in implementers {
+                if bw.kind == rw.kind && bw.profile == rw.profile && *model == r.model {
+                    return Err(format!("steps[{}].worker: the reviewer is the same as the implementer (profile {}, same model): a review by the same model is not a review", self.index(&r.id), rw.profile));
+                }
             }
             if r.on_changes.is_none() {
                 return Err(format!("steps[{}].on_changes: a reviewer after an implementer says where findings go back to", self.index(&r.id)));
@@ -231,6 +239,9 @@ impl Definition {
             if !valid_model_ref(m) {
                 return Err(format!("{at}.model: '{m}' is not a model ref (<providerId>::<modelId>)"));
             }
+        }
+        if let Some(h) = &s.hard {
+            self.check_hard(s, h, &at, known_profile)?;
         }
         if s.gate.is_some() && s.role != Role::Planner {
             return Err(format!("{at}.gate: only the planner step has a gate"));

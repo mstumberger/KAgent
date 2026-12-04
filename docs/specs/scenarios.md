@@ -1403,3 +1403,23 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 7. The owner (not verified by the agent: no real model, no real coder, no real account): give a workflow `budget: task: {requests: 20}` and run it on a real model; see the task wait with
    "budget: requests, used 20 of 20" and one notice; Raise it and see the same worker go on; try a coder (Claude Code, OpenCode) with `minutes` and with `requests` and see it stopped; set
    `stall: {minutes: 10}` and leave a task thinking.
+
+## HH5 A scorecard per role and model (workflows.md section 18)
+
+1. A run of two tasks ends (one passed at round 1, one after a reviewer's changes): one row per task and role and one for the planner exist in `scorecard.jsonl`; a new daemon reads the same rows.
+2. A task retried by itself, one parked at a budget, one stalled, one continued with another model: each count is in its row and none is reset by Retry or Continue.
+3. A required check that failed and sent the task back is a failed check, not a reviewer verdict.
+4. A number a worker did not report is `null`, shown "not reported", never 0; no text of a worker reaches a row.
+5. A group of fewer than 5 tasks says "too few to compare", greyed; the filters (workflow, window, split by class) go to the daemon.
+6. Reset asks first; only the owner's route empties it; an agent token has no route, no tool and no file for it; the sweep leaves the file with every cap at its smallest.
+7. The owner (not verified by the agent: no real runs): run a few real workflows and read the card.
+
+## HH6 A task's class picks its worker (workflows.md section 19)
+
+1. A plan with `class: hard` on one task: at the gate the task shows `hard` and the second worker; approving runs it with that worker and the others with the routine one.
+2. A class that is a different word, a number, an object, or names a worker or model: `routine`, a note at the gate, nothing smuggled (`Task.models` empty).
+3. The owner changes a class at the gate: the approval posts it, `classBy` is `owner`; after approval no route changes it.
+4. Retry, the automatic new attempt and Continue keep the class and its worker; "Continue with another model" overrides the model only.
+5. A definition with one worker: a hard task is shown "not used" and the planner is not told about classes.
+6. A hard task can go to a coding agent; the report names the worker per task and says "this routine task needed 4 rounds" without promoting it.
+7. The owner (not verified: no real model): run the gated planner test (`KAGENT_IT=1`) to see whether a small model writes valid plans with the class field.

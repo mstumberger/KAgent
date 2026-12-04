@@ -296,13 +296,25 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   Not built: a notice at 70 % and 90 %; the brief's `Budget:` line is not filled from it; Claude
   Code's tokens and Antigravity's counts cannot stop a coder in flight; a shell command's change
   is not an edit (its commit is progress); a budget across runs; money.
-- [ ] H5 A scorecard per role and model: one row per ended task attempt (first review passed,
-  rounds, parks, failures, minutes, requests, tokens, owner decisions); a card on Settings ->
-  Workflows with counts beside every rate, so builders and reviewers are picked from the
-  owner's own runs.
-- [ ] H6 A task's class picks its worker: the planner marks a task `routine` or `hard`, the
-  implementer step names a worker and model per class, the approval card shows both and the
-  owner can change the class before approving; nothing is chosen by a score.
+- [x] H5 A scorecard per role and model: facts counted from finished runs (tasks, first-round
+  passes, rounds, reviewer changes, failed required checks, attempts and retries, parks, stalls,
+  requests, tokens, time), a card on Settings -> Workflows and the Runs view, with counts beside
+  every number, so builders and reviewers are picked from the owner's own runs.
+  Built: `workflows.md` section 18; one row per task and role (and the planner) written when a
+  run ends, in `<data>/scorecard.jsonl` (20 000 rows, never opened by the sweep, protected from
+  the agent, kept when a run is deleted); filters by workflow and window, split by class;
+  a row under 5 tasks is "too few to compare"; `workflow_status {scorecard: true}` reads it; Reset
+  is the owner's, with a confirm. No score, no rank, no price.
+  Not built: runs that ended before this version are not read back; difficulty of a task is not
+  controlled for.
+- [x] H6 A task's class picks its worker: the planner marks a task `routine` or `hard`, the
+  implementer step may name a second worker (`hard:`), the approval card shows the class and the
+  worker per task and the owner can change the class before approving; nothing is chosen by a score.
+  Built: `workflows.md` section 19; a missing or unreadable class is `routine` with a note on the
+  gate; fixed at approval; retry, the automatic new attempt and Continue keep it; "Continue with
+  another model" still overrides the model; a definition with one worker shows the class and does
+  not use it; the report says "this routine task needed 4 rounds" and promotes nothing.
+  Not built: the gated planner run with the small local model after the prompt change.
 - [ ] H7 A conflict check without a merge: at the end of a run with worktrees the sibling
   branches are compared with `git merge-tree --write-tree` (no ref, index or file changes) and
   the stack report names the files that conflict. Needs the owner's yes to one new entry in

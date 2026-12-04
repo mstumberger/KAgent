@@ -61,6 +61,7 @@ impl Engine {
             }
             // No reset time: parked all the same, with no wake time; only Continue (or Stop, Drop) moves it (section 13.2).
             t.parks += 1;
+            t.parked.entry(super::choose::stage_role(t.state).word().to_string()).or_default().limit += 1;
             t.park = Some(Park { reason: hit.said.clone(), until: hit.until, since: now, stage: t.state, auto, hold: None });
             t.state = TaskState::Parked;
             Some(Some((t.title.clone(), hit.until)))

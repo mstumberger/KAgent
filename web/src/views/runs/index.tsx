@@ -16,6 +16,8 @@ import Overview from "./Overview";
 import PlanTab from "./PlanTab";
 import Side from "./Side";
 import Tree from "./Tree";
+import Scorecard from "../../settings/workflows/Scorecard";
+import "../../settings/workflows/workflows.css";
 import "./runs.css";
 
 interface Tab {
@@ -42,6 +44,8 @@ export default function Runs() {
   const [tabs, setTabs] = useState<Tab[]>(BASE);
   const [active, setActive] = useState("overview");
   const [creating, setCreating] = useState(false);
+  const [score, setScore] = useState(false);
+  const [scoreNote, setScoreNote] = useState("");
   const [error, setError] = useState("");
   const selectedRef = useRef<string | null>(selected);
 
@@ -120,6 +124,7 @@ export default function Runs() {
 
   const open = (id: string) => {
     setCreating(false);
+    setScore(false);
     setPlace(id, null);
   };
   const openTab = (tab: Tab) => {
@@ -164,7 +169,8 @@ export default function Runs() {
       <div className="rn-left">
         <div className="rn-head">
           <h2>Runs</h2>
-          <button type="button" className="primary" onClick={() => setCreating(true)}>New run</button>
+          <button type="button" className="primary" onClick={() => { setScore(false); setCreating(true); }}>New run</button>
+          <button type="button" aria-pressed={score} onClick={() => { setCreating(false); setScore(!score); }}>Scorecard</button>
         </div>
         {loaded && <Tree groups={groups} run={run} selectedRun={selected} selectedTask={task} onRun={open} onTask={pickTask} />}
       </div>
@@ -172,7 +178,12 @@ export default function Runs() {
         <button type="button" className="rn-back" onClick={() => { setCreating(false); setPlace(null); }}>
           <Icon name="chevron" size={12} /> Back to runs
         </button>
-        {creating ? (
+        {score ? (
+          <div className="rn-scorecard">
+            {scoreNote && <p className="rn-none" role="status">{scoreNote}</p>}
+            <Scorecard onChanged={(m) => setScoreNote(m)} />
+          </div>
+        ) : creating ? (
           <NewRunForm
             projects={[...new Set(rows.map((r) => r.project))]}
             onCancel={() => setCreating(false)}

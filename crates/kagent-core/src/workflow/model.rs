@@ -362,6 +362,21 @@ pub struct Task {
     /// New attempts the engine started by itself since the owner last decided (at most one, section 15.2).
     #[serde(default)]
     pub auto_retries: u32,
+    /// `routine` or `hard` (workflows.md section 19): what picks the implementer's worker when the definition has two.
+    #[serde(default)]
+    pub class: super::class::TaskClass,
+    /// Why the planner's `class` could not be read (it is `routine`): shown at the plan gate (workflows.md section 19.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_note: Option<String>,
+    /// Who set the class: the planner, or the owner at the gate.
+    #[serde(default)]
+    pub class_by: super::class::ClassBy,
+    /// The owner approved the plan: the class does not change any more (section 19.4).
+    #[serde(default)]
+    pub class_fixed: bool,
+    /// Times the task parked for a usage limit, at a budget and stalled, by the role that was working: never reset (workflows.md section 18.4).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parked: std::collections::BTreeMap<String, super::scorecard::ParkCount>,
 }
 
 impl Task {
@@ -395,6 +410,11 @@ impl Task {
             models: Default::default(),
             resume_line: None,
             auto_retries: 0,
+            class: Default::default(),
+            class_note: None,
+            class_by: Default::default(),
+            class_fixed: false,
+            parked: Default::default(),
         }
     }
 

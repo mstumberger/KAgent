@@ -188,6 +188,15 @@ export interface StackEntry {
   engineChecks?: { run: number; passed: number; failed: number; commit: string; lines: { name: string; required: boolean; outcome: CheckOutcome }[] } | null;
 }
 
+export type TaskClass = "routine" | "hard";
+
+/** The worker a task gets (`kind:profile`) and whether its class picked it (the definition has two workers). */
+export interface Assigned {
+  worker: string;
+  model: string | null;
+  byClass: boolean;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -214,6 +223,14 @@ export interface Task {
   autoRetries?: number;
   /** The model the owner picked for a role of this task, by role word (workflows.md section 17.6). */
   models?: Record<string, string>;
+  /** `routine` or `hard` (workflows.md section 19). Only the planner at the gate and the owner before he approves set it. */
+  class?: TaskClass;
+  /** Why the planner's value could not be read (the class is routine). Text. */
+  classNote?: string | null;
+  classBy?: "planner" | "owner";
+  classFixed?: boolean;
+  /** What the task will get, computed by the daemon from the definition. */
+  assigned?: Assigned | null;
   startedAt: string | null;
   endedAt: string | null;
 }
@@ -245,6 +262,8 @@ export interface Step {
   worker: { kind: string; profile: string } | null;
   model: string | null;
   gate: string | null;
+  /** The implementer step's second worker, for hard tasks (workflows.md section 19.2). */
+  hard?: { worker: { kind: string; profile: string }; model?: string | null } | null;
 }
 
 /** `GET /api/runs/:id`. */
@@ -268,6 +287,8 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   pendingChecks?: PendingCheck[];
   /** The limits that apply and what is used (workflows.md section 17.8); the owner's raises are stored on the run. */
   budget?: BudgetView | null;
+  /** The implementer step has a second worker for hard tasks (workflows.md section 19.2). */
+  hasClasses?: boolean;
   raised?: { run?: Limits; tasks?: Record<string, Limits> };
   /** Limits an answer or a stream went past: the overshoot is said, never hidden. */
   over?: { task: string; scope: "task" | "run"; unit: "requests" | "tokens" | "minutes"; used: number; limit: number }[];
@@ -283,6 +304,8 @@ export interface WorkflowInfo {
 export interface TaskEdit {
   id: string;
   title?: string;
+  /** The owner's class for the task: exactly routine or hard. */
+  class?: TaskClass;
 }
 
 export interface NewRun {
