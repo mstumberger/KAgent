@@ -3,36 +3,24 @@
 //! this filter is the only guard for recalled text, and it fails closed. What is withheld is counted for the owner's page, never told
 //! to the model.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use kagent_core::content_rule::{ContentGate, ContentRules};
 use kagent_providers::ProviderStore;
 
 use super::{recall, today, Memory, MemoryHub};
 
-/// At most this many sessions keep the scope of their last turn (the tools of a turn read it).
-const SCOPES: usize = 512;
+/// What a turn's text may reach (`kagent_core::content_rule::TurnScope`, routes.md section 12.11).
+pub type RecallScope = kagent_core::content_rule::TurnScope;
 
-/// What a turn's text may reach: its project, and the models its requests may go to (the conversation's or the job's model, the chat,
-/// fallback and fast models; a route stands for its entries).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RecallScope {
-    pub project: Option<String>,
-    pub refs: Vec<String>,
-}
-
-/// The daemon's rules as recall asks them.
-pub trait RecallGate: Send + Sync {
-    /// Whether a memory of `project` may go into a turn of `scope`.
-    fn allows(&self, project: &str, scope: &RecallScope) -> bool;
-    /// Whether `project` has a rule other than `any` (or the rules cannot be read).
-    fn restricts(&self, project: &str) -> bool;
-}
+/// The daemon's rules as recall asks them: the gate of the shared decision.
+pub use kagent_core::content_rule::ContentGate as RecallGate;
 
 /// The gate over the providers: the rule source the daemon installed, and the one check of `kagent-providers`.
 pub struct ProviderGate(pub Arc<ProviderStore>);
 
-impl RecallGate for ProviderGate {
+impl ContentGate for ProviderGate {
     fn allows(&self, project: &str, scope: &RecallScope) -> bool {
         self.0.content_may_reach(project, scope.project.as_deref(), &scope.refs)
     }
@@ -42,51 +30,55 @@ impl RecallGate for ProviderGate {
     }
 }
 
-/// The recall state of a hub: the gate, the scope of each session's turn, and how often each memory was withheld.
+/// The recall state of a hub: the shared rules (gate and scopes, one copy for every door) and how often each memory was withheld.
 #[derive(Default)]
 pub struct RecallRules {
-    gate: std::sync::OnceLock<Arc<dyn RecallGate>>,
-    scopes: Mutex<VecDeque<(String, RecallScope)>>,
+    content: std::sync::OnceLock<Arc<ContentRules>>,
     withheld: Mutex<HashMap<String, u64>>,
 }
 
+impl RecallRules {
+    fn content(&self) -> &Arc<ContentRules> {
+        self.content.get_or_init(Default::default)
+    }
+}
+
 impl MemoryHub {
+    /// The shared rules of the daemon (routes.md section 12.11): the sessions, skills and tickets doors use the same copy. Before any
+    /// gate or scope is set.
+    pub fn with_content_rules(self, rules: Arc<ContentRules>) -> Self {
+        let _ = self.recall_rules.content.set(rules);
+        self
+    }
+
+    /// The shared rules (gate and scopes).
+    pub fn content_rules(&self) -> Arc<ContentRules> {
+        self.recall_rules.content().clone()
+    }
+
     pub fn set_gate(&self, gate: Arc<dyn RecallGate>) {
-        let _ = self.recall_rules.gate.set(gate);
+        self.recall_rules.content().set_gate(gate);
     }
 
     /// The scope of the turn that starts now in `session_id` (its tools read it).
     pub fn set_scope(&self, session_id: &str, scope: RecallScope) {
-        if session_id.is_empty() {
-            return;
-        }
-        let mut scopes = self.recall_rules.scopes.lock().unwrap();
-        scopes.retain(|(s, _)| s != session_id);
-        scopes.push_back((session_id.to_string(), scope));
-        while scopes.len() > SCOPES {
-            scopes.pop_front();
-        }
+        self.recall_rules.content().set_scope(session_id, scope);
     }
 
+    /// The scope a tool call of `session_id` is decided with (none for the live voice model and an outside agent).
     pub fn scope_of(&self, session_id: &str) -> Option<RecallScope> {
-        self.recall_rules.scopes.lock().unwrap().iter().find(|(s, _)| s == session_id).map(|(_, scope)| scope.clone())
+        self.recall_rules.content().scope_for_call(session_id)
     }
 
-    /// Whether `m` may go into a turn of `scope`. A memory with no project: always. One with a project: only through the gate, and
-    /// only with a scope (none: a call outside a turn) - fail closed.
+    /// Whether `m` may go into a turn of `scope`: the shared decision (routes.md section 12.11).
     pub fn recall_allowed(&self, m: &Memory, scope: Option<&RecallScope>) -> bool {
-        let Some(project) = m.project.as_deref() else { return true };
-        match (self.recall_rules.gate.get(), scope) {
-            (Some(gate), Some(scope)) => gate.allows(project, scope),
-            _ => false,
-        }
+        self.recall_rules.content().may_receive(scope, m.project.as_deref())
     }
 
-    /// Whether `m` is free of a project's rule: no project, or a project without a rule other than `any`. Where no model is checked
-    /// (the live voice session), only such memories are used.
+    /// Whether `m` is free of a project's rule: the shared decision without a scope. Where no model is checked (the live voice
+    /// session), only such memories are used.
     pub fn unruled(&self, m: &Memory) -> bool {
-        let Some(project) = m.project.as_deref() else { return true };
-        self.recall_rules.gate.get().is_some_and(|gate| !gate.restricts(project))
+        self.recall_allowed(m, None)
     }
 
     /// Count the memories of `held` that the query would have found: withheld from a turn by their project's rule.

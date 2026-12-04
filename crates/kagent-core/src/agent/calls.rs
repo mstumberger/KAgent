@@ -206,7 +206,10 @@ impl Agent {
             }
         }
 
-        let run = tool.call(call.input.clone(), ctx.clone());
+        // A call of the live voice model or of an outside agent has no turn of a provider model behind it: what a project's rule
+        // lets into it is decided without a scope (routes.md section 12.11), never with the session's last turn's.
+        let unscoped = turn_id == "live" || origin == Origin::Agent;
+        let run = crate::content_rule::UNSCOPED.scope(unscoped, tool.call(call.input.clone(), ctx.clone()));
         let outcome = tokio::select! {
             r = run => Some(r),
             _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => None,
