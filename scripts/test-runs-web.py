@@ -409,7 +409,8 @@ async def stack_checks(env, results, theme):
     results[f"{t}: a dependency that is not in the branch is said"] = st["also"]
     await page.shot(f"stack-{theme}")
     await page.js("[...document.querySelectorAll('.rn-stack button')].find(b => b.textContent === 'Remove finished worktrees').click()")
-    await page.until("!!document.querySelector('.rn-stack-note')", "the answer of the cleanup")
+    # The note is drawn from the POST's answer; the entry follows from the run fetched after it: wait for both.
+    await page.until("!!document.querySelector('.rn-stack-note') && document.querySelectorAll('.rn-stack-head')[0]?.textContent.includes('worktree removed')", "the answer of the cleanup and the entry it changed")
     note = await page.js(TXT(".rn-stack-note"))
     results[f"{t}: Remove finished worktrees posts, says what stayed and why, and the entry shows it removed"] = "POST /api/runs/run_bbbb8/worktrees/cleanup {}" in calls() and note.startswith("1 removed") and "T2 (it has changes or files that are not committed)" in note and "worktree removed" in await page.js("document.querySelectorAll('.rn-stack-head')[0].textContent")
     unnamed = await page.js("[...document.querySelectorAll('.rn-stack button, .rn-parked button')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
