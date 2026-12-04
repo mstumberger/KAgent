@@ -315,10 +315,18 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   another model" still overrides the model; a definition with one worker shows the class and does
   not use it; the report says "this routine task needed 4 rounds" and promotes nothing.
   Not built: the gated planner run with the small local model after the prompt change.
-- [ ] H7 A conflict check without a merge: at the end of a run with worktrees the sibling
+- [x] H7 A conflict check without a merge: at the end of a run with worktrees the sibling
   branches are compared with `git merge-tree --write-tree` (no ref, index or file changes) and
-  the stack report names the files that conflict. Needs the owner's yes to one new entry in
-  the fixed git list.
+  the stack report names the files that conflict.
+  Built: `workflows.md` section 20; the git guard allows one form only (`--write-tree
+  --name-only -z --no-messages [--merge-base=<id>] <id> <id>`, full commit ids) and
+  `config --get-regexp` of the merge drivers only; a repository with a custom merge driver is
+  refused ("not checked"), renormalize is off and lazy fetch is off for the call; parallel
+  pairs and each top branch against the project's current head, after each committed round
+  (that task's pairs) and at the report; 30 pairs, 20 s a call, 90 s a pass; cached by the
+  pair of commit ids; facts in the report, `workflow_status` (counts), the reviewer's brief
+  (fenced) and the run page's stack. Nothing is merged, blocked or reordered.
+  Not built: semantic conflicts; a check against a remote branch; a run with a real coder.
 - [ ] H8 A provider rule per project (security): a protected setting names the providers a
   project's content may go to, or local only; the route walk and every other caller leave out
   the rest and say why. Coding agents and tool calls that reach the network are outside it,
