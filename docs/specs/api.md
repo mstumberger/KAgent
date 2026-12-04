@@ -636,6 +636,26 @@ change of a run or one of its tasks (a worker's start or end, a round, a questio
 session (origin `run`, hidden from the session list): `subagentUpdated` with that session id carries their progress, and
 `GET /api/sessions/:runSession/subagents[/:child]` and `POST /api/agents/:id/message` (section 12) steer them.
 
+### Comparisons (H10, `workflows.md` section 22)
+
+One task tried by 2 to 4 workers, reviewed blind, shown side by side. Owner token only: no `/api/agent/*` route, no tool, no MCP tool, no schedule
+(tests per surface in `agent_api/tests_workflows.rs`). Worker text passes the redactor as everywhere in this section.
+
+| Method path | Request | Response |
+|---|---|---|
+| POST `/api/compare` | `{workflow, project, goal, budget: {requests?, tokens?, minutes?}, workers: [{kind: "subagent"\|"coder", profile, model?}]}` | `201` the comparison (as `GET`, no mapping). 400 for: a workflow with a planner or without an implementer and a reviewer, not 2 to 4 workers, the same worker twice, no limit in any unit, a worker the project's rule refuses (`workers[i] (...): <the rule's sentence>`), a project that is not a git repository; 409 while another comparison of the project is `awaiting_checks` or `running`, and for unapproved check commands on an unattended start. Nothing exists after a refusal |
+| GET `/api/compare` | query `project` | `{comparisons: [{id, title, project, workflow, state, kept, candidates: [{label, state, run}], createdAt}]}`, newest first; no worker, no model |
+| GET `/api/compare/:id` | query `reveal=1` | `{id, project, workflow, title, goal, state: "awaiting_checks"\|"running"\|"done"\|"stopped", reason, base: {branch, sha, dirty}, budget, kept, halted, pendingChecks, candidates: [{label, state: "queued"\|"started"\|"stopped"\|"failed", reason, run, runState, taskState, done, accepted, rounds, verdict, findings, checks, branch, lines: {files, added, removed}\|null, usage, taskUsage, parks: {limit, budget, stall}, waiting, error, worker?}], createdAt}`. `worker` (the mapping label to worker) only with `reveal=1`. `usage` is what the candidate's implementers used, `taskUsage` every worker of the task; `null` is "not reported", never 0. 404 |
+| POST `/api/compare/:id/stop` | | the comparison; every candidate run is stopped, a queued one is `stopped` without a run; 409 when it ended |
+| POST `/api/compare/:id/continue` | | the comparison; after a restart the paused candidates go on and the queue starts; 409 when it ended |
+| POST `/api/compare/:id/checks/approve` | `{hashes}` | the comparison; exactly the commands the card listed (else 409), then the candidates start |
+| POST `/api/compare/:id/keep` | `{label}` or `{label: null}` | the comparison; a label and nothing else (no ref, worktree or file changes); 400 for a label with no run |
+| POST `/api/compare/:id/cleanup` | | `{removed: [{label, task, path}], kept: [{label, task, path, why}]}`: the worktrees of the candidates that are not the kept one (all, when none is kept) by the rules of `workflows.md` section 13.7; no branch is deleted |
+
+Additions to earlier answers: a row of `GET /api/runs` has `comparison: {id, label}` for a candidate (else `null`); `GET /api/scorecard` takes
+`comparison=only|exclude` (default: all) and its rows carry `comparison: true` for a candidate; `workflow_status` names a candidate by its label and the
+comparison's id and never shows who made it.
+
 ## 14. MCP servers and import (v0.0.3)
 
 Specs: `mcp-client.md`, `import.md`. All under `/api`, bearer token like the rest.
