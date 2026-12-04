@@ -3,6 +3,7 @@
 //! file anywhere.
 
 pub mod audio;
+pub mod budget;
 pub mod estimate;
 pub mod fetch;
 pub mod image;
@@ -13,6 +14,8 @@ mod fake;
 mod tests;
 #[cfg(test)]
 mod tests_audio;
+#[cfg(test)]
+mod tests_budget;
 
 use std::sync::{Arc, OnceLock, RwLock};
 

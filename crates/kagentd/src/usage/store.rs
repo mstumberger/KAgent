@@ -75,7 +75,7 @@ pub struct DayRow {
 }
 
 pub struct Counters {
-    conn: Mutex<Connection>,
+    pub(super) conn: Mutex<Connection>,
 }
 
 impl Counters {
@@ -101,6 +101,7 @@ impl Counters {
         if !has("cost_micro")? {
             conn.execute_batch("ALTER TABLE usage ADD COLUMN cost_micro INTEGER NOT NULL DEFAULT 0; ALTER TABLE usage ADD COLUMN costed INTEGER NOT NULL DEFAULT 0;")?;
         }
+        super::media_spend::init(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -190,6 +191,8 @@ impl Counters {
     pub fn prune(&self, now: DateTime<Local>) -> usize {
         let Some(cutoff) = now.checked_sub_months(Months::new(13)) else { return 0 };
         let c = self.conn.lock().unwrap();
+        // The media ledger (media.md section 8.3) goes with them.
+        let _ = c.execute("DELETE FROM media_spend WHERE day<?1", params![Window::Day.key(cutoff)]);
         [Window::Minute, Window::Day, Window::Month]
             .iter()
             .map(|w| c.execute("DELETE FROM usage WHERE win=?1 AND start<?2", params![w.name(), w.key(cutoff)]).unwrap_or(0))

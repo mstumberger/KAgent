@@ -34,7 +34,7 @@ fn the_registry_walk() {
         "settings", "tickets", "time", "market", "usage", "local_models", "shell", "terminal", "input", "browser", "ui", "message", "sessions", "process_signal",
         "system_power", "power", "load_skill", "skill_save", "skill_delete", "session_search", "memory_save", "memory_search", "memory_get", "memory_forget",
         "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "tasks", "workflow_run", "coder_run", "screen",
-        "screen_watch", "clipboard", "windows", "open", "notify", "web_fetch", "web_search", "calendar_events", "calendar_change", "security_report",
+        "create_image", "create_audio", "transcribe", "recipe_run", "screen_watch", "clipboard", "windows", "open", "notify", "web_fetch", "web_search", "calendar_events", "calendar_change", "security_report",
         "list_alerts", "router_block_ip", "audio_control", "wifi", "display", "media", "widget_show", "trace", "mcp__demo__echo",
     ] {
         assert!(!p.may_read(name) && !p.may_propose(name), "{name} must never be reachable");

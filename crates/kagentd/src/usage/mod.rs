@@ -2,6 +2,7 @@
 //! reports to, and the view behind `GET /api/usage`, here; the routes in `http.rs`.
 
 mod gate;
+pub mod media_spend;
 pub mod http;
 pub mod report;
 pub mod limits;
@@ -15,6 +16,8 @@ mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_media_spend;
 #[cfg(test)]
 mod tests_orkey;
 #[cfg(test)]

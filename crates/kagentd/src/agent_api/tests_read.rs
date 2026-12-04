@@ -180,3 +180,29 @@ async fn diagnose_answers_for_an_area_and_refuses_an_unknown_one() {
     let (s, b) = r.get(&t, "/api/agent/diagnose?area=gpu").await;
     assert_eq!((s, b["error"]["code"].as_str()), (400, Some("invalid_input")));
 }
+
+#[tokio::test]
+async fn an_outside_agent_cannot_raise_or_remove_a_media_budget_by_any_route() {
+    // media.md section 8.3: the budgets are the owner's, on the screen.
+    let r = rig().await;
+    let t = r.token("a");
+    r.settings.write().unwrap().patch(json!({"media": {"budgets": {"USD": {"day": "1.00"}}}})).unwrap();
+    let before = r.settings.read().unwrap().media_config();
+    for body in [
+        json!({"tool": "settings", "input": {"action": "set", "changes": {"media.budgets.USD.day": "999"}}}),
+        json!({"tool": "settings", "input": {"action": "set", "changes": {"media": {"budgets": {}}}}}),
+        json!({"tool": "recipe_run", "input": {"name": "x"}}),
+        json!({"tool": "create_image", "input": {"prompt": "x"}}),
+    ] {
+        let (s, b) = r.post(&t, "/api/agent/call", body.clone()).await;
+        assert!(s == 403 || s == 404, "{body}: {s} {b}");
+    }
+    assert_eq!(r.ran("settings"), 0);
+    assert_eq!(r.settings.read().unwrap().media_config(), before, "the budget is as the owner set it");
+    // And no route of the agent API writes settings at all.
+    for path in ["/api/settings", "/api/agent/settings", "/api/media/budget"] {
+        let (s, _) = r.post(&t, path, json!({"media": {"budgets": {"USD": {"day": "999"}}}})).await;
+        assert_ne!(s, 200, "{path}");
+    }
+    assert_eq!(r.settings.read().unwrap().media_config(), before);
+}

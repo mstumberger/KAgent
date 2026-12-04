@@ -87,11 +87,14 @@ fn tail(e: &Estimate) -> String {
     if e.is_free() { String::new() } else { format!(", {}", e.text()) }
 }
 
-fn estimate_lines(e: &Estimate) -> String {
+fn estimate_lines(media: &Media, e: &Estimate) -> String {
     match e {
         Estimate::Free => String::new(),
         Estimate::Unknown { why } => format!("\nEstimate: price unknown ({why})."),
-        Estimate::Priced { .. } => format!("\nEstimate: {}.", e.text()),
+        Estimate::Priced { currency, .. } => {
+            let left = media.budget_left_line(currency).map(|l| format!("\n{l}")).unwrap_or_default();
+            format!("\nEstimate: {}.{left}", e.text())
+        }
     }
 }
 
@@ -131,7 +134,7 @@ impl Tool for CreateAudio {
         let media = self.cell.get()?;
         let p = media.speech.pick(Kind::Tts).ok()?;
         let text = input.get("text").and_then(Value::as_str).unwrap_or("");
-        let e = estimate_lines(&tts_estimate(media, &p, text.chars().count()));
+        let e = estimate_lines(media, &tts_estimate(media, &p, text.chars().count()));
         Some(format!("Provider: {}\nModel: {}{e}\nText:\n{text}", p.entry.name, p.model))
     }
 
@@ -160,6 +163,10 @@ pub(super) async fn say(media: &Media, input: SpeakInput, ctx: &ToolContext) -> 
         }
     }
     let voice = input.voice.as_deref();
+    let ticket = match media.authorize("create_audio", &tts_estimate(media, &picked, text.chars().count()), &ctx.session_id, &format!("voice:{}", picked.entry.id), &picked.model, &format!("{} ({})", picked.model, picked.entry.name)).await {
+        Ok(t) => t,
+        Err(refusal) => return refusal.output(),
+    };
     let spoken = tokio::select! {
         r = async {
             match media.speech.speak_as(text, AudioFormat::Mp3, voice).await {
@@ -168,15 +175,20 @@ pub(super) async fn say(media: &Media, input: SpeakInput, ctx: &ToolContext) -> 
                 other => other,
             }
         } => r,
-        () = ctx.cancel.cancelled() => return ToolOutput::not_done("the owner stopped the call", "ask what to do instead"),
+        () = ctx.cancel.cancelled() => { ticket.release(); return ToolOutput::not_done("the owner stopped the call", "ask what to do instead") }
     };
     let audio = match spoken {
         Ok(a) => a,
-        Err(e) => return not_done_of(&e),
+        Err(e) => {
+            ticket.release();
+            return not_done_of(&e);
+        }
     };
+    // The provider answered: the money counts (the speech endpoints say nothing of a charge, so it is the estimate, marked as one).
+    let cost = ticket.settle(None).map(|s| format!("\n{s}.")).unwrap_or_default();
     let bytes = if audio.format == AudioFormat::Pcm { wav::from_pcm16(&audio.bytes, if audio.rate == 0 { kagent_providers::voice::PCM_RATE } else { audio.rate }) } else { audio.bytes };
     match media.sessions.put_artifact(&ctx.session_id, bytes, MadeBy { provider: picked.entry.id.clone(), model: picked.model.clone() }, Some(text.to_string()), None).await {
-        Ok(a) => ToolOutput::ok(format!("made speech{}, shown to the owner.\n{}", a.seconds.map(|s| format!(" of {s:.1} s")).unwrap_or_default(), markers(&[a]))),
+        Ok(a) => ToolOutput::ok(format!("made speech{}, shown to the owner.{cost}\n{}", a.seconds.map(|s| format!(" of {s:.1} s")).unwrap_or_default(), markers(&[a]))),
         Err(e) => ToolOutput::not_done(&format!("the speech could not be kept ({e})"), "tell the owner"),
     }
 }
@@ -207,7 +219,7 @@ impl Tool for Transcribe {
         let p = media.speech.pick(Kind::Stt).ok()?;
         let id = input.get("audio").and_then(Value::as_str)?.trim();
         let seconds = media.sessions.artifact_ref(&ctx.session_id, id).await.ok().and_then(|a| a.seconds);
-        let e = estimate_lines(&stt_estimate(media, &p, seconds));
+        let e = estimate_lines(media, &stt_estimate(media, &p, seconds));
         Some(format!("Provider: {}\nModel: {}{e}\nAudio: {id}{}", p.entry.name, p.model, seconds.map(|s| format!(", {s:.1} s")).unwrap_or_default()))
     }
 
@@ -221,16 +233,28 @@ impl Tool for Transcribe {
             Ok(f) if f.1.kind == ArtifactKind::Audio => f,
             _ => return Ok(ToolOutput::not_done(&format!("no audio file {} in this conversation", input.audio.trim()), "use the id of an audio file the owner attached or of one made with create_audio")),
         };
+        let picked = match media.speech.pick(Kind::Stt) {
+            Ok(p) => p,
+            Err(e) => return Ok(not_done_of(&e)),
+        };
+        let ticket = match media.authorize("transcribe", &stt_estimate(&media, &picked, a.seconds), &ctx.session_id, &format!("voice:{}", picked.entry.id), &picked.model, &format!("{} ({})", picked.model, picked.entry.name)).await {
+            Ok(t) => t,
+            Err(refusal) => return Ok(refusal.output()),
+        };
         let heard = tokio::select! {
             r = media.speech.transcribe(bytes, &a.mime, input.language.as_deref(), a.seconds) => r,
-            () = ctx.cancel.cancelled() => return Ok(ToolOutput::not_done("the owner stopped the call", "ask what to do instead")),
+            () = ctx.cancel.cancelled() => { ticket.release(); return Ok(ToolOutput::not_done("the owner stopped the call", "ask what to do instead")) }
         };
         Ok(match heard {
-            Err(e) => not_done_of(&e),
+            Err(e) => {
+                ticket.release();
+                not_done_of(&e)
+            }
             Ok(t) => {
+                let cost = ticket.settle(None).map(|s| format!("\n{s}.")).unwrap_or_default();
                 let language = t.language.as_deref().map(|l| format!(" (language: {l})")).unwrap_or_default();
                 let note = if t.low_confidence { "\nLow confidence: the provider heard little or no speech; check it before relying on it." } else { "" };
-                ToolOutput::ok(format!("Transcript{language}:\n{}{note}", if t.text.is_empty() { "(no speech heard)" } else { &t.text }))
+                ToolOutput::ok(format!("Transcript{language}:{cost}\n{}{note}", if t.text.is_empty() { "(no speech heard)" } else { &t.text }))
             }
         })
     }
