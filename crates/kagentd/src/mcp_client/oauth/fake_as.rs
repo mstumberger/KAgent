@@ -35,6 +35,10 @@ pub struct AsCfg {
     pub refresh_delay: Duration,
     /// The owner refuses at the sign-in page.
     pub deny: bool,
+    /// Every refresh is refused (`invalid_grant`).
+    pub refuse_refresh: bool,
+    /// A refresh answers without a new refresh token.
+    pub keep_refresh: bool,
 }
 
 struct Grant {
@@ -84,7 +88,7 @@ impl FakeAs {
 pub async fn start(accept: Arc<Mutex<Vec<String>>>) -> Arc<FakeAs> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let cfg = AsCfg { meta: Map::new(), meta_status: 200, register_status: 201, issue_secret: false, expires_in: Some(3600), refresh_delay: Duration::ZERO, deny: false };
+    let cfg = AsCfg { meta: Map::new(), meta_status: 200, register_status: 201, issue_secret: false, expires_in: Some(3600), refresh_delay: Duration::ZERO, deny: false, refuse_refresh: false, keep_refresh: false };
     let fake = Arc::new(FakeAs { base, cfg: Mutex::new(cfg), rec: Mutex::new(Vec::new()), codes: Mutex::new(HashMap::new()), refresh: Mutex::new(HashMap::new()), n: AtomicUsize::new(0), accept });
     let app = Router::new().fallback(handle).with_state(fake.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -175,8 +179,22 @@ async fn token(f: &FakeAs, p: &BTreeMap<String, String>, n: usize) -> Response {
             issue(f, n, &g.client, &g.resource)
         }
         "refresh_token" => {
-            let delay = f.cfg.lock().unwrap().refresh_delay;
+            let (delay, refuse, keep) = {
+                let c = f.cfg.lock().unwrap();
+                (c.refresh_delay, c.refuse_refresh, c.keep_refresh)
+            };
             tokio::time::sleep(delay).await;
+            if refuse {
+                return bad();
+            }
+            if keep {
+                if !f.refresh.lock().unwrap().contains_key(&get("refresh_token")) {
+                    return bad();
+                }
+                let access = format!("access-{n}-tok");
+                f.accept.lock().unwrap().push(access.clone());
+                return json_resp(200, json!({"access_token": access, "token_type": "Bearer", "expires_in": 3600}));
+            }
             let Some((client, resource)) = f.refresh.lock().unwrap().remove(&get("refresh_token")) else { return bad() };
             if get("client_id") != client || get("resource") != resource {
                 return bad();

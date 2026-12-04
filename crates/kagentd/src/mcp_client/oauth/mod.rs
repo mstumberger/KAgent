@@ -2,6 +2,7 @@
 //! the attempt with PKCE and a one-time loopback listener, and the tokens. Every token lives in the sign-in store (`Vault`: the keyring,
 //! or `<config>/mcp-oauth.secret`), never in `mcp.json`, a view, a log or an error.
 
+pub mod bearer;
 pub mod canon;
 pub mod discover;
 pub mod fetch;
@@ -14,6 +15,8 @@ pub(crate) mod fake_as;
 mod tests_discover;
 #[cfg(test)]
 mod tests_flow;
+#[cfg(test)]
+mod tests_tokens;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +25,25 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
+
+/// The mark of a fault that means "sign in" rather than "failed" (a control character: no text of a server can carry one, every such
+/// text passes `untrusted::line`).
+const MARK: char = '\u{1}';
+
+/// A fault's reason that puts the server in the state `sign-in` with this sentence.
+pub fn mark(sentence: &str) -> String {
+    format!("{MARK}{sentence}")
+}
+
+/// The sentence of a marked reason.
+pub fn sign_in_reason(reason: &str) -> Option<&str> {
+    reason.strip_prefix(MARK)
+}
+
+/// What a tool call of a server that waits for the sign-in answers (section 9.2): never a sign-in of its own.
+pub fn tool_sentence(name: &str, why: &str) -> String {
+    format!("{why}: sign in to {name} in Settings -> MCP servers (or: kagent mcp login {name})")
+}
 
 /// Where the sign-in records are kept: one JSON text for every server.
 #[async_trait]
@@ -157,11 +179,13 @@ pub struct OAuth {
     pub(crate) ended: Mutex<std::collections::HashMap<String, flow::End>>,
     /// The time limit of an attempt (5 minutes; a test shortens it).
     pub(crate) limit: Mutex<std::time::Duration>,
+    /// One renewal at a time per server (section 9.8).
+    pub(crate) renewing: Mutex<std::collections::HashMap<String, Arc<AsyncMutex<()>>>>,
 }
 
 impl OAuth {
     pub fn new(vault: Arc<dyn Vault>, http_loopback: bool) -> Self {
-        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()), attempts: Default::default(), ended: Default::default(), limit: Mutex::new(flow::LIMIT) }
+        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()), attempts: Default::default(), ended: Default::default(), limit: Mutex::new(flow::LIMIT), renewing: Default::default() }
     }
 
     pub fn http_loopback(&self) -> bool {
@@ -186,10 +210,13 @@ impl OAuth {
         Ok(())
     }
 
+    /// Every secret seen stays in the redactor's list for the life of the daemon, also after it was deleted from the store.
     fn remember(&self, records: &Records) {
-        let mut found: Vec<String> = records.values().flat_map(Record::secrets).filter(|v| v.len() >= 4).collect();
-        found.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        let mut found: Vec<String> = self.values.lock().unwrap().clone();
+        found.extend(records.values().flat_map(Record::secrets).filter(|v| v.len() >= 4));
+        found.sort();
         found.dedup();
+        found.sort_by_key(|v| std::cmp::Reverse(v.len()));
         *self.values.lock().unwrap() = found;
     }
 

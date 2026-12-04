@@ -53,6 +53,10 @@ impl Mcp {
             if let Some(c) = rt.client.clone().filter(|c| c.faulted().is_none() && rt.state == State::Running) {
                 return Ok(c);
             }
+            // Waiting for the owner's sign-in: nothing is started and nothing is asked (section 9.2).
+            if let State::SignIn(why) = &rt.state {
+                return Err(super::oauth::tool_sentence(name, why));
+            }
             let now = Instant::now();
             let window = self.deps.limits.window;
             rt.starts.retain(|t| now.duration_since(*t) < window);
@@ -83,7 +87,10 @@ impl Mcp {
             Ok(client) => Ok(client),
             Err(reason) => {
                 self.failed(&server, generation, reason.clone()).await;
-                Err(format!("MCP server '{name}' failed: {}", self.redact(&reason)))
+                match super::oauth::sign_in_reason(&reason) {
+                    Some(why) => Err(super::oauth::tool_sentence(name, why)),
+                    None => Err(format!("MCP server '{name}' failed: {}", self.redact(&reason))),
+                }
             }
         }
     }
@@ -129,7 +136,8 @@ impl Mcp {
     /// The connection of a server at an address: its wire, with the values of its headers (they go nowhere else).
     fn connect_http(self: &Arc<Self>, server: &Arc<Server>, cfg: &super::config::ServerConfig) -> Result<Arc<Client>, String> {
         let values = super::config::load_secrets(&self.deps.secret_path).remove(&cfg.name).unwrap_or_default().headers;
-        let client = super::connect::http_client(cfg, &values, self.deps.admit.clone(), self.deps.limits.max_line)?;
+        let bearer = (cfg.auth == super::config::Auth::Oauth).then(|| self.bearer_of(&cfg.name));
+        let client = super::connect::http_client(cfg, &values, self.deps.admit.clone(), bearer, self.deps.limits.max_line)?;
         server.rt.lock().unwrap().client = Some(client.clone());
         Ok(client)
     }
@@ -189,18 +197,31 @@ impl Mcp {
     /// A server was cut off (or never started): its process is ended, the state is `failed` with the reason, a notice is sent.
     /// An event of an older process, or of a server the owner stopped meanwhile, changes nothing.
     pub(crate) async fn failed(&self, server: &Arc<Server>, generation: u64, reason: String) {
+        let sign_in = super::oauth::sign_in_reason(&reason).map(str::to_string);
         let pid = {
             let mut rt = server.rt.lock().unwrap();
-            if rt.generation != generation || matches!(&rt.state, State::Failed(r) if *r == reason) {
+            let same = match (&rt.state, &sign_in) {
+                (State::SignIn(r), Some(why)) => r == why,
+                (State::Failed(r), None) => *r == reason,
+                _ => false,
+            };
+            if rt.generation != generation || same {
                 return;
             }
-            rt.state = State::Failed(reason.clone());
+            rt.state = match &sign_in {
+                Some(why) => State::SignIn(why.clone()),
+                None => State::Failed(reason.clone()),
+            };
             rt.client = None;
             std::mem::take(&mut rt.pid)
         };
         runner::kill(pid).await;
-        server.log.append(&format!("[kagent] cut off: {}", self.redact(&reason)));
-        let text = format!("MCP server {} failed: {}", server.name, reason);
+        let shown = sign_in.clone().unwrap_or_else(|| reason.clone());
+        server.log.append(&format!("[kagent] cut off: {}", self.redact(&shown)));
+        let text = match &sign_in {
+            Some(why) => format!("MCP server {}: {why}. Sign in on the MCP servers page", server.name),
+            None => format!("MCP server {} failed: {}", server.name, reason),
+        };
         self.notice(AgentEvent::keyed_notice("warn", self.redact(&text), format!("mcp:{}:failed", server.name)));
     }
 
@@ -255,7 +276,10 @@ impl Mcp {
         match client.call_tool(tool, arguments, timeout).await {
             Ok(out) => Ok(out),
             Err(CallError::Rpc(m)) => Ok(CallOutput { text: self.redact(&m), is_error: true }),
-            Err(CallError::Fault(m)) => Err(format!("MCP server '{server}' failed: {}", self.redact(&m))),
+            Err(CallError::Fault(m)) => match super::oauth::sign_in_reason(&m) {
+                Some(why) => Err(super::oauth::tool_sentence(server, why)),
+                None => Err(format!("MCP server '{server}' failed: {}", self.redact(&m))),
+            },
         }
     }
 

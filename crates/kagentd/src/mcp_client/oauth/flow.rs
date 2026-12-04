@@ -208,11 +208,13 @@ impl Mcp {
         if changed {
             self.save();
         }
-        let mcp = self.clone();
-        let name = name.to_string();
-        tokio::spawn(async move {
-            let _ = mcp.restart(&name).await;
-        });
+        if self.server_config(name).is_some_and(|c| c.enabled) {
+            let mcp = self.clone();
+            let name = name.to_string();
+            tokio::spawn(async move {
+                let _ = mcp.restart(&name).await;
+            });
+        }
         End::SignedIn
     }
 

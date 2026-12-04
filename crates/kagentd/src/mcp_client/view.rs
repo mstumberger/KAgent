@@ -24,7 +24,7 @@ impl Mcp {
     fn server_view(&self, s: &ServerConfig) -> Value {
         let state = self.state_of(&s.name);
         let error = match &state {
-            State::Failed(reason) => Some(self.redact(reason)),
+            State::Failed(reason) | State::SignIn(reason) => Some(self.redact(reason)),
             _ => None,
         };
         let listed = self.listed(&s.name);
