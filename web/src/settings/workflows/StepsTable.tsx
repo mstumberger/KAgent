@@ -7,6 +7,7 @@ function extras(s: Step): string {
   if (s.for_each) parts.push("for each task");
   if (s.parallel && s.parallel > 1) parts.push(`${s.parallel} at once`);
   if (s.on_changes) parts.push(`findings go back to ${s.on_changes.back_to}, ${s.on_changes.max_rounds} round${s.on_changes.max_rounds === 1 ? "" : "s"}, then you decide`);
+  if (s.hard) parts.push(`hard tasks go to ${s.hard.worker.profile}${s.hard.worker.kind === "coder" ? " (coding agent)" : ""}${s.hard.model ? `, ${s.hard.model}` : ""}`);
   if (s.do) parts.push("writes the report");
   return parts.join("; ");
 }
