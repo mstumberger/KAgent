@@ -4791,3 +4791,37 @@ Spec first (section 16 with the threat model and what is not protected), then th
   `kagent-core --test workflow mailbox::messages_have_ids_receipts_limits_and_a_prefix_nobody_can_forge` fail under load (a 1 ms expiry) and pass alone three times.
   `scripts/test-runs-web.py` 167 -> 191, `test-workflows-web.py` 79 -> 101, `test-shell-web.py` 128, fresh build, ports 18902 and 9434; `cargo check --release -p kagentd` and
   `tsc --noEmit` clean.
+
+### 2026-12-04 - H4: a budget and a stall limit per run and task (`specs/workflows.md` section 17; plan `plans/hybrid-harness.md`, local; second checkout `v0.0.3-b`)
+
+Spec first (section 17), then the gate, the hold and the owner's choices, the stall limit, the pages.
+
+- **Questions answered before coding** (file:line on the starting tree): where a subagent worker's request is made and whether it can be refused before it is sent: `agent/mod.rs:409`
+  (`self.model.complete`), the loop's top at `:338` (`iteration += 1`) runs before the request is built, so a refusal there ends the turn with no provider call (compaction summaries
+  and titles are other requests and stay outside); what H1 counts and when: `agent/mod.rs:439` (`tap_usage` after a good answer) and `workflow/count.rs:19` (`count`), a coder's
+  numbers only at its end (`agent/children/coder.rs:107`), so a coder's stream needed a new tap; how parking stores its reason and wakes: `workflow/park.rs:43` (`park_task`: `Park
+  {reason, until, since, stage, auto}`, `parks`), `:93` (`wake_plan`: a park with no `until` never wakes) and the driver's single `sleep` in `drive.rs` (`work_phase`); what a coder
+  allows: `Agent::cancel_child` -> `stop_coder` (`children/coder.rs:117`) kills the group and reports nothing, the feed sees each turn and step (`coders/feed.rs:97`) but Claude
+  Code's tokens only in its final `result`; what progress signals exist: `ChildView.files` and `note_call`/`note_external` (`children/registry.rs`), `report_progress`
+  (`workflow/mailbox.rs:58`), the head of the task's worktree (files), not text or tokens.
+- **Built**: `workflow/budget.rs` (types, ranges, the limit that applies, the check, `Hold`), `gate.rs` (the gate with requests in flight reserved, live workers, the coder stream,
+  the driver's minutes), `hold.rs` (the park), `choose.rs` (Raise, another model), `stall.rs` (progress, the evaluation), `budget_view.rs`; `agent/tap.rs` (the gate and the call and
+  stream taps; `Agent::coder_streamed`); the worker registers before its first turn (`start_child_in(.., created)`, `start_coder_tagged`) so its first request is already checked;
+  routes in `runs/budget.rs`; pages in `views/runs/Budget.tsx` and `settings/workflows/Budget.tsx`.
+- **Decisions**: (1) a step's `budget` replaces the task default for the requests of that role and the count is the task's whole, so a retry never makes room; (2) tokens: refused
+  once reached, the overshoot is recorded in `Run.over` and shown; (3) the gate reserves requests in flight, so it never lets two tasks take the last request (conservative by one for
+  an instant after an answer); (4) minutes are enforced exactly at each request for a subagent and by the driver's one timer for a coder (no timer per worker; the stall minutes use the
+  same timer); (5) a coder's counts are checked at each streamed event with `>=` and what it counted is added to the usage when the engine stops it; (6) a budget park and a stall
+  park do not count toward the three parks of 13.2; (7) Continue is refused for a budget hold (raise, another model or stop), allowed for a stall; (8) **Another model for a
+  task budget needs the raise with it**: the count is the task's whole, so the new attempt would be refused at its first request otherwise (the plan's wording "continue with another
+  model" is kept: the page sends both); (9) Stop is Drop of the task or Stop of the run, no new action; (10) the stall limit is off unless the definition gives it; (11) progress
+  is a commit in the task's worktree, a new edit (tool and input new for this worker), a finished `report_progress` step, or for a worker that cannot change files a new call; the
+  same call K times in a row is a stall by itself; (12) the brief's `Budget:` line is not filled (its unit is tool calls); (13) a coder that plans is not watched for minutes.
+- **Kept as the specs say**: usage limits of providers park as before (13); the engine never changes a model by itself (13.2); no price list (`usage.md` 9).
+- **Found while testing**: the form of Settings -> Workflows rebuilt a definition from its row and would have dropped the budget on every save (`definitionOf`): fixed, with a check.
+- **Not verified**: a real model or coder at a limit (tests use the scripted model, a fake coder stream, an injected clock; the stream lines are from documentation); that a real
+  Claude Code's token total is only known at its end; the pages against the real daemon (mock API; the mock's two new routes are in `scripts/runs_budget_web.py`, not in
+  `picker_web_lib.py`, which this part does not edit).
+- **Counts**: `cargo test --workspace` (warnings as errors) 2949 passed (and 1 of the known flaky `workflow` checks tests failing under load, `checks::a_check_command_waits_for_the_owner_once_per_project_and_one_byte_asks_again`, also at
+  the start) -> 2989 passed, 0 failed; `scripts/test-runs-web.py` 191 -> 231, `test-workflows-web.py` 101 -> 111, `test-shell-web.py` 128, fresh build in its own folder, ports 18902 and 9434; `cargo check
+  --release -p kagentd` and `tsc --noEmit` clean.
