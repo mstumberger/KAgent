@@ -12,7 +12,9 @@ import { useSettingPatch } from "../../useSettingPatch";
 import AddProvider from "./AddProvider";
 import Defaults from "./Defaults";
 import ProviderCard from "./ProviderCard";
+import MediaCard from "./MediaCard";
 import ProviderList from "./ProviderList";
+import RecipesCard from "./RecipesCard";
 import RoutesCard from "./RoutesCard";
 import type { Run } from "./present";
 
@@ -112,6 +114,8 @@ export default function ModelsSection({ title, description }: SectionProps) {
         </section>
       </div>
       <Defaults chat={chat} image={image} providers={providers} routes={listed} />
+      <MediaCard />
+      <RecipesCard />
       <RoutesCard routes={routes} chat={chat} providers={providers} reload={reload} />
     </SectionPage>
   );
