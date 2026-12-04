@@ -21,7 +21,7 @@ copied from Omnius (it has no license); the code here is written fresh.
   (OpenCode) from S35, `codex` (Codex CLI) from S36. Section 1 holds what differs between them.
 - **Profile**: what a run may do and with which options (section 3). The built-ins are
   `<tool>-plan` and `<tool>-edit`; there is no built-in that skips a tool's own permission
-  checks (section 3). Files of the owner come with S36.
+  checks (section 3). The owner's own profiles are files made on the Coders page (section 3.1, S36).
 - **Adapter**: the table of one tool inside the one runner (section 1.1).
 - **Run**: one started process. It is a child of the S31 registry (`agents.md`): a
   session with origin `subagent`, the same queue, limit, states, `subagentUpdated`
@@ -35,7 +35,7 @@ copied from Omnius (it has no license); the code here is written fresh.
 |---|---|---|
 | Binary | `coders.claudeBinary`, else `claude` on `PATH` | `coders.codexBinary`, else `codex` on `PATH` |
 | Version | `claude --version` | `codex --version` |
-| A run | `claude -p --output-format stream-json --verbose --session-id <run id> --settings <json>`, then the flags of the profile; the job on stdin | `codex exec --json -`, then the flags of the profile; the job on stdin |
+| A run | `claude -p --output-format stream-json --verbose --session-id <run id> --settings <json>`, then the flags of the profile; the job on stdin | `codex exec --json --sandbox <s> --ask-for-approval never [--model <m>] [fixed flags] -`; the job on stdin (section 1.3) |
 | Resume (S37) | the line of a run with `--resume <run id>` in place of `--session-id` | `codex exec --json resume <thread id>`, then the job |
 | Its own session id | the run id KAgent passes | `thread.started.thread_id` |
 | Lines it prints | JSON: `system`, `assistant`, `user`, `result` | JSON: `thread.started`, `turn.*`, `item.*`, `error` |
@@ -69,8 +69,7 @@ its stream has a line that says how the run ended, what a plain-text run means, 
 for a usage limit are. A tool is "installed" only when it is found, answers `--version` and its
 help prints every required option; a version that does not is "not supported" and is never started
 (never a guess run). The page and `GET /api/coders` show one of: installed (path and version),
-not installed (with the install link), not supported (and which option is missing), or, for Codex
-until S36, "comes with S36".
+not installed (with the install link), not supported (and which option is missing).
 
 | | `claude` | `agy` | `opencode` |
 |---|---|---|---|
@@ -88,6 +87,87 @@ section of that plan says; it is not a provider of KAgent's models. The fixtures
 `kagentd/src/coders/fixtures/` are written from the documentation and the `--help` above, each marked
 "not recorded"; a recording from a real run replaces one as soon as the owner has made it (the
 Test of the page), and a test says which kind its fixture is.
+
+### 1.3 Codex (S36)
+
+Written from `plans/facts-codex-cli.md` (read from OpenAI's documentation and the repository's source on 2026-12-04), and from nothing
+else: `codex` is not installed on the machine this was written on, so no flag below was compared with its `--help` and no stream was
+recorded. The facts are marked: **doc** (a documentation page), **source** (the repository's code on its main branch, which can change
+between releases). A version whose `codex exec --help` does not print an option the adapter passes is "not supported" and is never
+started with a guess; where the installed help and the facts differ, the help wins and this section is corrected in the same session.
+
+**The command** (an argv, no shell; `coders/codex.rs`):
+
+```
+codex exec --json --sandbox <read-only|workspace-write|danger-full-access> --ask-for-approval never [--model <m>] [fixed flags of the profile] -
+```
+
+| Part | Why |
+|---|---|
+| `exec` | the non-interactive form; progress is the JSON lines on stdout (doc) |
+| `--json` | stdout is JSON Lines events instead of text (doc) |
+| `--sandbox read-only` for `plan` | Codex's own default for `exec` is read-only (doc); KAgent says it anyway, so the value never depends on the owner's `~/.codex/config.toml` (a flag wins over the user's config, doc) |
+| `--sandbox workspace-write` for `edit` | the most restrictive mode that still lets it edit: writes inside the working folder only |
+| `--ask-for-approval never` | nobody can answer a prompt in a headless run. With a sandbox this means a command the sandbox forbids fails instead of waiting, and the failure is in the stream; it never means the sandbox is off |
+| `--sandbox danger-full-access` | only for a profile of the owner marked `skipPermissions` with his confirmation sentence (section 3.1); never for a built-in, never in a workflow (section 12) |
+| `--model <m>` | only when the profile or the call names a model; else Codex's own default |
+| `-` | the job is read from stdin (doc: `-` makes stdin explicit; fact 5). The job is never on the command line, where `ps` shows it |
+| working folder | the process starts in the project folder (the runner's `current_dir`); `--cd` is not passed, so there is one source of the folder, the one KAgent checked (section 3, "The project") |
+
+- **Not passed, and why.** `--skip-git-repo-check`: Codex refuses a folder that is not a Git repository (doc), which is a safety net for
+  `edit` (a change can be reviewed and undone); the owner can allow it per profile (section 3.1). `--profile` and `-c key=value`: they
+  name or write the tool's own configuration, which is the tool's and the owner's, and `-c` is free text. `--yolo`,
+  `--approve-for-me`, `--full-auto`: never passed; `--full-auto` is gone from the tool (doc). `--add-dir`: nothing outside the project.
+- **Probe**: `codex exec --help` must print `--json`, `--sandbox`, `--ask-for-approval`, `--model` (and so a version whose `exec` does
+  not take the global flags is "not supported"). `codex --version` is the version shown.
+- **The binary**: `coders.codexBinary` (an absolute path the owner set for the TOOL), else `codex` on `PATH`. No profile can name a
+  binary.
+- **Credentials**: Codex logs in by itself (its `auth.json` under `CODEX_HOME`, or the OS credential store; doc). KAgent never reads,
+  copies, lists or shows that file or the keyring entry, passes no `CODEX_HOME`, `OPENAI_API_KEY`, `CODEX_API_KEY` or
+  `CODEX_ACCESS_TOKEN` (section 1.2: a name with `KEY` or `TOKEN` never passes), and the file (`$CODEX_HOME/auth.json`, else `~/.codex/auth.json`) is in the
+  list of credential files of `token-guard.md` section 1 (the agent may not read it, as it may not read `<config>/token`). KAgent's own code never opens it. A login that needs a variable is made with `coders.loginShell`, as for the other tools.
+
+**The stream** (source: `exec_events.rs`; the top-level tag is `type`). Everything is read tolerantly: an event type or a field that is
+not listed is counted (`ignored`) and never an error; a field that is missing is "not reported" (`None`), never 0; a line that is not
+JSON is kept as plain text for the log (the stderr tail and the plain output of the run) and never stops the stream; a line longer than
+1 MiB is dropped whole, counted, and the next line is read (the runner's bounded reader, all tools).
+
+| Event | Becomes |
+|---|---|
+| `thread.started {thread_id}` | `Session(thread_id)`: stored on the run's meta as the tool's own id (`coder.sessionId`) for S37; **nothing resumes in S36** |
+| `turn.started` | counted, nothing shown |
+| `item.completed` with `item.type = agent_message {text}` | `Text` (the transcript's assistant message; the last one is the final message). `item.started` and `item.updated` of a message are counted and not stored: the text is taken once, at the end |
+| `item.started` / `item.completed` with `command_execution {command, aggregated_output, exit_code, status}` | `Call(command_execution, {command})` at start; `Result` at completion: the output, an error when `status` is `failed` or `declined` or `exit_code` is a number other than 0. A completion with no start still shows both (the feed ignores a second call with the same id) |
+| `item.completed` with `file_change {changes: [{path, kind}], status}` | one `Call(file_change, {path, kind})` and one `Result` per change: the card's "files" list gets the path (all kinds count as changed); an error when `status` is `failed`. The event carries no diff (source), so none is shown |
+| `item.started` / `item.completed` with `mcp_tool_call {server, tool, arguments, result, error, status}` | `Call("mcp <server>/<tool>")` and `Result` (the error text, else the result text; an error when `status` is `failed` or `error` is set) |
+| `item.completed` with `web_search {query}` | `Call(web_search, {query})` and `Result("searched")` |
+| `reasoning`, `todo_list`, `collab_tool_call`, an item `error` (a message inside a turn) | counted, nothing shown (the end of the turn says if the turn failed) |
+| `turn.completed {usage}` | `Turn(None)` (one request of the run, H1), `Tokens{input: usage.input_tokens, output: usage.output_tokens}` when present, and the run's `Final(ok)`: the final message is the last `agent_message` |
+| `turn.failed {error: {message}}` | `Final(failed)` with the message; the usage-limit rule below applies to it |
+| `error {message}` | `Error(message)`: kept; if the stream has no `turn.completed` or `turn.failed` it is the reason the run failed |
+| anything else | counted |
+
+- **Usage (H1, per run and task)**: the requests are the `turn.completed` events; the tokens are `usage.input_tokens` and
+  `usage.output_tokens` summed over them, `None` when a turn does not report them (a value that is present and not a whole
+  non-negative number is passed on as refused, as for the other tools). `cached_input_tokens`, `cache_write_input_tokens` and
+  `reasoning_output_tokens` are not added to anything: the source does not say whether `input_tokens` and `output_tokens` already hold
+  them, and a sum that may count twice is worse than a missing number. No cost is reported by this stream, so none is shown (`None`,
+  not 0; a ChatGPT subscription has no per-token price).
+- **Verdicts**: `done` when `turn.completed` is seen and no `turn.failed`; `failed` for `turn.failed`; for a stream that has neither: the
+  first `error` message, else "the tool ended without a result" (exit 0) or the exit code and the stderr tail. Exit codes are
+  documented nowhere (doc; source: 1 at the end of a turn that saw an error); KAgent trusts the stream first and the exit code only when
+  the stream has no verdict. Unverified: a run whose stream says `turn.completed` and whose exit code is not 0.
+- **The usage limit** (source: `error.rs`, the strings the tool shows): a message that holds "usage limit" (so "You've hit your usage limit" with either apostrophe), "rate limit exceeded", "Quota exceeded", "out of
+  credits", "spend cap" or "spend limit" ends the run as `usage limit reached: <what it said>` (the prefix `workflow/limit.rs` reads).
+  The reset time is read from the words by the one reader every tool shares (`reset_time`): "Try again at <time>." gives a time when
+  the reader understands the time, and "Try again later." or a time it does not understand gives **no reset time known**: the run parks
+  without a wake-up and the owner continues it (workflows.md section 13). How a limit appears in `--json` (an `error` event or a
+  `turn.failed`) is not documented: both are read.
+- **Stop**: the run's process group is killed by the existing path (TERM to the group, KILL after 2 seconds), the same as for every tool.
+- **Not verified, and how the owner checks it** (scenarios.md, S36): every flag against `codex exec --help`; the shape of every event
+  against a real `codex exec --json` run (the Test of the Coders page makes one short real run, which is the owner's subscription);
+  what the usage-limit message looks like on the wire and what time format "Try again at" has; the exit code of a failed turn; whether a
+  folder that is not a Git repository is refused with `workspace-write`; that `read-only` really stops a write.
 
 ### 1.2 What a coder process gets (S35)
 
@@ -192,7 +272,7 @@ A profile has a `tool` and a `mode`; the built-in of a tool and a mode is named
 |---|---|---|---|---|
 | `plan` | read the project and answer; change nothing | `--permission-mode plan` | the default read-only sandbox | the first call of each conversation (section 4) |
 | `edit` | edit files in the project folder; run the commands of the allowlist | `--permission-mode acceptEdits`, and `--allowedTools` with the allowlist | `--sandbox workspace-write` | the first call of each conversation, and every call from voice |
-| owner's, `skipPermissions` (S36) | anything the owner can | `--dangerously-skip-permissions` | the sandbox of full access and the flag that bypasses approval (S36 names both) | every call, in every mode but full control; never rememberable |
+| owner's, `skipPermissions` (S36) | anything the owner can | `--dangerously-skip-permissions` | `--sandbox danger-full-access --ask-for-approval never` (no `--yolo`) | every call, in every mode but full control; never rememberable |
 
 There is no built-in `full` profile: a coder that skips its own checks is a profile the owner makes and
 marks on the screen. S35 builds the flag's path (`CoderProfile.skip_permissions`, false for every built-in, and
@@ -233,23 +313,54 @@ tests that no argv of a built-in holds such a flag) and nothing that sets it.
 - **Limits**: the shared concurrency limit; `coders.timeoutMin`; and
   `coders.launchesPerMinute`, starts per minute in the daemon: a further start is an
   error and no card, so a model that loops cannot burn the subscription.
-- **Profile of the owner** (S36): a file `<config>/coders/<name>.md` with the front
-  matter of the skills parser, as a subagent profile (`agents.md` section 1): `name` =
-  the file name; `description` (required, at most 500 characters); `tool` (required);
-  `mode` (default `plan`); `model` (passed through, at most 100 characters; empty = the
-  tool's default); `effort` (Claude: `low`, `medium`, `high`, `xhigh`, `max`; Codex: one
-  short lowercase word; empty = none); `allowedTools` (at most 40 Claude Code rules; on
-  a Codex profile the key makes the file invalid); `args` (at most 16 extra words);
-  `env` (at most 16 names); `prompt` (at most 8000 characters: Claude Code gets it with
-  `--append-system-prompt`, Codex at the top of the job). A key that is not one of
-  these, or a value out of range, makes the file invalid: it is skipped and listed with
-  its reason, as an agent profile is. Refused in `args`: every flag this spec names for
-  the tool (the run, resume, permission, prompt, output, settings and worktree flags),
-  and for Codex `-c`; in `env`: `PATH`, `HOME`, `TMUX`, `CODEX_HOME`,
-  `CLAUDE_CONFIG_DIR`, every `KAGENT*` name, and every name that holds `KEY`, `TOKEN`,
-  `SECRET` or `PASSWORD` (a secret never goes into a profile file: the tool logs in its
-  own way, or `loginShell` is on). The folder is protected like `<config>/agents`
-  (`protect.rs`): the agent changes a profile only with a card.
+### 3.1 The owner's profiles (S36)
+
+A profile of the owner is a JSON file `<config>/coders/<name>.json` that the owner makes on the Coders page (Settings -> Coding agents).
+Only the owner makes, changes or deletes one: the routes need the owner's token, which the agent never has (`token-guard.md`), and
+`<config>` `coders/` is protected like `<config>/agents` (`protect.rs`: a write by the agent asks a card in every mode and is never
+remembered). The `settings` tool has no key for profiles, the agent API and the MCP server have no route to them, and a coder run is
+not a way in: its deny paths close `<config>` (section 3). The files are typed (`deny_unknown_fields`); a file that is not valid is skipped
+and listed with its reason (`invalid` in `GET /api/coders`).
+
+| Field | Rule |
+|---|---|
+| `name` | `^[a-z0-9][a-z0-9-]{0,63}$`, not the name of a shipped profile; the file name is the name. At most 50 profiles |
+| `description` | required, 1 to 500 characters, shown as text |
+| `tool` | `claude`, `agy`, `opencode` or `codex` |
+| `mode` | `plan` or `edit` |
+| `model` | empty (the tool's own default) or `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$`: it cannot start with `-`, so it cannot be read as a flag |
+| `flags` | a list of `{flag, value?}` taken from the **fixed table of the tool** below; a flag that is not in the table, a value that is not one of the values listed there, a duplicate, or a value on a flag without one is refused. Nothing the owner types reaches the command line |
+| `env` | a list of NAMES from the tool's fixed table below; the value is the daemon's own value of that name at the start (a name that is not set passes nothing); never a value from the profile. A name that holds `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`, or starts with `KAGENT`, never passes (section 1.2) |
+| `skipPermissions` | default false; true only with `confirmSkip` equal to the sentence the page shows (`I understand this tool can do anything I can`) in the same request. A workflow refuses such a profile (section 12) |
+
+The fixed tables (a flag the help of the installed version does not print is not passed: the run fails with the tool's own message, and the
+Test shows it):
+
+| Tool | Flags | Env names |
+|---|---|---|
+| `claude` | `--effort` with `low`, `medium`, `high`, `xhigh` or `max` (read from `claude --help` 2.1.337); `--strict-mcp-config` | none |
+| `agy` | `--effort` with the same five values (`agy --help` 1.5.18 prints them) | none |
+| `opencode` | none | none |
+| `codex` | `--skip-git-repo-check`; `--ephemeral` (no rollout files: nothing to resume, S37) (both doc) | `CODEX_CA_CERTIFICATE`, `RUST_LOG` (doc) |
+
+Not in a table, deliberately: `--add-dir`, `--settings`, `--allowedTools`, `--append-system-prompt`, `--permission-mode`, `-c`, `--config`,
+`--profile`, `--cd`, `--output-schema`, `--yolo`, `--ignore-rules`, `--ignore-user-config`, every flag that names a path, a program, a
+prompt, a configuration or a permission. The allowlist of `edit` for Claude Code (section 3) is not editable in S36.
+
+**Using a profile.** A profile is found by its name everywhere a shipped one is: `coder_run`, a `coder` step of a workflow definition
+(`worker: {kind: coder, profile: <name>}`, section 12), the project rule's `coders` entries (`routes.md` section 12), and
+`coders.defaultProfile`. A profile of the owner is subject to everything the shipped ones are: the approval card, the rate cap, the
+folder rules, the project rule (not allowed unless the rule names it with an explicit allow), the redactor, the process group. So **renaming or
+deleting** a profile that a workflow definition (shipped or in `<config>/workflows`), a project rule or `coders.defaultProfile` names is
+**refused** with the list of where it is used (409, `usedBy`); the owner changes those first. Editing the other fields of a profile that
+is in use is allowed. A shipped profile is read-only (PUT and DELETE of its name are 409); "Duplicate" on the page fills the form with
+its fields and a new name.
+
+**Security (named as such).** Every command line is an argv array made of validated parts: the program is found by the tool's fixed command
+name or the path the owner set for the TOOL (`coders.codexBinary` and its siblings), never per profile; the flags and their values come from the
+tables, the model from its pattern, the job from stdin. The environment is the short list of section 1.2 plus the names above. The
+tool's own credentials file is never read, copied or shown. What a tool prints (its text, its commands' output, its errors) is untrusted
+data wherever it is shown or given to a model: it is redacted, cut, stored as a message of the run's session and never acted on.
 
 ## 4. The tool
 
@@ -303,26 +414,29 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
 A typed section (config.md section 11): `defaultProfile` (default `claude-edit`),
 `timeoutMin` (1..1440, default 60), `launchesPerMinute` (1..30, default 6),
 `loginShell` (default false), `claudeBinary`, `agyBinary`, `opencodeBinary` (default empty; else an
-absolute path). S36 adds `codexBinary`; S38 the three notification keys. All of `coders.*` is protected
+absolute path), and from S36 `codexBinary`; S38 adds the three notification keys. All of `coders.*` is protected
 in the `settings` tool (it decides which program runs and for how long).
 
 Settings -> **Coding agents** (`coders`, group "Agent capabilities", after Subagents):
 
 - S35: one row per tool with its state: installed (path and version), "not installed" with
-  the install link, "not supported" with the missing option, and Codex as "comes with S36";
+  the install link, "not supported" with the missing option;
   **Test** (section 6) on a tool that is installed; the shipped profiles (name, tool, mode, what
   it may do); then the rows of the section (default profile, time limit, starts per minute, login
   shell, the binary of each tool). The page has no switch that skips a tool's checks.
-- S36: the profiles (the built-ins marked) and their editor (name, description, tool,
-  mode, model, effort, allowlist, extra words, environment, prompt), Delete; an invalid
-  file with its reason.
+- S36: the profiles (the built-ins marked read-only, with Duplicate) and the editor of the owner's (name, description, tool, mode, model,
+  the flags of the tool's fixed table as checkboxes and choices, the env names of its table, the skip checkbox with its sentence), Save, Delete,
+  and what refuses a rename or a delete (where the profile is used); an invalid file with its reason.
 - S37: "Open in a terminal" on an ended card and in the header of its session.
 - S38: the review block of an ended run (section 8).
 
 ## 6. API (api.md section 6)
 
 `GET /api/coders` and `POST /api/coders/test` (S35), `PUT` and `DELETE
-/api/coders/:name` (S36), `POST /api/coders/terminal` (S37), `GET
+/api/coders/:name` (S36: the body of PUT is the profile of section 3.1, with `rename` for a new name and `confirmSkip` when `skipPermissions` is
+true; 400 with the reason for a value out of its table, 409 for a shipped profile, for a name taken and for a rename or a delete of a profile that
+is used, with `usedBy: [{kind, where}]`; `GET` lists `profiles` with `source` `builtin` or `owner`, the `flags` and `env` tables of each tool
+as `tables`, and `invalid`), `POST /api/coders/terminal` (S37), `GET
 /api/coders/:id/review` (S38). A run is stopped through `POST
 /api/sessions/:id/subagents/:child/stop`, and its session is read through `GET
 /api/sessions/:id`, whose meta carries `coder` (config.md section 11).
@@ -473,9 +587,16 @@ one exists; a test says which kind its fixture is.
   supported" and starts nothing.
 - S35, the child's environment (`coders/tests.rs`): a run's environment holds no `KAGENT*` name, no
   provider key and no token value of the daemon's environment, only the allow list.
-- S36: the Codex adapter on recorded lines (each item type, `turn.failed`, `error`);
-  the profile files (every field, each refusal of `args` and `env`, an invalid file
-  listed); the routes' status codes; `<config>/coders` is protected.
+- S36, the Codex adapter (`coders/codex.rs`, fixtures under `coders/fixtures/` each labelled `from documentation, not recorded` or
+  `from source, not recorded`; no real run exists): the command (each mode, the model, the fixed flags, `-` last, the job never in argv, no
+  bypass flag for a built-in); a normal run; a run with commands and file changes; a usage-limit end with and without a reset time; an
+  error; unknown events and fields (counted, not an error); a line that is not JSON; a line over the limit; a stream cut mid-line;
+  missing usage fields are `None`; the session id; Stop kills the group (runner test with a fake `codex` on a temporary path).
+- S36, the profiles (`coders/owner.rs`): every field and each refusal (a flag outside the table, a value outside its list, a model that
+  starts with `-`, an env name outside the table or secret-looking, a shipped name, a bad name); a duplicate and an edit; a rename and a
+  delete refused while a workflow definition, a project rule or `coders.defaultProfile` names it, with the list; an invalid file listed;
+  the routes' status codes; `<config>/coders` is protected; the agent cannot make or change a profile (the `settings` tool, the agent
+  API, the MCP server, a file write); a profile cannot name a binary.
 - S37: the encoding of project folders and the attribution of a record (two that encode
   alike); titles; the skip of sub-agent rollouts; `resume` (prefix, wrong tool, already
   running); a failed read changes nothing.

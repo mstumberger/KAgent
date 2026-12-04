@@ -99,11 +99,17 @@ impl Engine {
         }
         let role = if task.is_empty() { "planner".to_string() } else { run.definition.step(super::Role::Implementer).filter(|_| run.task(&task).is_some_and(|t| t.state != super::TaskState::InReview)).map_or("reviewer", |_| "implementer").to_string() };
         let qid = format!("q_{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
-        let state = if run.origin_session.is_some() { QuestionState::Open } else { QuestionState::Escalated };
+        // The conversation that started the run hears the question only when the project's rule allows its models (routes.md 12.11);
+        // else it goes to the owner at once, as for a run nobody started.
+        let hears = match &run.origin_session {
+            Some(origin) => self.origin_hears(origin, &run.project).await,
+            None => false,
+        };
+        let state = if hears { QuestionState::Open } else { QuestionState::Escalated };
         let q = Question { id: qid.clone(), task: task.clone(), text: text.to_string(), options: options.clone(), blocking, state, asked_at: self.now(), answer: None, answered_by: None };
         self.modify(&run_id, |r| r.questions.push(q)).map_err(|e| e.to_string())?;
         match &run.origin_session {
-            Some(origin) => {
+            Some(origin) if hears => {
                 let note = prompts::question_for_brain(&run_id, &run.title, &role, &task, &qid, text, &options);
                 let (agent, origin) = (self.agent.clone(), origin.clone());
                 tokio::spawn(async move {
@@ -116,7 +122,7 @@ impl Engine {
                     let _ = this.escalate(&run_id, &qid);
                 });
             }
-            None => self.question_to_owner(&run_id, text),
+            _ => self.question_to_owner(&run_id, text),
         }
         if !blocking {
             return Ok(format!("Your question is recorded ({qid}). Go on with your best guess and say in your report that you guessed; an answer arrives later as a message from the orchestrator."));

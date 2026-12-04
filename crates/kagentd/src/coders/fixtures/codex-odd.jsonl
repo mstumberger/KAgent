@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53","new_field":{"a":1}}
+{"type":"turn.started","extra":true}
+not json at all, a warning of the tool
+{"type":"future.event","payload":{"x":1}}
+{"hello":"no type here"}
+[1,2,3]
+{"type":"item.completed","item":{"id":"item_0","type":"hologram","text":"an item type from the future"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Done, with unknown parts around me.","annotations":[1]}}
+{"type":"item.completed","item":{"type":"file_change","changes":[{"kind":"update"},{"path":"/p/a.rs"}]}}
+{"type":"turn.completed"}

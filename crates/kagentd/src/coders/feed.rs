@@ -78,6 +78,11 @@ impl Feed {
                 self.store(Message::assistant(text, vec![])).await;
             }
             Event::Call { id, name, input } => {
+                // A tool that prints a call at its start and again with its result (Codex): the second is the same call.
+                if self.pending.contains_key(&id) {
+                    self.ignored += 1;
+                    return;
+                }
                 let line = (self.redact)(&summary(&name, &input));
                 self.agent.coder_call(&self.id, &name, &line, touched(&name, &input), None);
                 let call = ToolCall { id: id.clone(), name, input };
@@ -166,12 +171,16 @@ impl Feed {
         if v.cost.is_none() {
             v.cost = self.cost;
         }
+        // A verdict that carries no text (a stream whose end line has none, Codex's `turn.completed`): the last thing the tool said.
+        if v.text.trim().is_empty() {
+            v.text = self.last_text.clone();
+        }
         v.text = (self.redact)(&v.text);
         let usage = Reported { model: None, requests: v.turns, input_tokens: v.input_tokens.or(self.tokens_in), output_tokens: v.output_tokens.or(self.tokens_out), cost: v.cost };
         let detail = report_line(tool, &self.model, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
         let error = match (&v.limit, &v.error) {
-            (Some(said), _) => Some(format!("usage limit reached: {said}")),
-            (None, e) => e.clone(),
+            (Some(said), _) => Some(format!("usage limit reached: {}", (self.redact)(said))),
+            (None, e) => e.as_ref().map(|e| (self.redact)(e)),
         };
         CoderEnd { status: if v.ok { ChildStatus::Done } else { ChildStatus::Failed }, text: v.text, detail, error, usage }
     }

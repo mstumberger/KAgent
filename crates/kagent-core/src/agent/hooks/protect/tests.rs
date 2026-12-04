@@ -235,3 +235,16 @@ fn the_scorecard_file_is_protected_in_every_written_form() {
     }
     assert!(!is_protected("/tmp/project/scorecard.jsonl"), "a file of that name elsewhere is nothing");
 }
+
+#[test]
+fn the_owners_coder_profiles_are_protected_and_codex_login_file_is_a_credential() {
+    let f = files();
+    for name in ["mine.json", "sub/x.json"] {
+        assert!(is_protected(&format!("{}/coders/{name}", f.config)), "{name}");
+    }
+    assert!(protected_command(&format!("echo '{{}}' > {}/coders/mine.json", f.config), None), "a shell redirect into a profile");
+    assert!(!is_protected(&format!("{}/codersx/mine.json", f.config)));
+    let auth = std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".codex")).join("auth.json");
+    assert!(is_credential(&auth.display().to_string()), "Codex's login file is never read by the agent");
+    assert!(!is_credential(&auth.with_file_name("config.toml").display().to_string()));
+}

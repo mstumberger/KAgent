@@ -19,6 +19,7 @@ async fn tool_rig(tool: CoderTool, adapter: Arc<dyn Adapter>, help: &str, body: 
         CoderTool::Agy => "agyBinary",
         CoderTool::Opencode => "opencodeBinary",
         CoderTool::Claude => "claudeBinary",
+        CoderTool::Codex => "codexBinary",
     };
     r.settings.write().unwrap().patch(serde_json::json!({"coders": {key: r.dir.path().join("fake-coder").display().to_string()}})).unwrap();
     r.coders.register(adapter);
@@ -89,7 +90,7 @@ async fn a_version_whose_help_lacks_an_option_is_not_supported_and_is_never_star
     assert!(!r.out("started").exists(), "never a guess run");
     let states = r.coders.tool_states(true);
     assert_eq!(states.iter().map(|s| (s.tool.as_str(), s.state)).collect::<Vec<_>>().len(), 4, "claude, agy, opencode and codex are listed");
-    assert_eq!(states.last().unwrap().state, super::super::probe::State::ComesWithS36);
+    assert_eq!(states.last().unwrap().tool, "codex");
     // OpenCode is not installed here: the page shows that, with its link.
     r.settings.write().unwrap().patch(serde_json::json!({"coders": {"opencodeBinary": r.dir.path().join("none").display().to_string()}})).unwrap();
     let state = r.coders.tool_state(CoderTool::Opencode, true);
@@ -100,12 +101,13 @@ async fn a_version_whose_help_lacks_an_option_is_not_supported_and_is_never_star
 async fn the_built_in_profiles_of_every_tool_never_skip_a_tools_checks() {
     let r = rig().await;
     let profiles = r.coders.profiles();
-    assert_eq!(profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit"]);
+    assert_eq!(profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"]);
     for p in &profiles {
         let adapter: Arc<dyn Adapter> = match p.tool {
             CoderTool::Claude => Arc::new(super::super::claude::Claude),
             CoderTool::Agy => Arc::new(super::super::agy::Agy),
             CoderTool::Opencode => Arc::new(super::super::opencode::OpenCode),
+            CoderTool::Codex => Arc::new(super::super::codex::Codex),
         };
         let launch = adapter.launch(&super::super::adapter::RunSpec { profile: p, model: None, run_id: "r", deny: &[] });
         let all = launch.args.iter().chain(launch.env.iter().map(|(_, v)| v)).cloned().collect::<Vec<_>>().join(" ");

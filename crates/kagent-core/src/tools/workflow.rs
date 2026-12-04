@@ -140,6 +140,11 @@ impl Tool for WorkflowRun {
                 None => return Ok(ToolOutput::not_done("this conversation has no project folder", "pass project (a known project)")),
             },
         };
+        // The run's questions and report come back to this conversation: a run of a project whose rule does not allow this turn's
+        // models is not started from it (routes.md section 12.11). The decision is the one every door asks.
+        if !engine.may_receive_run(&ctx.session_id, &project) {
+            return Ok(ToolOutput::not_done("that project's rule does not allow this conversation's models to receive its runs, so the run was not started from here", "the owner can start it from the project's own conversation or from the Runs page"));
+        }
         // Only a conversation the owner is in (chat, voice) can be shown the card of unapproved check commands; a task's, an alert's
         // or Telegram's run with such commands does not start (workflows.md section 16.3).
         let origin = engine.agent().store().meta(&ctx.session_id).await.ok().map(|m| m.origin);
@@ -200,16 +205,16 @@ impl Tool for WorkflowStatus {
             Err(e) => return Ok(e),
         };
         if a.scorecard {
-            return Ok(ToolOutput::ok(engine.scorecard_text(a.workflow, a.days)));
+            return Ok(ToolOutput::ok(engine.scorecard_text_in(Some(&ctx.session_id), a.workflow, a.days)));
         }
         if let Some(id) = a.run.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
-            return Ok(match engine.get(id) {
+            return Ok(match engine.run_for(&ctx.session_id, id) {
                 Some(run) => ToolOutput::ok(report::status(&run)),
                 None => ToolOutput::not_done(&format!("no run '{id}'"), "call workflow_status without run to list them"),
             });
         }
         let project = engine.agent().project(&ctx.session_id).await.ok().flatten();
-        let runs = engine.list(project.as_deref());
+        let runs = engine.list_for(&ctx.session_id, project.as_deref());
         if runs.is_empty() {
             return Ok(ToolOutput::ok("No workflow runs yet."));
         }
@@ -248,7 +253,7 @@ impl Tool for WorkflowStop {
         CallAssessment { always_ask: true, ..CallAssessment::from_contract(&self.contract, format!("stop the workflow run {run}"), "workflow_stop".into()) }
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let a: StopArgs = match args(input) {
             Ok(a) => a,
             Err(e) => return Ok(e),
@@ -257,6 +262,10 @@ impl Tool for WorkflowStop {
             Ok(e) => e,
             Err(e) => return Ok(e),
         };
+        // A run this turn may not receive is answered as one that does not exist: the same branch, the same words (routes.md 12.11).
+        if engine.get(a.run.trim()).is_some() && engine.run_for(&ctx.session_id, a.run.trim()).is_none() {
+            return Ok(refused(EngineError::NotFound(format!("no run '{}'", a.run.trim())), "the run was not stopped"));
+        }
         // A candidate belongs to its comparison: the owner stops them together on the Compare page (workflows.md section 22.2).
         if engine.get(a.run.trim()).is_some_and(|r| r.compare.is_some()) {
             return Ok(ToolOutput::not_done("this run belongs to a comparison: the owner stops it on the Compare page", "tell the owner; nothing was stopped"));
@@ -308,7 +317,7 @@ impl Tool for WorkflowAnswer {
         &self.contract
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let a: AnswerArgs = match args(input) {
             Ok(a) => a,
             Err(e) => return Ok(e),
@@ -318,6 +327,9 @@ impl Tool for WorkflowAnswer {
             Err(e) => return Ok(e),
         };
         let (run, question) = (a.run.trim(), a.question.trim());
+        if engine.get(run).is_some() && engine.run_for(&ctx.session_id, run).is_none() {
+            return Ok(refused(EngineError::NotFound(format!("no run '{run}'")), "the question was not answered"));
+        }
         if a.ask_owner {
             return Ok(match engine.escalate(run, question) {
                 Ok(()) => ToolOutput::ok(format!("Question {question} goes to the owner as a card.")),

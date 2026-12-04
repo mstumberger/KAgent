@@ -18,6 +18,7 @@ mod compare;
 mod compare_blind;
 mod compare_facts;
 mod conflict;
+mod foreign;
 mod mailbox;
 mod park;
 mod rig;
@@ -337,7 +338,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     assert!(err.to_string().contains("2 runs are active already"), "{err}");
     w.engine.stop_run(&a.id).await.unwrap();
     w.start("plan-only", "four").await;
-    // A coder profile that does not exist (Codex comes with S36) is refused when the definition is read.
+    // A coder profile that does not exist is refused when the definition is read.
     let yaml = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: codex-edit}\n";
     w.defs.lock().unwrap().insert("coded".into(), yaml.into());
     let err = w

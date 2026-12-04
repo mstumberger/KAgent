@@ -9,17 +9,18 @@ use serde::{Deserialize, Serialize};
 
 use super::{cut, ChildStatus, DIGEST_CHARS};
 
-/// A program KAgent can run as a coding agent. One adapter in the daemon per tool (`kagentd/src/coders/`); Codex comes with S36.
+/// A program KAgent can run as a coding agent. One adapter in the daemon per tool (`kagentd/src/coders/`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoderTool {
     Claude,
     Agy,
     Opencode,
+    Codex,
 }
 
 impl CoderTool {
-    pub const ALL: [CoderTool; 3] = [Self::Claude, Self::Agy, Self::Opencode];
+    pub const ALL: [CoderTool; 4] = [Self::Claude, Self::Agy, Self::Opencode, Self::Codex];
 
     /// The word of the API, the profile names and the settings: the name of the command.
     pub fn id(self) -> &'static str {
@@ -27,6 +28,7 @@ impl CoderTool {
             Self::Claude => "claude",
             Self::Agy => "agy",
             Self::Opencode => "opencode",
+            Self::Codex => "codex",
         }
     }
 
@@ -36,6 +38,7 @@ impl CoderTool {
             Self::Claude => "Claude Code",
             Self::Agy => "Antigravity",
             Self::Opencode => "OpenCode",
+            Self::Codex => "Codex",
         }
     }
 
@@ -200,7 +203,7 @@ mod tests {
         for tool in CoderTool::ALL {
             assert_eq!(CoderTool::parse(tool.id()), Some(tool));
         }
-        assert_eq!(CoderTool::parse("codex"), None, "Codex comes with S36");
+        assert_eq!(CoderTool::parse("codex"), Some(CoderTool::Codex));
         assert_eq!(CoderTool::Agy.label(), "Antigravity");
     }
 
