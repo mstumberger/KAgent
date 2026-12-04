@@ -612,11 +612,15 @@ passes the daemon's redactor before it leaves (`token-guard.md`).
 | GET `/api/runs/:id` | | the Run (the definition as it was at the start, the tasks with rounds, workers and progress, the questions and messages); 404 |
 | POST `/api/runs/:id/stop` | | the Run, `stopped`; 409 when it ended |
 | POST `/api/runs/:id/pause` | | the Run, `paused`; 409 unless it is planning or working |
-| POST `/api/runs/:id/continue` | | the Run; 409 unless it is paused |
+| POST `/api/runs/:id/continue` | | the Run; 409 unless it is paused or parked (a parked run: every parked task goes on now) |
 | POST `/api/runs/:id/plan` | `{action: "approve", tasks?: [{id, title?}]}` or `{action: "reject", reason}` | the Run; `tasks` is the plan after the owner's edits (a task left out is removed); 409 unless it awaits approval; 400 for a reason that is empty or a removed task another depends on |
-| POST `/api/runs/:id/tasks/:task/decision` | `{choice: "more_round" \| "accept" \| "drop"}` | the Run; 409 unless the task needs the owner and the run works |
+| POST `/api/runs/:id/tasks/:task/decision` | `{choice: "more_round" \| "accept" \| "drop"}` | the Run; 409 unless the task needs the owner (or is parked, `drop` only) and the run works or is parked |
+| POST `/api/runs/:id/tasks/:task/continue` | | the Run; one parked task goes on now; 409 when it is not parked (W5) |
+| POST `/api/runs/:id/worktrees/cleanup` | | `{removed: [{task, path}], kept: [{task, path, why}]}`: the worktrees of finished tasks that hold nothing that would be lost (clean tree, HEAD on its branch, not locked; never forced; the branch stays) (W5) |
 | POST `/api/runs/:id/questions/:qid/answer` | `{text}` | the Run; 409 when answered already |
-| GET `/api/runs/:id/tasks/:task/diff` | | `{project, from: "HEAD", files, diff: Diff}`: the working tree against the last commit, only the files the task's worker changed; 409 for a folder that is not a git repository |
+| GET `/api/runs/:id/tasks/:task/diff` | | `{project, from: "HEAD", files, diff: Diff}`: the working tree against the last commit, only the files the task's worker changed; for a task with its own worktree, everything it did against its base (`from` is the base commit); 409 for a folder that is not a git repository |
+
+W5 adds to the Run: `parkedUntil`, `base {branch, sha, dirty}`, `stack` (`[{order, task, title, state, branch, baseBranch, baseSha, baseKind, commits, commitCount, worktree, worktreeState, verified, notVerified, alsoDepends}]`; worker text), states `parked`; to a task `park {reason, until, since, stage, auto}`, `parks`, `worktree {n, path, branch, baseBranch, baseSha, baseKind, alsoDepends}`.
 
 Event (`/ws`): `{"type":"runUpdated","runId":"run_1a2b3c4d","project":"/home/me/code/kagent","state":"working","done":1,"total":3}` after every
 change of a run or one of its tasks (a worker's start or end, a round, a question, an owner's action); a window reads the run again.
