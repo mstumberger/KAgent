@@ -7,10 +7,13 @@ pub mod docker;
 pub mod docker_parse;
 pub mod guard;
 pub mod model;
+pub mod models;
+pub mod oldfiles;
 pub mod remove;
 pub mod render;
 pub mod scan;
 pub mod state;
+pub mod vms;
 
 #[cfg(test)]
 mod samples;
@@ -18,6 +21,8 @@ mod samples;
 mod tests;
 #[cfg(test)]
 mod tests_remove;
+#[cfg(test)]
+mod tests_more;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -152,10 +157,16 @@ pub async fn list_group(group: Group, cx: &Cx) -> GroupList {
     let started = Instant::now();
     let mut list = match group {
         Group::Docker => docker::list(cx).await,
-        Group::Models | Group::Vms | Group::Old => GroupList::unavailable(group, "not available: this group is not built yet"),
-        Group::Dev => {
+        Group::Models => models::list(cx).await,
+        _ => {
             let c = cx.clone();
-            tokio::task::spawn_blocking(move || dev::list(&c)).await.unwrap_or_else(|e| GroupList::unavailable(group, format!("the collector stopped: {e}")))
+            tokio::task::spawn_blocking(move || match group {
+                Group::Dev => dev::list(&c),
+                Group::Vms => vms::list(&c),
+                _ => oldfiles::list(&c),
+            })
+            .await
+            .unwrap_or_else(|e| GroupList::unavailable(group, format!("the collector stopped: {e}")))
         }
     };
     list.took_ms = started.elapsed().as_millis() as u64;
