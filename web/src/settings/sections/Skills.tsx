@@ -8,7 +8,7 @@ import ImportDialog from "../skills/ImportDialog";
 import SkillDetail from "../skills/SkillDetail";
 import SkillEditor from "../skills/SkillEditor";
 import SourcesDialog from "../skills/SourcesDialog";
-import { FILTERS, SOURCE_LABEL, ago, inFilter, keyOf } from "../skills/shared";
+import { FILTERS, SOURCE_LABEL, ago, inFilter, keyOf, projectName } from "../skills/shared";
 import "../skills/skills.css";
 import { Badge, EmptyState, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
@@ -161,6 +161,11 @@ export default function Skills({ title, description }: SectionProps) {
                     <Badge tone={s.source === "user" ? "accent" : "neutral"}>{SOURCE_LABEL[s.source]}</Badge>
                     {s.source === "imported" && !s.enabled && <Badge tone="warn">off</Badge>}
                     {s.shadowed && <Badge tone="neutral">hidden</Badge>}
+                    {s.project && (
+                      <span className="sk-project" data-project={s.project} title={`Written by the agent in ${s.project}: follows that project's provider rule`}>
+                        <Badge tone="warn">{projectName(s.project)}</Badge>
+                      </span>
+                    )}
                   </span>
                   <span className="sk-desc">{s.description || "no description"}</span>
                   <span className="sk-meta">

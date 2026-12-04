@@ -150,6 +150,8 @@ pub(crate) mod doors;
 #[cfg(test)]
 mod doors_sessions;
 #[cfg(test)]
+mod doors_skills;
+#[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
 pub(crate) mod tests;

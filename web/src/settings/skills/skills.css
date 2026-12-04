@@ -228,3 +228,18 @@
     margin-left: 0;
   }
 }
+
+/* A skill the agent wrote in a project (skills.md section 13). */
+.sk-project {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.sk-project-fact > span:last-child {
+  overflow-wrap: anywhere;
+}
+
+.sk-general {
+  display: block;
+  margin-top: 6px;
+}

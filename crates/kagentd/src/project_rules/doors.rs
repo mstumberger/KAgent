@@ -76,7 +76,8 @@ pub async fn doors(rule: Value) -> Doors {
     let memory = Arc::new(MemoryHub::new(MemoryStore::new(dir.path().join("memory")), sessions.clone(), Arc::new(OnceLock::from(settings.clone())), events.clone()).with_content_rules(rules.clone()));
     let roots = [SkillRoot { path: dir.path().join("skills"), source: SkillSource::User }];
     std::fs::create_dir_all(&roots[0].path).unwrap();
-    let skills = Arc::new(SkillHub::new(&roots, &[], events.clone(), dir.path().join("skill-usage.json")));
+    let projects = Arc::new(kagent_core::skills::SkillProjects::at(dir.path().join("skill-projects.json")));
+    let skills = Arc::new(SkillHub::new(&roots, &[], events.clone(), dir.path().join("skill-usage.json")).with_guard(rules.clone(), projects));
     let tickets = crate::tickets::Tickets::new(dir.path().join("tickets"), events.clone());
     let cell: crate::tickets::tool::TicketsCell = Arc::new(OnceLock::from(tickets.clone()));
     let mut tools: Vec<Arc<dyn Tool>> = vec![Arc::new(kagent_core::tools::sessions::Sessions::new(sessions.clone()).unwrap().with_rules(rules.clone()))];
@@ -158,6 +159,15 @@ impl Doors {
         ctx.session_id = session.into();
         let out = tool.call(input, ctx).await.unwrap();
         (out.is_error, out.content)
+    }
+
+    /// A skill of the owner's root with this body, written in the turn of `project` (its record), as `skill_save` leaves it.
+    pub fn skill(&self, name: &str, body: &str, project: Option<&str>) {
+        let dir = self.dir.path().join("skills").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: {name} steps\n---\n{body}\n")).unwrap();
+        kagent_core::skills::SkillProjects::at(self.dir.path().join("skill-projects.json")).set(name, project).unwrap();
+        self.skills.reload();
     }
 
     /// Rules that cannot be read from now on.
