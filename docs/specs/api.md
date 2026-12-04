@@ -736,6 +736,8 @@ A fix is not a route: the window calls the tool through `POST /api/ui/tools/heal
 |---|---|
 | `GET /api/footprint` | `{build, idle, daemon: {cpuSecs, childrenCpuSecs, rssKb, threads, openFiles, uptimeSecs}, window, spawns: {lastMinute, lastHour, total}, budgets, checks: [{name, value, limit, unit, ok}]}`. Not counted as activity by the idle flag |
 | `GET /api/footprint/unit` | `{installed, path, wouldAdd, canUpdate, note}`: the limit lines the installed unit lacks |
+| `GET /api/footprint/growth` | `{power, stores, sweep, models}`: the power state and what it slows, every store's size and cap, the last sweep, the models KAgent keeps loaded (`footprint.md` section 7.6) |
+| `POST /api/footprint/sweep` | the owner's click: one growth sweep now; `{at, trimmed, skipped, errors, stores}`; 409 while one runs |
 | `POST /api/footprint/unit` | the owner's click: adds the missing limit lines to the installed unit and runs `daemon-reload`; `{added, status, note}`; 409 under `KAGENT_HOME` |
 
 

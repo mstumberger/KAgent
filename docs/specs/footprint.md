@@ -1,9 +1,9 @@
-# Spec: the footprint (v0.0.3, stages R1 to R3 of the footprint plan)
+# Spec: the footprint (v0.0.3, stages R1 to R3 and R5 of the footprint plan)
 
 Source: the measurement of 2026-11-27 (a release daemon, 3.6 hours up: 42 MB and 8 s of CPU for the daemon, but 92 s of CPU in the
 programs it starts, and 5 GB of page cache charged to its unit by one scan). Goal: KAgent is something the owner never notices
-running: near zero CPU when idle, a small and bounded memory, no burst at login. R4 (the window), R5 (growth limits, keep-alive)
-and R6 (voice audio in the daemon) are not in this spec: `TODO.md`.
+running: near zero CPU when idle, a small and bounded memory, no burst at login. R4 (the window) and R6 (voice audio in the daemon) are not in this spec: `TODO.md`. R5 (growth limits, model keep-alive, battery) is
+section 7.
 
 Code: `kagent_core::footprint` (`crates/kagent-core/src/footprint/`: the spawn counter, `/proc` readers, the budgets),
 `kagent_core::idle`, `kagentd/src/footprint_api.rs`, `kagentd/src/sentinel/scan_gate.rs`, `kagentd/src/startup_order.rs`,
@@ -102,7 +102,7 @@ same values; `parse_xprop_props` against the property reader; `failed_units` of 
 a voice session) and by every request to the API except `/api/footprint` (an open window sends requests, so an open window is not idle). Pollers ask `idle::stretch(base)`: x4 while idle, capped at 10 minutes, back to the base the moment `activity()` is
 called. It stretches the periodic watcher (temperatures, failed units, disk) and the GPU read. It never stretches the security
 watchers (journal, honeytokens, the persistence diff) or the time tracker (its samples are the record). Not built: "the screen is
-locked" as an input (it needs `loginctl` or D-Bus; the idle rule covers it after 2 minutes) and the battery stretch (R5).
+locked" as an input (it needs `loginctl` or D-Bus; the idle rule covers it after 2 minutes). The battery stretch is R5 (section 7.3).
 
 ## 5. Numbers
 
@@ -133,3 +133,178 @@ baseline scans at once (after the start delay), carried-over items. `startup_ord
 the text with limits, the lines that an old unit lacks, an old unit is not rewritten, only `ExecStart` follows the binary, never
 under `KAGENT_HOME`, the update writes into a temporary folder. `idle`: stretch, cap, snap back. The helpers: samples and
 comparisons of section 4. `KAGENT_FOOTPRINT=1`: the budget test.
+
+## 7. R5: growth limits, model keep-alive, battery
+
+Source: `plans/resources.md` sections 3.4, 3.5 and 3.7 and the owner's decision 4 (days are settings, 0 = never). Three parts that share one rule:
+**KAgent never trims what the owner made.** Conversations, memories, tickets, artifacts, the change journal, the tracker's and the usage
+module's records and the audit log are never removed by anything in this section. Only caches, derived data, working files and the
+rotated logs go, and only inside KAgent's own data folder.
+
+Code: `kagent_core::footprint::growth` (the sweep, pure over a folder and a clock), `kagent_core::power` (the shared power state, beside
+`idle`), `kagent_core::platform::power` (reading it), `kagent_core::audit` (rotation), `kagent-providers/src/keepalive.rs` (the hook),
+`kagentd/src/footprint_growth.rs` (the settings section, the loop, the routes), `kagentd/src/local_models/keeper.rs` (keep-alive and unload),
+`kagentd/src/power_loop.rs`.
+
+### 7.1 Settings (`settings.footprint`, config.md; every key is a PROTECTED key of the `settings` tool)
+
+| Key | Default | Range | Read by |
+|---|---|---|---|
+| `sweepHours` | 24 | 1 to 168 | the sweep loop: the time between two sweeps (the first one 10 minutes after the start) |
+| `screenshotDays` | 7 | 0 to 3650 (0 = never) | the sweep: `screenshots/` |
+| `imageDays` | 90 | 0 to 3650 (0 = never) | the sweep: images of sessions |
+| `taskOutDays` | 14 | 0 to 3650 (0 = never) | the sweep: `task-out/` |
+| `logsMaxMb` | 50 | 5 to 2000 | the sweep: `logs/` |
+| `cacheMaxMb` | 200 | 10 to 5000 | the sweep: the caches of the window's browser profiles |
+| `auditRotateMb` | 50 | 1 to 1000 | the audit log: size at which the file is sealed |
+| `keepAliveMinutes` | 10 | 0 to 240 | the keep-alive of a conversation's requests to a local model (7.4) |
+| `unloadIdle` | true | | the explicit unload after idle (7.4) |
+| `batterySaver` | true | | the power state: off means "never on battery" for every consumer (7.3) |
+
+Why protected: a cap at 0 or a day count of 1 would wipe a cache of the agent's choosing (or, for `auditRotateMb`, make the audit log
+churn files), a long `keepAliveMinutes` holds the card, and `batterySaver: false` is how the agent would keep a screen watch at full rate
+on a laptop. The owner changes them on the screen or in the file; the agent reads them (the `settings` tool lists them) and cannot set
+them. No tool and no route of `/api/agent/*` or MCP can sweep, unload or change the power state: the sweep and the unload are the
+daemon's own timers and the owner's two buttons (7.6).
+
+### 7.2 Growth: every store has a cap
+
+One sweep (`growth::sweep(root, caps, now) -> Report`) runs every `sweepHours` (and for the owner's click, 7.6). It is pure over a
+folder and an injected clock; it reads sizes with one `read_dir` walk per store (at most 100 000 entries and depth 8 each), at idle
+priority of the daemon's own blocking pool, never in a request. It is postponed on battery (7.3), at most 3 days.
+
+| Store (under `<data>/`) | Cap | What is trimmed, first | NEVER trimmed |
+|---|---|---|---|
+| `logs/` (daily log, `debug-*.log`) | `logsMaxMb` in all; the appender keeps 7 daily files already | oldest file first, until the total fits; never a file written in the last 24 hours | the newest file of each name |
+| `screenshots/` | `screenshotDays` and 500 MB in all | files older than the days (0 = no age limit), then oldest first above 500 MB | files written in the last hour (a tool may be reading it) |
+| `task-out/` (output of background shell tasks) | `taskOutDays` and 100 MB in all | files older than the days, then oldest first above the size | files written in the last hour (a task may still write) |
+| `sessions/<id>.images/` | `imageDays` | the image file (`.png`, `.jpg`, `.webp`) of 64 KB or more whose own age passes the days; its `.json` stays so a message says "image removed", the conversation text stays | the session, its text, `<id>.jsonl`, `<id>.meta.json`, `<id>.artifacts/` (files a model made or the owner added) |
+| `app-profile/`, `widget-profile/`, `reader-profile/` (the window's and the reader's browser) | `cacheMaxMb` per profile | the profile's cache folders (`Cache`, `Code Cache`, `GPUCache`, `GrShaderCache`, `ShaderCache`, `DawnCache`, `Service Worker/CacheStorage`, in the profile and in `Default/`) when their total is over the cap: all of them (a cache is rebuilt); skipped while the profile is in use (`SingletonLock` exists) | cookies, local storage, `Preferences`, everything that is not a cache folder; `browser-profile/` (the agent's browser, with the owner's logins) is not swept at all |
+| `*.tmp` (the leftovers of an atomic write) in `<data>/` and one folder below | 24 hours | files whose name ends in `.tmp` and older than 24 hours | anything else; `models/`, the profiles and `worktrees/` are not entered |
+| `*.sqlite-wal` (`net`, `markets`, `tracker`, `usage`) | 16 MB each | a checkpoint with truncate (`PRAGMA wal_checkpoint(TRUNCATE)`): the log folds into the database, no row is removed | the databases themselves |
+| `net.sqlite` | rows: 14 days (the module's own hourly prune, `config.md` section 5) | the module | |
+| `markets.sqlite` | rows: the module's own prune (`markets.md`) | the module | the owner's watchlist and rules |
+| `tracker.sqlite` | `tracker.keepDays` (default 90, 0 keeps; the module prunes daily) | the module | the owner's record: the sweep never opens it except to checkpoint |
+| `usage.sqlite` | 13 months (the module prunes at start and daily) | the module | |
+| `audit.jsonl` | `auditRotateMb`: the file is **sealed** to `audit.<UTC time>.jsonl` and a new one starts whose first record chains to the last hash of the sealed one | nothing is deleted: a sealed file is the audit log and has no retention rule in the specs, so it is kept | all of it; `verify` reads the sealed files and the live one as one chain |
+| `changes/` | none by the sweep | the weekly check's cleanup rows (`health.md` section 7) offer entries older than 180 days to the owner, who confirms | the journal |
+| `alerts.json`, `sentinel/`, `tickets/`, `memory*`, `models/`, `calendar-state.json`, `tasks.json`, `window.json`, `last-kernel`, `heartbeat` | none | | all of it |
+| crash dumps of its own | none are written (no panic hook writes a file); the system's dumps are `health.md`'s | | |
+| KAgent's temp files in `/tmp` | the weekly check removes them (`health.md` section 9.3, `own_temp`) | | |
+
+Rules of the sweep:
+- **Only inside the data folder.** The root is canonicalised once; every path it removes is built from a directory it listed itself, is
+  checked with `symlink_metadata` (a symbolic link is never followed, never removed through, never counted), and its canonical parent
+  must start with the canonical root. A store folder that is itself a symbolic link is skipped and reported. Nothing is removed by a
+  glob or by a name taken from a file's content.
+- **Deterministic.** The age is `now - mtime` with `now` injected; ties by name. The same folder and clock give the same report.
+- **Only files.** Folders are not removed (except empty `<id>.images/` folders left by the image trim are kept: they cost nothing).
+- **Report.** `Report {at, trimmed: [{store, files, bytes}], skipped: [{store, why}], errors: [{store, message}], stores: [{id, path, bytes, cap, over}]}`.
+  It is kept in memory and in `<data>/footprint-sweep.json` (the last one), logged at info, and shown on System (7.6). A failed removal
+  is an error line, never a stop: the other stores go on.
+- **When.** It runs when the daemon is idle (`idle::idle_now()`), or after 6 hours of waiting for that, whichever comes
+  first; it is not a reason to wake an idle laptop on battery (7.3).
+
+Budget: one sweep reads metadata only. The footprint test (section 3) asserts that the sweep loop adds no process and that a sweep of
+the test's data folder (a few hundred files) takes under 200 ms; the loop wakes once per `sweepHours`, which is inside "nothing wakes
+more often than every 5 s".
+
+### 7.3 Power state and battery
+
+`kagent_core::power` is the one shared state, beside `idle`. `power::Snapshot {on_battery, source, since, enabled}`; a poller in the
+daemon (`power_loop.rs`) reads `platform::power::read()` every 60 seconds (3 minutes while idle) and calls `power::set(reading, now)`.
+Consumers never read `/sys` themselves: they ask `power::snapshot()` (or `power::pace(consumer, base)` / `power::allow(consumer)`, which
+call it and note which consumer asked, for the System page).
+
+- **Reading** (`platform::power`, through a root path so tests use a temporary tree; no process, no new dependency): in
+  `/sys/class/power_supply/*`, a supply of `type` `Battery` whose `scope` is not `Device` (a mouse or headset battery is not the
+  machine's) is the battery; `status` is `Discharging`; and no supply of type `Mains` or `USB*` has `online` 1. That is "on battery". A
+  desktop with no battery, an unreadable folder, a `Full`, `Charging`, `Not charging` or `Unknown` status are all "not on battery"
+  (the safe side: nothing is slowed on a doubt). `KAGENT_FAKE_POWER` (`battery` or `mains`, honoured only under `KAGENT_HOME`, through
+  `seams.rs`) stands in for the machine in the daemon's tests.
+- **The stretch** is the idle rule's: x4, capped at 10 minutes, never below the base (`power::stretch`). `power::pace(c, base)` is
+  `max(idle::stretch(base), battery stretch)`.
+- `batterySaver` false makes `snapshot().on_battery` false for every consumer (the reading is still shown).
+
+| Consumer (`power::Consumer`) | Where | On battery | On mains |
+|---|---|---|---|
+| `periodic` (temperatures, failed units, disk, the GPU read) | `watch/sources.rs` | interval x4, at most 10 minutes | the base (30 s), stretched by idle as before |
+| `quota` (the providers' quota poller) | `usage/quota.rs` | interval x4, at most 10 minutes | 60 s |
+| `markets` (feeds and prices) | `markets/run.rs` | pass interval x4, at most 10 minutes (30 s becomes 2 minutes) | 30 s |
+| `screen_watch` (looks at the screen) | `screen_watch/run.rs` | the wait between looks x2, at most 60 s; the note says "on battery: every N s" | `everySec` |
+| `scan` (the setuid walks of `/usr /opt` and `/home`) | `sentinel/persistence.rs` | postponed until mains; the first baseline is not (a baseline must exist) | `scan_gate` as before |
+| `weekly_check` (the weekly health check) | `tasks/store/claim.rs` | not started; its slot moves 30 minutes on, again and again until mains; "Run now" of the owner still runs it | at its slot |
+| `sweep` (7.2) | `footprint_growth.rs` | postponed until mains or 3 days overdue | every `sweepHours` |
+| `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `llama_server.rs` | keep-alive 30 s instead of `keepAliveMinutes`; a llama-server KAgent started stops after 1 minute idle instead of `models.idleMinutes` | the settings |
+
+Never slowed, on battery or idle: the journal reader and the honeytokens, the persistence diff of the cheap parts, the time tracker (its
+samples are the record), alerts and notices, the owner's own requests, the voice session, and any turn. A watch that is already running
+goes on (slower), it is not stopped; the plan's "screen watch refuses to start without an explicit yes" is NOT built: it needs a card to ask, and the slower rate
+is the part that saves the power (decision, 7.8).
+
+### 7.4 Model keep-alive
+
+Local models here are Ollama (the provider's `api_type` `ollamaNative`, or a provider made from the `ollama` template) and the llama-server
+KAgent starts (`local-models.md` section 13).
+
+| Job | `keep_alive` sent | Why |
+|---|---|---|
+| a conversation turn (the Brain and its tools, voice turns) | `keepAliveMinutes` (10 minutes) | the next message comes soon |
+| one-off requests: a title, an image read, a compaction, training and evaluation calls | 30 s | `ModelOptions.keep_alive`, set by the caller |
+| a scheduled task that has ended | the model is unloaded at once (7.4.1) if no other request came after the run started | nobody waits for it |
+| any request while on battery | 30 s | 7.3 |
+| `keepAliveMinutes` 0 | `0` (Ollama unloads when the answer is done) | the owner's choice |
+
+`keep_alive` is the native `/api/chat` field (a number of seconds as a string with a unit: `"600s"`). A provider that talks Ollama
+through the OpenAI-compatible `/v1` route gets no field (the route ignores it); for it the unload below is what lets the model go.
+
+**7.4.1 The keeper** (`local_models/keeper.rs`): `kagent_providers::KeepAlive` is a trait with one method, `request(provider_base,
+model, asked) -> Option<String>`, called for every request to a local Ollama model (native or `/v1`); the keeper records `{base, model,
+last_use, sent_keep_alive}` and answers the value to send. An unload loop sleeps until the earliest `last_use + sent + 15 s` of a
+recorded model (no timer when none is recorded: nothing polls), then:
+1. asks `GET /api/ps` of that base; a model not listed is forgotten (Ollama already let it go);
+2. reads its `expires_at`. **Another program's use is told by the expiry:** a request of KAgent that sent `keep_alive` K at time T makes
+   Ollama expire the model at T + K. If `expires_at` is within 15 s of KAgent's expectation, nobody asked since: KAgent unloads it. If it is
+   later or earlier, some other client asked after KAgent (with its own keep-alive): the model is left alone, KAgent forgets it, and the
+   sweep line says "in use by another program". A model that Ollama lists and KAgent never asked for is never touched.
+   What this cannot tell: another program that asked at the same instant with the same keep-alive. The window is 15 s and the cost of
+   being wrong is a reload.
+3. unloads with `POST /api/generate {"model": m, "keep_alive": 0}` (Ollama's documented unload; no prompt, no generation).
+Unload only runs when `unloadIdle` is true. The owner's "Unload" button of the Local models page is not changed. A scheduled task's end
+calls `keeper.task_ended(started)`: the models used since `started` are unloaded now, by the same three steps.
+The llama-server KAgent starts already stops itself when idle (`models.idleMinutes`, `llama_server.rs`); on battery the limit is 1 minute.
+
+### 7.5 Audit rotation
+
+`AuditLog` counts the bytes of the live file (read from the file's length at open). An append that finds `auditRotateMb` reached, under
+the log's own lock, renames the file to `audit.<UTC yyyymmddThhmmssZ>.jsonl` (mode and content unchanged), opens a new `audit.jsonl`, and
+the next record has `prev` = the last hash as always (the chain is the in-memory `last_hash`, so nothing special is written). `verify(path)`
+orders the sealed siblings (`<stem>.<time>.<ext>`, lexical order is time order), checks the first has `prev` of zeros, each next chains to
+the last hash of the one before, then the live file; a missing or edited sealed file breaks the chain at the file after it. The audit view
+of the API reads the live file (older records are in the sealed ones). The protect hook treats `audit.*.jsonl` as it does `audit.jsonl`.
+
+### 7.6 API and the System page
+
+| Route | |
+|---|---|
+| `GET /api/footprint/growth` | `{power: {onBattery, source, since, enabled, slowed: [{consumer, what}], reading}, stores: [{id, path, bytes, cap, over, trims, never}], sweep: {at, trimmed, skipped, errors, running} \| null, models: {keepAliveMinutes, tracked: [{model, lastUse, keepAlive}]}}`. Not counted as activity by the idle flag. |
+| `POST /api/footprint/sweep` | the owner's click: one sweep now (also on battery); answers the report; 409 while one runs. Not an agent route. |
+
+System, Overview, below "What KAgent costs": a card "Power and growth": the power state (mains, or "on battery" since a time) with the list of what is
+slowed and the rate it now has; the stores with size, cap and an over mark; the last sweep with what it trimmed ("nothing" is said); a **Sweep now** button.
+
+### 7.7 Tests
+
+Core: the stores table and each rule (age, size, the 1 hour and 24 hour guards, the 64 KB limit of images, a store that is a symbolic
+link, a symbolic link inside a store that points outside the root: the target is not touched and not counted, a `..` in a listed
+name is impossible because names come from `read_dir`), the report, the sweep's determinism (two runs on copies give one report), what is never trimmed (a tree with a conversation, an artifact,
+a change entry, `audit*.jsonl`, `tracker.sqlite`, `browser-profile/` and a watchlist survives a sweep with every cap at its smallest).
+Power: the `/sys` reader on recorded trees (laptop on battery, on mains, full, a desktop, a peripheral battery, an unreadable folder),
+the stretch, `batterySaver` off, and one test per consumer of the table above that sets a fake power state and shows the consumer's
+interval or decision on battery and on mains; a test that the consumers listed in `power::CONSUMERS` and the cases of that test are the
+same list. Keep-alive: a fake Ollama on loopback (`/api/chat`, `/api/ps`, `/api/generate`) with the request bodies recorded: the field in
+the body of a conversation request, of a one-off, on battery; the unload after idle by an injected clock; a model another client touched
+is left; a model KAgent never used is left; `unloadIdle` off; nothing unloaded while a request is in flight. Audit: rotation, the chain
+across files, a tampered sealed file, a deleted one. Settings: every key is protected (the `settings` tool refuses each and leaves the
+file unchanged), the ranges, each key has a consumer. Daemon: the routes, the loop's postponement on battery. Web: the card (power on
+battery and on mains, the slowed list, the stores, the report, Sweep now posts once).
