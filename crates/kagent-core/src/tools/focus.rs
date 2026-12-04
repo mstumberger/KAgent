@@ -203,6 +203,8 @@ impl Tool for Clipboard {
 
 pub struct Input {
     contract: ToolContract,
+    /// The window that has the focus when the call names none (found by `prime`), named in the question.
+    pub(super) named: super::named_target::Named,
 }
 
 impl Input {
@@ -224,6 +226,7 @@ impl Input {
                 }}),
             )
             .mutating(SideEffect::System, Risk::Medium),
+            named: Default::default(),
         }
     }
 }
@@ -339,6 +342,19 @@ impl Tool for Input {
     fn contract(&self) -> &ToolContract {
         &self.contract
     }
+    /// A call that types or presses keys and names no window: which window has the focus now, for the question.
+    async fn prime(&self, input: &Value) {
+        self.named.clear();
+        if !matches!(s(input, "action"), "type" | "key") || !s(input, "window").trim().is_empty() {
+            return;
+        }
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 16_000);
+        match crate::platform::active::focused_window(&ctx).await {
+            Ok(Some(f)) => self.named.set(input, super::named_target::focused(&f)),
+            Ok(None) => self.named.set(input, "no window has the focus".into()),
+            Err(_) => self.named.set(input, "the focused window, which this session cannot name".into()),
+        }
+    }
     fn assess(&self, input: &Value) -> CallAssessment {
         let what = match s(input, "action") {
             "type" => format!("type \"{}\"", crate::util::truncate_str(s(input, "text"), 80)),
@@ -346,7 +362,7 @@ impl Tool for Input {
             a => format!("mouse {a} {} {}", input.get("x").map(|v| v.to_string()).unwrap_or_default(), input.get("y").map(|v| v.to_string()).unwrap_or_default()),
         };
         let target = s(input, "window").trim();
-        let into = if target.is_empty() { "the focused window".to_string() } else { format!("'{target}'") };
+        let into = if target.is_empty() { self.named.get(input).unwrap_or_else(|| "the focused window".to_string()) } else { format!("'{target}'") };
         let a = CallAssessment::from_contract(&self.contract, format!("{what} into {into}"), format!("input {} {target}", s(input, "action")).trim().to_string());
         // Typing a destructive command (into a terminal) is the same as running it.
         if s(input, "action") == "type" && crate::safety::looks_destructive(s(input, "text")) { a.destructive() } else { a }

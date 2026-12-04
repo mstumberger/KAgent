@@ -172,7 +172,17 @@ pub async fn vocabulary(st: &AppState) -> Vec<String> {
         (Vec::new(), Vec::new())
     };
     let skills: Vec<String> = st.skills.views().into_iter().filter(|s| s.enabled).map(|s| s.name).collect();
-    terms(&[std::slice::from_ref(&address), &projects, &names, &words, &skills])
+    assemble(&address, &projects, &names, &words, &skills)
+}
+
+/// The words of KAgent's own world that speech recognition gets wrong ("command" for "kagentd", "claude cord" for "Claude
+/// Code"): always in the list, right after the owner's name, whatever the other sources hold.
+pub const OWN_TERMS: &[&str] = &["KAgent", "kagentd", "Claude Code"];
+
+/// The list of `vocabulary`, from its sources: the address, `OWN_TERMS`, then the rest, capped.
+pub fn assemble(address: &str, projects: &[String], names: &[String], words: &[String], skills: &[String]) -> Vec<String> {
+    let own: Vec<String> = OWN_TERMS.iter().map(|t| t.to_string()).collect();
+    terms(&[&[address.to_string()], &own, projects, names, words, skills])
 }
 
 /// The terms of several sources, the first source first: a name is said with spaces
@@ -303,6 +313,20 @@ mod tests {
         assert_eq!(terms(&[&a, &b]), ["Marko", "KAgent", "printer location", "max output tokens", "HP", "slow machine"]);
         let many: Vec<String> = (0..130).map(|i| format!("term{i}")).collect();
         assert_eq!(terms(&[&many]).len(), protocol::VOCABULARY_MAX);
+    }
+
+    /// The review of the export folder (check C5): the three words of KAgent's own world are in the list, right after the owner's
+    /// name, with every other source empty, and they survive a full list.
+    #[test]
+    fn the_vocabulary_always_holds_claude_code_kagent_and_kagentd() {
+        let list = assemble("Marko", &[], &[], &[], &[]);
+        assert_eq!(list, ["Marko", "KAgent", "kagentd", "Claude Code"]);
+        let many: Vec<String> = (0..300).map(|i| format!("term{i}")).collect();
+        let full = assemble("", &many, &many, &many, &many);
+        assert_eq!(&full[..3], ["KAgent", "kagentd", "Claude Code"]);
+        assert_eq!(full.len(), protocol::VOCABULARY_MAX);
+        // Said once: a memory that also names KAgent adds nothing.
+        assert_eq!(assemble("", &["kagent".to_string()], &[], &[], &[]), ["KAgent", "kagentd", "Claude Code"]);
     }
 
     #[test]

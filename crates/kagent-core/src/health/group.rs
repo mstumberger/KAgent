@@ -225,7 +225,8 @@ fn mem_cause(f: &Facts) -> Vec<Cause> {
     let swap_used = m.swap_total_kb.saturating_sub(m.swap_free_kb);
     let low = m.total_kb > 0 && m.available_kb * 5 < m.total_kb;
     let swapping = m.swap_total_kb > 0 && swap_used * 4 > m.swap_total_kb;
-    if !(low || swapping) {
+    // Swap that is full while memory is free is its own cause (`swap:idle`), not memory pressure.
+    if !(low || (swapping && !ram_is_free(m))) {
         return vec![];
     }
     vec![Cause {
@@ -239,6 +240,41 @@ fn mem_cause(f: &Facts) -> Vec<Cause> {
         evidence: vec![ev(&f.mem.command, None, format!("RAM-backed storage holds {}", human(m.ram_backed_kb * 1024))), ev(&f.procs.command, Some(procs.len() as u64), "largest processes".to_string())],
         items: procs.iter().map(|p| format!("{} (pid {}) {}", p.name, p.pid, human(p.rss_kb * 1024))).collect(),
         actions: vec![Action::NotFixable { reason: "Closing a program is your call; KAgent does not stop programs from here.".into() }],
+    }]
+}
+
+/// At least half of the RAM can still be had without swapping.
+fn ram_is_free(m: &MemInfo) -> bool {
+    m.total_kb > 0 && m.available_kb * 2 >= m.total_kb
+}
+
+/// Swap holds at least 1 GiB and a quarter of the swap space while at least half of RAM is available:
+/// idle pages that were pushed out and stay there (swappiness only moves pages when memory is short).
+fn swap_idle_cause(f: &Facts) -> Vec<Cause> {
+    let (Some(m), Some(s)) = (f.mem.get(), f.swap.get()) else { return vec![] };
+    let used = m.swap_total_kb.saturating_sub(m.swap_free_kb);
+    if !(m.swap_total_kb > 0 && used >= 1024 * 1024 && used * 4 > m.swap_total_kb && ram_is_free(m)) {
+        return vec![];
+    }
+    let top: Vec<String> = s.groups.iter().take(3).map(|g| format!("{} {}", g.name, human(g.swap_kb * 1024))).collect();
+    let mut summary = format!("{} of {} swap is in use while {} of {} RAM is available. Pages that were idle once stay in swap until a program touches them again; that costs nothing now, only a short delay when a program wakes up.", human(used * 1024), human(m.swap_total_kb * 1024), human(m.available_kb * 1024), human(m.total_kb * 1024));
+    if !top.is_empty() {
+        summary.push_str(&format!(" The most swap: {}.", top.join(", ")));
+    }
+    if s.unreadable > 0 {
+        summary.push_str(&format!(" Not readable: {} processes.", s.unreadable));
+    }
+    vec![Cause {
+        id: "swap:idle".into(),
+        title: "Idle pages in swap while memory is free".into(),
+        area: "memory".into(),
+        count: s.groups.len().max(1) as u64,
+        bytes: used * 1024,
+        confidence: if s.sum_differs() { Confidence::Low } else { Confidence::Medium },
+        summary,
+        evidence: vec![ev(&f.mem.command, None, "swap and RAM".to_string()), ev(&f.swap.command, Some(s.read as u64), format!("{} programs hold swap; the sum over processes is {}", s.groups.len(), human(s.sum_kb * 1024)))],
+        items: s.groups.iter().take(8).map(|g| format!("{} ({} processes, biggest pid {}) swap {}, in RAM {}", g.name, g.procs, g.top_pid, human(g.swap_kb * 1024), human(g.rss_kb * 1024))).collect(),
+        actions: vec![Action::NotFixable { reason: "Nothing here needs fixing. Emptying swap needs root (swapoff) and the pages come back when used; KAgent changes neither swap nor swappiness from here.".into() }],
     }]
 }
 
@@ -264,6 +300,7 @@ pub fn group_causes(f: &Facts, env: &Env) -> Vec<Cause> {
     v.extend(super::group_disk::disk_causes(f, env));
     v.extend(ram_causes(f, env));
     v.extend(mem_cause(f));
+    v.extend(swap_idle_cause(f));
     v.extend(kagent_journal_cause(f));
     v.retain(|c| c.count > 0 || c.bytes > 0);
     v.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(b.count.cmp(&a.count)).then(a.id.cmp(&b.id)));

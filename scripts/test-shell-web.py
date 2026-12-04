@@ -205,6 +205,14 @@ async def router(env, results, theme):
     await page.until(f"{PATH} === '/settings/general'", "back to the page")
     await page.until("document.querySelector('[data-scroll-root=page]') && Math.abs(document.querySelector('[data-scroll-root=page]').scrollTop - 300) < 3", "the scroll restored")
     results[f"{t}: the scroll of a page is restored on Back"] = abs(await page.js("document.querySelector('[data-scroll-root=page]').scrollTop") - 300) < 3
+    # The root helper hint is a command that works as written: the daemon's own path (it is on no PATH), quoted for the shell.
+    real = await page.js("fetch('/api/state').then(r => r.json()).then(j => j.daemonPath)")
+    results[f"{t}: the daemon says its own full path"] = isinstance(real, str) and real.startswith("/") and real.endswith("kagentd")
+    lib.CFG["priv"], lib.CFG["daemon_path"] = "missing", "/opt/kagent bin/kagentd"
+    await go_to(page, "/settings/general")
+    await page.until("[...document.querySelectorAll('p.hint code')].some(c => c.textContent.endsWith('sudoers'))", "the root helper hint")
+    results[f"{t}: the root helper hint names the daemon's full path, quoted"] = await page.js("[...document.querySelectorAll('p.hint code')].find(c => c.textContent.endsWith('sudoers')).textContent") == "'/opt/kagent bin/kagentd' sudoers"
+    lib.CFG.pop("priv"), lib.CFG.pop("daemon_path")
     await env.size(1200, 820)
 
 

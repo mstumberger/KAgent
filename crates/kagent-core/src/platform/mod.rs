@@ -9,6 +9,7 @@ pub mod dirs;
 pub mod gpu;
 pub mod packages;
 pub mod power;
+pub mod procmem;
 
 use std::sync::OnceLock;
 

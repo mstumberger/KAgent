@@ -166,6 +166,8 @@ pub struct Facts {
     pub ram: Probe<Vec<RamEntry>>,
     pub mem: Probe<MemInfo>,
     pub procs: Probe<Vec<ProcMem>>,
+    /// Swap held per program, from `VmSwap` of every process.
+    pub swap: Probe<crate::platform::procmem::SwapUse>,
     pub session: Probe<Vec<SessionEntry>>,
     pub own_journals: Probe<OldJournals>,
 }
