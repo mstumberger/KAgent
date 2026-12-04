@@ -93,7 +93,7 @@ async fn a_subagent_carries_the_folder_of_the_session_that_started_it() {
     let r = rig_with(ScriptedModel::scripted(vec![text("child answer"), text("spare")]), Arc::new(Mutex::new(Spans::default())), config()).await;
     r.agent.set_project(&r.session, Some("/w/acme".into())).await.unwrap();
     r.store.append(&r.session, &[Message::user("start")]).await.unwrap();
-    let view = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "look".into(), prompt: "look around".into(), profile: Profile::general(), model: None, worker: false }).await.unwrap();
+    let view = r.agent.start_child(ChildRequest { parent: r.session.clone(), description: "look".into(), prompt: "look around".into(), profile: Profile::general(), model: None, worker: false, no_digest: false }).await.unwrap();
     r.agent.wait_idle(&view.id).await;
     assert_eq!(r.model.projects.lock().unwrap().first().cloned().flatten().as_deref(), Some("/w/acme"));
 }

@@ -229,6 +229,9 @@ pub struct ChildRequest {
     pub model: Option<String>,
     /// A worker of a workflow run: it is offered `report_progress` and `ask` (workflows.md section 4.1).
     pub worker: bool,
+    /// The job is not preceded by the parent's digest. The reviewer of a candidate of a comparison: the digest of its run's session holds the
+    /// implementer's profile and its words (workflows.md section 22.4).
+    pub no_digest: bool,
 }
 
 /// The line of a subagent's prompt about the owner's corrections (steering.md section 3).

@@ -14,6 +14,7 @@ mod checks_run;
 mod class;
 mod coder;
 mod compare;
+mod compare_blind;
 mod conflict;
 mod mailbox;
 mod park;

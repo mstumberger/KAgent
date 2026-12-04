@@ -35,11 +35,22 @@ pub fn inspect(project: &str) -> Result<RepoInfo, String> {
 
 /// The names of task number `n` of run `run`. The run id must be `run_` and 8 hex digits: nothing of a task goes into a name.
 pub fn names(project: &str, run: &str, n: u32) -> Result<(PathBuf, String), String> {
+    names_for(project, run, n, None)
+}
+
+/// As `names`; a candidate of a comparison has its neutral label in place of the position (`cand-A`), so nothing in the folder or the
+/// branch tells the reviewer who made it (workflows.md section 22.4). The label is one of `A` to `D`, nothing else.
+pub fn names_for(project: &str, run: &str, n: u32, label: Option<&str>) -> Result<(PathBuf, String), String> {
     let ok = run.strip_prefix("run_").is_some_and(|h| h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     if !ok || n == 0 || n > 999 {
         return Err(format!("'{run}' is not a run id of KAgent"));
     }
-    Ok((Path::new(project).join(".kagent").join("worktrees").join(format!("{run}-t{n}")), format!("kagent/{run}/t{n}")))
+    let tag = match label {
+        Some(l) if super::compare::LABELS.contains(&l) => format!("cand-{l}"),
+        Some(l) => return Err(format!("'{l}' is not a label of a comparison")),
+        None => format!("t{n}"),
+    };
+    Ok((Path::new(project).join(".kagent").join("worktrees").join(format!("{run}-{tag}")), format!("kagent/{run}/{tag}")))
 }
 
 /// `.kagent/` goes into the repository's `info/exclude` unless it is ignored already; `.gitignore` is never touched.
@@ -62,7 +73,12 @@ fn exclude_kagent(git: &Git) -> Result<(), String> {
 /// Make the worktree of task `n` on a new branch from `base` (a commit id). An existing one of the same names (the daemon stopped
 /// between making it and saving it) is used as it is.
 pub fn create(project: &str, run: &str, n: u32, base: &str) -> Result<(String, String), String> {
-    let (path, branch) = names(project, run, n)?;
+    create_for(project, run, n, base, None)
+}
+
+/// As `create`, for a candidate of a comparison when `label` is given.
+pub fn create_for(project: &str, run: &str, n: u32, base: &str, label: Option<&str>) -> Result<(String, String), String> {
+    let (path, branch) = names_for(project, run, n, label)?;
     if base.is_empty() || !base.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("the base is not a commit id".into());
     }
@@ -140,8 +156,13 @@ pub enum Cleanup {
 /// it is a linked worktree of the project, its tree is clean (no change, no untracked file), the branch exists and holds its HEAD,
 /// and it is not locked. `worktree remove` without `--force`.
 pub fn cleanup(project: &str, run: &str, n: u32, branch: &str) -> Cleanup {
+    cleanup_for(project, run, n, branch, None)
+}
+
+/// As `cleanup`, for a candidate of a comparison when `label` is given.
+pub fn cleanup_for(project: &str, run: &str, n: u32, branch: &str, label: Option<&str>) -> Cleanup {
     let keep = |why: &str| Cleanup::Kept(why.to_string());
-    let Ok((path, expected)) = names(project, run, n) else { return keep("not a worktree KAgent made") };
+    let Ok((path, expected)) = names_for(project, run, n, label) else { return keep("not a worktree KAgent made") };
     if expected != branch {
         return keep("the branch is not the one KAgent made for it");
     }
