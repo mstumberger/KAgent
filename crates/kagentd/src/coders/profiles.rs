@@ -26,8 +26,7 @@ mod tests {
     fn each_tool_has_a_plan_and_an_edit_profile_and_none_skips_the_checks() {
         let all = builtin(&CoderTool::ALL);
         let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit"]);
+        assert_eq!(names, ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"]);
         assert!(all.iter().all(|p| !p.skip_permissions && p.model.is_empty()));
-        assert!(!names.iter().any(|n| n.starts_with("codex")), "Codex comes with S36");
     }
 }

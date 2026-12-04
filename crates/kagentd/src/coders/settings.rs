@@ -17,11 +17,12 @@ pub struct CodersSection {
     pub claude_binary: String,
     pub agy_binary: String,
     pub opencode_binary: String,
+    pub codex_binary: String,
 }
 
 impl Default for CodersSection {
     fn default() -> Self {
-        Self { default_profile: "claude-edit".into(), timeout_min: 60, launches_per_minute: 6, login_shell: false, claude_binary: String::new(), agy_binary: String::new(), opencode_binary: String::new() }
+        Self { default_profile: "claude-edit".into(), timeout_min: 60, launches_per_minute: 6, login_shell: false, claude_binary: String::new(), agy_binary: String::new(), opencode_binary: String::new(), codex_binary: String::new() }
     }
 }
 
@@ -40,7 +41,7 @@ impl CodersSection {
         if !valid_profile_name(&self.default_profile) {
             return Err(bad(format!("defaultProfile '{}' is not a profile name (lower case letters, digits and hyphens)", self.default_profile)));
         }
-        for (key, path) in [("claudeBinary", &self.claude_binary), ("agyBinary", &self.agy_binary), ("opencodeBinary", &self.opencode_binary)] {
+        for (key, path) in [("claudeBinary", &self.claude_binary), ("agyBinary", &self.agy_binary), ("opencodeBinary", &self.opencode_binary), ("codexBinary", &self.codex_binary)] {
             if !path.is_empty() && !path.starts_with('/') {
                 return Err(bad(format!("{key} must be empty (the command on PATH) or an absolute path, not '{path}'")));
             }
@@ -55,6 +56,7 @@ impl CodersSection {
             Claude => &self.claude_binary,
             Agy => &self.agy_binary,
             Opencode => &self.opencode_binary,
+            Codex => &self.codex_binary,
         }
     }
 }

@@ -125,7 +125,7 @@ pub fn summary(name: &str, input: &Value) -> String {
 /// The file a call names, and whether it changes it (the tool names of Claude Code and OpenCode).
 pub fn touched(name: &str, input: &Value) -> Option<(String, bool)> {
     let changed = match name.to_lowercase().as_str() {
-        "edit" | "write" | "multiedit" | "notebookedit" | "patch" | "apply_patch" | "str_replace_editor" => true,
+        "edit" | "write" | "multiedit" | "notebookedit" | "patch" | "apply_patch" | "str_replace_editor" | "file_change" => true,
         "read" | "view" | "notebookread" => false,
         _ => return None,
     };

@@ -45,6 +45,6 @@ pub struct TestBody {
 /// POST `/api/coders/test`: the version probe, or with `run` one short real job (the owner's subscription).
 pub async fn test(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let body: TestBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{tool, run?}}: {e}")))?;
-    let tool = CoderTool::parse(&body.tool).ok_or_else(|| bad_request(format!("unknown tool '{}': claude, agy or opencode (Codex comes with S36)", body.tool)))?;
+    let tool = CoderTool::parse(&body.tool).ok_or_else(|| bad_request(format!("unknown tool '{}': claude, agy, opencode or codex", body.tool)))?;
     Ok(Json(st.coders.test(tool, body.run).await).into_response())
 }
