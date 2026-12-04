@@ -50,6 +50,12 @@ impl ProviderStore {
         })
     }
 
+    /// Every provider, in `order` (keys included: for the daemon, never for an answer as it is).
+    pub fn entries(&self) -> Vec<crate::config::ProviderEntry> {
+        let file = self.file.read().unwrap();
+        file.order.iter().filter_map(|id| file.providers.get(id)).cloned().collect()
+    }
+
     /// Every provider as the API shows it, in `order`.
     pub fn masked(&self) -> Vec<serde_json::Value> {
         let file = self.file.read().unwrap();

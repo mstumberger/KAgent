@@ -22,7 +22,7 @@ const VIEWS: [&str; 11] = ["chat", "voice", "tasks", "tickets", "time", "runs", 
 /// Settings sections `show` may open (ui-settings.md section 3). The former tabs
 /// `providers` and `tools` are two of them. A stage that adds a section adds its id here
 /// and in `web/src/settings/registry.ts`.
-const SECTIONS: [&str; 26] = ["general", "appearance", "models", "local-models", "usage", "voice", "browser", "desktop", "watchers", "web", "skills", "memory", "tools", "agents", "coders", "workflows", "tasks", "calendar", "hooks", "telegram", "mcp", "import", "time-tracker", "markets", "outside-agents", "training"];
+const SECTIONS: [&str; 27] = ["general", "appearance", "models", "local-models", "usage", "voice", "browser", "desktop", "project-rules", "watchers", "web", "skills", "memory", "tools", "agents", "coders", "workflows", "tasks", "calendar", "hooks", "telegram", "mcp", "import", "time-tracker", "markets", "outside-agents", "training"];
 
 #[derive(Default)]
 pub struct UiHub {

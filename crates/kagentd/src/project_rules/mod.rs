@@ -2,6 +2,9 @@
 //! daemon installs the rules into the providers (the one check before a request is sent) and into the agent (the checks before a
 //! subagent, a coder or a workflow worker starts).
 
+pub mod http;
+pub mod view;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 

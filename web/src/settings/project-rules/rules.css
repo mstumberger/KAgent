@@ -1,0 +1,11 @@
+/* Project rules (routes.md section 12.8). */
+.pr-modes { display: grid; gap: 8px; margin-bottom: 10px; }
+.pr-mode { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: baseline; min-width: 0; }
+.pr-mode .hint { grid-column: 2; }
+.pr-providers, .pr-coders, .pr-credentials, .pr-refused, .pr-uncovered { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.pr-credentials { margin: 4px 0 0 26px; }
+.pr-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.pr-name { font-weight: 600; }
+.pr-url { overflow-wrap: anywhere; min-width: 0; font-size: 12px; opacity: 0.8; }
+.pr-sends { width: 100%; max-width: 480px; margin: 4px 0 0 26px; box-sizing: border-box; }
+.pr-refused li, .pr-uncovered li { overflow-wrap: anywhere; }

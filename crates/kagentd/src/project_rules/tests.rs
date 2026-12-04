@@ -210,3 +210,29 @@ async fn the_policy_answers_for_the_chat_model_a_route_and_a_coder() {
     assert_eq!(p.restricts(&r.project).as_deref(), Some("project acme allows only local providers"));
     assert_eq!(p.restricts("/elsewhere"), None);
 }
+
+#[tokio::test]
+async fn the_page_view_says_what_is_local_what_is_allowed_what_is_refused_now_and_what_is_not_covered() {
+    use kagent_core::agent::children::external::{CoderMode, CoderProfile, CoderTool};
+    let r = rig("custom-2::m", json!({"mode": "localOnly", "coders": [{"profile": "claude-edit", "sendsTo": "Anthropic, work"}]})).await;
+    let policy = Policy { settings: r.settings.clone(), providers: r.providers.clone() };
+    let profile = |name: &str, tool| CoderProfile { name: name.into(), description: String::new(), tool, mode: CoderMode::Edit, model: String::new(), skip_permissions: false };
+    let coders = [profile("claude-edit", CoderTool::Claude), profile("opencode-edit", CoderTool::Opencode)];
+    let v = view::view(&policy, None, &coders, &r.project);
+    assert_eq!(v["rule"]["mode"], "localOnly");
+    assert_eq!(v["text"], "project acme allows only local providers");
+    let rows: Vec<(String, bool, bool)> = v["providers"].as_array().unwrap().iter().filter(|p| p["id"].as_str().unwrap().starts_with("custom")).map(|p| (p["name"].as_str().unwrap().to_string(), p["local"].as_bool().unwrap(), p["allowed"].as_bool().unwrap())).collect();
+    assert_eq!(rows, [("L".to_string(), true, true), ("R".to_string(), false, false)]);
+    assert!(!v.to_string().contains("k-0001-secret"), "no key in the view");
+    assert_eq!(v["coders"], json!([{"profile": "claude-edit", "tool": "claude", "allowed": true, "sendsTo": "Anthropic, work"}, {"profile": "opencode-edit", "tool": "opencode", "allowed": false, "sendsTo": ""}]));
+    assert!(v["refusedNow"]["brain"].as_str().is_some_and(|b| b.starts_with("not sent: project acme allows only local providers; m is at R")));
+    assert_eq!(v["notCovered"].as_array().unwrap().len(), view::NOT_COVERED.len());
+    // A subfolder shows the rule it falls under, and has none of its own.
+    let sub = format!("{}/src", r.project);
+    std::fs::create_dir_all(&sub).unwrap();
+    let v = view::view(&policy, None, &coders, &sub);
+    assert_eq!((v["rule"].clone(), v["inherited"].as_str()), (serde_json::Value::Null, Some(r.project.as_str())));
+    // Without a rule: nothing is refused.
+    let v = view::view(&policy, None, &coders, "/elsewhere");
+    assert!(v["text"].is_null() && v["refusedNow"]["brain"].is_null());
+}

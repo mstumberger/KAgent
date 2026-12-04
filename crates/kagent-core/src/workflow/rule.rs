@@ -32,7 +32,7 @@ impl Engine {
     }
 
     /// The workers that run whatever the plan says: the planner, the reviewer, the implementer of the default class.
-    pub(super) fn refused_at_start(&self, def: &Definition, project: &str) -> Vec<Refused> {
+    pub fn refused_at_start(&self, def: &Definition, project: &str) -> Vec<Refused> {
         let mut out = Vec::new();
         for role in [Role::Planner, Role::Reviewer, Role::Implementer] {
             let picked = match role {
