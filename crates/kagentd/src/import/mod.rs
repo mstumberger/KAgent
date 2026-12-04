@@ -8,6 +8,8 @@ pub mod cli;
 pub mod core;
 pub mod http;
 mod lines;
+pub mod mcp;
+pub mod mcp_http;
 pub mod model;
 pub mod redact;
 pub mod scan;

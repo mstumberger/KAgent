@@ -5,6 +5,22 @@ import { asJson, mcpApi, type BulkChange, type BulkWhich, type McpServer, type M
 import Bulk from "./Bulk";
 
 const TONE: Record<ServerState, BadgeTone> = { off: "neutral", idle: "neutral", starting: "accent", running: "ok", failed: "bad" };
+/** What the card says of the change stream (mcp-client.md section 8.7). */
+function streamLine(server: McpServer): string | null {
+  switch (server.changeStream) {
+    case "open":
+      return "Listens for changes: a change in its tools is noticed at once.";
+    case "none":
+      return "No change stream (the server does not offer one).";
+    case "connecting":
+      return "Change stream: connecting...";
+    case "ended":
+      return `Change stream ended: ${server.changeStreamNote || "no reason given"}`;
+    default:
+      return null;
+  }
+}
+
 const WORD: Record<ServerState, string> = { off: "off", idle: "stopped", starting: "starting", running: "running", failed: "failed" };
 
 function ToolRow({ server, tool, busy, onChange }: { server: string; tool: McpTool; busy: boolean; onChange: (body: { enabled?: boolean; readOnly?: boolean }) => void }) {
@@ -115,6 +131,11 @@ export default function ServerCard({ server, busy, onEnabled, onRestart, onRemov
             <div className="hint">
               Headers: {server.headers?.length ? server.headers.map((h) => `${h} <set>`).join(", ") : "none"}.{server.local ? " On my network." : ""}
             </div>
+            {streamLine(server) && (
+              <div className="hint" data-change-stream={server.changeStream}>
+                {streamLine(server)}
+              </div>
+            )}
           </>
         ) : (
           <>

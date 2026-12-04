@@ -7,6 +7,8 @@ use super::model::Source;
 
 #[derive(Debug, Clone)]
 pub struct Sources {
+    /// The home folder the paths below are under (the MCP step reads `.claude.json` here).
+    pub home: PathBuf,
     /// `<home>/.claude/projects`.
     pub claude: PathBuf,
     /// `<home>/.zcode/cli/db/db.sqlite`.
@@ -15,7 +17,7 @@ pub struct Sources {
 
 impl Sources {
     pub fn under(home: &std::path::Path) -> Self {
-        Self { claude: home.join(".claude/projects"), zcode: home.join(".zcode/cli/db/db.sqlite") }
+        Self { home: home.to_path_buf(), claude: home.join(".claude/projects"), zcode: home.join(".zcode/cli/db/db.sqlite") }
     }
 
     pub fn home() -> Self {

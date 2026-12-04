@@ -7,6 +7,7 @@ import Select from "../Select";
 import { openSession, showView } from "../../store";
 import { importApi, PERIODS, range, size, type Job, type SourceId, type SourceScan } from "../import/api";
 import Results from "../import/Results";
+import McpOffers from "../import/McpOffers";
 import "../import/import.css";
 
 const STEPS = ["Found", "Choose", "Preview", "Import"] as const;
@@ -248,6 +249,7 @@ export default function Import({ title, description }: SectionProps) {
           </div>
         </GroupCard>
       )}
+      <McpOffers />
     </SectionPage>
   );
 }
