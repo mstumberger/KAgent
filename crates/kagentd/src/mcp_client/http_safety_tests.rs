@@ -88,7 +88,7 @@ async fn the_request_goes_to_the_address_the_check_saw_and_the_name_is_looked_up
     // `pinned-name.invalid` cannot be resolved by anyone: the connection works only if it goes to what the guard's lookup returned.
     let (g, resolver) = guard(vec![vec!["127.0.0.1"]]);
     let url = reqwest::Url::parse(&format!("http://pinned-name.invalid:{port}/mcp")).unwrap();
-    let wire = HttpWire::new(url, true, &BTreeMap::new(), Arc::new(g), 1 << 20).unwrap();
+    let wire = HttpWire::new(url, true, &BTreeMap::new(), Arc::new(g), None, 1 << 20).unwrap();
     let client = Client::with_wire(Box::new(wire));
     client.initialize(std::time::Duration::from_secs(5)).await.unwrap();
     assert_eq!(client.list_tools(std::time::Duration::from_secs(5)).await.unwrap().len(), 4);

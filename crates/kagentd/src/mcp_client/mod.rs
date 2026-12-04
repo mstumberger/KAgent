@@ -118,6 +118,8 @@ pub enum State {
     Starting,
     Running,
     Failed(String),
+    /// Waiting for the owner's sign-in (section 9.2), with the sentence: nothing starts until he signed in.
+    SignIn(String),
 }
 
 impl State {
@@ -128,6 +130,7 @@ impl State {
             Self::Starting => "starting",
             Self::Running => "running",
             Self::Failed(_) => "failed",
+            Self::SignIn(_) => "sign-in",
         }
     }
 }
