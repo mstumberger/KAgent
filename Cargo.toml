@@ -5,6 +5,7 @@ members = ["crates/kagent-core", "crates/kagent-providers", "crates/kagent-priv"
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.95.0"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
