@@ -5,10 +5,15 @@
 pub mod canon;
 pub mod discover;
 pub mod fetch;
+pub mod flow;
+pub mod listener;
+pub mod token_call;
 #[cfg(test)]
 pub(crate) mod fake_as;
 #[cfg(test)]
 mod tests_discover;
+#[cfg(test)]
+mod tests_flow;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,6 +59,9 @@ pub struct Meta {
     pub scopes: Vec<String>,
     /// `2025-06-18` (protected resource metadata) or `2025-03-26` (the base URL).
     pub version: String,
+    /// The 2025-03-26 fallback endpoints (no metadata): a `/register` that fails means a client typed by hand.
+    #[serde(default)]
+    pub fallback: bool,
 }
 
 /// The client KAgent is at the authorization server.
@@ -116,6 +124,9 @@ pub struct Record {
     /// A renewal was refused: "sign in again".
     #[serde(default)]
     pub again: bool,
+    /// The redirect shown to the owner to register by hand, until he types the client id (9.5).
+    #[serde(default)]
+    pub hand_redirect: Option<String>,
 }
 
 impl Record {
@@ -141,11 +152,16 @@ pub struct OAuth {
     http_loopback: AtomicBool,
     store: AsyncMutex<Option<Records>>,
     values: Mutex<Vec<String>>,
+    /// The attempt of each server that waits for the browser (one at a time per server), and how the last one ended.
+    pub(crate) attempts: Mutex<std::collections::HashMap<String, Arc<flow::Attempt>>>,
+    pub(crate) ended: Mutex<std::collections::HashMap<String, flow::End>>,
+    /// The time limit of an attempt (5 minutes; a test shortens it).
+    pub(crate) limit: Mutex<std::time::Duration>,
 }
 
 impl OAuth {
     pub fn new(vault: Arc<dyn Vault>, http_loopback: bool) -> Self {
-        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()) }
+        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()), attempts: Default::default(), ended: Default::default(), limit: Mutex::new(flow::LIMIT) }
     }
 
     pub fn http_loopback(&self) -> bool {
