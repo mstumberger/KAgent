@@ -1,11 +1,12 @@
 //! Usage and limits (usage.md): the counters of every answer, in `store.rs`; the hub that the providers client
 //! reports to, and the view behind `GET /api/usage`, here; the routes in `http.rs`.
 
-mod credit;
 mod gate;
 pub mod http;
 pub mod report;
 pub mod limits;
+mod quota;
+pub mod schedule;
 pub mod settings;
 pub mod store;
 pub mod tool;
@@ -14,7 +15,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_credit;
+mod tests_quota;
 #[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
@@ -50,8 +51,10 @@ pub struct UsageHub {
     providers: Arc<ProviderStore>,
     events: broadcast::Sender<AgentEvent>,
     last_emit: Mutex<HashMap<String, DateTime<Utc>>>,
-    /// When each provider's credit was last asked for (`credit.rs`).
-    last_credit: Mutex<HashMap<String, DateTime<Utc>>>,
+    /// The schedule and the last answer of each provider's quota endpoint (`quota.rs`).
+    quota: Mutex<HashMap<String, quota::QuotaState>>,
+    /// When each provider last answered (in memory): "in use" for the quota timer.
+    used: Mutex<HashMap<String, DateTime<Utc>>>,
     /// Where the latest answer of each provider that said so was billed (`usage.opencode.billing_source`).
     billed: Mutex<HashMap<String, String>>,
     http: reqwest::Client,
@@ -62,14 +65,14 @@ pub struct UsageHub {
 
 impl UsageHub {
     pub fn new(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).connect_timeout(std::time::Duration::from_secs(10)).build().expect("reqwest client");
+        let http = kagent_providers::usage::quota::client_builder().build().expect("reqwest client");
         Self::with_http(counters, providers, settings, events, http)
     }
 
-    /// `new` with the client that asks for the credit of a key (a test points it at a server of its own).
+    /// `new` with the client that asks the quota endpoints (a test points it at a server of its own).
     pub fn with_http(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, http: reqwest::Client) -> Arc<Self> {
         counters.prune(Local::now());
-        Arc::new_cyclic(|me| Self { clock: RwLock::new(Arc::new(Utc::now)), counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone(), answered: std::sync::OnceLock::new() })
+        Arc::new_cyclic(|me| Self { clock: RwLock::new(Arc::new(Utc::now)), counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), quota: Mutex::new(HashMap::new()), used: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone(), answered: std::sync::OnceLock::new() })
     }
 
     /// Now, from the one clock of the hub.
@@ -102,6 +105,7 @@ impl UsageHub {
             tracing::warn!("usage not counted: {e:#}");
             return;
         }
+        self.note_used(provider, at.with_timezone(&Utc));
         self.keep_billing(provider, usage, at.with_timezone(&Utc));
         self.notify(provider, false, at.with_timezone(&Utc));
         if let Some(f) = self.answered.get() {
@@ -132,7 +136,7 @@ impl UsageHub {
     /// What one response said. A local provider has no limits (usage.md section 3); the others keep them, and a change of
     /// level is told at once.
     pub fn observe(&self, provider: &str, observation: Observation) {
-        self.credit_after_failure(provider, observation.status, observation.seen);
+        self.quota_after_failure(provider, observation.status);
         let local = self.providers.providers().providers.get(kagent_providers::split_account(provider).0).is_some_and(|p| kagent_providers::is_local_url(&p.api.base_url));
         if local || observation.limits.is_empty() {
             return;

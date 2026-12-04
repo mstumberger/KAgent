@@ -222,7 +222,7 @@ impl ProvidersClient {
                         });
                         anyhow::bail!("{}: this free model answers only from OpenCode's own client, other clients get HTTP 403 (it was not tried as another product)", crate::store::FREE_LOCKED);
                     }
-                    if status.as_u16() == 402 && crate::usage::credit::has_credit(&resolved.provider) {
+                    if status.as_u16() == 402 && crate::listing::source_of(&resolved.provider.api) == crate::listing::Source::Openrouter {
                         // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
                     }

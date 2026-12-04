@@ -407,7 +407,9 @@ async fn run() -> anyhow::Result<()> {
     }
     // Usage and limits (usage.md): the providers client reports every answer to the hub.
     let usage = usage::UsageHub::open(&paths.data, providers.clone(), settings_arc.clone(), events.clone());
-    usage.refresh_credits_in_background();
+    // The quota endpoints of the providers in use are asked now and then (usage.md section 15.2).
+    usage.quota_tick();
+    usage.start_quota_timer();
     let _ = usage_cell.set(usage.clone());
     // Routes (routes.md): `route::<name>` resolves in the providers, and the loop walks the entries of a turn.
     let route_book = routes::RouteBook::new(settings_arc.clone(), providers.clone());
