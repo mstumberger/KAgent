@@ -32,6 +32,8 @@ pub struct Git {
 #[derive(Debug)]
 pub struct Out {
     pub success: bool,
+    /// The exit code; none when a signal ended git.
+    pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
 }
@@ -85,6 +87,12 @@ impl Git {
             #[cfg(test)]
             program: None,
         }
+    }
+
+    /// Calls of this handle are stopped after `limit` (the merge check's 20 s, section 20.3) instead of 120 s.
+    pub fn with_timeout(mut self, limit: Duration) -> Self {
+        self.timeout = limit;
+        self
     }
 
     #[cfg(test)]
@@ -170,7 +178,7 @@ impl Git {
             (a.join().unwrap_or_default(), b.join().unwrap_or_default(), status)
         });
         let status = status.ok_or_else(|| format!("git {sub} did not end in {} s and was stopped", self.timeout.as_secs()))?;
-        Ok(Out { success: status.success(), stdout: String::from_utf8_lossy(&out).to_string(), stderr: String::from_utf8_lossy(&err).trim().to_string() })
+        Ok(Out { success: status.success(), code: status.code(), stdout: String::from_utf8_lossy(&out).to_string(), stderr: String::from_utf8_lossy(&err).trim().to_string() })
     }
 
     /// The trimmed output of a call that must succeed.
@@ -280,7 +288,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workflow");
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".rs") || matches!(name.as_str(), "gitrun.rs" | "git.rs" | "worktree_tests.rs") {
+            if !name.ends_with(".rs") || matches!(name.as_str(), "gitrun.rs" | "git.rs" | "worktree_tests.rs" | "conflict_tests.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(entry.path()).unwrap();

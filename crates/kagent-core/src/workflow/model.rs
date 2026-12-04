@@ -550,6 +550,9 @@ pub struct Run {
     /// The branches of the run in stack order, written when the run ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stack: Vec<StackEntry>,
+    /// Which task branches would not merge cleanly (workflows.md section 20): facts, nothing was merged.
+    #[serde(default, skip_serializing_if = "super::conflict::Conflicts::is_empty")]
+    pub conflicts: super::conflict::Conflicts,
     /// What every worker of the run used, the planner's too (workflows.md section 14).
     #[serde(default)]
     pub usage: Totals,

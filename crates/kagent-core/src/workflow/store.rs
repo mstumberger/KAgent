@@ -108,6 +108,7 @@ mod tests {
             parked_until: None,
             base: None,
             stack: Vec::new(),
+            conflicts: Default::default(),
             usage: Default::default(),
             planner_usage: Default::default(),
             pending_checks: Vec::new(),

@@ -6,6 +6,9 @@ pub mod budget;
 pub mod budget_view;
 pub mod checks;
 pub mod class;
+pub mod conflict;
+#[cfg(test)]
+mod conflict_tests;
 mod coder;
 mod count;
 mod control;
