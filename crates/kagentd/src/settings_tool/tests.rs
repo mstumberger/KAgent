@@ -440,3 +440,6 @@ async fn the_media_budgets_and_prices_are_changed_on_the_screen_only() {
     assert_eq!(h.settings(), before, "and nothing changed");
     assert!(keys::is_protected("media.budgets.USD.month") && keys::is_protected("media"));
 }
+
+#[path = "tests_checks.rs"]
+mod checks;

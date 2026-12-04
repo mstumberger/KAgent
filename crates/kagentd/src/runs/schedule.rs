@@ -112,7 +112,7 @@ impl WorkflowStarter for Starter {
             return Ok(Started::Skipped(format!("{} of this schedule is still going ({})", going.id, going.state.word())));
         }
         let project = crate::project_api::check(&job.project).await.map_err(|HttpError(_, _, m)| m)?.to_string_lossy().to_string();
-        let run = self.runs.engine.start_run(StartRequest { workflow: job.name.clone(), project, goal: task.what.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: Some(task.id.clone()) }).await.map_err(|e| chars(&e.to_string(), 400).to_string())?;
+        let run = self.runs.engine.start_run(StartRequest { workflow: job.name.clone(), project, goal: task.what.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: Some(task.id.clone()), attended: false }).await.map_err(|e| chars(&e.to_string(), 400).to_string())?;
         Ok(Started::Run(run.id))
     }
 }

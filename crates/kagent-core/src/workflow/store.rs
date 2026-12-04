@@ -110,6 +110,7 @@ mod tests {
             stack: Vec::new(),
             usage: Default::default(),
             planner_usage: Default::default(),
+            pending_checks: Vec::new(),
             created_at: now,
             updated_at: now,
         };

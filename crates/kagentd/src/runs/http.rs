@@ -35,7 +35,7 @@ fn shape(what: &str, e: serde_json::Error) -> HttpError {
 /// The list row of a run.
 pub fn summary(run: &Run) -> Value {
     let (done, total) = run.counts();
-    let needs_owner = run.state == kagent_core::workflow::RunState::AwaitingApproval
+    let needs_owner = matches!(run.state, kagent_core::workflow::RunState::AwaitingApproval | kagent_core::workflow::RunState::AwaitingChecks)
         || run.tasks.iter().any(|t| t.state == kagent_core::workflow::TaskState::NeedsOwner)
         || run.questions.iter().any(|q| q.state == kagent_core::workflow::model::QuestionState::Escalated);
     json!({"id": run.id, "title": run.title, "workflow": run.workflow, "project": run.project, "state": run.state, "reason": run.reason,
@@ -46,7 +46,7 @@ pub fn workflows_json(runs: &Runs, tasks: &crate::tasks::TaskStore) -> Value {
     let (defs, invalid) = runs.workflows();
     let rows: Vec<Value> = defs
         .iter()
-        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "schedule": runs.schedule_summary(tasks, &d.name)}))
+        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "checks": d.checks, "schedule": runs.schedule_summary(tasks, &d.name)}))
         .collect();
     json!({"workflows": rows, "invalid": invalid, "workers": runs.workers()})
 }
@@ -70,11 +70,12 @@ pub struct StartBody {
     pub session: Option<String>,
 }
 
-/// `POST /api/runs`: the folder is checked like any project (sidebar.md section 3).
-pub async fn start(engine: &Arc<Engine>, body: &Value) -> Result<Run, HttpError> {
+/// `POST /api/runs`: the folder is checked like any project (sidebar.md section 3). `attended`: the owner can be shown the card of
+/// check commands that are not approved yet (the board); Telegram cannot (workflows.md section 16.3).
+pub async fn start(engine: &Arc<Engine>, body: &Value, attended: bool) -> Result<Run, HttpError> {
     let b: StartBody = serde_json::from_value(body.clone()).map_err(|e| shape("a run is {workflow, project, goal, ticket?, models?, session?}", e))?;
     let project = crate::project_api::check(&b.project).await?.to_string_lossy().to_string();
-    Ok(engine.start_run(StartRequest { workflow: b.workflow, project, goal: b.goal, origin_session: b.session, ticket: b.ticket, models: b.models, schedule: None }).await?)
+    Ok(engine.start_run(StartRequest { workflow: b.workflow, project, goal: b.goal, origin_session: b.session, ticket: b.ticket, models: b.models, schedule: None, attended }).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,7 +159,7 @@ pub async fn list(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<Strin
 }
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let run = start(&st.runs.engine, &body).await?;
+    let run = start(&st.runs.engine, &body, true).await?;
     Ok(redacted(&st, StatusCode::CREATED, run_json(&run)))
 }
 

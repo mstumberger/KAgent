@@ -203,3 +203,19 @@ fn the_files_of_the_mcp_servers_are_protected_and_their_values_are_a_credential(
     assert!(credential_command(&format!("cat {}/mcp.secret", f.config), None));
     assert!(!is_credential(&format!("{}/mcp.json", f.config)), "the list of servers is readable: it holds no value");
 }
+
+/// workflows.md section 16.3: the owner's approvals of check commands decide what the engine runs unattended; the agent may not write
+/// them without a card, in any written form. They hold no value, so they stay readable.
+#[test]
+fn the_approvals_of_check_commands_are_protected() {
+    let f = files();
+    let path = format!("{}/check-approvals.json", f.config);
+    for p in [path.clone(), format!("{}/../kagent/check-approvals.json", f.config), format!("{}/./check-approvals.json", f.config)] {
+        assert!(is_protected(&p), "{p}");
+    }
+    for cmd in [format!("echo '{{}}' > {path}"), format!("cp /tmp/x.json {path}"), format!("cd {} && tee check-approvals.json", f.config), format!("rm {path}"), format!("sed -i s/a/b/ {path}")] {
+        assert!(protected_command(&cmd, None), "{cmd}");
+    }
+    assert!(!is_credential(&path));
+    assert!(!is_protected("/tmp/project/.kagent/check-approvals.json"), "a file of that name in a project is nothing: it is never read");
+}

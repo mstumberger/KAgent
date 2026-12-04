@@ -112,16 +112,16 @@ async fn the_routes_check_their_bodies_and_answer_with_a_status_that_says_why() 
     std::fs::create_dir_all(&project).unwrap();
     let p = project.to_string_lossy().to_string();
     // A body: the fields, no others; a folder that exists; a workflow that is known.
-    assert_eq!(refused(http::start(&engine, &json!({"workflow": "plan-only", "project": p})).await).0, StatusCode::BAD_REQUEST);
-    let extra = refused(http::start(&engine, &json!({"workflow": "plan-only", "project": p, "goal": "g", "autoApprove": true})).await);
+    assert_eq!(refused(http::start(&engine, &json!({"workflow": "plan-only", "project": p}), true).await).0, StatusCode::BAD_REQUEST);
+    let extra = refused(http::start(&engine, &json!({"workflow": "plan-only", "project": p, "goal": "g", "autoApprove": true}), true).await);
     assert!(extra.0 == StatusCode::BAD_REQUEST && extra.2.contains("unknown field `autoApprove`"), "{}", extra.2);
-    assert_eq!(refused(http::start(&engine, &json!({"workflow": "plan-only", "project": "/no/such/folder", "goal": "g"})).await).0, StatusCode::BAD_REQUEST);
-    let unknown = refused(http::start(&engine, &json!({"workflow": "nope", "project": p, "goal": "g"})).await);
+    assert_eq!(refused(http::start(&engine, &json!({"workflow": "plan-only", "project": "/no/such/folder", "goal": "g"}), true).await).0, StatusCode::BAD_REQUEST);
+    let unknown = refused(http::start(&engine, &json!({"workflow": "nope", "project": p, "goal": "g"}), true).await);
     assert!(unknown.0 == StatusCode::BAD_REQUEST && unknown.2.contains("workflow 'nope'"), "{}", unknown.2);
-    assert_eq!(refused(http::start(&engine, &json!({"workflow": "plan-only", "project": p, "goal": "g", "models": {"reviewer": "a::b"}})).await).0, StatusCode::BAD_REQUEST, "no reviewer step to give a model");
+    assert_eq!(refused(http::start(&engine, &json!({"workflow": "plan-only", "project": p, "goal": "g", "models": {"reviewer": "a::b"}}), true).await).0, StatusCode::BAD_REQUEST, "no reviewer step to give a model");
 
     // A run: it starts, its planner has no model here and fails, the row says so.
-    let run = http::start(&engine, &json!({"workflow": "plan-only", "project": p, "goal": "plan the thing\nwith details", "models": {"planner": "fake::other"}})).await.unwrap();
+    let run = http::start(&engine, &json!({"workflow": "plan-only", "project": p, "goal": "plan the thing\nwith details", "models": {"planner": "fake::other"}}), true).await.unwrap();
     assert!(run.id.starts_with("run_") && run.title == "plan the thing" && run.definition.step(kagent_core::workflow::Role::Planner).unwrap().model.as_deref() == Some("fake::other"));
     for _ in 0..200 {
         if engine.get(&run.id).unwrap().state == RunState::Failed {
@@ -205,6 +205,7 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         stack: vec![],
         usage: Default::default(),
         planner_usage: Default::default(),
+            pending_checks: Vec::new(),
         created_at: now,
         updated_at: now,
     }

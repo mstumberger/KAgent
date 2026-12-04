@@ -259,3 +259,19 @@ async fn the_limit_of_active_runs_applies_to_a_scheduled_run() {
         let _ = runs.engine.stop_run(&r.id).await;
     }
 }
+
+/// workflows.md section 16.3: a schedule cannot be shown the card of check commands that are not approved: nothing starts.
+#[tokio::test]
+async fn a_scheduled_run_with_check_commands_not_approved_does_not_start() {
+    let (runs, dir) = rig().await;
+    let tasks = store(dir.path());
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(dir.path().join("workflows")).unwrap();
+    let text = "name: chk\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: subagent, profile: implementer}\nchecks:\n  - name: unit\n    argv: [make, test]\n";
+    std::fs::write(dir.path().join("workflows/chk.yaml"), text).unwrap();
+    runs.put_schedule(&tasks, "chk", &body(&project)).await.unwrap();
+    let (status, result) = go(&runner(&tasks, &runs), &tasks, "chk").await;
+    assert!(status == RunStatus::Failed && result.contains("not approved for this project"), "{result}");
+    assert!(runs.engine.list(None).is_empty(), "no run was made");
+}
