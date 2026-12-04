@@ -239,6 +239,8 @@ mod tests {
             rule_key: String::new(),
             preview: None,
             agent: Some(kagent_core::permission::AgentAsk { name: "claude-code".into(), reason: "x".into(), token_id: String::new(), proposal_id: String::new() }),
+            root_action: false,
+            voice_ok: false,
         };
         // A card of another origin is answered only once it was said, so a plain yes answers it; its summary is never the action word.
         assert!(!strong(&agent_card) && action_of(&agent_card).is_empty());

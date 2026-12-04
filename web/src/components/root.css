@@ -1,0 +1,65 @@
+/* A root action in the chat: the progress of an update or upgrade, and the root card's banner.
+   The tokens are those of index.css. */
+.root-progress {
+  margin: 6px 20px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--panel);
+  min-width: 0;
+}
+.root-progress.done {
+  border-color: var(--border, var(--panel2));
+}
+.root-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.root-progress-badge,
+.root-banner-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  color: var(--danger);
+  background: var(--panel2);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.root-progress-phase {
+  font-weight: 600;
+}
+.root-progress-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.root-progress-lines {
+  margin: 6px 0 0;
+  font-size: 12px;
+  max-height: 9.5em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.root-progress-said {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.root-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.root-banner-destructive {
+  color: var(--danger);
+  font-weight: 600;
+}
+.approval-preview {
+  overflow-wrap: anywhere;
+}

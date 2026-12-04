@@ -243,6 +243,10 @@ pub enum AgentEvent {
         output: String,
         duration_ms: u64,
     },
+    /// A line of a long root operation (an update or upgrade, priv-ops.md section 6.5). `text` is the package manager's
+    /// output: untrusted, shown escaped. `phase` `done` ends it.
+    #[serde(rename_all = "camelCase")]
+    ToolProgress { session_id: String, call_id: String, text: String, phase: String, stoppable: bool },
     #[serde(rename_all = "camelCase")]
     ApprovalRequested(crate::permission::ApprovalRequest),
     #[serde(rename_all = "camelCase")]

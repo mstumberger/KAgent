@@ -329,6 +329,8 @@ mod tests {
             rule_key: String::new(),
             preview: None,
             agent: Some(AgentAsk { name: "claude-code".into(), reason: "the service hangs".into(), token_id: String::new(), proposal_id: String::new() }),
+            root_action: false,
+            voice_ok: false,
         };
         assert_eq!(plain_summary(&r), "restart nginx");
         r.agent = None;

@@ -73,6 +73,11 @@ impl Agent {
         assessment
     }
 
+    /// The session is a subagent's (or a workflow worker's).
+    pub(crate) fn is_child(&self, session_id: &str) -> bool {
+        self.children.get(session_id).is_some()
+    }
+
     /// The refusal of a restricted session, when there is one (read after `tool_enabled`).
     pub(crate) fn child_refusal(&self, session_id: &str, tool: &str, call: &CallAssessment) -> Option<String> {
         self.children.refusal(session_id, tool, call)

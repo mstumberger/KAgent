@@ -4,6 +4,7 @@
 import PlanCard from "./PlanCard";
 import type { ApprovalRequest } from "../api";
 import { decideApproval, useStore } from "../store";
+import "./root.css";
 
 export default function Approvals() {
   const s = useStore();
@@ -52,6 +53,13 @@ function ToolCard({ a }: { a: ApprovalRequest }) {
         {a.privileged && <span className="risk risk-critical">root</span>}
       </div>
       <div className="approval-reason">{a.reason}</div>
+      {a.rootAction && (
+        <div className="root-banner" role="note">
+          <span className="root-banner-badge">runs as root</span>
+          <span>Asks every time; never remembered.</span>
+          <span>{a.voiceOk ? "You may also say \"confirm\" out loud." : "Confirm here: a spoken yes does not answer this card."}</span>
+        </div>
+      )}
       {a.preview && <pre className="approval-preview">{a.preview}</pre>}
       <div className="approval-actions">
         <button className="primary" onClick={() => void decideApproval(a.requestId, "allowOnce")}>
