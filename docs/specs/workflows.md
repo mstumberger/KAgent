@@ -1419,3 +1419,12 @@ tasks that conflict has the facts in `run.conflicts`, the report and `workflow_s
 
 Any merge or resolution; a check of a dependent task with two branch parents merged together (13.6: KAgent never merges them); semantic conflicts
 (the check finds textual ones only: two branches that merge cleanly can still break each other); a check against a remote branch; `gc` or `prune`.
+
+## 21. A provider rule per project (H8, v0.0.3, security work)
+
+The rule that says which providers may receive a project's content is `routes.md` section 12. For runs: every request of the planner,
+the workers and their children carries the run's project (`routes.md` 12.3); the planner, the reviewer and the default implementer are
+checked when a run starts, each task's workers at the plan gate (a refused worker is shown with its reason before approval, and approval
+is refused while one is), "Continue with another model" checks its model, and the checks run again when each worker starts
+(`routes.md` 12.7). A coder worker is refused under a rule other than `any` unless the rule allows that profile explicitly: its tool
+talks to its own provider, which KAgent cannot filter. The report names the rule and the tasks it refused.

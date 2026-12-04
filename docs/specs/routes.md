@@ -171,3 +171,181 @@ Web: the chooser's Routes group, the Routes card, the Credentials dialog (the ru
 
 `spread`; routes for the live model; per-role routes for workers (workers pick a model through the profile's `model`, which may be
 a route); a credential's own base URL or headers; a route inside a route; storing the record of a walk.
+
+## 12. A provider rule per project (H8, v0.0.3, security work)
+
+The owner says, per project, which providers may receive that project's content. Without a rule nothing changes: a project with
+no rule, or with the rule `any`, sends where it sends today. The rule is enforced where a request is resolved and sent (the provider
+layer), not only in the pickers, and it fails closed: a request that carries a project and whose provider the rule does not allow is
+**not sent**, and the turn, the worker or the helper ends with one sentence that names the project, the provider and the rule.
+
+### 12.1 What it protects against, and what it does not (threat model)
+
+Protects against: project content leaving to a provider the owner did not choose for it, by any of the ways KAgent itself picks a
+provider: the Brain's first choice, a fallback, a rotation to the next entry of a route (section 3), a worker of a workflow run and its
+second worker of a class (`workflows.md` section 19), "Continue with another model" (`workflows.md` section 17.6), a subagent, and the
+helper requests of a conversation (compaction, its title, the description of an image, the embedding of a memory search made in its
+turn).
+
+Does **not** protect against (said on the page, not only here):
+
+- **A coding agent** (Claude Code, Codex, OpenCode, Antigravity; `coders.md`) talks to its own provider with its own credentials, outside
+  KAgent's provider layer: KAgent cannot see or filter that traffic. Under a rule other than `any` a coder is therefore **refused** (at the
+  plan gate, at the run's start and when its process would start) unless the rule names that coder profile with an explicit allow and
+  the owner's own words for where it sends the project (12.2). The default is refused.
+- **Tools that send content elsewhere are not providers**: `web_search` sends its query to the search engine, `web_fetch` sends a URL
+  to a site, an MCP server at an address receives the arguments of its tool calls, Telegram receives the messages a conversation
+  echoes there, the media tools (`create_image`, `create_audio`, `transcribe`) send their prompt or file to the media provider, the live
+  voice model gets what is said on its socket. The rule does not block them in this version: the page lists them as "not covered by
+  this rule" with what each sends. A rule that claims more than it enforces is worse than a narrow one. The plan's sketch for H8 says
+  the same ("tool calls that reach the network are outside it").
+- **The memory store** is the owner's, not a project's: a memory saved during a project's turn is embedded later, in the background,
+  with no project (12.5). The search of memory inside a project's turn is covered.
+- A provider the rule allows that misbehaves (keeps or trains on what it gets): the rule chooses providers, it does not judge them.
+- Content the owner pastes into a conversation that has no project: such a conversation carries none (12.3).
+- What was sent before a rule was set or before a conversation moved into a project stays sent.
+
+### 12.2 The rule (`settings.projectRules`)
+
+```json
+{"projectRules": {"rules": {
+  "/home/o/work/acme": {"mode": "localOnly"},
+  "/home/o/work/beta": {"mode": "allow", "providers": ["ollama", "anthropic#work"],
+                         "coders": [{"profile": "claude-edit", "sendsTo": "Anthropic, the work account"}]}}}}
+```
+
+| Field | Meaning |
+|---|---|
+| key | the project's folder, absolute. It is made **canonical when it is saved** (symlinks resolved, `.` and `..` gone); a folder that does not exist is refused |
+| `mode` | `any` (no restriction, the default for a project without a rule), `localOnly` (providers whose address is local, 12.4) or `allow` (the providers listed) |
+| `providers` | for `allow`: provider ids (`ollama`), each allowing that provider with any of its keys, or `<providerId>#<credential>` (section 4), allowing only that named key. An id that names no provider allows nothing. Empty: nothing is allowed |
+| `coders` | `[{profile, sendsTo}]`: a coder profile (`coders.md` section 3) the owner allows for this project, and in `sendsTo` (1 to 200 characters, required) where he says it sends the project. Read under `localOnly` and `allow`; under `any` nothing is refused |
+
+At most 100 rules, 32 providers and 16 coders a rule; a profile twice is refused. The section is typed (`deny_unknown_fields`,
+`rename_all = "camelCase"`). `{"projectRules": {"rules": {"<folder>": null}}}` removes a rule.
+
+**Protected**: `projectRules` is in the protected keys (`settings_tool/keys.rs`): the `settings` tool refuses to set, widen or remove a
+rule; the agent API and its MCP server have no route that writes settings and refuse the `settings` tool (`agent-integration.md`);
+`settings.json` is a protected file for the file tools (token-guard.md). The owner sets the rule on the screen (12.8).
+
+### 12.3 What carries a project
+
+A request carries the project of the **folder of the session it is made for** (`SessionMeta.project`, `sidebar.md` section 4):
+
+- **A conversation bound to a project** (the sidebar's projects, `PUT /api/sessions/:id/project`, a new conversation made in a
+  project): every request of its turns. The folder is read **before each request**: when the owner moves the conversation, the rule of
+  the new folder applies from the next request (and none when it is taken out of its project). What was already sent stays sent.
+- **A subagent**: its session has the folder of the session that started it (`agents.md`), so its requests carry the same project.
+- **A workflow run**: the run's session has the run's project folder; the planner, every worker and their children carry it, a worker
+  in its own worktree too (the worktree is `<project>/.kagent/worktrees/...`, a folder under the project, 12.4).
+- **A coder run** carries the folder it is started in.
+- **A conversation with no project** carries none and is not restricted. The page says so: "applies to runs and conversations of this
+  project".
+
+How it reaches the provider layer: the turn of a session runs inside a task-local scope (`kagent_core::model::CALL_PROJECT`, beside
+`CALL_SOURCE`); the loop sets it again around every model request from the folder read then, and the helpers that run outside a turn
+(the title, a compaction by hand) set it from their session. When both a turn's scope and a request's scope exist, the request's wins.
+
+The **agent cannot move a conversation out of a project with a rule**: the `sessions` tool's `move` is refused when the conversation's
+folder has a rule other than `any` ("... is under the provider rule of project acme: the owner moves it on the sidebar"). The owner can.
+
+### 12.4 Which rule applies, and what "local" means
+
+- The folder of the request is made canonical (a folder that no longer exists is normalized lexically) and compared with each rule's
+  folder: the same folder **or a folder under it** (by whole path components: `/w/acme-old` is not under `/w/acme`). When several rules
+  contain it, the deepest one applies (the owner's explicit rule for a subfolder). So a symlink to the project, a path with `..` and a
+  subfolder all get the project's rule.
+- **Local** is the existing rule `kagent_providers::is_local_url` (`chooser.md` section 2), the one function for it: the provider's base
+  URL is a loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) or link-local IP literal, or `localhost`. A host name that needs a
+  lookup is not local. A private address counts as local: an Ollama on the owner's network is allowed under `localOnly`.
+- The project's name in a sentence is the last component of the rule's folder.
+
+### 12.5 Where it is enforced (every path that sends to a provider)
+
+The one check is `ProviderStore::project_refusal(project, resolved model)` in `kagent-providers`; the daemon installs the source of the
+rules (`set_rule_source`), as it installs the route source. When the rules cannot be read, every request that carries a project is
+refused ("the project rules cannot be read"); a request with no project is not affected.
+
+| Path | How |
+|---|---|
+| The Brain's turn (chat, voice pipeline, a task, a Telegram turn) | `ProvidersClient::complete` refuses before the request is built or sent; the walk (12.6) never picks a refused entry |
+| A fallback or a rotation (section 3) | the walk leaves out every entry the rule refuses, with the reason in the record; with nothing allowed left the turn ends with the sentence, never with a refused entry |
+| A subagent | its requests carry the parent's folder; `start_child` refuses a model the rule refuses before the child exists |
+| A workflow's planner and subagent workers | as a subagent; also refused at the run's start and at the plan gate (12.7) |
+| H6's second worker, H4's "Continue with another model" | refused at the plan gate (approve) and at the decision; then at start |
+| A coder (a worker or `coder_run`) | refused unless explicitly allowed (12.1): in `Agent::start_coder` and again where the daemon starts the process |
+| Compaction (in a turn, and by hand) | the summary request carries the session's folder |
+| The title of a conversation | the title request carries the session's folder |
+| The vision model (`visionModel` describes an image) | the request carries the session's folder |
+| OCR `textFirst` (`ocr.md`) | local OCR; its text goes into the turn's own request, which is covered |
+| Memory search inside a turn | the embedding of the query carries the turn's project; a refused embedder is not asked and the keyword hits stand |
+| Memory vectors made in the background | **not covered** (the store is not a project's, 12.1) |
+| `web_search`, `web_fetch`, MCP at an address, Telegram, media tools, the live voice model | **not covered** (12.1) |
+| Training's teacher model (`training.md`) | carries no project (a skill, not a project); not covered |
+| The provider's Test button on the Models page | the owner's own request, no project |
+
+The sentence, the end of the turn (the existing "No answer: ..." block with Try again and Choose another model):
+
+- `not sent: project acme allows only local providers; gemini-2.5-flash is at Gemini (https://generativelanguage.googleapis.com/v1beta)`
+- `not sent: project beta allows only Ollama, Anthropic (work); gpt-5 is at OpenAI (https://api.openai.com/v1)`
+- for a coder: `not started: project acme allows only local providers; the coding agent claude-edit talks to its own provider and the rule does not allow it`
+
+No key, not even a credential's key, is ever in a sentence; a credential is named by its name.
+
+### 12.6 The walk under a rule (section 3)
+
+`WalkAsk` carries the turn's project. An entry the rule refuses is **left out** with the state `not allowed` and the reason in the
+record ("skipped gpt-5 (OpenAI): not allowed by project beta's rule"). When the first candidate was left out for the rule, the owner
+gets the notice of item 4 ("... is not allowed by project beta's rule - answering with ..."). When no entry is left and one of them was
+left out for the rule, the turn ends **before any request** with the sentence of 12.5 for the first refused entry; it never falls
+through to a refused entry (the old "static reason, the request goes to the Brain's own ref" of item 6 does not apply to it). The queue
+holds allowed entries only, so the move to the next entry (item 5) cannot leave the rule. Should the rule change during a turn, the
+provider layer still refuses the next request.
+
+### 12.7 Workflows
+
+- **At the start of a run** (`POST /api/runs`, a schedule, the Brain's `workflow_run`): the planner, the reviewer and the implementer of
+  the default class are checked against the project's rule (their model: the step's or the run's `models`, else the profile's, else the
+  chat model; a route is allowed when one of its entries is). A refused one refuses the start with the sentence.
+- **At the plan gate**: the run's view has `providerRule: {text, refused: [{task, role, worker, why}]}`; the approval card shows each
+  refused worker with its reason before approval, and `approve` is refused (409) while a task's worker (its class's implementer, the
+  reviewer) is refused. The owner changes the class, edits the plan or the rule.
+- **"Continue with another model"** checks the new model: a refused one is a 400 with the sentence.
+- **When a worker starts** the checks run again (`start_child`, `start_coder`): a rule set during a run applies to the next worker.
+- **The report** of a run says which rule applied: "Provider rule: project acme allows only local providers; every request of this run
+  went through it (a request it refuses is not sent)" and lists each task whose worker was refused by it, with the sentence. A run in a
+  project without a rule has no such line.
+
+### 12.8 The page (Settings -> Projects: provider rules)
+
+A section of Settings, after Desktop (where the project roots are): the projects (the roots' folders and every folder that has a rule)
+in a select, then for the chosen folder:
+
+- the three modes as a radio group: Any provider (no rule), Local providers only, Only the providers below;
+- the providers as a checklist with each one's address and a "local" mark, and the named credentials of each as checks under it;
+- the coder profiles, each with "Allowed for this project" and the required "It sends this project to" field; unchecked is refused;
+- "Not covered by this rule" (12.1): web search and fetch (the query, the URL), MCP servers at an address (tool arguments), Telegram (the
+  messages), the media tools (prompts and files), the live voice model, the memory store's vectors, coding agents not allowed above;
+- "Refused now": the Brain's current model and the workflow definitions whose workers would be refused, each with the sentence;
+- the line "Applies to runs and conversations of this project; a conversation with no project is not restricted. What was sent before
+  stays sent."
+
+`GET /api/project-rules/view?folder=` gives the page what it needs (`{folder, rule, providers: [{id, name, baseUrl, local,
+credentials, allowed}], coders: [{profile, tool, allowed, sendsTo}], notCovered: [{what, sends}], refusedNow: {brain, workflows: [{name,
+refused}]}}`); the rule is written with `PUT /api/settings {"projectRules": {...}}` (owner only).
+
+### 12.9 Tests
+
+Fake providers on loopback that record every request body: one at a loopback address (local) and one at a name that needs a lookup,
+resolved by the test's HTTP client to loopback (not local by the rule, reachable by the test). For each path of 12.5 that is enforced,
+a request under a rule reaches only the allowed fake and the refused fake records **nothing** (its count and its bodies); fallback and
+rotation skip and end as 12.6 says; `any` changes nothing (the existing tests are unchanged); a conversation moved into a project
+mid-way; the coder refusal and the explicit allow; the protected key through the `settings` tool, the agent API, MCP and a file write;
+the canonical key (a symlink, `..` and a subfolder get the project's rule; a sibling with a common prefix does not). Web: the page, the
+plan gate's refused worker and the chat's refusal block, dark, light and narrow.
+
+### 12.10 Not built
+
+Rules per file or per folder inside a project beyond the deepest-rule match; redaction; blocking `web_search`, `web_fetch`, MCP,
+Telegram or the media tools under a rule; a rule for the memory store; a rule that follows content copied out of a project into another
+conversation; a default rule other than `any` (the owner's decision 9: a default of local only would stop every current project).
