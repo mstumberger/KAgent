@@ -260,6 +260,6 @@ async fn the_tool_reads_rules_and_runs_a_backtest_but_cannot_write_a_rule() {
     assert!(tool.contract().read_only);
     let schema = tool.contract().input_schema.to_string();
     let actions: Vec<String> = tool.contract().input_schema["properties"]["action"]["enum"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
-    assert_eq!(actions, ["watchlist", "events", "quote", "history", "rules", "backtest"]);
+    assert_eq!(actions, ["watchlist", "events", "quote", "history", "rules", "holdings", "backtest"]);
     assert!(!schema.contains("\"enabled\"") && !schema.contains("create") && !schema.contains("delete"), "{schema}");
 }

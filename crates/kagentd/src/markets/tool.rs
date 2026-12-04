@@ -22,9 +22,9 @@ impl MarketTool {
     pub fn new(cell: MarketCell) -> Self {
         let contract = ToolContract::read_only(
             "market",
-            "The owner's market watch, read from what KAgent already stored (it fetches nothing and trades nothing): `watchlist` (the assets with their last price, change and whether the quote is delayed), `events` (the latest news events with their urgency and why; optional `asset`, `hours`, `limit`), `quote` (one asset's last price, `asset` required) and `history` (daily closes of an asset over `days`, with the plain numbers: first and last close, high and low), `rules` (the owner's own price rules with their state, last fired and current reading; you can read them, never create, change or switch one: the owner does that on the Markets page) and `backtest` (what a rule would have done on the stored daily history, as counts and distributions with fees not modelled; give `rule_id` of a stored rule or `rule_text` like 'ETH drawdown 20% 90d'; nothing is saved). Use it for 'what happened to Nvidia today?' or 'anything I should know about my coins?'. Answer from what it says and name its sources. It gives facts and numbers, never a forecast or advice, and you must not add either.",
+            "The owner's market watch, read from what KAgent already stored (it fetches nothing and trades nothing): `watchlist` (the assets with their last price, change and whether the quote is delayed), `events` (the latest news events with their urgency and why; optional `asset`, `hours`, `limit`), `quote` (one asset's last price, `asset` required) and `history` (daily closes of an asset over `days`, with the plain numbers: first and last close, high and low), `rules` (the owner's own price rules with their state, last fired and current reading; you can read them, never create, change or switch one: the owner does that on the Markets page) `holdings` (what the owner typed in that he holds: quantity, average price, cost, value now, gain, day change and his stop, each with the age of its price, and a total per currency; read only, you can never add, change or delete one: the owner does that on the Markets page; call it only when his question needs his holdings) and `backtest` (what a rule would have done on the stored daily history, as counts and distributions with fees not modelled; give `rule_id` of a stored rule or `rule_text` like 'ETH drawdown 20% 90d'; nothing is saved). Use it for 'what happened to Nvidia today?' or 'anything I should know about my coins?'. Answer from what it says and name its sources. It gives facts and numbers, never a forecast or advice, and you must not add either.",
             json!({"type":"object","required":["action"],"properties":{
-                "action":{"type":"string","enum":["watchlist","events","quote","history","rules","backtest"]},
+                "action":{"type":"string","enum":["watchlist","events","quote","history","rules","holdings","backtest"]},
                 "asset":{"type":"string","description":"A ticker of the watchlist, for events (filter), quote and history."},
                 "hours":{"type":"integer","description":"events: how far back, 1 to 168, default 48."},
                 "days":{"type":"integer","description":"history: how many days, 2 to 365, default 30."},
@@ -97,11 +97,12 @@ pub fn describe(m: &Markets, input: &Value) -> Result<String, String> {
             Ok(seal(&format!("{}{when}, from {}.", texts::row_line(&row), if row.source.is_empty() { "no source yet" } else { &row.source }), "the last quote the price source gave"))
         }
         "rules" => Ok(m.rules_text()),
+        "holdings" => Ok(m.holdings_text()),
         "backtest" => {
             let rule = m.rule_to_try(input.get("rule_id").and_then(Value::as_str).filter(|s| !s.is_empty()), None, input.get("rule_text").and_then(Value::as_str).filter(|s| !s.trim().is_empty()))?;
             Ok(super::context::backtest_text(&m.backtest_rule(&rule)?, &rule.name))
         }
-        _ => Err("action: watchlist, events, quote, history, rules or backtest".into()),
+        _ => Err("action: watchlist, events, quote, history, rules, holdings or backtest".into()),
     }
 }
 
@@ -115,6 +116,7 @@ impl Tool for MarketTool {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("watchlist");
         let cloud = self.cell.get().and_then(|m| m.env.get().and_then(|e| e.brain_cloud()));
         let summary = match &cloud {
+            Some(provider) if action == "holdings" => format!("read your holdings (what you hold, what it cost, what it is worth now): all of it goes to {provider}, a cloud model"),
             Some(provider) => format!("read your market watch ({action}): your watchlist and its prices go to {provider}, a cloud model"),
             None => format!("read your market watch ({action})"),
         };

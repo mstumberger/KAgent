@@ -827,6 +827,12 @@ their own; the section is protected, so the `settings` tool cannot touch it).
 | PUT `/api/markets/rules/:id/enabled` | `{enabled}` | the rule; switching on a rule already true does not fire it |
 | DELETE `/api/markets/rules/:id` | | 204 |
 | POST `/api/markets/rules/backtest` | `{ruleId}` or `{rule: {...fields}}` or `{text}` | `{ok, name, rule, words, ticker, firstDay, lastDay, candles, skipped, evaluated, fires, fireList, horizons: [{days, n, missing, higher, lower, equal, tooFew, changes, dist}], worstDrawdown20, notes, series, limits, text}`; saves nothing; 400 with a sentence (no history, not on the watchlist) |
+| GET `/api/markets/holdings` | | `{positions: [{ticker, name, class, currency, onWatchlist, quantity, avgPrice, cost, stop, lots: [{id, quantity, price, date, note}], price, ageSecs, current, delayed, note, value, gain, gainPct, dayChange, dayChangePct, stopDistancePct}], totals: [{currency, positions, counted, notCounted, cost, value, gain, gainPct, dayChange}], limits}`; every amount is a string, null where there is no current price to give it; owner only (`markets.md` section 14) |
+| POST `/api/markets/holdings` | `{ticker, quantity, price, date?, note?}` (amounts as text) | 201, the position; 400 with the sentence of `markets.md` 14.1 (`quantity is a number above 0 with at most 8 decimals`, `X is not on the watchlist: ...`, `at most 50 lots for one asset`) |
+| PUT `/api/markets/holdings/lots/:id` | the same fields (the ticker may be left out; it may not change) | the position; 404 `no lot 7`; 400 `a lot keeps its asset` |
+| DELETE `/api/markets/holdings/lots/:id` | | 204; the last lot of a position takes its stop with it |
+| PUT `/api/markets/holdings/:ticker/stop` | `{stop}` (a price as text, or null to clear) | the position; 400 `set a stop on a position you hold` or `stop is a number above 0 ...` |
+| DELETE `/api/markets/holdings/:ticker` | | 204, the whole position and its stop; 404 `you hold no X` |
 
 An event is `{id, title, firstTs, lastTs, sources: [{feed, feedName, link, title, ts}], assets, tags, classes, types, opinion, urgency, rule, why, numbers, kind: "news"|"price", alerted, held, told}`.
 
