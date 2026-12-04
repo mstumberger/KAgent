@@ -24,7 +24,6 @@ use crate::skills::SkillHub;
 pub const LOCAL: &str = "custom::m";
 pub const REMOTE: &str = "custom-2::m";
 
-#[allow(dead_code)] // the skills and tickets doors read the rest
 pub struct Doors {
     pub dir: tempfile::TempDir,
     /// The folders, canonical: acme has the rule, beta none.
@@ -33,7 +32,7 @@ pub struct Doors {
     pub settings: Arc<RwLock<Settings>>,
     pub providers: Arc<ProviderStore>,
     pub rules: Arc<ContentRules>,
-    pub memory: Arc<MemoryHub>,
+    pub _memory: Arc<MemoryHub>,
     pub skills: Arc<SkillHub>,
     pub tickets: Arc<crate::tickets::Tickets>,
     pub tools: Vec<Arc<dyn Tool>>,
@@ -84,7 +83,7 @@ pub async fn doors(rule: Value) -> Doors {
     tools.extend(memory.tools());
     tools.push(Arc::new(skills.tool()));
     tools.extend(skills.author_tools());
-    tools.push(Arc::new(crate::tickets::tool::TicketsTool::new(cell)));
+    tools.push(Arc::new(crate::tickets::tool::TicketsTool::new(cell).with_rules(rules.clone())));
     let mut registry = ToolRegistry::new();
     for tool in &tools {
         registry.register(tool.clone());
@@ -111,7 +110,7 @@ pub async fn doors(rule: Value) -> Doors {
         on_rules_changed: None,
     });
     tickets.attach(&agent);
-    Doors { dir, acme, beta, settings, providers, rules, memory, skills, tickets, tools, agent, local, remote, call }
+    Doors { dir, acme, beta, settings, providers, rules, _memory: memory, skills, tickets, tools, agent, local, remote, call }
 }
 
 impl Doors {

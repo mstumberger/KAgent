@@ -366,7 +366,7 @@ async fn run() -> anyhow::Result<()> {
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
     let tickets_cell: tickets::tool::TicketsCell = Default::default();
-    registry.register(Arc::new(tickets::tool::TicketsTool::new(tickets_cell.clone())));
+    registry.register(Arc::new(tickets::tool::TicketsTool::new(tickets_cell.clone()).with_rules(content_rules.clone())));
     // The screen watch (screen-watch.md): the tool finds the watch once it exists.
     let screen_watch_cell: screen_watch::tool::WatchCell = Default::default();
     registry.register(Arc::new(screen_watch::tool::ScreenWatchTool::new(screen_watch_cell.clone())));
