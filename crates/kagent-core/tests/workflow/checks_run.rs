@@ -148,3 +148,27 @@ async fn stop_and_stop_all_kill_a_running_check() {
     let t = w.until_task(&id, "T1", TaskState::Failed).await;
     assert!(t.error.contains("the check \"hangs\" was stopped (Stop all)"), "{}", t.error);
 }
+
+/// Stop all belongs to the agent it is pressed on: another agent in the same process (a second daemon's agent in a test binary)
+/// pressing it does not cut this agent's check.
+#[tokio::test]
+async fn stop_all_of_another_agent_leaves_a_running_check_alone() {
+    let hangs = "  - name: hangs\n    argv: [sh, hang.sh]\n    timeout: 300\n";
+    let (mine, other) = (chk(hangs, 3, false).await, chk(hangs, 3, false).await);
+    let mut ids = Vec::new();
+    for w in [&mine, &other] {
+        script(&w.project, "hang.sh", &with_child(&w.project, "sleep 300"));
+        w.model.script(IMPL, vec![say(REPORT)]);
+        let id = w.start("chk", "build it").await.id;
+        approve(w, &id);
+        ids.push(id);
+    }
+    let (my_pid, other_pid) = (read_pid(&mine.project.join("child.pid")).await, read_pid(&other.project.join("child.pid")).await);
+    other.agent.stop_all().await;
+    gone(other_pid).await;
+    other.until_task(&ids[1], "T1", TaskState::Failed).await;
+    assert!(alive(my_pid), "the other agent's Stop all killed this agent's check");
+    assert_eq!((mine.run(&ids[0]).state, mine.task(&ids[0], "T1").error.as_str()), (RunState::Working, ""), "this agent's check still runs");
+    mine.engine.stop_run(&ids[0]).await.unwrap();
+    gone(my_pid).await;
+}

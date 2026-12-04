@@ -178,7 +178,7 @@ impl Engine {
             }
             let spec = RunSpec { argv, dir, env, timeout: Duration::from_secs(c.timeout as u64) };
             let token = cancel.child_token();
-            let live = super::run::Live::new(token.clone());
+            let live = self.agent.checks.add(token.clone());
             let got = runner.run(spec, token).await;
             drop(live);
             r.outcome = got.outcome.unwrap_or(CheckOutcome::Error);

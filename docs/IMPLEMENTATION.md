@@ -4779,7 +4779,7 @@ Spec first (section 16 with the threat model and what is not protected), then th
   (no classes: one second more asks again) and the sorted variable names; the name and `required` are not in it; (5) **attended** = the board, and a `workflow_run` from a chat or
   voice conversation (the run waits with a card on the page; nothing approves by voice); **unattended** = a schedule, Telegram, a conversation of a task, an alert or Telegram:
   refused at start; (6) a revoked approval found at run time **fails the task** (fail closed; the owner approves again and uses Retry); (7) Stop all reaches a running check through
-  `checks::run::stop_all_checks` (called from `Agent::stop_all`), and a check cut that way fails the task instead of sending it back; (8) a required check that does not pass
+  the agent's own list of running checks (`checks::run::LiveChecks`, held by the `Agent` and cancelled by its `stop_all`; never a process-wide list, so another agent's Stop all cannot reach it), and a check cut that way fails the task instead of sending it back; (8) a required check that does not pass
   makes the round's verdict `changes` with engine-written `must` findings and uses the same round limit, then `needs_owner` (no new loop); (9) all checks run, in order, even after
   a failure (more facts); (10) env names with `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL` or `KAGENT_` are refused (an owner who needs `GITHUB_TOKEN` in a check
   cannot have it: said in the spec); (11) the approval route takes exactly the shown set of hashes; (12) no sandbox: the seam is `CheckRunner`, and the card says "without a sandbox".
