@@ -8,7 +8,7 @@
 .tk-switch button { border: 0; border-radius: 0; background: transparent; padding: 5px 12px; }
 .tk-switch button[aria-pressed="true"] { background: color-mix(in srgb, var(--ice) 18%, transparent); color: var(--ink); }
 .tk-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-.tk-filters input { flex: 1; min-width: 140px; }
+.tk-filters input { flex: 1; min-width: 140px; max-width: 640px; }
 .tk-new { display: flex; gap: 8px; margin-bottom: 12px; }
 .tk-new input { flex: 1; }
 .tk-error { color: var(--bad); font-size: 12.5px; margin: 6px 0; }
@@ -21,7 +21,7 @@
 .tk-fold { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; font-weight: 600; }
 .tk-fold svg { transition: transform 0.12s; }
 .tk-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.tk-quick input { width: 100%; margin-bottom: 6px; }
+.tk-quick input { width: 100%; max-width: 640px; margin-bottom: 6px; }
 
 .tk-item { display: flex; align-items: center; gap: 8px; border: 1px solid var(--rim); border-radius: 8px; background: var(--glass); padding: 6px 10px; margin-bottom: 5px; cursor: pointer; }
 .tk-item:hover { border-color: var(--rim-strong); }

@@ -76,3 +76,17 @@ export function searchSessions(sessions: SessionRow[], query: string, archived =
   if (!q) return [];
   return newestFirst(archived ? sessions : sessions.filter((s) => !s.archived)).filter((s) => (s.title || "New session").toLowerCase().includes(q) || (s.project ?? "").toLowerCase().includes(q));
 }
+
+/** The ids of the rows a list draws, top to bottom: the search's result, or the rows of the open sections and then the Archived group when it is open. */
+export function visibleOrder(searching: boolean, found: SessionRow[], sections: Section[], away: SessionRow[], archiveOpen: boolean): string[] {
+  if (searching) return found.map((s) => s.id);
+  return [...sections.filter((x) => !x.closed).flatMap((x) => x.sessions), ...(archiveOpen ? away : [])].map((s) => s.id);
+}
+
+/** The folders a conversation can be moved to: the projects the daemon knows and the folders conversations already use, by name. */
+export function knownProjects(projects: { path: string; name: string }[] | undefined | null, sessions: SessionRow[]): [string, string][] {
+  const known = new Map<string, string>();
+  for (const p of projects ?? []) known.set(p.path, p.name);
+  for (const x of sessions) if (x.project && !known.has(x.project)) known.set(x.project, folderName(x.project));
+  return [...known].sort((a, b) => a[1].localeCompare(b[1]));
+}

@@ -104,6 +104,18 @@ impl Agent {
         .await
     }
 
+    /// Whether session `id` or one of its subagents has a turn running (what keeps a conversation from being archived, moved by the tool, or deleted).
+    pub async fn family_running(&self, id: &str) -> anyhow::Result<bool> {
+        let mut family = vec![id.to_string()];
+        family.extend(self.store.list().await?.into_iter().filter(|m| m.parent.as_deref() == Some(id)).map(|m| m.id));
+        for sid in family {
+            if self.is_running(&sid).await {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Put session `id` away, or bring it back (shell.md section 5).
     pub async fn set_archived(&self, id: &str, archived: bool) -> anyhow::Result<SessionMeta> {
         self.change_meta(id, |meta| {

@@ -1,6 +1,7 @@
 // "Find models" (local-models.md section 10): search the Hub by name, author or a pasted link, GGUF repositories
 // only, and the token for gated ones. A hit opens the dialog; nothing is downloaded from here.
 import { useState } from "react";
+import Select from "../Select";
 import { Badge, GroupCard, Row } from "../ui";
 import type { Hit } from "./hub-api";
 
@@ -43,10 +44,10 @@ export default function Find({ st, actions }: { st: FindState; actions: FindActi
           }}
         >
           <input type="search" aria-label="Search the Hub" placeholder="qwen3 coder, an author, or https://huggingface.co/author/repo" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as "downloads" | "recent")}>
+          <Select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as "downloads" | "recent")}>
             <option value="downloads">Most downloaded</option>
             <option value="recent">Recently updated</option>
-          </select>
+          </Select>
           <button type="submit" className="primary" disabled={st.loading || q.trim() === ""}>
             Search
           </button>

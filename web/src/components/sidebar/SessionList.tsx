@@ -5,8 +5,11 @@ import type { SessionRow as Row } from "../../settings/subagents/api";
 import { useStore } from "../../store";
 import Icon from "../Icon";
 import SessionRow, { DRAG_TYPE } from "./SessionRow";
+import { moveSelected } from "./bulk";
 import { moveSession } from "./convo";
-import { archivedOf, projectSections, recentSections, searchSessions, type Section } from "./sections";
+import SelectionBar from "./SelectionBar";
+import { clear, extend, listOrder, prune, selectedIds, setOrder } from "./selection";
+import { archivedOf, projectSections, recentSections, searchSessions, visibleOrder, type Section } from "./sections";
 import { createSession, toggleFolder } from "./store";
 import "./convo.css";
 
@@ -90,7 +93,11 @@ function dropProps(section: Section, over: string | null, setOver: (key: string 
       if (!takes(e)) return;
       e.preventDefault();
       setOver(null);
-      void moveSession(e.dataTransfer.getData(DRAG_TYPE), section.kind === "folder" ? (section.path ?? null) : null);
+      const id = e.dataTransfer.getData(DRAG_TYPE);
+      const target = section.kind === "folder" ? (section.path ?? null) : null;
+      // A selected row carries the whole selection (shell.md section 5.1); any other row goes alone.
+      if (selectedIds().length > 1 && selectedIds().includes(id)) void moveSelected(target);
+      else void moveSession(id, target);
     },
   };
 }
@@ -114,29 +121,60 @@ export default function SessionList({ query, archived: inSearch = false }: { que
   );
   const found = useMemo(() => (searching ? searchSessions(sessions, query, inSearch) : []), [sessions, query, searching, inSearch]);
   const away = useMemo(() => archivedOf(sessions), [sessions]);
+  // The rows as drawn, for a Shift range (made from this list, not from the DOM); the selection ends when the list changes shape.
+  const order = useMemo(() => visibleOrder(searching, found, sections, away, archiveOpen), [searching, found, sections, away, archiveOpen]);
+  useEffect(() => {
+    setOrder(order);
+    // A row that is not drawn any more (deleted, in a folder that was closed) is not selected: what the owner cannot see is not acted on.
+    prune(new Set(order));
+  }, [order]);
+  useEffect(() => {
+    clear();
+  }, [query, inSearch, s.sidebarView]);
   const row = (x: (typeof sessions)[number], showFolder: boolean) => <SessionRow key={x.id} session={x} active={x.id === s.activeSession} running={s.running.has(x.id)} showFolder={showFolder} />;
 
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = document.activeElement as HTMLElement | null;
+    const sid = at?.classList.contains("sb-row-main") ? at.dataset.sid : undefined;
+    if (e.key === "Escape" && selectedIds().length > 0 && !e.defaultPrevented) {
+      e.preventDefault();
+      e.stopPropagation();
+      clear();
+    } else if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp") && sid) {
+      // Shift plus an arrow moves the focus along the drawn rows and takes them into the selection.
+      e.preventDefault();
+      const list = listOrder();
+      const to = list[list.indexOf(sid) + (e.key === "ArrowDown" ? 1 : -1)];
+      if (to === undefined) return;
+      extend(sid, to);
+      e.currentTarget.querySelector<HTMLElement>(`[data-sid="${CSS.escape(to)}"]`)?.focus();
+    } else navigate(e);
+  };
+
   return (
-    <div className="sb-list" role="region" aria-label="Sessions" onKeyDown={navigate}>
-      {searching ? (
-        found.length ? (
-          found.map((x) => row(x, true))
+    <>
+      <SelectionBar />
+      <div className="sb-list" role="region" aria-label="Sessions" onKeyDown={onKeyDown}>
+        {searching ? (
+          found.length ? (
+            found.map((x) => row(x, true))
+          ) : (
+            <div className="sb-empty">No session matches</div>
+          )
+        ) : sessions.length === 0 ? (
+          <div className="sb-empty">No sessions yet</div>
         ) : (
-          <div className="sb-empty">No session matches</div>
-        )
-      ) : sessions.length === 0 ? (
-        <div className="sb-empty">No sessions yet</div>
-      ) : (
-        <>
-          {sections.map((section) => (
-            <div className={`sb-group${over === section.key ? " drop" : ""}`} key={section.key} {...(s.sidebarView === "projects" ? dropProps(section, over, setOver) : {})}>
-              <Heading section={section} />
-              {!section.closed && section.sessions.map((x) => row(x, s.sidebarView === "recent"))}
-            </div>
-          ))}
-          <ArchivedGroup rows={away} open={archiveOpen} onToggle={() => setArchiveOpen(!archiveOpen)} row={(x) => row(x, true)} />
-        </>
-      )}
-    </div>
+          <>
+            {sections.map((section) => (
+              <div className={`sb-group${over === section.key ? " drop" : ""}`} key={section.key} {...(s.sidebarView === "projects" ? dropProps(section, over, setOver) : {})}>
+                <Heading section={section} />
+                {!section.closed && section.sessions.map((x) => row(x, s.sidebarView === "recent"))}
+              </div>
+            ))}
+            <ArchivedGroup rows={away} open={archiveOpen} onToggle={() => setArchiveOpen(!archiveOpen)} row={(x) => row(x, true)} />
+          </>
+        )}
+      </div>
+    </>
   );
 }

@@ -9,7 +9,8 @@ import Menu, { type MenuItem } from "../Menu";
 import AttachMenu from "./AttachMenu";
 import RecordDialog from "./RecordDialog";
 import { archiveSession, deleteWithUndo, moveSession, renameSession } from "./convo";
-import { folderName } from "./sections";
+import { folderName, knownProjects } from "./sections";
+import { clear, rangeTo, toggle, useSelection } from "./selection";
 import { openFromSidebar, refreshProjects, setPinned, setProject } from "./store";
 
 type Anchor = { left: number; top: number; right: number; bottom: number };
@@ -40,6 +41,8 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
   const [recording, setRecording] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const picked = useSelection().ids;
+  const selected = picked.includes(session.id);
   const has = !!session.project;
   const archived = !!session.archived;
 
@@ -80,7 +83,11 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (editing || e.target !== main.current || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === "F2") {
+    if (e.key === " ") {
+      // Space picks the row for the selection (shell.md section 5.1); it opens with Enter, as before.
+      e.preventDefault();
+      toggle(session.id);
+    } else if (e.key === "F2") {
       e.preventDefault();
       startRename();
     } else if (e.key === "Delete") {
@@ -97,16 +104,11 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
     }
   };
 
-  const projects = () => {
-    const known = new Map<string, string>();
-    for (const p of s.projects ?? []) known.set(p.path, p.name);
-    for (const x of s.sessions) if (x.project && !known.has(x.project)) known.set(x.project, folderName(x.project));
-    return [...known].sort((a, b) => a[1].localeCompare(b[1]));
-  };
+  const projects = () => knownProjects(s.projects, s.sessions);
 
   return (
     <div
-      className={`sb-item${active ? " active" : ""}${running ? " running" : ""}${archived ? " archived" : ""}`}
+      className={`sb-item${active ? " active" : ""}${selected ? " selected" : ""}${running ? " running" : ""}${archived ? " archived" : ""}`}
       draggable={!editing}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, session.id);
@@ -139,7 +141,24 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
           }}
         />
       ) : (
-        <button ref={main} type="button" className="sb-row-main" data-sb-nav aria-current={active ? "true" : undefined} onClick={() => openFromSidebar(session.id)}>
+        <button
+          ref={main}
+          type="button"
+          className="sb-row-main"
+          data-sb-nav
+          data-sid={session.id}
+          aria-current={active ? "true" : undefined}
+          aria-pressed={picked.length > 0 ? selected : undefined}
+          onClick={(e) => {
+            // Ctrl or Cmd picks one row, Shift the rows from the anchor; a plain click ends the selection and opens the row.
+            if (e.ctrlKey || e.metaKey) toggle(session.id);
+            else if (e.shiftKey) rangeTo(session.id);
+            else {
+              clear();
+              openFromSidebar(session.id);
+            }
+          }}
+        >
           {session.pinned && (
             <span className="sb-pin" aria-label="Pinned">
               <Icon name="pin" size={12} />

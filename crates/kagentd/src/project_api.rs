@@ -54,26 +54,9 @@ pub async fn check(path: &str) -> Result<PathBuf, HttpError> {
     check_with(path, protect::dirs()).await
 }
 
-/// `check` against the given `<config>` and `<data>`.
+/// `check` against the given `<config>` and `<data>`. The rule is `kagent_core::tools::sessions_edit::check_folder`, which the `sessions` tool uses too.
 async fn check_with(path: &str, own: (PathBuf, PathBuf)) -> Result<PathBuf, HttpError> {
-    if !path.starts_with('/') && !path.starts_with("~/") {
-        return Err(bad_request("path must be absolute, or start with ~/"));
-    }
-    let given = xdg::expand(path);
-    let not_dir = || bad_request(format!("not a directory: {path}"));
-    if !tokio::fs::metadata(&given).await.is_ok_and(|m| m.is_dir()) {
-        return Err(not_dir());
-    }
-    let canonical = tokio::fs::canonicalize(&given).await.map_err(|_| not_dir())?;
-    for own in [own.0, own.1] {
-        let own = std::fs::canonicalize(&own).unwrap_or(own);
-        if canonical.starts_with(&own) {
-            return Err(bad_request(format!(
-                "{path} is KAgent's own folder (<config> or <data>): a conversation cannot be attached to it"
-            )));
-        }
-    }
-    Ok(canonical)
+    kagent_core::tools::sessions_edit::check_folder(path, own).await.map_err(bad_request)
 }
 
 /// Set or clear the folder of session `id`; the answer is its meta. Every check runs
@@ -127,14 +110,11 @@ pub fn title_of(body: &Value) -> Result<String, String> {
 
 /// 409 while session `id` or one of its subagents has a turn running: it cannot be deleted or archived then.
 pub async fn refuse_running(agent: &Arc<Agent>, id: &str) -> Result<(), HttpError> {
-    let mut family = vec![id.to_string()];
-    family.extend(agent.store().list().await.map_err(internal)?.into_iter().filter(|m| m.parent.as_deref() == Some(id)).map(|m| m.id));
-    for sid in family {
-        if agent.is_running(&sid).await {
-            return Err(conflict("the conversation is running: stop it first"));
-        }
+    match agent.family_running(id).await {
+        Ok(true) => Err(conflict("the conversation is running: stop it first")),
+        Ok(false) => Ok(()),
+        Err(e) => Err(internal(e)),
     }
-    Ok(())
 }
 
 /// Rename session `id`; the answer is its meta.
