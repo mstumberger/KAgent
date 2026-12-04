@@ -5,4 +5,6 @@
 pub mod bpf;
 pub mod ops;
 pub mod pkg;
+pub mod stream;
 pub mod system;
+pub mod upgrade;
