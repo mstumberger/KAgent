@@ -46,6 +46,11 @@ pub fn run_of(w: &Wf, cid: &str, label: &str) -> kagent_core::workflow::Run {
     w.run(&id)
 }
 
+/// The label that runs `model`.
+pub fn label_of(w: &Wf, cid: &str, model: &str) -> String {
+    w.engine.comparison(cid).unwrap().candidates.iter().find(|k| k.worker.model.as_deref() == Some(model)).unwrap().label.clone()
+}
+
 pub fn script_for(w: &Wf, model: &str, steps: Vec<Step>) {
     w.model.script(&format!("{IMPL}@{model}"), steps);
 }

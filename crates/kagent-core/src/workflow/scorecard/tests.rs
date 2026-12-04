@@ -196,7 +196,7 @@ fn the_filters_pick_a_workflow_and_a_window() {
     let mut rows: Vec<Row> = (0..3).map(|_| row("implementer", "w", "m", TaskClass::Routine, "done", Some(1))).collect();
     rows[0].workflow = "other".into();
     rows[1].at = NOW - 10 * 86_400;
-    let by = |w: Option<&str>, d: Option<u32>| groups(&rows, &Filter { workflow: w.map(str::to_string), days: d, by_class: false }, NOW).first().map_or(0, |g| g.tasks);
+    let by = |w: Option<&str>, d: Option<u32>| groups(&rows, &Filter { workflow: w.map(str::to_string), days: d, by_class: false, ..Default::default() }, NOW).first().map_or(0, |g| g.tasks);
     assert_eq!((by(None, None), by(Some("other"), None), by(Some("w1"), None), by(None, Some(7)), by(None, Some(30)), by(Some("nobody"), None)), (3, 1, 2, 2, 3, 0));
     assert_eq!(workflows(&rows), ["other", "w1"]);
 }

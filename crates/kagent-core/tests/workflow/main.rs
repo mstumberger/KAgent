@@ -15,6 +15,7 @@ mod class;
 mod coder;
 mod compare;
 mod compare_blind;
+mod compare_facts;
 mod conflict;
 mod mailbox;
 mod park;

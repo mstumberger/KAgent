@@ -61,6 +61,10 @@ pub struct Row {
     pub seconds: u64,
     pub planned: u32,
     pub planned_done: u32,
+    /// The task was a candidate of a comparison (workflows.md section 22.8): the same task, the same base, the same checks. A flag and no
+    /// label, no comparison id: a row never says which candidate it was.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub comparison: bool,
 }
 
 impl Default for Row {
@@ -95,6 +99,7 @@ impl Default for Row {
             seconds: 0,
             planned: 0,
             planned_done: 0,
+            comparison: false,
         }
     }
 }
@@ -146,7 +151,7 @@ pub fn rows_of(run: &Run) -> Vec<Row> {
         return Vec::new();
     }
     let at_run = run.updated_at.timestamp();
-    let base = |role: Role| Row { run: run.id.clone(), role: role.word().into(), workflow: name(&run.workflow), at: at_run, ..Row::default() };
+    let base = |role: Role| Row { run: run.id.clone(), role: role.word().into(), workflow: name(&run.workflow), at: at_run, comparison: run.compare.is_some(), ..Row::default() };
     let mut rows = Vec::new();
     if let Some(step) = run.definition.step(Role::Planner).filter(|_| run.planner_session.is_some() || !run.tasks.is_empty()) {
         let Some(w) = step.worker.as_ref() else { return rows };

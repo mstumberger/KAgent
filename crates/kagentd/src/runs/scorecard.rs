@@ -16,13 +16,13 @@ use serde_json::{json, Value};
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::AppState;
 
-/// `GET /api/scorecard?workflow=&days=&byClass=1`.
+/// `GET /api/scorecard?workflow=&days=&byClass=1&comparison=only|exclude`.
 pub fn get(engine: &Arc<Engine>, q: &HashMap<String, String>) -> Result<Value, HttpError> {
     let days = match q.get("days").map(|d| d.trim()).filter(|d| !d.is_empty()) {
         None => None,
         Some(d) => Some(d.parse::<u32>().ok().filter(|d| (1..=3650).contains(d)).ok_or_else(|| bad_request("days: a whole number of days, 1 to 3650"))?),
     };
-    let filter = Filter { workflow: q.get("workflow").map(|w| w.trim().to_string()).filter(|w| !w.is_empty()), days, by_class: matches!(q.get("byClass").map(String::as_str), Some("1" | "true")) };
+    let filter = Filter { workflow: q.get("workflow").map(|w| w.trim().to_string()).filter(|w| !w.is_empty()), days, by_class: matches!(q.get("byClass").map(String::as_str), Some("1" | "true")), comparison: kagent_core::workflow::scorecard::Mix::parse(q.get("comparison").map(String::as_str)) };
     let Some(sc) = engine.scorecard() else { return Ok(json!({"minSamples": MIN_SAMPLES, "rows": 0, "since": null, "dropped": 0, "groups": [], "workflows": []})) };
     let (rows, dropped) = sc.snapshot();
     let since = rows.iter().map(|r| r.at).min();
