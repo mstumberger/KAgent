@@ -151,6 +151,7 @@ pub fn status(run: &Run) -> String {
             out.push_str(&format!("    parked {until}: {}\n", cut(&p.reason, 200)));
         }
     }
+    out.push_str(&super::conflict_text::status_lines(&run.conflicts));
     out.push_str(&usage_lines(run, "Usage so far"));
     out.push_str(&budget_lines(run));
     for q in run.questions.iter().filter(|q| q.answer.is_none()) {

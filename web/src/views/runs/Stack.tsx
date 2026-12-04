@@ -1,7 +1,8 @@
 // The stack of branches of a run (workflows.md section 13.9): order, base, commits and what the worker said it checked. Everything a
 // worker wrote is shown as text (React escapes it); the commands are printed for the owner to copy, nothing here runs them.
 import { useState } from "react";
-import { errorMessage, runsApi, type Run, type StackEntry } from "./api";
+import { errorMessage, runsApi, type Conflicts, type Run, type StackEntry } from "./api";
+import { MergeCheck, RowConflicts } from "./Conflicts";
 
 const short = (sha: string) => sha.slice(0, 8);
 
@@ -9,7 +10,7 @@ function commands(e: StackEntry): string {
   return `git push -u origin ${e.branch}\ngh pr create --base ${e.baseBranch} --head ${e.branch}`;
 }
 
-function Entry({ e }: { e: StackEntry }) {
+function Entry({ e, conflicts }: { e: StackEntry; conflicts?: Conflicts | null }) {
   return (
     <li className="rn-stack-item" data-task={e.task} data-order={e.order}>
       <div className="rn-stack-head">
@@ -19,6 +20,7 @@ function Entry({ e }: { e: StackEntry }) {
       <div className="rn-stack-line">
         <code className="rn-stack-branch">{e.branch}</code> on <code className="rn-stack-base">{e.baseBranch}</code> at <code>{short(e.baseSha)}</code>, {e.commitCount} commit{e.commitCount === 1 ? "" : "s"}
       </div>
+      <RowConflicts conflicts={conflicts} task={e.task} />
       {e.alsoDepends.length > 0 && <div className="rn-none">Also depends on {e.alsoDepends.join(", ")}: not in this branch, merge them first.</div>}
       {e.commits.length > 0 && (
         <ul className="rn-stack-commits" aria-label={`Commits of ${e.task}`}>
@@ -72,9 +74,10 @@ export default function Stack({ run, onError, onChanged }: { run: Run; onError: 
       )}
       <ol className="rn-stack-list">
         {stack.map((e) => (
-          <Entry key={e.task} e={e} />
+          <Entry key={e.task} e={e} conflicts={run.conflicts} />
         ))}
       </ol>
+      <MergeCheck conflicts={run.conflicts} />
       <div className="rn-actions">
         <button type="button" disabled={busy || !ended || stack.every((e) => e.worktreeState === "removed")} title={ended ? "Removes a worktree only when its tree is clean and its branch holds all its commits" : "Only when the run has ended"} onClick={clean}>Remove finished worktrees</button>
       </div>

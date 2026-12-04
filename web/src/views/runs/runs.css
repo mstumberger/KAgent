@@ -153,6 +153,16 @@
 .rn-check-changed { color: var(--signal); }
 .rn-check-out pre { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--rim); border-radius: 6px; padding: 6px; }
 .rn-stack-engine { margin-top: 4px; }
+/* The merge check (workflows.md section 20): facts, a dot per outcome; paths wrap anywhere. */
+.rn-merge { margin: 12px 0 4px; }
+.rn-merge h4 { margin: 0 0 4px; font-size: 13px; }
+.rn-merge-list, .rn-stack-merge { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; overflow-wrap: anywhere; }
+.rn-merge-files { margin: 2px 0 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
+.rn-merge-files code { white-space: pre-wrap; word-break: break-all; }
+.rn-merge-note { font-size: 12.5px; overflow-wrap: anywhere; }
+.rn-merge-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--dim); }
+.rn-merge-clean { background: var(--ok); }
+.rn-merge-conflicts { background: var(--warn, #e0a030); }
 
 /* budgets, the stall limit and the owner's choices at a hold (workflows.md section 17.8) */
 .rn-budgets { margin: 6px 0; display: grid; gap: 6px; }
