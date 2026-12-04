@@ -298,7 +298,7 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 
 `crates/kagent-core/src/workflow/{mod, yaml, definition, emit, shipped, model, plan, verdict, prompts, roles, store, git, report,
 engine, control, drive, task, worker, mailbox}.rs` (W5 adds `limit, park, gitrun, worktree, stack`) (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
-`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. H3 adds `workflow/checks/{mod, approvals, run, facts}.rs` and `runs/checks.rs`. W6 adds `runs/{defs, schedule}.rs`
+`crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. H3 adds `workflow/checks/{mod, approvals, run, step, facts, tests}.rs`, `runs/checks.rs`, `web/src/views/runs/Checks.tsx`, `web/src/settings/workflows/{Checks, ChecksEditor}.tsx`. W6 adds `runs/{defs, schedule}.rs`
 (and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`.
 
 ## 10. Tests
