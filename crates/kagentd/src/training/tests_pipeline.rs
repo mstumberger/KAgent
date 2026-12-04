@@ -8,7 +8,8 @@ use kagent_core::model::ModelResponse;
 use kagent_core::protocol::ToolCall;
 use serde_json::json;
 
-use super::rust_check::{discover, Env};
+use super::rust_check::Env;
+use super::tests_validate::real_toolchain;
 use super::tests::{rig_with, Scripted};
 use super::tests_sandbox::probe_or_skip;
 use super::types::tests::test_config;
@@ -23,10 +24,8 @@ fn number_after(text: &str, marker: &str) -> Option<u32> {
 #[tokio::test]
 async fn the_try_of_the_pipeline_runs_every_step_and_is_never_offered() {
     let Some(probe) = probe_or_skip().await else { return };
-    let toolchain = discover("", std::env::var("HOME").ok().as_deref());
-    if toolchain.is_err() {
-        return;
-    }
+    let Some(toolchain) = real_toolchain(false) else { return };
+    let toolchain = Ok(toolchain);
     let general = eval::general();
     let teacher = Scripted::new(move |_, req| {
         let prompt = req.messages.last().map(|m| m.content.clone()).unwrap_or_default();

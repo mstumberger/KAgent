@@ -1,5 +1,8 @@
 //! The Rust validator (training.md section 6): a sample becomes a crate with no dependency, checked in the sandbox by `cargo check`, `cargo
 //! clippy -- -D warnings` and `cargo test`, all offline. A missing toolchain or clippy is `skipped`, never `accepted`.
+//!
+//! The lint rule is stated, not versioned: a sample must have no warning of the clippy of the discovered toolchain (`-D warnings`), so
+//! a newer clippy can reject what an older one accepted. Whether clippy runs at all is `Toolchain::has_clippy`, which a caller sets.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -244,7 +247,7 @@ impl Env {
         let (name, out) = phase("tests", &["test", "--offline", "--message-format", "short"], self.test).await;
         match (&out.broken, out.code) {
             (Some(b), _) => (Outcome::Skipped, format!("sandbox error: {b}")),
-            (None, Some(0)) => (Outcome::Accepted, "cargo check, clippy and test".into()),
+            (None, Some(0)) => (Outcome::Accepted, if tc.has_clippy { "cargo check, clippy and test" } else { "cargo check and test" }.into()),
             _ => (Outcome::Rejected, why_failed(name, &out)),
         }
     }
