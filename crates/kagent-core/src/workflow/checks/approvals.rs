@@ -7,7 +7,9 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::policy::{approved_terms, effective_of, terms_of, ProjectPolicy, Terms};
 use super::{file_hash, CheckCommand};
+use crate::sandbox::grants::Forbidden;
 
 /// A file the command names, as it was when the owner approved it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,23 +37,30 @@ pub struct Approval {
     #[serde(default)]
     pub files: Vec<NamedFile>,
     pub approved_at: DateTime<Utc>,
+    /// The sandbox terms it was given under (workflows.md section 23.5); none: from before the sandbox, valid as unsandboxed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<Terms>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct File {
+pub(super) struct File {
     #[serde(default)]
-    approvals: Vec<Approval>,
+    pub(super) approvals: Vec<Approval>,
+    /// The owner's sandbox policy per project (section 23.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) sandbox: Vec<ProjectPolicy>,
 }
 
 pub struct ApprovalStore {
     path: PathBuf,
-    lock: Mutex<()>,
+    pub(super) lock: Mutex<()>,
+    pub(super) forbidden: Forbidden,
 }
 
 impl ApprovalStore {
     /// The store of `<config>/check-approvals.json`.
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), lock: Mutex::new(()) }
+        Self { path: path.into(), lock: Mutex::new(()), forbidden: Forbidden::of_this_user(&[]) }
     }
 
     pub fn path(&self) -> &Path {
@@ -60,27 +69,33 @@ impl ApprovalStore {
 
     /// Every approval. A missing file is none; a file that cannot be read or parsed is none too, and says so in the log.
     pub fn list(&self) -> Vec<Approval> {
-        let _guard = self.lock.lock().unwrap();
-        self.read()
+        self.load().approvals
     }
 
-    fn read(&self) -> Vec<Approval> {
+    /// The whole file, under the lock.
+    pub(super) fn load(&self) -> File {
+        let _guard = self.lock.lock().unwrap();
+        self.load_unlocked()
+    }
+
+    /// The whole file; the caller holds the lock. Unreadable: nothing approved, no policy (every project then counts as sandboxed).
+    pub(super) fn load_unlocked(&self) -> File {
         match std::fs::read_to_string(&self.path) {
             Ok(text) => match serde_json::from_str::<File>(&text) {
-                Ok(f) => f.approvals,
+                Ok(f) => f,
                 Err(e) => {
                     tracing::warn!("{} cannot be read ({e}): no check command counts as approved", self.path.display());
-                    Vec::new()
+                    File::default()
                 }
             },
-            Err(_) => Vec::new(),
+            Err(_) => File::default(),
         }
     }
 
-    fn write(&self, approvals: &[Approval]) -> Result<(), String> {
+    pub(super) fn save(&self, file: &File) -> Result<(), String> {
         let dir = self.path.parent().ok_or("the approvals file has no folder")?;
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let text = serde_json::to_string_pretty(&File { approvals: approvals.to_vec() }).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
         let tmp = dir.join(format!(".check-approvals.{}.tmp", uuid::Uuid::new_v4().simple()));
         {
             use std::io::Write;
@@ -95,51 +110,67 @@ impl ApprovalStore {
         })
     }
 
-    /// The approval of `check` for `project` (canonical), when there is one with the same hash.
+    /// The approval of `check` for `project` (canonical) that holds now: the same hash, given under the terms that apply now.
     pub fn find(&self, project: &str, check: &CheckCommand) -> Option<Approval> {
+        let f = self.load();
+        let terms = terms_of(&effective_of(project, &f.approvals, &f.sandbox).policy, check);
+        let hash = check.hash();
+        f.approvals.into_iter().find(|a| a.project == project && a.hash == hash && approved_terms(a) == terms)
+    }
+
+    /// An approval of the same command under any terms (to say "the terms changed" rather than "revoked").
+    pub fn find_command(&self, project: &str, check: &CheckCommand) -> Option<Approval> {
         let hash = check.hash();
         self.list().into_iter().find(|a| a.project == project && a.hash == hash)
     }
 
-    /// The checks of `checks` that have no approval for `project`.
+    /// The checks of `checks` that have no approval for `project` under the terms that apply now.
     pub fn pending<'a>(&self, project: &str, checks: &'a [CheckCommand]) -> Vec<&'a CheckCommand> {
-        let all = self.list();
+        let f = self.load();
+        let policy = effective_of(project, &f.approvals, &f.sandbox).policy;
         checks.iter().filter(|c| {
-            let hash = c.hash();
-            !all.iter().any(|a| a.project == project && a.hash == hash)
+            let (hash, terms) = (c.hash(), terms_of(&policy, c));
+            !f.approvals.iter().any(|a| a.project == project && a.hash == hash && approved_terms(a) == terms)
         }).collect()
     }
 
-    /// The owner approves `checks` for `project`: the files they name are hashed now. An approval that exists is kept as it is.
+    /// The owner approves `checks` for `project` under the terms that apply now: the files they name are hashed now. An approval
+    /// that exists under the same terms is kept as it is; one under other terms is replaced.
     pub fn approve(&self, project: &str, checks: &[CheckCommand], now: DateTime<Utc>) -> Result<Vec<Approval>, String> {
         let _guard = self.lock.lock().unwrap();
-        let mut all = self.read();
+        let mut f = self.load_unlocked();
+        let policy = effective_of(project, &f.approvals, &f.sandbox);
         let mut made = Vec::new();
         for c in checks {
-            let hash = c.hash();
-            if all.iter().any(|a| a.project == project && a.hash == hash) {
+            let (hash, terms) = (c.hash(), terms_of(&policy.policy, c));
+            if f.approvals.iter().any(|a| a.project == project && a.hash == hash && approved_terms(a) == terms) {
                 continue;
             }
+            // A project that ran on approvals from before the sandbox keeps its mode once it approves anything new.
+            if policy.legacy && !f.sandbox.iter().any(|p| p.project == project) {
+                f.sandbox.push(policy.policy.clone());
+            }
+            f.approvals.retain(|a| !(a.project == project && a.hash == hash));
             let files = c.named_files(Path::new(project)).into_iter().map(|rel| NamedFile { sha256: file_hash(&Path::new(project).join(&rel)).unwrap_or_default(), path: rel }).collect();
             let id = format!("ca_{}", &super::hex(&<sha2::Sha256 as sha2::Digest>::digest(format!("{project}\n{hash}").as_bytes()))[..12]);
-            let a = Approval { id, project: project.to_string(), hash, name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), files, approved_at: now };
-            all.push(a.clone());
+            let a = Approval { id, project: project.to_string(), hash, name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), files, approved_at: now, sandbox: Some(terms) };
+            f.approvals.push(a.clone());
             made.push(a);
         }
-        self.write(&all)?;
+        self.save(&f)?;
         Ok(made)
     }
 
     /// Revoke one approval; false when there is none with this id.
     pub fn revoke(&self, id: &str) -> Result<bool, String> {
         let _guard = self.lock.lock().unwrap();
-        let mut all = self.read();
-        let before = all.len();
-        all.retain(|a| a.id != id);
-        if all.len() == before {
+        let mut f = self.load_unlocked();
+        let before = f.approvals.len();
+        f.approvals.retain(|a| a.id != id);
+        if f.approvals.len() == before {
             return Ok(false);
         }
-        self.write(&all)?;
+        self.save(&f)?;
         Ok(true)
     }
 }
