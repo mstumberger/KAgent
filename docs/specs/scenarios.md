@@ -1497,3 +1497,19 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    keeps or reads a comparison.
 9. The scorecard counts each candidate as a task of its worker, marked as a comparison; the Brain's scorecard text leaves those rows out.
 10. The owner (not verified by the agent: no real model, no real coder): compare two real models on one small real task and judge the diffs blind first.
+## HH8b A project's rule also covers its memories (memory.md section 12)
+
+1. In a conversation of project acme (`localOnly`) the agent saves a memory: its file has `project: <acme's canonical folder>`; a memory the owner makes
+   on the page has none; a file without the key loads as none. A turn of no project cannot overwrite acme's memory ("belongs to another project").
+2. The embedding model is at a remote provider: acme's memory is not sent (the remote provider gets no connection for it), it is saved, found by words and
+   marked "not embedded: project acme allows only local providers; the embedding model ... is at ..."; a memory with no project is embedded as before.
+3. The embedding model changes to a local one, or the rule allows the remote provider: the next sync (after any settings change) makes its vector and the
+   mark goes. Rules that cannot be read: nothing of a project is embedded, the mark says why.
+4. `memory_search` inside acme's turn: the query does not reach the refused embedding model and the keyword hits stand.
+5. A conversation with no project whose Brain (or fallback, or fast model, or its own model) is remote: acme's memory is not in its prompt, not found by
+   `memory_search`, `memory_get` answers that there is no such memory; nothing tells the model that something was withheld. In acme's own conversation, and
+   where every model is one acme's rule allows, it is recalled. The live voice context and vocabulary leave it out.
+6. Settings -> Memory: the row shows the project and "not embedded", the detail the project (folder as title), the mark as text and how often it was
+   withheld; the "Search by meaning" row counts the memories not embedded. Settings -> Project rules: the line "Memories of this project are recalled only
+   into conversations whose models this rule allows", and "This project's content used in another conversation" among what is not covered.
+7. The owner (not verified by the agent: no real provider): with a cloud embedding model set, save a memory in a `localOnly` project and read its mark.
