@@ -328,10 +328,22 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   pair of commit ids; facts in the report, `workflow_status` (counts), the reviewer's brief
   (fenced) and the run page's stack. Nothing is merged, blocked or reordered.
   Not built: semantic conflicts; a check against a remote branch; a run with a real coder.
-- [ ] H8 A provider rule per project (security): a protected setting names the providers a
+- [x] H8 A provider rule per project (security): a protected setting names the providers a
   project's content may go to, or local only; the route walk and every other caller leave out
   the rest and say why. Coding agents and tool calls that reach the network are outside it,
   and the page says so.
+  Built: `routes.md` section 12, `workflows.md` section 21; `settings.projectRules` by canonical
+  folder (`any`, `localOnly`, `allow` by provider id or `provider#credential`), protected on every
+  surface; the one check in the provider client (a refused request is not built or sent, fail
+  closed when the rules cannot be read); the walk leaves refused entries out and ends the turn with
+  the rule's sentence; the turn, subagents, workflow workers, compaction, titles, the vision model
+  and a memory search's embedding carry the session's folder (read before each request); runs are
+  checked at start, at the plan gate (refused workers shown, approval refused) and at "Continue with
+  another model"; coders only with an explicit allow and the owner's words, checked again where the
+  process starts; the agent cannot move a conversation out from under a rule; Settings -> Project
+  rules with what is refused now and what is not covered; the report names the rule.
+  Not built: blocking web search, web fetch, MCP, Telegram, media tools or the live voice model
+  under a rule (listed as not covered); the memory store's background vectors; per-file rules.
 - [ ] H9 Sandboxed commands for workers (optional, later): a worker's shell runs with the
   worktree writable, named caches readable, the rest of the home folder absent and the network
   off unless the definition allows it. Decided after H3.
