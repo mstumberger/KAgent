@@ -76,7 +76,7 @@ The daemon already serves `index.html` for a path that is not a file; `/api/...`
 
 ## 3. H1: the matrix (`scripts/shell-matrix.py`)
 
-On the shared test library (`picker_web_lib.py`): every view and every settings page at 1920x1080, 1200x820, 700x500
+On the shared test library (`picker_web_lib.py`): every view and every settings page at 2560x1440, 1920x1080, 1200x820, 700x500
 and 340x460 (the widget size, only for what the widget shows: the widget is its own layout, `Overlay.tsx`, so the
 cell is the widget itself), dark and light. Screenshots go to `/tmp/kagent-v003-shell-shots/<run>/`. Measured per
 page and size, as findings:
@@ -89,6 +89,14 @@ page and size, as findings:
 | `cut-off` | an element whose text or box is clipped (`overflow: hidden` with `scrollWidth > clientWidth`) without an ellipsis, or a control (button, input, row) partly outside the viewport |
 | `nested-scroll` | a scroll container inside a scroll container, both scrolling |
 | `native-select` | a native `<select>` |
+| `stretch` | (2560 px, added with that size) on a window 2000 px wide or more, a paragraph, a list item or a text field wider than 1000 px outside code and tables: a line that long is not read and a field that long is not filled |
+
+**A page is measured when it is settled** (the matrix once found a native select on the Local models page in one run and not in the next):
+`shell_matrix_lib.settle` waits until no request of the page is on its way and none ended in the last 400 ms (the page counts its own
+`fetch` calls from before its first script), then until the layout is the same on three reads. The data of every page is fixed by the
+matrix: the Local models page is given a view with Ollama running (`data()["local"]`), because without one the answer came from the real machine
+(a test daemon probing 127.0.0.1:11434) or, when port 7878 is busy, from the stand-in's "not running", and the Find card with its
+"Sort by" control was on the page in one run and not in the next. The matrix with the old `<select>` fails on every run.
 
 The result is the table in section 8 (written by the first run, before any product change). `--out after` writes
 `after/`; the run is a test in `scripts/test-shell-web.py` and fails on any finding.
@@ -159,8 +167,37 @@ subagents; its images folder goes with it, `session.rs` `delete`). Extended, not
 - The 10 s are `UNDO_MS` in `components/sidebar/convo.ts`; the setting `kagent.undo-ms` of the page shortens them (the suites of the other
   behaviours do not wait 10 s; one suite check runs the real ten seconds). Holding the pointer or the focus on the toast holds its timer, and
   so the delete (the toast's own rule, `notices.md` section 2).
-- Not built: multi-select with Ctrl and Shift, the `sessions` tool's `archive` and `move` actions, a trash folder on disk
-  (the undo window is the toast; the plan's 30 day trash is dropped).
+- Not built: a trash folder on disk (the undo window is the toast; the plan's 30 day trash is dropped).
+
+### 5.1 Several conversations at once
+
+The list of the sidebar can select several rows and act on them with the actions above. Nothing new is stored or sent: each action is
+the single call, once per conversation.
+
+- **Select**: Ctrl or Cmd plus click toggles a row; Shift plus click selects the rows from the anchor (the row last toggled, or the first
+  one selected) to the clicked row; a plain click clears the selection and opens the row as before. Keyboard: `Space` toggles the focused row,
+  `Shift+ArrowDown` and `Shift+ArrowUp` move the focus and extend the selection from the anchor to it (`ArrowUp` and `ArrowDown` alone move
+  the focus as they did). `Escape` clears the selection while the focus is in the sidebar.
+- **A range is made from the list, not from the DOM**: it takes the ids in the order the list draws them (`visibleOrder`, built from the
+  sections: the folders that are open, "This machine", the dates, the Archived group when it is open, or the search result), so a row that
+  is not drawn is still inside the range. Today the sidebar list is not windowed (the windowing of `ui-performance.md` section 4 is the
+  transcript's), so the only rows not in the DOM are those of a closed folder, and a closed folder is **not** in a range: what the owner
+  cannot see he does not delete. A windowed list would change nothing in the range.
+- **The bar**: while at least one row is selected a toolbar (`role="toolbar"`, `aria-label` "Selected conversations") sits above the list:
+  "3 selected" (polite live region), **Move** (the menu of the row: the projects and "No project"), **Archive** (**Unarchive** when every
+  selected row is archived), **Delete** and **Clear**. A selected row is drawn selected (`aria-pressed` on its button, class `selected`).
+  The selection is cleared when the query or the Projects/Recent view changes, and a row that goes (deleted, or hidden by the undo wait)
+  leaves it.
+- **Each row, as a single action does it**: Move skips an archived row and one already in that folder; Archive skips a row with a turn
+  running and a row with an approval waiting (the daemon refuses it too, 409); Delete skips the same two, so a running turn or a pending approval is never
+  touched without a word. The rows that were done leave the selection, the skipped ones stay in it. One notice sums up: "Archived 3.
+  Skipped 2: "A" (running), "B" (waiting for an approval)." (no "Skipped" part when nothing was skipped).
+- **Delete with undo for all**: the rows are hidden at once and one toast says "Deleted 3 conversations." with one **Undo** that shows all of them
+  again (and the open one, if it was among them); when the toast ends the page calls `DELETE /api/sessions/:id` for each, as for one (the
+  same `pagehide` rule, the same 10 s, `kagent.undo-ms`). A refusal of the daemon for one brings that row back with its reason and
+  does not stop the others. If the open conversation is among them, the newest conversation that is not deleted opens.
+- **Drag**: dragging a selected row (with two or more selected) onto a project heading or "This machine" moves the whole selection, with the
+  skips of Move; dragging a row that is not selected moves only that row and leaves the selection as it is.
 
 ## 6. API (also in `api.md` section 8)
 
@@ -237,6 +274,20 @@ Causes, in the order they were fixed:
 6. **Tickets** (8): at 1920 the content is 1640 px, over the 1600 px cap.
 7. The screenshots of each cell are in `/tmp/kagent-v003-shell-shots/before/` and the raw findings in
    `/tmp/kagent-v003-shell-before.json` (not kept in the repo).
+
+### 8.1 At 2560x1440 (added later, with the `stretch` finding)
+
+The six kinds found **nothing** at 2560x1440 (the content columns are capped and centered since H3). The size was then looked at in the
+screenshots and one more kind was written for what they showed: `stretch`. First run with it, dark and light, **12 findings**, all in
+two pages; after the fixes **0 findings in 212 cells** (26 pages at 2560, 1920, 1200 and 700 px, and the widget with its sheet, in two themes).
+
+| Page | Findings | What and where | Fix |
+|---|---|---|---|
+| tickets | 10 | the filter field 1309 px and the four "Add to ..." fields 1560 px wide (`.tk-filters input`, `.tk-quick input`) | at most 640 px |
+| changes | 2 | the page description (`.page-head .hint`) 1600 px wide on one line | at most `100ch`, for every page header (`shell.css`) |
+
+Not findings, and left as they are: the chat column (the transcript is 1267 px with the assistant's bubble at 640 px and the owner's right
+aligned), the Runs and Voice panes (capped at 1600 px and centered by their padding), the settings column (839 px at 2560, centered).
 
 The widget cell is the widget itself (`Overlay.tsx`) plus its sessions sheet; the pages are measured in the full layout (the
 drawer sidebar below 900 px). Data is the mock of `picker_web_lib.py` with a few conversations, tickets, runs and changes
