@@ -1,5 +1,5 @@
 //! The catalog of voice providers (voice-providers.md section 2): `catalog.json`, shipped inside the binary. Names, kinds, where a key
-//! is made, default models and voices. No price is kept, only the pricing page.
+//! is made, default models and voices. No price is kept (the fields `sttPrice` and `ttsPrice` are empty), only the pricing page.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,11 @@ pub struct Entry {
     pub tts_models: Vec<String>,
     pub voices: Vec<String>,
     pub note: String,
+    /// What a request costs (media.md section 8.1): a field of the entry; no shipped entry has a value.
+    #[serde(default)]
+    pub stt_price: Option<crate::price::Price>,
+    #[serde(default)]
+    pub tts_price: Option<crate::price::Price>,
 }
 
 #[derive(Deserialize)]

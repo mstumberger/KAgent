@@ -40,3 +40,13 @@ fn errors_map_to_the_usual_classes_and_a_refusal_is_reported_as_that() {
     assert!(matches!(ImageError::from_status(400, r#"{"error":{"message":"Your prompt may violate our content policy"}}"#), ImageError::Refused(_)), "by the words when there is no code");
     assert!(ImageError::NoKey.plain("OpenAI").contains("needs an API key") && ImageError::Quota.plain("X").contains("used up"));
 }
+
+#[test]
+fn what_the_answer_says_it_charged_is_read_in_micro_dollars_and_nothing_else_is_believed() {
+    // FROM DOCUMENTATION (the OpenRouter usage accounting object), not recorded.
+    assert_eq!(charged_of(r#"{"data":[],"usage":{"cost":0.038}}"#), Some(38_000));
+    assert_eq!(charged_of(r#"{"data":[],"usage":{"cost":0}}"#), Some(0));
+    for none in [B64_ANSWER, r#"{"usage":{"cost":-1}}"#, r#"{"usage":{"cost":"0.1"}}"#, r#"{"usage":{"cost":1e12}}"#, "not json"] {
+        assert_eq!(charged_of(none), None, "{none}");
+    }
+}

@@ -702,3 +702,17 @@ default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClipp
 | `windowKeepWarm` | false | | keep a hidden window's browser alive (before R4 it always was; `footprint.md` section 8.2) |
 | `windowCloseAfterSecs` | 0 | 0..3600 | seconds a window stays hidden before its browser is closed (0 = at once) |
 | `windowFlags` | true | | the plan's memory flags on the window's browser (`footprint.md` section 8.4) |
+## 26. settings.media, the ledger and the prices of media models (v0.0.3, `media.md` section 8)
+
+- `settings.media` (a protected section: the `settings` tool refuses every key under it): `budgets` maps a currency code (three capital letters) to
+  `{day?, month?}`, each a decimal text above 0 with at most 6 decimals, e.g. `{"USD": {"day": "2.00", "month": "20"}}`; a `null` removes a currency
+  (`{"budgets": {"EUR": null}}`) or a window. `speechPrices` maps `tts:<providerId>` or `stt:<providerId>` to a price. Unknown keys are refused. Nothing is
+  prefilled and the default is no budget.
+- A price is `{"unit": "image"|"megapixel"|"second"|"kchars"|"request", "amount": "0.04", "currency": "USD"}` (amount: decimal text, 0 to 1000000, at most 6
+  decimals). It is kept on a model row as `capabilities.price` (`providers.json`; image models: per image or per megapixel), in `settings.media.speechPrices`
+  (speech), and as fields that no shipped file fills: `mediaPrices` on a provider template (model id to price) and `sttPrice`, `ttsPrice` on a voice catalog entry.
+- `<data>/usage.sqlite` gets the table `media_spend(id, day, month, currency, micro, state, estimated, kind, provider, model, source, session, at)`: money in
+  whole micro-units (1/1 000 000 of a unit), `state` `held` or `done`; rows older than 13 months go with the counters; a `held` row left by a crash becomes
+  `done`, marked estimated, at the next open.
+- A recipe is a skill (`skills.md` section 12): `<config>/skills/<name>/SKILL.md` with a fenced `recipe` block; no new file or setting.
+

@@ -67,3 +67,20 @@ fn capabilities_are_checked_like_the_rest_of_a_model_change() {
     let v = patch(&s, "custom", json!({"models": [{"id": "flux-schnell", "capabilities": {}}]}));
     assert_eq!(v["models"][0]["roles"], json!(["chat"]), "the id says nothing, so it is text to text again");
 }
+
+#[test]
+fn the_owners_price_of_a_model_is_kept_with_it_and_a_unit_an_image_model_cannot_use_is_refused() {
+    let (_d, s) = store();
+    local_with_models(&s);
+    let v = patch(&s, "custom", json!({"models": [{"id": "flux-schnell", "capabilities": {"output": ["image"], "price": {"unit": "image", "amount": "0.04", "currency": "USD"}}}]}));
+    assert_eq!(v["models"][0]["capabilities"]["price"], json!({"unit": "image", "amount": "0.04", "currency": "USD"}));
+    assert_eq!(v["models"][0]["roles"], json!(["image"]), "a price changes no job");
+    let bad = s.patch("custom", &serde_json::from_value::<ProviderPatch>(json!({"models": [{"id": "flux-schnell", "capabilities": {"price": {"unit": "second", "amount": "0.04", "currency": "USD"}}}]})).unwrap(), &[]);
+    assert!(bad.err().is_some_and(|e| format!("{e:?}").contains("per image or per megapixel")));
+    for wrong in [json!({"unit": "image", "amount": "0.04", "currency": "usd"}), json!({"unit": "image", "amount": 0.04, "currency": "USD"}), json!({"unit": "image", "amount": "0.04", "currency": "USD", "x": 1})] {
+        assert!(serde_json::from_value::<ProviderPatch>(json!({"models": [{"id": "flux-schnell", "capabilities": {"price": wrong}}]})).is_err());
+    }
+    // Cleared with the rest of the owner's word.
+    let v = patch(&s, "custom", json!({"models": [{"id": "flux-schnell", "capabilities": {}}]}));
+    assert!(v["models"][0]["capabilities"].get("price").is_none());
+}

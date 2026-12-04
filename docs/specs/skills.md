@@ -231,3 +231,14 @@ Layout per `ui-settings.md`: list on the left, detail on the right.
 - API validation (`skills_api.rs`): invalid name, reserved name, oversized body -> 400;
   a name the owner has already (POST), a change or a delete of a bundled skill -> 409;
   `/<name>` of a message names an enabled skill only.
+
+## 12. Recipes: a skill that holds a `recipe` block (X6, `media.md` section 8.5)
+
+A skill whose body contains a fenced block with the info string `recipe` holding JSON is a **recipe** of a media model. The skill
+format does not change: the frontmatter is the usual one, the library, the roots, `skills.disabled`, import, sources and `skill_save`
+treat it as any skill, and a recipe is listed on the Skills page like the rest. What a recipe adds is read by the media module only:
+the block's keys, their limits and the way a template is filled are `media.md` section 8.5, and `recipe_run` runs the recipe only when
+its skill is enabled and not shadowed. A body with a bad block is an ordinary skill (`GET /api/media/recipes` lists it with the
+problem). The body the page writes has a line telling the model to call `recipe_run` with the recipe's name when the owner types
+`/<name>`. Text of a recipe is data like any skill text; imported ones stay off until switched on (section 7).
+

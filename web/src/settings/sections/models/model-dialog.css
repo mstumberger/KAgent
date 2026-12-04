@@ -160,3 +160,18 @@ button.md-advanced-toggle {
   gap: 6px;
 }
 
+
+/* The price of a picture (ModelDialog.tsx, media.md section 8.1) */
+.md-price-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.md-price-row input {
+  width: 120px;
+}
+.md-price-row .md-currency {
+  width: 64px;
+  text-transform: uppercase;
+}

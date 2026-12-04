@@ -1,0 +1,91 @@
+/* The Media card (MediaCard.tsx, media.md section 8.6): the budgets with their bars, and the speech prices. */
+.mc-budgets,
+.mc-prices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mc-prices {
+  margin-top: 16px;
+}
+.mc-budget-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.mc-budget-row input {
+  width: 120px;
+}
+.mc-currency {
+  width: 64px;
+  text-transform: uppercase;
+}
+.mc-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 440px;
+  padding: 12px 0 4px;
+}
+.mc-bars-currency {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mc-budget-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mb-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12.5px;
+}
+.mb-name {
+  color: var(--ink);
+  min-width: 80px;
+}
+.mb-amount,
+.mb-left {
+  color: var(--dim);
+}
+.mb-left {
+  margin-left: auto;
+}
+.mb-bar {
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--dim) 25%, transparent);
+}
+.mb-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+.mc-budget-bar.close .mb-bar i {
+  background: var(--signal);
+}
+.mc-budget-bar.over .mb-bar i {
+  background: var(--bad);
+}
+.mb-est {
+  font-size: 11px;
+  color: var(--dim);
+}
+.mc-price-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mc-price-row input:not(.mc-currency) {
+  width: 140px;
+}
+.mc-price-name {
+  min-width: 190px;
+  font-size: 13px;
+}
