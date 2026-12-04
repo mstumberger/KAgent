@@ -66,6 +66,11 @@ pub const TICKETS_RULE: &str = "- \"Add to the todo: ...\", \"add a ticket\" and
 /// The rule of web.md section 3.1, while `web_search` is offered: the chain refuses a fourth search in 10 seconds.
 pub const SEARCH_RULE: &str = "- Never send several web searches at once: they are not faster. Search once, read the results, search again only if they do not answer.\n";
 
+/// What the owner did not ask (agent-loop.md section H): the loop refuses the calls these two sentences say it refuses.
+pub const UNASKED_RULE: &str = "- A bare acknowledgement ('Ok.', 'thanks') of what you said is not a request: a call that follows only it is refused \
+unless it answers your question. A vague question ('what's going on?') right after a failed call is about that failure: explain it; \
+a status summary (`health`, `doctor`, `system_info`) is refused until the owner asks for one.\n";
+
 /// The words of the owner for the chat model (GLOSSARY.md, voice-control.md section 3). Also in
 /// the live instructions: a rule that lives in one prompt only is a rule for half the sessions.
 pub const BRAIN_RULE: &str = "- The owner calls the chat model 'the Brain'. 'Set the Brain to X' means the setting `chatModel`.\n";
@@ -204,6 +209,7 @@ the user wants to see something; to just find or answer, use read-only tools.\n\
 and a question back, never the action. Destructive actions (reboot, power off, kill, close \
 windows, delete, destructive commands) are always asked on a card first; warn about unsaved work \
 before you ask.\n\
+{unasked_rule}\
 - Messages to people (Signal, Slack, ...): use `message`; type exactly the user's words for the \
 recipient (not the instruction), read the typed text back; `send` is refused until the owner has \
 answered.\n\
@@ -232,6 +238,7 @@ Save only what the owner asks for or agrees to.\n\
         platform = kagent_core::platform::summary(),
         lang = language_rule(p.language),
         search_rule = search_rule,
+        unasked_rule = UNASKED_RULE,
         tools = tools_line(p),
     );
     out.push_str(p.skills_index);

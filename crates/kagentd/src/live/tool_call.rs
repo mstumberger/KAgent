@@ -32,6 +32,14 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
             return;
         }
         let call = ToolCall { id, name: c.name.clone(), input: c.args.clone() };
+        // What the owner did not ask (agent-loop.md section H): a bare "Ok." after information starts nothing, and a vague
+        // question right after a failure is about that failure, not a status summary.
+        if let Some(why) = st.agent.unasked_refusal(&session, &heard, &call).await {
+            calls.finish(&call.id);
+            let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "denied"}));
+            let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "not_done", "output": why}))]));
+            return;
+        }
         // Spoken confirmation first (voice.md section 12): a call the engine would ask
         // about, and every `always_ask` call (typing into a terminal, changing a
         // setting), runs only after the owner's own "yes" / "confirm"; its card, if it
