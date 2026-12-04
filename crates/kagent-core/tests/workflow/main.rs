@@ -4,6 +4,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod attempts;
+mod checks;
+mod checks_run;
 mod coder;
 mod mailbox;
 mod park;
@@ -316,7 +318,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     w.start("plan-only", "two").await;
     let err = w
         .engine
-        .start_run(kagent_core::workflow::StartRequest { workflow: "plan-only".into(), project: w.project.to_string_lossy().to_string(), goal: "three".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None })
+        .start_run(kagent_core::workflow::StartRequest { workflow: "plan-only".into(), project: w.project.to_string_lossy().to_string(), goal: "three".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true })
         .await
         .unwrap_err();
     assert!(err.to_string().contains("2 runs are active already"), "{err}");
@@ -327,7 +329,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     w.defs.lock().unwrap().insert("coded".into(), yaml.into());
     let err = w
         .engine
-        .start_run(kagent_core::workflow::StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None })
+        .start_run(kagent_core::workflow::StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true })
         .await
         .unwrap_err();
     assert!(err.to_string().contains("no coding agent profile 'codex-edit'"), "{err}");

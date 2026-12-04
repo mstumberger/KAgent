@@ -174,6 +174,8 @@ impl Agent {
         self.cancel_queued_children();
         self.cancel_running_coders().await;
         let _ = crate::tools::background::Background::shared().stop_all();
+        // The project's checks a workflow run is running (workflows.md section 16.4): their process groups go too.
+        let _ = crate::workflow::checks::run::stop_all_checks();
         if let Some(source) = self.tools.source() {
             source.stop_all().await;
         }
