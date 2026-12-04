@@ -172,6 +172,64 @@ pub struct Park {
     pub auto: bool,
 }
 
+/// The worktree and branch of a task (workflows.md section 13.6). Names are made from the run id and `n` only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskTree {
+    /// The task's position in the approved plan, from 1.
+    pub n: u32,
+    pub path: String,
+    pub branch: String,
+    /// What the branch started from: the project's branch (`project`) or the branch of the task it depends on (`task`).
+    pub base_branch: String,
+    pub base_sha: String,
+    pub base_kind: String,
+    /// Dependencies with a branch of their own that are not in this one (KAgent never merges).
+    #[serde(default)]
+    pub also_depends: Vec<String>,
+}
+
+/// What the project was when the run made its first worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunBase {
+    pub branch: String,
+    pub sha: String,
+    /// The project had uncommitted changes: the worktrees started without them.
+    pub dirty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitLine {
+    pub sha: String,
+    pub subject: String,
+}
+
+/// One branch of the run's stack, as the report lists it (workflows.md section 13.9). Text from a worker is data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackEntry {
+    pub order: u32,
+    pub task: String,
+    pub title: String,
+    pub state: String,
+    pub branch: String,
+    pub base_branch: String,
+    pub base_sha: String,
+    pub base_kind: String,
+    pub commits: Vec<CommitLine>,
+    pub commit_count: u32,
+    pub worktree: String,
+    /// `present` or `removed`.
+    pub worktree_state: String,
+    /// What the worker said it checked (KAgent does not run the project's checks).
+    pub verified: String,
+    pub not_verified: String,
+    #[serde(default)]
+    pub also_depends: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -211,6 +269,9 @@ pub struct Task {
     /// Files the implementer changed (from its calls), for the reviewer and the board.
     #[serde(default)]
     pub changed_files: Vec<String>,
+    /// The task's own worktree and branch (`isolation: worktree`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<TaskTree>,
     /// Set while the task is `parked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub park: Option<Park>,
@@ -246,6 +307,7 @@ impl Task {
             workers: Vec::new(),
             progress: Vec::new(),
             changed_files: Vec::new(),
+            worktree: None,
             park: None,
             parks: 0,
             after_limit: false,
@@ -375,6 +437,12 @@ pub struct Run {
     /// The earliest reset of the parked tasks that wake by themselves (kept by the engine, workflows.md section 13.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parked_until: Option<DateTime<Utc>>,
+    /// The commit the first worktree was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<RunBase>,
+    /// The branches of the run in stack order, written when the run ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stack: Vec<StackEntry>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

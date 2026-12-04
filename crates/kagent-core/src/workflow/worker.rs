@@ -50,6 +50,8 @@ impl Engine {
             }
         }
         let model = step.model.clone();
+        // A task with its own worktree works there, reviewer included (workflows.md section 13.6).
+        let folder = run.task(task).and_then(|t| t.worktree.as_ref()).map(|w| w.path.clone());
         if cancel.is_cancelled() {
             return Err(Stop::Interrupted);
         }
@@ -63,10 +65,10 @@ impl Engine {
         }
         let session = match (resumed, profile) {
             (Some(s), _) => s,
-            (None, None) => self.start_coder_worker(role, worker, &run.run_session, &run.project, description, prompt.fresh.clone()).await?,
+            (None, None) => self.start_coder_worker(role, worker, &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone()).await?,
             (None, Some(profile)) => {
                 let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true };
-                match self.agent.start_child(req).await {
+                match self.agent.start_child_in(req, folder.clone()).await {
                     Ok(view) => view.id,
                     Err(e) => return Err(Stop::Failed(format!("the {} could not start: {e:#}", role.word()))),
                 }

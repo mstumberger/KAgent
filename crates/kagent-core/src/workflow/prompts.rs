@@ -73,6 +73,12 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
     if !task.files.is_empty() {
         known.push(format!("you are expected to touch: {} (source: the plan)", task.files.join(", ")));
     }
+    if let Some(w) = &task.worktree {
+        known.push(format!("you work in your own git worktree {} on the branch {}, based on {} (source: the run). Stay in that folder; KAgent commits your work there after each round, so do not commit, push or switch branches", w.path, w.branch, w.base_branch));
+        if !w.also_depends.is_empty() {
+            known.push(format!("this task also depends on {}, whose changes are NOT in your folder: do not rely on them (source: the plan)", w.also_depends.join(", ")));
+        }
+    }
     if !findings.is_empty() {
         known.push(format!("a reviewer found these problems in an earlier attempt, fix every MUST one: {} (source: the reviewer)", findings_text(findings).replace('\n', " ")));
     }

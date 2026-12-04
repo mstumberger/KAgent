@@ -73,8 +73,8 @@ async fn the_validators_sentences_come_back_and_nothing_is_written() {
     shape["definition"]["steps"][0]["colour"] = json!("red");
     assert!(refused(runs.create(&shape)).1.starts_with("steps[0]: unknown field `colour`"));
     let mut worktree = def("mine");
-    worktree["definition"]["steps"][1]["isolation"] = json!("worktree");
-    assert!(refused(runs.create(&worktree)).1.contains("worktrees are not built yet"));
+    worktree["definition"]["steps"][2]["isolation"] = json!("worktree");
+    assert!(refused(runs.create(&worktree)).1.contains("`worktree` is for the implementer step"));
     assert!(refused(runs.create(&json!({"name": "mine"}))).1.contains("expected {definition"));
     assert!(refused(runs.create(&json!({"definition": def("mine")["definition"], "token": "x"}))).1.contains("unknown field `token`"));
     let mut hostile = def("mine");

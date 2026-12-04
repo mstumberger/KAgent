@@ -106,6 +106,8 @@ mod tests {
             schedule: None,
             report: String::new(),
             parked_until: None,
+            base: None,
+            stack: Vec::new(),
             created_at: now,
             updated_at: now,
         };

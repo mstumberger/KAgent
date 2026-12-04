@@ -260,7 +260,8 @@ impl Definition {
         }
         match s.isolation.as_deref() {
             None | Some("none") => {}
-            Some("worktree") => return Err(format!("{at}.isolation: worktrees are not built yet; use `none`")),
+            Some("worktree") if s.role == Role::Implementer => {}
+            Some("worktree") => return Err(format!("{at}.isolation: `worktree` is for the implementer step: the others work where the implementer's task is")),
             Some(other) => return Err(format!("{at}.isolation: `none` (not '{other}')")),
         }
         Ok(())
@@ -278,6 +279,11 @@ impl Definition {
     /// How many implementers may run at once.
     pub fn parallel(&self) -> u32 {
         self.step(Role::Implementer).and_then(|s| s.parallel).unwrap_or(1)
+    }
+
+    /// Does each task work in its own git worktree (workflows.md section 13.6)?
+    pub fn isolated(&self) -> bool {
+        self.step(Role::Implementer).is_some_and(|s| s.isolation.as_deref() == Some("worktree"))
     }
 
     /// Does the owner approve the plan?
@@ -353,7 +359,11 @@ mod tests {
         assert!(err(&coder.replace("kind: coder, profile: claude-edit}", "kind: coder, profile: claude-edit}\n    model: \"a::b\"")).starts_with("steps[1].model: a coding agent uses the model of its profile"));
         // Planner and reviewer steps may be coders too (the engine checks their mode when the run starts).
         assert!(Definition::parse(&FULL.replace("kind: subagent, profile: planner", "kind: coder, profile: claude-plan"), "full", &known).is_ok());
-        assert!(err(&FULL.replace("    for_each: task\n    worker: {kind: subagent, profile: implementer}", "    for_each: task\n    isolation: worktree\n    worker: {kind: subagent, profile: implementer}")).contains("worktrees are not built yet"));
+        // A worktree per task is the implementer's (W5); on another step it is refused clearly.
+        let isolated = FULL.replace("    for_each: task\n    worker: {kind: subagent, profile: implementer}", "    for_each: task\n    isolation: worktree\n    worker: {kind: subagent, profile: implementer}");
+        assert!(Definition::parse(&isolated, "full", &known).unwrap().isolated());
+        assert!(!Definition::parse(FULL, "full", &known).unwrap().isolated());
+        assert!(err(&FULL.replace("    for_each: task\n    worker: {kind: subagent, profile: reviewer}", "    for_each: task\n    isolation: worktree\n    worker: {kind: subagent, profile: reviewer}")).contains("`worktree` is for the implementer step"));
     }
 
     #[test]
