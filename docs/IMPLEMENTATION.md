@@ -4996,3 +4996,43 @@ Six commits. Decisions:
   `--test-threads=64` (174 tests); `cargo check --release -p kagentd` and `tsc --noEmit` clean; `scripts/test-runs-web.py` 281 -> 281,
   `test-workflows-web.py` 141 -> 141, `test-shell-web.py` 133 -> 133, the new `test-compare-web.py` 59, on a fresh build in its own folder; nothing
   listened on 7878 before or after.
+### 2026-12-04 - H8 follow-up: a project's rule also covers its memories (`specs/memory.md` section 12, `specs/routes.md` 12.1, 12.5, 12.8, 12.10; second checkout `v0.0.3-b`; security work)
+
+Five commits. Decisions:
+
+- **A memory keeps its project**: `project: <folder>` in its frontmatter, the turn's `CALL_PROJECT` made canonical as the rules are keyed, recorded
+  whatever the rule is now (a rule set later covers it). The owner's own memories and captures carry none; an owner's edit keeps it. Memories saved
+  before carry none and are treated exactly as before: no guess, no backfill. `memory_save` may not overwrite a memory of another project (a project's
+  turn may take over a memory of none).
+- **Vectors**: `sync_vectors` groups the stale memories by project and asks each group inside `CALL_PROJECT` of that project, so the provider layer's
+  one check (`refusal_of` in the embedder) decides; no second copy of the rule. A refusal (`is_rule_refusal`) marks the memories in memory only, with the
+  sentence turned into "not embedded: ... the embedding model m is at ...; found by words only ..."; a refused memory is not counted as stale (the page
+  stops polling) but as `refused`. Every sync asks again; `settings_apply` already syncs after every settings change, so a change of the model or of a
+  rule retries. A vector made before a rule stays (local data; what was sent stays sent).
+- **The page's search box** carries no project (the owner's typing; the page has no project filter). A search inside a turn carries the turn's project
+  (already so; now tested).
+- **Recall** (the provider layer checks the turn's project, not the memory's): a memory of a project with a rule other than `any` goes into a turn only
+  when that rule allows every model the turn's text may reach that the turn's own rule does not refuse. The scope is the conversation's own model or the
+  subagent's job model (`TurnContext` now carries the project and that model), the chat, fallback and fast models, each route expanded to its entries
+  (`ProviderStore::content_may_reach`, next to `refusal_of`). This is wider than "the turn's resolved model" on purpose: a fallback, a rotation, a
+  compaction or a title would otherwise carry the recalled text to a model the memory's rule refuses. So acme's memory is always recalled in acme's own
+  turns. Fail closed: rules unreadable, no scope (a tool outside a turn), or no model that resolves.
+- Applied to the prompt's related memories, `memory_search`, `memory_get` (a withheld memory answers as one that does not exist) and the live voice
+  context and vocabulary (the live model is not a provider a rule names: there every memory of a restricting project is left out). The model is told
+  nothing; the Memory page shows a per-memory and total withheld count since the daemon started (in memory only). The rule's page says "Memories of this
+  project are recalled only into conversations whose models this rule allows".
+- **Other side doors** (listed, not fixed): the `sessions` tool's `list` and `read` and `session_search` reach every conversation, ruled ones included;
+  a skill written in a ruled project's turn is in every prompt's skills index; `tickets list` with all projects; Telegram gets approval cards and run
+  updates. The rule's page lists "This project's content used in another conversation" as not covered.
+- **The routes suite's move check**: a test problem. Since the suites run a real test daemon on a free port (`ec4c66d`, `84cbe9f`), a routing `PUT` the
+  mock recorded went on to that daemon, which refused the mock's routes (their models and the key `work` do not exist there: 400), so the page kept the
+  old order. The mock now answers a routing `PUT` itself, as it does a `projectRules` one. The page was right.
+- Mistake: the second commit took the memory line out of the rule page's "not covered" list while `test-project-rules-web.py` still expected 7 entries
+  (it would fail there at that commit); the third commit adds the new line and the check now compares with the list's own length.
+- Not verified: a real cloud embedding model and a real Ollama under a rule (only loopback fakes, one reached through a test-only name that is not
+  local by the rule); a real live voice session; the gated Ollama scenario was not run (the prompt changes only by which memories it holds).
+- **Counts** (toolchain 1.95.0): `cargo test --workspace` (warnings as errors) 3115 passed, 0 failed -> 3127 passed, 0 failed (12 new tests:
+  `memory/rule_tests.rs` 6, `memory/recall_rule_tests.rs` 6; a mutation that lets every memory through fails 4 of them). `test-providers-web.py` (the
+  Memory page's checks live there) 123 -> 135, `test-project-rules-web.py` 37 -> 45, `test-routes-web.py` failing at "the move" -> 105/105 (five of six
+  runs; one run lost its Chrome connection before any check failed), `test-shell-web.py` 133 -> 133, on a fresh build in its own folder, ports 18902 and
+  9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean; nothing listened on 7878 before or after.
