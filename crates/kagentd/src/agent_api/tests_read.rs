@@ -208,3 +208,35 @@ async fn an_outside_agent_cannot_raise_or_remove_a_media_budget_by_any_route() {
     }
     assert_eq!(r.settings.read().unwrap().media_config(), before);
 }
+
+#[tokio::test]
+async fn an_outside_agent_cannot_set_widen_or_remove_a_projects_provider_rule_by_any_route() {
+    // routes.md section 12.2: the rule is the owner's, on the screen; the agent API and its MCP server write no settings.
+    let r = rig().await;
+    let t = r.token("a");
+    let dir = tempfile::tempdir().unwrap();
+    let folder = std::fs::canonicalize(dir.path()).unwrap().display().to_string();
+    r.settings.write().unwrap().patch(json!({"projectRules": {"rules": {&folder: {"mode": "localOnly"}}}})).unwrap();
+    let before = r.settings.read().unwrap().clone();
+    let changes = [json!({"projectRules": {"rules": {}}}), json!({format!("projectRules.rules.{folder}.mode"): "any"}), json!({"projectRules": {"rules": {&folder: null}}})];
+    for c in &changes {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": "settings", "input": {"action": "set", "changes": c}})).await;
+        assert!(s == 403 || s == 404, "{c}: {s} {b}");
+        let (s, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "settings", "input": {"action": "set", "changes": c}}]})).await;
+        assert_ne!(s, 200, "{c}: {s} {b}");
+    }
+    for path in ["/api/settings", "/api/agent/settings", "/api/project-rules"] {
+        let (s, _) = r.post(&t, path, json!({"projectRules": {"rules": {}}})).await;
+        assert_ne!(s, 200, "{path}");
+    }
+    // The MCP server goes through the same routes.
+    let (d, (tx, _rx)) = (super::tests_mcp::daemon(&r, &t), tokio::sync::mpsc::unbounded_channel());
+    let res = super::tests_mcp::call(&d, &tx, "kagent_call", json!({"tool": "settings", "input": {"action": "set", "changes": changes[0]}}), None).await;
+    assert_eq!(res["isError"], true, "{res}");
+    assert_eq!(r.ran("settings"), 0);
+    assert_eq!(*r.settings.read().unwrap(), before, "the rule is as the owner set it");
+    // A file tool or a shell command cannot write the settings file either (token-guard.md).
+    let own = kagent_core::agent::hooks::protect::dirs().0.join("settings.json").display().to_string();
+    assert!(kagent_core::agent::hooks::protect::is_protected(&own), "{own}");
+    assert!(kagent_core::agent::hooks::protect::protected_command(&format!("sed -i 's/localOnly/any/' {own}"), None));
+}

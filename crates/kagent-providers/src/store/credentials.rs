@@ -38,7 +38,7 @@ impl ProviderStore {
     }
 
     /// The concrete refs of a route ref, `None` when `model_ref` is not a route ref, an error for a route that is not known.
-    pub(super) fn route_entries(&self, model_ref: &str) -> anyhow::Result<Option<Vec<String>>> {
+    pub(crate) fn route_entries(&self, model_ref: &str) -> anyhow::Result<Option<Vec<String>>> {
         let Some((ROUTE_PROVIDER, name)) = super::split_ref(model_ref) else { return Ok(None) };
         let source = self.routes.read().unwrap().clone();
         let entries = source.and_then(|f| f(name)).ok_or_else(|| anyhow::anyhow!("unknown route '{name}' in '{model_ref}'"))?;
