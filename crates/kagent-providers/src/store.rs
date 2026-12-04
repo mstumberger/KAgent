@@ -469,14 +469,5 @@ impl ProviderStore {
 }
 
 fn write_atomic_0600(path: &Path, data: &[u8]) -> anyhow::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let tmp = path.with_extension("tmp");
-    let mut f = std::fs::File::create(&tmp)?;
-    f.write_all(data)?;
-    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    Ok(kagent_core::atomic::write_with(path, data, kagent_core::atomic::Options::PRIVATE_SYNCED)?)
 }

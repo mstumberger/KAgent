@@ -127,16 +127,8 @@ impl Tickets {
         let fail = |e: &dyn std::fmt::Display| TicketError::Failed(format!("cannot write the tickets of {}: {e}", project_name(file.project.as_deref())));
         std::fs::create_dir_all(&self.dir).map_err(|e| fail(&e))?;
         let path = self.path_of(&project_id(file.project.as_deref()));
-        let tmp = path.with_extension("json.tmp");
         let bytes = serde_json::to_vec_pretty(file).map_err(|e| fail(&e))?;
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(&tmp).map_err(|e| fail(&e))?;
-            f.write_all(&bytes).map_err(|e| fail(&e))?;
-            f.sync_all().map_err(|e| fail(&e))?;
-        }
-        std::fs::rename(&tmp, &path).map_err(|e| fail(&e))
+        kagent_core::atomic::write_with(&path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| fail(&e))
     }
 
     /// A new, empty file for a project, with a prefix no other project has.

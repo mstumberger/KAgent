@@ -3,21 +3,9 @@
 //! file into place while it was still being written.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub async fn write_atomic(path: &Path, data: &[u8]) -> anyhow::Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let tmp = path.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let written = match tokio::fs::write(&tmp, data).await {
-        Ok(()) => tokio::fs::rename(&tmp, path).await,
-        Err(e) => Err(e),
-    };
-    if written.is_err() {
-        let _ = tokio::fs::remove_file(&tmp).await;
-    }
-    Ok(written?)
+    Ok(crate::atomic::write_with_async(path, data.to_vec(), crate::atomic::Options::default()).await?)
 }
 
 #[cfg(test)]

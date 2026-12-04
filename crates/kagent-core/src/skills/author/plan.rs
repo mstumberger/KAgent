@@ -79,10 +79,8 @@ pub fn plan_save(library: &SkillLibrary, user_root: &Path, name: &str, descripti
 /// so a reader never sees half a skill.
 pub async fn write_skill(plan: &SavePlan, text: &str) -> std::io::Result<PathBuf> {
     tokio::fs::create_dir_all(&plan.dir).await?;
-    let tmp = plan.dir.join(".SKILL.md.tmp");
-    tokio::fs::write(&tmp, text).await?;
     let path = plan.dir.join(SKILL_FILE);
-    tokio::fs::rename(&tmp, &path).await?;
+    crate::atomic::write_with_async(&path, text.as_bytes().to_vec(), crate::atomic::Options::default()).await?;
     Ok(path)
 }
 

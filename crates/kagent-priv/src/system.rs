@@ -59,14 +59,27 @@ impl System for RealSystem {
         std::fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false)
     }
     fn write(&mut self, path: &Path, content: &str, mode: u32) -> std::io::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("kagent-tmp");
-        std::fs::write(&tmp, content)?;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
-        std::fs::rename(&tmp, path)
+        // The helper has no dependency on the daemon's crates (it runs as root), so the same steps are here: a temporary file
+        // of its own (two helpers at once never share one), created with its rights, never opened over a leftover.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let tmp = path.with_file_name(format!(".{name}.{}.{}.kagent-tmp", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let written = (|| {
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+            f.write_all(content.as_bytes())?;
+            drop(f);
+            std::fs::rename(&tmp, path)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
     }
     fn remove(&mut self, path: &Path) -> std::io::Result<()> {
         match std::fs::remove_file(path) {
