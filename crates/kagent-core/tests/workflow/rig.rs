@@ -281,12 +281,17 @@ impl Wf {
     }
 
     pub async fn until_state(&self, id: &str, state: RunState) -> Run {
-        until(10, &format!("run {id} is {state:?} (now {:?}: {})", self.run(id).state, self.run(id).reason), || self.run(id).state == state).await;
+        let now = || {
+            let r = self.run(id);
+            format!("run {id} is {state:?} (at the deadline {:?}: {}; tasks {:?})", r.state, r.reason, r.tasks.iter().map(|t| (t.id.as_str(), t.state, t.error.as_str())).collect::<Vec<_>>())
+        };
+        until_said(10, now, || self.run(id).state == state).await;
         self.run(id)
     }
 
     pub async fn until_task(&self, id: &str, task: &str, state: TaskState) -> Task {
-        until(10, &format!("task {task} is {state:?} (now {:?})", self.run(id).task(task).map(|t| t.state)), || self.run(id).task(task).is_some_and(|t| t.state == state)).await;
+        let now = || format!("task {task} is {state:?} (at the deadline {:?})", self.run(id).task(task).map(|t| (t.state, t.error.clone())));
+        until_said(10, now, || self.run(id).task(task).is_some_and(|t| t.state == state)).await;
         self.task(id, task)
     }
 
@@ -320,10 +325,15 @@ impl Wf {
     }
 }
 
-pub async fn until(secs: u64, what: &str, mut pred: impl FnMut() -> bool) {
+pub async fn until(secs: u64, what: &str, pred: impl FnMut() -> bool) {
+    until_said(secs, || what.to_string(), pred).await;
+}
+
+/// `until`, with the message made at the deadline: it names what the test found then, not what it was before the wait.
+pub async fn until_said(secs: u64, what: impl Fn() -> String, mut pred: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(secs);
     while !pred() {
-        assert!(Instant::now() < end, "deadline: {what}");
+        assert!(Instant::now() < end, "deadline: {}", what());
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
 }
