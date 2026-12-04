@@ -907,3 +907,18 @@ A turn that ended without an answer must leave a trace in the conversation, also
   same value at once; `turnStarted` clears it.
 - Waiting (`ui-performance.md` section 5): from `turnStarted` to the first `textDelta`, `reasoningDelta` or tool call the stream place shows
   "Waiting for <model>... <n> s" and the latest notice with the key `turn:<turnId>:status`, and "Stop" after 20 s.
+
+## 27. Media budgets and recipes (v0.0.3, `media.md` section 8)
+
+| Method and path | Body | Answer |
+|---|---|---|
+| GET `/api/media/budget` | | `{budgets: [{currency, day: {limit, spent, left, estimated, over}\|null, month: {...}\|null, spentToday, spentMonth}], unpriced: {today, month}, day, month}`; amounts are decimal text, `estimated` is the part of `spent` the provider did not confirm; a currency with spend and no budget has `day` and `month` null |
+| GET `/api/media/recipes` | | `{recipes: [{name, description, source, enabled, shadowed, recipe: {tool, model, settings, template, variables}\|null, problem: string\|null}]}`: every skill with a `recipe` block |
+| POST `/api/media/recipes` | `{name, description?, recipe}` | 201 `{name, description, source: "user", enabled, recipe}`; written as a skill of the owner through the skills API: 400 for a bad name, an unknown key (a `price` among them), a template with a place that is not declared, a model that is not `provider::model`; 409 when the name exists |
+| PUT `/api/media/recipes/:name` | `{description?, recipe?}` | the same answer; 404 unknown, 409 for a recipe that is imported or bundled (change it on the Skills page) |
+| DELETE `/api/media/recipes/:name` | | 204; 409 for an imported or bundled one, 400 for a skill that is not a recipe |
+| POST `/api/media/recipes/:name/render` | `{variables?: {name: text}}` | `{name, tool, prompt, input, estimate: {kind: "free"\|"priced"\|"unknown", text, amount?, currency?, why?}\|null, budgetLeft}`; 400 for a missing required variable, an unknown one or a model that is not set up; nothing is sent or spent |
+| PUT `/api/settings` | `{media: {budgets?, speechPrices?}}` | as section 2; `null` removes a currency or a price; 400 for a currency that is not three capital letters, a limit that is not above 0 or has over 6 decimals, a price in a unit the tool cannot use |
+
+The tool `recipe_run {name, variables}` (group `media`) is not a route: it runs a recipe in the chat with the card of the tool the recipe names.
+

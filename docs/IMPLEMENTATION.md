@@ -4591,3 +4591,30 @@ Part 0 first: the corner guard (`rounded.rs`) asked `window_id_cached` once a se
 - **Pre-existing**: `scripts/test-shell-web.py` is 127 of 128 with and without this work: the matrix finds a native `<select>` ("Sort by", `local-models/Find.tsx`) on the Local models page; not touched here.
 - **Counts**: `cargo test --workspace` (warnings as errors) 2781 -> 2800; `test-footprint-web.py` 23 -> 33; `test-sidebar-web.py` 174, `test-loop-web.py` 167, `test-perf-web.py` 39, `test-launchers.sh` 15, `test-shell-web.py` 127/128 (above), on a fresh build; `cargo check --release -p kagentd` and `tsc --noEmit` clean; `KAGENT_FOOTPRINT=1` both tests pass (processes after the hide: 0, programs started with no window in 20 s: 0).
 
+### 2026-12-04 - Media prices, budgets and recipes, X6 (`specs/media.md` section 8, `specs/skills.md` section 12; plan `plans/multimedia-models.md`, local; second checkout `v0.0.3-b`)
+
+Code: `kagent_providers::price` (money, price, units), `kagentd/src/media/{estimate,budget,settings,recipe,recipe_run,recipes_api}.rs`, `usage/media_spend.rs` (the ledger), the cards `MediaCard.tsx`, `RecipesCard.tsx`,
+`RecipeDialog.tsx` of Settings -> Models, the price in the model dialog, "Save as recipe" on the card of a made picture or speech.
+
+- **One clock and one file.** The ledger is the table `media_spend` in `usage.sqlite`, on the connection of the usage counters and the windows of `UsageHub::now_local` (the injected clock of the tests). A second counter
+  was not built: the counters hold requests and tokens (and a cost in USD only when an answer says so), the ledger holds what a call may spend, per currency, with a hold made before the call.
+- **Money is whole micro-units** (`i64`, 1/1 000 000 of a unit) and amounts are decimal TEXT (`"0.04"`, at most 6 decimals); the arithmetic is integer, rounded up; no float is compared and no dependency was added.
+- **A price lives, first that says:** the owner's `capabilities.price` on the model row (images), `settings.media.speechPrices` (speech), then the list's USD per image (cloud only), the voice catalog's `sttPrice`/`ttsPrice`
+  and the template's `mediaPrices` (fields, empty in every shipped file). A cloud model with none is "price unknown", never 0; a local one with none is free; a price the owner typed on a local one counts.
+- **Reserve, then settle.** `spend_reserve` checks the day and then the month and inserts the hold in one transaction under the store's lock (eight threads, room for one, 20 rounds: exactly one passes). Success settles
+  with the charged amount (a USD `usage.cost` in the image answer, only when the price is in USD) or with the estimate marked estimated; an error, a refusal of the provider or a stop releases the hold.
+- **Decisions taken (defaults, the owner may overrule):** (1) the plan's "a paid call is `always_ask` unless the owner set a budget that it fits in" is NOT taken: a budget never makes a paid call ask less (the spec of X3 says
+  `ask_first`, and a rule that a call asks stays). (2) With any budget set, a call whose price is unknown is refused for everyone ("the budget cannot be kept"); with none set an attended call runs after the card that says "price
+  unknown" and is counted as unpriced. (3) Unattended is a session of origin `task`, `subagent`, `run`, `alert` or `telegram`, or a turn whose call source is `task` or `subagent` (Telegram is in the list because the brief names it,
+  though its owner may be at the phone); unattended needs a known price and a budget in that currency and stays inside it; the reserve of `usage.reservePct` is not applied. (4) No budget per conversation: the plan names none.
+  (5) A recipe is a skill whose body holds a fenced `recipe` JSON block, so `skill_save`, import, sources and the Skills page treat it unchanged; the model is told to call `recipe_run`; the recipe cannot carry a price, and its
+  model must be one the owner has set up; imported recipes are off until switched on. (6) The estimate for `transcribe` with a price per second is on the card (the preview reads the file's length) and not in the one-line summary.
+  (7) `GET /api/media/budget` and the recipe routes are the owner's (bearer token); an agent token is refused by the middleware, and the `settings` tool refuses the `media` section. (8) A held row left by a crash counts as spent,
+  estimated, at the next start.
+- **Shipped templates and catalog entries with no price:** every template of `config/providers.builtin.json` (the field `mediaPrices` is empty everywhere), and the three voice catalog entries `local`, `groq` and `openai`
+  (`sttPrice`, `ttsPrice` empty). A cloud image model takes a price only from its provider's list (`imagePrice`, USD per image, where the list gives one: OpenCode, OpenRouter) or from the owner.
+- **Counts**: `RUSTFLAGS="-D warnings" cargo test --workspace --no-fail-fast` 2705 passed, 0 failed before -> 2749 passed, 0 failed after; `cargo check --release -p kagentd` clean; `tsc --noEmit` clean;
+  `scripts/test-media-web.py` 101 of 101 before (its one console error was the real daemon refusing a pick of a provider the mock invents; the mock takes it now) -> 221 of 221 after (dark and light, 1200x820 and 340x460);
+  `test-shell-web.py` 128 of 128 on a fresh build (one run showed a native select on the Local models page, `Find.tsx`, which this change does not touch; it was not seen again).
+- **Not verified**: a real provider's charged amount (the `usage.cost` shape is from documentation, not recorded), any real price, a real paid call, the cards against a running daemon of the owner (the suites use the mock plus a
+  real daemon on a temporary home for settings), a recipe run by a real model from `/name` (a scripted call only), the unattended rule inside a real task or workflow run (tested per origin on the tool, not through the task runner).
