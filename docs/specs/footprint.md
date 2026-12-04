@@ -220,8 +220,8 @@ call it and note which consumer asked, for the System page).
   `/sys/class/power_supply/*`, a supply of `type` `Battery` whose `scope` is not `Device` (a mouse or headset battery is not the
   machine's) is the battery; `status` is `Discharging`; and no supply of type `Mains` or `USB*` has `online` 1. That is "on battery". A
   desktop with no battery, an unreadable folder, a `Full`, `Charging`, `Not charging` or `Unknown` status are all "not on battery"
-  (the safe side: nothing is slowed on a doubt). `KAGENT_FAKE_POWER` (`battery` or `mains`, honoured only under `KAGENT_HOME`, through
-  `seams.rs`) stands in for the machine in the daemon's tests.
+  (the safe side: nothing is slowed on a doubt). `KAGENT_FAKE_POWER` (`battery` or `mains`, honoured in a debug build only, through
+  `seams.rs`) stands in for the machine in the daemon's tests; a test of a consumer uses `power::fake(on_battery)` for its own thread.
 - **The stretch** is the idle rule's: x4, capped at 10 minutes, never below the base (`power::stretch`). `power::pace(c, base)` is
   `max(idle::stretch(base), battery stretch)`.
 - `batterySaver` false makes `snapshot().on_battery` false for every consumer (the reading is still shown).

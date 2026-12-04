@@ -34,7 +34,8 @@ first three are done first.
 - [ ] Footprint: a hidden window is closed, scans follow package changes, helper
   programs become file reads, idle timers stretch, old data is pruned by settings;
   workers run in their own systemd scopes.
-  Built: R1 to R3, the spawn counter, `doctor --self`, the budget test, the setuid walk by inputs, a staggered start, the unit's limits on a click and file reads instead of helper programs (v0.0.3, `specs/footprint.md`); the window (R4), growth limits (R5) and voice in the daemon (R6) are open.
+  Built: R1 to R3, the spawn counter, `doctor --self`, the budget test, the setuid walk by inputs, a staggered start, the unit's limits on a click and file reads instead of helper programs (v0.0.3, `specs/footprint.md`); the window (R4) and voice in the daemon (R6) are open.
+  Built: R5, every store has a cap and a sweep that keeps to it (the audit log is sealed, never trimmed), local models are let go after idle (keep-alive, the unload told apart from another program's use), and on battery the background work slows down, with the state and a Sweep now button on System (v0.0.3, `specs/footprint.md` section 7). Open: a Settings form for the `footprint` keys; the screen watch asking before it starts on battery; the footprint test's idle CPU row is over because of `rounded.rs`'s per-second window scan (R4).
 - [ ] A Disk page (a usage treemap and the largest files) with an optional, itemised
   cleanup: KAgent's own files, system and developer caches, crash dumps, Docker,
   unused models and virtual machines, old large files.
