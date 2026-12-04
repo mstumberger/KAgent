@@ -38,6 +38,10 @@ impl Engine {
             match next {
                 Ok(()) => {}
                 Err(Stop::Interrupted) => return,
+                Err(Stop::Limited(hit)) => {
+                    self.park_task(run_id, task_id, cancel, &hit);
+                    return;
+                }
                 Err(Stop::Failed(why)) => {
                     self.set_task(run_id, task_id, cancel, |t| {
                         t.state = TaskState::Failed;
@@ -57,7 +61,9 @@ impl Engine {
         // A brief without what done means fails its worker before it starts (agent-loop.md F.1).
         let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
         // The same implementer session goes on with the findings (workflows.md section 3.3), when it still can.
-        let resume = (task.state == TaskState::Changes).then(|| task.workers.iter().rev().find(|w| w.role == Role::Implementer.word()).map(|w| (w.session.clone(), prompts::findings_back(task.round, &findings)))).flatten();
+        let last = task.workers.iter().rev().find(|w| w.role == Role::Implementer.word()).map(|w| w.session.clone());
+        // After a usage limit the same session goes on with one line (workflows.md section 13.2); else with the findings.
+        let resume = if task.after_limit { last.map(|s| (s, super::park::RESET_LINE.to_string())) } else { last.filter(|_| task.state == TaskState::Changes).map(|s| (s, prompts::findings_back(task.round, &findings))) };
         let what = format!("Implement {}: {}", task.id, task.title);
         let out = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh, resume }, task.round, cancel).await?;
         let round = task.round;
@@ -69,6 +75,7 @@ impl Engine {
                 }
             }
             t.state = TaskState::InReview;
+            t.after_limit = false;
         });
         if applied { Ok(()) } else { Err(Stop::Interrupted) }
     }
@@ -93,6 +100,7 @@ impl Engine {
             if t.rounds.last().is_none_or(|r| r.verdict.is_some()) {
                 t.rounds.push(Round { round: t.round, report: String::new(), verdict: None, findings: Vec::new() });
             }
+            t.after_limit = false;
             let last = t.rounds.last_mut().expect("a round was just made");
             last.verdict = Some(verdict);
             last.findings = findings;

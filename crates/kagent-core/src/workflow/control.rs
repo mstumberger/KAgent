@@ -23,7 +23,7 @@ impl Engine {
         self.modify(id, |run| {
             run.state = RunState::Stopped;
             run.reason = "stopped by the owner".into();
-            for t in run.tasks.iter_mut().filter(|t| matches!(t.state, TaskState::Waiting | TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::NeedsOwner)) {
+            for t in run.tasks.iter_mut().filter(|t| matches!(t.state, TaskState::Waiting | TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::Parked | TaskState::NeedsOwner)) {
                 t.state = TaskState::Stopped;
                 t.ended_at = Some(Utc::now());
             }
@@ -47,7 +47,8 @@ impl Engine {
         let cell = self.cell(id)?;
         let state = cell.run.lock().unwrap().state;
         if !matches!(state, RunState::Planning | RunState::Working) {
-            return Err(EngineError::Conflict(format!("a run that is {} cannot be paused", state.word())));
+            let hint = if state == RunState::Parked { ": stop it, or continue it now" } else { "" };
+            return Err(EngineError::Conflict(format!("a run that is {} cannot be paused{hint}", state.word())));
         }
         cell.cancel.lock().unwrap().cancel();
         self.modify(id, |run| {
@@ -62,6 +63,9 @@ impl Engine {
     /// Continue a paused run: the interrupted stage of each task starts again with a new worker.
     pub async fn continue_run(self: &Arc<Self>, id: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
+        if cell.run.lock().unwrap().state == RunState::Parked {
+            return self.continue_parked(id, None);
+        }
         if cell.run.lock().unwrap().state != RunState::Paused {
             return Err(EngineError::Conflict("only a paused run can continue".into()));
         }
@@ -141,11 +145,13 @@ impl Engine {
         let cell = self.cell(id)?;
         {
             let run = cell.run.lock().unwrap();
-            if run.state != RunState::Working {
+            if !matches!(run.state, RunState::Working | RunState::Parked) {
                 return Err(EngineError::Conflict(format!("the run is {}: continue it first", run.state.word())));
             }
             match run.task(task) {
                 None => return Err(EngineError::NotFound(format!("no task '{task}' in this run"))),
+                Some(t) if t.state == TaskState::Parked && choice != Decision::Drop => return Err(EngineError::Conflict(format!("task {task} is parked for a usage limit: continue it, or drop it"))),
+                Some(t) if t.state == TaskState::Parked => {}
                 Some(t) if t.state != TaskState::NeedsOwner => return Err(EngineError::Conflict(format!("task {task} is {}, it does not need a decision", t.state.word()))),
                 Some(_) => {}
             }
@@ -164,6 +170,7 @@ impl Engine {
                     t.ended_at = Some(Utc::now());
                 }
                 Decision::Drop => {
+                    t.park = None;
                     t.state = TaskState::Dropped;
                     t.ended_at = Some(Utc::now());
                 }

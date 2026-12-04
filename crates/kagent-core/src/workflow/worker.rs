@@ -17,6 +17,8 @@ pub(super) enum Stop {
     /// The run was stopped or paused: nothing is recorded.
     Interrupted,
     Failed(String),
+    /// The worker ended on a usage limit (workflows.md section 13.1): the task parks, or fails when no reset is known.
+    Limited(super::limit::LimitHit),
 }
 
 pub(super) struct Outcome {
@@ -108,13 +110,23 @@ impl Engine {
                 w.ended_at = Some(Utc::now());
             }
         });
+        let limit = if end.status == ChildStatus::Failed { self.limit_of(&session, coder, &end) } else { None };
         match end.status {
             ChildStatus::Done if end.output.trim().is_empty() => Err(Stop::Failed(format!("the {} gave no answer", role.word()))),
             ChildStatus::Done => Ok(Outcome { session, text: end.output, changed }),
+            ChildStatus::Failed if limit.is_some() => Err(Stop::Limited(limit.expect("checked"))),
             ChildStatus::Failed => Err(Stop::Failed(end.error.filter(|e| !e.is_empty()).or_else(|| Some(cut(end.output.trim(), 300).to_string()).filter(|o| !o.is_empty())).unwrap_or_else(|| "the worker failed".into()))),
             _ if cancel.is_cancelled() => Err(Stop::Interrupted),
             _ => Err(Stop::Failed(format!("the {} was stopped before it answered", role.word()))),
         }
+    }
+}
+
+impl Engine {
+    /// Whether a failed worker ended on a usage limit: a coder says so in its error, a subagent through the route book (which gives
+    /// its note once, so this is called once per end).
+    fn limit_of(&self, session: &str, coder: bool, end: &crate::agent::children::End) -> Option<super::limit::LimitHit> {
+        if coder { end.error.as_deref().and_then(|e| super::limit::from_coder_error(e, self.now())) } else { super::limit::from_subagent(end, self.agent.limit_seen(session)) }
     }
 }
 

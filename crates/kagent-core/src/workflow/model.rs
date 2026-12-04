@@ -13,6 +13,8 @@ pub enum RunState {
     AwaitingApproval,
     Working,
     Paused,
+    /// No worker runs and a task waits for a usage limit to reset (workflows.md section 13).
+    Parked,
     Done,
     Stopped,
     Failed,
@@ -34,6 +36,7 @@ impl RunState {
             Self::AwaitingApproval => "awaiting approval",
             Self::Working => "working",
             Self::Paused => "paused",
+            Self::Parked => "parked",
             Self::Done => "done",
             Self::Stopped => "stopped",
             Self::Failed => "failed",
@@ -50,6 +53,8 @@ pub enum TaskState {
     InReview,
     /// Findings went back to the implementer (`round` says which round it is now).
     Changes,
+    /// A worker ended on a usage limit: the task waits for the reset (`Task::park`, workflows.md section 13).
+    Parked,
     NeedsOwner,
     Done,
     Dropped,
@@ -74,6 +79,7 @@ impl TaskState {
             Self::Implementing => "implementing",
             Self::InReview => "in review",
             Self::Changes => "changes requested",
+            Self::Parked => "parked",
             Self::NeedsOwner => "needs the owner",
             Self::Done => "done",
             Self::Dropped => "dropped",
@@ -149,6 +155,23 @@ pub struct WorkerRecord {
     pub ended_at: Option<DateTime<Utc>>,
 }
 
+/// Why a task waits and until when (workflows.md section 13.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Park {
+    /// What the tool or the provider said (cut, redacted by the worker's own path).
+    pub reason: String,
+    /// The reset, when it is known.
+    #[serde(default)]
+    pub until: Option<DateTime<Utc>>,
+    pub since: DateTime<Utc>,
+    /// The state the task goes back to.
+    pub stage: TaskState,
+    /// The task goes on by itself at the reset (`workflows.continueAfterLimit` when it parked).
+    #[serde(default)]
+    pub auto: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -188,6 +211,15 @@ pub struct Task {
     /// Files the implementer changed (from its calls), for the reviewer and the board.
     #[serde(default)]
     pub changed_files: Vec<String>,
+    /// Set while the task is `parked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub park: Option<Park>,
+    /// How often the task parked in this run (workflows.md section 13.2).
+    #[serde(default)]
+    pub parks: u32,
+    /// The task went on after a limit and its worker has not answered yet: the resumed worker is told so.
+    #[serde(default)]
+    pub after_limit: bool,
     #[serde(default)]
     pub started_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -214,6 +246,9 @@ impl Task {
             workers: Vec::new(),
             progress: Vec::new(),
             changed_files: Vec::new(),
+            park: None,
+            parks: 0,
+            after_limit: false,
             started_at: None,
             ended_at: None,
         }
@@ -337,6 +372,9 @@ pub struct Run {
     pub schedule: Option<String>,
     #[serde(default)]
     pub report: String,
+    /// The earliest reset of the parked tasks that wake by themselves (kept by the engine, workflows.md section 13.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_until: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -348,6 +386,11 @@ impl Run {
 
     pub fn task_mut(&mut self, id: &str) -> Option<&mut Task> {
         self.tasks.iter_mut().find(|t| t.id == id)
+    }
+
+    /// The earliest reset among the parked tasks.
+    pub fn earliest_park(&self) -> Option<DateTime<Utc>> {
+        self.tasks.iter().filter(|t| t.state == TaskState::Parked).filter_map(|t| t.park.as_ref().and_then(|p| p.until)).min()
     }
 
     /// Tasks done and the total, for the event and the list.

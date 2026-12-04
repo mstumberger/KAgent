@@ -96,7 +96,7 @@ pub(super) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, 
     let hub = ProfileHub::new(dir.path().join("agents"));
     hub.reload();
     let coders = crate::coders::Coders::new(Arc::new(std::sync::RwLock::new(crate::settings::Settings::defaults())), dir.path().join("config"), dir.path().join("data"), Arc::new(|t: &str| t.to_string()));
-    let runs = super::Runs::start(agent, Default::default(), hub, coders, dir.path().join("runs"), dir.path().join("workflows"), 2, Arc::new(|p: &str| Some(p.to_string())));
+    let runs = super::Runs::start(agent, Default::default(), hub, coders, dir.path().join("runs"), dir.path().join("workflows"), 2, true, Arc::new(|p: &str| Some(p.to_string())));
     (runs, dir)
 }
 
@@ -147,6 +147,9 @@ async fn the_routes_check_their_bodies_and_answer_with_a_status_that_says_why() 
     assert_eq!(refused(engine.stop_run(&run.id).await.map_err(HttpError::from)).0, StatusCode::CONFLICT, "it ended already");
     assert_eq!(refused(engine.continue_run(&run.id).await.map_err(HttpError::from)).0, StatusCode::CONFLICT);
     assert_eq!(refused(engine.pause_run(&run.id).await.map_err(HttpError::from)).0, StatusCode::CONFLICT);
+    // Continue of a task that is not parked, and of a run that is not there (workflows.md section 13.10).
+    assert_eq!(refused(engine.continue_parked(&run.id, Some("T1")).map_err(HttpError::from)).0, StatusCode::CONFLICT);
+    assert_eq!(refused(engine.continue_parked("run_nope", None).map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
 }
 
 #[test]
@@ -188,6 +191,7 @@ fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         rejections: 0,
         schedule: None,
         report: String::new(),
+        parked_until: None,
         created_at: now,
         updated_at: now,
     }
@@ -265,7 +269,7 @@ async fn the_run_is_a_ticket_and_each_task_a_child_that_follows_the_task() {
 #[test]
 fn the_state_maps_are_as_the_spec_says() {
     use super::tickets::{run_state, task_state};
-    let want = [(TaskState::Waiting, State::Todo), (TaskState::Blocked, State::Todo), (TaskState::Implementing, State::InProgress), (TaskState::Changes, State::InProgress), (TaskState::InReview, State::InReview), (TaskState::NeedsOwner, State::InReview), (TaskState::Done, State::Done), (TaskState::Dropped, State::Dropped), (TaskState::Failed, State::Backlog), (TaskState::Stopped, State::Backlog)];
+    let want = [(TaskState::Waiting, State::Todo), (TaskState::Blocked, State::Todo), (TaskState::Implementing, State::InProgress), (TaskState::Changes, State::InProgress), (TaskState::InReview, State::InReview), (TaskState::NeedsOwner, State::InReview), (TaskState::Done, State::Done), (TaskState::Dropped, State::Dropped), (TaskState::Failed, State::Backlog), (TaskState::Stopped, State::Backlog), (TaskState::Parked, State::InProgress)];
     for (t, s) in want {
         assert_eq!(task_state(t), s, "{t:?}");
     }

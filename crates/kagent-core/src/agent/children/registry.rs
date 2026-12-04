@@ -223,7 +223,8 @@ impl Children {
         let mut inner = self.lock();
         let run_now = inner.running < inner.max;
         let child = inner.children.get_mut(id).ok_or_else(|| format!("no worker '{id}'"))?;
-        if child.view.status != ChildStatus::Done {
+        // A worker that ended on a usage limit failed, and goes on in its own session when the limit has reset (workflows.md section 13.2).
+        if !matches!(child.view.status, ChildStatus::Done | ChildStatus::Failed) {
             return Err(format!("the worker is {}, only a finished one can go on", child.view.status.label()));
         }
         child.view.status = if run_now { ChildStatus::Running } else { ChildStatus::Queued };

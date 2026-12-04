@@ -39,8 +39,21 @@ pub struct Walk {
     pub notice: Option<String>,
 }
 
+/// A turn of a session ended because every model it could ask was out of a limit (routes.md sections 3 and 6): what the route book
+/// says, for a workflow that parks the task (workflows.md section 13.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitSeen {
+    /// The earliest reset among the entries, when each of them has one.
+    pub until: Option<chrono::DateTime<chrono::Utc>>,
+    pub said: String,
+}
+
 /// The daemon's route book, as the loop sees it.
 pub trait Routes: Send + Sync {
+    /// The limit that ended the last turn of `session_id`, given up once. Default: the book does not know.
+    fn limit_seen(&self, _session_id: &str) -> Option<LimitSeen> {
+        None
+    }
     fn walk(&self, ask: &WalkAsk<'_>) -> Walk;
     /// A request to `model_ref` failed in a way that moves the turn on (or ends it): the entry cools down. `moved_to`: the next step.
     fn failed(&self, session_id: &str, turn_id: &str, model_ref: &str, class: &str, moved_to: Option<&str>);
@@ -52,6 +65,11 @@ impl Agent {
     /// Where the routes are asked of (`Routes`). Unset: the walk is the config's fallback, once.
     pub fn set_routes(&self, routes: Arc<dyn Routes>) {
         *self.routes.lock().unwrap() = Some(routes);
+    }
+
+    /// The limit that ended a worker's turn, from the route book (once).
+    pub fn limit_seen(&self, session_id: &str) -> Option<LimitSeen> {
+        self.routes().and_then(|r| r.limit_seen(session_id))
     }
 
     pub(crate) fn routes(&self) -> Option<Arc<dyn Routes>> {
