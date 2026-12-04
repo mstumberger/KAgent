@@ -2,7 +2,7 @@
 //! parser, its mapping into limits). Nothing here decides *when* to ask (that is the daemon's schedule); nothing here sends anything
 //! but the provider's own key to the provider's own host.
 
-mod openrouter;
+pub mod openrouter;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -146,3 +146,5 @@ fn reason(e: &reqwest::Error) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_openrouter;
