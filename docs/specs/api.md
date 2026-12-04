@@ -201,7 +201,7 @@ for a plan, `preview` holds the plan text.
 | | POST `/api/skills/sources` | `{url, ref?, subdir?, name?}` | `SourceView` plus `added: string[]` and `skipped: [{name, reason}]` (201; clones and installs) |
 | | POST `/api/skills/sources/:id/sync` | | `{added: string[], updated: string[], removed: string[], skipped: [{name, reason}]}` |
 | | DELETE `/api/skills/sources/:id` | `{removeSkills?: boolean}`, or `?removeSkills=true` | 204 |
-| memory | GET `/api/memory` | | `{enabled, core: MemoryView[], memories: MemoryView[], stats: {files, bytes, unreviewed}}` |
+| memory | GET `/api/memory` | | `{enabled, core: MemoryView[], memories: MemoryView[], stats: {files, bytes, unreviewed, withheld}}`; a `MemoryView` also has `project?` (the folder of the turn that wrote it), `notEmbedded?` (why its vector is not made, `memory.md` section 12.2) and `withheld?` (how often it was kept out of a turn since the daemon started, 12.3) |
 | | GET `/api/memory/search?q=` | | `MemoryView[]` |
 | | POST `/api/memory` | `{name, description?, type, content}` | `MemoryView` (201); 400 with the name of a core file, 409 when the name exists |
 | | PUT `/api/memory/:name` | `{description?, type?, content?, reviewed?}` | `MemoryView` |
@@ -553,7 +553,7 @@ Changes to earlier answers (additions only):
   has not answered this owner's key: listed, not selectable) and `price` (`{input, output}` in USD per million tokens, or null).
 - `GET /api/providers` rows' models gain `apiType` (null: the provider's), `effectiveApiType`, `details` (`models.md` section 14) and
   `locked`; `PUT /api/providers/:id` `models[]` takes `apiType` (a format, or `null`; `models.md` section 11).
-- `GET /api/memory/embedding`: `{model, known, candidates, index: {total, indexed, stale}}` (`memory.md` section 9).
+- `GET /api/memory/embedding`: `{model, known, candidates, index: {total, indexed, stale, refused}}` (`memory.md` section 9; `refused`: memories a project's rule keeps from the embedding model, section 12.2).
 - The known limits are saved with `PUT /api/settings {"usage": {"knownLimits": {"<provider>": [{"window": "minute"|"day"|"month",
   "unit": "requests"|"tokens", "total": 1500}]}}}` (`config.md` section 15).
 
