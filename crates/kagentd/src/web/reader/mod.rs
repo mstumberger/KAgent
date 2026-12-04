@@ -47,6 +47,9 @@ pub struct Reader {
     window: std::sync::Mutex<Option<String>>,
     sites: sites::Sites,
     me: Weak<Reader>,
+    /// A test ends the idle time of every armed timer at once, with no clock.
+    #[cfg(test)]
+    idle_fire: tokio::sync::watch::Sender<u64>,
 }
 
 impl Reader {
@@ -62,6 +65,8 @@ impl Reader {
             window: std::sync::Mutex::new(None),
             sites: sites::Sites::new(data),
             me: me.clone(),
+            #[cfg(test)]
+            idle_fire: tokio::sync::watch::channel(0).0,
         })
     }
 
@@ -73,6 +78,12 @@ impl Reader {
     #[cfg(test)]
     pub fn set_challenge_wait(&self, wait: Duration) {
         self.challenge_wait_ms.store(wait.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// The idle time is over now, for every timer armed so far.
+    #[cfg(test)]
+    pub fn fire_idle(&self) {
+        self.idle_fire.send_modify(|n| *n += 1);
     }
 
     pub fn profile(&self) -> PathBuf {
@@ -104,7 +115,15 @@ impl Reader {
     fn arm_idle(&self, generation: u64) {
         let me = self.me.clone();
         let idle = self.idle;
+        #[cfg(test)]
+        let mut fired = self.idle_fire.subscribe();
         tokio::spawn(async move {
+            #[cfg(test)]
+            tokio::select! {
+                _ = tokio::time::sleep(idle) => {}
+                _ = fired.changed() => {}
+            }
+            #[cfg(not(test))]
             tokio::time::sleep(idle).await;
             let Some(reader) = me.upgrade() else { return };
             if reader.generation.load(Ordering::SeqCst) != generation {

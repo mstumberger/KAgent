@@ -6,17 +6,18 @@ Checks: the four ranges (today, 7 days, 30 days, a month of the picker) and the 
 stacked by source, heights in proportion, tokens as well as requests, plain SVG with a text alternative), the table (columns, order, total row),
 the limits now, the export of the table as shown (CSV and JSON: columns, content, a cell that would run as a formula, a comma, no request to
 the daemon), the loading, empty and error states (and Retry). Dark and light, 1200x820 and 340x460. Screenshots go to
-/tmp/kagent-v003-usage-page-shots/. Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
-import asyncio, csv, datetime, io, json, sys
+/tmp/kagent-v003-usage-page-shots/. The page's clock is pinned to TODAY (the real day, or KAGENT_TEST_TODAY=YYYY-MM-DD) and the expected numbers are
+worked out from the fixture for that day, so the suite does not depend on the day it runs (a month boundary moves rows in and out of a range). Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import asyncio, csv, datetime, io, json, os, sys
 from picker_web_lib import Env, calls, report
 
 SHOTS = "/tmp/kagent-v003-usage-page-shots"
 HASH = "&view=settings&section=usage"
-TODAY = datetime.date.today()
+TODAY = datetime.date.fromisoformat(os.environ.get("KAGENT_TEST_TODAY") or datetime.date.today().isoformat())
 iso = lambda d: d.isoformat()
 ago = lambda n: iso(TODAY - datetime.timedelta(days=n))
 FIRST_OF_LAST = (TODAY.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
-LAST_MONTH_DAY = iso(FIRST_OF_LAST.replace(day=15))
+LAST_MONTH_DAY = iso(FIRST_OF_LAST)  # the 1st of last month: outside the 30 days wherever the month has 30 or 31 days
 LAST_MONTH_DAYS = ((FIRST_OF_LAST.replace(day=28) + datetime.timedelta(days=4)).replace(day=1) - datetime.timedelta(days=1)).day
 
 
@@ -37,8 +38,23 @@ ROWS = [
 LIMIT = {"id": "requests", "name": "Requests per day", "used": 47, "total": 50, "unit": "requests", "resetsAt": "2099-01-01T09:00:00Z", "source": "provider", "level": "nearlyOut"}
 GEM = {"id": "gemini", "name": "Google Gemini", "local": False, "limits": [LIMIT], "tightest": LIMIT, "today": {"requests": 16, "inputTokens": 1, "outputTokens": 1}, "month": {"requests": 16, "inputTokens": 1, "outputTokens": 1}, "models": [], "knownLimits": [], "checkedAt": None}
 USAGE = {"providers": [GEM]}
-INIT = """window.__blobs = []; window.__downloads = []; const mk = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return mk(b); };
+PIN = f"""(() => {{ const R = Date, fixed = new R({TODAY.year}, {TODAY.month - 1}, {TODAY.day}, 12, 0, 0).getTime();
+class Pinned extends R {{ constructor(...a) {{ if (a.length === 0) super(fixed); else super(...a); }} static now() {{ return fixed; }} }} window.Date = Pinned; }})();"""
+INIT = PIN + """window.__blobs = []; window.__downloads = []; const mk = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return mk(b); };
 HTMLAnchorElement.prototype.click = function () { if (this.download) window.__downloads.push(this.download); };"""
+
+
+def within(lo, hi):
+    return [r for r in ROWS if lo <= r["day"] <= hi]
+
+
+def groups(rows):
+    out = {}
+    for r in rows:
+        out[(r["providerName"], r["model"])] = out.get((r["providerName"], r["model"]), 0) + r["requests"]
+    return out
+
+
 BARS = "[...document.querySelectorAll('.up-bar')]"
 REPORT_CALLS = lambda: [c for c in calls() if c.startswith("GET /api/usage/report")]
 
@@ -92,7 +108,7 @@ async def page_checks(env, results, theme, w, h):
     results[f"{t}: Today reads one day and shows one bar"] = REPORT_CALLS()[-1] == f"GET /api/usage/report {ago(0)} {ago(0)}" and await page.js(f"{BARS}.length") == 1 and await total(page) == "16 requests"
     await click_range(page, "30d")
     await page.until("document.querySelectorAll('.up-bar').length === 30", "30 bars")
-    results[f"{t}: 30 days reads 30 days, one bar each, and adds what was used 20 days ago"] = REPORT_CALLS()[-1] == f"GET /api/usage/report {ago(29)} {ago(0)}" and await total(page) == "32 requests"
+    results[f"{t}: 30 days reads 30 days, one bar each, and adds what was used 20 days ago"] = REPORT_CALLS()[-1] == f"GET /api/usage/report {ago(29)} {ago(0)}" and await total(page) == f"{sum(r['requests'] for r in within(ago(29), ago(0)))} requests"
     await page.shot(f"usage-page-30d-{theme}-{w}x{h}")
     await click_range(page, "month")
     await page.until("!!document.querySelector('[aria-label=Month]')", "the month picker")
@@ -102,8 +118,10 @@ async def page_checks(env, results, theme, w, h):
     from picker_web_lib import dd_set
     await dd_set(page, "[aria-label=Month]", month)
     await page.until(f"document.querySelectorAll('.up-bar').length === {LAST_MONTH_DAYS}", "the bars of the month")
-    results[f"{t}: a picked month reads that month and shows its days"] = REPORT_CALLS()[-1] == f"GET /api/usage/report {FIRST_OF_LAST.isoformat()} {(FIRST_OF_LAST.replace(day=LAST_MONTH_DAYS)).isoformat()}" and await total(page) == "9 requests"
-    results[f"{t}: a credential's row is the provider's name with its key's name"] = await page.js("document.querySelector('.up-table tbody tr').dataset.provider") == "Google Gemini (work)"
+    in_month = [r for r in ROWS if r["day"][:7] == month]
+    top = max(groups(in_month).items(), key=lambda kv: kv[1])[0][0]
+    results[f"{t}: a picked month reads that month and shows its days"] = REPORT_CALLS()[-1] == f"GET /api/usage/report {FIRST_OF_LAST.isoformat()} {(FIRST_OF_LAST.replace(day=LAST_MONTH_DAYS)).isoformat()}" and await total(page) == f"{sum(r['requests'] for r in in_month)} requests"
+    results[f"{t}: a credential's row is the provider's name with its key's name"] = await page.js("document.querySelector('.up-table tbody tr').dataset.provider") == top
     await page.shot(f"usage-page-month-{theme}-{w}x{h}")
     # Limits now.
     results[f"{t}: the limits now are the bars of the providers that have one"] = await page.js("(() => { const s = document.querySelector('.up-limits[data-provider=gemini]'); return !!s && s.querySelectorAll('.uc-limit').length === 1 && s.textContent.includes('Requests per day'); })()")
@@ -125,11 +143,11 @@ async def export_checks(env, results, theme, w, h):
     rows = list(csv.reader(io.StringIO(text)))
     results[f"{t}: the CSV has the columns of the table in order"] = rows[0] == ["provider", "model", "requests", "inputTokens", "outputTokens", "costUsd", "chat", "voice", "subagent", "task", "other"]
     gem = next(r for r in rows if r[0] == "Google Gemini")
-    results[f"{t}: and a row for each provider and model, with exact numbers and the requests of each source"] = gem == ["Google Gemini", "gemini-3.8-flash", "26", "2600", "400", "", "22", "0", "0", "4", "0"] and len(rows) == 1 + 4
+    results[f"{t}: and a row for each provider and model, with exact numbers and the requests of each source"] = gem == ["Google Gemini", "gemini-3.8-flash", "26", "2600", "400", "", "22", "0", "0", "4", "0"] and len(rows) == 1 + len(groups(within(ago(29), ago(0))))
     results[f"{t}: a comma in a name is quoted (RFC 4180)"] = '"Open, AI"' in text
     results[f"{t}: a cell that would run as a formula gets a quote in front"] = "'=HYPERLINK(1)" in text and not any(line.split(",")[1:2] == ["=HYPERLINK(1)"] for line in text.splitlines())
     results[f"{t}: a cost that was not reported is empty, one that was is a number"] = next(r for r in rows if r[0] == "Anthropic")[5] == "0.5" and gem[5] == ""
-    results[f"{t}: the file has a header and one line for each row, ending with a newline"] = text.endswith("\n") and len(text.splitlines()) == 5
+    results[f"{t}: the file has a header and one line for each row, ending with a newline"] = text.endswith("\n") and len(text.splitlines()) == 1 + len(groups(within(ago(29), ago(0))))
     await page.js("document.querySelector('[data-export=json]').click()")
     await asyncio.sleep(0.4)
     doc = json.loads(await page.js("window.__blobs[1].text()"))
