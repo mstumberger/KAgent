@@ -228,3 +228,38 @@ async fn a_backtest_reads_the_store_and_saves_nothing() {
     crate::markets::watchlist::save(empty.dir.path(), crate::markets::watchlist::Watchlist { assets: vec![Asset { ticker: "BTC".into(), name: String::new(), aliases: vec![], class: AssetClass::Crypto }], ..Default::default() }).unwrap();
     assert!(empty.markets.backtest_json(&json!({"text": "BTC price_below 5"})).unwrap_err().contains("no stored daily history for BTC yet"));
 }
+
+#[tokio::test]
+async fn the_tool_reads_rules_and_runs_a_backtest_but_cannot_write_a_rule() {
+    use crate::markets::tool::{describe, MarketTool};
+    use kagent_core::tool::Tool;
+    let r = rig(&[]).await;
+    r.set(json!({"markets": {"enabled": true}}));
+    cycled(&r, &[88.0, 88.0, 84.0, 72.0, 80.0, 96.0]);
+    let ask = |v: serde_json::Value| describe(&r.markets, &v);
+    assert!(ask(json!({"action": "rules"})).unwrap().contains("has written no market rules yet"));
+    r.markets.create_rule(input("BTC drawdown 20% 10d")).unwrap();
+    let list = ask(json!({"action": "rules"})).unwrap();
+    assert!(list.contains("- r1 \u{201c}BTC dip\u{201d}: BTC is at least 20 % below") && list.contains("off; never fired; now: BTC 100.00 is 0.0 % below"), "{list}");
+    let bt = ask(json!({"action": "backtest", "rule_id": "r1"})).unwrap();
+    let ad_hoc = ask(json!({"action": "backtest", "rule_text": "BTC drawdown 20% 10d"})).unwrap();
+    for t in [&list, &bt, &ad_hoc] {
+        assert!(forbidden(t).is_empty() && t.ends_with("Not advice."), "{t}");
+    }
+    assert!(bt.contains("The rule fired 6 times") && bt.contains("Fees and slippage are not modelled"), "{bt}");
+    assert!(ask(json!({"action": "backtest"})).unwrap_err().contains("give ruleId"));
+    assert!(ask(json!({"action": "backtest", "rule_text": "BTC wobble 3"})).unwrap_err().contains("condition: one of"));
+    // No way to write: not by an action, not by a field. The file and the state stay as they were.
+    let before = std::fs::read(crate::markets::rules::path(r.dir.path())).unwrap();
+    for input in [json!({"action": "create_rule", "rule_text": "BTC drawdown 10% 5d"}), json!({"action": "enable", "rule_id": "r1"}), json!({"action": "rules", "enable": "r1", "enabled": true}), json!({"action": "backtest", "rule_id": "r1", "save": true, "enabled": true}), json!({"action": "delete_rule", "rule_id": "r1"})] {
+        let _ = ask(input.clone());
+        assert_eq!(std::fs::read(crate::markets::rules::path(r.dir.path())).unwrap(), before, "{input}");
+    }
+    assert!(!r.markets.rules()[0].enabled);
+    let tool = MarketTool::new(std::sync::Arc::new(std::sync::OnceLock::new()));
+    assert!(tool.contract().read_only);
+    let schema = tool.contract().input_schema.to_string();
+    let actions: Vec<String> = tool.contract().input_schema["properties"]["action"]["enum"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    assert_eq!(actions, ["watchlist", "events", "quote", "history", "rules", "backtest"]);
+    assert!(!schema.contains("\"enabled\"") && !schema.contains("create") && !schema.contains("delete"), "{schema}");
+}
