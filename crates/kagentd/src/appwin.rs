@@ -89,6 +89,8 @@ pub struct AppWindows {
     dragging: std::sync::atomic::AtomicBool,
     /// Wakes the running drag for the page's stop.
     waker: Mutex<Option<drag_x11::Waker>>,
+    /// Told when the window is started, adopted, changes mode or ends: what wakes the corner guard (`rounded.rs`).
+    changed: Arc<tokio::sync::Notify>,
 }
 
 fn ctx() -> ToolContext {
@@ -109,6 +111,7 @@ impl AppWindows {
             drag_gen: std::sync::atomic::AtomicU64::new(0),
             dragging: std::sync::atomic::AtomicBool::new(false),
             waker: Mutex::new(None),
+            changed: Arc::default(),
         }
     }
 
@@ -164,6 +167,21 @@ impl AppWindows {
             Some(id) => Some(id),
             None => self.window_id().await,
         }
+    }
+
+    /// The window id the daemon already knows (no scan).
+    pub fn known_id(&self) -> Option<String> {
+        self.cached_id.lock().unwrap().clone()
+    }
+
+    /// The window is gone: drop its id.
+    pub fn forget_id(&self) {
+        *self.cached_id.lock().unwrap() = None;
+    }
+
+    /// What the corner guard sleeps on: a window was started, adopted, changed mode or closed.
+    pub fn changed(&self) -> Arc<tokio::sync::Notify> {
+        self.changed.clone()
     }
 
     /// Window id for frequent callers (cached; re-scanned when unknown).
@@ -256,6 +274,7 @@ impl AppWindows {
                 break;
             }
         }
+        self.changed.notify_one();
         Ok(())
     }
 
@@ -307,6 +326,7 @@ impl AppWindows {
             *self.last_visible.lock().unwrap() = mode;
             self.save(|s| s.mode = Some(mode));
         }
+        self.changed.notify_one();
         Ok(())
     }
 
@@ -331,6 +351,7 @@ impl AppWindows {
         if mode != Mode::Hidden {
             self.apply(mode, Place::Keep).await;
         }
+        self.changed.notify_one();
         true
     }
 
@@ -387,6 +408,8 @@ impl AppWindows {
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
         }
+        self.forget_id();
+        self.changed.notify_one();
     }
 }
 

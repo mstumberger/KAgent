@@ -3,10 +3,10 @@
 //! bounding shape (X SHAPE extension), which every window manager honours. A browser
 //! window cannot be transparent, so CSS alone cannot round the real edge. The browser
 //! clears the shape whenever the window is moved or resized, so a guard that is told of
-//! every change of the shape (ShapeNotify) puts it back at once; once a second the
-//! watcher also compares the shape with the wanted one.
+//! every change of the shape (ShapeNotify) puts it back at once; while the widget exists the
+//! watcher also compares the shape with the wanted one once a second (`guard_loop`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use x11rb::connection::Connection;
@@ -15,6 +15,8 @@ use x11rb::protocol::xproto::{Atom, AtomEnum, ChangeWindowAttributesAux, ClipOrd
 use x11rb::protocol::Event;
 
 use crate::appwin::{AppWindows, Mode};
+
+mod guard_loop;
 
 /// The radius the window should have now (pure, tested): `None` (hands off) while the widget is
 /// dragged, rounded only as the widget, and no shape while it is maximized; the main window has the
@@ -205,32 +207,56 @@ fn follow(window_hex: &str, radius: u16, windows: &Arc<AppWindows>) -> Option<()
     guard(&conn, id, || wanted(windows.current_mode(), windows.is_maximized(), windows.dragging(), radius))
 }
 
-/// Keep KAgent's widget rounded (and the main window without a shape). Once a second the shape is compared with the wanted one
-/// (none while the window manager says the window is maximized, which is also what
-/// `AppWindows` is told), and a guard thread is kept on the window: the guard puts the
+/// The daemon's windows as the loop sees them.
+impl guard_loop::Windows for Arc<AppWindows> {
+    fn mode(&self) -> Mode {
+        self.current_mode()
+    }
+    fn known_id(&self) -> Option<String> {
+        AppWindows::known_id(self)
+    }
+    fn look(&self) -> guard_loop::Fut<Option<String>> {
+        let w = self.clone();
+        Box::pin(async move { w.window_id().await })
+    }
+    fn forget(&self) {
+        self.forget_id();
+    }
+    fn changed(&self) -> Arc<tokio::sync::Notify> {
+        AppWindows::changed(self)
+    }
+}
+
+/// Keep KAgent's widget rounded (and a main window without a shape). Nothing runs while there
+/// is no window (`guard_loop`): the loop wakes when the daemon starts, adopts or changes the window. While the
+/// widget exists its shape is compared once a second (none while the window manager says it is maximized,
+/// which is also what `AppWindows` is told), and a guard thread is kept on the window: the guard puts the
 /// shape back the moment the browser clears it.
 pub fn watch(windows: Arc<AppWindows>, radius: u16) {
     if kagent_core::platform::wayland() {
         return; // Wayland: the compositor decides; nothing to do from here
     }
     tokio::spawn(async move {
-        let mut follower: Option<(String, std::thread::JoinHandle<()>)> = None;
-        loop {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            let Some(id) = windows.window_id_cached().await else { continue };
-            let (id2, mode, dragging) = (id.clone(), windows.current_mode(), windows.dragging());
-            let maximized = tokio::task::spawn_blocking(move || check(&id2, mode, dragging, radius)).await.ok().flatten();
-            let Some(maximized) = maximized else { continue }; // no such window
-            windows.set_maximized(maximized);
-            let running = follower.as_ref().is_some_and(|(followed, handle)| *followed == id && !handle.is_finished());
-            if running {
-                continue;
-            }
-            let (id3, windows) = (id.clone(), windows.clone());
-            follower = Some((id, std::thread::spawn(move || {
-                let _ = follow(&id3, radius, &windows);
-            })));
-        }
+        let follower: Arc<Mutex<Option<(String, std::thread::JoinHandle<()>)>>> = Arc::default();
+        let handle = windows.clone();
+        guard_loop::run(&handle, move |id, mode| {
+            let (windows, follower) = (windows.clone(), follower.clone());
+            let dragging = windows.dragging();
+            Box::pin(async move {
+                let id2 = id.clone();
+                let maximized = tokio::task::spawn_blocking(move || check(&id2, mode, dragging, radius)).await.ok().flatten()?;
+                windows.set_maximized(maximized);
+                let mut slot = follower.lock().unwrap();
+                if !slot.as_ref().is_some_and(|(followed, h)| *followed == id && !h.is_finished()) {
+                    let (id3, w3) = (id.clone(), windows.clone());
+                    *slot = Some((id, std::thread::spawn(move || {
+                        let _ = follow(&id3, radius, &w3);
+                    })));
+                }
+                Some(())
+            })
+        })
+        .await;
     });
 }
 
