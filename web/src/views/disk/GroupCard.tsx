@@ -151,7 +151,7 @@ export default function GroupCard({ initial }: { initial: GroupStatus }) {
                 <ul className="cl-items">
                   {list.items.map((i) => (
                     <li key={i.id} className={`cl-row cl-${i.state}`} data-id={i.id}>
-                      {id !== "vms" && (
+                      {id !== "vms" && i.kind !== "volume" && (
                         <input type="checkbox" className="cl-tick" aria-label={`Remove ${i.title}`} checked={ticked.has(i.id)} disabled={!i.removable || busy} title={i.removable ? "" : (i.warning ?? "cannot be removed here")} onChange={() => toggle(i)} />
                       )}
                       <div className="cl-what">

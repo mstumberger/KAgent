@@ -156,15 +156,13 @@ async fn volume_items(cx: &Cx, tool: &str, refs: &p::Refs) -> Vec<Item> {
                 (v.mountpoint.starts_with('/') && mp.starts_with(&cx.env.home)).then(|| crate::health::walk::size_of(mp, Some(cx.budget.within(5))).bytes)
             });
             let name = clean_text(&v.name, 100);
-            let mut item = Item::new(format!("docker:volume:{tool}:{}", v.name), "volume", format!("volume {name}"), bytes.unwrap_or(0)).detail(format!("{tool}{}", if bytes.is_none() { ", size unknown" } else { "" }));
+            let item = Item::new(format!("docker:volume:{tool}:{}", v.name), "volume", format!("volume {name}"), bytes.unwrap_or(0)).detail(format!("{tool}{}", if bytes.is_none() { ", size unknown" } else { "" }));
             if v.refs > 0 || refs.mounts.iter().any(|m| *m == v.name || m.starts_with(&format!("{}/", v.name))) {
                 return item.blocked(State::InUse, "a container mounts it");
             }
-            if !valid_ref(&v.name) {
-                return item.blocked(State::ListOnly, "its name is not safe to pass to a program");
-            }
-            item = item.warn("A volume is data: it is gone for good, and no container uses it now.");
-            item.plan(State::Warn, Plan::Cmd([tool, "volume", "rm", &v.name].map(String::from).to_vec()))
+            let how = format!("{tool} volume rm {}", clean_text(&v.name, 100));
+            // A volume is data: it is only shown, with the command for the owner to run himself.
+            item.blocked(State::ListOnly, format!("A volume is data, so KAgent never removes one. To remove it yourself, run: {how}"))
         })
         .collect()
 }

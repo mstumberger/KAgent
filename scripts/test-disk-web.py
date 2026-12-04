@@ -28,7 +28,7 @@ DEV = lst([item("dev:npm", "npm cache", 2_000_000_000, "safe", "npm cache clean 
 EVIL = '<img src=x onerror="window.__xss=1">'
 DOCKER = lst([item("docker:image:docker:3f1e7c0d8a2b", "image 3f1e7c0d8a2b (dangling)", 1_240_000_000, "safe", "docker image rm 3f1e7c0d8a2b"),
               item("docker:image:docker:9a8b7c6d5e4f", "image 9a8b7c6d5e4f (dangling)", 312_000_000, "inUse", "", False, "used by the container web"),
-              item("docker:volume:docker:pgdata", "volume pgdata", 52_428_800, "warn", "docker volume rm pgdata", warning="A volume is data: it is gone for good, and no container uses it now."),
+              dict(item("docker:volume:docker:pgdata", "volume pgdata", 52_428_800, "listOnly", "", False, "A volume is data, so KAgent never removes one. To remove it yourself, run: docker volume rm pgdata"), kind="volume"),
               item("docker:container:docker:bbbbbbbbbbbb", "container " + EVIL, 1000, "warn", "docker container rm bbbbbbbbbbbb")])
 MODELS = lst([item("models:ollama:qwen2.5:7b-instruct", "qwen2.5:7b-instruct", 4_700_000_000, "inUse", "", False, "in use by KAgent: a model in the settings is qwen2.5:7b-instruct"),
               item("models:hf:models--org--small", "org/small (model)", 800_000_000, "warn", warning="Downloaded again at the model's size, if you want it back.")], partial=True, partialReason="time limit")
@@ -38,7 +38,7 @@ OLD = lst([item("old:/home/me/Videos/big.mkv", "big.mkv", 2_000_000_000, "warn",
 NONE = lst([])
 NA = lst([], unavailable="not available: docker needs root or the docker group here (permission denied while trying to connect to the Docker daemon socket)",
           ownerCommands=[{"text": "sudo docker image prune"}, {"text": "sudo docker container prune"}, {"text": "sudo docker builder prune"}])
-CFG = {"dev": {"list": DEV}, "docker": {"list": DOCKER, "errors": {"docker:volume:docker:pgdata": "Error response from daemon: remove pgdata: volume is in use"}}, "models": {"list": MODELS}, "vms": {"list": VMS}, "old": {"list": OLD}}
+CFG = {"dev": {"list": DEV}, "docker": {"list": DOCKER, "errors": {"docker:container:docker:bbbbbbbbbbbb": "Error response from daemon: container is in use"}}, "models": {"list": MODELS}, "vms": {"list": VMS}, "old": {"list": OLD}}
 
 
 async def open_disk(env, theme, cleanup=None):
@@ -103,13 +103,14 @@ async def checks(env, results, theme):
     await open_card(page, "docker")
     await press_list(page, "docker")
     results[f"{t}: an item in use has a disabled checkbox with the reason, and the badge says in use"] = await page.js("""(() => { const r = document.querySelector('[data-id="docker:image:docker:9a8b7c6d5e4f"]'); const k = r.querySelector('.cl-tick'); return k.disabled && k.title.includes('used by the container web') && r.querySelector('.cl-badge').textContent === 'in use'; })()""")
+    results[f"{t}: a volume row has no checkbox and shows the command the owner runs himself"] = await page.js("""(() => { const r = document.querySelector('[data-id="docker:volume:docker:pgdata"]'); return !!r && !r.querySelector('.cl-tick') && r.textContent.includes('docker volume rm pgdata') && r.textContent.includes('never removes one') && r.querySelector('.cl-badge').textContent === 'list only'; })()""")
     results[f"{t}: a name from Docker is shown as text, never as markup"] = await page.js("!document.querySelector('.cl-card[data-group=docker] img') && document.querySelector('.cl-card[data-group=docker]').textContent.includes('<img src=x') && window.__xss === undefined")
-    await page.js("document.querySelector('.cl-card[data-group=docker] [data-id=\"docker:volume:docker:pgdata\"] .cl-tick').click(); document.querySelector('.cl-card[data-group=docker] [data-id=\"docker:image:docker:3f1e7c0d8a2b\"] .cl-tick').click(); document.querySelector('.cl-card[data-group=docker] .cl-remove').click()")
+    await page.js("document.querySelector('.cl-card[data-group=docker] [data-id=\"docker:container:docker:bbbbbbbbbbbb\"] .cl-tick').click(); document.querySelector('.cl-card[data-group=docker] [data-id=\"docker:image:docker:3f1e7c0d8a2b\"] .cl-tick').click(); document.querySelector('.cl-card[data-group=docker] .cl-remove').click()")
     await page.until("!!document.querySelector('.cl-dialog')", "the docker confirm")
-    results[f"{t}: the volume is named with its warning in the confirm"] = await page.js("document.querySelector('.cl-dialog').textContent.includes('docker volume rm pgdata') && document.querySelector('.cl-dialog').textContent.includes('gone for good')")
+    results[f"{t}: the confirm has no volume"] = await page.js("!document.querySelector('.cl-dialog').textContent.includes('volume')")
     await page.js("document.querySelector('.cl-do').click()")
     await page.until("!!document.querySelector('.cl-card[data-group=docker] .cl-result')", "the docker result")
-    results[f"{t}: an item that failed is named with its error, the others went"] = await page.js("""(() => { const c = document.querySelector('.cl-card[data-group=docker]'); const e = c.querySelector('.cl-item-error'); return c.querySelector('.cl-result').textContent.includes('Removed 1, 1 failed') && e.dataset.id === 'docker:volume:docker:pgdata' && e.textContent.includes('volume is in use'); })()""")
+    results[f"{t}: an item that failed is named with its error, the others went"] = await page.js("""(() => { const c = document.querySelector('.cl-card[data-group=docker]'); const e = c.querySelector('.cl-item-error'); return c.querySelector('.cl-result').textContent.includes('Removed 1, 1 failed') && e.dataset.id === 'docker:container:docker:bbbbbbbbbbbb' && e.textContent.includes('container is in use'); })()""")
     # --- models: partial note, in use; vms: no checkbox
     await open_card(page, "models")
     await press_list(page, "models")

@@ -143,12 +143,13 @@ async fn docker_lists_the_four_kinds_and_marks_what_is_used() {
     let odd = find(&l, "docker:container:docker:bbbbbbbbbbbb");
     assert!(!odd.title.contains('\n') && odd.title.contains("evil?name"), "{:?}", odd.title);
     let vol = find(&l, "docker:volume:docker:pgdata");
-    assert!(vol.removable && vol.state == State::Warn && vol.bytes == 52_428_800 && vol.warning.as_deref().unwrap().contains("data"));
+    assert!(!vol.removable && vol.state == State::ListOnly && vol.bytes == 52_428_800 && vol.warning.as_deref().unwrap().contains("To remove it yourself, run: docker volume rm pgdata"));
     assert_eq!(find(&l, "docker:volume:docker:data").state, State::InUse, "a container mounts it");
     let mystery = find(&l, "docker:volume:docker:mystery");
-    assert!(mystery.removable && mystery.bytes == 0 && mystery.detail.contains("size unknown"));
+    assert!(!mystery.removable && mystery.bytes == 0 && mystery.detail.contains("size unknown"));
     let bad = find(&l, "docker:volume:docker:--all");
-    assert!(!bad.removable && bad.state == State::ListOnly, "a name that would be read as an option is never passed");
+    assert!(!bad.removable && bad.state == State::ListOnly);
+    assert!(l.items.iter().filter(|i| i.kind == "volume").all(|i| !i.removable && i.how.is_empty()), "no volume is removable");
     let cache = find(&l, "docker:buildcache:docker");
     assert!(cache.removable && cache.bytes == 600_000_000 && cache.how == "docker builder prune -f");
     assert!(l.items.iter().all(|i| i.how.is_empty() || !i.how.contains("system prune") && !i.how.contains("--volumes") && !i.how.contains(" -a")), "{:?}", l.items.iter().map(|i| &i.how).collect::<Vec<_>>());
@@ -175,7 +176,7 @@ async fn podman_is_read_the_same_way_and_a_missing_tool_is_not_zero() {
     assert_eq!(find(&l, "docker:image:podman:5f3a2b1c0d9e").state, State::InUse);
     assert!(find(&l, "docker:container:podman:abcdef012345").removable);
     assert_eq!(find(&l, "docker:volume:podman:pvol").state, State::InUse);
-    assert!(find(&l, "docker:volume:podman:unused").removable);
+    assert!(!find(&l, "docker:volume:podman:unused").removable && find(&l, "docker:volume:podman:unused").warning.as_deref().unwrap().contains("podman volume rm unused"));
     assert!(l.items.iter().all(|i| i.id != "docker:buildcache:docker"), "podman has no build cache item");
     // neither tool: said, not zero
     let none = list_group(Group::Docker, &cx(&w, Fake::new(&[], &[]))).await;
