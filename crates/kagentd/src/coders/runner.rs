@@ -162,7 +162,16 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     let mut feed = Feed::new(agent.clone(), job.id.clone(), coders.redact.clone(), adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
     feed.job(&job.text).await;
     let mut lines = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
-    let deadline = tokio::time::sleep(coders.timeout());
+    let limit = coders.timeout();
+    #[cfg(test)]
+    let fired = coders.timeout_now.lock().unwrap().clone();
+    let deadline = async move {
+        #[cfg(test)]
+        if let Some(fired) = fired {
+            return fired.notified().await;
+        }
+        tokio::time::sleep(limit).await
+    };
     tokio::pin!(deadline);
     enum Stop {
         Eof,
