@@ -41,3 +41,18 @@
 .mkset-rules input:not([type="checkbox"]) { min-width: 0; width: 100%; }
 .mkset-scroll { overflow-x: auto; }
 .mkset-boundary { margin: 0; padding-left: 18px; }
+/* The Rules card (docs/specs/markets.md section 13.9) */
+.mk-rule-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.mk-rule { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.mk-rule-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mk-rule-words { font-size: 13px; }
+.mk-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; padding: 10px 0; }
+.mk-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; min-width: 0; }
+.mk-form input { min-width: 0; width: 100%; }
+.mk-form > .ui-status, .mk-form > .hint, .mk-form-actions { grid-column: 1 / -1; }
+.mk-form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mk-bt { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
+.mk-bt.bad { color: var(--danger); }
+.mk-bt-table th, .mk-bt-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mk-spark.wide { display: block; width: 100%; }
+.mk-mark { stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }

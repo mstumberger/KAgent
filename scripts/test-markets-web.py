@@ -33,9 +33,54 @@ def ev(i, title, urgency, assets, kind="news", types=(), sources=2):
 
 EVENTS = [ev(1, "Exchange XYZ halts withdrawals after hack", "now", ["BTC"], types=("hack", "exchange_failure")), ev(2, "Nvidia unveils a new chip", "soon", ["NVDA"], sources=1), ev(3, "BTC fell 9.0 % in 1 h", "now", ["BTC"], kind="price", sources=1), ev(4, "Fed holds rates steady", "digest", [], types=("rates",))]
 STATE = {}
+RULES = {"list": [], "fail": False, "bt_error": ""}
+SERIES = [{"day": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "close": 100.0 - (i % 20) * 1.5} for i in range(60)]
+BACKTEST = {"ok": True, "name": "BTC dip", "rule": "BTC drawdown 20% 90d", "words": "BTC is at least 20 % below its highest close of the last 90 days", "ticker": "BTC", "firstDay": "2026-01-01", "lastDay": "2026-03-04", "candles": 60,
+            "skipped": 0, "evaluated": 50, "fires": 3, "fireList": [{"day": SERIES[i]["day"], "close": SERIES[i]["close"], "reading": "x"} for i in (19, 39, 59)],
+            "horizons": [{"days": 1, "n": 3, "missing": 0, "higher": 2, "lower": 1, "equal": 0, "tooFew": True, "dist": {"min": -1, "p25": 0, "median": 1, "p75": 2, "max": 3}},
+                         {"days": 5, "n": 6, "missing": 1, "higher": 4, "lower": 1, "equal": 1, "tooFew": False, "dist": {"min": -10.0, "p25": 1.25, "median": 7.5, "p75": 10.0, "max": 20.0}},
+                         {"days": 20, "n": 0, "missing": 3, "higher": 0, "lower": 0, "equal": 0, "tooFew": True, "dist": None}],
+            "worstDrawdown20": -10.0, "notes": [], "series": SERIES, "limits": "Past daily closes only. Fees and slippage are not modelled. A past result is not a forecast. Not advice."}
+
+
+def rule_json(i, f, enabled=False):
+    return dict(f, id=f"r{i}", enabled=enabled, words=f"{f['ticker']} is at least {f['value']} % below its highest close of the last {f['days']} days", text=f"{f['ticker']} {f['condition']} {f['value']}% {f['days']}d",
+                state={"armed": True, "lastFired": NOW - 7200 if i == 1 else None, "fired": 1 if i == 1 else 0, "lastEval": NOW, "note": ""}, now={"text": f"{f['ticker']} 59,655 is 3.0 % below its highest close of the last {f['days']} days (61,500 on 2026-11-20)", "fired": False})
+
+
+def rules_route(method, path, body):
+    if path == "/api/markets/rules" and method == "GET":
+        lib.CALLS.append("GET /api/markets/rules")
+        return (500, {"error": {"code": "internal", "message": "the rules could not be read"}}) if RULES["fail"] else (200, {"rules": RULES["list"]})
+    if path == "/api/markets/rules" and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+        r = rule_json(len(RULES["list"]) + 1, body)
+        RULES["list"].append(r)
+        return 201, dict(r, notes=["created off: backtest it, then switch it on"])
+    if path == "/api/markets/rules/backtest" and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+        if RULES["bt_error"]:
+            return 400, {"error": {"code": "invalid_input", "message": RULES["bt_error"]}}
+        return 200, BACKTEST
+    m = re.match(r"^/api/markets/rules/(r\d+)(/enabled)?$", path)
+    if m:
+        i = next((k for k, r in enumerate(RULES["list"]) if r["id"] == m.group(1)), None)
+        lib.CALLS.append(f"{method} {path} {json.dumps(body, sort_keys=True)}")
+        if i is None:
+            return 404, {"error": {"code": "not_found", "message": "no rule"}}
+        if method == "DELETE":
+            RULES["list"].pop(i)
+            return 204, {}
+        if m.group(2):
+            RULES["list"][i]["enabled"] = body["enabled"]
+        else:
+            RULES["list"][i] = rule_json(i + 1, body)
+        return 200, RULES["list"][i]
+    return None
 
 
 def reset_state(enabled=True, assets=None, key=False):
+    RULES.update(list=[], fail=False, bt_error="")
     STATE.update(enabled=enabled, assets=[dict(a) for a in (ASSETS if assets is None else assets)], key=key, feeds=[dict(f) for f in FEEDS], test={"ok": True, "title": "Mine", "items": 3, "newest": "Fed holds rates"})
     lib.STUB["settings"].pop("markets", None)
     lib.STUB["settings"]["markets"] = {"enabled": enabled}
@@ -54,6 +99,8 @@ def state():
 def route(method, path, body):
     if not path.startswith(("/api/markets", "/api/settings")):
         return None
+    if path.startswith("/api/markets/rules"):
+        return rules_route(method, path, body)
     if path == "/api/markets" and method == "GET":
         return 200, state()
     if path == "/api/markets/watchlist" and method == "GET":
@@ -144,6 +191,75 @@ async def tab_checks(env, results, theme):
         await asyncio.sleep(0.5)
         results[f"{t}: the filter {label.lower()} = {value} asks the daemon and shows only those"] = await page.js("[...document.querySelectorAll('.mk-event')].map(e => e.dataset.urgency).join()") == want and any(f"events?{ {'Filter by urgency': 'urgency', 'Filter by asset': 'asset', 'Filter by type': 'type'}[label]}={value}" in c for c in calls())
     results[f"{t}: no forbidden word is in the page's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('.mk-watch').innerText + ' ' + document.querySelector('.mk-bar').innerText"))
+
+
+async def setv(page, label, v):
+    await page.js(f"""(() => {{ const i = document.querySelector('input[aria-label="{label}"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '{v}'); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()""")
+
+
+async def btn(page, text):
+    await page.js(f"[...document.querySelectorAll('.mk-rules button')].find(b => b.textContent === '{text}').click()")
+
+
+async def rules_checks(env, results, theme):
+    page = env.page
+    t = f"{theme} rules"
+    await go(env, theme, 1200, 820, HASH_ALERTS)
+    await page.until("!!document.querySelector('.mk-tabs')", "tabs")
+    await page.js("document.querySelector('.mk-tabs [data-tab=markets]').click()")
+    await page.until("!!document.querySelector('[data-testid=rules-card]')", "the rules card")
+    await page.until("document.querySelector('[data-testid=rules-card]').innerText.includes('You have no rules')", "the empty state")
+    results[f"{t}: the empty card says there are no rules and that only the owner writes them"] = "Only you write" in await page.js("document.querySelector('[data-testid=rules-card]').innerText")
+    await btn(page, "New rule")
+    await page.until("!!document.querySelector('[data-testid=rule-form]')", "the form")
+    await setv(page, "Rule name", "BTC dip")
+    await setv(page, "Rule days", "1")
+    await page.js("document.querySelector('[data-testid=rule-form] button[type=submit]').click()")
+    await page.until("!!document.querySelector('[data-testid=rule-problem]')", "the inline problem")
+    results[f"{t}: the form says why before sending: the daemon's own sentence, and nothing was sent"] = await page.js("document.querySelector('[data-testid=rule-problem]').innerText") == "days for drawdown is 2 to 400" and not any(c.startswith("POST /api/markets/rules ") for c in calls())
+    results[f"{t}: Backtest is disabled while the form is wrong"] = await page.js("[...document.querySelectorAll('[data-testid=rule-form] button')].find(b => b.textContent === 'Backtest').disabled")
+    await setv(page, "Rule days", "90")
+    await btn(page, "Backtest")
+    await page.until("!!document.querySelector('[data-testid=backtest] table')", "the draft backtest")
+    results[f"{t}: an unsaved draft can be backtested and nothing is saved"] = any(c.startswith("POST /api/markets/rules/backtest") and '"rule"' in c and '"value": 20' in c for c in calls()) and not any(c.startswith("POST /api/markets/rules ") for c in calls())
+    await page.js("document.querySelector('[data-testid=rule-form] button[type=submit]').click()")
+    await page.until("!!document.querySelector('[data-rule=r1]')", "the saved rule")
+    results[f"{t}: saving posts the fields and the rule is listed OFF"] = any(c.startswith("POST /api/markets/rules ") and '"name": "BTC dip"' in c and '"ticker": "BTC"' in c for c in calls()) and await page.js("document.querySelector('[data-rule=r1]').dataset.on") == "false" and "off" in await page.js("document.querySelector('[data-rule=r1] .mk-flag').textContent")
+    results[f"{t}: the list shows the rule in words, its last fired and the reading now"] = await page.js("(() => { const r = document.querySelector('[data-rule=r1]').innerText; return r.includes('BTC is at least 20 % below its highest close of the last 90 days') && r.includes('Last fired') && r.includes('Now: BTC 59,655 is 3.0 % below'); })()")
+    await page.js("[...document.querySelectorAll('[data-rule=r1] button')].find(b => b.textContent === 'Backtest').click()")
+    await page.until("!!document.querySelector('[data-rule=r1] [data-testid=backtest] table')", "the backtest result")
+    results[f"{t}: the backtest shows fires, a row per horizon, too few where it is, and the fire points on the line"] = await page.js("""(() => { const b = document.querySelector('[data-rule=r1] [data-testid=backtest]'); const rows = [...b.querySelectorAll('tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ')); return b.querySelector('[data-testid=bt-fires]').textContent === '3' && rows.length === 3 && rows[0].includes('too few') && rows[1].includes('6 of 7') && rows[1].includes('+7.5 %') && rows[1].includes('-10.0 %') && rows[2].includes('no case') && b.querySelectorAll('svg .mk-mark').length === 3 && b.querySelector('svg polyline').getAttribute('points').split(' ').length === 60; })()""")
+    results[f"{t}: the result says fees and slippage are not modelled"] = "Fees and slippage are not modelled" in await page.js("document.querySelector('[data-rule=r1] [data-testid=bt-limits]').innerText")
+    await page.shot(f"rules-backtest-{theme}")
+    await page.js("document.querySelector('[aria-label=\"Switch on BTC dip\"]').click()")
+    await page.until("document.querySelector('[data-rule=r1]').dataset.on === 'true'", "switched on")
+    results[f"{t}: the switch calls its own route and the rule shows on"] = any(c.startswith("PUT /api/markets/rules/r1/enabled") and '"enabled": true' in c for c in calls())
+    RULES["bt_error"] = "BTC is not on the watchlist"
+    await page.js("[...document.querySelectorAll('[data-rule=r1] button')].find(b => b.textContent === 'Backtest').click()")
+    await page.until("!!document.querySelector('[data-rule=r1] [data-testid=backtest][role=alert]')", "the backtest error")
+    results[f"{t}: a refused backtest shows the daemon's sentence"] = await page.js("document.querySelector('[data-rule=r1] [data-testid=backtest]').innerText") == "BTC is not on the watchlist"
+    await page.js("[...document.querySelectorAll('[data-rule=r1] button')].find(b => b.textContent === 'Edit').click()")
+    await page.until("!!document.querySelector('[data-rule=r1] [data-testid=rule-form]')", "the edit form")
+    await setv(page, "Rule value", "30")
+    await page.js("document.querySelector('[data-rule=r1] [data-testid=rule-form] button[type=submit]').click()")
+    await page.until("!document.querySelector('[data-testid=rule-form]')", "saved")
+    results[f"{t}: an edit puts the whole rule to its own route"] = any(c.startswith("PUT /api/markets/rules/r1 ") and '"value": 30' in c for c in calls())
+    await env.size(700, 500)
+    RULES["bt_error"] = ""
+    await page.js("[...document.querySelectorAll('[data-rule=r1] button')].find(b => b.textContent === 'Backtest').click()")
+    await page.until("!!document.querySelector('[data-rule=r1] [data-testid=backtest] table')", "the result at 700")
+    results[f"{t} 700x500: the card and the result do not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await page.shot(f"rules-narrow-{theme}")
+    await env.size(1200, 820)
+    results[f"{t}: no forbidden word is in the card's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('[data-testid=rules-card]').innerText.replace(/Not advice[^\\n]*/g, '')"))
+    await page.js("[...document.querySelectorAll('[data-rule=r1] button')].find(b => b.textContent === 'Delete').click()")
+    await page.until("!document.querySelector('[data-rule=r1]')", "deleted")
+    results[f"{t}: Delete removes it by its own route"] = any(c.startswith("DELETE /api/markets/rules/r1") for c in calls())
+    RULES["fail"] = True
+    await env.open(theme, hash=HASH_ALERTS)
+    await page.js("document.querySelector('.mk-tabs [data-tab=markets]').click()")
+    await page.until("!!document.querySelector('[data-testid=rules-error]')", "the load error")
+    results[f"{t}: a card that cannot load says why instead of staying blank"] = "could not be read" in await page.js("document.querySelector('[data-testid=rules-error]').innerText")
 
 
 async def settings_checks(env, results, theme):
@@ -246,6 +362,7 @@ async def main():
     async with Env("kagent-markets", "/tmp/kagent-v003-markets-web-shots") as env:
         for theme in ("dark", "light"):
             await tab_checks(env, results, theme)
+            await rules_checks(env, results, theme)
             await settings_checks(env, results, theme)
             await settings_more(env, results, theme)
             await narrow(env, results, theme)

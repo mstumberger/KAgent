@@ -98,6 +98,27 @@ impl Markets {
         lines
     }
 
+    /// The owner's rules for the tool: each with its words, state and the reading now. The name is the owner's own and is quoted.
+    pub fn rules_text(&self) -> String {
+        let rules = self.rules();
+        if rules.is_empty() {
+            return seal("The owner has written no market rules yet. He does that on the Markets page.", "the rules file");
+        }
+        let lines: Vec<String> = rules
+            .iter()
+            .map(|r| {
+                let st = self.rule_state(&r.id);
+                let fired = if st.last_fired > 0 { format!("last fired {}", super::texts::clock(st.last_fired)) } else { "never fired".into() };
+                let now = match self.read_rule(r) {
+                    Ok(x) => format!("now: {}", x.text),
+                    Err(why) => format!("not evaluated: {why}"),
+                };
+                format!("- {} {}: {}; {}; {fired}; {now}", r.id, quote(&r.name), r.words(), if r.enabled { "on" } else { "off" })
+            })
+            .collect();
+        seal(&format!("The owner's market rules:\n{}", lines.join("\n")), "the rules you wrote and the stored daily history")
+    }
+
     /// The backtest of `rule` on the stored history of its asset. `Err` is the sentence for a history that is not there.
     pub fn backtest_rule(&self, rule: &Rule) -> Result<Backtest, String> {
         let raw = self.store.candles(&rule.ticker, 5000);
