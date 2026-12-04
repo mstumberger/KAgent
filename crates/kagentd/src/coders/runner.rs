@@ -133,7 +133,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     };
     let (argv, env, binary) = match prepare(&coders, &job.profile, job.model.as_deref(), &job.id) {
         Ok(p) => p,
-        Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e) }).await,
+        Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
     };
     let Some(adapter) = coders.adapter(job.profile.tool) else { return };
     let cfg = coders.settings();
@@ -151,7 +151,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     write_record(&coders.data, &record);
     let mut child = match spawn(&argv, &env, &job.project) {
         Ok(c) => c,
-        Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("{} could not be started: {e}", job.profile.tool.label())) }).await,
+        Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("{} could not be started: {e}", job.profile.tool.label())), usage: Default::default() }).await,
     };
     let pid = child.id().unwrap_or(0);
     live.pid.store(pid, Ordering::SeqCst);
@@ -199,7 +199,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         Stop::TimedOut => {
             kill(pid).await;
             let _ = child.wait().await;
-            let end = CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("timed out after {} min", cfg.timeout_min)) };
+            let end = CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(format!("timed out after {} min", cfg.timeout_min)), usage: Default::default() };
             finish(end).await;
         }
         Stop::Eof => {

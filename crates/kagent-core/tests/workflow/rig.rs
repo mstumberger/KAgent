@@ -41,6 +41,21 @@ pub fn tool(name: &str, input: Value) -> ModelResponse {
     ModelResponse { tool_calls: vec![ToolCall { id: format!("call_{name}"), name: name.into(), input }], ..Default::default() }
 }
 
+/// A step whose answer reports these tokens (and a cost, when given): what the provider's usage would say.
+pub fn with_usage(step: Step, input: u64, output: u64, cost: Option<f64>) -> Step {
+    match step {
+        Step::Say(mut r) => {
+            r.usage = kagent_core::protocol::Usage { input_tokens: input, output_tokens: output, cost, ..Default::default() };
+            Step::Say(r)
+        }
+        Step::Gate(release, mut r) => {
+            r.usage = kagent_core::protocol::Usage { input_tokens: input, output_tokens: output, cost, ..Default::default() };
+            Step::Gate(release, r)
+        }
+        other => other,
+    }
+}
+
 pub fn gate(release: &Arc<Notify>, text: &str) -> Step {
     Step::Gate(release.clone(), ModelResponse { text: text.into(), ..Default::default() })
 }

@@ -40,6 +40,9 @@ pub struct Verdict {
     pub error: Option<String>,
     pub turns: Option<u64>,
     pub cost: Option<f64>,
+    /// Tokens as the tool counts them (untrusted: `reported_count`).
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
     /// What the tool refused to do for lack of permission ("Bash(cargo publish)").
     pub denied: Vec<String>,
     /// The tool stopped on a usage limit of the subscription: what it said.
@@ -57,6 +60,8 @@ pub enum Event {
     Result { id: String, text: String, is_error: bool },
     /// One step of the tool that cost this much (when it says).
     Turn(Option<f64>),
+    /// The tokens of one step of the tool, when it says.
+    Tokens { input: Option<u64>, output: Option<u64> },
     /// The tool's own verdict (a stream that has one).
     Final(Verdict),
     Error(String),
@@ -88,6 +93,15 @@ pub trait Adapter: Send + Sync {
     /// Whether a text says the subscription's usage limit was reached: what it said.
     fn usage_limit(&self, text: &str) -> Option<String> {
         usage_limit(text)
+    }
+}
+
+/// A count a tool reported. Absent is `None`. A value that is present and is not a whole non-negative number (negative, fractional, text)
+/// is passed on as `u64::MAX`, which the run's totals refuse and count as refused (workflows.md section 14.3): a tool's numbers are data.
+pub fn reported_count(v: Option<&Value>) -> Option<u64> {
+    match v {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().unwrap_or(u64::MAX)),
     }
 }
 
@@ -211,6 +225,7 @@ pub mod fake {
                 "call" => Event::Call { id: text("id"), name: text("name"), input: v.get("input").cloned().unwrap_or(json!({})) },
                 "result" => Event::Result { id: text("id"), text: text("text"), is_error: v.get("err").and_then(Value::as_bool).unwrap_or(false) },
                 "turn" => Event::Turn(v.get("cost").and_then(Value::as_f64)),
+                "tokens" => Event::Tokens { input: reported_count(v.get("input")), output: reported_count(v.get("output")) },
                 "error" => Event::Error(text("v")),
                 "final" => Event::Final(Verdict {
                     ok: v.get("ok").and_then(Value::as_bool).unwrap_or(false),
@@ -218,6 +233,8 @@ pub mod fake {
                     error: v.get("error").and_then(Value::as_str).map(str::to_string),
                     turns: v.get("turns").and_then(Value::as_u64),
                     cost: v.get("cost").and_then(Value::as_f64),
+                    input_tokens: reported_count(v.get("input_tokens")),
+                    output_tokens: reported_count(v.get("output_tokens")),
                     denied: v.get("denied").and_then(Value::as_array).map(|d| d.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
                     limit: v.get("limit").and_then(Value::as_str).map(str::to_string),
                 }),

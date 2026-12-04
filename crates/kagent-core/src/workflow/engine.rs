@@ -108,8 +108,8 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(agent: Arc<Agent>, dir: impl Into<PathBuf>, profiles: ProfileLookup, definitions: DefinitionLookup) -> Arc<Self> {
-        Arc::new(Self {
-            agent,
+        let engine = Arc::new(Self {
+            agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
             workers: Mutex::new(HashMap::new()),
@@ -118,7 +118,15 @@ impl Engine {
             differ: Mutex::new(Arc::new(super::git::diff)),
             cfg: Mutex::new(EngineConfig::default()),
             clock: Mutex::new(Arc::new(Utc::now)),
-        })
+        });
+        // What the workers' answers said is counted against their run and task (workflows.md section 14).
+        let weak = Arc::downgrade(&engine);
+        agent.set_usage_tap(Arc::new(move |session, reported| {
+            if let Some(engine) = weak.upgrade() {
+                engine.count(session, reported);
+            }
+        }));
+        engine
     }
 
     pub fn set_config(&self, cfg: EngineConfig) {
@@ -286,6 +294,8 @@ impl Engine {
             parked_until: None,
             base: None,
             stack: Vec::new(),
+            usage: Default::default(),
+            planner_usage: Default::default(),
             created_at: now,
             updated_at: now,
         };

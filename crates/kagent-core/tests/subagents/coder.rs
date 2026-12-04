@@ -62,7 +62,7 @@ fn req(parent: &str, description: &str) -> CoderRequest {
 }
 
 fn done(text: &str) -> CoderEnd {
-    CoderEnd { status: ChildStatus::Done, text: text.into(), detail: "claude sonnet in tmp, 5 turns, $0.12".into(), error: None }
+    CoderEnd { status: ChildStatus::Done, text: text.into(), detail: "claude sonnet in tmp, 5 turns, $0.12".into(), error: None, usage: Default::default() }
 }
 
 async fn with_launcher(scripts: &[(&str, Vec<Step>)]) -> (Rig, Arc<Fake>) {
@@ -225,7 +225,7 @@ async fn an_end_for_an_unknown_or_ended_run_changes_nothing() {
     r.agent.coder_ended("no-such-run", done("x")).await;
     let a = r.agent.start_coder(req(&r.session, "job-a")).await.unwrap();
     r.agent.coder_ended(&a.id, done("first")).await;
-    r.agent.coder_ended(&a.id, CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some("second".into()) }).await;
+    r.agent.coder_ended(&a.id, CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some("second".into()), usage: Default::default() }).await;
     assert_eq!(r.agent.child_of(&r.session, &a.id).unwrap().0.status, ChildStatus::Done);
     wait_turns(&r, &r.session, 1).await;
     assert_eq!(notes(&r, &r.session).await.len(), 1, "told once");

@@ -66,3 +66,50 @@ async fn a_claude_usage_limit_fails_the_run_with_that_reason_and_a_stream_withou
     r.wait(&child.id, ChildStatus::Failed).await;
     assert_eq!(r.agent.child_of(&r.parent, &child.id).unwrap().1.unwrap().error.as_deref(), Some("the tool ended without a result"));
 }
+
+/// What the tap of the workflow engine hears from a run: the numbers of the tool's own stream.
+fn listen(r: &Rig) -> Arc<std::sync::Mutex<Vec<kagent_core::workflow::usage::Reported>>> {
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = log.clone();
+    r.agent.set_usage_tap(Arc::new(move |_, reported| sink.lock().unwrap().push(reported)));
+    log
+}
+
+#[tokio::test]
+async fn what_the_result_line_says_about_usage_is_passed_on_and_a_stream_without_counts_says_nothing() {
+    // From documentation, not recorded: the `usage` object of the result line.
+    let with = r#"{"type":"result","subtype":"success","is_error":false,"num_turns":4,"result":"done","total_cost_usd":0.25,"usage":{"input_tokens":900,"output_tokens":120,"cache_read_input_tokens":5000}}"#;
+    let r = claude_rig(with).await;
+    let heard = listen(&r);
+    let child = r.agent.start_coder(CoderRequest { profile: claude_profile(), ..r.request("job-usage") }).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    // (The parent's own turn after the notice is heard too: it is the one with a model.)
+    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!((said[0].requests, said[0].input_tokens, said[0].output_tokens, said[0].cost), (Some(4), Some(900), Some(120), Some(0.25)), "cached input is not added");
+
+    // The recorded-style fixture has no `usage` object: turns and cost are there, tokens are not reported.
+    let r = claude_rig(EDIT).await;
+    let heard = listen(&r);
+    let child = r.agent.start_coder(CoderRequest { profile: claude_profile(), ..r.request("job-nousage") }).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    assert_eq!((said[0].requests, said[0].input_tokens, said[0].output_tokens, said[0].cost), (Some(5), None, None, Some(0.1234)));
+}
+
+#[tokio::test]
+async fn made_up_numbers_in_a_result_line_reach_the_totals_only_to_be_refused() {
+    use kagent_core::workflow::usage::Totals;
+    let hostile = r#"{"type":"result","subtype":"success","is_error":false,"num_turns":-3,"result":"done","total_cost_usd":-2,"usage":{"input_tokens":-5,"output_tokens":1.5}}"#;
+    let r = claude_rig(hostile).await;
+    let heard = listen(&r);
+    let child = r.agent.start_coder(CoderRequest { profile: claude_profile(), ..r.request("job-hostile") }).await.unwrap();
+    r.wait(&child.id, ChildStatus::Done).await;
+    let said: Vec<_> = heard.lock().unwrap().iter().filter(|x| x.model.is_none()).cloned().collect();
+    let mut t = Totals::default();
+    t.add(&said[0]);
+    assert_eq!((t.requests, t.input_tokens, t.output_tokens, t.cost, t.refused), (None, None, None, None, 1), "{said:?}");
+    // The report line the owner reads never shows a negative cost.
+    let (_, end, _) = r.agent.child_of(&r.parent, &child.id).unwrap();
+    assert!(!end.unwrap().detail.contains('-'), "no negative number in the report line");
+}

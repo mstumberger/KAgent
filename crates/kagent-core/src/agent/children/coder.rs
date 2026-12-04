@@ -102,6 +102,10 @@ impl Agent {
     /// that is unknown, or ended already (stopped, then its last output arrived), changes nothing.
     pub async fn coder_ended(self: &Arc<Self>, id: &str, end: CoderEnd) {
         let status = if end.status == ChildStatus::Done { ChildStatus::Done } else { ChildStatus::Failed };
+        // What the tool said it used is counted before the end is announced, so the run holds it when its worker's end is read.
+        if self.children.get(id).is_some_and(|(_, _, ended, _)| ended.is_none()) {
+            self.tap_usage(id, end.usage.clone());
+        }
         let Some((parent, view, report)) = self.children.finish_with(id, status, end.error, end.text.trim().to_string(), end.detail) else { return };
         self.pump_children().await;
         let _ = self.notify(&parent, &render(&view, Some(&report), MAX_OUTPUT_CHARS)).await;
