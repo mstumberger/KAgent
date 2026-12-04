@@ -14,6 +14,14 @@ impl Agent {
         self.children.set_usable_models(source);
     }
 
+    /// Whether the providers can answer with `model_ref` now (the daemon's `ProviderStore::usable`); where they cannot be asked, it is let through.
+    pub fn model_usable(&self, model_ref: &str) -> Result<(), String> {
+        match self.children.usable_models() {
+            Some(ask) => ask(model_ref).map(|_| ()).map_err(|why| why.to_string()),
+            None => Ok(()),
+        }
+    }
+
     /// Store the choice of `id` (picker.md section 4.1): the arguments are the values
     /// the meta ends with. The file is written
     /// under the meta lock (the old values come back on an error), the event goes out after

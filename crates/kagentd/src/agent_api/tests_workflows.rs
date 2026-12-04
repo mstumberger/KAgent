@@ -30,7 +30,7 @@ async fn an_agent_token_has_no_way_to_write_or_schedule_a_definition() {
     assert_eq!(b["error"]["code"], "refused", "{b}");
     assert_eq!(r.ran("write_file"), 0);
     // The routes of the owner are not the agent's: there is none for a definition or a schedule under /api/agent.
-    for path in ["/api/agent/workflows", "/api/agent/workflows/mine", "/api/agent/workflows/mine/schedule", "/api/agent/tasks", "/api/agent/runs/run_x/tasks/T1/retry", "/api/agent/runs/run_x/tasks/T1/decision"] {
+    for path in ["/api/agent/workflows", "/api/agent/workflows/mine", "/api/agent/workflows/mine/schedule", "/api/agent/tasks", "/api/agent/runs/run_x/tasks/T1/retry", "/api/agent/runs/run_x/tasks/T1/decision", "/api/agent/runs/run_x/tasks/T1/budget", "/api/agent/runs/run_x/tasks/T1/model"] {
         for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
             let res = r.req(method.clone(), path, &t).json(&json!({"definition": {}})).send().await.unwrap();
             assert_eq!(res.status(), 404, "{method} {path}");
@@ -88,6 +88,43 @@ async fn an_agent_token_cannot_approve_a_check_command_by_any_surface() {
     let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert!(names.iter().all(|n| !n.contains("check") && !n.contains("approv")), "{names:?}");
     let res = call(&d, &tx, "kagent_propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{home}/check-approvals.json"), "content": "x"}}]}), None).await;
+    assert_eq!(res["isError"], true);
+    assert_eq!(r.ran("write_file"), 0);
+}
+
+/// workflows.md section 17.6: nothing raises a budget, changes a task's model or continues a task that waits at one but the owner's own routes:
+/// no agent route, no tool (the Brain's, a worker's, an outside agent's), no MCP tool, no file an agent may write.
+#[tokio::test]
+async fn an_agent_token_cannot_raise_a_budget_or_pick_a_model_by_any_surface() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    for path in ["/api/agent/runs/run_x/tasks/T1/budget", "/api/agent/runs/run_x/tasks/T1/model", "/api/agent/runs/run_x/tasks/T1/continue", "/api/agent/runs/run_x/budget"] {
+        for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+            let res = r.req(method.clone(), path, &t).json(&json!({"scope": "run", "requests": 99, "model": "a::b"})).send().await.unwrap();
+            assert_eq!(res.status(), 404, "{method} {path}");
+        }
+    }
+    // The owner's routes do not take an agent token.
+    for path in ["/api/runs/run_x/tasks/T1/budget", "/api/runs/run_x/tasks/T1/model"] {
+        let res = r.req(reqwest::Method::POST, path, &t).json(&json!({"scope": "run", "requests": 99, "model": "a::b"})).send().await.unwrap();
+        assert!(res.status() == 401 || res.status() == 403 || res.status() == 404, "{path}: {}", res.status());
+    }
+    // No tool: the names that could do it are not callable by an outside agent, whatever the token lists, and the MCP server offers none.
+    for tool in ["workflow_budget", "workflow_raise", "workflow_model", "workflow_continue", "workflow_run", "workflow_answer", "settings"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"scope": "run", "requests": 99}})).await;
+        assert!(s == 403 || s == 404, "{tool}: {s} {b}");
+        assert!(b["ok"] != true, "{tool}: {b}");
+    }
+    // The run's own state (its raised limits are in run.json) and the definitions are KAgent's folders: no write there.
+    let data = kagent_folders()[1].display().to_string();
+    let (_, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{data}/runs/run_x/run.json"), "content": "{\"raised\": {\"run\": {\"requests\": 99999}}}"}}]})).await;
+    assert_eq!(b["error"]["code"], "refused", "{b}");
+    assert_eq!(r.ran("write_file"), 0);
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().all(|n| !n.contains("budget") && !n.contains("raise") && !n.contains("model")), "{names:?}");
+    let res = call(&d, &tx, "kagent_propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{data}/runs/run_x/run.json"), "content": "x"}}]}), None).await;
     assert_eq!(res["isError"], true);
     assert_eq!(r.ran("write_file"), 0);
 }

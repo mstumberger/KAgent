@@ -19,7 +19,7 @@ const PLAN_STEP: &str = "  - id: plan\n    role: planner\n    worker: {kind: sub
 const TASK: &str = "Implement T1: build the thing";
 
 /// A definition with `head` (the `budget:` block) and the steps; `imp` is added to the implementer step, `plan` makes it plan-implement-review.
-fn text(name: &str, head: &str, plan: bool, imp: &str, parallel: u32) -> String {
+pub fn text(name: &str, head: &str, plan: bool, imp: &str, parallel: u32) -> String {
     let par = if parallel > 1 { format!("    parallel: {parallel}\n") } else { String::new() };
     format!("name: {name}\ndescription: d\n{head}steps:\n{}{IMPL}{imp}{par}{REVIEW}{WRAP}", if plan { PLAN_STEP } else { "" })
 }

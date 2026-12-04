@@ -5,6 +5,7 @@
 mod common;
 mod attempts;
 mod budget;
+mod budget_owner;
 mod checks;
 mod checks_run;
 mod coder;

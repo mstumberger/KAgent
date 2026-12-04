@@ -135,12 +135,12 @@ pub fn redact_text(redact: Option<&Arc<dyn Fn(&str) -> String + Send + Sync>>, v
     }
 }
 
-fn redacted(st: &AppState, status: StatusCode, value: Value) -> Response {
+pub(super) fn redacted(st: &AppState, status: StatusCode, value: Value) -> Response {
     let text = redact_text(st.services.redact.read().unwrap().as_ref(), &value);
     (status, [(axum::http::header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
-fn run_json(run: &Run) -> Value {
+pub(super) fn run_json(run: &Run) -> Value {
     serde_json::to_value(run).unwrap_or(Value::Null)
 }
 
