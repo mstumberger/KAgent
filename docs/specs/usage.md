@@ -348,3 +348,9 @@ Rust: the mapping of the documented example, null limit, absent fields, hostile 
 millisecond reset, scope in `Gate::blocked`, staleness with an injected clock, the schedule and back-off (injected clock), a fake server on
 loopback (host pinned, no redirect followed, size limit, no call when unused or unconfigured, key never in output). Web: the card and ring in dark
 and light (`scripts/test-usage-web.py`). Built (2026-12-04): see `IMPLEMENTATION.md`.
+
+## 16. Usage per run and task (H1)
+
+The usage of a workflow run's workers is also kept per run, task, worker and attempt, in the run itself (`workflows.md` section 14). It is
+a second count of the same answers: nothing here changes `usage.sqlite`, the counters, the limits or the Usage page. A number a tool does not
+report is "not reported", never 0; a cost is only what an answer reported (section 9), never a price from a list.
