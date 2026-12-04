@@ -31,8 +31,16 @@ pub(super) fn after_checks(t: &mut Task, mut round: Round, limit: u32) {
         }
     }
     let revoked: Vec<String> = round.checks.iter().filter(|c| c.required && c.outcome == super::checks::CheckOutcome::NotApproved).map(|c| c.name.clone()).collect();
+    // No sandbox for a sandboxed project: the implementer cannot fix that; the task fails and says why (workflows.md section 23.6).
+    let unsandboxed: Vec<&super::checks::CheckResult> = round.checks.iter().filter(|c| c.required && c.outcome == super::checks::CheckOutcome::NoSandbox).collect();
     let blocking: Vec<Finding> = round.checks.iter().filter(|c| c.blocks()).map(super::checks::facts::finding).collect();
-    if !revoked.is_empty() {
+    if let Some(first) = unsandboxed.first() {
+        let names: Vec<String> = unsandboxed.iter().map(|c| c.name.clone()).collect();
+        t.error = format!("check {} did not run: {}; fix it, or set the project to not sandboxed on Settings -> Workflows and approve again, then Retry", names.join(", "), first.reason);
+        t.rounds.push(round);
+        t.state = TaskState::Failed;
+        t.ended_at = Some(Utc::now());
+    } else if !revoked.is_empty() {
         t.rounds.push(round);
         t.state = TaskState::Failed;
         t.error = format!("check {} is no longer approved for this project: approve it again and Retry", revoked.join(", "));

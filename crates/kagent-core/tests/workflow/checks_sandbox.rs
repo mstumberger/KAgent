@@ -1,8 +1,12 @@
 //! H9 in the engine (workflows.md section 23): a sandboxed project's check runs in the sandbox and says so everywhere; a changed term
-//! asks again. Harmless scripts the test writes into temporary folders.
+//! asks again; with no sandbox on the machine (a fake `bwrap` on a temporary search path) a sandboxed check does not run and its task
+//! fails with the reason. Harmless scripts the test writes into temporary folders.
+
+use std::path::Path;
+use std::sync::Arc;
 
 use kagent_core::workflow::checks::{CheckOutcome, CheckRunner, SandboxMode, SandboxRunner};
-use kagent_core::workflow::{EngineError, RunState};
+use kagent_core::workflow::{EngineError, RunState, TaskState};
 
 use super::checks::{approve, chk, script};
 use super::rig::*;
@@ -57,4 +61,35 @@ async fn a_sandboxed_project_runs_its_check_in_the_sandbox_and_a_changed_term_as
     let card = w.run(&again.id).pending_checks.clone();
     assert!(card[0].hash != old && !card[0].terms.sandboxed());
     w.engine.stop_run(&again.id).await.ok();
+}
+
+#[tokio::test]
+async fn with_no_sandbox_on_the_machine_a_sandboxed_check_does_not_run_and_its_task_fails() {
+    let w = chk(CHECK, 3, false).await;
+    script(&w.project, "ok.sh", "touch ran.txt; echo ran");
+    let fake = tempfile::tempdir().unwrap();
+    let bwrap = fake.path().join("bwrap");
+    std::fs::write(&bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    w.engine.set_check_runner(Arc::new(SandboxRunner::new(Some(fake.path().as_os_str().to_owned()))));
+    w.engine.approvals().unwrap().set_policy(&project(&w), SandboxMode::Sandboxed, &[], &[], chrono::Utc::now()).unwrap();
+    w.model.script(IMPL, vec![say(REPORT)]);
+    let id = w.start("chk", "build it").await.id;
+    approve(&w, &id);
+    let t = w.until_task(&id, "T1", TaskState::Failed).await;
+    assert_eq!(t.rounds[0].checks[0].outcome, CheckOutcome::NoSandbox);
+    assert!(t.error.contains("check unit did not run") && t.error.contains("Permission denied") && t.error.contains("not sandboxed"), "{}", t.error);
+    assert!(!Path::new(&w.project).join("ran.txt").exists(), "never run unsandboxed instead");
+    assert_eq!(w.model.of(REVIEW).len(), 0, "no reviewer is spent");
+    // The owner's explicit switch to "not sandboxed" asks again, then runs as H3 did.
+    w.engine.approvals().unwrap().set_policy(&project(&w), SandboxMode::Unsandboxed, &[], &[], chrono::Utc::now()).unwrap();
+    w.model.script(IMPL, vec![say(REPORT)]);
+    w.model.script(REVIEW, vec![pass()]);
+    let next = w.start("chk", "build it").await.id;
+    assert_eq!(w.run(&next).state, RunState::AwaitingChecks);
+    approve(&w, &next);
+    let run = w.until_state(&next, RunState::Done).await;
+    assert_eq!(run.tasks[0].rounds[0].checks[0].ran_words(), "ran unsandboxed as the owner");
+    assert!(Path::new(&w.project).join("ran.txt").exists());
 }
