@@ -68,6 +68,10 @@ pub fn replacement_diff(content: &str, old: &str, new: &str) -> String {
 
 pub struct Package {
     contract: ToolContract,
+    /// The upgrade's simulation, for the card and the spoken sentence (`package_upgrade.rs`).
+    sims: super::package_upgrade::Simulations,
+    /// What the machine says after an upgrade (a test's stand-in, or the machine).
+    after: std::sync::Arc<dyn super::package_upgrade::AfterUpgrade>,
 }
 
 impl Package {
@@ -75,25 +79,36 @@ impl Package {
         Self {
             contract: ToolContract::read_only(
                 "package",
-                "Packages (apt, dnf or pacman, whatever this distro uses): search or show info (read-only), or install/remove through the root helper. The approval card shows the package manager's dry run first; installs are undoable by removing what was added, removals by reinstalling.",
+                "Packages (apt, dnf or pacman, whatever this distro uses): search or show info (read-only), install/remove, and update the system through the root helper. To \"update the system\" call action update (refresh the package lists) and then action upgrade (install the available upgrades; never removes a package; securityOnly: true only on dnf). The approval card shows the package manager's dry run first; installs are undoable by removing what was added, removals by reinstalling; an upgrade is not undone.",
                 json!({"type":"object","required":["action"],"properties":{
-                    "action":{"type":"string","enum":["search","info","install","remove"]},
+                    "action":{"type":"string","enum":["search","info","install","remove","update","upgrade"]},
                     "name":{"type":"string","description":"search term or package for info"},
-                    "packages":{"type":"array","items":{"type":"string"},"description":"install/remove: package names (max 20)"}
+                    "packages":{"type":"array","items":{"type":"string"},"description":"install/remove: package names (max 20)"},
+                    "securityOnly":{"type":"boolean","description":"upgrade: only security updates (dnf only)"}
                 }}),
             )
             .mutating(SideEffect::System, Risk::High)
             .privileged()
             .timeout(600_000, 900_000),
+            sims: Default::default(),
+            after: std::sync::Arc::new(super::package_upgrade::Machine),
         }
+    }
+
+    /// With what the machine says after an upgrade given by a test.
+    #[cfg(test)]
+    pub(crate) fn with_after(after: std::sync::Arc<dyn super::package_upgrade::AfterUpgrade>) -> Self {
+        Self { after, ..Self::new() }
     }
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct PackageArgs {
     action: Option<String>,
     name: Option<String>,
     packages: Option<Vec<String>>,
+    security_only: Option<bool>,
 }
 
 use crate::platform::packages::valid_name as valid_pkg;
@@ -129,10 +144,22 @@ impl Tool for Package {
         if action == "search" || action == "info" {
             a = a.as_read_only();
         }
+        if action == "update" || action == "upgrade" {
+            a = super::package_upgrade::assess(a, action, input, &self.sims);
+        }
         a
+    }
+    async fn prime_with(&self, input: &Value, ctx: &ToolContext) {
+        // The upgrade's numbers for the card and the spoken sentence: the helper's simulation, before `assess`.
+        if input.get("action").and_then(Value::as_str) == Some("upgrade") && self.sims.get(input).is_none() {
+            self.sims.refresh(input, ctx).await;
+        }
     }
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let action = input.get("action").and_then(Value::as_str)?;
+        if action == "update" || action == "upgrade" {
+            return super::package_upgrade::preview(action, input, ctx, &self.sims).await;
+        }
         let pkgs: Vec<String> = input.get("packages")?.as_array()?.iter().filter_map(Value::as_str).filter(|p| valid_pkg(p)).map(String::from).collect();
         if pkgs.is_empty() || !(action == "install" || action == "remove") {
             return None;
@@ -182,9 +209,15 @@ impl Tool for Package {
                     return Ok(ToolOutput::error("packages: 1-20 valid names required"));
                 }
                 let summary = format!("{} {action} {}", pm.name(), pkgs.join(" "));
+                // One package operation at a time (priv-ops.md section 6.4).
+                let _slot = match super::privstream::package_slot() {
+                    Ok(s) => s,
+                    Err(why) => return Ok(ToolOutput::error(why)),
+                };
                 apply_root(&ctx, "package", &summary, json!({"op": "package", "action": action, "packages": pkgs})).await
             }
-            _ => Ok(ToolOutput::error("action must be search, info, install or remove")),
+            Some(action @ ("update" | "upgrade")) => super::package_upgrade::run(action, &json!({"securityOnly": args.security_only.unwrap_or(false)}), &ctx, self.after.as_ref()).await,
+            _ => Ok(ToolOutput::error("action must be search, info, install, remove, update or upgrade")),
         }
     }
 }

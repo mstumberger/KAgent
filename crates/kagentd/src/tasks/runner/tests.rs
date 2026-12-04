@@ -60,6 +60,8 @@ impl Fake {
             can_remember: true,
             rule_key: tool.into(),
             preview: None, agent: None,
+            root_action: false,
+            voice_ok: false,
         });
     }
 

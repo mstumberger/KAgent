@@ -307,6 +307,13 @@ pub struct ApprovalRequest {
     /// An outside agent asks (agent-integration.md section 5): its token's name and its own words. Every surface says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentAsk>,
+    /// An update, upgrade or root shell command (priv-ops.md section 8): never rememberable, allowed only by a click, or by
+    /// voice when `voice_ok`.
+    #[serde(default)]
+    pub root_action: bool,
+    /// A root action the owner may confirm by voice: mode `full`, asked from voice, a sayable command.
+    #[serde(default)]
+    pub voice_ok: bool,
 }
 
 /// Who asks on a card of an outside agent. `reason` is the agent's own text: untrusted, shown as its claim, never as markdown or links.
@@ -372,7 +379,10 @@ impl ApprovalVia {
     }
 }
 
-type Pending = HashMap<String, (ApprovalRequest, oneshot::Sender<(ApprovalDecision, ApprovalVia)>)>;
+type Pending = HashMap<String, (ApprovalRequest, oneshot::Sender<(ApprovalDecision, ApprovalVia)>, std::time::Instant)>;
+
+pub mod root;
+pub use root::{root_confirmation, RootConfirm, ROOT_VOICE_WINDOW};
 
 /// Holds pending approvals. The UI answers through `resolve`; a cancelled turn or a
 /// timeout resolves the wait as a denial so the loop can always finish.
@@ -388,7 +398,7 @@ impl PermissionBroker {
     }
 
     pub fn pending(&self) -> Vec<ApprovalRequest> {
-        self.pending.lock().unwrap().values().map(|(r, _)| r.clone()).collect()
+        self.pending.lock().unwrap().values().map(|(r, _, _)| r.clone()).collect()
     }
 
     pub async fn request(&self, request: ApprovalRequest, cancel: &CancellationToken) -> ApprovalDecision {
@@ -399,7 +409,7 @@ impl PermissionBroker {
     pub async fn request_via(&self, request: ApprovalRequest, cancel: &CancellationToken) -> (ApprovalDecision, ApprovalVia) {
         let (tx, rx) = oneshot::channel();
         let id = request.request_id.clone();
-        self.pending.lock().unwrap().insert(id.clone(), (request.clone(), tx));
+        self.pending.lock().unwrap().insert(id.clone(), (request.clone(), tx, std::time::Instant::now()));
         let _ = self.events.send(AgentEvent::ApprovalRequested(request));
         let (decision, via) = tokio::select! {
             r = rx => r.unwrap_or((ApprovalDecision::Deny { reason: Some("approval channel closed".into()) }, ApprovalVia::Cancel)),
@@ -417,8 +427,15 @@ impl PermissionBroker {
     /// Answer a card, saying how (`via`). Returns false when the request is unknown
     /// (already resolved or expired).
     pub fn resolve(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia) -> bool {
-        match self.pending.lock().unwrap().remove(request_id) {
-            Some((_, tx)) => tx.send((decision, via)).is_ok(),
+        let mut pending = self.pending.lock().unwrap();
+        // A root action is allowed only by the owner's click, or by his voice where the card says so (priv-ops.md section 8).
+        if let Some((request, _, at)) = pending.get(request_id) {
+            if !root::may_allow(request, &decision, via, at.elapsed(), pending.values().filter(|(r, _, _)| r.root_action).count()) {
+                return false;
+            }
+        }
+        match pending.remove(request_id) {
+            Some((_, tx, _)) => tx.send((decision, via)).is_ok(),
             None => false,
         }
     }

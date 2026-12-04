@@ -10,6 +10,7 @@ pub mod gpu;
 pub mod packages;
 pub mod power;
 pub mod procmem;
+pub mod upgrade;
 
 use std::sync::OnceLock;
 

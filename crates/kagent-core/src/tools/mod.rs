@@ -20,6 +20,10 @@ pub mod media;
 pub mod message;
 pub mod power_actions;
 pub mod privop;
+pub mod privstream;
+pub mod package_upgrade;
+#[cfg(test)]
+pub(crate) mod root_tests;
 pub mod security;
 pub mod seen;
 pub mod services;

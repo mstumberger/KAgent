@@ -77,9 +77,15 @@ impl Agent {
 
     /// Let the tool look up what its question will say (`Tool::prime`), before `voice_gate`.
     pub async fn prime_call(&self, call: &ToolCall) {
+        self.prime_call_as("", call, PrivilegeMethod::Sudo).await
+    }
+
+    /// `prime_call` with the context of the call (a lookup through the root helper uses `privilege`).
+    pub async fn prime_call_as(&self, session_id: &str, call: &ToolCall, privilege: PrivilegeMethod) {
         let Some(tool) = self.tools.get(&call.name) else { return };
         let input = normalize_input(&tool.contract().input_schema, call.input.clone());
-        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime(&input)).await;
+        let ctx = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
+        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&input, &ctx)).await;
     }
 
     /// Execute one call through validation, permission and the tool itself. Always
@@ -111,7 +117,7 @@ impl Agent {
         self.execute_call_from(session_id, session_id, call, cancel, privilege, Origin::Agent).await
     }
 
-    pub(super) async fn execute_call_from(
+    pub(crate) async fn execute_call_from(
         &self,
         session_id: &str,
         turn_id: &str,
@@ -137,8 +143,13 @@ impl Agent {
         let contract = tool.contract().clone();
         let input = normalize_input(&contract.input_schema, call.input.clone());
         let call = ToolCall { input, ..call.clone() };
-        // What the card says may need a lookup (an event to move): done before `assess`, not after.
-        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime(&call.input)).await;
+        // A root action from a place nobody watches is refused before anything else (priv-ops.md section 8).
+        if let Some(why) = self.root_refusal(session_id, &call, tool.assess(&call.input).root_action, origin).await {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, tool.assess(&call.input).summary, origin);
+        }
+        // What the card says may need a lookup (an event to move, an upgrade's simulation): done before `assess`, not after.
+        let lookup = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
+        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&call.input, &lookup)).await;
         // A subagent's summary carries the name of its job (its approval card).
         let assessment = self.named(session_id, tool.assess(&call.input));
         // What a subagent's profile takes (agents.md section 2): enforced here, when the
@@ -181,7 +192,8 @@ impl Agent {
         }
 
         let requested_timeout = call.input.get("timeout_ms").and_then(Value::as_u64);
-        let timeout_ms = requested_timeout.unwrap_or(contract.default_timeout_ms).min(contract.max_timeout_ms);
+        // A call that knows its own limit (an upgrade) keeps it: the tool's limit is for the others.
+        let timeout_ms = assessment.timeout_ms.unwrap_or_else(|| requested_timeout.unwrap_or(contract.default_timeout_ms).min(contract.max_timeout_ms));
         let ctx = ToolContext {
             cancel: cancel.child_token(),
             timeout: Duration::from_millis(timeout_ms),
@@ -191,6 +203,10 @@ impl Agent {
             call_id: call.id.clone(),
             services: self.services.clone(),
         };
+        // What the tool refuses before anyone is asked (the root shell switched off): no card for a dead end.
+        if let Some(why) = tokio::time::timeout(Duration::from_secs(20), tool.precheck(&call.input, &ctx)).await.ok().flatten() {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
+        }
         // Dry run for the approval card, only when we are going to ask (the engine, or a hook).
         let preview = if hook_ask.is_some() || matches!(self.permissions.evaluate_from(session_id, &call.name, &assessment, origin), Decision::Ask { .. }) {
             tokio::time::timeout(Duration::from_secs(20), tool.preview(&call.input, &ctx)).await.ok().flatten()
@@ -278,6 +294,7 @@ impl Agent {
                 None => reason,
             },
         };
+        let root_card = self.root_card(assessment, origin);
         let request = ApprovalRequest {
             request_id: uuid::Uuid::new_v4().to_string(),
             session_id: session_id.into(),
@@ -296,10 +313,12 @@ impl Agent {
             privileged: assessment.privileged,
             destructive: assessment.destructive,
             // A hook that asks is asked every time, and so is an outside agent's call: there is nothing to remember.
-            can_remember: !assessment.always_ask && !assessment.privileged && !assessment.destructive && hook_ask.is_none() && origin != Origin::Agent && origin != Origin::Telegram,
+            can_remember: !assessment.always_ask && !assessment.privileged && !assessment.destructive && !assessment.root_action && hook_ask.is_none() && origin != Origin::Agent && origin != Origin::Telegram,
             rule_key: assessment.rule_key.clone(),
             preview,
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
+            root_action: root_card.0,
+            voice_ok: root_card.1,
         };
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());
@@ -307,6 +326,7 @@ impl Agent {
         if let Some(audit) = &self.audit {
             let data = serde_json::json!({
                 "requestId": request_id,
+                "callId": call.id,
                 "tool": call.name,
                 "summary": request_summary,
                 "reason": request_reason,

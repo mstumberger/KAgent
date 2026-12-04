@@ -1,5 +1,6 @@
 import { loadDraft, saveDraft } from "../draft";
 import Approvals from "../components/Approvals";
+import RootProgress from "../components/RootProgress";
 import CommandInput from "../components/CommandInput";
 import ModelMenu from "../components/ModelMenu";
 import { useChoice } from "../components/useChoice";
@@ -184,6 +185,7 @@ export default function Chat() {
         }}
       >
         <Approvals />
+        <RootProgress sessionId={s.activeSession} />
 
         <div
           className={`messages${win.active ? " windowed" : ""}`}

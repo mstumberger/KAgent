@@ -71,6 +71,8 @@ fn card(request: &str, destructive: bool, privileged: bool) -> ApprovalRequest {
         can_remember: true,
         rule_key: "shell".into(),
         preview: None, agent: None,
+        root_action: false,
+        voice_ok: false,
     }
 }
 

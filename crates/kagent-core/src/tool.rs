@@ -131,6 +131,16 @@ pub struct CallAssessment {
     /// (`shell` with `sudo` in the command text, tools.md section 5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask_reason: Option<String>,
+    /// An update, upgrade or root shell command (priv-ops.md section 8): confirmed by a click, or in `full` by voice;
+    /// refused from Telegram, tasks, workflows, subagents and outside agents.
+    #[serde(default)]
+    pub root_action: bool,
+    /// A root action that cannot be said word for word (a long or unpronounceable command): by voice it is a card.
+    #[serde(default)]
+    pub unsayable: bool,
+    /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
 }
 
 impl CallAssessment {
@@ -148,6 +158,9 @@ impl CallAssessment {
             ask_first: false,
             remote_asks: false,
             ask_reason: None,
+            root_action: false,
+            unsayable: false,
+            timeout_ms: None,
         }
     }
 
@@ -198,6 +211,8 @@ pub struct ToolContext {
 /// Shared services tools may use for side effects that must be journaled.
 pub struct ToolServices {
     pub journal: Arc<crate::journal::ChangeJournal>,
+    /// Where a long root operation sends its progress lines (`toolProgress`, priv-ops.md section 6.5); `None`: nowhere.
+    pub progress: std::sync::RwLock<Option<Arc<dyn Fn(crate::protocol::AgentEvent) + Send + Sync>>>,
     pub priv_client: Arc<crate::tools::privop::PrivClient>,
     /// settings.desktop, updated when settings change.
     pub desktop: std::sync::RwLock<DesktopPrefs>,
@@ -222,7 +237,7 @@ pub trait UndoHandler: Send + Sync {
 
 impl ToolServices {
     pub fn new(journal: Arc<crate::journal::ChangeJournal>, priv_client: Arc<crate::tools::privop::PrivClient>) -> Self {
-        Self { journal, priv_client, desktop: Default::default(), hooks: Default::default(), redact: Default::default(), undo: Default::default() }
+        Self { journal, priv_client, progress: Default::default(), desktop: Default::default(), hooks: Default::default(), redact: Default::default(), undo: Default::default() }
     }
 }
 
@@ -327,6 +342,18 @@ pub trait Tool: Send + Sync {
     /// not async and cannot read from the network). Called before every `assess` of a call
     /// that runs, and by the voice path before it asks. Default: nothing to look up.
     async fn prime(&self, _input: &Value) {}
+
+    /// `prime` for a tool whose lookup needs the call's context (the root helper's simulation of an upgrade). Default:
+    /// `prime`.
+    async fn prime_with(&self, input: &Value, _ctx: &ToolContext) {
+        self.prime(input).await
+    }
+
+    /// A refusal the tool knows before anyone is asked (the root shell switched off): the call ends with it and no card
+    /// or spoken question appears. Default: none.
+    async fn precheck(&self, _input: &Value, _ctx: &ToolContext) -> Option<String> {
+        None
+    }
 
     /// Dry-run text shown on the approval card before the user decides (apt simulation,
     /// old -> new value, file diff). Only called when the call needs approval.
