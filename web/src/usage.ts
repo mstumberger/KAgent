@@ -11,12 +11,34 @@ export interface Limit {
   name: string;
   used: number | null;
   total: number | null;
-  /** `usd`: `used` and `total` are whole cents (usage.md section 10). */
-  unit: "requests" | "tokens" | "usd";
+  /** `usd`: `used` and `total` are whole cents; `credits`: whole hundredths of a credit (usage.md section 15). */
+  unit: "requests" | "tokens" | "usd" | "credits";
   resetsAt: string | null;
   /** `provider`: the provider said it. `kagent`: KAgent's own count against a limit the owner typed. */
   source: "provider" | "kagent";
   level: Level;
+  /** Set for a limit of some models only: `freeModels` (ids ending in `:free`). It is not the provider's tightest. */
+  scope?: "freeModels";
+  /** A fixed word about the reset ("resets weekly") for a limit with no reset time. */
+  note?: string;
+  /** When the provider's quota endpoint said it. */
+  askedAt?: string;
+  /** Asked too long ago to be current: shown with its age, never used to decide. */
+  stale?: boolean;
+}
+
+/** What a quota endpoint said besides its limits, and how the asking went (usage.md section 15.6). */
+export interface Quota {
+  kind: string;
+  who: string;
+  askedAt: string | null;
+  stale: boolean;
+  noLimit: boolean;
+  /** Credits used on the key; information only. */
+  usage: { total: number | null; today: number | null; week: number | null; month: number | null; byok: number | null } | null;
+  refused: string[];
+  error: string | null;
+  backoffSeconds: number | null;
 }
 
 export interface Totals {
@@ -46,6 +68,8 @@ export interface UsageProvider {
   checkedAt: string | null;
   /** Where the latest answer that said so was billed (an allowance, a balance). */
   billedFrom?: string | null;
+  /** Present for a provider whose template has a quota endpoint. */
+  quota?: Quota | null;
 }
 
 export interface UsageView {
@@ -124,10 +148,34 @@ export function spentText(today: Totals, month: Totals): string {
   return parts.length ? `Spent ${parts.join(", ")}` : "";
 }
 
-/** `47 / 50`, or nothing when the size is not known. A credit is in dollars: `$0.37 / $10.00`. */
+/** `9.40 credits`: whole hundredths of a credit. */
+export function credits(hundredths: number): string {
+  return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")} credits`;
+}
+
+/** `47 / 50`, or nothing when the size is not known. A budget is in dollars: `$0.37 / $10.00`; a key's credit in credits. */
 export function amount(l: Limit): string {
   if (l.used === null || l.total === null) return "";
-  return l.unit === "usd" ? `${money(l.used)} / ${money(l.total)}` : `${count(l.used)} / ${count(l.total)}`;
+  if (l.unit === "usd") return `${money(l.used)} / ${money(l.total)}`;
+  if (l.unit === "credits") return `${credits(l.used)} / ${credits(l.total)}`;
+  return `${count(l.used)} / ${count(l.total)}`;
+}
+
+/** `just now`, `3 min ago`, `2 h 5 min ago`, `3 days ago`. */
+export function ageText(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  const min = Math.max(0, Math.floor((now.getTime() - t) / 60000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 1440) return `${Math.floor(min / 60)} h ${min % 60} min ago`;
+  return `${Math.floor(min / 1440)} days ago`;
+}
+
+/** The owner's Refresh: ask the provider's quota endpoint now (the daemon allows one ask in 30 seconds). `waitSeconds` when too soon. */
+export async function refreshQuota(providerId: string): Promise<{ asked: boolean; waitSeconds?: number }> {
+  return api.post<{ asked: boolean; waitSeconds?: number }>("/api/usage/refresh", { provider: providerId });
 }
 
 /** `09:00`, or `Nov 29, 09:00` when it is not today. */

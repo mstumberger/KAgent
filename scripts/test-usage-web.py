@@ -8,7 +8,8 @@ Settings -> Models, the Usage block with the known-limit fields (their save), a 
 Dark and light, 1200x820 and 340x460. Screenshots go to /tmp/kagent-v003-chooser-shots/. Run from the repo root after a build of
 web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import asyncio, json, sys
-from picker_web_lib import Env, dd_set, report, setting_puts, usage_set
+import picker_web_lib
+from picker_web_lib import CALLS, CFG, MODELS, Env, dd_set, model, report, setting_puts, usage_set
 
 SHOTS = "/tmp/kagent-v003-chooser-shots"
 HASH_MODELS = "&view=settings&section=models"
@@ -172,6 +173,73 @@ async def settings_checks(env, results, theme, w, h):
     results[f"{t}: a local provider says it has no limits, shows counters and has no known-limit fields"] = await page.js("document.querySelector('.ub').textContent.includes('no limits') && !document.querySelector('.ub-known') && !!document.querySelector('.ub [data-count=today]') && !document.querySelector('.ub .uc-limit')")
 
 
+def quota_provider(**quota):
+    """An OpenRouter row as the daemon builds it from the documented example (usage.md section 15): a credit in credits, the free-model
+    count of the UTC day (only for models ending in :free, so not in `tightest`), and the quota block. From documentation, not recorded."""
+    credit = limit(9346, 50000, "credit", "Credit on this key", unit="credits", reset=None)
+    credit["note"] = "resets weekly"
+    credit["askedAt"] = "2099-01-01T08:57:00Z"
+    free = limit(412, 1000, "free-requests", "Free-model requests today", unit="requests")
+    free["scope"] = "freeModels"
+    free["askedAt"] = "2099-01-01T08:57:00Z"
+    base = {"kind": "openrouter_key", "who": "OpenRouter", "askedAt": "2020-01-01T00:00:00Z", "stale": False, "noLimit": False,
+            "usage": {"total": 420.006, "today": 93.456, "week": None, "month": 420.006, "byok": 0}, "refused": [], "error": None, "backoffSeconds": None}
+    p = provider("openrouter", "OpenRouter", [credit, free], quota=dict(base, **quota))
+    p["tightest"] = credit
+    return p
+
+
+async def quota_checks(env, results, theme, w, h):
+    page = env.page
+    t = f"{theme} {w}x{h}"
+    extra = dict(extraProviders=[("openrouter", "OpenRouter")], models=MODELS + [model("openrouter", "OpenRouter", "anthropic/claude-opus-5"), model("openrouter", "OpenRouter", "meta-llama/llama-3.3-70b-instruct:free", free=True)])
+    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(quota_provider()), **extra)
+    await page.until("document.querySelectorAll('.pv-nav-item').length >= 1", "the provider row")
+    results[f"{t}: the row bar is the key's credit (93 of 500 credits is 19 %), not the free-model count"] = await page.js("(() => { const b = document.querySelector('.pv-nav-item .ur-bar'); return !!b && b.dataset.level === 'fine' && b.textContent.includes('19 %'); })()")
+    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('OpenRouter')).click()")
+    await page.until("!!document.querySelector('.ub [data-quota]')", "the quota note in the Usage block")
+    results[f"{t}: the credit is said in credits with its reset word, the free count says it is for :free models only"] = await page.js("(() => { const c = document.querySelector('.ub [data-limit=credit]'), f = document.querySelector('.ub [data-limit=free-requests]'); return c.querySelector('.uc-amount').textContent === '93.46 credits / 500.00 credits' && c.querySelector('.uc-meta').textContent.includes('resets weekly') && f.querySelector('.uc-amount').textContent === '412 / 1000' && f.querySelector('[data-scope=freeModels]').textContent.includes(':free') && !c.querySelector('[data-scope]'); })()")
+    results[f"{t}: it says how long ago the provider was asked and what the key used"] = await page.js("(() => { const q = document.querySelector('.ub [data-quota]'); return q.querySelector('[data-asked]').textContent.startsWith('Asked from OpenRouter ') && q.querySelector('[data-asked]').textContent.includes('days ago') && q.querySelector('[data-key-usage]').textContent.includes('in all 420.01 credits') && q.querySelector('[data-key-usage]').textContent.includes('today 93.46 credits'); })()")
+    await page.shot(f"quota-block-{theme}-{w}x{h}")
+    n = len([c for c in CALLS if c.startswith("POST /api/usage/refresh")])
+    await page.js("document.querySelector('[data-refresh-quota]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: Refresh asks the daemon for this provider"] = len([c for c in CALLS if c == "POST /api/usage/refresh openrouter"]) == n + 1 and not await page.js("!!document.querySelector('[data-refresh-wait]')")
+    CFG["usage_refresh_wait"] = 22
+    await page.js("document.querySelector('[data-refresh-quota]').click()")
+    await page.until("!!document.querySelector('[data-refresh-wait]')", "the wait")
+    results[f"{t}: too soon, the button says how long to wait"] = await page.js("document.querySelector('[data-refresh-wait]').textContent.includes('22 s')")
+    CFG["usage_refresh_wait"] = 0
+    # a key with no cap, an old answer, a refused field and a failed ask
+    nolimit = provider("openrouter", "OpenRouter", [], quota=dict(quota_provider()["quota"], noLimit=True, askedAt="2099-01-01T08:57:00Z"))
+    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(nolimit), **extra)
+    await page.until("document.querySelectorAll('.pv-nav-item').length >= 1", "row")
+    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('OpenRouter')).click()")
+    await page.until("!!document.querySelector('.ub [data-quota]')", "block")
+    results[f"{t}: a key with no cap says 'No limit on this key', never 0 % or 100 %, and no 'no limit known'"] = await page.js("(() => { const b = document.querySelector('.ub'); return !!b.querySelector('[data-no-limit]') && !b.querySelector('.uc-limit') && !b.textContent.includes('No limit known') && !document.querySelector('.pv-nav-item .ur-bar'); })()")
+    bad = quota_provider(stale=True, refused=["`limit` is negative: not shown"], error="OpenRouter did not answer well (HTTP 500)", backoffSeconds=120)
+    for l in bad["limits"]:
+        l["stale"] = True
+    bad["tightest"] = None
+    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(bad), **extra)
+    await page.until("document.querySelectorAll('.pv-nav-item').length >= 1", "row")
+    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('OpenRouter')).click()")
+    await page.until("!!document.querySelector('.ub [data-quota]')", "block")
+    results[f"{t}: an old answer is dimmed and says it is old, with no row bar or ring (it is not current)"] = await page.js("(() => { const b = document.querySelector('.ub'); return b.querySelectorAll('.uc-stale').length === 2 && b.querySelector('[data-old]').textContent.includes('old, not used to decide') && b.querySelector('.uc-quota-old').textContent.includes('(old)') && !document.querySelector('.pv-nav-item .ur-bar'); })()")
+    results[f"{t}: a refused field and a failed ask are said in words, with the next try"] = await page.js("(() => { const q = document.querySelector('.ub [data-quota]'); return q.querySelector('[data-refused]').textContent.includes('negative') && q.querySelector('[data-quota-error]').textContent.includes('HTTP 500') && q.querySelector('[data-quota-error]').textContent.includes('Next try in 120 s'); })()")
+    await page.shot(f"quota-bad-{theme}-{w}x{h}")
+    # the ring and the card of the chooser: a credit in credits, the free count apart
+    await env.open(theme, ready=".mm-trigger", usage=view(quota_provider()), **extra)
+    await page.js("document.querySelector('.mm-trigger').click()")
+    await page.until("!!document.querySelector('.mc')", "the chooser")
+    results[f"{t}: the chooser's ring on OpenRouter follows the credit (fine), not the free count"] = await page.js("(() => { const r = document.querySelector('.mc-provider[data-provider=openrouter] .ur'); return !!r && r.dataset.level === 'fine' && Math.abs(Number(r.dataset.fraction) - 0.19) < 0.01; })()")
+    x, y = await page.center(".mc-provider[data-provider=openrouter] .ur")
+    await page.mouse("mouseMoved", x, y)
+    await page.until("!!document.querySelector('.ur-card')", "the card")
+    results[f"{t}: its card says 'Asked from OpenRouter' and shows both limits"] = await page.js("(() => { const c = document.querySelector('.ur-card'); return c.textContent.includes('Asked from OpenRouter') && c.querySelectorAll('.uc-limit').length === 2; })()")
+    await page.shot(f"quota-card-{theme}-{w}x{h}")
+
+
 async def widget_checks(env, results, theme, w, h):
     page = env.page
     t = f"widget {theme} {w}x{h}"
@@ -200,6 +268,7 @@ async def main():
                     await card_checks(env, results, theme, w, h)
                     await line_checks(env, results, theme, w, h)
                     await settings_checks(env, results, theme, w, h)
+                    await quota_checks(env, results, theme, w, h)
                 else:
                     await widget_checks(env, results, theme, w, h)
                     await ring_checks(env, results, theme, w, h)

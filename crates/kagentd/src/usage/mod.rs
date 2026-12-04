@@ -10,6 +10,7 @@ pub mod schedule;
 pub mod settings;
 pub mod store;
 pub mod tool;
+mod tool_quota;
 mod view;
 
 #[cfg(test)]
