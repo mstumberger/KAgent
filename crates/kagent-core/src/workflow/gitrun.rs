@@ -1,7 +1,7 @@
 //! The one place the workflow engine runs git (workflows.md section 13.8, security work): a fixed list of subcommands, arguments
 //! as separate argv entries (never a shell), the project's hooks switched off, and refusals before anything starts for every call
 //! that could lose work or leave the project: no push, merge, rebase, reset, clean, checkout, branch, stash or tag, no `--force`,
-//! no `-D`, no `--hard`, `worktree remove` never forced.
+//! no `-D`, no `--hard`, `worktree remove` never forced. One read-only `merge-tree` form computes a merge in memory (section 20.1).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -9,15 +9,23 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Every subcommand the engine may run. Nothing else is started.
-pub const ALLOWED: [&str; 11] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore"];
+pub const ALLOWED: [&str; 12] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore", "merge-tree"];
+/// The one pattern `config --get-regexp` may read: a configured merge driver is a program (workflows.md section 20.2).
+pub const DRIVER_PATTERN: &str = r"^merge\..*\.driver$";
+/// The fixed flags of the one `merge-tree` form, in this order (section 20.1).
+pub const MERGE_TREE_FLAGS: [&str; 4] = ["--write-tree", "--name-only", "-z", "--no-messages"];
 /// Flags that are refused in any call, whatever the subcommand: they discard or overwrite.
 const FORBIDDEN: [&str; 6] = ["--force", "-f", "--hard", "-D", "--delete", "--no-preserve-root"];
-const TIMEOUT: Duration = Duration::from_secs(120);
+pub const TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_OUTPUT: usize = 4_000_000;
 
 pub struct Git {
     dir: PathBuf,
     identity: bool,
+    timeout: Duration,
+    /// A fake git (a script) in tests of the time limit and of an old git; never `PATH`, which other tests share.
+    #[cfg(test)]
+    program: Option<PathBuf>,
 }
 
 /// What git printed.
@@ -43,14 +51,56 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
         ("worktree", Some("add" | "list" | "remove")) => None,
         ("worktree", other) => Some(format!("git worktree {} is not one of the commands KAgent runs (add, list, remove)", other.unwrap_or(""))),
         ("config", Some("--get")) => None,
-        ("config", _) => Some("git config is only read (--get)".into()),
+        ("config", Some("--get-regexp")) if args == [ "--get-regexp", DRIVER_PATTERN ] => None,
+        ("config", _) => Some("git config is only read (--get, or --get-regexp of the merge drivers)".into()),
+        ("merge-tree", _) if merge_tree_ok(args) => None,
+        ("merge-tree", _) => Some("git merge-tree is run only as `--write-tree --name-only -z --no-messages [--merge-base=<id>] <id> <id>` with full commit ids".into()),
         _ => None,
+    }
+}
+
+/// A full commit id: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters. A name, `HEAD` or an abbreviation is not one.
+pub fn is_commit_id(s: &str) -> bool {
+    matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The one `merge-tree` form of section 20.1, exactly: the fixed flags in order, an optional `--merge-base=<id>`, two ids.
+fn merge_tree_ok(args: &[&str]) -> bool {
+    if args.len() < MERGE_TREE_FLAGS.len() || args[..MERGE_TREE_FLAGS.len()] != MERGE_TREE_FLAGS {
+        return false;
+    }
+    match &args[MERGE_TREE_FLAGS.len()..] {
+        [a, b] => is_commit_id(a) && is_commit_id(b),
+        [base, a, b] => base.strip_prefix("--merge-base=").is_some_and(is_commit_id) && is_commit_id(a) && is_commit_id(b),
+        _ => false,
     }
 }
 
 impl Git {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into(), identity: false }
+        Self {
+            dir: dir.into(),
+            identity: false,
+            timeout: TIMEOUT,
+            #[cfg(test)]
+            program: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_program(mut self, program: impl Into<PathBuf>) -> Self {
+        self.program = Some(program.into());
+        self
+    }
+
+    #[cfg(test)]
+    fn program(&self) -> std::ffi::OsString {
+        self.program.clone().map_or_else(|| "git".into(), |p| p.into_os_string())
+    }
+
+    #[cfg(not(test))]
+    fn program(&self) -> std::ffi::OsString {
+        "git".into()
     }
 
     /// A commit of this handle is made as `KAgent <kagent@localhost>` (the repository has no identity of its own).
@@ -70,11 +120,13 @@ impl Git {
             return Err(why);
         }
         crate::footprint::note_spawn("git");
-        let mut cmd = Command::new("git");
+        let mut cmd = Command::new(self.program());
         cmd.arg("-C")
             .arg(&self.dir)
             .args(["--no-pager", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "commit.gpgsign=false", "-c", "core.editor=true"])
             .args(if self.identity { vec!["-c", "user.name=KAgent", "-c", "user.email=kagent@localhost"] } else { vec![] })
+            // A merge in memory runs no clean filter (renormalize off wins over the configuration) and fetches nothing (section 20.2).
+            .args(if sub == "merge-tree" { vec!["-c", "merge.renormalize=false"] } else { vec![] })
             .arg(sub)
             .args(args)
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -83,6 +135,9 @@ impl Git {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if sub == "merge-tree" {
+            cmd.env("GIT_NO_LAZY_FETCH", "1");
+        }
         // A variable of the environment that moves git to another repository or index.
         for (k, _) in std::env::vars_os() {
             let k = k.to_string_lossy().to_string();
@@ -100,7 +155,7 @@ impl Git {
         let (out, err, status) = std::thread::scope(|scope| {
             let a = scope.spawn(|| read(&mut so));
             let b = scope.spawn(|| read(&mut se));
-            let deadline = Instant::now() + TIMEOUT;
+            let deadline = Instant::now() + self.timeout;
             let status = loop {
                 match child.try_wait() {
                     Ok(Some(s)) => break Some(s),
@@ -114,7 +169,7 @@ impl Git {
             };
             (a.join().unwrap_or_default(), b.join().unwrap_or_default(), status)
         });
-        let status = status.ok_or_else(|| format!("git {sub} did not end in {} s and was stopped", TIMEOUT.as_secs()))?;
+        let status = status.ok_or_else(|| format!("git {sub} did not end in {} s and was stopped", self.timeout.as_secs()))?;
         Ok(Out { success: status.success(), stdout: String::from_utf8_lossy(&out).to_string(), stderr: String::from_utf8_lossy(&err).trim().to_string() })
     }
 
@@ -146,6 +201,77 @@ mod tests {
             assert!(refusal(sub, &args).is_none(), "{sub} {args:?}");
         }
         assert!(Git::new("/tmp").run("push", &["origin"]).unwrap_err().contains("not one of the commands"));
+    }
+
+    const A: &str = "0123456789abcdef0123456789abcdef01234567";
+    const B: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn merge_tree_runs_in_one_form_only_with_full_commit_ids() {
+        let ok = |args: &[&str]| refusal("merge-tree", args).is_none();
+        let long = "0123456789abcdef".repeat(4);
+        assert!(ok(&["--write-tree", "--name-only", "-z", "--no-messages", A, B]));
+        assert!(ok(&["--write-tree", "--name-only", "-z", "--no-messages", &format!("--merge-base={A}"), A, B]));
+        assert!(ok(&["--write-tree", "--name-only", "-z", "--no-messages", &long, &long]), "a SHA-256 id");
+        let flags = ["--write-tree", "--name-only", "-z", "--no-messages"];
+        let with = |extra: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).chain(extra.iter().map(|s| s.to_string())).collect() };
+        let refused: Vec<Vec<String>> = vec![
+            vec![],
+            vec!["--trivial-merge".into(), A.into(), B.into(), A.into()],
+            vec![A.into(), B.into(), A.into()],
+            vec!["--write-tree".into(), A.into(), B.into()],
+            vec!["--write-tree".into(), "--name-only".into(), A.into(), B.into()],
+            vec!["--name-only".into(), "--write-tree".into(), "-z".into(), "--no-messages".into(), A.into(), B.into()],
+            with(&["--stdin"]),
+            with(&["--stdin", A, B]),
+            with(&["-X", "theirs", A, B]),
+            with(&["-Xours", A, B]),
+            with(&["--strategy-option=ours", A, B]),
+            with(&["--allow-unrelated-histories", A, B]),
+            with(&["--messages", A, B]),
+            with(&["--quiet", A, B]),
+            with(&["--merge-base", A, A, B]),
+            with(&["--merge-base=HEAD", A, B]),
+            with(&[A, B, "--"]),
+            with(&[A, B, A]),
+            with(&[A]),
+            with(&["HEAD", B]),
+            with(&["main", "kagent/run_00000000/t1"]),
+            with(&[&A[..12], B]),
+            with(&[&A.to_uppercase(), B]),
+            with(&[&format!("{A}0"), B]),
+            with(&["-", B]),
+            with(&["--force", A, B]),
+        ];
+        for args in refused {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            assert!(refusal("merge-tree", &args).is_some(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn config_reads_one_regexp_only_the_merge_drivers() {
+        assert!(refusal("config", &["--get-regexp", DRIVER_PATTERN]).is_none());
+        for args in [vec!["--get-regexp", "."], vec!["--get-regexp", DRIVER_PATTERN, "x"], vec!["--get-regexp"], vec!["--get-regexp", "^merge\\..*$"], vec!["--unset", "merge.x.driver"], vec!["--add", "merge.x.driver", "true"]] {
+            assert!(refusal("config", &args).is_some(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_refused_merge_tree_starts_nothing() {
+        // A program that would leave a mark if it were started: the refusal comes first.
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("git");
+        let mark = dir.path().join("ran");
+        std::fs::write(&fake, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
+        let mut perm = std::fs::metadata(&fake).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
+        std::fs::set_permissions(&fake, perm).unwrap();
+        let git = Git::new(dir.path()).with_program(&fake);
+        assert!(git.run("merge-tree", &["--write-tree", "main", "other"]).is_err());
+        assert!(!mark.exists());
+        assert!(git.run("merge-tree", &["--write-tree", "--name-only", "-z", "--no-messages", A, B]).is_ok_and(|o| o.success));
+        assert!(mark.exists(), "the allowed form reaches the program");
     }
 
     #[test]
