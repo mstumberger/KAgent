@@ -121,11 +121,17 @@ async fn the_run_budget_parks_every_task_that_asks_and_a_request_in_flight_is_re
     let w = wf().await;
     w.defs.lock().unwrap().insert("runcap".into(), text("runcap", "budget:\n  run: {requests: 3}\n", true, "", 2));
     w.model.script("Plan: two", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
-    w.model.script("Implement T1: Title T1", vec![say("T1 done")]);
-    w.model.script("Implement T2: Title T2", vec![say("T2 done")]);
+    // Both implementers are held until both have asked: the run's three requests are then taken (the planner and the two), whichever
+    // got its turn first, so neither reviewer can be the one that finds a request left.
+    let (r1, r2) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    w.model.script("Implement T1: Title T1", vec![gate(&r1, "T1 done")]);
+    w.model.script("Implement T2: Title T2", vec![gate(&r2, "T2 done")]);
     let id = w.start("runcap", "two").await.id;
     w.until_state(&id, RunState::AwaitingApproval).await;
     w.engine.approve_plan(&id, None).unwrap();
+    until(10, "both implementers asked the model", || w.model.of("Implement T1: Title T1").len() == 1 && w.model.of("Implement T2: Title T2").len() == 1).await;
+    r1.notify_one();
+    r2.notify_one();
     let run = w.until_state(&id, RunState::Parked).await;
     assert_eq!((w.model.requests(), w.model.of("Review T1: Title T1").len(), w.model.of("Review T2: Title T2").len()), (3, 0, 0), "the planner and two implementers; both reviewers were refused");
     for t in &run.tasks {
