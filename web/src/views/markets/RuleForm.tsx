@@ -48,7 +48,7 @@ export default function RuleForm({ tickers, initial, saving, onSave, onBacktest,
         </Select>
       </label>
       <label>
-        {info.unit === "price" ? "Price" : info.unit === "%" ? "Percent" : "Times"}
+        {info.unit === "price" ? "Price" : info.unit === "money" ? "Amount (quote currency)" : info.unit === "%" ? "Percent" : "Times"}
         <input aria-label="Rule value" inputMode="decimal" value={Number.isNaN(f.value) ? "" : String(f.value)} onChange={(e) => set({ value: num(e.target.value) })} />
       </label>
       {info.days && (

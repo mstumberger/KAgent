@@ -8,6 +8,7 @@ feeds with their terms and Test, the stock key, thresholds, the urgency table, d
 /tmp/kagent-v003-markets-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
 import asyncio, json, re, sys, time, urllib.parse
 import picker_web_lib as lib
+import markets_holdings_web as hold
 from picker_web_lib import Env, calls, report
 
 NOW = int(time.time())
@@ -101,6 +102,8 @@ def route(method, path, body):
         return None
     if path.startswith("/api/markets/rules"):
         return rules_route(method, path, body)
+    if path.startswith("/api/markets/holdings"):
+        return hold.route(method, path, body)
     if path == "/api/markets" and method == "GET":
         return 200, state()
     if path == "/api/markets/watchlist" and method == "GET":
@@ -363,6 +366,7 @@ async def main():
         for theme in ("dark", "light"):
             await tab_checks(env, results, theme)
             await rules_checks(env, results, theme)
+            await hold.check(env, results, theme, go, setv, pick, calls, FORBIDDEN, HASH_ALERTS)
             await settings_checks(env, results, theme)
             await settings_more(env, results, theme)
             await narrow(env, results, theme)

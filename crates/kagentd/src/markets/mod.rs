@@ -18,6 +18,7 @@ pub mod fetch;
 pub mod guard;
 pub mod holdings;
 pub mod holdings_http;
+pub mod holdings_text;
 pub mod http;
 pub mod kraken;
 pub mod matching;
