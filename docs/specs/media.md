@@ -181,7 +181,8 @@ what the OWNER typed, or what a provider's own list said (`imagePrice`); the shi
   or `request`. A price whose unit the tool cannot use is refused when it is set (400) and is "price unknown" when it is read from a
   file. `amount` `"0"` is a price: declared free.
 - **Where a price lives, first that says** (a model that is local has only the first):
-  1. images: `mediaPrice` on the model entry (`providers.json`, the model dialog: the owner's). Speech: `settings.media.speechPrices`,
+  1. images: `capabilities.price` on the model entry (`providers.json`, the model dialog: the owner's word about the model, saved with the rest of
+     its `capabilities`; refused with 400 in a unit an image model cannot use). Speech: `settings.media.speechPrices`,
      keys `tts:<providerId>` and `stt:<providerId>`.
   2. the provider's list: `details.imagePrice` as USD per `image` (`ModelDetails`, a cloud provider only). Speech: `sttPrice` and
      `ttsPrice` of the voice catalog entry (`catalog.json`; a field, empty in every shipped entry).
@@ -195,7 +196,7 @@ what the OWNER typed, or what a provider's own list said (`imagePrice`); the shi
   with the milliseconds of the audio artifact rounded up; an audio file whose length is not known makes it price unknown. `request`:
   `amount`. The sum is saturated at `i64::MAX`.
 - Texts: `estimated 0.04 USD` (an amount shows at least 2 decimals and at most 6, trailing zeros after the 2nd cut), `price unknown`,
-  `free (on this machine)`. Never "0" for an unknown price, and never `$` (the currency code is shown).
+  `free`. Never "0" for an unknown price, and never `$` (the currency code is shown).
 
 ### 8.2 Where the estimate shows
 
@@ -232,7 +233,7 @@ it fits in" is not taken: a call that spends money asks the first time in each c
   `task` or `subagent`): the plan is silent, so the strictest reading is taken: a paid call is refused unless (1) its price is known,
   (2) a budget exists for its currency (a day or a month limit), and (3) it fits in it. It cannot raise a budget, since nothing it can
   call sets one; a refusal says so and the next step is the owner's. Free calls are not affected. Voice and the chat are attended.
-- `GET /api/media/budget` (`api.md`): `{budgets: [{currency, day: {limit, spent, left, estimated}|null, month: {...}|null}], unpriced:
+- `GET /api/media/budget` (`api.md`): `{budgets: [{currency, day: {limit, spent, left, estimated, over}|null, month: {...}|null, spentToday, spentMonth}], unpriced:
   {today, month}, day, month}` (amounts as decimal text; `estimated` is the part of `spent` that is an estimate). A currency that
   has spend and no budget is listed with `day` and `month` null.
 
@@ -241,7 +242,7 @@ it fits in" is not taken: a call that spends money asks the first time in each c
 All are `not done: <what>. Next: <next>.` and nothing is sent.
 
 - Over a limit: `the daily media budget of 2.00 USD would be passed: 1.90 USD is spent today (0.30 USD of it estimated), 0.10 USD
-  is left and this call is estimated at 0.20 USD`. Next: `tell the owner; only he can change a budget, in Settings -> Models -> Media.
+  is left and this call is estimated at 0.20 USD`. Next: `tell the owner; the budget is his to change in Settings -> Models -> Media.
   Do not try another model or a smaller call to get around it`. `monthly` for the month. The day is checked first.
 - No budget for unattended work: `an unattended call may only spend inside a media budget, and none is set for USD`. Next: `tell the owner
   (Settings -> Models -> Media); do not retry`.
@@ -299,7 +300,7 @@ composer), New, Edit, Delete. The price of a model is typed in its dialog (unit,
 ### 8.7 Tests
 
 Providers: the arithmetic of every unit and its rounding, the decimal parse (6 decimals, 7 refused, negative, huge, `1e3`), a price of
-a unit the tool cannot use, `mediaPrice` round trip, the template and catalog fields empty. Daemon: estimate per tool incl. price
+a unit the tool cannot use, `capabilities.price` through the providers API, the template and catalog fields empty. Daemon: estimate per tool incl. price
 unknown, free and assumed size; the ledger across midnight and a month's end with an injected clock; the refusal sentences; a fake
 provider that records calls sees none after a refusal; two calls at once with room for one; the charged amount and the estimated
 mark; a release after an error; unattended per origin; protected keys through the `settings` tool and the agent API; the recipe
