@@ -10,7 +10,7 @@ const PROFILES: [&str; 3] = ["app-profile", "widget-profile", "reader-profile"];
 /// Cache folders inside a profile (a cache is rebuilt; nothing else of a profile is touched).
 const CACHE_DIRS: [&str; 7] = ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnCache", "Service Worker/CacheStorage"];
 /// Folders the temp-file rule does not enter.
-const TMP_SKIP: [&str; 6] = ["models", "app-profile", "widget-profile", "reader-profile", "browser-profile", "worktrees"];
+const TMP_SKIP: [&str; 7] = ["models", "app-profile", "widget-profile", "widget-profile.retired", "reader-profile", "browser-profile", "worktrees"];
 
 pub(super) struct Rule<'a> {
     pub store: &'a str,
