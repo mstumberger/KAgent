@@ -4550,3 +4550,32 @@ Spec first (section 7: the three tables, the settings), then the sweep and the a
   (the owner edits the file; the System card shows the numbers); `KAGENT_FOOTPRINT=1` was run once, with the CPU row over for the reason above.
 - **Counts**: `cargo test --workspace` (warnings as errors) 2694 -> 2740; `scripts/test-runs-web.py` 141, `test-health-web.py` 91 (the System page's suite; one import line for the new mock), `test-footprint-web.py` 23 (new),
   `test-shell-web.py` 128, on a fresh build.
+### 2026-12-04 - The Disk page's cleanup groups (`specs/health.md` sections 7.1 to 7.6; `TODO.md` "A Disk page", second checkout `v0.0.3-b`)
+
+Five groups under "What can be freed": developer caches, Docker and Podman, models, virtual machines (listed only), old large files. Code `kagent_core::health::cleanup`, routes `disk_cleanup_api.rs`,
+page `web/src/views/disk/{Cleanup,GroupCard,ConfirmDialog}.tsx`, the agent's read-only action `health {action: "cleanup", id}`.
+
+- **A test that depended on the machine, fixed first.** `exec::cancel_kills_process_group` counted `sleep 60` processes machine-wide with `pgrep -f`; it failed whenever any other program ran one (this
+  checkout's baseline had it failing). It reads the process group of the shell it started (the shell writes its pid, which is the group id, to a file) from `/proc` and counts the members of that group;
+  20 runs in a row pass.
+- **Nothing runs by itself.** A group is collected on the owner's press (`POST /api/disk/cleanup/<group>/list`, polled) or on the agent's read-only `cleanup` action; never at the start, never by the
+  weekly check (two tests read the sources of the check, of the fixes and of the weekly task for the module). The result is kept in memory so opening the page walks nothing.
+- **The client names ids, never paths or commands.** The remover takes ids of the LAST listing and a `{count, bytes}` summary that must equal them (409 "the list changed: look again"). Each item is checked
+  again by `guard` and `remove.rs`: a closed list of command shapes per group (`docker image|container|volume rm <ref>`, `docker builder prune -f`, `ollama rm <ref>`, each cache's own clean command,
+  `cargo clean --manifest-path .. --target-dir ..` for a verified build folder) and of folders (the known caches, the model folders, the build folders, old files by the rules of section 7.2), each
+  canonical parent, symlink, held-by-a-process, dot-folder, version-control, KAgent-data and changed-since-the-list check made again at that moment.
+- **The tool's own command over deleting.** npm, pnpm, yarn, pip, Go and cargo are cleaned by their commands when installed; where none exists (cargo registry, Gradle, Maven) or the tool is missing,
+  the folder goes to the freedesktop trash with a `restore_moved` undo (the pattern of the health fixes). The Hugging Face `delete-cache` is an interactive screen, so Hub folders go to the trash.
+- **Decisions taken (defaults, the owner may overrule):** (1) the trash is KAgent's own freedesktop implementation (`health/trash.rs`), not `gio trash`, because it gives the exact place for the undo; a
+  move across file systems is refused for that item. (2) CORRECTED in a later commit (`Disk: Docker volumes are listed only`): a volume is NEVER removable from KAgent; section 6 rule 5 stands unchanged, and the Docker group lists volumes (name, size, in use) with no checkbox and the `docker volume rm <name>` command for the owner. (The first version let a ticked volume go, from a brief wording that did not loosen the rule; it is gone.) (Struck: never by the health groups,
+  never by the agent). (3) Defaults: build folders idle 60 days, old files 365 days and 500 MB, loose virtual machine images 1 GiB; all changeable on the card for that listing only (no new setting).
+  (4) "Other model folders" is not named by the plan: LM Studio and GPT4All were chosen. (5) Dangling images only, not unused tagged images. (6) "In use by KAgent" is every `<provider>::<model>` string of
+  `settings.json` plus a file-name match in any setting string; the OCR engines are in use when `vision.images` is `textFirst` or `textOnly`. (7) Last use of an old file is `max(atime, mtime)`; the page
+  says a `relatime` or `noatime` disk shows reads late. (8) A cache folder that is a symlink is listed as list only when the tool's own command would follow it, and moved as a link (target kept) when the
+  trash is the way. (9) `Runner::has` and `ExecRunner::search_path` are new, so a test looks programs up in a temporary folder and never reads `PATH`.
+- **Not verified**: every real tool. No real `docker`, `podman`, `ollama`, `npm`, `pnpm`, `yarn`, `pip`, `go`, `cargo` or `gio` ran; no real home folder, model, image, virtual machine or file was listed or
+  removed; the daemon's routes were checked for their handlers and the page against the mock of `picker_web_lib.py`, not against a running daemon. The fixtures are ALL from documentation, not recorded
+  (`cleanup/samples.rs`): docker `images`, `ps` (all and stopped, with sizes), `system df` and `system df -v` (the `Volumes` array and `UsageData`), `volume ls`; podman `images`, `ps`, `volume ls` as
+  arrays; `ollama list`. The `-v` volume shape and podman's field names are the likeliest to differ. The size of a Docker volume is the CLI's number (a `-1` is "size unknown").
+- **Counts**: `RUSTFLAGS="-D warnings" cargo test --workspace --no-fail-fast` 2663 passed and 1 failed (`cancel_kills_process_group`) before -> 2704 passed, 0 failed after (2705 after the volume correction); `cargo check --release -p kagentd` and
+  `tsc --noEmit` clean; `scripts/test-disk-web.py` new, 57 of 57 (after the volume correction) (dark and light, 1200x820 and 700x500); `test-health-web.py` 91 of 91; `test-shell-web.py` 128 of 128, all on a fresh build.

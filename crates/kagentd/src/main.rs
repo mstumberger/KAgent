@@ -64,6 +64,7 @@ mod seams;
 mod secrets;
 mod sections;
 mod disk_api;
+mod disk_cleanup_api;
 mod footprint_api;
 mod footprint_growth;
 mod footprint_settings;
@@ -639,6 +640,8 @@ async fn run() -> anyhow::Result<()> {
         tokio::spawn(async move { lm.stop_leftover_server().await });
     }
     let _ = local_models_cell.set(local_models.clone());
+    // The Disk page's cleanup groups ask the settings what KAgent uses (health.md section 7.2); nothing is listed until the owner asks.
+    disk_cleanup_api::install(settings_arc.clone(), paths.clone());
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));

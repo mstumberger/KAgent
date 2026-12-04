@@ -5,6 +5,7 @@ import { api, ApiError } from "../api";
 import CauseCard from "./health/CauseCard";
 import { human, type Report } from "./health/api";
 import { copyText, rel, type DiskState, type Item, type Node, type ScanStatus, type Usage } from "./disk/api";
+import Cleanup from "./disk/Cleanup";
 import Treemap from "./disk/Treemap";
 import "./disk/disk.css";
 import "./health/health.css";
@@ -221,6 +222,7 @@ export default function Disk() {
       {s.phase === "idle" && !usage && <div className="card hc-state dk-never">Nothing was scanned yet. The scan only reads: it adds up what the files in your home folder use, at low priority, with a time limit. It does not cross into other disks and does not follow links.</div>}
       {usage && <Result key={`${usage.root}-${usage.tookMs}`} usage={usage} />}
       <Free />
+      <Cleanup />
     </div>
   );
 }

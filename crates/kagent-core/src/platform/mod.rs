@@ -5,6 +5,7 @@
 
 pub mod active;
 pub mod desktop;
+pub mod dirs;
 pub mod gpu;
 pub mod packages;
 pub mod power;

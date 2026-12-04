@@ -147,7 +147,7 @@ async def disk_checks(env, results, theme):
     await page.js("document.querySelector('.dk-dirs li .dk-copy').click()")
     await page.until("document.querySelector('.dk-dirs li .dk-copy').textContent === 'Copied'", "Copied")
     results[f"{t}: Open in the file manager posts the folder; Copy path copies it"] = 'POST /api/disk/open {"path": "/home/me/Videos"}' in calls() and await page.js("window.__copied") == [H + "/Videos"]
-    results[f"{t}: the usage view has no delete, remove or trash button; cleanup is only the groups below"] = await page.js("""[...document.querySelectorAll('.dk > :not(.dk-free) button, .dk-lists button, .dk-sel button')].every(b => !/delete|remove|trash|clean/i.test(b.textContent))""")
+    results[f"{t}: the usage view has no delete, remove or trash button; cleanup is only the groups below"] = await page.js("""[...document.querySelectorAll('.dk > :not(.dk-free):not(.dk-cleanup) button, .dk-lists button, .dk-sel button')].every(b => !/delete|remove|trash|clean/i.test(b.textContent))""")
     # --- what can be freed: the disk groups only, each with the health card
     await page.until("document.querySelectorAll('.dk-free .hc-card').length === 3", "the groups that free space")
     results[f"{t}: what can be freed lists the groups of the health report that free space (disk, RAM leftovers; not the crash group) with their total"] = await page.js("[...document.querySelectorAll('.dk-free .hc-card')].map(c => c.dataset.id).join()") == "ram:leftovers,disk:pkgcache,disk:trash" and await page.js("document.querySelector('.dk-free-total').textContent.includes('5.1 GB in 3 groups') && document.querySelector('.dk-free-total').textContent.includes('asks before')")
