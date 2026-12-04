@@ -3,6 +3,7 @@
 
 pub mod budget;
 pub mod checks;
+pub mod compare;
 pub mod defs;
 pub mod http;
 pub mod schedule;
@@ -16,6 +17,8 @@ mod budget_tests;
 mod checks_tests;
 #[cfg(test)]
 mod class_tests;
+#[cfg(test)]
+mod compare_tests;
 #[cfg(test)]
 mod gated;
 #[cfg(test)]

@@ -171,7 +171,7 @@ impl Engine {
     pub fn scorecard_text(&self, workflow: Option<String>, days: Option<u32>) -> String {
         let Some(sc) = self.scorecard() else { return "There is no scorecard on this daemon.\n".into() };
         let (rows, _) = sc.snapshot();
-        let filter = super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true };
+        let filter = super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true, comparison: super::scorecard::Mix::Exclude };
         super::scorecard::table(&super::scorecard::groups(&rows, &filter, self.now().timestamp()))
     }
 

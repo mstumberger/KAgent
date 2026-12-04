@@ -42,7 +42,7 @@ pub fn summary(run: &Run) -> Value {
     let waiting = run.tasks.iter().any(|t| Engine::hold_of(t).is_some());
     let needs_owner = needs_owner || waiting;
     json!({"id": run.id, "title": run.title, "workflow": run.workflow, "project": run.project, "state": run.state, "reason": run.reason,
-        "done": done, "total": total, "needsOwner": needs_owner, "waiting": waiting, "ticket": run.ticket, "createdAt": run.created_at, "updatedAt": run.updated_at})
+        "done": done, "total": total, "needsOwner": needs_owner, "waiting": waiting, "ticket": run.ticket, "comparison": run.compare.as_ref().map(|c| json!({"id": c.comparison, "label": c.label})), "createdAt": run.created_at, "updatedAt": run.updated_at})
 }
 
 pub fn workflows_json(runs: &Runs, tasks: &crate::tasks::TaskStore) -> Value {
