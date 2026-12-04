@@ -96,6 +96,8 @@ impl Engine {
             return Err(EngineError::Invalid(format!("model: '{model}' is not a model ref (<providerId>::<modelId>)")));
         }
         self.agent.model_usable(model).map_err(|why| EngineError::Invalid(format!("model: {model} cannot be used: {why}")))?;
+        // A model the project's provider rule refuses is not a way on (workflows.md section 21).
+        self.check_rule_for_model(&run, model)?;
         let t = run.task(task).ok_or_else(|| EngineError::NotFound(format!("no task '{task}' in this run")))?;
         let hold = Self::hold_of(t).ok_or_else(|| EngineError::Conflict(format!("task {task} is not waiting for you at a budget or a stall")))?.clone();
         let stage = t.park.as_ref().map_or(TaskState::Implementing, |p| p.stage);

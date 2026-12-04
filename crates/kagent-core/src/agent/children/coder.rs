@@ -54,6 +54,10 @@ impl Agent {
         if parent.planning {
             anyhow::bail!(PLAN_CODER_DENIED);
         }
+        // A coding agent talks to its own provider (routes.md section 12.1): under a project's rule only an explicit allow lets it start.
+        if let Some(why) = self.rule_refuses_coder(&req.project.to_string_lossy(), &req.profile.name) {
+            anyhow::bail!(why);
+        }
         // The tool is installed and supported, and the rate cap: nothing exists yet when this fails.
         launcher.admit(&req.profile).map_err(anyhow::Error::msg)?;
         let state = self.state(&req.parent).await?;

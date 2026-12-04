@@ -113,3 +113,34 @@ async fn made_up_numbers_in_a_result_line_reach_the_totals_only_to_be_refused() 
     let (_, end, _) = r.agent.child_of(&r.parent, &child.id).unwrap();
     assert!(!end.unwrap().detail.contains('-'), "no negative number in the report line");
 }
+
+/// routes.md section 12.1: where the process starts, the project's rule is asked again (a rule set after `start_coder` admitted the run).
+struct RuleSetMeanwhile(std::sync::atomic::AtomicUsize);
+
+impl kagent_core::agent::project_rules::ProjectRules for RuleSetMeanwhile {
+    fn model(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+    fn coder(&self, _: &str, profile: &str) -> Option<String> {
+        // The first question (`start_coder`) is allowed; from the second on (the process start) the rule refuses.
+        (self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0).then(|| format!("not started: project acme allows only local providers; the coding agent {profile} talks to its own provider and the rule does not allow it"))
+    }
+    fn restricts(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn a_coder_process_is_not_started_when_the_rule_refuses_it_where_the_process_starts() {
+    let r = claude_rig(EDIT).await;
+    r.agent.set_project_rules(Arc::new(RuleSetMeanwhile(Default::default())));
+    match r.agent.start_coder(CoderRequest { profile: claude_profile(), ..r.request("job-ruled") }).await {
+        Err(e) => assert!(format!("{e:#}").contains("not started: project acme"), "{e:#}"),
+        Ok(child) => {
+            r.wait(&child.id, ChildStatus::Failed).await;
+            let (_, end, _) = r.agent.child_of(&r.parent, &child.id).unwrap();
+            assert!(end.unwrap().error.unwrap_or_default().contains("not started: project acme"));
+        }
+    }
+    assert!(!r.dir.path().join("out/args").exists(), "the tool never ran");
+}
