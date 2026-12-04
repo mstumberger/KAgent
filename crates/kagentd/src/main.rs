@@ -153,6 +153,7 @@ pub struct AppState {
     pub screen_watch: Arc<screen_watch::ScreenWatch>,
     /// The growth sweep (footprint.md section 7.2) and the audit log it seals by size.
     pub growth: Arc<footprint_growth::Growth>,
+    pub keeper: Arc<local_models::keeper::Keeper>,
     pub audit: Arc<kagent_core::audit::AuditLog>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
     pub markets: Arc<markets::Markets>,
@@ -475,12 +476,15 @@ async fn run() -> anyhow::Result<()> {
         tool_index,
     };
     let cfg = move |turn: TurnContext| turn_config.build(turn);
+    // How long a local Ollama model stays loaded, and its unload after idle (footprint.md section 7.4).
+    let keeper = local_models::keeper::Keeper::system(settings_arc.clone());
+    keeper.start();
 
     let agent = Agent::new(AgentDeps {
         services: Some(services.clone()),
         hooks: Some(hooks.clone()),
         audit: Some(audit.clone()),
-        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())),
+        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle())),
         tools: Arc::new(registry),
         permissions: engine,
         broker,
@@ -639,7 +643,7 @@ async fn run() -> anyhow::Result<()> {
         Arc::new(move |session: &str| screen::live::open_cards(agent.broker().pending().iter().map(|a| a.session_id.as_str()), session))
     };
     let _ = read_text_cell.set(ocr::tool::Deps { ocr: ocr.clone(), sessions: SessionStore::new(paths.sessions())?, providers: providers.clone(), open_cards });
-    let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone())), Arc::new(training::host::RealHost { models: local_models.clone() }));
+    let training = training::Training::new(&paths.data, settings_arc.clone(), providers.clone(), events.clone(), Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle())), Arc::new(training::host::RealHost { models: local_models.clone() }));
     training.restore();
     let screen_watch = screen_watch::ScreenWatch::new(
         Arc::new(screen_watch::env::RealEnv { providers: providers.clone(), settings: settings_arc.clone(), local_models: local_models.clone(), agent: agent.clone(), notifier: notifier.clone(), ocr: ocr.clone() }),
@@ -704,6 +708,7 @@ async fn run() -> anyhow::Result<()> {
         runs,
         screen_watch,
         growth: footprint_growth::Growth::new(paths.data.clone(), settings_arc.clone()),
+        keeper: keeper.clone(),
         audit: audit.clone(),
         tracker,
         skills: skills.clone(),

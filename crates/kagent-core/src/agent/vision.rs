@@ -220,7 +220,7 @@ impl Agent {
             system: String::new(),
             messages: vec![Message::user(DESCRIBE_PROMPT).with_images(vec![shown])],
             tools: vec![],
-            options: ModelOptions { max_output_tokens: Some(1_200), ..Default::default() },
+            options: ModelOptions { max_output_tokens: Some(1_200), keep_alive: Some("30s".into()), ..Default::default() },
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let answer = self.model.complete(request, tx, cancel.clone()).await.map_err(|e| anyhow::anyhow!("the vision model {describer} could not read the image: {e:#}"))?;
