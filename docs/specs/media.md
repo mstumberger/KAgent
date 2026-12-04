@@ -4,7 +4,7 @@ Status: v0.0.3. Plan: `plans/multimedia-models.md` (local, not committed). Depen
 dialog, Fetch models), `chooser.md`, `vision.md` (the image store: Artifacts reuse it and its rules),
 `voice-providers.md` (the speech providers that `create_audio` and `transcribe` call), `usage.md`, `agent-loop.md` section B,
 `bots.md`, `ui-performance.md`. The glossary word is **Artifact**: a file a model made, kept with the conversation and its
-provenance. Out of scope: long jobs, video, music (X5), budgets and recipes (X6).
+provenance. Out of scope: long jobs, video, music (X5). Prices, budgets and recipes are section 8 (X6).
 
 ## 1. X1: capabilities on models
 
@@ -135,9 +135,11 @@ effect network: it costs money and sends the prompt to the image model's provide
 ```
 crates/kagent-providers/src/capabilities.rs     kinds, owner's override, effective, derived roles, rules by id
 crates/kagent-providers/src/images.rs, images/  ImageMaker trait, OpenAiImages
+crates/kagent-providers/src/price.rs            Price, Unit, Quantity: the estimate arithmetic (X6)
 crates/kagent-core/src/session/artifacts.rs     store, limits, delete with the session
 crates/kagentd/src/api/artifacts.rs             the routes
 crates/kagentd/src/media/                       the tools (create_image, create_audio, transcribe), the cell, the fetch of URLs
+crates/kagentd/src/media/{estimate,budget,recipe}*.rs  the estimate, the budgets and the ledger, the recipes (X6)
 web/src/components/ArtifactCard.tsx, artifact.css
 web/src/settings/sections/models/Capabilities.tsx
 ```
@@ -160,3 +162,147 @@ web/src/settings/sections/models/Capabilities.tsx
 No request goes to a provider in a test. The request and answer shapes of the image endpoints are FROM DOCUMENTATION (the
 OpenAI API reference, "Create image" and "Create image edit"), marked so in the tests; the lists of OpenCode and OpenRouter are
 the recorded ones already in `crates/kagent-providers/tests/fixtures/`.
+
+## 8. X6: prices, estimates, budgets and recipes (v0.0.3)
+
+Plan decision 3 of `plans/multimedia-models.md` ("the media budget") is taken here: the owner sets a limit per day and per month, per
+currency. A limit per conversation is not built (the plan names none). Nothing in this section has a real-world price in it: a price is
+what the OWNER typed, or what a provider's own list said (`imagePrice`); the shipped templates carry the field and no value.
+
+### 8.1 Money and prices
+
+- **Money** is a whole number of micro-units (1 unit = 1 000 000 micro-units) of one currency, `i64`, never a float; a currency is a
+  code of three capital letters (`USD`, `EUR`). Amounts are typed and stored as decimal TEXT (`"0.04"`, at most 6 decimals, 0 to
+  1 000 000); a value that does not fit is refused when it is set. There is no conversion between currencies and no exchange rate:
+  each currency has its own budget and its own spent total, and a second currency is shown as a second row.
+- **A price** is `{"unit": "image", "amount": "0.04", "currency": "USD"}`. Units: `image` (each picture made), `megapixel` (each
+  million pixels of the pictures made), `second` (each second of audio heard), `kchars` (each 1000 characters spoken), `request` (each
+  call). Which unit a tool takes: `create_image` `image` or `megapixel`; `create_audio` `kchars` or `request`; `transcribe` `second`
+  or `request`. A price whose unit the tool cannot use is refused when it is set (400) and is "price unknown" when it is read from a
+  file. `amount` `"0"` is a price: declared free.
+- **Where a price lives, first that says** (a model that is local has only the first):
+  1. images: `mediaPrice` on the model entry (`providers.json`, the model dialog: the owner's). Speech: `settings.media.speechPrices`,
+     keys `tts:<providerId>` and `stt:<providerId>`.
+  2. the provider's list: `details.imagePrice` as USD per `image` (`ModelDetails`, a cloud provider only). Speech: `sttPrice` and
+     `ttsPrice` of the voice catalog entry (`catalog.json`; a field, empty in every shipped entry).
+  3. the provider template: `mediaPrices` (model id to price; a field, empty in every shipped template; read through the provider's
+     `templateId`).
+  A cloud model with no price is **price unknown**. A local model (loopback or private address) with no price of the owner's is
+  **free**. A price the owner typed on a local model counts (a metered server of his own).
+- Estimate (`kagent_providers::price::Price::cost`), integer arithmetic on micro-units, rounded UP to the next micro-unit:
+  `image`: `n * amount`. `megapixel`: `ceil(n * width * height * amount / 1 000 000)`; a call with no `size` assumes 1024x1024 and the
+  estimate says "(assuming 1024x1024)". `kchars`: `ceil(characters * amount / 1000)`. `second`: `ceil(milliseconds * amount / 1000)`
+  with the milliseconds of the audio artifact rounded up; an audio file whose length is not known makes it price unknown. `request`:
+  `amount`. The sum is saturated at `i64::MAX`.
+- Texts: `estimated 0.04 USD` (an amount shows at least 2 decimals and at most 6, trailing zeros after the 2nd cut), `price unknown`,
+  `free (on this machine)`. Never "0" for an unknown price, and never `$` (the currency code is shown).
+
+### 8.2 Where the estimate shows
+
+The tool's assessment summary ends with `, estimated 0.08 USD for 2 pictures` or `, price unknown`; the preview of the approval card
+has an `Estimate:` line with the same text plus `Budget left: 1.92 USD today, 17.92 USD this month` when a budget is set for that
+currency. `transcribe` with a per-second price shows the estimate in the preview only (the assessment cannot read the file). The
+result of a call says `estimated 0.08 USD` or `charged 0.077 USD` on its own line before the markers. The card of a local call has no
+estimate. Asking is unchanged (section 3): a budget never makes a paid call ask less (the plan's "unless the owner set a budget that
+it fits in" is not taken: a call that spends money asks the first time in each conversation whatever the budget).
+
+### 8.3 Budgets
+
+- `settings.media.budgets`: `{"USD": {"day": "2.00", "month": "20.00"}}`: per currency, each window optional. A limit is above zero; no
+  entry for a currency means no budget in it. `settings.media` is a protected section: only the owner sets it, on the screen
+  (`PUT /api/settings`); the `settings` tool refuses every key under it and no agent route reaches it.
+- Windows are the day and the month of the machine's local time, taken from the clock of the usage hub (`UsageHub::now_local`, the
+  same one the counters use: `usage.md` section 2). A call counts in the window it STARTED in.
+- Ledger: the table `media_spend` in `<data>/usage.sqlite` (the usage store: the same file, the same clock, pruned with it after 13
+  months): `id, day, month, currency, micro, state (held|done), estimated, kind, provider, model, source, session, at`. `held` is a
+  reservation made before the call, `done` what it cost. Both count as spent. A `held` row left by a crash becomes `done` at the next
+  start (it may have been sent). A call with an unknown price on a budget-free setup is a `done` row with currency `""` and 0
+  micro-units, counted as "unpriced".
+- **Before the call is sent** (`reserve`, one transaction under the store's lock, so two calls at once cannot both pass a limit only
+  one fits): spent(window) + estimate must be at most the limit, for the day and for the month; if not the call is refused and nothing is
+  sent. The refusal names the budget and what is left (8.5). After the call: a success is settled with what was **charged** when the
+  provider's answer says so (a USD `usage.cost` in the image answer, shape from documentation, read only when the price's currency is
+  USD), else with the estimate and `estimated = 1`; an error, a refusal of the provider or a stop releases the reservation (nothing
+  is charged for a call that gave nothing); a part done is settled in full.
+- A free call (8.1) is not held, not counted and never refused. A call with a price of its own that is above zero is held whether the
+  model is local or not.
+- **Unknown price**: when any budget is set (in any currency) a call whose price is unknown is refused (the budget cannot be kept);
+  with no budget set an attended call runs, after the card that says "price unknown".
+- **Unattended** (the call's session has the origin `task`, `subagent`, `run`, `alert` or `telegram`, or the turn's call source is
+  `task` or `subagent`): the plan is silent, so the strictest reading is taken: a paid call is refused unless (1) its price is known,
+  (2) a budget exists for its currency (a day or a month limit), and (3) it fits in it. It cannot raise a budget, since nothing it can
+  call sets one; a refusal says so and the next step is the owner's. Free calls are not affected. Voice and the chat are attended.
+- `GET /api/media/budget` (`api.md`): `{budgets: [{currency, day: {limit, spent, left, estimated}|null, month: {...}|null}], unpriced:
+  {today, month}, day, month}` (amounts as decimal text; `estimated` is the part of `spent` that is an estimate). A currency that
+  has spend and no budget is listed with `day` and `month` null.
+
+### 8.4 Refusals
+
+All are `not done: <what>. Next: <next>.` and nothing is sent.
+
+- Over a limit: `the daily media budget of 2.00 USD would be passed: 1.90 USD is spent today (0.30 USD of it estimated), 0.10 USD
+  is left and this call is estimated at 0.20 USD`. Next: `tell the owner; only he can change a budget, in Settings -> Models -> Media.
+  Do not try another model or a smaller call to get around it`. `monthly` for the month. The day is checked first.
+- No budget for unattended work: `an unattended call may only spend inside a media budget, and none is set for USD`. Next: `tell the owner
+  (Settings -> Models -> Media); do not retry`.
+- Unknown price: `the price of flux (Pictures) is not known, so the media budget cannot be kept` (attended, a budget is set) or `... so an
+  unattended call cannot be allowed` (unattended). Next: `ask the owner to type its price in the model's dialog`.
+
+### 8.5 Recipes are skills
+
+A recipe is a named, reusable way to make one kind of media: the tool, the settings, a prompt template with variables. It is stored as
+a **skill** (`skills.md` section 12), so the skills library lists, edits, imports, shares and switches it like any other, and its rules
+(who writes, the card of `skill_save`, imported skills off until the owner switches them on) apply unchanged. The body of the skill
+holds a fenced block `recipe` of JSON, after the human text:
+
+```json
+{"tool": "create_image", "model": "", "settings": {"size": "1024x1024", "n": 1},
+ "template": "A flat icon of {{subject}}, plain background, no text", "variables": [{"name": "subject", "description": "what the icon shows", "required": true, "default": ""}]}
+```
+
+- `tool`: `create_image` or `create_audio`. `settings`: for images `size` and `n` (the same limits as the tool), for audio `voice`.
+  `model` (images only): empty uses the `imageModel` setting; else a model reference that must resolve to an enabled model of an enabled
+  provider with the `image` role. A recipe carries no price and no currency: an unknown field is refused (`deny_unknown_fields`), so a
+  recipe cannot set what a call costs, and a `model` that the owner has not configured is refused at the run, never created.
+- `template` (1 to 4000 characters) holds `{{name}}` places, `name` being `[a-z][a-z0-9_]{0,31}`; any other `{{` or `}}` in a template
+  is refused when the recipe is saved and when it is run (there is no expression, no include and no filter). `variables`: at most 8, each
+  `name`, `description`, `required`, `default` (text, at most 200 characters; a value of the call at most 1000).
+- **Substituting is plain text and one pass**: each place is replaced by the variable's value (the call's, else the default; a missing
+  required one refuses the run), and the result is never read again, so a value that holds `{{other}}`, `../../x`, `$HOME` or `~/.ssh`
+  stays those characters in the prompt. Nothing reads a file or a setting. Control characters other than a newline are removed from a value.
+- **Run**: the tool `recipe_run {name, variables}` (group `media`) renders the template and goes through the code of the tool
+  the recipe names: the same assessment (provider, model, estimate), the same card and rule key, the same limits, estimate, budget,
+  unattended rules and artifacts as a direct call. It runs a recipe only when the skill is enabled and not shadowed. The card shows the
+  rendered prompt in full. The chat route is the slash command: `/<recipe-name> <what the owner wants>` loads the skill, whose body tells
+  the model to call `recipe_run`.
+- **Save as recipe**: on a successful call in the chat (a button on the card of the made picture or speech) the page offers a recipe
+  with the call's tool, size or voice and prompt as the template, no variables; the owner names it, edits the template to put variables
+  in, and Saves (`POST /api/media/recipes`, which writes the skill for the owner through the skills API).
+- API (`api.md`): `GET /api/media/recipes` (every skill that holds a `recipe` block: name, description, source, enabled, the parsed
+  recipe or `problem`), `POST` (name, description, recipe), `PUT /:name`, `DELETE /:name` (the owner's skills only, as `skills.md`
+  section 5: an imported or bundled recipe is changed or removed on the Skills page), `POST /:name/render {variables}` (the prompt, the
+  estimate and what is left; sends nothing).
+- **Security**: a recipe is text that becomes a prompt for a paid model, so an imported, a source's or an agent-written recipe is data
+  until the owner accepted it: imported and sourced skills are OFF until he switches them on (a disabled recipe does not run); an
+  agent's `skill_save` shows the whole text on its card. Variables are text only, as above. A recipe never names a provider that the owner
+  has not configured, never carries a price, and the tool it names asks first like a direct call. A recipe's text never leaves the
+  machine except as the prompt of that one call.
+
+### 8.6 The page
+
+Settings -> Models gets a card **Media** under Defaults: the budgets (a row per currency with a day and a month limit, a bar of spent
+over the limit with "spent, left", `estimated` marked, a second currency as a second row, "Add a currency"), the speech prices, and the
+unpriced count; and a card **Recipes**: the list (name, tool, template, variables), Run (opens the chat with `/<name> ` in the
+composer), New, Edit, Delete. The price of a model is typed in its dialog (unit, amount, currency). The approval card shows the estimate
+(its summary and preview are the daemon's text).
+
+### 8.7 Tests
+
+Providers: the arithmetic of every unit and its rounding, the decimal parse (6 decimals, 7 refused, negative, huge, `1e3`), a price of
+a unit the tool cannot use, `mediaPrice` round trip, the template and catalog fields empty. Daemon: estimate per tool incl. price
+unknown, free and assumed size; the ledger across midnight and a month's end with an injected clock; the refusal sentences; a fake
+provider that records calls sees none after a refusal; two calls at once with room for one; the charged amount and the estimated
+mark; a release after an error; unattended per origin; protected keys through the `settings` tool and the agent API; the recipe
+parser (every refusal), the substitution with `{{`-style and path-like values, the model that is not configured, the run through the
+same budget, listing and writing through the skills API. Web (`scripts/test-media-web.py`): the Media card with its bars, the price
+in the model dialog, the Recipes card, the estimate on the approval card; dark and light.
