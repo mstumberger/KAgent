@@ -66,7 +66,45 @@ export interface JobRequest {
   createProjects: boolean;
 }
 
+/** One MCP server at an address found in another agent's files (import.md section 8). Names only: no value is ever in it. */
+export interface McpOffer {
+  key: string;
+  agent: string;
+  where: string;
+  original: string;
+  /** The name it would be added with (corrected when the other agent's breaks the rule or exists here). */
+  name: string;
+  renamed: boolean;
+  suggestedName: string | null;
+  url: string;
+  headers: string[];
+  placeholders: { header: string; vars: string[] }[];
+  local: boolean;
+  needsLocal: boolean;
+  ignored: string[];
+  problems: string[];
+  ok: boolean;
+}
+
+export interface McpScan {
+  files: { agent: string; path: string; entries: number; error: string | null }[];
+  /** Entries that start a program: counted, not offered. */
+  programs: number;
+  entries: (McpOffer | null)[];
+}
+
+export interface McpChoice {
+  key: string;
+  name?: string;
+  local?: boolean;
+  /** Values for the headers that have a placeholder. Sent, never received. */
+  values?: Record<string, string>;
+}
+
 export const importApi = {
+  mcp: () => api.get<McpScan>("/api/import/mcp"),
+  mcpCheck: (c: McpChoice) => api.post<McpOffer>("/api/import/mcp", c),
+  mcpAdd: (c: McpChoice) => api.post<{ added: string[] }>("/api/import/mcp", { ...c, confirm: true }),
   scan: () => api.get<{ sources: SourceScan[] }>("/api/import/scan"),
   start: (body: JobRequest) => api.post<{ id: string }>("/api/import/jobs", body),
   job: (id: string) => api.get<Job>(`/api/import/jobs/${encodeURIComponent(id)}`),

@@ -30,6 +30,9 @@ export interface McpServer {
   /** The header NAMES only: a value is never sent back. */
   headers?: string[];
   local?: boolean;
+  /** The optional GET stream of a server at an address (mcp-client.md section 8.7); null for a program or a server that is not running. */
+  changeStream?: "connecting" | "open" | "none" | "ended" | null;
+  changeStreamNote?: string | null;
   command: string;
   args: string[];
   /** The names only: the values are never sent back. */
