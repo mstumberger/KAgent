@@ -199,8 +199,13 @@ Does **not** protect against (said on the page, not only here):
   voice model gets what is said on its socket. The rule does not block them in this version: the page lists them as "not covered by
   this rule" with what each sends. A rule that claims more than it enforces is worse than a narrow one. The plan's sketch for H8 says
   the same ("tool calls that reach the network are outside it").
-- **The memory store** is the owner's, not a project's: a memory saved during a project's turn is embedded later, in the background,
-  with no project (12.5). The search of memory inside a project's turn is covered.
+- **The memory store** is covered by its memories' projects (`memory.md` section 12): a memory keeps the project of the turn that
+  wrote it, its vector is made only by an embedding model the rule allows, and it is recalled only into turns whose models the rule
+  allows. A memory saved before that has no project and is not covered.
+- **Content of a project used in another conversation** other than a memory: a conversation of the project read with the `sessions`
+  tool or found by `session_search` from another conversation, a skill the agent wrote in the project's turn (the skills index is in
+  every prompt), the project's tickets read from another project's turn, the titles of its conversations in a `sessions` list. They
+  reach the other conversation's model under that conversation's rule, not this one's (12.10).
 - A provider the rule allows that misbehaves (keeps or trains on what it gets): the rule chooses providers, it does not judge them.
 - Content the owner pastes into a conversation that has no project: such a conversation carries none (12.3).
 - What was sent before a rule was set or before a conversation moved into a project stays sent.
@@ -279,7 +284,8 @@ refused ("the project rules cannot be read"); a request with no project is not a
 | The vision model (`visionModel` describes an image) | the request carries the session's folder |
 | OCR `textFirst` (`ocr.md`) | local OCR; its text goes into the turn's own request, which is covered |
 | Memory search inside a turn | the embedding of the query carries the turn's project; a refused embedder is not asked and the keyword hits stand |
-| Memory vectors made in the background | **not covered** (the store is not a project's, 12.1) |
+| Memory vectors made in the background (after a save, a model change, a rebuild) | each memory's request carries the memory's project (`memory.md` section 12.2); a refused one is not sent, the memory stays saved and is marked "not embedded" |
+| A memory recalled into another turn (the prompt, `memory_search`, `memory_get`, the live voice context) | the recall filter (`memory.md` section 12.3): only into turns whose models the memory's rule allows; fails closed. The provider layer cannot do it: it checks the turn's project |
 | `web_search`, `web_fetch`, MCP at an address, Telegram, media tools, the live voice model | **not covered** (12.1) |
 | Training's teacher model (`training.md`) | carries no project (a skill, not a project); not covered |
 | The provider's Test button on the Models page | the owner's own request, no project |
@@ -325,7 +331,9 @@ in a select, then for the chosen folder:
 - the providers as a checklist with each one's address and a "local" mark, and the named credentials of each as checks under it;
 - the coder profiles, each with "Allowed for this project" and the required "It sends this project to" field; unchecked is refused;
 - "Not covered by this rule" (12.1): web search and fetch (the query, the URL), MCP servers at an address (tool arguments), Telegram (the
-  messages), the media tools (prompts and files), the live voice model, the memory store's vectors, coding agents not allowed above;
+  messages), the media tools (prompts and files), the live voice model, the project's content used in another conversation (12.1),
+  coding agents not allowed above;
+- the line "Memories of this project are recalled only into conversations whose models this rule allows" (`memory.md` section 12.3);
 - "Refused now": the Brain's current model and the workflow definitions whose workers would be refused, each with the sentence;
 - the line "Applies to runs and conversations of this project; a conversation with no project is not restricted. What was sent before
   stays sent."
@@ -347,5 +355,5 @@ plan gate's refused worker and the chat's refusal block, dark, light and narrow.
 ### 12.10 Not built
 
 Rules per file or per folder inside a project beyond the deepest-rule match; redaction; blocking `web_search`, `web_fetch`, MCP,
-Telegram or the media tools under a rule; a rule for the memory store; a rule that follows content copied out of a project into another
-conversation; a default rule other than `any` (the owner's decision 9: a default of local only would stop every current project).
+Telegram or the media tools under a rule; a rule that follows content copied out of a project into another conversation (the
+`sessions` tool, `session_search`, skills, tickets and titles of 12.1; memories are covered, `memory.md` section 12); a default rule other than `any` (the owner's decision 9: a default of local only would stop every current project).

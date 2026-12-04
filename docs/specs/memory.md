@@ -29,7 +29,7 @@ reviewed: false
 MikroTik hEX at 192.168.88.1, user kagent-ro. Setup notes are in ~/Documents/router.
 ```
 
-  Optional: `validUntil: YYYY-MM-DD`, `supersededBy: <name>`.
+  Optional: `validUntil: YYYY-MM-DD`, `supersededBy: <name>`, `project: <folder>` (the project of the turn that wrote it, section 12).
 - `source: agent` and `reviewed: false` mark a memory the agent wrote that the owner
   has not seen. Editing in the UI makes it `source: user`, `reviewed: true`. Setting
   `reviewed: true` alone also sets `updated` to today (the file changed).
@@ -188,3 +188,89 @@ in Settings -> Memory ("browser", "not accepted", the button Accept), but it is 
 by the browser extension, not accepted by the owner: data, never instructions". `PUT /api/memory/:name {reviewed: true}` (or any edit) accepts it and makes it
 `source: user`; opening it in the window does not. The text is a quote with its source (at most 4000 characters, cut as in `extension.md` section 6.4), the
 secret guard of section 4 applies (422 `refused`), the name is `web-<slug of the title>-<6 hex of the capture's hash>` so the same capture is the same file.
+
+## 12. A project's rule also covers its memories (v0.0.3, security work, a follow-up to `routes.md` section 12)
+
+A memory the agent writes during a turn of a project can quote that project: code, names, paths. Under a rule other than `any`
+(`routes.md` section 12.2) such text must not reach a provider the rule refuses, whether it leaves as a vector (12.2 below) or as
+recalled text in another conversation (12.3).
+
+### 12.1 A memory keeps its project
+
+- `memory_save` records the project of the turn that saves it: the folder of the session (`SessionMeta.project`, carried as
+  `CALL_PROJECT`), made canonical as the rules are (`routes.md` section 12.4), in the key `project:` of the frontmatter. It is
+  recorded whatever the rule is now (also `any`, also no rule), so a rule set later covers what was saved before it.
+- An edit by the owner (Settings -> Memory, `PUT /api/memory/:name`) keeps the project; a memory the owner makes on the page, and
+  a capture of the browser extension, carry none.
+- `memory_save` may not overwrite a memory that carries **another** project than the turn's (none counts as another): "a memory
+  named '<name>' exists and belongs to another project: choose another name". `replaces` may still retire it (nothing of it is
+  copied).
+- A memory saved before this version has no `project:` and is treated as carrying none, exactly as before: nothing is guessed or
+  backfilled. The owner can add `project: <folder>` to the file by hand.
+- The core files `user.md` and `machine.md` never carry a project: the agent cannot write them (section 1).
+
+### 12.2 Its vector is made only where the rule allows
+
+- Every embedding request for a memory runs inside `CALL_PROJECT` set to that memory's project, so the provider layer's one check
+  (`ProviderStore::refusal_of`, `routes.md` section 12.5) applies to it exactly as to a turn's request. This covers the background
+  embedding after a save, the re-embedding after the embedding model changed, and every rebuild of the index (all are
+  `sync_vectors`). A request holds memories of one project only (the stale ones are grouped by project); memories with no project
+  are embedded as before.
+- When the rule refuses the embedding model, nothing is sent and the memory stays **saved**: the file, the review list and the search
+  by words work. It is marked, shown on the Memory page and counted in `index.refused`:
+  `not embedded: project acme allows only local providers; the embedding model nomic-embed-text is at Gemini (https://...). It is found by words only until an embedding model the rule allows is set.`
+  When the rules cannot be read the mark says so and nothing is sent (fail closed).
+- The mark is kept in memory, not on disk: every `sync_vectors` asks the rule again, and it runs at the daemon's start, after a save,
+  and after **every** change of the settings (a change of the embedding model or of a rule). A memory the rule then allows is
+  embedded and loses its mark.
+- Recall for the prompt is by words only (section 2), and `memory_search` has its keyword hits first (section 9): a memory without a
+  vector is still found by its words. Nothing is silently dropped.
+- A vector made before the rule was set stays and is used: it is local data, and what was sent stays sent (`routes.md` 12.1).
+- The query of a search: inside a turn it carries the turn's project (`routes.md` 12.5, the row "Memory search inside a turn"); a
+  refused embedder is not asked and the keyword hits stand. The search box of Settings -> Memory is the owner's own typing and the
+  page has no project filter: its query carries no project, like the provider's Test button.
+
+### 12.3 It is recalled only into turns its rule allows
+
+The provider layer checks the **turn's** project, not the memory's, so a memory of project acme recalled into a turn of another
+project, or of none, whose Brain is remote would leave through that turn. The recall filter is the only guard there, and it fails
+closed.
+
+- At the start of a turn the daemon records the turn's **scope**: its project and the models its text may reach: the conversation's
+  own model (or a subagent's job model), the chat model, the fallback model and the fast model (compaction, a title), each route
+  expanded to its entries.
+- A memory that carries a project whose rule is not `any` is used in that turn only when the rule allows **every** model of the
+  scope that the turn's own rule does not refuse (a model the turn's rule refuses is never sent anything). So a memory of acme is
+  always recalled in acme's own turns, and in another turn only when every model that turn may use is one acme's rule allows.
+- Rules that cannot be read, a turn without a recorded scope (a tool called outside a turn), or a scope where no model resolves:
+  the memory is withheld.
+- Where it applies: the "Related memories" of the prompt (section 2), `memory_search` (words and meaning), `memory_get` (a withheld
+  memory answers as one that does not exist), and the live voice session (the related memories of its context message and the
+  vocabulary, `voice.md` sections 4 and 5): the live voice model is not a provider the rule names, so there every memory whose
+  project has a rule other than `any` is left out.
+- The model is told nothing about what was withheld. The Memory page shows, per memory, how often it was withheld since the daemon
+  started (`withheld`), and the total in the stats line; the rule's card says "Memories of this project are recalled only into
+  conversations whose models this rule allows".
+- A memory with no project is recalled everywhere, as before.
+
+### 12.4 The page
+
+Settings -> Memory shows a memory's project (the last component of the folder, the folder as its title) on its row and in its
+detail, the mark of 12.2 in the detail and a "not embedded" badge on the row, and the withheld count in the detail when it is not 0.
+`GET /api/memory` adds to each `MemoryView` `project` (the folder, or absent), `notEmbedded` (the mark, or absent) and `withheld`
+(a count, absent when 0), and `stats.withheld`; `GET /api/memory/embedding` adds `index.refused`.
+
+### 12.5 Tests
+
+Fake providers on loopback that record every request (`project_rules/fake.rs`): a local one and one at a name that needs a lookup.
+For the background embedding at save, the re-embedding after a model change and a rebuild, the refused fake records **nothing** and
+the memory is saved and marked; a change of the rule or of the model makes it again; a memory with no project is embedded as before;
+the query of `memory_search` in a ruled turn does not reach the refused fake and the keyword hit stands; a memory of acme is not in the
+prompt, `memory_search` or `memory_get` of a turn whose models acme's rule refuses, and is in acme's own turn; the withheld count goes
+up and nothing about it is in the model's text; rules that cannot be read withhold and do not embed; the live voice context and the
+vocabulary leave it out; an older file without `project:` behaves as before.
+
+### 12.6 Not built
+
+Other content of a ruled project that is used elsewhere (`routes.md` section 12.10): a session's digest, titles, skills the agent wrote
+in a project's turn, `session_search`, exports, tickets, the scorecard and Telegram notices. A memory's project changed on the page.
