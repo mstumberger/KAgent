@@ -196,6 +196,44 @@ impl ProviderStore {
         }
         first
     }
+
+    /// Whether `project` restricts anything: a rule other than `any`, or rules that cannot be read (fail closed).
+    pub fn restricts(&self, project: &str) -> bool {
+        !matches!(self.rule_for(project), Ok(None)) && !matches!(self.rule_for(project), Ok(Some(a)) if !a.restricts())
+    }
+
+    /// Whether content of `project` (a memory written in its turn) may go into a turn of `turn_project` whose requests may reach the
+    /// models `refs` (memory.md section 12.3). The provider layer checks the turn's project, not the content's, so this is the only
+    /// guard there and it fails closed: every model of `refs` (a route: each entry) that the turn's own rule does not refuse must be one
+    /// `project`'s rule allows. Rules that cannot be read, or no model that resolves: no.
+    pub fn content_may_reach(&self, project: &str, turn_project: Option<&str>, refs: &[String]) -> bool {
+        match self.rule_for(project) {
+            Err(_) => return false,
+            Ok(None) => return true,
+            Ok(Some(a)) if !a.restricts() => return true,
+            Ok(Some(_)) => {}
+        }
+        let turn_project = turn_project.filter(|p| !p.trim().is_empty());
+        let mut resolved_any = false;
+        for model_ref in refs.iter().filter(|r| !r.trim().is_empty()) {
+            let entries = match self.route_entries(model_ref) {
+                Ok(Some(entries)) => entries,
+                _ => vec![model_ref.clone()],
+            };
+            for entry in entries {
+                let Ok(resolved) = self.resolve(&entry) else { continue };
+                resolved_any = true;
+                // A model the turn's own rule refuses is never sent anything of the turn.
+                if turn_project.is_some_and(|t| self.refusal_of(t, &resolved).is_some()) {
+                    continue;
+                }
+                if self.refusal_of(project, &resolved).is_some() {
+                    return false;
+                }
+            }
+        }
+        resolved_any
+    }
 }
 
 #[cfg(test)]

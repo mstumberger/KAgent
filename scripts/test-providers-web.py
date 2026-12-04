@@ -39,7 +39,7 @@ MEMORY = {"enabled": True, "core": [], "memories": [], "stats": {"files": 2, "by
 # mark is the daemon's text and is shown as text.
 NOT_EMBEDDED = "not embedded: project acme allows only local providers; the embedding model <b>m</b> is at OpenCode (https://x.example/v1). It is found by words only until an embedding model the rule allows is set."
 RULED = {"name": "acme-build", "description": "how acme builds", "type": "project", "path": "/home/me/.config/kagent/memory/acme-build.md", "bytes": 40,
-         "createdAt": "2026-12-01", "updatedAt": "2026-12-01", "source": "user", "reviewed": True, "project": "/home/me/code/acme", "notEmbedded": NOT_EMBEDDED,
+         "createdAt": "2026-12-01", "updatedAt": "2026-12-01", "source": "user", "reviewed": True, "project": "/home/me/code/acme", "notEmbedded": NOT_EMBEDDED, "withheld": 3,
          "content": "acme builds with make release"}
 
 
@@ -259,6 +259,7 @@ async def memory_checks(env, results, theme):
     await page.shot(f"memory-{theme}")
     # A memory of a ruled project: its project on the row and in the detail, and why it has no vector.
     MEMORY["memories"] = [RULED]
+    MEMORY["stats"] = {**MEMORY["stats"], "withheld": 3}
     STATE["embedding"] = {"model": "opencode::text-embedding-3-small", "known": True, "candidates": cand, "index": {"total": 1, "indexed": 0, "stale": 0, "refused": 1}}
     await env.open(theme, hash="&view=settings&section=memory", ready=".mem-row")
     row = await page.js("document.querySelector('.mem-row').textContent")
@@ -268,8 +269,11 @@ async def memory_checks(env, results, theme):
     await page.until("!!document.querySelector('.mem-not-embedded')", "the detail of the ruled memory")
     results[f"{t}: the detail names the project, with its folder as the title"] = await page.js("document.querySelector('.mem-project').textContent.startsWith('acme: written in a conversation of this project') && document.querySelector('.mem-project').title === '/home/me/code/acme'")
     results[f"{t}: the detail says why it is not embedded, as text"] = await page.js("document.querySelector('.mem-not-embedded').textContent") == NOT_EMBEDDED and await page.js("!document.querySelector('.mem-not-embedded b')")
+    results[f"{t}: the detail says how often its project's rule kept it out of a conversation"] = (await page.js("document.querySelector('.mem-withheld').textContent")).startswith("Kept out of 3 conversation turns")
+    results[f"{t}: the stats line counts what was withheld"] = await page.js("document.body.textContent.includes('Kept out of a conversation by a project\\'s rule 3 times')")
     await page.shot(f"memory-ruled-{theme}")
     MEMORY["memories"] = []
+    MEMORY["stats"] = {**MEMORY["stats"], "withheld": 0}
 
 
 async def main():

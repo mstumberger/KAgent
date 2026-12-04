@@ -23,6 +23,8 @@ export interface MemoryView {
   project?: string;
   /** Why its vector is not made: the project's rule refuses the embedding model (memory.md section 12.2). */
   notEmbedded?: string;
+  /** How often its project's rule kept it out of a conversation since the daemon started (memory.md section 12.3). */
+  withheld?: number;
   /** The text of the file; a search does not send it. */
   content?: string;
 }
@@ -46,7 +48,7 @@ export interface MemoryOverview {
   core: MemoryView[];
   /** The topic memories, the forgotten and replaced ones among them. */
   memories: MemoryView[];
-  stats: { files: number; bytes: number; unreviewed: number };
+  stats: { files: number; bytes: number; unreviewed: number; withheld?: number };
 }
 
 export interface MemoryDraft {

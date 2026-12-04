@@ -43,7 +43,7 @@ impl MemoryHub {
         self.vectors.status(&all, &self.embedding_model())
     }
 
-    fn topics(&self) -> Vec<Memory> {
+    pub(super) fn topics(&self) -> Vec<Memory> {
         let today = today();
         self.all().into_iter().filter(|m| !m.is_core() && m.recalled(today)).collect()
     }
@@ -116,7 +116,12 @@ impl MemoryHub {
     /// `search`, and after the keyword hits the memories close in meaning to the query (an embedding model is chosen and has
     /// vectors). An embedding that fails is logged and the keyword hits stand.
     pub async fn search_semantic(&self, query: &str, limit: usize) -> Vec<Memory> {
-        let mut hits = self.search(query, limit);
+        self.search_semantic_for(query, limit, &|_| true).await
+    }
+
+    /// `search_semantic` over the memories `keep` lets through (a turn's: memory.md section 12.3).
+    pub async fn search_semantic_for(&self, query: &str, limit: usize, keep: &(dyn Fn(&Memory) -> bool + Sync)) -> Vec<Memory> {
+        let mut hits = self.search_for(query, limit, keep);
         let model = self.embedding_model();
         let Some(embedder) = self.embedder.get().filter(|_| !model.is_empty() && hits.len() < limit) else { return hits };
         let query_vector = match embedder.embed(&model, &[query.to_string()]).await {
@@ -129,7 +134,7 @@ impl MemoryHub {
         };
         let mut close: Vec<(String, f32)> = self.vectors.scores(&model, &query_vector).into_iter().filter(|(_, s)| *s >= MIN_COSINE).collect();
         close.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let current = self.topics();
+        let current: Vec<Memory> = self.topics().into_iter().filter(|m| keep(m)).collect();
         for (name, _) in close {
             if hits.len() >= limit {
                 break;

@@ -59,7 +59,8 @@ impl Context {
             let related = if query.is_empty() {
                 Vec::new()
             } else {
-                st.memory.search(&query, usize::from(memory.recall_count)).into_iter().map(|m| (m.name, m.body)).collect()
+                // The live model is checked by no project's rule: only memories free of one (memory.md section 12.3).
+                st.memory.search_unruled(&query, usize::from(memory.recall_count)).into_iter().map(|m| (m.name, m.body)).collect()
             };
             (st.memory.core_text(CORE_CHARS), related)
         };
@@ -167,7 +168,8 @@ pub async fn vocabulary(st: &AppState) -> Vec<String> {
     drop(settings);
     let (names, words) = if st.memory.enabled() {
         let all = st.memory.all();
-        (all.iter().filter(|m| !m.is_core() && m.recalled(today())).map(|m| m.name.clone()).collect(), capitalized(&st.memory.core_text(CORE_CHARS)))
+        let names = all.iter().filter(|m| !m.is_core() && m.recalled(today()) && st.memory.unruled(m)).map(|m| m.name.clone()).collect();
+        (names, capitalized(&st.memory.core_text(CORE_CHARS)))
     } else {
         (Vec::new(), Vec::new())
     };

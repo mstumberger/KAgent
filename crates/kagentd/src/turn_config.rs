@@ -34,8 +34,11 @@ impl TurnConfig {
         // Usable only: enabled, with the chat role, in a provider that is on (models.md section 2).
         let resolved = self.providers.usable(&s.chat_model);
         let context_tokens = resolved.as_ref().map(|r| r.config.context_window as usize).unwrap_or(0);
-        // The memory block (memory.md section 2), recalled by the words of this turn's message.
-        let (memory_block, memory_rule) = self.memory.prompt_parts(&s.memory_config(), &turn.user_text, context_tokens, memory_tools);
+        // The memory block (memory.md section 2), recalled by the words of this turn's message, with only the memories the project
+        // rules let into this turn: its scope is every model its text may reach (memory.md section 12.3), kept for its tools.
+        let scope = recall_scope(&turn, &s);
+        self.memory.set_scope(&turn.session_id, scope.clone());
+        let (memory_block, memory_rule) = self.memory.prompt_parts_in(&s.memory_config(), &turn.user_text, context_tokens, memory_tools, Some(&scope));
         let machine = self.machine.current();
         // The Brain as Settings > Models names it (prompt.rs, identity).
         let brain = match resolved.as_ref() {
@@ -79,4 +82,16 @@ impl TurnConfig {
             fallback_model_ref: fallback.as_ref().map(|_| s.fallback_model.clone()).unwrap_or_default(),
         }
     }
+}
+
+/// What a turn's text may reach (memory.md section 12.3): its project, and the conversation's or the job's model, the chat model, the
+/// fallback and the fast model (compaction, a title). A route stands for its entries; the providers expand it.
+pub fn recall_scope(turn: &TurnContext, s: &settings::Settings) -> memory::RecallScope {
+    let mut refs: Vec<String> = Vec::new();
+    for r in [&turn.model_ref, &s.chat_model, &s.fallback_model, &s.fast_model] {
+        if !r.trim().is_empty() && !refs.contains(r) {
+            refs.push(r.clone());
+        }
+    }
+    memory::RecallScope { project: turn.project.clone().filter(|p| !p.trim().is_empty()), refs }
 }
