@@ -893,6 +893,12 @@ class Mock(BaseHTTPRequestHandler):
             SETTING_PUTS.append(json.dumps(body))
             if "routing" in (body or {}):
                 routing_put(body)
+                # The mock's routes name models and keys the test daemon does not have, so the daemon refuses them (400) and the page keeps
+                # the old order: the answer is the daemon's settings with the routes as the mock holds them.
+                status, data, _ = daemon("GET", "/api/state")
+                settings = json.loads(data)["settings"]
+                settings["routing"] = {"routes": CFG.get("routes", {})}
+                return self.send(200, settings)
         if path == "/__uploads":
             return self.send(200, {"uploads": UPLOADS})
         if path == "/__reads":
