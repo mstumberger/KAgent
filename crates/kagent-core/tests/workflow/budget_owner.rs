@@ -62,13 +62,18 @@ async fn raising_the_run_sends_every_task_parked_at_it_back_to_work() {
     w.engine.set_config(EngineConfig { park_chunk: Duration::from_millis(25), ..w.engine.config() });
     w.defs.lock().unwrap().insert("runcap".into(), text("runcap", "budget:\n  run: {requests: 3}\n", true, "", 2).replace("    worker: {kind: subagent, profile: planner}\n    gate: owner\n", "    worker: {kind: subagent, profile: planner}\n    gate: owner\n"));
     w.model.script("Plan: two", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
-    w.model.script("Implement T1: Title T1", vec![say("T1 done")]);
-    w.model.script("Implement T2: Title T2", vec![say("T2 done")]);
+    // Both implementers are held until both have asked, so the run's three requests are taken by the planner and the two of them.
+    let (r1, r2) = (std::sync::Arc::new(tokio::sync::Notify::new()), std::sync::Arc::new(tokio::sync::Notify::new()));
+    w.model.script("Implement T1: Title T1", vec![gate(&r1, "T1 done")]);
+    w.model.script("Implement T2: Title T2", vec![gate(&r2, "T2 done")]);
     w.model.script("Review T1: Title T1", vec![pass()]);
     w.model.script("Review T2: Title T2", vec![pass()]);
     let id = w.start("runcap", "two").await.id;
     w.until_state(&id, RunState::AwaitingApproval).await;
     w.engine.approve_plan(&id, None).unwrap();
+    until(10, "both implementers asked the model", || w.model.of("Implement T1: Title T1").len() == 1 && w.model.of("Implement T2: Title T2").len() == 1).await;
+    r1.notify_one();
+    r2.notify_one();
     w.until_state(&id, RunState::Parked).await;
     assert!(refused(w.engine.raise_budget(&id, "T1", Scope::Task, limits(9)).unwrap_err()).contains("stopped at the run's budget: raise the run's budget"));
     assert!(refused(w.engine.switch_model(&id, "T1", "other::model", limits(9)).unwrap_err()).contains("raise the run's budget first"));
