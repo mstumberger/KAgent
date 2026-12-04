@@ -284,7 +284,8 @@ async fn run() -> anyhow::Result<()> {
     // What a turn may receive of a project (routes.md section 12.11): one decision and one record of the turns' scopes, shared by
     // memory recall, the sessions tools, the skills and the tickets.
     let content_rules = Arc::new(kagent_core::content_rule::ContentRules::default());
-    let skills = Arc::new(skills::SkillHub::new(&paths.skills_roots(), &settings.skills_config().disabled, events.clone(), paths.skill_usage()).with_sources(skill_sources.clone()));
+    let skills = Arc::new(skills::SkillHub::new(&paths.skills_roots(), &settings.skills_config().disabled, events.clone(), paths.skill_usage()).with_sources(skill_sources.clone())
+        .with_guard(content_rules.clone(), Arc::new(kagent_core::skills::SkillProjects::at(paths.config.join("skill-projects.json")))));
     let alerts = watch::AlertManager::new(paths.data.join("alerts.json"), events.clone(), Some(audit.clone()), std::env::var_os("KAGENT_NO_NOTIFY").is_none());
     if let Some(q) = settings.extra.get("watchers").and_then(|w| w.get("quietHours")).and_then(serde_json::Value::as_str) {
         alerts.set_quiet_hours(q);
