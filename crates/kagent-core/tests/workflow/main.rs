@@ -10,6 +10,7 @@ mod rig;
 mod restart;
 mod worktree;
 mod tools;
+mod usage;
 
 use std::sync::Arc;
 

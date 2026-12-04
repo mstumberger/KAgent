@@ -75,7 +75,8 @@ impl Engine {
             }
         };
         self.workers.lock().unwrap().insert(session.clone(), (run_id.to_string(), task.to_string()));
-        let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: Utc::now(), ended_at: None };
+        let record_start = Utc::now();
+        let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: record_start, ended_at: None, usage: Default::default(), model: None };
         let known = self
             .modify_if(run_id, Some(cancel), |r| {
                 if role == Role::Planner {
@@ -103,6 +104,8 @@ impl Engine {
             },
             _ = cancel.cancelled() => {
                 let _ = self.agent.cancel_child(&run.run_session, &session).await;
+                // The time it ran counts too: from its start, as it has no end to read.
+                self.count_seconds(run_id, task, &session, (Utc::now() - record_start).num_seconds().max(0) as u64);
                 return Err(Stop::Interrupted);
             }
         };
@@ -112,6 +115,7 @@ impl Engine {
                 w.ended_at = Some(Utc::now());
             }
         });
+        self.count_seconds(run_id, task, &session, end.seconds);
         let limit = if end.status == ChildStatus::Failed { self.limit_of(&session, coder, &end) } else { None };
         match end.status {
             ChildStatus::Done if end.output.trim().is_empty() => Err(Stop::Failed(format!("the {} gave no answer", role.word()))),

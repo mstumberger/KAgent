@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 use super::rig::*;
 
 /// What a new daemon sees: another engine over the same folder, with what `recover` did.
-fn restarted(w: &Wf) -> Arc<Engine> {
+pub fn restarted(w: &Wf) -> Arc<Engine> {
     let engine = Engine::new(w.agent.clone(), w.dir.path().join("runs"), Arc::new(lookup_profile), definitions(w.defs.clone()));
     engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
     engine.recover();

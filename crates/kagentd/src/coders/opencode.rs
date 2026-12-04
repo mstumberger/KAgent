@@ -8,7 +8,7 @@
 use kagent_core::agent::children::{CoderMode, CoderTool};
 use serde_json::{json, Map, Value};
 
-use super::adapter::{content_text, usage_limit, Adapter, Event, Launch, RunSpec, EDIT_COMMANDS};
+use super::adapter::{content_text, reported_count, usage_limit, Adapter, Event, Launch, RunSpec, EDIT_COMMANDS};
 
 pub struct OpenCode;
 
@@ -60,7 +60,10 @@ impl Adapter for OpenCode {
                 let text = if failed { content_text(state.get("error").unwrap_or(&Value::Null)) } else { content_text(state.get("output").unwrap_or(&Value::Null)) };
                 out.push(Event::Result { id, text, is_error: failed });
             }
-            Some("step_finish") => out.push(Event::Turn(part.get("cost").and_then(Value::as_f64))),
+            Some("step_finish") => {
+                out.push(Event::Turn(part.get("cost").and_then(Value::as_f64)));
+                out.push(Event::Tokens { input: reported_count(part.pointer("/tokens/input")), output: reported_count(part.pointer("/tokens/output")) });
+            }
             Some("error") => {
                 let e = v.get("error").unwrap_or(&Value::Null);
                 let message = e.pointer("/data/message").or_else(|| e.get("message")).and_then(Value::as_str).or_else(|| e.get("name").and_then(Value::as_str)).unwrap_or("the tool reported an error");

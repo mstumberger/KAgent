@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::definition::Definition;
+use super::usage::Totals;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,7 +145,7 @@ pub struct ProgressStep {
 }
 
 /// A worker of a task: its session (a subagent's), for the board to open.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerRecord {
     pub role: String,
@@ -153,6 +154,12 @@ pub struct WorkerRecord {
     pub started_at: DateTime<Utc>,
     #[serde(default)]
     pub ended_at: Option<DateTime<Utc>>,
+    /// What this worker used (workflows.md section 14).
+    #[serde(default)]
+    pub usage: Totals,
+    /// The model of its last answer, when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Why a task waits and until when (workflows.md section 13.2).
@@ -285,6 +292,9 @@ pub struct Task {
     pub started_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub ended_at: Option<DateTime<Utc>>,
+    /// What every worker of the task used, all attempts (workflows.md section 14).
+    #[serde(default)]
+    pub usage: Totals,
 }
 
 impl Task {
@@ -313,6 +323,7 @@ impl Task {
             after_limit: false,
             started_at: None,
             ended_at: None,
+            usage: Totals::default(),
         }
     }
 
@@ -443,6 +454,12 @@ pub struct Run {
     /// The branches of the run in stack order, written when the run ends.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stack: Vec<StackEntry>,
+    /// What every worker of the run used, the planner's too (workflows.md section 14).
+    #[serde(default)]
+    pub usage: Totals,
+    /// Of that, what the planner used (it has no task).
+    #[serde(default)]
+    pub planner_usage: Totals,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

@@ -108,6 +108,8 @@ mod tests {
             parked_until: None,
             base: None,
             stack: Vec::new(),
+            usage: Default::default(),
+            planner_usage: Default::default(),
             created_at: now,
             updated_at: now,
         };

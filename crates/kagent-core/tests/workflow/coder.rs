@@ -18,6 +18,8 @@ use super::rig::*;
 pub enum Play {
     /// Edits these files, then reports.
     Report(&'static [&'static str], &'static str),
+    /// As `Report`, and the tool says what it used (H1: the tool's numbers, data to range-check).
+    ReportUsage(&'static [&'static str], &'static str, kagent_core::workflow::usage::Reported),
     /// Ends failed with this error.
     Fail(&'static str),
     /// Never ends by itself (Stop does).
@@ -79,9 +81,15 @@ impl CoderLauncher for FakeCoder {
                         agent.coder_call(&id, "Edit", &format!("Edit: {f}"), None, Some(ActionStatus::Done));
                     }
                     agent.coder_said(&id, text);
-                    agent.coder_ended(&id, CoderEnd { status: ChildStatus::Done, text: text.into(), detail: "claude in project, 2 turns".into(), error: None }).await;
+                    agent.coder_ended(&id, CoderEnd { status: ChildStatus::Done, text: text.into(), detail: "claude in project, 2 turns".into(), error: None, usage: Default::default() }).await;
                 }
-                Play::Fail(error) => agent.coder_ended(&id, CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(error.into()) }).await,
+                Play::ReportUsage(files, text, usage) => {
+                    for f in files {
+                        agent.coder_call(&id, "Edit", &format!("Edit: {f}"), Some((f.to_string(), true)), None);
+                    }
+                    agent.coder_ended(&id, CoderEnd { status: ChildStatus::Done, text: text.into(), detail: "claude in project, 2 turns".into(), error: None, usage }).await;
+                }
+                Play::Fail(error) => agent.coder_ended(&id, CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(error.into()), usage: Default::default() }).await,
                 Play::Hold => {}
             }
         });
@@ -92,7 +100,7 @@ impl CoderLauncher for FakeCoder {
     }
 }
 
-const CODED: &str = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: claude-edit}\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
+pub const CODED: &str = "name: coded\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: coder, profile: claude-edit}\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
 
 pub async fn coded() -> (Wf, Arc<FakeCoder>) {
     let w = wf().await;
