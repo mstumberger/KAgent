@@ -5,6 +5,7 @@ import type { Run } from "./api";
 import { runsApi, errorMessage } from "./api";
 import { activeStep, runWord, when } from "./model";
 import Stack from "./Stack";
+import { UsageLine } from "./Usage";
 
 export default function Overview({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,13 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
           </li>
         ))}
       </ol>
+      {(run.usage || run.plannerUsage) && (
+        <>
+          <h3>Usage</h3>
+          <UsageLine usage={run.usage} label="Run total" kind="run" />
+          <UsageLine usage={run.plannerUsage} label="of which the planner" kind="planner" />
+        </>
+      )}
       <Stack run={run} onError={onError} onChanged={onChanged} />
       {run.report && (
         <>
