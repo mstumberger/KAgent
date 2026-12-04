@@ -300,6 +300,7 @@ Retention: delete `flows_5m` older than 14 days hourly. `bucket` = unix time / 3
 | Google Calendar connection (S45) | Secret Service (`app=kagent, kind=calendar, id=oauth`), file fallback `<config>/calendar.json` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{"clientSecret", "refreshToken", "account"}`. The access token is never stored. `calendar.md` section 1 |
 | Jira token (K4) | Secret Service (`app=kagent, kind=jira, id=time-tracker`), file fallback `<config>/jira.secret` (0600), kept with the origin it was entered for |
 | Google Maps key (S45) | Secret Service (`app=kagent, kind=maps, id=places`), file fallback `<config>/maps.secret` (0600) |
+| MCP sign-in (C2d) | Secret Service (`app=kagent, kind=mcp-oauth, id=tokens`), file fallback `<config>/mcp-oauth.secret` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{<server>: {mcpOrigin, approved, authLocal, meta, client, tokens}}`. `mcp-client.md` section 9.8 |
 | calendar state (S45) | `<data>/calendar-state.json`: where `calendar.home` was resolved to (`homeFor`, `homeLatLng`), the language last used (`lastLanguage`), the last morning report (`lastReport: {at, text, sent}`), the day it was delivered or given up (`reportDay`), the one-time "no report" notice (`toldSkip`) and the report that waits for a voice session (`spoken: {day, text}`) |
 
 ### Settings sections added
