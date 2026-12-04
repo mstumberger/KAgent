@@ -7,6 +7,7 @@
 // Whoever is louder sets the colour: ice = KAgent speaking, green = you. With no audio
 // the visual breathes slowly; prefers-reduced-motion keeps it nearly still.
 import { useEffect, useRef } from "react";
+import { isIdle, onIdleChange } from "../idle";
 
 export type OrbTheme = "orb" | "spectrum" | "wave" | "kitt" | "hal";
 export const ORB_THEMES: OrbTheme[] = ["orb", "spectrum", "wave", "kitt", "hal"];
@@ -256,10 +257,17 @@ export default function Orb({ mic, play, state, theme, size = 280 }: Props) {
         ctx.fillStyle = g;
         ctx.fill();
       }
-      raf = requestAnimationFrame(draw);
+      // A hidden page draws nothing (idle.ts): the frames start again when it is shown.
+      raf = isIdle() ? 0 : requestAnimationFrame(draw);
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    raf = isIdle() ? 0 : requestAnimationFrame(draw);
+    const off = onIdleChange((idle) => {
+      if (!idle && !raf) raf = requestAnimationFrame(draw);
+    });
+    return () => {
+      off();
+      cancelAnimationFrame(raf);
+    };
   }, [size]);
 
   return <canvas ref={ref} style={{ width: size, height: size }} className="orb" aria-hidden="true" />;
