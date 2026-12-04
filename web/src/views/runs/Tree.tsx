@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Icon from "../../components/Icon";
 import type { Run } from "./api";
-import { runDot, runWord, taskDot, taskWord, type Dot, type ProjectGroup } from "./model";
+import { requestsShort, runDot, runWord, taskDot, taskWord, type Dot, type ProjectGroup } from "./model";
 
 export function StatusDot({ dot, label }: { dot: Dot; label: string }) {
   return (
@@ -81,6 +81,7 @@ export default function Tree({ groups, run, selectedRun, selectedTask, onRun, on
                         <span className="rn-id">{t.id}</span>
                         <span className="rn-name">{t.title}</span>
                         {(t.ticket ?? t.kaTicket) && <span className="rn-key">{t.ticket ?? t.kaTicket}</span>}
+                        {requestsShort(t.usage) && <span className="rn-key" data-usage="task" title="Model requests of this task">{requestsShort(t.usage)}</span>}
                       </button>
                     ))}
                 </div>

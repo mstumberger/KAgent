@@ -267,7 +267,7 @@ def runs_route(method, path, body):
              "createdAt": "2026-11-28T11:00:00Z", "updatedAt": "2026-11-28T11:00:00Z"}
         RUNS[r["id"]] = r
         return 201, r
-    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan)|/tasks/([^/]+)/(decision|diff|continue)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
+    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan)|/tasks/([^/]+)/(decision|diff|continue|retry)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
     if m:
         r = RUNS.get(m.group(1))
         if not r:
@@ -292,7 +292,20 @@ def runs_route(method, path, body):
                 e["worktreeState"] = "removed"
                 removed.append({"task": e["task"], "path": e["worktree"]})
             return 200, {"removed": removed, "kept": [{"task": k, "path": "", "why": w} for k, w in kept.items()]}
-        if m.group(4) == "continue":
+        if m.group(4) == "retry":
+            # The owner's Retry (workflows.md section 15.3): the failed task goes back to work, its dependents wait again, a failed run reopens.
+            t = next(x for x in r["tasks"] if x["id"] == m.group(3))
+            if t["state"] != "failed":
+                return err(409, "conflict", f"task {t['id']} is {t['state']}: only a failed task can be retried")
+            t.update(state="implementing", error="")
+            t.setdefault("attempts", []).append({"n": len(t["attempts"]) + 1, "startedAt": "2026-11-28T12:00:00Z", "endedAt": None, "worker": "subagent:implementer", "model": None, "auto": False,
+                                                 "outcome": None, "transient": False, "reason": "", "usage": {"requests": None, "inputTokens": None, "outputTokens": None, "cost": None, "seconds": 0, "unreportedRequests": 0, "unpricedRequests": 0, "refused": 0}})
+            for x in r["tasks"]:
+                if x["state"] == "blocked" and not any(next(y for y in r["tasks"] if y["id"] == d)["state"] in ("failed", "blocked", "dropped", "stopped") for d in x["dependsOn"]):
+                    x.update(state="waiting", error="")
+            if r["state"] == "failed":
+                r.update(state="working", reason="", report="")
+        elif m.group(4) == "continue":
             t = next(x for x in r["tasks"] if x["id"] == m.group(3))
             if t["state"] != "parked":
                 return err(409, "conflict", f"task {t['id']} is not parked")

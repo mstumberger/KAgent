@@ -42,12 +42,41 @@ export interface ProgressStep {
   status: "pending" | "in_progress" | "completed";
 }
 
+/** What workers used (workflows.md section 14): `null` is "not reported", never 0. */
+export interface Totals {
+  requests: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cost: number | null;
+  seconds: number;
+  unreportedRequests: number;
+  unpricedRequests: number;
+  refused: number;
+}
+
 export interface WorkerRecord {
   role: string;
   session: string;
   round: number;
   startedAt: string;
   endedAt: string | null;
+  usage?: Totals;
+  attempt?: number;
+  model?: string | null;
+}
+
+/** One try at a task (workflows.md section 15.1). `reason` is words of the engine, a worker or a tool: text only. */
+export interface Attempt {
+  n: number;
+  startedAt: string;
+  endedAt: string | null;
+  worker: string;
+  model: string | null;
+  auto: boolean;
+  outcome: string | null;
+  transient: boolean;
+  reason: string;
+  usage: Totals;
 }
 
 /** Why a task waits for a usage limit to reset (workflows.md section 13.2). */
@@ -110,6 +139,9 @@ export interface Task {
   park?: Park | null;
   parks?: number;
   worktree?: TaskTree | null;
+  usage?: Totals;
+  attempts?: Attempt[];
+  autoRetries?: number;
   startedAt: string | null;
   endedAt: string | null;
 }
@@ -159,6 +191,8 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   parkedUntil?: string | null;
   base?: { branch: string; sha: string; dirty: boolean } | null;
   stack?: StackEntry[];
+  usage?: Totals;
+  plannerUsage?: Totals;
 }
 
 export interface WorkflowInfo {
@@ -193,6 +227,7 @@ export const runsApi = {
   resume: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/continue`, {}),
   approve: (id: string, tasks?: TaskEdit[]) => api.post<Run>(`/api/runs/${enc(id)}/plan`, { action: "approve", ...(tasks ? { tasks } : {}) }),
   reject: (id: string, reason: string) => api.post<Run>(`/api/runs/${enc(id)}/plan`, { action: "reject", reason }),
+  retry: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/retry`, {}),
   continueTask: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/continue`, {}),
   cleanup: (id: string) => api.post<{ removed: { task: string; path: string }[]; kept: { task: string; path: string; why: string }[] }>(`/api/runs/${enc(id)}/worktrees/cleanup`, {}),
   decide: (id: string, task: string, choice: Choice) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/decision`, { choice }),
