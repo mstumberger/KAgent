@@ -8,6 +8,7 @@ import ModelsSection from "./sections/models/ModelsSection";
 import VoiceSection from "./sections/Voice";
 import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
+import ProjectRules from "./sections/ProjectRules";
 import Watchers from "./sections/Watchers";
 import TimeTracker from "./sections/TimeTracker";
 import MarketsSection from "./sections/Markets";
@@ -122,6 +123,15 @@ export const SECTIONS: Section[] = [
     keywords: ["editor", "VS Code", "projects", "folders", "apps"],
     icon: "monitor",
     component: Desktop,
+  },
+  {
+    id: "project-rules",
+    title: "Project rules",
+    group: "Basics",
+    description: "Which providers may receive a project's content: any, local only, or the ones you name.",
+    keywords: ["privacy", "providers", "local only", "projects", "rule", "coding agents"],
+    icon: "shield",
+    component: ProjectRules,
   },
   {
     id: "watchers",

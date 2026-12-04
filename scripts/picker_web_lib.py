@@ -911,6 +911,21 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, dict(ended, state="stopped")) if ended else self.send(404, {"error": {"code": "not_found", "message": "no screen watch is running"}})
         if path == "/api/screen-watch/model" and method == "GET":
             return self.send(200, WATCH["model"])
+        if path == "/api/project-rules/view" and method == "GET":
+            # The page of a project's provider rule (routes.md section 12.8): `reset(rule_views={folder: view})`.
+            folder = urllib.parse.parse_qs(QUERY["v"]).get("folder", [""])[0]
+            v = CFG.get("rule_views", {}).get(folder)
+            return self.send(200, v) if v else self.send(400, {"error": {"code": "invalid_input", "message": f"no view of {folder}"}})
+        if path == "/api/settings" and method == "PUT" and "projectRules" in (body or {}):
+            CALLS.append(f"PUT /api/settings {json.dumps(body)}")
+            for folder, rule in body["projectRules"].get("rules", {}).items():
+                if folder in CFG.get("rule_views", {}):
+                    CFG["rule_views"][folder]["rule"] = rule
+            # The mock's folders do not exist on this machine (the test daemon would refuse them): the answer is the settings with the rule.
+            status, data, _ = daemon("GET", "/api/state")
+            settings = json.loads(data)["settings"]
+            settings["projectRules"] = {"rules": {f: r for f, r in body["projectRules"].get("rules", {}).items() if r is not None}}
+            return self.send(200, settings)
         if path == "/api/settings" and method == "PUT" and "screenWatch" in (body or {}):
             CALLS.append(f"PUT /api/settings {json.dumps(body)}")
         if path == "/__local":
