@@ -18,6 +18,7 @@ mod compare;
 mod compare_blind;
 mod compare_facts;
 mod conflict;
+mod foreign;
 mod mailbox;
 mod park;
 mod rig;
