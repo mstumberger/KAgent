@@ -15,8 +15,22 @@ pub struct Fake {
 
 impl Fake {
     pub async fn start(answer: &str) -> Self {
-        let body = format!("data: {{\"choices\":[{{\"delta\":{{\"content\":{}}}}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{}}}}],\"usage\":{{\"prompt_tokens\":3,\"completion_tokens\":2}}}}\n\ndata: [DONE]\n\n", serde_json::json!(answer));
-        let response = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+        let body = Self::sse(answer);
+        Self::with_response(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())).await
+    }
+
+    /// A provider that is out of quota: every request gets a 429.
+    pub async fn busy() -> Self {
+        let body = "{\"error\":{\"message\":\"rate limit reached\"}}";
+        Self::with_response(format!("HTTP/1.1 429 Too Many Requests\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())).await
+    }
+
+    fn sse(answer: &str) -> String {
+        format!("data: {{\"choices\":[{{\"delta\":{{\"content\":{}}}}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{}}}}],\"usage\":{{\"prompt_tokens\":3,\"completion_tokens\":2}}}}\n\ndata: [DONE]\n\n", serde_json::json!(answer))
+    }
+
+    /// A server that answers every request with `response`, a whole HTTP response.
+    pub async fn with_response(response: String) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (hits, seen): (Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>) = Default::default();

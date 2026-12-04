@@ -136,6 +136,11 @@ impl Agent {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn on_capacity_error(&self, session_id: &str, turn_id: &str, state: &SessionState, config: &mut AgentConfig, walk: &mut VecDeque<RouteStep>, error: &anyhow::Error, recompacted: bool, cancel: &CancellationToken) -> Step {
         let failed = config.model_ref.clone();
+        // A provider rule refused the request (routes.md section 12.6): the turn ends with its sentence. Its words (an address with a
+        // port such as 5034) are never read as a busy provider.
+        if crate::model::is_rule_refusal(&format!("{error:#}")) {
+            return Step::Fail;
+        }
         let step = self.capacity_step(session_id, state, config, walk, error, recompacted, cancel).await;
         if step != Step::Retry {
             let text = format!("{error:#}");

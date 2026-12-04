@@ -8,6 +8,8 @@ mod walk;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_rule;
 
 pub(crate) use walk::when;
 pub use settings::RoutingSection;

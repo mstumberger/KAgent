@@ -19,7 +19,7 @@ use super::fake::{http_for, Fake};
 use super::*;
 use crate::memory::Embedder;
 
-fn row(id: &str) -> kagent_providers::config::ModelEntry {
+pub(crate) fn row(id: &str) -> kagent_providers::config::ModelEntry {
     kagent_providers::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false }
 }
 
@@ -82,23 +82,29 @@ pub(crate) async fn rig(chat: &str, rule: serde_json::Value) -> Rig {
     }
     let settings = Arc::new(RwLock::new(s));
     install(&providers, settings.clone());
+    let agent = agent_over(dir.path(), chat, &providers, &settings, http_for(remote.port));
+    Rig { _dir: dir, project, agent, settings, providers, local, remote }
+}
+
+/// An agent over the provider client of `providers` (with `http`), chat model `chat`, the rules of `settings` installed.
+pub(crate) fn agent_over(dir: &std::path::Path, chat: &str, providers: &Arc<ProviderStore>, settings: &Arc<RwLock<Settings>>, http: reqwest::Client) -> Arc<Agent> {
     let (events, _) = broadcast::channel(256);
     let cfg = AgentConfig { model_ref: chat.into(), system_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_http(http_for(remote.port))),
+        model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_http(http)),
         tools: Arc::new(kagent_core::tool::ToolRegistry::new()),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)),
-        store: SessionStore::new(dir.path().join("sessions")).unwrap(),
+        store: SessionStore::new(dir.join("sessions")).unwrap(),
         events,
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
     agent.set_project_rules(Arc::new(Policy { settings: settings.clone(), providers: providers.clone() }));
-    Rig { _dir: dir, project, agent, settings, providers, local, remote }
+    agent
 }
 
 impl Rig {
