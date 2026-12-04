@@ -117,6 +117,21 @@ async fn the_base_is_the_ollama_providers_without_its_v1() {
 }
 
 #[tokio::test]
+async fn the_ollama_seam_beats_the_provider_and_the_default_in_a_debug_build() {
+    let _g = crate::seams::test_guard();
+    let dir = tempfile::tempdir().unwrap();
+    let providers = Arc::new(ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
+    let (tx, _rx) = tokio::sync::broadcast::channel(8);
+    let lm = LocalModels::new(providers.clone(), Arc::new(RwLock::new(Settings::defaults())), tx);
+    providers.add_from_template("ollama", None, Some("http://10.0.0.5:11434/v1".into()), None, Default::default(), None).unwrap();
+    std::env::set_var("KAGENT_FAKE_OLLAMA", "http://127.0.0.1:45999/v1");
+    let seen = lm.base();
+    std::env::remove_var("KAGENT_FAKE_OLLAMA");
+    assert_eq!(seen, if cfg!(debug_assertions) { "http://127.0.0.1:45999" } else { "http://10.0.0.5:11434" });
+    assert_eq!(lm.base(), "http://10.0.0.5:11434", "without the seam: the provider's");
+}
+
+#[tokio::test]
 async fn the_tool_answers_in_words_and_never_pulls() {
     let r = rig(gpu(12288, 9550), 64000).await;
     r.ollama.install("gemma3:4b", 3300 * MB);

@@ -427,8 +427,17 @@ async def matrix(env, results):
     results[f"the matrix of {len(found)} cells (every page, every size, dark and light) has no finding"] = not bad
 
 
+def source_has_no_native_select(results):
+    """The source-level half of the rule (the matrix cannot open every dialog): a `<select` anywhere in web/src fails."""
+    found = M.native_selects_in_source()
+    if found:
+        print("NATIVE SELECT in the source:", found)
+    results["no `<select` in web/src outside the dropdown's own files"] = not found
+
+
 async def main():
     results = {}
+    source_has_no_native_select(results)
     async with Env("kagent-shell-test", SHOTS) as env:
         for theme in ("dark", "light"):
             await router(env, results, theme)

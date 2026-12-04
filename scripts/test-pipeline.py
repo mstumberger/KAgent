@@ -17,6 +17,7 @@ import asyncio, base64, json, os, shutil, struct, subprocess, sys, tempfile, thr
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import websockets
+import daemon_lib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DAEMON_PORT, CHAT_PORT, SPEECH_PORT = 7878, 18766, 18767
@@ -172,7 +173,7 @@ async def main():
         return 0
     home = tempfile.mkdtemp(prefix="kagent-pipeline-")
     lock = f"{home}/locked"
-    env = dict(os.environ, KAGENT_HOME=home, KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1", KAGENT_FAKE_LOCKED=lock)
+    env = daemon_lib.test_env(home, KAGENT_FAKE_LOCKED=lock)
     log = open(f"{home}/kagentd.log", "wb")
     chat = ThreadingHTTPServer(("127.0.0.1", CHAT_PORT), Chat)
     speech = ThreadingHTTPServer(("127.0.0.1", SPEECH_PORT), Speech)

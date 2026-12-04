@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { Badge, Confirm, GroupCard, type BadgeTone } from "../ui";
 import LossCurve from "./LossCurve";
 import { stateWord, trainingApi, type RunView } from "./api";
+import Select from "../Select";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const tone = (s: RunView["state"]): BadgeTone => (s === "done" ? "ok" : s === "failed" ? "bad" : s === "paused" || s === "cancelled" ? "warn" : "accent");
@@ -82,12 +83,12 @@ function Use({ r }: { r: RunView }) {
   return (
     <GroupCard title="Use this model for..." description="Nothing is switched by itself: you choose the job.">
       <div className="row">
-        <select aria-label="Job" value={job} onChange={(e) => setJob(e.target.value)}>
+        <Select aria-label="Job" value={job} onChange={(e) => setJob(e.target.value)}>
           <option value="fast">The fast model</option>
           {profiles.map((p) => (
             <option key={p} value={`subagent:${p}`}>The subagent profile {p}</option>
           ))}
-        </select>
+        </Select>
         <button
           className="primary"
           onClick={() => {

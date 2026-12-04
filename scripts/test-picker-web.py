@@ -8,6 +8,7 @@ Run from the repo root after `cargo build` and `npm run build` in web/."""
 import asyncio, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from http.server import ThreadingHTTPServer
 import websockets
+import daemon_lib
 from picker_web_lib import *
 from picker_web_lib import TOKEN  # noqa: F401
 
@@ -28,7 +29,7 @@ async def main():
         os.remove(f"{SHOTS}/{f}")
     reset()
     home = tempfile.mkdtemp(prefix="kagent-s41-web-")
-    env = dict(os.environ, KAGENT_HOME=home, KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1")
+    env = daemon_lib.test_env(home)
     # The owner's daemon on port 7878 is never started or stopped by a test: a stand-in answers instead (picker_web_lib.py).
     STUB["on"] = port_busy()
     proc = None if STUB["on"] else subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}/daemon.log", "wb"))
