@@ -155,7 +155,7 @@ async fn a_file_edited_on_disk_into_something_invalid_is_reported_and_never_star
     assert!(status == StatusCode::NOT_FOUND && msg.contains("is not valid") && msg.contains("max_rounds"), "{msg}");
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    let started = runs.engine.start_run(kagent_core::workflow::StartRequest { workflow: "mine".into(), project: project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None }).await;
+    let started = runs.engine.start_run(kagent_core::workflow::StartRequest { workflow: "mine".into(), project: project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true }).await;
     assert!(started.unwrap_err().to_string().contains("workflow 'mine'"));
     // The owner can still remove the broken file from the page, and a file with that name cannot be created over it.
     assert_eq!(refused(runs.create(&def("mine"))).0, StatusCode::CONFLICT);

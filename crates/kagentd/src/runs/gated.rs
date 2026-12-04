@@ -91,7 +91,7 @@ async fn plan_only_against_the_real_local_model() {
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("math.py"), "def double(x):\n    return x * 2\n").unwrap();
     let run = engine
-        .start_run(StartRequest { workflow: "plan-only".into(), project: project.to_string_lossy().to_string(), goal: "Add a function add(a, b) to math.py that returns the sum of two numbers.".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None })
+        .start_run(StartRequest { workflow: "plan-only".into(), project: project.to_string_lossy().to_string(), goal: "Add a function add(a, b) to math.py that returns the sum of two numbers.".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true })
         .await
         .unwrap();
     let started = Instant::now();

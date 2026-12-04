@@ -40,7 +40,7 @@ pub fn dirs() -> (PathBuf, PathBuf) {
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
-        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), config.join("mcp.json")].map(|p| lexical(&p)).to_vec(),
+        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), config.join("mcp.json"), config.join("check-approvals.json")].map(|p| lexical(&p)).to_vec(),
         folders: [config.join("agents"), config.join("workflows")].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
