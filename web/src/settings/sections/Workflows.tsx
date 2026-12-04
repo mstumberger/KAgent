@@ -13,6 +13,7 @@ import DefinitionForm from "../workflows/DefinitionForm";
 import ScheduleCard from "../workflows/ScheduleCard";
 import StepsTable from "../workflows/StepsTable";
 import { Approvals, ChecksTable } from "../workflows/Checks";
+import { SandboxCard } from "../workflows/Sandbox";
 import { BudgetTable } from "../workflows/Budget";
 import Scorecard from "../workflows/Scorecard";
 import "../workflows/workflows.css";
@@ -245,6 +246,7 @@ export default function Workflows({ title, description }: SectionProps) {
           {loadError}
         </p>
       )}
+      <SandboxCard round={round} onChanged={(m, bad) => report(m, bad)} />
       <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
       <Scorecard onChanged={(m, bad) => report(m, bad)} />
       {confirmDelete && (
