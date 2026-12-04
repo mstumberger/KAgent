@@ -6,7 +6,6 @@ use std::sync::Arc;
 use chrono::Utc;
 
 use super::{CandidateInit, CandidateState, CompareState, CompareTag, Comparison};
-use crate::workflow::checks::CheckCommand;
 use crate::workflow::engine::{Engine, EngineError, StartRequest};
 use crate::workflow::model::RunState;
 
@@ -173,16 +172,14 @@ impl Engine {
         if !c.awaiting_checks || c.stopped {
             return Err(EngineError::Conflict("the comparison does not wait for check commands to be approved".into()));
         }
-        let mut shown: Vec<&str> = c.pending_checks.iter().map(|p| p.hash.as_str()).collect();
-        let mut given: Vec<&str> = hashes.iter().map(String::as_str).collect();
-        shown.sort_unstable();
-        given.sort_unstable();
-        given.dedup();
-        if shown != given {
-            return Err(EngineError::Conflict("the commands changed: read the card again".into()));
-        }
         let store = self.approvals().ok_or_else(|| EngineError::Failed("check approvals are not available".into()))?;
-        let checks: Vec<CheckCommand> = c.definition.checks.iter().filter(|k| shown.contains(&k.hash().as_str())).cloned().collect();
+        let checks = match crate::workflow::checks::step::match_card(&store, &c.project, &c.definition.checks, &c.pending_checks, hashes) {
+            Ok(k) => k,
+            Err((card, why)) => {
+                let _ = self.modify_comparison(id, |c| c.pending_checks = card.clone());
+                return Err(EngineError::Conflict(why));
+            }
+        };
         store.approve(&c.project, &checks, self.now()).map_err(|e| EngineError::Failed(format!("the approvals could not be saved: {e}")))?;
         self.modify_comparison(id, |c| {
             c.awaiting_checks = false;

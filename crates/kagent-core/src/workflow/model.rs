@@ -154,6 +154,9 @@ pub struct PendingCheck {
     /// The files of the project the command names (hashed when approved).
     #[serde(default)]
     pub files: Vec<String>,
+    /// How it will run: the sandbox terms the approval covers (workflows.md section 23.5).
+    #[serde(default = "super::checks::Terms::unsandboxed")]
+    pub terms: super::checks::Terms,
 }
 
 /// The checks of the engine as one entry of the stack (workflows.md section 16.5).
@@ -173,6 +176,9 @@ pub struct EngineCheckLine {
     pub name: String,
     pub required: bool,
     pub outcome: CheckOutcome,
+    /// How it ran (workflows.md section 23.7): "ran in a sandbox without network", "ran unsandboxed as the owner" ...
+    #[serde(default)]
+    pub ran: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

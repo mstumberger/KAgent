@@ -16,6 +16,8 @@ pub enum CheckOutcome {
     Cancelled,
     Refused,
     NotApproved,
+    /// The project's checks run sandboxed and there is no sandbox on this machine: not run (section 23.6).
+    NoSandbox,
     Error,
 }
 
@@ -29,9 +31,22 @@ impl CheckOutcome {
             Self::Cancelled => "cancelled",
             Self::Refused => "refused",
             Self::NotApproved => "not approved",
+            Self::NoSandbox => "not run: no sandbox",
             Self::Error => "could not start",
         }
     }
+}
+
+/// How a check ran in the sandbox (section 23.7); none on a result: unsandboxed, as the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxFacts {
+    /// `bubblewrap 0.11.1`
+    pub tool: String,
+    pub network: bool,
+    /// The folders granted read-only, as mounted.
+    #[serde(default)]
+    pub grants: Vec<String>,
 }
 
 /// One check as it ran (or did not), on one round of a task.
@@ -70,6 +85,9 @@ pub struct CheckResult {
     /// Why it was refused or could not start (the engine's words).
     #[serde(default)]
     pub reason: String,
+    /// How it ran: in the sandbox (section 23.7); none: unsandboxed, as the owner (and every result from before the sandbox).
+    #[serde(default)]
+    pub sandbox: Option<SandboxFacts>,
 }
 
 impl CheckResult {
@@ -91,6 +109,17 @@ impl CheckResult {
             (CheckOutcome::TimedOut, _, _) => format!("timed out after {:.0} s", self.seconds),
             (o, _, _) if !self.reason.is_empty() => format!("{}: {}", o.word(), self.reason),
             (o, _, _) => o.word().to_string(),
+        }
+    }
+
+    /// "ran in a sandbox without network", "ran unsandboxed as the owner", ... (section 23.7).
+    pub fn ran_words(&self) -> String {
+        match (self.outcome, &self.sandbox) {
+            (CheckOutcome::NoSandbox, _) => "did not run: no sandbox".into(),
+            (CheckOutcome::NotApproved | CheckOutcome::Refused, _) => "did not run".into(),
+            (_, Some(s)) if s.network => "ran in a sandbox with network".into(),
+            (_, Some(_)) => "ran in a sandbox without network".into(),
+            (_, None) => "ran unsandboxed as the owner".into(),
         }
     }
 
@@ -134,7 +163,7 @@ pub fn for_reviewer(results: &[CheckResult], related: &[String]) -> String {
     }
     let mut out = String::from("\n\nChecks run by KAgent itself after this round (facts of the engine, not the implementer's words; an exit status proves the command's result, not that the tests are honest):\n");
     for r in results {
-        out.push_str(&format!("- {} ({}): {}, {}, {:.1} s, on {}\n", r.name, if r.required { "required" } else { "informational" }, r.outcome.word(), r.status_words(), r.seconds, r.short_commit()));
+        out.push_str(&format!("- {} ({}): {}, {}, {:.1} s, on {}, {}\n", r.name, if r.required { "required" } else { "informational" }, r.outcome.word(), r.status_words(), r.seconds, r.short_commit(), r.ran_words()));
         for s in &r.scripts_changed {
             out.push_str(&format!("  the check script {s} changed in this task\n"));
         }
@@ -160,6 +189,12 @@ pub fn summary_line(results: &[CheckResult]) -> String {
     let changed: Vec<&str> = results.iter().flat_map(|r| r.scripts_changed.iter().map(String::as_str)).collect();
     if !changed.is_empty() {
         line.push_str(&format!("; check scripts changed in this task: {}", changed.join(", ")));
+    }
+    let mut how: Vec<String> = results.iter().map(CheckResult::ran_words).collect();
+    how.sort();
+    how.dedup();
+    if !how.is_empty() {
+        line.push_str(&format!("; {}", how.join(", ")));
     }
     line
 }

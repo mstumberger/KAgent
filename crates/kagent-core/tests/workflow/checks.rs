@@ -24,7 +24,11 @@ pub fn def(checks: &str, rounds: u32, iso: bool) -> String {
 pub async fn chk(checks: &str, rounds: u32, iso: bool) -> Wf {
     let w = wf().await;
     w.defs.lock().unwrap().insert("chk".into(), def(checks, rounds, iso));
-    w.engine.set_approvals(Arc::new(ApprovalStore::new(w.dir.path().join("config/check-approvals.json"))));
+    let store = ApprovalStore::new(w.dir.path().join("config/check-approvals.json"));
+    // H3's own tests run the checks as H3 did: the project is set to not sandboxed (the sandbox has its tests, workflows.md 23.11).
+    let project = std::fs::canonicalize(&w.project).unwrap().to_string_lossy().to_string();
+    store.set_policy(&project, kagent_core::workflow::checks::SandboxMode::Unsandboxed, &[], &[], chrono::Utc::now()).unwrap();
+    w.engine.set_approvals(Arc::new(store));
     w
 }
 
