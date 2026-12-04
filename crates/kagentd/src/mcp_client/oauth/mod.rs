@@ -7,6 +7,7 @@ pub mod canon;
 pub mod discover;
 pub mod fetch;
 pub mod flow;
+pub mod http;
 pub mod listener;
 pub mod token_call;
 #[cfg(test)]
@@ -181,11 +182,38 @@ pub struct OAuth {
     pub(crate) limit: Mutex<std::time::Duration>,
     /// One renewal at a time per server (section 9.8).
     pub(crate) renewing: Mutex<std::collections::HashMap<String, Arc<AsyncMutex<()>>>>,
+    /// What the page shows of each record (never a secret), for the view, which does not wait for the store.
+    summaries: Mutex<std::collections::HashMap<String, Summary>>,
+}
+
+/// The state of a sign-in as the card shows it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Summary {
+    pub signed_in: bool,
+    pub expires_at: Option<i64>,
+    pub renews: bool,
+    pub again: bool,
+    pub auth_origin: Option<String>,
+    pub scopes: Vec<String>,
+}
+
+impl Summary {
+    fn of(r: &Record) -> Self {
+        let auth_origin = r.meta.as_ref().and_then(|m| reqwest::Url::parse(&m.authorization_endpoint).ok()).map(|u| canon::origin_of(&u));
+        Self {
+            signed_in: r.tokens.is_some(),
+            expires_at: r.tokens.as_ref().and_then(|t| t.expires_at),
+            renews: r.tokens.as_ref().is_some_and(|t| t.refresh.is_some()),
+            again: r.again,
+            auth_origin,
+            scopes: r.meta.as_ref().map(|m| m.scopes.clone()).unwrap_or_default(),
+        }
+    }
 }
 
 impl OAuth {
     pub fn new(vault: Arc<dyn Vault>, http_loopback: bool) -> Self {
-        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()), attempts: Default::default(), ended: Default::default(), limit: Mutex::new(flow::LIMIT), renewing: Default::default() }
+        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()), attempts: Default::default(), ended: Default::default(), limit: Mutex::new(flow::LIMIT), renewing: Default::default(), summaries: Default::default() }
     }
 
     pub fn http_loopback(&self) -> bool {
@@ -210,8 +238,22 @@ impl OAuth {
         Ok(())
     }
 
+    /// The page's view of a server's sign-in.
+    pub fn summary(&self, name: &str) -> Summary {
+        self.summaries.lock().unwrap().get(name).cloned().unwrap_or_default()
+    }
+
+    /// Read the store once (the daemon's start), so the page shows the state before the first request.
+    pub async fn warm(&self) {
+        let mut slot = self.store.lock().await;
+        if let Err(e) = self.load(&mut slot).await {
+            tracing::warn!("MCP sign-in store: {e}");
+        }
+    }
+
     /// Every secret seen stays in the redactor's list for the life of the daemon, also after it was deleted from the store.
     fn remember(&self, records: &Records) {
+        *self.summaries.lock().unwrap() = records.iter().map(|(k, r)| (k.clone(), Summary::of(r))).collect();
         let mut found: Vec<String> = self.values.lock().unwrap().clone();
         found.extend(records.values().flat_map(Record::secrets).filter(|v| v.len() >= 4));
         found.sort();

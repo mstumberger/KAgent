@@ -2,7 +2,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use super::mcp_args::{parse, AddSpec, Enable, McpCmd};
+use super::mcp_args::{parse, AddSpec, Enable, LoginSpec, McpCmd};
 use super::owner_token::{from_file, Problem};
 
 fn p(args: &[&str]) -> Result<McpCmd, String> {
@@ -43,6 +43,19 @@ fn the_other_commands_and_their_errors() {
         assert!(p(bad).is_err(), "{bad:?}");
     }
     assert_eq!(p(&[]).unwrap(), McpCmd::Help);
+}
+
+#[test]
+fn login_and_logout_parse_and_a_secret_on_the_line_is_refused() {
+    assert_eq!(p(&["login", "gozd"]).unwrap(), McpCmd::Login(LoginSpec { name: "gozd".into(), ..Default::default() }));
+    let full = p(&["login", "--yes", "gozd", "--auth-on-my-network", "--client-id", "abc", "--client-secret-from-env", "SECRET", "--no-browser"]).unwrap();
+    assert_eq!(full, McpCmd::Login(LoginSpec { name: "gozd".into(), yes: true, auth_local: true, client_id: Some("abc".into()), client_secret_env: Some("SECRET".into()), no_browser: true }));
+    assert_eq!(p(&["logout", "gozd"]).unwrap(), McpCmd::Logout("gozd".into()));
+    for bad in [&["login"][..], &["login", "a", "b"], &["login", "a", "--client-id"], &["login", "a", "--client-secret-from-env", "X"], &["login", "a", "--nope"], &["logout"]] {
+        assert!(p(bad).is_err(), "{bad:?}");
+    }
+    let e = p(&["login", "a", "--client-id", "x", "--client-secret", "hunter2"]).unwrap_err();
+    assert!(e.contains("--client-secret-from-env") && !e.contains("hunter2"), "{e}");
 }
 
 #[test]

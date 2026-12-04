@@ -33,3 +33,11 @@
 .mcp-bulk { margin: 6px 0 8px; display: flex; flex-direction: column; gap: 6px; }
 .mcp-bulk-item { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; font-size: 12.5px; }
 .mcp-json { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-signin { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.mcp-signin-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mcp-signin-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent, currentColor) 45%, transparent); font-size: 13px; }
+.mcp-signin-ask p { margin: 0; overflow-wrap: anywhere; }
+.mcp-origins { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 12.5px; }
+.mcp-origins dt { color: var(--dim); }
+.mcp-origins dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .mcp-origins { grid-template-columns: 1fr; } .mcp-origins dd { margin-bottom: 4px; } }

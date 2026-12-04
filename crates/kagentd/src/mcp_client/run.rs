@@ -28,6 +28,10 @@ pub fn full_name(server: &str, tool: &str) -> Result<String, String> {
 impl Mcp {
     /// The daemon's start: every enabled server starts in the background.
     pub fn start_all(self: &Arc<Self>) {
+        {
+            let mcp = self.clone();
+            tokio::spawn(async move { mcp.oauth.warm().await });
+        }
         let names: Vec<String> = self.cfg.lock().unwrap().servers.iter().filter(|s| s.enabled).map(|s| s.name.clone()).collect();
         for name in names {
             let mcp = self.clone();

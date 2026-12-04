@@ -14,7 +14,8 @@ type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
 
 fn view() -> String {
     let tools: Vec<String> = (0..27).map(|i| format!(r#"{{"name":"t{i}","enabled":false,"readOnly":false,"readOnlyHint":{},"description":"Tool {i}\nmore"}}"#, if i % 2 == 0 { "true" } else { "null" })).collect();
-    format!(r#"{{"enabled":true,"error":null,"servers":[{{"name":"gozd","type":"http","url":"https://gozd.example/mcp","headers":["Authorization"],"local":false,"command":"","args":[],"env":[],"enabled":true,"state":"running","error":null,"tools":[{}],"log":[]}}]}}"#, tools.join(","))
+    let signin = r#"{"name":"login","type":"http","url":"https://login.example/mcp","headers":[],"auth":"oauth","oauth":{"state":"signed-in","until":1893456000,"renews":true,"again":false,"authOrigin":"https://auth.example","scopes":[],"endsAt":null},"local":false,"command":"","args":[],"env":[],"enabled":true,"state":"running","error":null,"tools":[],"log":[]}"#;
+    format!(r#"{{"enabled":true,"error":null,"servers":[{{"name":"gozd","type":"http","url":"https://gozd.example/mcp","headers":["Authorization"],"local":false,"command":"","args":[],"env":[],"enabled":true,"state":"running","error":null,"tools":[{}],"log":[]}},{signin}]}}"#, tools.join(","))
 }
 
 /// A daemon that answers from a small table and records (request line, authorization, body).
@@ -53,6 +54,13 @@ fn stand_in() -> (u16, Seen) {
                 ["POST", "/api/mcp/servers"] => (201, view()),
                 ["POST", "/api/mcp/paste"] => (200, r#"{"added":["gozd"],"view":{}}"#.to_string()),
                 ["POST", "/api/mcp/test"] => (200, r#"{"ok":true,"error":null,"transport":"streamable-http","serverName":"Gozd","serverVersion":"2.4.0","tools":27}"#.to_string()),
+                ["POST", "/api/mcp/servers/login/oauth/start"] if body.contains("approve") => (200, r#"{"step":"browser","url":"https://auth.example/authorize?state=s&client_id=c","endsAt":1}"#.to_string()),
+                ["POST", "/api/mcp/servers/login/oauth/start"] => (200, r#"{"step":"confirm","sentence":"Server login at https://login.example asks you to sign in at https://auth.example. KAgent will open your browser there.","mcpOrigin":"https://login.example","origins":["https://auth.example"],"authOrigin":"https://auth.example","tokenOrigin":null,"scopes":["files"],"localHosts":[]}"#.to_string()),
+                ["POST", "/api/mcp/servers/hand/oauth/start"] if body.contains("approve") => (200, r#"{"step":"client","redirect":"http://127.0.0.1:41234/kagent-oauth/abc","authOrigin":"https://auth.example"}"#.to_string()),
+                ["POST", "/api/mcp/servers/hand/oauth/start"] => (200, r#"{"step":"confirm","sentence":"Server hand ...","mcpOrigin":"https://hand.example","origins":["https://hand.example"],"authOrigin":"https://hand.example","tokenOrigin":null,"scopes":[],"localHosts":[]}"#.to_string()),
+                ["POST", p] if p.ends_with("/oauth/client") => (200, r#"{"ok":true}"#.to_string()),
+                ["POST", p] if p.ends_with("/oauth/wait") => (200, r#"{"state":"signed-in","error":null}"#.to_string()),
+                ["POST", p] if p.ends_with("/oauth/logout") => (200, view()),
                 ["POST", p] if p.ends_with("/tools") => (200, r#"{"changed":[{"name":"t0","action":"enable"},{"name":"t2","action":"enable"},{"name":"t1","action":"disable"}],"view":{}}"#.to_string()),
                 ["DELETE", _] => (204, String::new()),
                 ["PUT", _] => (200, view()),
@@ -219,4 +227,67 @@ fn a_bad_line_is_usage_exit_2_and_nothing_is_sent() {
     }
     assert!(seen.lock().unwrap().is_empty());
     assert_eq!(kagent(&h, port, &["mcp"], &[], None).status.code(), Some(0), "bare mcp is the help");
+}
+
+#[test]
+fn login_shows_where_the_server_sends_you_needs_a_yes_opens_the_browser_and_prints_the_address() {
+    let (port, seen) = stand_in();
+    let h = home(Some(OWNER));
+    let opened = h.0.path().join("browser.txt");
+    let fake = opened.to_str().unwrap();
+    let out = kagent(&h, port, &["mcp", "login", "login"], &[("KAGENT_FAKE_BROWSER", fake)], Some("no\n"));
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("asks you to sign in at https://auth.example") && stderr.contains("It asks for: files") && stderr.contains("you did not say yes"), "{stderr}");
+    assert_eq!(requests(&seen, "POST /api/mcp/servers/login/oauth/start").len(), 1, "no yes: nothing approved");
+    assert!(!opened.exists(), "and no browser");
+    let out = kagent(&h, port, &["mcp", "login", "login"], &[("KAGENT_FAKE_BROWSER", fake)], Some("yes\n"));
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(stdout.contains("signed in to login"), "{stdout}");
+    assert!(stderr.contains("https://auth.example/authorize?state=s&client_id=c"), "the address is printed too: {stderr}");
+    assert_eq!(std::fs::read_to_string(&opened).unwrap(), "https://auth.example/authorize?state=s&client_id=c", "the browser was opened (the seam)");
+    let starts = requests(&seen, "POST /api/mcp/servers/login/oauth/start");
+    let approve: serde_json::Value = serde_json::from_str(&starts.last().unwrap().2).unwrap();
+    assert_eq!(approve, serde_json::json!({"approve": {"origins": ["https://auth.example"], "local": false}}), "exactly the origins shown");
+    assert_eq!(starts.last().unwrap().1, format!("authorization: Bearer {OWNER}"));
+    assert_eq!(requests(&seen, "POST /api/mcp/servers/login/oauth/wait").len(), 1);
+    std::fs::remove_file(&opened).unwrap();
+    let out = kagent(&h, port, &["mcp", "login", "login", "--yes", "--no-browser"], &[("KAGENT_FAKE_BROWSER", fake)], None);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out).1);
+    assert!(!opened.exists() && text(&out).1.contains("https://auth.example/authorize"), "--no-browser: printed only");
+}
+
+#[test]
+fn login_without_registration_shows_the_redirect_and_takes_a_client_id_and_a_secret_from_a_variable() {
+    let (port, seen) = stand_in();
+    let h = home(Some(OWNER));
+    let out = kagent(&h, port, &["mcp", "login", "hand", "--yes", "--no-browser"], &[], None);
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr.contains("http://127.0.0.1:41234/kagent-oauth/abc") && stderr.contains("--client-id"), "{stderr}");
+    let out = kagent(&h, port, &["mcp", "login", "hand", "--yes", "--no-browser", "--client-id", "my-id", "--client-secret-from-env", "HAND_SECRET"], &[("HAND_SECRET", "hunter2-secret")], None);
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "the stand-in answers the client step again, so it stops: {stdout} {stderr}");
+    let client: serde_json::Value = serde_json::from_str(&requests(&seen, "POST /api/mcp/servers/hand/oauth/client")[0].2).unwrap();
+    assert_eq!(client, serde_json::json!({"clientId": "my-id", "clientSecret": "hunter2-secret"}));
+    assert!(!stdout.contains("hunter2") && !stderr.contains("hunter2"), "the secret is never printed");
+}
+
+#[test]
+fn logout_and_get_show_the_state_and_never_a_token() {
+    let (port, seen) = stand_in();
+    let h = home(Some(OWNER));
+    let out = kagent(&h, port, &["mcp", "logout", "login"], &[], None);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(text(&out).0.contains("signed out of login"));
+    assert_eq!(requests(&seen, "POST /api/mcp/servers/login/oauth/logout").len(), 1);
+    let (get, _) = text(&kagent(&h, port, &["mcp", "get", "login"], &[], None));
+    assert!(get.contains("sign-in: signed in until") && get.contains("renews itself"), "{get}");
+    let (list, _) = text(&kagent(&h, port, &["mcp", "list"], &[], None));
+    assert!(list.contains("login") && list.contains("https://login.example/mcp"), "{list}");
+    let h = home(Some(AGENT));
+    let out = kagent(&h, port, &["mcp", "login", "login", "--yes"], &[], None);
+    assert_eq!(out.status.code(), Some(1), "an agent token can never sign in");
+    assert!(seen.lock().unwrap().iter().all(|(_, auth, _)| !auth.contains(AGENT)), "nothing was sent with it");
 }

@@ -60,6 +60,7 @@ async fn the_sign_in_sends_pkce_state_and_the_canonical_resource_in_both_request
     assert_eq!((p["state"].len(), p["code_challenge"].len()), (43, 43), "32 random bytes; a SHA-256");
     assert!(!p.contains_key("scope"), "no scope named: none asked");
     let reg = t.auth.requests().into_iter().find(|r| r.path == "/register").expect("registered");
+    assert_eq!(reg.method, "POST");
     assert_eq!(reg.json, json!({"client_name": "KAgent", "redirect_uris": [redirect], "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"}));
     assert_eq!(p["client_id"], format!("client-{}", 1), "the id the registration gave");
     assert_eq!(t.r.mcp.oauth_waiting("gozd"), Some(ends_at));
@@ -158,4 +159,31 @@ async fn the_2025_03_26_fallback_register_that_fails_asks_for_a_client_by_hand()
     let c = confirm_of(t.r.mcp.oauth_prepare("gozd", None).await.unwrap());
     let started = t.r.mcp.oauth_start("gozd", Some(Approve { origins: c.origins, local: false })).await.unwrap();
     assert!(matches!(started, Start::Client { .. }), "the fake MCP has no /register: {started:?}");
+}
+
+#[tokio::test]
+async fn the_card_shows_the_state_of_the_sign_in_and_never_a_token_or_the_browsers_address() {
+    let t = two().await;
+    let card = |v: serde_json::Value| v["servers"].as_array().unwrap().iter().find(|s| s["name"] == "gozd").unwrap().clone();
+    let before = card(t.r.mcp.view());
+    assert_eq!((before["auth"].as_str(), before["oauth"]["state"].as_str()), (Some("oauth"), Some("sign-in")));
+    let (url, ends_at) = to_browser(&t).await;
+    let waiting = t.r.mcp.view();
+    assert_eq!((card(waiting.clone())["oauth"]["state"].as_str(), card(waiting.clone())["oauth"]["endsAt"].as_i64()), (Some("waiting"), Some(ends_at)));
+    assert!(!waiting.to_string().contains(&params(&url)["state"]) && !waiting.to_string().contains("authorize"), "the browser's address is the owner's route's only");
+    assert_eq!(browse(&url).await.0, 200);
+    assert_eq!(t.r.mcp.oauth_wait("gozd", Duration::from_secs(5)).await.unwrap(), Some(End::SignedIn));
+    let after = t.r.mcp.view();
+    let o = card(after.clone())["oauth"].clone();
+    assert_eq!((o["state"].as_str(), o["renews"].as_bool(), o["authOrigin"].as_str()), (Some("signed-in"), Some(true), Some(t.auth.base.as_str())));
+    assert!(o["until"].as_i64().is_some_and(|u| u > chrono::Utc::now().timestamp()));
+    let tok = t.r.mcp.oauth.read("gozd").await.unwrap().tokens.unwrap();
+    assert!(!after.to_string().contains(&tok.access) && !after.to_string().contains(tok.refresh.as_deref().unwrap()));
+    let mut plain = super::super::http_tests::remote("plain", &t.base, &["Authorization"]);
+    plain.enabled = false;
+    t.r.mcp.cfg.lock().unwrap().servers.push(plain);
+    t.r.mcp.make_server("plain");
+    let v = t.r.mcp.view();
+    let p = v["servers"].as_array().unwrap().iter().find(|s| s["name"] == "plain").unwrap().clone();
+    assert_eq!((p["auth"].as_str(), p["oauth"].is_null()), (Some("headers"), true), "a server with the owner's header has no sign-in");
 }

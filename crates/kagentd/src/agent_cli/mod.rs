@@ -8,6 +8,7 @@ pub mod args;
 pub mod client;
 pub mod exit;
 pub mod mcp_args;
+pub mod mcp_login;
 pub mod mcp_run;
 pub mod owner_token;
 pub mod render;
