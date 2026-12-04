@@ -336,7 +336,7 @@ The rule name is shown between `“` and `”` like any quoted text. The tool is
 `GET /api/markets/rules`, `POST /api/markets/rules` (created off), `PUT /api/markets/rules/{id}` (an edit switches it off), `PUT /api/markets/rules/{id}/enabled
 {enabled}`, `DELETE /api/markets/rules/{id}`, `POST /api/markets/rules/backtest {ruleId}` or `{rule: {...fields}}` (not saved). All are in the owner's
 table of `server.rs`, so an agent token is refused with 403 by the walk of `agent_api/tests_walk.rs`; the `settings` tool has no key for them; the
-`market` tool has the two read actions only. Tests: `rules::tests::only_the_owner_can_write_rules`.
+`market` tool has the read actions only (`rules`, `backtest`, and since F5 `holdings`, 14.7). Tests: `rules::tests::only_the_owner_can_write_rules`.
 
 ### 13.9 UI
 
@@ -434,7 +434,7 @@ evaluation time; the gain is against the cost of its lots (14.2). The comparison
 The gain in money is compared with `v` as exact integers (10^-8 units, `v` rounded to that); `stop_distance` compares integers too (`v` rounded to 0.01 %); `position_gain_pct` compares one f64, the exact ratio of two integers.
 The text forms are `BTC position_gain_pct 50%`, `BTC position_gain_pct -20%`, `BTC position_gain_money -500`, `BTC stop_distance 3%`. Validation sentences: `value for
 position_gain_pct is 0.5 to 1000 (a gain) or -95 to -0.5 (a loss), in percent`; `value for position_gain_money is 0.01 to 1e12 (a gain) or -1e12 to -0.01 (a loss)`; `value for
-stop_distance is 0 to 50 (percent)`. The words: `your BTC position is at least 50 % above its cost`, `... at least 20 % below its cost`, `your BTC position is at least 500 above its
+stop_distance is 0 to 50 (percent)`. The words: `your BTC position is at least 50 % above its cost`, `... at least 20 % below its cost`, `your BTC position is at least 500.00 above its
 cost` (money has no currency in the words; the reading names it), `BTC is at or under your stop`, `BTC is at or within 3 % above your stop`.
 
 **Evaluation** is 13.3's: on a price pass, for the asset that got a quote, with the same gate (armed, cooldown), the same limits and the same alert path. The position is
