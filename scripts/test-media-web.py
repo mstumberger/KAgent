@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""X1 to X4 (docs/specs/media.md) in headless Chrome against a mocked API: the capabilities switches of the model dialog, the chooser's
+"""X1 to X4 and X6 (docs/specs/media.md) in headless Chrome against a mocked API: the capabilities switches of the model dialog, the chooser's
 "Makes images" chip and the image job of the Defaults card, an image card with its full view, an audio card with its player, Save and
-Send to Telegram, the approval card that names the provider and the model, and the audio file of the composer.
+Send to Telegram, the approval card that names the provider, the model and the estimate, and the audio file of the composer; and (X6) the price in
+the model dialog, the Media card (budgets with bars per currency, speech prices) and the Recipes card with its dialog and "Save as recipe".
 
 The mock and the page driver are picker_web_lib.py; this suite adds the providers, the models, the artifacts and Telegram to it (its `ROUTES`
 hook). Every wait is an `until`. Dark and light at 1200x820 and 340x460; screenshots go to /tmp/kagent-media-shots/. Run from the repo root
@@ -42,10 +43,21 @@ HISTORY = [
     {"role": "assistant", "content": "Here are the pictures and the speech."},
 ]
 APPROVAL = {"kind": "tool", "requestId": "r1", "sessionId": "s1", "callId": "c9", "tool": "create_image", "input": {"prompt": "a lighthouse at dusk", "n": 2},
-            "summary": "make 2 pictures with flux (Pictures), about $0.08; the prompt goes to Pictures: \"a lighthouse at dusk\"", "reason": "asks the first time in a conversation", "risk": "medium",
+            "summary": "make 2 pictures with flux (Pictures), estimated 0.08 USD for 2 pictures; the prompt goes to Pictures: \"a lighthouse at dusk\"", "reason": "asks the first time in a conversation", "risk": "medium",
             "privileged": False, "destructive": False, "canRemember": True, "ruleKey": "create_image pictures::flux",
-            "preview": "Provider: Pictures (pictures)\nModel: flux\nEstimate: about $0.08 for 2 pictures.\nPrompt:\na lighthouse at dusk"}
-STATE = {"puts": [], "telegram": [], "uploads": 0}
+            "preview": "Provider: Pictures (pictures)\nModel: flux\nEstimate: estimated 0.08 USD for 2 pictures.\nBudget left: 1.92 USD today, 19.92 USD this month\nPrompt:\na lighthouse at dusk"}
+STATE = {"puts": [], "telegram": [], "uploads": 0, "media_puts": [], "recipe_calls": []}
+BUDGET = {"budgets": [
+    {"currency": "USD", "day": {"limit": "2.00", "spent": "0.08", "left": "1.92", "estimated": "0.08", "over": False}, "month": {"limit": "20.00", "spent": "18.40", "left": "1.60", "estimated": "0.00", "over": False}, "spentToday": "0.08", "spentMonth": "18.40"},
+    {"currency": "EUR", "day": None, "month": {"limit": "5.00", "spent": "5.20", "left": "0.00", "estimated": "5.20", "over": True}, "spentToday": "0.00", "spentMonth": "5.20"},
+    {"currency": "GBP", "day": None, "month": None, "spentToday": "0.10", "spentMonth": "0.10"}],
+    "unpriced": {"today": 1, "month": 2}, "day": "2026-12-04", "month": "2026-12"}
+ICON = {"tool": "create_image", "model": "", "settings": {"size": "1024x1024", "n": 2}, "template": "A flat icon of {{subject}} in {{style}}",
+        "variables": [{"name": "subject", "description": "what it shows", "required": True, "default": ""}, {"name": "style", "description": "", "required": False, "default": "blue"}]}
+RECIPES = [
+    {"name": "flat-icon", "description": "A flat icon for a project", "source": "user", "enabled": True, "shadowed": False, "recipe": ICON, "problem": None},
+    {"name": "from-elsewhere", "description": "imported", "source": "imported", "enabled": False, "shadowed": False, "recipe": ICON, "problem": None},
+    {"name": "broken-one", "description": "", "source": "user", "enabled": True, "shadowed": False, "recipe": None, "problem": "the recipe block is not valid: unknown field `price`"}]
 
 
 def config(**kw):
@@ -77,11 +89,29 @@ def view(mid, image=False):
 
 
 def fresh():
-    STATE["providers"] = [provider([row("llama", ["chat"], caps()), row("flux", ["image"], caps(("text",), ("image",)), "list", "list"), row("sd-local", ["chat"], caps())])]
+    STATE["recipes"] = json.loads(json.dumps(RECIPES))
+    STATE["media_puts"], STATE["recipe_calls"] = [], []
+    # The daemon behind the mock is a real one with its own settings: they start empty for each check.
+    lib.daemon("PUT", "/api/settings", {"media": {"budgets": {c: None for c in ("USD", "EUR", "GBP")}, "speechPrices": {"tts:openai": None, "stt:openai": None}}, "voice": {"ttsProvider": "", "sttProvider": ""}})
+    STATE["providers"] = [provider([row("llama", ["chat"], caps()), dict(row("flux", ["image"], caps(("text",), ("image",)), "list", "list"), details={"kind": "chat", "free": False, "gated": False, "imagePrice": 0.04}), row("sd-local", ["chat"], caps())])]
     STATE["puts"], STATE["telegram"], STATE["uploads"] = [], [], 0
 
 
 def route(method, path, body):
+    if path == "/api/settings" and method == "PUT" and set(body or {}) == {"imageModel"}:
+        # The daemon behind the mock has no provider "pictures", so it would refuse the pick (a console error of the browser): the mock takes it.
+        lib.SETTING_PUTS.append(json.dumps(body))
+        return 200, json.loads(lib.daemon("GET", "/api/state")[1])["settings"]
+    if path == "/api/settings" and method == "PUT" and "media" in (body or {}):
+        STATE["media_puts"].append(body)
+        return None
+    if path == "/api/media/budget" and method == "GET":
+        return 200, BUDGET
+    if path == "/api/media/recipes" and method == "GET":
+        return 200, {"recipes": STATE["recipes"]}
+    if path.startswith("/api/media/recipes"):
+        STATE["recipe_calls"].append((method, path, body))
+        return (204, {}) if method == "DELETE" else (200, {"name": (body or {}).get("name", path.rsplit("/", 1)[-1])})
     if path == "/api/providers" and method == "GET":
         return 200, {"providers": STATE["providers"]}
     if path == "/api/providers/pictures" and method == "PUT":
@@ -210,7 +240,7 @@ async def cards_checks(env, results, theme, w, h):
     results[f"{t}: only the click sends it, and only that artifact"] = STATE["telegram"] == ["img1"]
     # --- the approval card names the provider and the model
     approval = await page.js("(() => { const c = document.querySelector('.approval-card'); return c ? {title: c.querySelector('.approval-title').textContent, preview: c.querySelector('.approval-preview')?.textContent || ''} : null; })()")
-    results[f"{t}: the approval card names the provider, the model, the estimate and the prompt"] = bool(approval) and "flux (Pictures)" in approval["title"] and "about $0.08" in approval["title"] and "Provider: Pictures (pictures)" in approval["preview"] and "a lighthouse at dusk" in approval["preview"]
+    results[f"{t}: the approval card names the provider, the model, the estimate and the prompt"] = bool(approval) and "flux (Pictures)" in approval["title"] and "estimated 0.08 USD" in approval["title"] and "Provider: Pictures (pictures)" in approval["preview"] and "Budget left: 1.92 USD today" in approval["preview"] and "a lighthouse at dusk" in approval["preview"]
     results[f"{t}: and offers This session (for this conversation)"] = await page.js("[...document.querySelectorAll('.approval-card button')].some(b => b.textContent === 'This session')")
     await page.shot(f"approval-{theme}-{w}x{h}")
     results[f"{t}: nothing overflows sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -230,6 +260,169 @@ async def composer_checks(env, results, theme):
     results[f"{t}: a chosen audio file is uploaded as an artifact and the message names its id"] = STATE["uploads"] == 1 and await page.js("document.querySelector('.cmd input').value") == "[audio file up1, 1.0 s: note.wav]"
 
 
+async def type_in(page, sel, text):
+    """Set a React-controlled field the way a user's typing does."""
+    await page.js(f"(() => {{ const i = document.querySelector({json.dumps(sel)}); i.focus(); const proto = i.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement; "
+                  f"Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(i, {json.dumps(text)}); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+
+
+def button(label, scope="document"):
+    return f"[...{scope}.querySelectorAll('button')].find(b => b.textContent.trim() === {json.dumps(label)})"
+
+
+async def price_checks(env, results, theme):
+    page = env.page
+    t = f"{theme} price"
+    fresh()
+    await env.open(theme, hash=HASH, ready=".pv-search", **CFG)
+    await page.until("!![...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit flux')", "the row of flux")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit flux').click()")
+    await page.until("!!document.querySelector('.md-form')", "the dialog of flux")
+    results[f"{t}: a model that makes images has a price block, and says what the provider's list gives"] = await page.js("!!document.querySelector('.md-price') && document.querySelector('.md-price .md-tag')?.textContent") == "list: 0.04 USD per image"
+    results[f"{t}: the price starts empty (never prefilled) with the words price unknown"] = await page.js("document.querySelector('.md-price input[aria-label=\"Price amount\"]').value === '' && document.querySelector('.md-price input[aria-label=\"Price amount\"]').placeholder") == "price unknown"
+    await page.shot(f"price-{theme}")
+    await type_in(page, ".md-price input[aria-label='Price amount']", "abc")
+    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.until("!!document.querySelector('.md-price .ui-inline-bad')", "the price error")
+    results[f"{t}: an amount that is not a number is refused in the dialog and nothing is sent"] = STATE["puts"] == [] and "An amount like 0.04" in await page.js("document.querySelector('.md-price .ui-inline-bad').textContent")
+    await type_in(page, ".md-price input[aria-label='Price amount']", "0.05")
+    await type_in(page, ".md-price input[aria-label='Price currency']", "eur")
+    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.until("document.querySelector('.md-form') === null", "the dialog closed by Save")
+    m = STATE["puts"][-1]["models"][0]
+    results[f"{t}: Save sends the price as the owner's, in capital letters, with no kinds that did not change"] = m.get("capabilities") == {"price": {"unit": "image", "amount": "0.05", "currency": "EUR"}} and "roles" not in m
+    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit llama').click()")
+    await page.until("!!document.querySelector('.md-form')", "the dialog of llama")
+    results[f"{t}: a text model has no price block"] = await page.js("document.querySelector('.md-price') === null")
+    await page.js("document.querySelector('.md-caps [role=group][aria-label=Makes]').querySelectorAll('input[type=checkbox], [role=switch]')[1].click()")
+    results[f"{t}: switching Makes image on shows it"] = await page.js("!!document.querySelector('.md-price')")
+
+
+async def media_checks(env, results, theme, w, h):
+    page = env.page
+    t = f"{theme} {w}x{h} media"
+    fresh()
+    lib.daemon("PUT", "/api/settings", {"voice": {"ttsProvider": "openai", "sttProvider": "openai"}})
+    await env.open(theme, hash=HASH, ready=".mc-bars", **CFG)
+    await page.until("document.querySelectorAll('.mc-budget-bar').length === 3", "the bars")
+    results[f"{t}: a bar per window of each budget (USD day and month, EUR month) and none for a currency with no budget"] = await page.js("[...document.querySelectorAll('.mc-budget-bar')].map(b => b.dataset.currency + ':' + b.dataset.window)") == ["USD:today", "USD:this month", "EUR:this month"]
+    bar = "document.querySelector('.mc-budget-bar[data-currency=USD][data-window=today]')"
+    results[f"{t}: a bar says spent of limit, what is left and the share"] = await page.js(f"{bar}.querySelector('.mb-amount').textContent") == "0.08 of 2.00 USD" and await page.js(f"{bar}.querySelector('.mb-left').textContent") == "1.92 left" and await page.js(f"{bar}.querySelector('[role=progressbar]').getAttribute('aria-valuenow')") == "4"
+    results[f"{t}: the part that is an estimate is marked"] = "0.08 USD of it is an estimate" in await page.js(f"{bar}.textContent")
+    results[f"{t}: a second currency is its own bar, and one past its limit is marked over"] = await page.js("document.querySelector('.mc-budget-bar.over')?.dataset.currency") == "EUR"
+    results[f"{t}: a currency with spend and no budget is said, not drawn"] = "0.10 GBP spent today and 0.10 this month, with no budget in GBP" in await page.js("document.querySelector('.mc-nobudget').textContent")
+    results[f"{t}: the calls with an unknown price are counted"] = "1 call today and 2 this month ran with a price nobody knew" in await page.js("document.querySelector('.mc-unpriced').textContent")
+    await page.js("document.querySelector('.mc-budgets').scrollIntoView()")
+    await page.shot(f"media-{theme}-{w}x{h}")
+    # Budgets: add a currency, set the limits, Save.
+    results[f"{t}: Save budgets is off until something changes"] = await page.js("document.querySelector('.mc-budgets button.primary').disabled")
+    await page.js(f"{button('Add a currency', 'document.querySelector(\".mc-budgets\")')}.click()")
+    await page.until("!!document.querySelector('.mc-budget-row')", "a budget row")
+    await type_in(page, "input[aria-label='Currency 1']", "USD")
+    await type_in(page, "input[aria-label='Day limit USD']", "2.00")
+    await type_in(page, "input[aria-label='Month limit USD']", "20")
+    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await asyncio.sleep(0.8)
+    results[f"{t}: Save sends the budget, a limit left empty as null"] = STATE["media_puts"] == [{"media": {"budgets": {"USD": {"day": "2.00", "month": "20"}}}}]
+    # A wrong currency and a wrong amount are said before anything is sent.
+    await page.js(f"{button('Add a currency', 'document.querySelector(\".mc-budgets\")')}.click()")
+    await type_in(page, "input[aria-label='Currency 2']", "X1")
+    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await page.until("!!document.querySelector('.mc-budgets .ui-inline-bad')", "the currency error")
+    results[f"{t}: a currency that is not three capital letters is refused on the page"] = "not a currency" in await page.js("document.querySelector('.mc-budgets .ui-inline-bad').textContent") and len(STATE["media_puts"]) == 1
+    await type_in(page, "input[aria-label='Currency 2']", "EUR")
+    await type_in(page, "input[aria-label='Day limit EUR']", "0")
+    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a limit of 0 is refused (no limit is an empty box)"] = "above 0" in await page.js("document.querySelector('.mc-budgets .ui-inline-bad')?.textContent || ''") and len(STATE["media_puts"]) == 1
+    await page.js(f"document.querySelector('button[aria-label=\"Remove the EUR budget\"]').click()")
+    await page.js(f"document.querySelector('button[aria-label=\"Remove the USD budget\"]').click()")
+    await page.js("document.querySelector('.mc-budgets button.primary').click()")
+    await asyncio.sleep(0.8)
+    results[f"{t}: removing a budget sends a null for its currency"] = STATE["media_puts"][-1] == {"media": {"budgets": {"USD": None}}}
+    # Speech prices of the providers set in Settings -> Voice.
+    results[f"{t}: the providers of Settings -> Voice have a price row each, empty"] = await page.js("[...document.querySelectorAll('.mc-price-row')].map(r => r.dataset.speech + ':' + r.querySelector('input').value)") == ["tts:", "stt:"]
+    await type_in(page, "input[aria-label='tts price amount']", "0.015")
+    await page.js("document.querySelector('.mc-prices button.primary').click()")
+    await asyncio.sleep(0.8)
+    results[f"{t}: a speech price is saved under the provider, an empty one as null"] = STATE["media_puts"][-1] == {"media": {"speechPrices": {"tts:openai": {"unit": "kchars", "amount": "0.015", "currency": "USD"}, "stt:openai": None}}}
+    results[f"{t}: nothing overflows sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+async def recipes_checks(env, results, theme, w, h):
+    page = env.page
+    t = f"{theme} {w}x{h} recipes"
+    fresh()
+    await env.open(theme, hash=HASH, ready=".rc-list", **CFG)
+    await page.until("document.querySelectorAll('.rc-item').length === 3", "the recipes")
+    text = await page.js("document.querySelector('[data-recipe=flat-icon]').textContent")
+    results[f"{t}: the row of an owner's recipe names kind, source, prompt and variables"] = all(x in text for x in ("picture", "mine", "A flat icon of {{subject}} in {{style}}", "Variables: subject*, style"))
+    results[f"{t}: an imported one that is off says so, and cannot run or be edited here"] = await page.js("(() => { const i = document.querySelector('[data-recipe=from-elsewhere]'); return i.textContent.includes('off') && i.querySelector('[aria-label=\"Run from-elsewhere\"]').disabled && i.querySelector('[aria-label=\"Edit from-elsewhere\"]').disabled && i.querySelector('[aria-label=\"Delete from-elsewhere\"]').disabled; })()")
+    results[f"{t}: a skill with a bad block shows why and cannot run"] = await page.js("(() => { const i = document.querySelector('[data-recipe=broken-one]'); return i.textContent.includes('unknown field `price`') && i.querySelector('[aria-label=\"Run broken-one\"]').disabled; })()")
+    await page.js("document.querySelector('.rc-list').scrollIntoView()")
+    await page.shot(f"recipes-{theme}-{w}x{h}")
+    # New recipe.
+    await page.js(f"{button('New recipe')}.click()")
+    await page.until("!!document.querySelector('.rd-form')", "the recipe dialog")
+    await type_in(page, "input[aria-label='Recipe name']", "Bad Name")
+    await type_in(page, "textarea[aria-label='Recipe prompt']", "A fox of {{colour}}")
+    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.until("!!document.querySelector('.ui-dialog [role=alert]')", "the name error")
+    results[f"{t}: a name that is not a skill name is refused in the dialog and nothing is sent"] = STATE["recipe_calls"] == [] and "lowercase letters, digits and hyphens" in await page.js("document.querySelector('.ui-dialog [role=alert]').textContent")
+    await type_in(page, "input[aria-label='Recipe name']", "red-fox")
+    await page.js(f"{button('Add a variable', 'document.querySelector(\".rd-form\")')}.click()")
+    await type_in(page, "input[aria-label='Variable 1 name']", "colour")
+    await type_in(page, "input[aria-label='Variable 1 default']", "red")
+    await page.shot(f"recipe-dialog-{theme}-{w}x{h}")
+    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.until("document.querySelector('.rd-form') === null", "the dialog closed by Save")
+    method, path, body = STATE["recipe_calls"][-1]
+    results[f"{t}: Save posts the name, the description and the recipe with its variable"] = (method, path) == ("POST", "/api/media/recipes") and body["name"] == "red-fox" and body["recipe"]["template"] == "A fox of {{colour}}" and body["recipe"]["variables"] == [{"name": "colour", "description": "", "required": False, "default": "red"}] and body["recipe"]["tool"] == "create_image"
+    # Edit.
+    await page.js("document.querySelector('[aria-label=\"Edit flat-icon\"]').click()")
+    await page.until("!!document.querySelector('.rd-form')", "the edit dialog")
+    results[f"{t}: Edit opens the recipe's own values and the name is fixed"] = await page.js("document.querySelector('textarea[aria-label=\"Recipe prompt\"]').value") == ICON["template"] and await page.js("document.querySelector('input[aria-label=\"Recipe name\"]') === null")
+    await type_in(page, "textarea[aria-label='Recipe prompt']", "A flat icon of {{subject}}, no text")
+    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.until("document.querySelector('.rd-form') === null", "the edit dialog closed")
+    method, path, body = STATE["recipe_calls"][-1]
+    results[f"{t}: Save of an edit is a PUT of the changed recipe"] = (method, path) == ("PUT", "/api/media/recipes/flat-icon") and body["recipe"]["template"] == "A flat icon of {{subject}}, no text" and body["recipe"]["settings"] == {"size": "1024x1024", "n": 2}
+    # Delete asks first.
+    await page.js("document.querySelector('[aria-label=\"Delete flat-icon\"]').click()")
+    await page.until("!!document.querySelector('.ui-confirm')", "the question")
+    results[f"{t}: Delete asks, and nothing is sent until it is answered"] = STATE["recipe_calls"][-1][0] == "PUT"
+    await page.js(f"{button('Delete', 'document.querySelector(\".ui-confirm\")')}.click()")
+    await asyncio.sleep(0.5)
+    results[f"{t}: and then it is a DELETE of that recipe"] = STATE["recipe_calls"][-1][:2] == ("DELETE", "/api/media/recipes/flat-icon")
+    # Run opens the chat with /name in the composer.
+    await page.js("document.querySelector('[aria-label=\"Run flat-icon\"]').click()")
+    await page.until("document.querySelector('.cmd input')?.value === '/flat-icon '", "the composer with /flat-icon")
+    results[f"{t}: Run opens the chat with the slash command in the composer"] = True
+    results[f"{t}: nothing overflows sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+async def save_as_recipe_checks(env, results, theme):
+    page = env.page
+    t = f"{theme} save as recipe"
+    fresh()
+    await env.open(theme, ready=".bubble", **CFG)
+    await page.until("document.querySelectorAll('.artifact').length === 3", "three artifact cards")
+    names = await page.js("[...document.querySelectorAll('.artifact')].map(a => !![...a.querySelectorAll('.artifact-btn')].find(b => b.textContent.includes('Save as recipe')))")
+    results[f"{t}: a made picture and a made speech offer Save as recipe"] = names == [True, True, True]
+    await page.js("[...document.querySelector('.artifact').querySelectorAll('.artifact-btn')].find(b => b.textContent.includes('Save as recipe')).click()")
+    await page.until("!!document.querySelector('.rd-form')", "the recipe dialog")
+    results[f"{t}: it opens a recipe whose prompt is the one that made it and whose tool is the card's"] = await page.js("document.querySelector('textarea[aria-label=\"Recipe prompt\"]').value") == "a red fox at dusk" and "create_image" in await page.js("document.querySelector('.ui-dialog .dd-trigger[aria-label=\"Recipe tool\"]').textContent")
+    await type_in(page, "input[aria-label='Recipe name']", "fox-at-dusk")
+    await page.js("document.querySelector('.ui-dialog button.primary[type=submit]').click()")
+    await page.until("document.querySelector('.rd-form') === null", "the dialog closed")
+    method, path, body = STATE["recipe_calls"][-1]
+    results[f"{t}: Save posts it as a recipe of the owner"] = (method, path, body["name"], body["recipe"]["template"]) == ("POST", "/api/media/recipes", "fox-at-dusk", "a red fox at dusk")
+    audio = await page.js("[...document.querySelectorAll('.artifact')].findIndex(a => a.classList.contains('artifact--audio'))")
+    await page.js(f"[...document.querySelectorAll('.artifact')][{audio}].querySelector('.artifact-actions').querySelectorAll('.artifact-btn')[1].click()")
+    await page.until("!!document.querySelector('.rd-form')", "the audio recipe dialog")
+    results[f"{t}: a speech card opens a speech recipe"] = "create_audio" in await page.js("document.querySelector('.ui-dialog .dd-trigger[aria-label=\"Recipe tool\"]').textContent") and await page.js("document.querySelector('textarea[aria-label=\"Recipe prompt\"]').value") == "Hello there."
+
+
 async def main():
     results = {}
     async with Env("kagent-media", SHOTS) as env:
@@ -239,8 +432,12 @@ async def main():
                 if w == 1200:
                     await dialog_checks(env, results, theme)
                     await composer_checks(env, results, theme)
+                    await price_checks(env, results, theme)
+                    await save_as_recipe_checks(env, results, theme)
                 await defaults_checks(env, results, theme, w, h)
                 await cards_checks(env, results, theme, w, h)
+                await media_checks(env, results, theme, w, h)
+                await recipes_checks(env, results, theme, w, h)
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

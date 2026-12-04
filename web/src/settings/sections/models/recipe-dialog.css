@@ -1,0 +1,82 @@
+/* The recipe dialog (RecipeDialog.tsx, media.md section 8.5) and the Recipes card (RecipesCard.tsx). */
+.rd-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rd-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.rd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.rd-form > .rd-field input,
+.rd-form > .rd-field textarea {
+  width: 100%;
+  max-width: 560px;
+}
+.rd-field textarea {
+  min-height: 84px;
+  font-family: inherit;
+}
+.rd-vars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.rd-var {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rd-var input[type="text"] {
+  width: 140px;
+}
+.rd-req {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.rc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rim);
+}
+.rc-item:first-child {
+  border-top: 0;
+}
+.rc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.rc-name {
+  font-weight: 600;
+}
+.rc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.rc-template {
+  font-size: 12.5px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
