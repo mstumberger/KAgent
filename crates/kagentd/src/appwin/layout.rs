@@ -65,10 +65,21 @@ pub fn window_url(port: u16, query: &str, ticket: &str, hash: &str) -> String {
     url
 }
 
-/// Browser argv for the app window (pure, tested).
-pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool) -> Vec<String> {
+/// The flags `plans/resources.md` section 3.1 names for the app window, and nothing else
+/// (footprint.md section 8.4: what each does). `--disk-cache-size` is in bytes (20 MB).
+pub const MEMORY_FLAGS: [&str; 6] = [
+    "--renderer-process-limit=1",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-features=Translate,MediaRouter",
+    "--disk-cache-size=20000000",
+];
+
+/// Browser argv for the app window (pure, tested). `flags`: add the memory flags (`footprint.windowFlags`).
+pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool, flags: bool) -> Vec<String> {
     let (w, h) = if compact { COMPACT } else { FULL };
-    vec![
+    let mut out = vec![
         bin.to_string(),
         format!("--app={url}"),
         format!("--class={CLASS}"),
@@ -78,7 +89,11 @@ pub fn argv(bin: &str, profile: &Path, url: &str, compact: bool) -> Vec<String> 
         // Voice must start from the tray or a hotkey without a click in the page.
         "--autoplay-policy=no-user-gesture-required".into(),
         format!("--window-size={w},{h}"),
-    ]
+    ];
+    if flags {
+        out.extend(MEMORY_FLAGS.iter().map(|f| (*f).to_string()));
+    }
+    out
 }
 
 /// Where the window goes when its mode changes.

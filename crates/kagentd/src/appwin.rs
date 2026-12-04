@@ -14,6 +14,7 @@ pub(crate) mod closing;
 mod drag_x11;
 mod layout;
 pub mod lifecycle;
+pub mod profile;
 pub(crate) mod scope;
 pub mod ticket;
 
@@ -140,9 +141,9 @@ impl AppWindows {
     /// The command line that starts the window (pure apart from the ticket it makes; tested): the address
     /// carries a one-time ticket, never the token.
     pub fn command_line(&self, bin: &str, query: &str, hash: &str, under_systemd: bool, systemd_run: Option<&Path>) -> Vec<String> {
-        let profile = self.data.join("app-profile");
+        let profile = profile::path(&self.data);
         let url = window_url(self.port, query, &self.tickets.issue(std::time::Instant::now()), hash);
-        scope::in_own_scope(argv(bin, &profile, &url, query.contains("compact")), under_systemd, systemd_run)
+        scope::in_own_scope(argv(bin, &profile, &url, query.contains("compact"), self.policy().flags), under_systemd, systemd_run)
     }
 
     fn saved_path(&self) -> PathBuf {
@@ -257,8 +258,9 @@ impl AppWindows {
         let Some(bin) = Self::browser() else {
             return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
         };
-        let profile = self.data.join("app-profile");
+        let profile = profile::path(&self.data);
         let _ = std::fs::create_dir_all(&profile);
+        profile::migrate(&self.data);
         if let Err(e) = grant_mic(&profile, &format!("http://127.0.0.1:{}", self.port)) {
             tracing::warn!("could not pre-allow the microphone: {e}");
         }
