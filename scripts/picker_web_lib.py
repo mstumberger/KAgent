@@ -246,7 +246,7 @@ def local_settings(body):
 
 def run_row(r):
     """The row of GET /api/runs for a run."""
-    needs = r["state"] == "awaiting_approval" or any(t["state"] == "needs_owner" for t in r["tasks"]) or any(q["state"] == "escalated" for q in r.get("questions", []))
+    needs = r["state"] in ("awaiting_approval", "awaiting_checks") or any(t["state"] == "needs_owner" for t in r["tasks"]) or any(q["state"] == "escalated" for q in r.get("questions", []))
     return {"id": r["id"], "title": r["title"], "workflow": r["workflow"], "project": r["project"], "state": r["state"], "reason": r.get("reason", ""),
             "done": sum(t["state"] == "done" for t in r["tasks"]), "total": len(r["tasks"]), "needsOwner": needs, "ticket": r.get("ticket"), "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
 
@@ -270,7 +270,7 @@ def runs_route(method, path, body):
              "createdAt": "2026-11-28T11:00:00Z", "updatedAt": "2026-11-28T11:00:00Z"}
         RUNS[r["id"]] = r
         return 201, r
-    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan)|/tasks/([^/]+)/(decision|diff|continue|retry)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
+    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan|checks/approve)|/tasks/([^/]+)/(decision|diff|continue|retry)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
     if m:
         r = RUNS.get(m.group(1))
         if not r:
@@ -320,6 +320,14 @@ def runs_route(method, path, body):
                 if t["state"] == "parked":
                     t["state"], t["park"] = (t.get("park") or {}).get("stage", "implementing"), None
             r["state"] = "working"
+        elif what == "checks/approve":
+            # The owner approves exactly the commands the card showed (workflows.md section 16.3); the run then starts.
+            shown = sorted(p["hash"] for p in r.get("pendingChecks", []))
+            if r["state"] != "awaiting_checks":
+                return err(409, "conflict", "the run does not wait for check commands to be approved")
+            if sorted(set(body.get("hashes", []))) != shown:
+                return err(409, "conflict", "the commands changed: read the card again")
+            r.update(state="planning", pendingChecks=[])
         elif what == "stop":
             r["state"] = "stopped"
         elif what == "pause":

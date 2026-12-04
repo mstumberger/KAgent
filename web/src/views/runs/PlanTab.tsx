@@ -6,6 +6,7 @@ import { errorMessage, runsApi, type Choice, type Run, type Task, type TaskEdit 
 import { StatusDot } from "./Tree";
 import { noUsage, parkLine, taskDot, taskWord, usageLine, workerOfTask } from "./model";
 import { Attempts, UsageLine } from "./Usage";
+import { CheckResults } from "./Checks";
 
 interface Props {
   run: Run;
@@ -214,7 +215,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
               return (
                 <tr key={t.id} data-task={t.id}>
                   <td><span className="rn-id">{t.id}</span> {t.title}</td>
-                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /></td>
+                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
                   <td>{worker ? <button type="button" className="rn-link" onClick={() => onOpenWorker(worker, `${t.id}`)}>Open worker</button> : ""}</td>
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>

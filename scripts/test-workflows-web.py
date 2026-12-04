@@ -10,6 +10,7 @@ Nothing real is touched: the definitions, the tasks and the daemon are the mock'
 import asyncio, copy, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
+from workflows_checks_web import checks_checks
 
 HASH = "&view=settings&section=workflows"
 NOW = "2026-11-30T10:00:00Z"
@@ -42,7 +43,7 @@ def fresh():
 
 
 def rows():
-    return [{"name": n, "description": d["description"], "shipped": sh, "steps": d["steps"], "schedule": S["schedules"].get(n)} for n, (d, sh) in S["defs"].items()]
+    return [{"name": n, "description": d["description"], "shipped": sh, "steps": d["steps"], "checks": d.get("checks", []), "schedule": S["schedules"].get(n)} for n, (d, sh) in S["defs"].items()]
 
 
 def err(status, code, message):
@@ -318,8 +319,9 @@ async def main():
             await schedule_checks(env, results, theme)
             await narrow_checks(env, results, theme)
             await tasks_checks(env, results, theme)
+            await checks_checks(env, results, theme, S, fresh, put, click, pick, HASH)
         # The browser logs the two refusals of the daemon that the suite provokes on purpose (status 400 of a Save); nothing else may be logged.
-        errors = [e for e in env.page.errors if not ("status of 400" in e and "/api/workflows/plan-implement-review-copy" in e)]
+        errors = [e for e in env.page.errors if not ("status of 400" in e and ("/api/workflows/plan-implement-review-copy" in e or "/api/workflows/nightly-check" in e))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

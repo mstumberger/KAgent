@@ -2,7 +2,7 @@
 import { api, ApiError } from "../../api";
 import type { Diff } from "../../components/diff/model";
 
-export type RunState = "planning" | "awaiting_approval" | "working" | "paused" | "parked" | "done" | "stopped" | "failed";
+export type RunState = "planning" | "awaiting_approval" | "awaiting_checks" | "working" | "paused" | "parked" | "done" | "stopped" | "failed";
 export type TaskState = "waiting" | "blocked" | "implementing" | "in_review" | "changes" | "parked" | "needs_owner" | "done" | "dropped" | "failed" | "stopped";
 export type Choice = "more_round" | "accept" | "drop";
 
@@ -30,11 +30,46 @@ export interface Finding {
   why: string;
 }
 
+export type CheckOutcome = "passed" | "failed" | "timed_out" | "signalled" | "cancelled" | "refused" | "not_approved" | "error";
+
+/** A check KAgent ran itself after a round (workflows.md section 16.5). `head` and `tail` were printed by the project's code: text only. */
+export interface CheckResult {
+  name: string;
+  argv: string[];
+  cwd: string | null;
+  required: boolean;
+  outcome: CheckOutcome;
+  exitCode: number | null;
+  signal: number | null;
+  seconds: number;
+  commit: string | null;
+  dirty: boolean;
+  head: string;
+  tail: string;
+  bytes: number;
+  truncated: boolean;
+  scriptsChanged: string[];
+  reason: string;
+}
+
+/** A check command that waits for the owner's approval for the run's project (workflows.md section 16.3). */
+export interface PendingCheck {
+  name: string;
+  argv: string[];
+  cwd: string | null;
+  timeout: number;
+  env: string[];
+  required: boolean;
+  hash: string;
+  files: string[];
+}
+
 export interface Round {
   round: number;
   report: string;
   verdict: "pass" | "changes" | null;
   findings: Finding[];
+  checks?: CheckResult[];
 }
 
 export interface ProgressStep {
@@ -77,6 +112,7 @@ export interface Attempt {
   transient: boolean;
   reason: string;
   usage: Totals;
+  checks?: { round: number; name: string; outcome: CheckOutcome }[];
 }
 
 /** Why a task waits for a usage limit to reset (workflows.md section 13.2). */
@@ -116,6 +152,8 @@ export interface StackEntry {
   verified: string;
   notVerified: string;
   alsoDepends: string[];
+  /** The checks KAgent ran itself on the task's last round with checks. */
+  engineChecks?: { run: number; passed: number; failed: number; commit: string; lines: { name: string; required: boolean; outcome: CheckOutcome }[] } | null;
 }
 
 export interface Task {
@@ -178,7 +216,7 @@ export interface Step {
 /** `GET /api/runs/:id`. */
 export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   goal: string;
-  definition: { name: string; description: string; steps: Step[] };
+  definition: { name: string; description: string; steps: Step[]; checks?: { name: string; argv: string[] }[] };
   originSession: string | null;
   runSession: string;
   planSummary: string;
@@ -193,6 +231,7 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   stack?: StackEntry[];
   usage?: Totals;
   plannerUsage?: Totals;
+  pendingChecks?: PendingCheck[];
 }
 
 export interface WorkflowInfo {
@@ -230,6 +269,7 @@ export const runsApi = {
   retry: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/retry`, {}),
   continueTask: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/continue`, {}),
   cleanup: (id: string) => api.post<{ removed: { task: string; path: string }[]; kept: { task: string; path: string; why: string }[] }>(`/api/runs/${enc(id)}/worktrees/cleanup`, {}),
+  approveChecks: (id: string, hashes: string[]) => api.post<Run>(`/api/runs/${enc(id)}/checks/approve`, { hashes }),
   decide: (id: string, task: string, choice: Choice) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/decision`, { choice }),
   answer: (id: string, qid: string, text: string) => api.post<Run>(`/api/runs/${enc(id)}/questions/${enc(qid)}/answer`, { text }),
   diff: (id: string, task: string) => api.get<{ project: string; from: string; files: string[]; diff: Diff }>(`/api/runs/${enc(id)}/tasks/${enc(task)}/diff`),

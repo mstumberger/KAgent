@@ -12,13 +12,14 @@ import { workflowsApi, type Definition, type Invalid, type Listed, type Row } fr
 import DefinitionForm from "../workflows/DefinitionForm";
 import ScheduleCard from "../workflows/ScheduleCard";
 import StepsTable from "../workflows/StepsTable";
+import { Approvals, ChecksTable } from "../workflows/Checks";
 import "../workflows/workflows.css";
 
 type Item = { key: string; workflow?: Row; broken?: Invalid };
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const blank = (): Definition => ({ name: "", description: "", steps: [{ id: "plan", role: "planner", worker: { kind: "subagent", profile: "planner" }, gate: "owner" }, { id: "build", role: "implementer", for_each: "task", parallel: 1, worker: { kind: "subagent", profile: "implementer" } }, { id: "review", role: "reviewer", for_each: "task", worker: { kind: "subagent", profile: "reviewer" }, on_changes: { back_to: "build", max_rounds: 3, then: "owner" } }, { id: "wrap", role: "orchestrator", do: "summary" }] });
-const definitionOf = (r: Row): Definition => ({ name: r.name, description: r.description, steps: r.steps });
+const definitionOf = (r: Row): Definition => ({ name: r.name, description: r.description, steps: r.steps, checks: r.checks ?? [] });
 
 export default function Workflows({ title, description }: SectionProps) {
   const { report } = useSettingPatch();
@@ -158,6 +159,7 @@ export default function Workflows({ title, description }: SectionProps) {
         <p>{w.description}</p>
         {w.shipped && <p className="hint">A shipped workflow is read-only. Duplicate it to make your own and change that.</p>}
         <StepsTable steps={w.steps} />
+        <ChecksTable checks={w.checks ?? []} />
         <div className="row">
           <button disabled={working} onClick={() => void duplicate(w.name)}>
             Duplicate
@@ -239,6 +241,7 @@ export default function Workflows({ title, description }: SectionProps) {
           {loadError}
         </p>
       )}
+      <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
       {confirmDelete && (
         <Confirm
           body={confirmDelete.workflow ? `The file ${confirmDelete.workflow.name}.yaml is deleted${confirmDelete.workflow.schedule ? ", and its schedule with it" : ""}. Runs that started from it go on.` : `The file ${confirmDelete.broken?.file} is deleted.`}

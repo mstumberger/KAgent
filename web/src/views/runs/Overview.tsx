@@ -5,6 +5,7 @@ import type { Run } from "./api";
 import { runsApi, errorMessage } from "./api";
 import { activeStep, runWord, when } from "./model";
 import Stack from "./Stack";
+import { ChecksCard } from "./Checks";
 import { UsageLine } from "./Usage";
 
 export default function Overview({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
@@ -24,10 +25,11 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
   const live = run.state === "planning" || run.state === "working";
   return (
     <div className="rn-overview">
+      <ChecksCard run={run} onError={onError} onChanged={onChanged} />
       <div className="rn-actions">
         {live && <button type="button" onClick={() => act(() => runsApi.pause(run.id))}>Pause</button>}
         {(run.state === "paused" || run.state === "parked") && <button type="button" className="primary" onClick={() => act(() => runsApi.resume(run.id))}>{run.state === "parked" ? "Continue now" : "Continue"}</button>}
-        {!(run.state === "done" || run.state === "failed" || run.state === "stopped") && (
+        {!(run.state === "done" || run.state === "failed" || run.state === "stopped" || run.state === "awaiting_checks") && (
           <button type="button" className="danger" onClick={() => act(() => runsApi.stop(run.id))}>Stop run</button>
         )}
       </div>

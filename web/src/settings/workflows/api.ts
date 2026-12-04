@@ -25,10 +25,34 @@ export interface Step {
   isolation?: string | null;
 }
 
+/** A check command the engine runs after each implementer round (workflows.md section 16.2), as the daemon writes it. */
+export interface CheckCommand {
+  name: string;
+  argv: string[];
+  cwd?: string | null;
+  timeout?: number;
+  required?: boolean;
+  env?: string[];
+}
+
 export interface Definition {
   name: string;
   description: string;
   steps: Step[];
+  checks?: CheckCommand[];
+}
+
+/** The owner's approval of one exact command for one project (workflows.md section 16.3). */
+export interface CheckApproval {
+  id: string;
+  project: string;
+  name: string;
+  argv: string[];
+  cwd: string | null;
+  timeout: number;
+  env: string[];
+  files: { path: string; sha256: string }[];
+  approvedAt: string;
 }
 
 export interface RunLine {
@@ -57,6 +81,7 @@ export interface Row {
   description: string;
   shipped: boolean;
   steps: Step[];
+  checks?: CheckCommand[];
   schedule: Schedule | null;
 }
 
@@ -93,6 +118,8 @@ export const workflowsApi = {
   remove: (name: string) => api.del<unknown>(`/api/workflows/${enc(name)}`),
   putSchedule: (name: string, body: ScheduleBody) => api.put<{ schedule: Schedule }>(`/api/workflows/${enc(name)}/schedule`, body),
   removeSchedule: (name: string) => api.del<unknown>(`/api/workflows/${enc(name)}/schedule`),
+  approvals: () => api.get<{ approvals: CheckApproval[] }>("/api/checks/approvals"),
+  revokeApproval: (id: string) => api.del<unknown>(`/api/checks/approvals/${enc(id)}`),
 };
 
 export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -137,6 +164,12 @@ export function freeRoles(steps: Step[]): Role[] {
 export function insertAt(steps: Step[], role: Role): number {
   const i = steps.findIndex((s) => ORDER[s.role] > ORDER[role]);
   return i < 0 ? steps.length : i;
+}
+
+/** A check number in a daemon sentence (`checks[1].argv...`), -1 for the list (`checks: at most 8`), null when it is not about checks. */
+export function checkOfError(message: string): number | null {
+  const m = /^checks(?:\[(\d+)\])?/.exec(message);
+  return m ? (m[1] === undefined ? -1 : Number(m[1])) : null;
 }
 
 /** A step number in a daemon sentence (`steps[2].on_changes...`), or -1 when it names none. */

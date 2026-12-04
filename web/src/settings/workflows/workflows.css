@@ -25,3 +25,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 @media (max-width: 700px) {
   .wf-step-fields { grid-template-columns: 1fr; }
 }
+/* Checks (workflows.md section 16): the form's card and the approvals list. */
+.wf-checks { display: flex; flex-direction: column; gap: 10px; }
+.wf-checks h4 { margin: 0; }
+.wf-check textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); }
+.wf-approvals { margin-top: 18px; }
+.wf-approval-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wf-approval-list li { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.wf-approval-list code { overflow-wrap: anywhere; max-width: 100%; }
