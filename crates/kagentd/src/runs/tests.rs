@@ -209,6 +209,7 @@ pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         pending_checks: Vec::new(),
         raised: Default::default(),
         over: Vec::new(),
+        warned: Vec::new(),
         created_at: now,
         updated_at: now,
     }

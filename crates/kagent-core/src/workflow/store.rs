@@ -104,6 +104,7 @@ mod tests {
             pending_checks: Vec::new(),
             raised: Default::default(),
             over: Vec::new(),
+            warned: Vec::new(),
             created_at: now,
             updated_at: now,
         }
