@@ -19,6 +19,9 @@ pub const WAKE_AFTER_SECS: i64 = 60;
 pub const LATE_MINUTES: i64 = 30;
 /// What a task parked with no reset time says (the run page shows "parked until you continue").
 pub const NO_RESET_LINE: &str = "parked: usage limit, no reset time known; press Continue when the limit is over";
+/// What a worker is told after the owner raised its budget, or continued it after a stall.
+pub const BUDGET_LINE: &str = "The owner raised your budget. Continue the task you were working on.";
+pub const STALL_LINE: &str = "The owner continued the task after it stalled: it was making no progress. Continue the task you were working on, and change what you do if what you did was not working.";
 /// What the resumed worker is told.
 pub const RESET_LINE: &str = "Your usage limit has reset. Continue the task you were working on.";
 
@@ -58,7 +61,7 @@ impl Engine {
             }
             // No reset time: parked all the same, with no wake time; only Continue (or Stop, Drop) moves it (section 13.2).
             t.parks += 1;
-            t.park = Some(Park { reason: hit.said.clone(), until: hit.until, since: now, stage: t.state, auto });
+            t.park = Some(Park { reason: hit.said.clone(), until: hit.until, since: now, stage: t.state, auto, hold: None });
             t.state = TaskState::Parked;
             Some(Some((t.title.clone(), hit.until)))
         });
@@ -129,8 +132,13 @@ impl Engine {
             .modify_if(id, cancel, |run| {
                 let mut n = 0;
                 for t in run.tasks.iter_mut().filter(|t| t.state == TaskState::Parked && ids.contains(&t.id)) {
-                    t.state = t.park.take().map_or(TaskState::Implementing, |p| p.stage);
-                    t.after_limit = true;
+                    let park = t.park.take();
+                    // A task that waited for the owner at a hold is told so, not that a limit reset (workflows.md section 17.6).
+                    match park.as_ref().and_then(|p| p.hold.as_ref()) {
+                        Some(h) => t.resume_line = Some(if h.kind == super::budget::HoldKind::Stall { STALL_LINE.to_string() } else { BUDGET_LINE.to_string() }),
+                        None => t.after_limit = true,
+                    }
+                    t.state = park.map_or(TaskState::Implementing, |p| p.stage);
                     n += 1;
                 }
                 if n > 0 && run.state == RunState::Parked {
@@ -159,9 +167,11 @@ impl Engine {
                 return;
             }
             run.state = RunState::Parked;
-            run.reason = match run.earliest_park() {
-                Some(t) => format!("a usage limit: continues at {}", when(t, now)),
-                None => "a usage limit: no reset time known; press Continue".into(),
+            let hold = run.tasks.iter().find_map(|t| t.park.as_ref().filter(|_| t.state == TaskState::Parked).and_then(|p| p.hold.clone()));
+            run.reason = match (run.earliest_park(), hold) {
+                (Some(t), _) => format!("a usage limit: continues at {}", when(t, now)),
+                (None, Some(h)) => format!("waiting for you: {}", h.reason()),
+                (None, None) => "a usage limit: no reset time known; press Continue".into(),
             };
         });
     }
@@ -173,7 +183,12 @@ impl Engine {
         if !matches!(run.state, RunState::Working | RunState::Parked) {
             return Err(EngineError::Conflict(format!("the run is {}: continue it first", run.state.word())));
         }
-        let ids: Vec<String> = run.tasks.iter().filter(|t| t.state == TaskState::Parked && only.is_none_or(|o| o == t.id)).map(|t| t.id.clone()).collect();
+        // A task that waits at a budget is not continued: raising it, another model or stopping are the owner's choices (section 17.6).
+        let at_budget = |t: &super::model::Task| t.park.as_ref().and_then(|p| p.hold.as_ref()).is_some_and(|h| h.kind == super::budget::HoldKind::Budget);
+        if let Some(t) = only.and_then(|o| run.task(o)).filter(|t| t.state == TaskState::Parked && at_budget(t)) {
+            return Err(EngineError::Conflict(format!("task {} stopped at its budget: raise the budget, pick another model, or stop it", t.id)));
+        }
+        let ids: Vec<String> = run.tasks.iter().filter(|t| t.state == TaskState::Parked && !at_budget(t) && only.is_none_or(|o| o == t.id)).map(|t| t.id.clone()).collect();
         if ids.is_empty() {
             return Err(EngineError::Conflict(match only {
                 Some(t) => format!("task {t} is not parked"),

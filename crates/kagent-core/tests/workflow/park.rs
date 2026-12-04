@@ -17,8 +17,8 @@ const PAR2: &str = "name: par2\ndescription: d\nsteps:\n  - id: plan\n    role: 
 
 /// The route book as a test plays it: a request that failed on a quota with no entry left is a limit with the reset set here.
 #[derive(Default)]
-struct FakeRoutes {
-    until: Mutex<Option<chrono::DateTime<chrono::Utc>>>,
+pub struct FakeRoutes {
+    pub until: Mutex<Option<chrono::DateTime<chrono::Utc>>>,
     seen: Mutex<HashMap<String, LimitSeen>>,
 }
 

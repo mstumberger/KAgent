@@ -2,6 +2,7 @@
 //! that runs a run with KAgent's own subagents.
 
 pub mod attempts;
+pub mod budget;
 pub mod checks;
 mod coder;
 mod count;
@@ -9,6 +10,9 @@ mod control;
 pub mod definition;
 pub mod emit;
 mod drive;
+mod gate;
+mod hold;
+mod stall;
 pub mod engine;
 mod git;
 mod gitrun;

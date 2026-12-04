@@ -53,6 +53,11 @@ impl Engine {
                         self.end_run(id, RunState::Failed, &format!("the planner ran into a usage limit: {}", hit.said), &cancel);
                         return;
                     }
+                    // The same for a budget (workflows.md section 17.3).
+                    Err(Stop::Budget(hold)) => {
+                        self.end_run(id, RunState::Failed, &format!("the planner {}", hold.stopped_line()), &cancel);
+                        return;
+                    }
                 },
                 RunState::Working | RunState::Parked => {
                     self.work_phase(id, &cancel).await;
@@ -118,7 +123,8 @@ impl Engine {
                 break;
             }
             self.block_dependents(id, cancel);
-            let next_wake = self.wake_due(id, cancel);
+            // The one timer of the run: the next wake-up of a parked task and the next moment a coder's minutes could run out (17.4).
+            let next_wake = [self.wake_due(id, cancel), self.watch_due(id)].into_iter().flatten().min();
             let run = cell.run.lock().unwrap().clone();
             if !matches!(run.state, RunState::Working | RunState::Parked) {
                 break;
@@ -298,7 +304,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {
