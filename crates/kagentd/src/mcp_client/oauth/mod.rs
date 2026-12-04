@@ -1,0 +1,256 @@
+//! The sign-in of a server at an address (mcp-client.md section 9, C2d): discovery, the owner's yes for another origin, registration,
+//! the attempt with PKCE and a one-time loopback listener, and the tokens. Every token lives in the sign-in store (`Vault`: the keyring,
+//! or `<config>/mcp-oauth.secret`), never in `mcp.json`, a view, a log or an error.
+
+pub mod canon;
+pub mod discover;
+pub mod fetch;
+#[cfg(test)]
+pub(crate) mod fake_as;
+#[cfg(test)]
+mod tests_discover;
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex as AsyncMutex;
+
+/// Where the sign-in records are kept: one JSON text for every server.
+#[async_trait]
+pub trait Vault: Send + Sync {
+    async fn get(&self) -> Result<Option<String>, String>;
+    /// An empty text forgets the whole.
+    async fn set(&self, text: &str) -> Result<(), String>;
+}
+
+#[async_trait]
+impl Vault for crate::secrets::TokenStore {
+    async fn get(&self) -> Result<Option<String>, String> {
+        crate::secrets::TokenStore::get(self).await.map_err(|_| "the sign-in store could not be read".to_string())
+    }
+    async fn set(&self, text: &str) -> Result<(), String> {
+        let done = if text.is_empty() { self.clear().await } else { crate::secrets::TokenStore::set(self, text).await };
+        done.map_err(|_| "the sign-in store could not be written".to_string())
+    }
+}
+
+/// What a sign-in used of the authorization server (9.4): not secret, kept so a renewal needs no discovery.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Meta {
+    pub issuer: String,
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    #[serde(default)]
+    pub registration_endpoint: Option<String>,
+    #[serde(default)]
+    pub revocation_endpoint: Option<String>,
+    /// The canonical URI of the server (9.6).
+    pub resource: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// `2025-06-18` (protected resource metadata) or `2025-03-26` (the base URL).
+    pub version: String,
+}
+
+/// The client KAgent is at the authorization server.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClientReg {
+    pub id: String,
+    #[serde(default)]
+    pub secret: Option<String>,
+    /// Typed by the owner (kept until the server is removed), or registered for one attempt.
+    #[serde(default)]
+    pub by_hand: bool,
+    /// A hand client's fixed redirect (9.5).
+    #[serde(default)]
+    pub redirect: Option<String>,
+}
+
+impl std::fmt::Debug for ClientReg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ClientReg {{ id: {:?}, secret: {}, by_hand: {}, redirect: {:?} }}", self.id, if self.secret.is_some() { "<set>" } else { "none" }, self.by_hand, self.redirect)
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Tokens {
+    pub access: String,
+    #[serde(default)]
+    pub refresh: Option<String>,
+    /// Unix seconds; none: unknown (used until a 401).
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+impl std::fmt::Debug for Tokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Tokens {{ access: <set>, refresh: {}, expires_at: {:?} }}", if self.refresh.is_some() { "<set>" } else { "none" }, self.expires_at)
+    }
+}
+
+/// One server's sign-in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Record {
+    /// The origin of the server the approvals were given for; another origin forgets them.
+    #[serde(default)]
+    pub mcp_origin: String,
+    /// The origins the owner said yes to for this server (9.4 step 5).
+    #[serde(default)]
+    pub approved: Vec<String>,
+    /// The owner's "on my network" for the approved origins that are not the server's own.
+    #[serde(default)]
+    pub auth_local: bool,
+    #[serde(default)]
+    pub meta: Option<Meta>,
+    #[serde(default)]
+    pub client: Option<ClientReg>,
+    #[serde(default)]
+    pub tokens: Option<Tokens>,
+    /// A renewal was refused: "sign in again".
+    #[serde(default)]
+    pub again: bool,
+}
+
+impl Record {
+    fn secrets(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(t) = &self.tokens {
+            out.push(t.access.clone());
+            out.extend(t.refresh.clone());
+        }
+        if let Some(c) = &self.client {
+            out.extend(c.secret.clone());
+        }
+        out
+    }
+}
+
+pub type Records = BTreeMap<String, Record>;
+
+/// The sign-in state of the module: the store (read once, then kept), and every secret of it for the redactor.
+pub struct OAuth {
+    vault: Arc<dyn Vault>,
+    /// The test seam `KAGENT_FAKE_OAUTH_HTTP` (debug builds only): plain http to a loopback sign-in server.
+    http_loopback: AtomicBool,
+    store: AsyncMutex<Option<Records>>,
+    values: Mutex<Vec<String>>,
+}
+
+impl OAuth {
+    pub fn new(vault: Arc<dyn Vault>, http_loopback: bool) -> Self {
+        Self { vault, http_loopback: AtomicBool::new(http_loopback), store: AsyncMutex::new(None), values: Mutex::new(Vec::new()) }
+    }
+
+    pub fn http_loopback(&self) -> bool {
+        self.http_loopback.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub fn set_http_loopback(&self, on: bool) {
+        self.http_loopback.store(on, Ordering::Relaxed);
+    }
+
+    async fn load(&self, slot: &mut Option<Records>) -> Result<(), String> {
+        if slot.is_none() {
+            let text = self.vault.get().await?;
+            let records: Records = match text {
+                None => Records::new(),
+                Some(t) => serde_json::from_str(&t).map_err(|_| "the sign-in store does not parse".to_string())?,
+            };
+            self.remember(&records);
+            *slot = Some(records);
+        }
+        Ok(())
+    }
+
+    fn remember(&self, records: &Records) {
+        let mut found: Vec<String> = records.values().flat_map(Record::secrets).filter(|v| v.len() >= 4).collect();
+        found.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        found.dedup();
+        *self.values.lock().unwrap() = found;
+    }
+
+    /// Every token, refresh token and client secret: for the redactor.
+    pub fn secret_values(&self) -> Vec<String> {
+        self.values.lock().unwrap().clone()
+    }
+
+    /// The record of a server (a default one when there is none).
+    pub async fn read(&self, name: &str) -> Result<Record, String> {
+        let mut slot = self.store.lock().await;
+        self.load(&mut slot).await?;
+        Ok(slot.as_ref().and_then(|r| r.get(name).cloned()).unwrap_or_default())
+    }
+
+    /// Change a server's record and write the whole store, one change at a time.
+    pub async fn update<R>(&self, name: &str, f: impl FnOnce(&mut Record) -> R) -> Result<R, String> {
+        let mut slot = self.store.lock().await;
+        self.load(&mut slot).await?;
+        let mut records = slot.clone().unwrap_or_default();
+        let mut record = records.get(name).cloned().unwrap_or_default();
+        let out = f(&mut record);
+        if record == Record::default() {
+            records.remove(name);
+        } else {
+            records.insert(name.to_string(), record);
+        }
+        let text = if records.is_empty() { String::new() } else { serde_json::to_string(&records).unwrap_or_default() };
+        self.vault.set(&text).await?;
+        self.remember(&records);
+        *slot = Some(records);
+        Ok(out)
+    }
+
+    /// Forget a server's record (Remove).
+    pub async fn forget(&self, name: &str) -> Result<(), String> {
+        self.update(name, |r| *r = Record::default()).await
+    }
+}
+
+/// A vault in memory, for the tests.
+#[cfg(test)]
+#[derive(Default)]
+pub struct MemVault(pub Mutex<Option<String>>);
+
+#[cfg(test)]
+#[async_trait]
+impl Vault for MemVault {
+    async fn get(&self) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+    async fn set(&self, text: &str) -> Result<(), String> {
+        *self.0.lock().unwrap() = (!text.is_empty()).then(|| text.to_string());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_store_keeps_records_apart_writes_through_the_file_private_and_forgets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp-oauth.secret");
+        let o = OAuth::new(Arc::new(crate::secrets::TokenStore::File(path.clone())), false);
+        assert_eq!(o.read("a").await.unwrap(), Record::default());
+        o.update("a", |r| r.tokens = Some(Tokens { access: "acc-1111".into(), refresh: Some("ref-2222".into()), expires_at: Some(5) })).await.unwrap();
+        o.update("b", |r| r.approved = vec!["https://auth.example".into()]).await.unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(o.secret_values(), ["acc-1111", "ref-2222"]);
+        let again = OAuth::new(Arc::new(crate::secrets::TokenStore::File(path.clone())), false);
+        assert_eq!(again.read("a").await.unwrap().tokens.unwrap().access, "acc-1111", "read back from the file");
+        assert!(!format!("{:?}", again.read("a").await.unwrap()).contains("acc-1111"), "Debug never prints a token");
+        again.forget("a").await.unwrap();
+        again.forget("b").await.unwrap();
+        assert!(!path.exists(), "an empty store is no file");
+    }
+}

@@ -474,6 +474,8 @@ async fn run() -> anyhow::Result<()> {
                 None => text.to_string(),
             })),
             admit: Arc::new(mcp_client::address::Guarded::new(Arc::new(web::guard::SystemResolver))),
+            oauth_vault: Arc::new(secrets::TokenStore::slot(&paths.config, secrets::MCP_OAUTH)),
+            oauth_http_loopback: seams::seam("KAGENT_FAKE_OAUTH_HTTP").is_some(),
             limits: Default::default(),
         })
     };

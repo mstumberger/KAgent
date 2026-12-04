@@ -8,6 +8,9 @@ pub mod http;
 pub mod http_remote;
 mod http_stream;
 pub mod http_wire;
+// Wired to the routes with the page (mcp-client.md section 9.11); until then the tests use it.
+#[allow(dead_code)]
+pub mod oauth;
 pub mod ops;
 pub mod paste;
 pub mod process;
@@ -99,6 +102,10 @@ pub struct Deps {
     pub redact: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
     /// The rules about where a server at an address may be reached (`connect::Open` has none).
     pub admit: Arc<dyn http_wire::Admit>,
+    /// Where the sign-in tokens are kept (section 9.8): the keyring, or `<config>/mcp-oauth.secret`.
+    pub oauth_vault: Arc<dyn oauth::Vault>,
+    /// The test seam `KAGENT_FAKE_OAUTH_HTTP`: plain http to a loopback sign-in server (debug builds only, section 9.3).
+    pub oauth_http_loopback: bool,
     pub limits: Limits,
 }
 
@@ -165,6 +172,8 @@ pub struct Mcp {
     pub(crate) servers: Mutex<HashMap<String, Arc<Server>>>,
     /// Every value of the secret file (and the token part of a header value): removed from every text that leaves this module.
     secret_values: Mutex<Vec<String>>,
+    /// The sign-in of servers at an address (section 9).
+    pub(crate) oauth: oauth::OAuth,
 }
 
 /// The hash the owner's acceptance of a tool is made against.
@@ -184,7 +193,8 @@ impl Mcp {
             Ok(cfg) => (cfg, None),
             Err(e) => (McpConfig::default(), Some(e)),
         };
-        let mcp = Arc::new(Self { deps, cfg: Mutex::new(cfg), load_error: Mutex::new(error), servers: Mutex::new(HashMap::new()), secret_values: Mutex::new(Vec::new()) });
+        let oauth = oauth::OAuth::new(deps.oauth_vault.clone(), deps.oauth_http_loopback);
+        let mcp = Arc::new(Self { deps, cfg: Mutex::new(cfg), load_error: Mutex::new(error), servers: Mutex::new(HashMap::new()), secret_values: Mutex::new(Vec::new()), oauth });
         mcp.refresh_secrets();
         let names: Vec<String> = mcp.cfg.lock().unwrap().servers.iter().map(|s| s.name.clone()).collect();
         for name in names {
@@ -270,6 +280,11 @@ impl Mcp {
         for value in self.secret_values.lock().unwrap().iter() {
             if out.contains(value.as_str()) {
                 out = out.replace(value.as_str(), "<redacted: MCP secret>");
+            }
+        }
+        for value in self.oauth.secret_values() {
+            if out.contains(value.as_str()) {
+                out = out.replace(value.as_str(), "<redacted: MCP sign-in token>");
             }
         }
         out

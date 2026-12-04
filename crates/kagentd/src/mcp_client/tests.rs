@@ -51,6 +51,8 @@ pub(crate) fn rig_full(servers: Vec<ServerConfig>, limits: Limits, daemon_env: V
         master: Arc::new(|| true),
         redact: None,
         admit,
+        oauth_vault: Arc::new(super::oauth::MemVault::default()),
+        oauth_http_loopback: true,
         limits,
     });
     Rig { _dir: dir, mcp, events }
