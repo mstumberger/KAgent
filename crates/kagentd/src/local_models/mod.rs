@@ -171,10 +171,14 @@ impl LocalModels {
         Arc::new(Self { hub: hub::Hub::new(&dirs.config), external: hub::Hub::github(&dirs.config), done_hook: Mutex::new(None), downloads: Mutex::new(Default::default()), llama: Default::default(), server: Mutex::new(None), measuring: Mutex::new(Default::default()), dirs, providers, settings, events, list: fit::shipped(), base_override: None, hardware: Hardware::Probe, disk: Disk::Probe, pulls: Mutex::new(Pulls::default()) })
     }
 
-    /// Ollama's address: the Ollama provider's, else the default.
+    /// Ollama's address: the Ollama provider's, else the default. The debug-only seam `KAGENT_FAKE_OLLAMA` (a base URL) beats both, so a
+    /// test daemon never probes the real Ollama of the machine (`seams.rs`; in a release build the variable is ignored).
     pub fn base(&self) -> String {
         if let Some(b) = &self.base_override {
             return b.clone();
+        }
+        if let Some(b) = crate::seams::seam("KAGENT_FAKE_OLLAMA") {
+            return ollama::clean_base(&b);
         }
         match self.ollama_provider() {
             Some(p) => ollama::clean_base(&p.api.base_url),
