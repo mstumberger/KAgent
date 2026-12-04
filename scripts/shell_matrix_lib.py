@@ -3,7 +3,7 @@ with the facts measured in the page. Used by shell-matrix.py (screenshots and th
 import asyncio, json, os
 import picker_web_lib as lib
 
-SIZES = [(1920, 1080), (1200, 820), (700, 500)]
+SIZES = [(2560, 1440), (1920, 1080), (1200, 820), (700, 500)]
 WIDGET = (340, 460)
 KA = "/home/me/code/kagent"
 
@@ -45,7 +45,7 @@ def data():
                 projects=[{"path": KA, "name": "kagent", "agentsMd": True}])
 
 
-# Measured in the page at its current size: a list of {kind, at, detail}. Kinds are the six findings of shell.md section 3.
+# Measured in the page at its current size: a list of {kind, at, detail}. Kinds are the seven findings of shell.md section 3.
 MEASURE = r"""(() => {
   const out = [], seen = new Set();
   const vw = innerWidth, de = document.documentElement;
@@ -78,6 +78,15 @@ MEASURE = r"""(() => {
     for (const axis of ['y', 'x']) {
       if (!scrolls(el, axis)) continue;
       for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) if (scrolls(n, axis) && n !== document.body) { add('nested-scroll', el, `${axis} scroller in ${name(n)}`); break; }
+    }
+  }
+  // A column that stretches: on a very wide window a paragraph, a list item or a text field is not wider than a line can be read
+  // (1000 px). Code and tables scroll inside their card and are not counted; neither is a heading, which only names its card.
+  if (vw >= 2000) {
+    for (const el of document.querySelectorAll('main p, main li, main textarea, main input[type=text], main input[type=search], main input:not([type])')) {
+      if (!shown(el) || el.closest('pre, table, .scroll-x, .sr-only')) continue;
+      const w = el.getBoundingClientRect().width;
+      if (w > 1000) add('stretch', el, `${Math.round(w)} px wide: a line this long is not read, cap it`);
     }
   }
   // The main column: how much of the area beside the sidebar the content of the page uses.
