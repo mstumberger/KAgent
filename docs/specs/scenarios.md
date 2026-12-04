@@ -1497,6 +1497,25 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    keeps or reads a comparison.
 9. The scorecard counts each candidate as a task of its worker, marked as a comparison; the Brain's scorecard text leaves those rows out.
 10. The owner (not verified by the agent: no real model, no real coder): compare two real models on one small real task and judge the diffs blind first.
+## HH9 The engine's checks run in a sandbox (workflows.md section 23)
+
+1. Settings -> Workflows, Sandbox card: "Available: bubblewrap <version>" on a machine where `bwrap` passes the probe, or "Not available: <reason>" (not
+   installed, the probe's words); the plain sentences of what it protects and what it does not.
+2. A project without approvals is Sandboxed: its first run's card says "Runs in a sandbox without network, no folder of yours granted" per command.
+   A project with approvals from before H9 says "approved before the sandbox existed" and runs its checks as before, unsandboxed.
+3. The owner types `~/.cargo` and `~/.rustup` as read-only folders, ticks Network for one command, saves (a confirm): the next run asks again and the card
+   shows the folders and the network per command. `~/.ssh`, `~/.config`, `~`, `/`, the project or a folder in it are refused with a sentence under the field.
+4. A sandboxed check sees only the system, the worktree (writable), the repository's git folder (read-only, a stripped config), the granted folders
+   (credential files masked) and a private `/tmp`; no network without the tick; `git status` and `git diff` work, `git commit` does not; nothing it starts
+   outlives it. The results, the reviewer's brief, the report and the stack say "ran in a sandbox without network" (or with network, or "ran unsandboxed
+   as the owner").
+5. No sandbox on the machine and a Sandboxed project: the checks do not run, the task fails with "did not run: ... no sandbox on this machine"; switching
+   the project to Not sandboxed (and approving again) runs them as before.
+6. No agent surface (the `settings` tool, the workflow tools, `/api/agent/*`, MCP, a write to `check-approvals.json`) changes the mode, the folders or a tick.
+7. The owner (not verified by the agent: no real project's checks were run): run a real project's suite in the sandbox (`cargo test` of a Rust project with
+   `~/.cargo` and `~/.rustup` granted, `npm test` with the node version manager's folder) and note which grants it needed, whether cargo works with a
+   read-only `~/.cargo` (an offline build with the registry already downloaded), and that a check which downloads fails without the tick.
+
 ## HH8b A project's rule also covers its memories (memory.md section 12)
 
 1. In a conversation of project acme (`localOnly`) the agent saves a memory: its file has `project: <acme's canonical folder>`; a memory the owner makes

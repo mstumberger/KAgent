@@ -5036,3 +5036,45 @@ Five commits. Decisions:
   Memory page's checks live there) 123 -> 135, `test-project-rules-web.py` 37 -> 45, `test-routes-web.py` failing at "the move" -> 105/105 (five of six
   runs; one run lost its Chrome connection before any check failed), `test-shell-web.py` 133 -> 133, on a fresh build in its own folder, ports 18902 and
   9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean; nothing listened on 7878 before or after.
+
+### 2026-12-04 - H9: the engine's checks run in a sandbox (`specs/workflows.md` section 23, `specs/training.md` 6; plan `plans/hybrid-harness.md`, local; security work)
+
+Six commits. Questions answered before coding:
+
+- Which tool does training use? `bwrap` first, `unshare` as a fallback, a `systemd-run --user --scope` for `MemoryMax`, `MemorySwapMax=0` and
+  `TasksMax`, `prlimit` inside; the mechanism is proven by a probe (a loopback listener cannot be reached, the real home folder is not listed)
+  (`training/sandbox.rs`, now `kagent-core/src/sandbox/mod.rs`).
+- Does `bwrap` work here? `bubblewrap 0.11.1`, `kernel.apparmor_restrict_unprivileged_userns=1`, but `/etc/apparmor.d/bwrap-userns-restrict` exists:
+  `bwrap --ro-bind / / --dev /dev --proc /proc --unshare-net true` exits 0; the systemd user scope works.
+- Where is the seam? `CheckRunner` in `workflow/checks/run.rs`; the engine's default runner is now `SandboxRunner` (`checks/sandboxed.rs`).
+- What does a worktree need for `git status` and `git diff`? Its `.git` file, the common git folder (read-only is enough: the optional index lock
+  fails quietly, `git add`, `commit`, `update-ref` fail). Tried by hand before coding, then tested.
+- Does anything need root? No: `bwrap` runs unprivileged through the distribution's AppArmor profile; nothing is installed by KAgent.
+
+Decisions:
+
+- **Bubblewrap only for checks**: the task's folder must be bound at its own path (a worktree records absolute paths); training keeps `unshare`.
+- **The policy lives in the protected `check-approvals.json`** (`sandbox: [...]`), and each approval records its terms; matching requires equal
+  terms. The card's key is the SHA-256 of the command hash and the terms; a card made under other terms gets 409 and is made again.
+- **Approvals from before H9 stay valid as not sandboxed** (no silent upgrade that could break a check, no silent invalidation that would stop
+  schedules); the page says so; approving anything new in such a project pins its mode until the owner switches.
+- **No sandbox for a sandboxed project fails the task** (`no_sandbox`), it never falls back; the implementer is not sent back (it cannot fix it).
+- **The git config inside is a stripped copy** (only `core.repositoryformatversion`, `core.bare`, `[extensions]`): a remote URL with a token is not
+  readable. The rest of the main repository's git folder is readable (history of every branch), never writable.
+- **Credential files in a grant are masked** (`.cargo/credentials.toml`, `.npmrc`, ...); grants are canonicalised when set and again before every
+  check; `/tmp` and `/var/tmp` cannot be granted whole, a folder inside them can; X11 and ICE socket folders never.
+- **`HOME` keeps its path** inside, holding only the grants (read-only); `TMPDIR=/tmp`, `XDG_CACHE_HOME=/tmp/.cache`; session variables
+  (`SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY`, ...) are dropped even when a check lists them.
+- **Limits** for checks: `MemoryMax=8192M`, `TasksMax=4096`, `prlimit --nproc=4096`, `/tmp` 1 GiB; training's limits are unchanged.
+- **Workers are not sandboxed** (out of scope); section 23.10 lists what that task would need.
+- **The fork bomb and memory hog tests are not written** (the owner's rule after builds froze the machine): described in 23.9, not run. Training's
+  own bounded fork test (`a_sample_that_forks_without_end...`) was skipped in the full run for the same reason.
+
+Counts (toolchain 1.95.0, `-j 8`, `--test-threads=8`): `cargo test --workspace` (warnings as errors) 3207 passed -> 3233 passed, 0 failed, 3
+ignored, with `--skip a_sample_that_forks_without_end` (27 new tests: grants 6, the check command line 5, policy 3, the ten escape tests of
+`tests/sandbox/`, the engine 2, the daemon route 1); training's tests unchanged and passing (98 with the fork test skipped);
+`cargo check --release -p kagentd` and `tsc --noEmit` clean; on a fresh build in the slot's own folder `test-workflows-web.py` 141 -> 163,
+`test-runs-web.py` 281 -> 287, `test-training-web.py` 95, `test-shell-web.py` 133; nothing listened on 7878 before or after.
+
+Not verified: a real project's suite inside the sandbox (which grants `cargo` and `npm` need, whether cargo works with a read-only `~/.cargo`);
+a machine without bubblewrap's AppArmor profile (only a fake `bwrap` was tried); the memory limit (the hog test is not run).
