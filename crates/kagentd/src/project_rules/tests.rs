@@ -227,6 +227,8 @@ async fn the_page_view_says_what_is_local_what_is_allowed_what_is_refused_now_an
     assert_eq!(v["coders"], json!([{"profile": "claude-edit", "tool": "claude", "allowed": true, "sendsTo": "Anthropic, work"}, {"profile": "opencode-edit", "tool": "opencode", "allowed": false, "sendsTo": ""}]));
     assert!(v["refusedNow"]["brain"].as_str().is_some_and(|b| b.starts_with("not sent: project acme allows only local providers; m is at R")));
     assert_eq!(v["notCovered"].as_array().unwrap().len(), view::NOT_COVERED.len());
+    assert_eq!(v["follows"], view::FOLLOWS, "what follows the rule in other conversations (routes.md 12.11)");
+    assert!(!v["notCovered"].to_string().contains("used in another conversation"));
     // A subfolder shows the rule it falls under, and has none of its own.
     let sub = format!("{}/src", r.project);
     std::fs::create_dir_all(&sub).unwrap();

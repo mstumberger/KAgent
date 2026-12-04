@@ -11,9 +11,11 @@ SECTION = "&view=settings&section=project-rules"
 TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
 NOT_COVERED = [{"what": w, "sends": s} for w, s in [("Web search and web fetch", "the search query to the search engine, the address to the site"), ("MCP servers at an address", "the arguments of their tool calls"),
     ("Telegram", "the messages a conversation sends there"), ("Media tools (create_image, create_audio, transcribe)", "the prompt or the file, to the media provider"), ("The live voice model", "what is said on its socket"),
-    ("This project's content used in another conversation", "a conversation of it read with the sessions tool or found by session_search, a skill written in its turn, its tickets, its titles: they reach that conversation's model"),
+    ("A workflow run's status and its workers' questions", "read from a conversation of another project, they reach that conversation's model"),
+    ("What is on the screen or in KAgent's page", "screen, ui snapshot and reading the screen's text send what is open, a conversation of this project included"),
     ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter")]]
 MEMORIES = "Memories of this project are recalled only into conversations whose models this rule allows."
+FOLLOWS = "Also given to another conversation only where this rule allows its models: this project's conversations (the sessions tool and session_search), the skills the agent wrote in it, its tickets."
 BRAIN = f"not sent: project acme allows only local providers; gemini-3.8-flash {HOSTILE} is at Google Gemini (https://generativelanguage.googleapis.com/v1beta)"
 
 
@@ -23,6 +25,7 @@ def view(folder, rule):
                           {"id": "gemini", "name": "Google Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta", "local": False, "enabled": True, "allowed": False, "credentials": [{"name": "work", "allowed": False}]}],
             "coders": [{"profile": "claude-edit", "tool": "claude", "allowed": False, "sendsTo": ""}, {"profile": "opencode-edit", "tool": "opencode", "allowed": False, "sendsTo": ""}],
             "memories": MEMORIES,
+            "follows": FOLLOWS,
             "notCovered": NOT_COVERED,
             "refusedNow": {"brain": BRAIN if rule else None, "workflows": [{"name": "implement-review-coder", "refused": [{"role": "implementer", "worker": "claude-edit", "why": "not started: project acme allows only local providers; the coding agent claude-edit talks to its own provider and the rule does not allow it"}]}] if rule else []}}
 
@@ -48,8 +51,9 @@ async def rule_page_checks(env, results, theme, w, h):
     results[f"{t}: what the rule refuses now: the chat model and a workflow's coder"] = got["refused"][0] == f"The chat model: {BRAIN}" and got["refused"][1].startswith("Workflow implement-review-coder, the implementer (claude-edit): not started")
     results[f"{t}: what the rule does not cover is listed with what each sends"] = len(got["uncovered"]) == len(NOT_COVERED) and got["uncovered"][0] == "Web search and web fetch: the search query to the search engine, the address to the site" and any("Telegram" in u for u in got["uncovered"])
     results[f"{t}: the page says whom the rule applies to and that a conversation with no project is not restricted"] = "Applies to runs and conversations of this project" in got["page"] and "A conversation with no project is not restricted" in got["page"] and "KAgent cannot see or filter that traffic" in got["page"]
-    results[f"{t}: the memory store is no longer 'not covered'; content used in another conversation is"] = not any("memory store" in u for u in got["uncovered"]) and any(u.startswith("This project's content used in another conversation") for u in got["uncovered"])
+    results[f"{t}: the memory store and the project's conversations, skills and tickets are no longer 'not covered'; a workflow run's status is"] = not any("memory store" in u or u.startswith("This project's content used in another conversation") for u in got["uncovered"]) and any(u.startswith("A workflow run's status") for u in got["uncovered"])
     results[f"{t}: the page says the project's memories are recalled only where the rule allows"] = await page.js("document.querySelector('.pr-memories').textContent") == MEMORIES
+    results[f"{t}: the page lists what else follows the rule: conversations, skills written in it, tickets"] = await page.js("document.querySelector('.pr-follows').textContent") == FOLLOWS
     results[f"{t}: a sentence with markup in it is text"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.pr-refused img').length === 0")
     results[f"{t}: the page fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"project-rules-{theme}-{w}")
