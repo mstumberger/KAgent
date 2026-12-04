@@ -135,6 +135,8 @@ impl RoleModel {
 impl ModelClient for RoleModel {
     async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
         let tag = tag_of(&request);
+        // The step is taken before the request is recorded: a request that was seen has taken its step.
+        let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
         self.seen.lock().unwrap().push(Seen {
             tag: tag.clone(),
             system: request.system.clone(),
@@ -143,7 +145,6 @@ impl ModelClient for RoleModel {
             tools: request.tools.iter().map(|t| t.name.clone()).collect(),
             schema: request.options.response_schema.clone(),
         });
-        let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
         let _ = deltas.send(ModelDelta::Text(format!("request of {tag}")));
         match step {
             Some(Step::Say(r)) => Ok(r),
@@ -294,8 +295,16 @@ impl Wf {
         self.agent.children_of(&self.run(id).run_session)
     }
 
+    /// Workers said running. A worker is running from the moment it is admitted, before its turn asks the model: on a loaded
+    /// machine a test that stops it at once stops one that never asked (see `until_asked`).
     pub fn running_workers(&self, id: &str) -> usize {
         self.workers(id).iter().filter(|c| c.status == ChildStatus::Running).count()
+    }
+
+    /// `n` requests of `tag` were made and `running` workers of the run are running. A test that stops a worker and then counts
+    /// the requests, or relies on the step the worker took (a `Hold` the next worker must not get), waits for this.
+    pub async fn until_asked(&self, id: &str, tag: &str, n: usize, running: usize) {
+        until(10, &format!("{n} request(s) of {tag} with {running} worker(s) running"), || self.model.of(tag).len() == n && self.running_workers(id) == running).await;
     }
 
     pub fn session_of(&self, id: &str, task: &str, role: &str) -> String {

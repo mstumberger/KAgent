@@ -391,7 +391,7 @@ async fn stop_in_each_state_ends_the_run_and_leaves_its_tasks_stopped() {
     w.model.script("Implement T1: Title T1", vec![Step::Hold]);
     let id = planned(&w, &[("T1", &[], &[]), ("T2", &["T1"], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
     let before = w.model.requests();
     let run = w.engine.stop_run(&id).await.unwrap();
     assert!(run.tasks.iter().all(|t| t.state == TaskState::Stopped));
@@ -426,7 +426,7 @@ async fn pause_and_continue_start_the_interrupted_stage_again_with_a_new_worker(
     w.model.script("Review T1: Title T1", vec![pass()]);
     let id = planned(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
     let run = w.engine.pause_run(&id).await.unwrap();
     assert_eq!((run.state, run.tasks[0].state), (RunState::Paused, TaskState::Implementing), "the task keeps its state");
     until(10, "the worker is cancelled", || w.running_workers(&id) == 0).await;
