@@ -530,11 +530,15 @@ Spec: `usage.md`. Same transport, auth and error shape as section 3.
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/usage` | | `{providers: [{id, name, local, limits: [Limit], tightest: Limit \| null, today: Totals, month: Totals, models: [{model, today: Totals, month: Totals}], knownLimits: [{window, unit, total}], checkedAt: string \| null}]}` for every provider, in their order |
+| GET `/api/usage` | | `{providers: [{id, name, local, limits: [Limit], tightest: Limit \| null, today: Totals, month: Totals, models: [{model, today: Totals, month: Totals}], knownLimits: [{window, unit, total}], checkedAt: string \| null, quota: Quota \| null}]}` for every provider, in their order; a read also asks the quota endpoints whose last answer is older than 5 minutes (`usage.md` section 15.2) |
+| POST `/api/usage/refresh` | `{provider}` | `{asked: true}`, or `{asked: false, waitSeconds}` within 30 s of the last ask of that provider; 404 for an unknown provider; 400 for one with no quota endpoint, no key, or switched off. The answer comes with `usageChanged` |
 
-`Limit` is `{id, name, used: number \| null, total: number \| null, unit: "requests"\|"tokens"\|"usd", resetsAt: string \| null, source:
-"provider"\|"kagent", level: "fine"\|"close"\|"nearlyOut"\|"out"}` (`usd`: `used` and `total` are whole cents: a key's credit or a plan's
-allowance); `Totals` is `{requests, inputTokens, outputTokens, costUsd: number \| null}` (`costUsd` is the sum of the costs the answers
+`Limit` is `{id, name, used: number \| null, total: number \| null, unit: "requests"\|"tokens"\|"usd"\|"credits", resetsAt: string \| null, source:
+"provider"\|"kagent", level: "fine"\|"close"\|"nearlyOut"\|"out", scope?: "freeModels", note?: string, askedAt?: string, stale?: true}` (`usd`: `used` and
+`total` are whole cents: a budget or a plan's allowance; `credits`: whole hundredths of a credit: a key's credit; `scope`: only models whose id ends in `:free`, not in
+`tightest`; `note`: a fixed word, "resets weekly"; `askedAt`: said by the quota endpoint at that time; `stale`: asked more than 45 minutes ago, never `out` for the gate).
+`Quota` is `{kind: "openrouter_key", who, askedAt: string \| null, stale, noLimit, usage: {total, today, week, month, byok} \| null (credits), refused: [string], error: string \| null, backoffSeconds: number \| null}`;
+`null` for a provider whose template names no quota endpoint (`usage.md` section 15.6); `Totals` is `{requests, inputTokens, outputTokens, costUsd: number \| null}` (`costUsd` is the sum of the costs the answers
 reported, null when none did; `usage.md` section 9). A provider row also has `billedFrom: string \| null` (where the latest answer that said
 so was billed).
 `checkedAt` is when the last answer that carried a limit was seen. A local provider has `limits: []`. No key, token or header value

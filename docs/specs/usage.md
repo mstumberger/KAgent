@@ -34,7 +34,7 @@ Limit {id, name, used, total, unit, resetsAt, source, level}
 ```
 
 `used` and `total` are numbers, or `null` for a limit that is known to be out but whose size is not (a bare `retry-after`).
-`unit` is `requests`, `tokens` or `usd` (`used` and `total` are whole cents: the credit of a key, section 10). `resetsAt` is an RFC 3339 time or `null`. `source` is `provider` (a header
+`unit` is `requests`, `tokens`, `usd` (`used` and `total` are whole cents: a budget or a plan's allowance) or `credits` (whole hundredths of a credit: the credit of a key, section 15). `resetsAt` is an RFC 3339 time or `null`. `source` is `provider` (a header
 or an error body) or `kagent` (KAgent's own count against a known limit). `level` is `fine` (under 70 %), `close` (70 to 90 %
 inclusive), `nearlyOut` (over 90 %) or `out` (100 %, or a 429 that names a limit). `used / total` is capped at 1.
 
@@ -144,6 +144,8 @@ An answer may say what it cost. KAgent counts only what an answer reports: a pro
 
 ## 10. A key's credit as a Limit (OpenRouter)
 
+**Replaced by section 15 (U4)**: the same endpoint is now asked on the schedule of 15.2, gives more than the credit, and the unit of the credit is `credits`, not `usd`. What follows is the history of the first version.
+
 `GET https://openrouter.ai/api/v1/key` with the key (bearer) answers `{data: {limit, limit_remaining, usage, is_free_tier, ...}}`
 (USD; `limit` is null for a key with no cap). When `limit` is a number above 0 and `limit_remaining` a number between 0 and `limit`:
 a Limit `{id: "credit", name: "Credit", unit: "usd", used: limit - limit_remaining, total: limit, resetsAt: null, source: "provider"}` (`used` and `total` in whole cents, so $9.40 of $10 is 940 of 1000; the card shows dollars)
@@ -245,7 +247,7 @@ disabled provider, one with no key or one with no kind is never asked.
 ### 15.2 When it is asked, and how often
 
 One ask is one HTTPS GET in the daemon's own process (no program is started: `footprint.md` section 1 budget "programs started" is untouched; the
-body is under 64 KB). `Schedule` (pure, tested with an injected clock) decides, per provider (per account for a named credential):
+body is under 64 KB). `Schedule` (pure, tested with an injected clock) decides, per provider (the default key only: a named credential is not asked):
 
 | Reason | Asked when | Not before |
 |---|---|---|
@@ -296,7 +298,7 @@ and the fallback see (the word "out of credit" or "quota" keeps it a quota error
 
 | `limit_source` (status) | Limit id, name | Sentence |
 |---|---|---|
-| `openrouter_key_limit` (402, 403) | `credit`, "Credit on this key" | "OpenRouter: the spending limit of this key is used up (raise it on openrouter.ai/keys)" |
+| `openrouter_key_limit` (402, 403) | `credit`, "Credit on this key" | "OpenRouter: out of credit on this key, its spending limit is used up (raise it on openrouter.ai/keys)" |
 | `openrouter_credits` (402) | `account-credits`, "Account credits" | "OpenRouter: the credits of the account are used up (out of credit; add credits)" |
 | `openrouter_in_flight_budget` (402) | `in-flight`, "Budget of running requests" | "OpenRouter: requests that are still running use the whole budget; wait for them (out of quota for now)" |
 | `openrouter_guardrail_budget` (403) | `guardrail`, "Guardrail budget" | "OpenRouter: a guardrail budget is spent (out of quota)" |
@@ -329,7 +331,7 @@ provider, 400 for one with no kind, no key or disabled.
 Ring and row bar: the tightest unscoped, non-stale limit. Card and Usage block: each limit as a bar (a credit as "9.40 credits", a budget as
 dollars, free requests as "412 / 1000 today, free models (`:free`) only"), the line "asked from OpenRouter 3 min ago" (or "asked ... , old"), "no limit on
 this key" for a null limit, the usage of the key as information, the refused sentences, the error with its back-off, and a **Refresh** button
-(disabled with the wait while it is rate limited). The `usage` tool reads the held answer, words the same lines, and never asks.
+(rate limited by the daemon: too soon, it says "try again in N s"). The `usage` tool reads the held answer, words the same lines, and never asks.
 
 ### 15.8 Security
 
@@ -345,4 +347,4 @@ documentation (limits page, 2026-12-04), not recorded".
 Rust: the mapping of the documented example, null limit, absent fields, hostile numbers, `used 1004 limit 1000`, budget, each `limit_source`, the
 millisecond reset, scope in `Gate::blocked`, staleness with an injected clock, the schedule and back-off (injected clock), a fake server on
 loopback (host pinned, no redirect followed, size limit, no call when unused or unconfigured, key never in output). Web: the card and ring in dark
-and light (`scripts/test-usage-web.py`).
+and light (`scripts/test-usage-web.py`). Built (2026-12-04): see `IMPLEMENTATION.md`.

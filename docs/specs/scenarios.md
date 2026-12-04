@@ -837,6 +837,18 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    bars, "resets at" and source; the bar on each row of Settings -> Models; the Usage block with the known-limit fields; the line
    above the composer shown once at 90 % and not again; the widget shows the ring only; dark and light; 1200x820 and 340x460.
 8. The owner: ask the agent "how much do I have left on Gemini?"; type a daily limit on the provider card and watch the bar.
+9. **[auto]** U4, quota endpoints (`usage.md` section 15; fixtures from documentation, not recorded; a server on loopback stands in for openrouter.ai, a fake key):
+   `kagent-providers/src/usage/quota/tests.rs` (the template names a kind, never a URL; the address is the provider's origin and only openrouter.ai; no key, off, no kind: no request; a redirect is not followed;
+   an answer over 64 KB, not JSON, a 401, a 500: a sentence with no key and no body) and `tests_openrouter.rs` (the documented example, `used 1004 limit 1000` is out with 0 left for `:free` models only, null limit is "no
+   limit on this key", absent fields, hostile numbers refused with a sentence, the budget, each `limit_source`, the 429 with a reset in milliseconds read as 2026 and not year 58000);
+   `client/tests_source.rs` (a 402 or 403 that names its limit: one sentence, an out limit, no retry);
+   `kagentd/src/usage/schedule.rs` (the 5 minute look, the 15 minute timer, 30 s between asks, the back-off 1, 2, 4 ... 60 minutes, reset by a good answer, the owner's refresh ignores it),
+   `tests_quota.rs` (asked on add, on look, on the timer only for a provider in use, after 402, 403 and 429 only, never when off or without a key, the key in no log, error or view),
+   `tests_orkey.rs` (scope in the gate, out clears when a later answer shows room, midnight UTC, staleness with an injected clock, a 402 replaced by the endpoint's answer) and `tests_tool.rs` (the tool says the age, no cap, refused fields and failures, and never asks).
+10. **[auto]** `scripts/test-usage-web.py` (quota_checks, dark and light, 1200x820): the credit in credits with "resets weekly", the free count for `:free` models only and not in the row bar or ring, "Asked from OpenRouter ... ago", the key's own use,
+    Refresh (one POST, "try again in 22 s" when too soon), "No limit on this key", an old answer dimmed with no ring, a refused field and a failed ask with the next try, the chooser's ring and card.
+11. The owner (not verified: no real key was used): with an OpenRouter key, open Settings -> Models -> OpenRouter: the credit left on the key and "asked from OpenRouter" appear without a chat; press Refresh twice quickly (the second says to wait);
+    set a spending limit of 1 on a test key, spend it, and see the provider skipped before the next request with the reason; pick a `:free` model with the day's free requests used up and see it skipped while a paid model is not.
 
 ## S-tickets Tickets (tickets.md)
 1. **[auto]** The store: a ticket round trips through `<data>/tickets/<id>.json`; the write is atomic (no half file); a key is never
