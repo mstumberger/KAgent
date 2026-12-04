@@ -1,4 +1,4 @@
-//! H1 (workflows.md section 14): what the workers of a run used, counted against the run, the task and the worker. The
+//! H1 (workflows.md section 14): what the workers of a run used, counted against the run, the task, the worker and the attempt. The
 //! scripted model reports usage per answer; a fake coder says what its stream said. No network, no real tool.
 
 use std::sync::Arc;
@@ -41,6 +41,8 @@ async fn every_answer_of_a_worker_is_counted_against_its_run_task_worker_and_att
     // The worker and the attempt hold their share; the attempt of a finished task is closed and keeps it.
     let imp = t1.workers.iter().find(|x| x.role == "implementer").unwrap();
     assert_eq!((imp.usage.requests, imp.usage.input_tokens, imp.usage.cost), (Some(1), Some(100), Some(0.01)));
+    assert_eq!(t1.attempts.len(), 1);
+    assert_eq!((t1.attempts[0].usage.requests, t1.attempts[0].usage.input_tokens, t1.attempts[0].outcome.as_deref()), (Some(2), Some(150), Some("done")));
     // Wall time: the sum of the workers' (never less than a part of it).
     assert!(run.usage.seconds >= t1.usage.seconds + t2.usage.seconds);
     // The report and `workflow_status` carry the numbers the engine counted.
@@ -133,6 +135,7 @@ async fn the_numbers_survive_a_restart_and_a_finished_run_keeps_them() {
     let back = second.get(&id).unwrap();
     assert_eq!(back.usage, run.usage);
     assert_eq!(back.task("T1").unwrap().usage, run.task("T1").unwrap().usage);
+    assert_eq!(back.task("T1").unwrap().attempts, run.task("T1").unwrap().attempts);
     assert_eq!((back.usage.requests, back.usage.input_tokens, back.state), (Some(3), Some(160), RunState::Done));
     let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(w.dir.path().join(format!("runs/{id}/run.json"))).unwrap()).unwrap();
     assert_eq!(saved["usage"]["requests"], 3);

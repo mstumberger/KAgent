@@ -51,11 +51,22 @@ fn usage_lines(run: &Run, title: &str) -> String {
     format!("{title}: {}{planner}\n", run.usage.line())
 }
 
-/// A task's usage line.
+/// A task's usage and, when it had more than one attempt, each of them. The reasons are words of workers or tools (data): their lines
+/// start with `|` (workflows.md section 13.8).
 fn task_usage(t: &super::model::Task) -> String {
     let mut out = String::new();
     if !t.usage.is_empty() {
         out.push_str(&format!("    usage: {}\n", t.usage.line()));
+    }
+    if t.attempts.len() > 1 {
+        out.push_str(&format!("    attempts: {}\n", t.attempts.len()));
+        for a in &t.attempts {
+            let how = a.outcome.as_deref().unwrap_or("open");
+            let transient = if a.transient { " (transient)" } else { "" };
+            let reason = if a.reason.is_empty() { String::new() } else { format!(": {}", a.reason) };
+            let auto = if a.auto { ", started by itself" } else { "" };
+            out.push_str(&format!("|     attempt {}{auto}: {how}{transient}{reason}\n", a.n));
+        }
     }
     out
 }

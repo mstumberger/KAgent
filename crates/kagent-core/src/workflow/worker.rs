@@ -17,6 +17,8 @@ pub(super) enum Stop {
     /// The run was stopped or paused: nothing is recorded.
     Interrupted,
     Failed(String),
+    /// A subagent failed in a way that is worth one new attempt (workflows.md section 15.2): the reason, in words of the engine.
+    Transient(String),
     /// The worker ended on a usage limit (workflows.md section 13.1): the task parks, or fails when no reset is known.
     Limited(super::limit::LimitHit),
 }
@@ -75,8 +77,9 @@ impl Engine {
             }
         };
         self.workers.lock().unwrap().insert(session.clone(), (run_id.to_string(), task.to_string()));
+        let attempt = run.task(task).and_then(|t| t.attempts.last()).map_or(0, |a| a.n);
         let record_start = Utc::now();
-        let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: record_start, ended_at: None, usage: Default::default(), model: None };
+        let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: record_start, ended_at: None, usage: Default::default(), attempt, model: None };
         let known = self
             .modify_if(run_id, Some(cancel), |r| {
                 if role == Role::Planner {
@@ -121,6 +124,8 @@ impl Engine {
             ChildStatus::Done if end.output.trim().is_empty() => Err(Stop::Failed(format!("the {} gave no answer", role.word()))),
             ChildStatus::Done => Ok(Outcome { session, text: end.output, changed }),
             ChildStatus::Failed if limit.is_some() => Err(Stop::Limited(limit.expect("checked"))),
+            // A subagent that could not reach its provider, or whose request ran out of time (never a coder: its words are data, 15.2).
+            ChildStatus::Failed if !coder && end.error.as_deref().is_some_and(|e| super::attempts::transient_reason(e).is_some()) => Err(Stop::Transient(super::attempts::clean(end.error.as_deref().unwrap_or_default()))),
             ChildStatus::Failed => Err(Stop::Failed(end.error.filter(|e| !e.is_empty()).or_else(|| Some(cut(end.output.trim(), 300).to_string()).filter(|o| !o.is_empty())).unwrap_or_else(|| "the worker failed".into()))),
             _ if cancel.is_cancelled() => Err(Stop::Interrupted),
             _ => Err(Stop::Failed(format!("the {} was stopped before it answered", role.word()))),
