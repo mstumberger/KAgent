@@ -7,6 +7,7 @@ import { activeStep, runWord, when } from "./model";
 import Stack from "./Stack";
 import { ChecksCard } from "./Checks";
 import { UsageLine } from "./Usage";
+import { RunBudget } from "./Budget";
 
 export default function Overview({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
@@ -63,6 +64,7 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
           <UsageLine usage={run.plannerUsage} label="of which the planner" kind="planner" />
         </>
       )}
+      <RunBudget run={run} />
       <Stack run={run} onError={onError} onChanged={onChanged} />
       {run.report && (
         <>

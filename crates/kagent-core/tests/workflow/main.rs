@@ -6,6 +6,7 @@ mod common;
 mod attempts;
 mod budget;
 mod budget_owner;
+mod budget_shown;
 mod stall;
 mod checks;
 mod checks_run;

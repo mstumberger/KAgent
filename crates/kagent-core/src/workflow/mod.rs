@@ -3,6 +3,7 @@
 
 pub mod attempts;
 pub mod budget;
+pub mod budget_view;
 pub mod checks;
 mod coder;
 mod count;

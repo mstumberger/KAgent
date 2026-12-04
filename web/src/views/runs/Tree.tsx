@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Icon from "../../components/Icon";
 import type { Run } from "./api";
+import { holdWord } from "./Budget";
 import { requestsShort, runDot, runWord, taskDot, taskWord, type Dot, type ProjectGroup } from "./model";
 
 export function StatusDot({ dot, label }: { dot: Dot; label: string }) {
@@ -72,6 +73,7 @@ export default function Tree({ groups, run, selectedRun, selectedTask, onRun, on
                   <button type="button" role="treeitem" aria-level={2} aria-selected={selectedRun === r.id} data-ti="" data-run={r.id} className={`rn-run${selectedRun === r.id ? " selected" : ""}`} onClick={() => onRun(r.id)}>
                     <StatusDot dot={runDot(r)} label={r.needsOwner ? "needs you" : runWord(r.state)} />
                     <span className="rn-name">{r.title}</span>
+                    {r.waiting && <span className="rn-key rn-chip-hold" data-hold-chip="run">waits for you</span>}
                     <span className="rn-count">{r.done}/{r.total}</span>
                   </button>
                   {run && run.id === r.id &&
@@ -81,6 +83,7 @@ export default function Tree({ groups, run, selectedRun, selectedTask, onRun, on
                         <span className="rn-id">{t.id}</span>
                         <span className="rn-name">{t.title}</span>
                         {(t.ticket ?? t.kaTicket) && <span className="rn-key">{t.ticket ?? t.kaTicket}</span>}
+                        {holdWord(t) && <span className="rn-key rn-chip-hold" data-hold-chip="task">{holdWord(t)}</span>}
                         {requestsShort(t.usage) && <span className="rn-key" data-usage="task" title="Model requests of this task">{requestsShort(t.usage)}</span>}
                       </button>
                     ))}
