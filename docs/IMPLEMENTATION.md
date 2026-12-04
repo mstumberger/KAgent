@@ -4864,3 +4864,17 @@ The review of the owner's export folder. The first voice session is private and 
 - **Not verified**: a live voice session (no microphone, no live model, no Konsole, no real swap pressure: the swap reader was tested on a fake `/proc` of the real layout, and the real `/proc` only for its layout); the pipeline voice with a real engine; whether a real model obeys the new prompt sentence (the loop enforces the two rules whatever it does).
 - **The gated test** on the owner's real export (counts only, nothing printed from the file): see the report; an export made before tool lines were written holds no tool calls, so it cannot say what followed an acknowledgement.
 - **Counts**: `cargo test --workspace` (warnings as errors) 2988 passed, 1 failed at the start (the known flaky `workflow` check `checks::a_check_command_waits_for_the_owner_once_per_project_and_one_byte_asks_again`) -> 3014 passed, 1 failed (the same one); `scripts/test-health-web.py` 91 -> 91 (the cause is a generic row, no page changed), `test-shell-web.py` 128 -> 132 (4 new: the daemon's path and the quoted command, dark and light), fresh build in its own folder, ports 18902 and 9434; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
+
+### 2026-12-04 - H5 and H6: a scorecard per role and model, and a task's class picks its worker (`specs/workflows.md` sections 18 and 19; plan `plans/hybrid-harness.md`, local; second checkout `v0.0.3-b`)
+
+Five commits. Decisions:
+
+- **Scorecard rows, not totals.** One row per task and role (and one for the planner) is written when a run reaches a final state; a run reopened by Retry replaces its rows (key run, task, role). Rows allow the workflow and window filters and the split by class. Stored in `<data>/scorecard.jsonl`, beside the runs, so deleting a run leaves them; 20 000 rows kept by the store itself; the growth sweep never opens it (footprint.md table, `tests_never`); the file is protected from the agent (`hooks.md` section 5; `truncate` and `shred` joined the shell detector, found by the test).
+- **Facts only.** Every number is a count or sum of what the engine recorded; model and worker names come from configuration, never from text; parks are counted per role in new never-reset counters (`Task.parked`). Not read back: runs that ended before this version.
+- **N = 5** for "too few to compare": below it one task moves a rate by 20 points or more.
+- **Class defaults to `routine`** when missing or unreadable (the plan sketch said `hard`; the owner's brief says routine), with a note on the gate; the plan is not sent back for a wrong class word.
+- **Two workers as `hard:` on the implementer step** (the step's own worker and model are the routine one); `hard` equal to it is refused; the reviewer is checked against both. `models.implementer` of New run sets the routine model only.
+- **Class fixed at approval**; the owner's edit takes exactly `routine` or `hard`; a re-plan goes through the gate again. Nothing promotes a routine task: the report only says it needed 4 or more rounds.
+- Toolchain note: the stable toolchain was updated to rustc 1.100 during the session and `-D warnings` then fails on a deprecation in `tools/background.rs` (not touched here); this work was built and tested with the 1.95.0 toolchain. Under 1.95 two `training` tests fail on a clippy lint (`empty loop`) of the validator's sandbox: not related.
+- Not verified: the gated planner run with the small local model (the prompt gained two lines only for definitions with a second worker), real runs, real coders.
+
