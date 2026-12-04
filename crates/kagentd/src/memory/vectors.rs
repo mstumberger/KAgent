@@ -30,6 +30,17 @@ struct Stored {
 pub struct VectorIndex {
     path: Option<PathBuf>,
     inner: Mutex<Stored>,
+    /// Memories whose project's rule refused the embedding model (memory.md section 12.2): by name, the model and the hash it was asked
+    /// for and the mark. Kept in memory only: every sync asks the rule again.
+    refused: Mutex<BTreeMap<String, Mark>>,
+}
+
+/// Why a memory has no vector of a model: its project's rule refused that model for this text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Mark {
+    model: String,
+    hash: String,
+    why: String,
 }
 
 /// What `GET /api/memory/embedding` says of the index.
@@ -41,6 +52,8 @@ pub struct IndexStatus {
     pub indexed: usize,
     /// Memories whose vector is of another model, or of an older text, or none: waiting to be made again.
     pub stale: usize,
+    /// Memories a project's rule keeps from the model in use (memory.md section 12.2): not sent, found by words only.
+    pub refused: usize,
 }
 
 /// The text a memory is embedded from.
@@ -80,7 +93,7 @@ impl VectorIndex {
     /// `path` None: kept in memory only (tests).
     pub fn new(path: Option<PathBuf>) -> Self {
         let stored = path.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { path, inner: Mutex::new(stored) }
+        Self { path, inner: Mutex::new(stored), refused: Mutex::default() }
     }
 
     fn save(&self, stored: &Stored) {
@@ -96,7 +109,19 @@ impl VectorIndex {
         let stored = self.inner.lock().unwrap();
         let fresh = |m: &Memory| stored.entries.get(&m.name).is_some_and(|e| e.model == model && e.hash == hash_of(&text_of(m)));
         let indexed = if model.is_empty() { 0 } else { memories.iter().filter(|m| fresh(m)).count() };
-        IndexStatus { total: memories.len(), indexed, stale: if model.is_empty() { 0 } else { memories.len() - indexed } }
+        let refused = if model.is_empty() { 0 } else { memories.iter().filter(|m| !fresh(m) && self.refusal(m, model).is_some()).count() };
+        IndexStatus { total: memories.len(), indexed, stale: if model.is_empty() { 0 } else { memories.len() - indexed - refused }, refused }
+    }
+
+    /// Mark a memory whose project's rule refused `model` for the text of `hash`: nothing was sent.
+    pub fn refuse(&self, name: &str, model: &str, hash: &str, why: &str) {
+        self.refused.lock().unwrap().insert(name.to_string(), Mark { model: model.to_string(), hash: hash.to_string(), why: why.to_string() });
+    }
+
+    /// The mark of a memory for `model` and its present text, if its project's rule refused that model.
+    pub fn refusal(&self, m: &Memory, model: &str) -> Option<String> {
+        let refused = self.refused.lock().unwrap();
+        refused.get(&m.name).filter(|r| r.model == model && r.hash == hash_of(&text_of(m))).map(|r| r.why.clone())
     }
 
     /// The memories that need a vector of `model`: none yet, one of another model, or one of an older text. `(name, text, hash)`.
@@ -114,6 +139,7 @@ impl VectorIndex {
 
     /// Store the vector of a memory made by `model` (it replaces whatever was there).
     pub fn put(&self, name: &str, model: &str, hash: &str, vector: Vec<f32>) {
+        self.refused.lock().unwrap().remove(name);
         let mut stored = self.inner.lock().unwrap();
         stored.entries.insert(name.to_string(), Entry { model: model.to_string(), hash: hash.to_string(), vector });
         self.save(&stored);
@@ -121,6 +147,7 @@ impl VectorIndex {
 
     /// Drop the entries of memories that are gone.
     pub fn keep_only(&self, names: &HashSet<String>) {
+        self.refused.lock().unwrap().retain(|n, _| names.contains(n));
         let mut stored = self.inner.lock().unwrap();
         let before = stored.entries.len();
         stored.entries.retain(|n, _| names.contains(n));

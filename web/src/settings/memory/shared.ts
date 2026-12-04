@@ -90,3 +90,8 @@ export function draftErrors(d: MemoryDraft, existing: string[], editing: boolean
   else if (chars > MAX_CONTENT) out.content = `The content is ${chars} characters; at most ${MAX_CONTENT}.`;
   return out;
 }
+
+/** The name of a memory's project: the last part of its folder (memory.md section 12.4). */
+export function projectName(folder: string): string {
+  return folder.replace(/\/+$/, "").split("/").pop() || folder;
+}

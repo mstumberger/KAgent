@@ -110,8 +110,13 @@ fn save_args(input: &Value) -> Result<SaveArgs, String> {
 
 impl SaveArgs {
     fn new(&self) -> NewMemory {
-        NewMemory { name: self.name.clone(), description: self.description.clone(), r#type: self.r#type, body: self.content.clone(), source: MemorySource::Agent }
+        NewMemory { name: self.name.clone(), description: self.description.clone(), r#type: self.r#type, body: self.content.clone(), source: MemorySource::Agent, project: turn_project() }
     }
+}
+
+/// The project of the turn that saves (memory.md section 12.1): its folder made canonical, as the project rules are keyed.
+fn turn_project() -> Option<String> {
+    kagent_core::model::current_project().map(|p| kagent_providers::project_rule::canonical(p.trim()).to_string_lossy().to_string())
 }
 
 const SAVE_DESCRIPTION: &str = "Save one durable fact about the owner or this machine, for later sessions: a \
@@ -250,7 +255,7 @@ impl Tool for MemorySearch {
         CallAssessment::from_contract(&self.contract, summary, "memory_search".into())
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let query = match query_of(&input) {
             Ok(query) => query,
             Err(reason) => return Ok(ToolOutput::error(reason)),
@@ -258,7 +263,8 @@ impl Tool for MemorySearch {
         if !self.hub.enabled() {
             return Ok(ToolOutput::error(OFF));
         }
-        Ok(ToolOutput::ok(render_search(&self.hub.search_semantic(&query, limit_of(&input)).await, &query)))
+        // Only what the project rules let into this turn (memory.md section 12.3); nothing is said about the rest.
+        Ok(ToolOutput::ok(render_search(&self.hub.search_in_turn(&ctx.session_id, &query, limit_of(&input)).await, &query)))
     }
 }
 
@@ -292,7 +298,7 @@ impl Tool for MemoryGet {
         CallAssessment::from_contract(&self.contract, summary, "memory_get".into())
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let name = match name_of(&input) {
             Ok(name) => name,
             Err(reason) => return Ok(ToolOutput::error(reason)),
@@ -300,7 +306,7 @@ impl Tool for MemoryGet {
         if !self.hub.enabled() {
             return Ok(ToolOutput::error(OFF));
         }
-        Ok(match self.hub.get(&name) {
+        Ok(match self.hub.get_in_turn(&ctx.session_id, &name) {
             Some(m) => {
                 let mut out = format!("{} ({}, updated {}, {})\n{}\n{}", m.name, m.r#type, m.updated, origin(&m), m.description, m.body.trim());
                 let retired = retired(&m);

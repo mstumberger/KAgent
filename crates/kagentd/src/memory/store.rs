@@ -262,6 +262,10 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
     if mode == SaveMode::Create && existing.is_some() {
         return Err(E::Exists(format!("a memory named '{name}' exists already; change it instead")));
     }
+    // A memory of one project is not overwritten from a turn of another, or of none (memory.md section 12.1).
+    if existing.is_some_and(|m| m.project.is_some() && m.project != new.project) {
+        return Err(E::Exists(format!("a memory named '{name}' exists and belongs to another project: choose another name")));
+    }
     let old = match replaces.map(str::trim).filter(|r| !r.is_empty()) {
         Some(old) if old == name => return Err(E::Invalid("a memory cannot replace itself: save it under its own name, without replaces".into())),
         Some(old) if is_core(old) => return Err(E::Core(format!("'{old}' is a core file and is not replaced: change its text in Settings -> Memory"))),
@@ -284,6 +288,7 @@ fn plan_new(all: &[Memory], new: &super::NewMemory, replaces: Option<&str>, mode
             reviewed: new.source == MemorySource::User,
             valid_until: None,
             superseded_by: None,
+            project: new.project.clone(),
             modified: None,
             bytes: 0,
         },

@@ -171,7 +171,7 @@ fn make_candidate(cap: &Capture, c: &Checked) -> ApiResult<String> {
     let digest = Sha256::digest(format!("{}\n{}", c.url, compose::body(c)).as_bytes());
     let hex: String = digest.iter().take(3).map(|b| format!("{b:02x}")).collect();
     let name = format!("web-{}-{hex}", slug(&c.title)).replace("web--", "web-");
-    let new = NewMemory { name: name.clone(), description: c.title.clone(), r#type: MemoryType::Reference, body: compose::memory_body(c, MEMORY_CHARS), source: MemorySource::Capture };
+    let new = NewMemory { name: name.clone(), description: c.title.clone(), r#type: MemoryType::Reference, body: compose::memory_body(c, MEMORY_CHARS), source: MemorySource::Capture, project: None };
     match cap.memory.save(&new, None, SaveMode::Create) {
         Ok(_) | Err(MemoryError::Exists(_)) => Ok(name),
         Err(MemoryError::Invalid(m)) if m.contains("looks like") => Err(HttpError(StatusCode::UNPROCESSABLE_ENTITY, "refused", m)),

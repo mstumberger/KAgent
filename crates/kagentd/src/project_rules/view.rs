@@ -16,9 +16,12 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
     ("Telegram", "the messages a conversation sends there"),
     ("Media tools (create_image, create_audio, transcribe)", "the prompt or the file, to the media provider"),
     ("The live voice model", "what is said on its socket"),
-    ("The memory store's vectors", "memories saved during a turn of this project, embedded later without a project"),
+    ("This project's content used in another conversation", "a conversation of it read with the sessions tool or found by session_search, a skill written in its turn, its tickets, its titles: they reach that conversation's model"),
     ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter"),
 ];
+
+/// What the rule does with the memories written in the project's turns (memory.md section 12.3).
+pub const MEMORIES: &str = "Memories of this project are recalled only into conversations whose models this rule allows.";
 
 /// `GET /api/project-rules/view?folder=`.
 /// `workflows`: the engine and the definitions to check (the workers that run whatever the plan says).
@@ -53,6 +56,7 @@ pub fn view(policy: &Policy, workflows: Option<(&Engine, Vec<Definition>)>, code
         "text": policy.restricts(folder),
         "providers": providers,
         "coders": coders,
+        "memories": MEMORIES,
         "notCovered": NOT_COVERED.iter().map(|(what, sends)| json!({"what": what, "sends": sends})).collect::<Vec<_>>(),
         "refusedNow": {"brain": brain, "workflows": workflows},
     })

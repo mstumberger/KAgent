@@ -199,3 +199,4 @@
     margin-left: 0;
   }
 }
+.mem-not-embedded, .mem-project { overflow-wrap: anywhere; }
