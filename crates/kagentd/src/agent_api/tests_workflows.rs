@@ -74,8 +74,11 @@ async fn an_agent_token_cannot_approve_a_check_command_by_any_surface() {
         let res = r.req(method.clone(), path, &t).json(&json!({"hashes": []})).send().await.unwrap();
         assert!(res.status() == 401 || res.status() == 403 || res.status() == 404, "{method} {path}: {}", res.status());
     }
-    let home = kagent_folders()[0].display().to_string();
-    for path in [format!("{home}/check-approvals.json"), format!("{home}/../kagent/check-approvals.json")] {
+    let folder = kagent_folders()[0].clone();
+    let home = folder.display().to_string();
+    // The second spelling leaves the folder and comes back through its own name: it must not escape the rule by the detour.
+    let name = folder.file_name().unwrap().to_string_lossy().to_string();
+    for path in [format!("{home}/check-approvals.json"), format!("{home}/../{name}/check-approvals.json")] {
         let (_, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": path, "content": "{\"approvals\": []}"}}]})).await;
         assert_eq!(b["error"]["code"], "refused", "{path}: {b}");
     }
