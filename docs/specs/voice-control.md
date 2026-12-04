@@ -94,6 +94,21 @@ turn sent with `Via::Voice` (the Brain turn of `routed` and `auto`).
   only terminal without a question), `settings set`, and the calendar changes
   (`calendar.md`).
 
+### Root actions by voice (U1, U2; `priv-ops.md` section 8)
+
+- An update, an upgrade and a root shell command are root actions. From voice they are
+  confirmed by the spoken question only in permission mode `full`; in every other mode
+  the card appears and only a click answers it (the voice cannot).
+- The question says what will run: "I want to do this: upgrade 12 packages, 3 of them
+  security updates (apt). Say confirm to go ahead, or no." / "I want to do this: as
+  ROOT: <the command>. ..." A root shell command too long or not sayable word for word
+  (over 100 characters or 16 words, or any character but letters, digits, spaces and
+  `- _ . / = : , + @`) is not asked out loud: its card appears.
+- The yes is the strong word ("confirm", "approve"; a bare "yes" does not count), within
+  30 s of the card, for the one root card waiting (two root cards: answer on the
+  screen), and in a live session not after another utterance in between: the question
+  is void and the model's next call asks again.
+
 ## 5. The owner's name
 
 - `persona.address` empty means KAgent does not know the owner's name.

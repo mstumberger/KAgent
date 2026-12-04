@@ -243,10 +243,21 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
  "cwd":{"type":"string"},
  "sudo":{"type":"boolean","description":"run as root (always asks)"}}}
 ```
-- Runs `bash -c <command>`; with sudo: `sudo -n bash -c <command>` is NOT allowed (the
-  sudoers drop-in only allows kagent-priv), so `sudo=true` maps to priv op `shell_root`
-  which the helper only accepts when settings `allowRootShell=true` (default false;
-  then error "root shell disabled, use a typed tool").
+- Runs `bash -c <command>`. With `sudo: true` the command goes to the root helper's
+  `shell_root` as one string (`priv-ops.md` section 7): the helper runs it only while the
+  owner's gate file `/etc/kagent/allow-root-shell` exists (only root creates it; there is
+  no setting for it, and the old `allowRootShell` setting never existed in the code).
+  The daemon asks the helper's `info` whether the gate is on; off, missing or old helper:
+  refused before any card, naming `package update|upgrade|install|remove`, `systemd`,
+  `sysctl`, `kernel_module` and Settings -> General -> Root. On: a root action
+  (`priv-ops.md` section 8): a card with the exact command in every mode, a spoken
+  confirmation instead only in `full` by voice for a sayable command, never remembered,
+  refused from Telegram, tasks, workflows, subagents and outside agents. Limits: the
+  helper's 120 s and 64 KiB. A destructive root command's card says "runs as ROOT and
+  looks destructive: <reason>".
+- `sudo` written in the command text (not the option) is privileged and asks, then runs as
+  the user; when it fails the result tells the model to use the `sudo` option or a
+  typed tool.
 - assess: RO when every pipeline segment (split on `|`, trimmed) starts with an
   allowlisted program and the command contains none of `>`, `<`, `;`, `&`, backtick,
   `$(`, `\n`. Allowlist: `ls cat head tail grep egrep rg wc stat file df du free uptime
@@ -355,7 +366,19 @@ error listing available skills.
 ## 8. Group `change` (S8)
 
 ### package
-`{action: enum [search, info, install, remove], name: string, packages: string[]}`.
+`{action: enum [search, info, install, remove, update, upgrade], name: string, packages: string[], securityOnly: boolean}`.
+- update/upgrade (U1, `priv-ops.md` section 6): "update the system" means `update` then
+  `upgrade`. `update` refreshes the package lists (helper op `package_update`; refused on
+  Arch, where `upgrade` refreshes them itself). `upgrade` installs the available upgrades
+  and never removes a package (`package_upgrade`); `securityOnly: true` only where the
+  backend supports it (dnf). Both are root actions (`priv-ops.md` section 8). Before the
+  confirmation the helper's simulation gives the card its content: how many, the list (30
+  and "N more"), security updates, held back, the download size, the lists' age. The
+  spoken sentence in `full` by voice: "upgrade N packages, M of them security updates".
+  One package call at a time. The call runs up to 31 minutes; progress lines go to the
+  conversation (`toolProgress`), Stop is offered while downloading only. The result: what
+  was upgraded, held back, whether a reboot is needed, and how many updates still wait
+  (the health check reads the same count fresh).
 - search RO `apt-cache search --names-only <name>` (max 40 lines); info RO
   `apt-cache policy <name>` + `apt-cache show <name> | head -30`.
 - install/remove PRIV, risk high (remove destructive): the tool first runs priv op

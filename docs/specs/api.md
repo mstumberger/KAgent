@@ -988,3 +988,19 @@ Changes to earlier answers (additions only):
   `POST /api/runs/:id/tasks/:task/continue` with a model the rule refuses is a 400 with the sentence.
 - A turn whose request the rule refused ends `failed` with the sentence as its error (`lastTurn.error`, section 21): `not sent: project <name> allows only
   local providers; <model> is at <provider> (<address>)`.
+
+## 29. The root helper's state, Stop of an upgrade (v0.0.3, `priv-ops.md` sections 6 to 8)
+
+| Method and path | Body | Answer |
+|---|---|---|
+| GET `/api/root` | | `{helper: "installed"\|"missing"\|"unsafe", privilege, info: {api, version, ops, rootShell}\|null, expectedApi, daemonVersion, older: bool, rootShell: "on"\|"off"\|"unknown", note, commands: {reinstall: [..], enable: [..], disable: [..]}}`. `info` is asked of the helper only with the privilege method `sudo`, at most every 30 s. The commands are printed for the owner; KAgent never runs them. |
+| POST `/api/package/stop` | | `{ok, message}`: the helper's `package_stop` answer ("stop requested", "installing: cannot be stopped safely", "no package operation runs"). |
+
+Both are owner routes (the session token), not agent routes.
+
+Event `toolProgress` (`/ws`): `{sessionId, callId, text, phase: "prepare"|"download"|"install"|"done", stoppable}` while an update or
+upgrade runs. `text` is the package manager's line: untrusted, shown escaped. `done` ends it (also when the turn was cancelled and the
+upgrade went on to its end).
+
+An approval card (`approvalRequested`) has two more fields: `rootAction` (an update, upgrade or root shell command: never rememberable,
+answered by a click; by voice only when `voiceOk`) and `voiceOk`.
