@@ -11,14 +11,14 @@ use tokio_util::sync::CancellationToken;
 
 use super::rig::*;
 
-async fn run_tool(w: &Wf, session: &str, name: &str, input: Value) -> (String, ToolCallStatus) {
+pub async fn run_tool(w: &Wf, session: &str, name: &str, input: Value) -> (String, ToolCallStatus) {
     let call = ToolCall { id: format!("t_{name}"), name: name.into(), input };
     let (msg, status) = w.agent.execute_call(session, "t", &call, &CancellationToken::new(), PrivilegeMethod::None).await;
     (msg.content, status)
 }
 
 /// A conversation in the project folder.
-async fn chat(w: &Wf) -> String {
+pub async fn chat(w: &Wf) -> String {
     let mut meta = w.store.create("chat").await.unwrap();
     meta.project = Some(w.project.to_string_lossy().to_string());
     w.store.save_meta(&meta).await.unwrap();

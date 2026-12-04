@@ -571,6 +571,9 @@ pub struct Run {
     /// The thresholds (70 %, 90 %) of a limit that were announced (section 17.12), so a restart does not announce them again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warned: Vec<super::budget_warn::Warned>,
+    /// Set when the run is a candidate of a comparison (workflows.md section 22): which, and its neutral label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare: Option<super::compare::CompareTag>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

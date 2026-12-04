@@ -138,10 +138,16 @@ fn task_usage(t: &super::model::Task) -> String {
     out
 }
 
+/// ", comparison cmp_1234abcd, candidate B" for a candidate of a comparison, else nothing. The label is neutral: no worker, no model, and never
+/// the mapping (workflows.md section 22.4).
+pub fn candidate_note(run: &Run) -> String {
+    run.compare.as_ref().map(|c| format!(", comparison {}, candidate {}", c.comparison, c.label)).unwrap_or_default()
+}
+
 /// What `workflow_status` says about one run, for the Brain.
 pub fn status(run: &Run) -> String {
     let (done, total) = run.counts();
-    let mut out = format!("Run {} \"{}\" ({}): {}", run.id, run.title, run.workflow, run.state.word());
+    let mut out = format!("Run {} \"{}\" ({}{}): {}", run.id, run.title, run.workflow, candidate_note(run), run.state.word());
     if !run.reason.is_empty() {
         out.push_str(&format!(" ({})", run.reason));
     }

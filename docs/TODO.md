@@ -347,6 +347,12 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
 - [ ] H9 Sandboxed commands for workers (optional, later): a worker's shell runs with the
   worktree writable, named caches readable, the rest of the home folder absent and the network
   off unless the definition allows it. Decided after H3.
-- [ ] H10 One task on several models (optional, later): the owner runs one task once per
-  model, each in its own worktree, with the engine's checks and a reviewer that does not see
-  the model names; the results side by side. Decided after H5.
+- [x] H10 One task on several models: the owner runs one task once per worker, each in its own
+  worktree from one base, with the engine's checks and a reviewer that does not see the worker
+  names; the results side by side. Built: `specs/workflows.md` section 22; a comparison is a
+  record and 2 to 4 ordinary runs (one task each), a limit for each candidate required, checks
+  asked once before anything starts, neutral labels (branch `cand-<label>`, no digest, names
+  removed from the reviewer's text, its own words fenced), facts side by side, "Show which
+  model" off by default, Keep is a label, cleanup is the owner's button. Owner routes and the
+  Runs -> Compare page only: no tool, schedule or agent route starts one. Not built: deleting a
+  comparison record, a cost estimate before starting.

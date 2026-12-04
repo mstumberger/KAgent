@@ -183,3 +183,13 @@ fn a_commit_subject_is_one_clean_line() {
     assert_eq!(clean_line("a\u{1b}[31mb\u{7}c", 50), "a[31mbc");
     assert_eq!(clean_line(&"x".repeat(300), 120).len(), 120);
 }
+
+#[test]
+fn a_candidate_of_a_comparison_is_named_by_its_label_and_nothing_else_is_a_label() {
+    let (path, branch) = names_for("/p", RUN, 1, Some("C")).unwrap();
+    assert_eq!((path.to_string_lossy().to_string(), branch), (format!("/p/.kagent/worktrees/{RUN}-cand-C"), format!("kagent/{RUN}/cand-C")));
+    for bad in ["", "E", "a", "AB", "../x", "t1"] {
+        assert!(names_for("/p", RUN, 1, Some(bad)).is_err(), "{bad:?}");
+    }
+    assert_eq!(names_for("/p", RUN, 2, None).unwrap().1, format!("kagent/{RUN}/t2"), "a run without a comparison is named as before");
+}

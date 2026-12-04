@@ -19,7 +19,7 @@ fn def() -> crate::workflow::Definition {
 
 fn run(id: &str, state: RunState, tasks: Vec<Task>) -> Run {
     let at = Utc.timestamp_opt(NOW, 0).unwrap();
-    Run { id: id.into(), workflow: "plan-implement-review".into(), definition: def(), project: "/p".into(), goal: "g".into(), title: "g".into(), state, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: Some("p".into()), feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], created_at: at, updated_at: at }
+    Run { id: id.into(), workflow: "plan-implement-review".into(), definition: def(), project: "/p".into(), goal: "g".into(), title: "g".into(), state, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: Some("p".into()), feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, created_at: at, updated_at: at }
 }
 
 fn worker(role: &str, round: u32, requests: Option<u64>, tokens: Option<(u64, u64)>, seconds: u64) -> WorkerRecord {
@@ -196,7 +196,7 @@ fn the_filters_pick_a_workflow_and_a_window() {
     let mut rows: Vec<Row> = (0..3).map(|_| row("implementer", "w", "m", TaskClass::Routine, "done", Some(1))).collect();
     rows[0].workflow = "other".into();
     rows[1].at = NOW - 10 * 86_400;
-    let by = |w: Option<&str>, d: Option<u32>| groups(&rows, &Filter { workflow: w.map(str::to_string), days: d, by_class: false }, NOW).first().map_or(0, |g| g.tasks);
+    let by = |w: Option<&str>, d: Option<u32>| groups(&rows, &Filter { workflow: w.map(str::to_string), days: d, by_class: false, ..Default::default() }, NOW).first().map_or(0, |g| g.tasks);
     assert_eq!((by(None, None), by(Some("other"), None), by(Some("w1"), None), by(None, Some(7)), by(None, Some(30)), by(Some("nobody"), None)), (3, 1, 2, 2, 3, 0));
     assert_eq!(workflows(&rows), ["other", "w1"]);
 }

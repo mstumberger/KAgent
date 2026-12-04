@@ -20,6 +20,8 @@ export interface RunRow {
   /** A task waits at a budget or a stall for the owner. */
   waiting?: boolean;
   ticket: string | null;
+  /** Set on a candidate of a comparison (workflows.md section 22): the Compare page shows those, the tree does not. */
+  comparison?: { id: string; label: string } | null;
   createdAt: string;
   updatedAt: string;
 }
