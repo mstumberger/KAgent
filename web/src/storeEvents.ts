@@ -9,6 +9,7 @@ import { setWaitingStatus, startWaiting, stopWaiting } from "./waiting";
 import { refreshWatch } from "./screenWatch";
 import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
+import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
 
@@ -153,7 +154,19 @@ export function handleEvent(ev: AgentEvent) {
   }
 }
 
+/** The page was idle (hidden, its timers stopped: idle.ts) and is shown again: read what the daemon did meanwhile, over the routes the page reads at its start. */
+export function catchUp(idleMs: number) {
+  if (idleMs < 5000) return; // a blink: the events kept arriving
+  void refreshState().then(() => refreshTracker());
+  void refreshWatch();
+  void readUsage();
+  void refreshSessions();
+  const open = getStore().activeSession;
+  if (open) void openSession(open);
+}
+
 export function init() {
+  onResume(catchUp);
   events.on(handleEvent);
   events.start(api.wsUrl);
   void refreshWatch();
