@@ -2,7 +2,7 @@
 //! the order the providers' route source gives, and the states `GET /api/routes` shows.
 
 use chrono::{DateTime, Local, Utc};
-use kagent_core::agent::routes::{Walk, WalkAsk};
+use kagent_core::agent::routes::{LimitSeen, Walk, WalkAsk};
 use serde_json::{json, Value};
 
 use super::settings::route_name;
@@ -86,7 +86,7 @@ impl RouteBook {
     }
 
     /// The walk of a turn (routes.md section 3) and the line the record keeps of it.
-    pub(super) fn plan(&self, ask: &WalkAsk<'_>) -> (Walk, String) {
+    pub(super) fn plan(&self, ask: &WalkAsk<'_>) -> (Walk, String, Option<LimitSeen>) {
         let mut cands = self.expand(ask.model_ref);
         for c in self.expand(ask.fallback_ref) {
             if !cands.iter().any(|o| o.concrete == c.concrete) {
@@ -113,6 +113,7 @@ impl RouteBook {
             why.push_str(&format!("; left out while cooling: {}", cooling.iter().map(|c| self.label(&c.concrete)).collect::<Vec<_>>().join(", ")));
         }
         let mut walk = Walk { steps, refuse: None, notice: None };
+        let mut limit = None;
         match walk.steps.first() {
             None => {
                 // Nothing can be asked: the reasons end the turn, when a limit or a cool-down is among them (a model that is only
@@ -120,7 +121,14 @@ impl RouteBook {
                 if skipped.iter().any(|(_, w)| w.dynamic()) || !cooling.is_empty() {
                     let all: Vec<String> = skipped.iter().map(|(c, w)| (c, w.text.clone())).chain(cooling.iter().map(|c| (c, "is cooling down".to_string()))).map(|(c, t)| format!("{} {t}", self.label(&c.concrete))).collect();
                     let which = route_name(ask.model_ref).map_or("the model".to_string(), |n| format!("route {n}"));
-                    walk.refuse = Some(format!("{which} has nothing to answer with now: {}", all.join("; ")));
+                    let text = format!("{which} has nothing to answer with now: {}", all.join("; "));
+                    // A workflow parks a task on this (workflows.md section 13.1): the earliest reset, when each limit has one.
+                    let limits: Vec<_> = skipped.iter().filter(|(_, w)| matches!(w.state, "out" | "kept for you")).collect();
+                    if !limits.is_empty() && cooling.is_empty() && limits.len() == skipped.len() {
+                        let until = if limits.iter().all(|(_, w)| w.until.is_some()) { limits.iter().filter_map(|(_, w)| w.until).min() } else { None };
+                        limit = Some(LimitSeen { until, said: text.clone() });
+                    }
+                    walk.refuse = Some(text);
                 }
             }
             Some(first) if first_cand.as_deref() != Some(first.model_ref.as_str()) => {
@@ -134,7 +142,7 @@ impl RouteBook {
             }
             Some(_) => {}
         }
-        (walk, why)
+        (walk, why, limit)
     }
 
     /// The refs of route `name`, ordered as a caller that is not in a turn should try them: the entries that can be asked now first, in

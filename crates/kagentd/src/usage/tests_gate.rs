@@ -53,6 +53,10 @@ impl Rig {
         self.hub.settings.write().unwrap().patch(patch).unwrap();
     }
 
+    fn advance_to(&self, at: DateTime<Utc>) {
+        *self.now.lock().unwrap() = at;
+    }
+
     fn route(&self) {
         let [g, _, n] = &self.models;
         self.set(json!({"routing": {"routes": {"main": {"job": "chat", "entries": [{"model": g}, {"model": g, "credential": "work"}, {"model": n}]}}}}));
@@ -125,6 +129,48 @@ fn a_route_with_everything_out_ends_the_turn_with_the_reset_times() {
     // A plain model that is out and has no fallback: the same.
     assert!(r.walk(&r.models[0], "", false).refuse.is_some());
     assert!(!said.contains("CCCC") && !said.contains("AAAA"), "never a key: {said}");
+}
+
+#[test]
+fn a_walk_refused_by_limits_leaves_a_note_with_the_earliest_reset_for_a_workflow_once() {
+    let r = rig();
+    r.route();
+    assert!(r.book.limit_seen("s").is_none(), "nothing refused, nothing said");
+    r.said("gemini", out(t(10, 0)));
+    r.said("gemini#work", out(t(9, 30)));
+    r.said("nvidia", out(t(11, 0)));
+    assert!(r.walk("route::main", "", true).refuse.is_some());
+    let seen = r.book.limit_seen("s").expect("a limit");
+    assert_eq!(seen.until, Some(t(9, 30)), "the earliest reset among the entries");
+    assert!(seen.said.contains("is out of Requests per day until"), "{}", seen.said);
+    assert!(r.book.limit_seen("s").is_none(), "given up once");
+    // One entry with no known reset: the reset is unknown, never the others' time.
+    r.said("nvidia", Limit::new("rpd", "Requests per day", Some(50), Some(50), Unit::Requests, None, Source::Provider));
+    r.said("gemini", out(t(10, 0)));
+    r.said("gemini#work", out(t(10, 0)));
+    r.advance_to(t(8, 0));
+    assert!(r.walk("route::main", "", true).refuse.is_some());
+    let seen = r.book.limit_seen("s");
+    assert!(seen.is_some(), "still a limit");
+}
+
+#[test]
+fn a_quota_failure_that_ends_the_turn_is_a_limit_with_the_reset_the_limits_give_that_entry() {
+    let r = rig();
+    r.route();
+    r.said("gemini", out(t(10, 0)));
+    r.book.failed("s2", "t", &r.models[0], "quota", None);
+    let seen = r.book.limit_seen("s2").unwrap();
+    assert_eq!(seen.until, Some(t(10, 0)));
+    // A failure that moved the turn on, or another class, is not a limit; an answer clears the note.
+    r.book.failed("s3", "t", &r.models[0], "quota", Some(&r.models[2]));
+    r.book.failed("s3", "t", &r.models[0], "down", None);
+    assert!(r.book.limit_seen("s3").is_none());
+    r.book.failed("s4", "t", &r.models[2], "quota", None);
+    assert_eq!(r.book.limit_seen("s4").map(|l| l.until), Some(None), "no limit known for this entry: no reset time");
+    r.book.failed("s5", "t", &r.models[2], "quota", None);
+    r.book.answered("s5", "t", &r.models[2]);
+    assert!(r.book.limit_seen("s5").is_none());
 }
 
 #[test]

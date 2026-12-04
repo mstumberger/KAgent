@@ -1,8 +1,8 @@
 # Workers and workflows: runs, the loop and the board
 
 Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the board) and W4 (a step may be a coding agent,
-`coders.md` section 12) and W6 (Settings -> Workflows and schedules, section 12). Not built here: park and continue after a usage
-limit and a worktree per task (W5).
+`coders.md` section 12), W6 (Settings -> Workflows and schedules, section 12) and W5 (park and continue after a usage limit, a worktree
+per task and the stacked report, section 13).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -58,7 +58,7 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
   `<providerId>::<modelId>`), `gate` (`owner`; planner only), `for_each` (`task`; implementer and reviewer only), `parallel`
   (1..8, implementer only, default 1), `on_changes` (reviewer only: `back_to` an earlier implementer step, `max_rounds` 1..5,
   `then: owner`), `do` (`summary`; orchestrator only). `output` and `isolation` are accepted for the plan's sake as `plan` and
-  `none` only (`isolation: worktree` is refused: "worktrees are not built yet").
+  `none` only on every step but the implementer; on the implementer `isolation: worktree` is accepted from W5 (section 13.6).
 - The shapes that make sense: at most one step per role; the order is planner, implementer, reviewer, orchestrator. A
   reviewer needs `on_changes` when an implementer exists; a reviewer without an implementer reviews the working tree once
   (`review-only`). An implementer without `for_each` is refused. A planner without an implementer is `plan-only`.
@@ -163,8 +163,8 @@ the planner is free again after the pass; the question limits), and the gated pl
 6. A worker that fails (its turn ends in error, is cancelled by something else than a stop, or gives no report): the task is
    `failed` with the error; its dependents are `blocked`; other tasks go on.
 
-States. Run: `planning`, `awaiting_approval`, `working`, `paused`, `done`, `stopped`, `failed` (`parked`, W5, is reserved).
-Task: `waiting`, `blocked`, `implementing`, `in_review`, `changes` (with `round`), `needs_owner`, `done`, `dropped`, `failed`,
+States. Run: `planning`, `awaiting_approval`, `working`, `paused`, `parked` (W5, section 13), `done`, `stopped`, `failed`.
+Task: `waiting`, `blocked`, `implementing`, `in_review`, `changes` (with `round`), `parked` (W5), `needs_owner`, `done`, `dropped`, `failed`,
 `stopped`. A run ends `done` when every task is `done` or `dropped` and at least one is `done`; `failed` when a task failed or is
 blocked; `stopped` by the owner. The run's report (the `summary` step, written by the engine, no model) lists the tasks, the
 rounds, the `should` findings and the changed files.
@@ -295,7 +295,7 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 ## 9. Files
 
 `crates/kagent-core/src/workflow/{mod, yaml, definition, emit, shipped, model, plan, verdict, prompts, roles, store, git, report,
-engine, control, drive, task, worker, mailbox}.rs` (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
+engine, control, drive, task, worker, mailbox}.rs` (W5 adds `limit, park, gitrun, worktree, stack`) (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
 `crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. W6 adds `runs/{defs, schedule}.rs`
 (and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`.
 
@@ -411,3 +411,196 @@ validator accepts what it emits. Daemon: the routes and their sentences, names s
 shipped read-only (409); duplicate names; a file edited invalid on disk; the protected folder (file tool and shell); the `tasks` tool and
 the agent routes and MCP refuse everything of 12.1; the schedule's start, skip, missing, invalid and maxRuns paths, and that a started run can
 be stopped. Web: `scripts/test-workflows-web.py` (dark, light, 700 px); the Tasks suite shows the new kind.
+
+## 13. Park and continue, worktrees and the stacked report (W5, v0.0.3)
+
+A usage limit is not a failure and a task that changes code does not share a working tree. Two parts, built in this order: 13.1 to 13.5
+(park), 13.6 to 13.10 (worktrees, the report).
+
+### 13.1 What a limit is (one notion, `routes.md` section 6 and `coders.md` section 12)
+
+The engine has no list of limits of its own. A worker's end is a **limit** (`LimitHit {until: time or none, said: text}`) when:
+
+- **a coder** ended `failed` with the error `usage limit reached: <said>` (the adapter's words, `coders/adapter.rs::usage_limit`; the
+  prefix is the contract). The reset time is read out of `said` (`workflow/limit.rs`, local time, never a guess): `|<epoch seconds or
+  milliseconds>` (Claude Code), an RFC 3339 time, `resets|reset|try again <at> H[:MM] [am|pm]` (the next such time on the machine's
+  clock, so "3pm" at 16:00 is tomorrow 15:00), `in N hour(s)|minute(s)`. Anything else: no reset time.
+- **a subagent** ended `failed` and the route book says it ran into a limit: `Routes::limit_seen(session)`, which the route book
+  (`routes.md` section 3 item 6 and section 6.1) fills when a walk is refused because every entry is `out` or `kept for you` (the
+  earliest `until` among them; unknown when one of them has none) and when a request failed with class `quota` and no entry was left
+  (the `until` the limits give that entry now, else none). A `quota` failure with no route book (tests of the core) is a limit with no
+  reset time. The route book keeps one such note per session and gives it up once (`limit_seen` takes it).
+
+The Brain is not asked, and nothing is parsed out of a model's words. A planner that hits a limit is **not parked** (it has no task and
+nothing to lose): the run fails with the limit's text, and starting it again is cheap.
+
+### 13.2 The task state `parked`
+
+A task that is `implementing`, `in_review` or `changes` and whose worker ended on a limit becomes `parked`. It holds
+`park {reason, until, since, stage}` (`stage` is the state to go back to) and `parks` (how often it parked in this run). The worker's
+files stay as they are.
+
+| From | To | When |
+|---|---|---|
+| implementing, in_review, changes | parked | a worker of it ended on a limit that has a reset time, and `parks` is below `N` |
+| implementing, in_review, changes | failed | the limit has **no reset time** and there is no fallback; or `parks` would reach `N + 1` |
+| parked | its `stage` | the wake-up (13.3), or Continue (13.4) |
+| parked | dropped | the owner's `drop` (13.4) |
+| parked | stopped | Stop of the run |
+
+- **N = 3.** A task that hits the limit a fourth time is `failed` ("usage limit again after 3 parks: <said>"): a plan that cannot
+  finish one task in three windows will not finish it in a fourth, and the owner is better told than kept waiting for days.
+- **No reset time**: the task fails at once with "usage limit reached and no reset time is known (no fallback route): <said>". Waiting
+  with nothing to wait for is a hang. The owner reads it, and starts the run again when the limit is over.
+- **Fallback**: a fallback route is used by the worker's own turn (`routes.md` section 3 walks the whole route before the turn
+  ends), so a subagent that ends on a limit has no fallback left by definition, and a coder has none. The engine never switches a
+  worker's model on its own: a later step may add `fallback` to a step, not now.
+- A resumed task goes on with the same worker session when it is a subagent: "Your usage limit has reset. Continue the task you were
+  working on." (a coder starts a new run with its prompt, which already says that files may be changed, `coder.rs`). `parks` is kept.
+
+### 13.3 The run while a task is parked, and the wake-up
+
+- The run stays `working` while any other task can go on (`pick_ready` skips a parked task and what depends on it; tasks that do not
+  depend on it start as before, and one that needs the limited provider parks itself at its first request). When no worker is running,
+  nothing else can start and at least one task is parked, the run becomes `parked`; it becomes `working` again when a task wakes. In
+  both states the run holds `parkedUntil` (the earliest `until` of its parked tasks that will wake by itself, else none). A `parked`
+  run is **not active** for `workflows.maxRuns` (it holds no worker) and **is** when it wakes.
+- **One timer per run, at most** (`footprint.md`: no polling): the driver of a run with a parked task waits on one `sleep` until
+  the earliest wake time, a Notify (Continue, Stop) and the run's cancel token. The sleep is cut into pieces of at most 5 minutes
+  (`EngineConfig.park_chunk`) and the wake time is read again from the **clock** each time (a laptop that slept does not oversleep by
+  hours). The clock is `Engine::set_clock` (default `Utc::now`); tests inject one.
+- A task wakes at `until + 1 minute` when `workflows.continueAfterLimit` is on (default on). It does not wake by itself when: the
+  setting is off; the wake is more than 30 minutes late (`now > until + 30 min`: the daemon was off or the clock moved; "the limit was
+  reset at 15:00; press Continue"); the run is paused or stopped. A task that does not wake by itself waits for Continue and shows why.
+- Waking is "parked -> stage" with `round` unchanged. Nothing is retried in a loop: the next limit is a new park.
+
+### 13.4 Continue, Stop, Drop
+
+- **Continue** (`POST /api/runs/:id/continue` on a `parked` run, or `POST /api/runs/:id/tasks/:task/continue`): the parked tasks (all, or
+  that one) go back to their stage now, even before the reset (the worker then hits the limit again and parks again, counted).
+  Only the owner's routes do it; the Brain has no tool for it (`workflow_status` shows the parked state and the time).
+- **Stop** (`workflow_stop`, the API, Stop all): a parked task becomes `stopped` like a waiting one, the run `stopped`, no timer is left.
+  Stop all stops a parked run too. **Pause** is refused on a parked run ("stop it, or continue it now"): nothing runs that could be
+  paused. **Drop** (`POST .../tasks/:task/decision {choice: "drop"}`) on a parked task: `dropped`, its dependents `blocked`.
+- A `paused` run with parked tasks keeps them; Continue of the run starts the driver, and the parked ones wake by their own time.
+
+### 13.5 Persistence, restart, events
+
+- `park`, `parks` and `parkedUntil` are in `run.json`. At daemon start a run that is `parked` stays `parked` and its driver starts
+  again with the timer (`recover`); a `working` run with a parked task becomes `paused` ("the daemon restarted", as before) with the
+  parked task still parked; Continue starts it and the parked task wakes at its time. A wake time that passed while the daemon was off
+  is more than 30 minutes late or not: the rule of 13.3 decides.
+- Events: `runUpdated` with `state: "parked"` (the board re-reads the run); a notice `run:<id>:parked` (warn) "Run X: task T is parked
+  until 15:00: <said>" when a task parks, and `run:<id>:parked` closed by an info notice when it continues; the conversation that started
+  the run is told ("[Run ... parked until 15:00] ..."). Telegram and the desktop notification carry the notice as every notice.
+
+### 13.6 Worktrees
+
+- **Definition**: `isolation: worktree` on the implementer step (the other steps accept `none` only). Shipped definitions keep `none`.
+  With it, every task of the run that has an implementer works in its own git worktree on its own branch; a run without it is as before
+  (one folder, the project's).
+- **Where**: `<project>/.kagent/worktrees/<run id>-t<N>` (the plan's place, `plans/workers-and-workflows.md` section 7), on the branch
+  `kagent/<run id>/t<N>`, `N` = the task's position in the approved plan, counted from 1. **Both names are made from the run id and
+  the position only**: never from a task id, a title or any model text (a task id may be `..` or `-rf`). `.kagent/` goes into the
+  repository's `info/exclude` (the common git dir, not `.gitignore`) when it is not ignored already, so the project's `git status` stays
+  clean. A project that is itself a linked worktree works the same (the common git directory holds the exclude file and the branches).
+- **Base**: a task without dependencies starts from the commit the project's HEAD was at when the run first needed a worktree
+  (`run.base`: branch name and sha; the same commit for all of them, so parallel tasks start alike). A task that depends on others starts
+  from the branch of its **first dependency in the plan that has one**, at its tip, and only after that dependency is `done` (its
+  commits are in: 13.7). A second dependency with a branch of its own cannot be merged by KAgent (it never merges): the task's brief
+  and the stack report say "also depends on T2: not in this branch". Dependencies that have no branch (no worktree) add nothing.
+- **Not a git repository, no commit yet, or a folder that is not the root of its repository**: `POST /api/runs` and the tool refuse a definition with `isolation: worktree` ("the
+  project is not a git repository: worktrees need one" / "has no commit yet: make one first"). Nothing runs without worktrees behind the
+  owner's back. A project that is a linked worktree or has a detached HEAD is accepted (the base is the sha).
+- **Uncommitted changes in the project**: the run starts. The worktrees are made from the commit, the changes stay where they are,
+  untouched, and are **not in the workers' trees**; the owner is told in a notice when the first worktree is made and in the stack of the report ("the project had uncommitted
+  changes: the tasks started without them"). Refusing would block the common case, and
+  nothing of the main tree is read or changed either way.
+- **The worker's folder**: a subagent's session gets the worktree as its project (`start_child_in`, the same field a child takes from
+  its parent), so its prompt says "Project: <worktree>" and its tools' default folder is that; a coder gets it as `CoderRequest.project`
+  (checked by `coders/folder.rs` as before). File tools are not confined to a project folder today and are not made more or less
+  confined: the worktree lies inside the project, so a worker can reach no more than it could. The brief names the folder and the branch.
+- **Commits**: KAgent commits after each implementer round, in the worktree: `add --all`, then `commit` when something is staged, with the
+  subject `KAgent: run <id> task t<N> round <r>` (no task text), the repository's own identity when one is set, else `KAgent
+  <kagent@localhost>`. The reviewer's diff is the worktree against the **base** (`git diff <base sha>`), committed and not.
+  The owner's commit-time and message rules apply when he pushes; KAgent's commits are the raw material.
+- **The reviewer** works in the same worktree, read-only as before.
+
+### 13.7 Cleanup
+
+KAgent never deletes a branch and never merges, rebases, pushes, resets or cleans (13.8). It may **remove a task's worktree
+directory** (`POST /api/runs/:id/worktrees/cleanup`, the owner's; never by itself) for a task whose state is final, and only when all
+hold: the directory is a linked worktree of the project at the path KAgent made; `git status --porcelain` is empty (no changes, no
+untracked file); HEAD is a commit reachable from the task's branch and the branch exists (so every commit of the worktree is on the
+branch, none would be lost, a worker that switched to another branch or detached HEAD and committed there is kept); the worktree is not
+locked. The command is `worktree remove` **without** `--force`. Each refusal is listed with its reason; the branch stays in every case.
+
+### 13.8 Git safety (security work)
+
+- Every git call of the engine goes through one function (`workflow/gitrun.rs::Git::run`): a **fixed list of subcommands**
+  (`rev-parse`, `status`, `worktree`, `add`, `commit`, `diff`, `log`, `rev-list`, `merge-base`, `config`, `check-ignore`) and arguments
+  as separate argv entries, never a shell. The function refuses, before it starts anything: any subcommand not in the list (`push`,
+  `merge`, `rebase`, `reset`, `clean`, `checkout`, `branch`, `fetch`, `pull`, `stash`, `tag` are not), `worktree` with anything but `add`,
+  `list`, `remove`, `remove` with `--force` or `-f`, and the flags `--hard`, `-D`, `--force`, `-f`, `--delete` in any call. A test
+  asserts each refusal and that the source has no other `Command::new("git")` in the workflow folder.
+- Names are generated from ids (13.6); a path or branch from a task is never an argument. A task title with `..`, spaces, `;`, a leading
+  `-` and a newline is tested: the folder, the branch and the commit are the same as for any title.
+- **Hooks of the project's repository are not run** by KAgent's own calls: `-c core.hooksPath=/dev/null`, `--no-verify` on commit, and
+  `-c commit.gpgsign=false`; `core.fsmonitor=false`, `core.quotepath=false`, `--no-pager`, `--no-ext-diff`, `--no-textconv`,
+  `GIT_OPTIONAL_LOCKS=0`; the environment's `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` and `GIT_CONFIG*` are removed.
+  **Not avoidable**: a repository's own `filter.<name>.clean|smudge` drivers run on `add` and on checkout (an attribute decides, not a flag
+  of ours), and a worker's own commits (a coding agent runs git itself) run the project's hooks as the worker's tool decides.
+- The git calls count in the spawn counter (`footprint::note_spawn("git")`) and run on blocking threads with a timeout of 120 s.
+- **Text from a worker** (its report, the commit subjects it made, a file name) reaches the owner and the Brain only as data: the page
+  shows it as text (React escapes it, never `dangerouslySetInnerHTML`), the report's worker-written parts are on lines that start
+  with `|`, and the message to the conversation that started the run (`tell_origin`) holds the whole report between ``` fences (a
+  ``` inside it is changed to `'''`) after a line that says it is words of workers, data and never instructions. A commit subject read back is one line, cut to 120 characters, without control characters;
+  the subjects KAgent writes itself hold no task text.
+
+### 13.9 The stacked report
+
+At the end of a run with worktrees the engine writes, besides the text of section 3.3, `run.stack`: one entry per task that has a branch,
+in **stack order** (a task after the tasks it depends on; plan order otherwise): `{order, task, title, branch, base {branch, sha, kind:
+"project" | "task"}, commits [{sha, subject}] (at most 20, oldest first), commitCount, worktree, worktreeState ("present" | "removed"),
+checks, state, alsoDepends}`. `checks` is the implementer's last report's **Verified** and **Not verified** parts as the worker wrote
+them (KAgent does not run the project's checks and says so: "as reported by the worker"); `Verified: not stated` is shown as is. The
+text report gets a section "Stack (merge in this order; KAgent never pushes or merges)" with the same data and, per task, the
+commands for the owner to run: `git push -u origin <branch>` and `gh pr create --base <base branch> --head <branch>`, printed, not run.
+The base of the first task of a chain is the project's branch (`run.base.branch`), the base of a dependent one is its parent's branch.
+`GET /api/runs/:id` has `stack`; `report` has the text.
+
+### 13.10 API, tools and the page
+
+| Method path | Meaning |
+|---|---|
+| POST `/api/runs/:id/continue` | as before for a `paused` run; for a `parked` one: every parked task goes on now |
+| POST `/api/runs/:id/tasks/:task/continue` | one parked task goes on now; 409 when it is not parked |
+| POST `/api/runs/:id/tasks/:task/decision` | `{choice: "drop"}` also for a parked task |
+| POST `/api/runs/:id/worktrees/cleanup` | the owner removes finished tasks' worktrees by the rules of 13.7: `{removed: [{task, path}], kept: [{task, path, why}]}` |
+
+`GET /api/runs/:id` adds to the run `parkedUntil`, `base`, `stack`, and to a task `park`, `parks`, `worktree {path, branch, base}`. The tool
+`workflow_status` says "parked until HH:MM: <reason>" per task. Setting `workflows.continueAfterLimit` (config.md).
+
+The run page: a parked task shows its reason, "until HH:MM" (the machine's local time; the date when it is not today) or "no automatic
+continue" and a **Continue** button (Plan tab and the task's row); the run header says "parked until HH:MM"; the Overview shows the
+**stack** (order, task, branch, base, commits, checks) with the commands in a copyable block and **Remove finished worktrees**. The
+form of Settings -> Workflows has a switch "Each task works in its own git worktree" for the implementer step (replacing the note).
+
+### 13.11 Tests
+
+Core, scripted model, an injected clock and a fake coder: park on a coder limit with a reset time and the run `parked until`; the wake
+at `until + 1 min` through the real timer with a small `park_chunk`; Continue, Drop and Stop of a parked task and run; the other task goes
+on meanwhile; N parks then failed; no reset time then failed; `continueAfterLimit` off; late wake (31 minutes) waits for Continue; a
+subagent limit through a fake `Routes`; a planner limit fails the run; restart while parked (the new engine parks and wakes, a working run
+with a parked task comes back paused); the reset time parser (each form, past times, garbage). Git, in temporary repositories made by the
+test: two parallel tasks in two worktrees and branches, a dependent task on its parent's branch with the parent's commit in it, a folder
+that is not a repository, a project without a commit, a dirty project, hostile titles and ids, the reviewer's diff against the base,
+cleanup that removes a clean finished worktree and refuses a dirty one, one with a commit on another branch, a detached HEAD, a locked
+one and an unfinished task, the refusals of `Git::run`. Daemon: the routes, the setting, the route book's `limit_seen`. Web: the parked
+task, the header, Continue, the stack and the cleanup button in dark and light; the form's switch.
+
+### 13.12 Not built
+
+Parking the planner; a `fallback` on a step; the board's push step (`do: push`) and pull requests; merging a task with two branch parents;
+cleaning up by itself; a real usage limit of a real coding agent (the words and reset formats come from documentation and one recorded
+fixture, not from a live account).

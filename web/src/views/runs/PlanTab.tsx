@@ -4,7 +4,7 @@ import { useState } from "react";
 import Icon from "../../components/Icon";
 import { errorMessage, runsApi, type Choice, type Run, type Task, type TaskEdit } from "./api";
 import { StatusDot } from "./Tree";
-import { taskDot, taskWord, workerOfTask } from "./model";
+import { parkLine, taskDot, taskWord, workerOfTask } from "./model";
 
 interface Props {
   run: Run;
@@ -141,6 +141,31 @@ function Questions({ run, onError, onChanged }: { run: Run; onError: (m: string)
   );
 }
 
+/** A task parked for a usage limit: why, until when, and what the owner can do now. */
+function Parked({ run, task, onError, onChanged }: { run: Run; task: Task; onError: (m: string) => void; onChanged: (r: Run) => void }) {
+  const [busy, setBusy] = useState(false);
+  const act = (f: () => Promise<Run>) => {
+    setBusy(true);
+    f().then(
+      (r) => {
+        onChanged(r);
+        onError("");
+      },
+      (e) => onError(errorMessage(e)),
+    ).finally(() => setBusy(false));
+  };
+  return (
+    <div className="rn-parked" data-task={task.id}>
+      <div className="rn-parked-line">{parkLine(task)}</div>
+      {task.park?.reason && <div className="rn-none rn-parked-reason">{task.park.reason}</div>}
+      <div className="rn-actions">
+        <button type="button" className="primary" disabled={busy} aria-label={`Continue ${task.id} now`} onClick={() => act(() => runsApi.continueTask(run.id, task.id))}>Continue</button>
+        <button type="button" className="danger" disabled={busy} aria-label={`Drop ${task.id}`} onClick={() => act(() => runsApi.decide(run.id, task.id, "drop"))}>Drop the task</button>
+      </div>
+    </div>
+  );
+}
+
 export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, onError }: Props) {
   return (
     <div className="rn-plan">
@@ -159,7 +184,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
               return (
                 <tr key={t.id} data-task={t.id}>
                   <td><span className="rn-id">{t.id}</span> {t.title}</td>
-                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}</td>
+                  <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}</td>
                   <td>{t.round > 0 ? t.round : ""}</td>
                   <td>{worker ? <button type="button" className="rn-link" onClick={() => onOpenWorker(worker, `${t.id}`)}>Open worker</button> : ""}</td>
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>

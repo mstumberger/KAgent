@@ -16,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use kagent_core::agent::routes::{RouteStep, Routes, Walk, WalkAsk};
+use kagent_core::agent::routes::{LimitSeen, RouteStep, Routes, Walk, WalkAsk};
 use kagent_providers::ProviderStore;
 use serde::Serialize;
 
@@ -68,6 +68,8 @@ pub struct RouteBook {
     pub(super) providers: Arc<ProviderStore>,
     cool: Mutex<HashMap<String, Cool>>,
     log: Mutex<VecDeque<Record>>,
+    /// Per session: the limit that ended its last turn, until a workflow reads it (routes.md section 6, workflows.md section 13.1).
+    limits: Mutex<HashMap<String, LimitSeen>>,
     clock: Clock,
     pub(super) gate: RwLock<Option<Arc<dyn Gate>>>,
 }
@@ -79,7 +81,7 @@ impl RouteBook {
 
     /// With a clock of its own (the tests', and nothing else).
     pub fn with_clock(settings: Arc<RwLock<Settings>>, providers: Arc<ProviderStore>, clock: Clock) -> Arc<Self> {
-        Arc::new(Self { settings, providers, cool: Mutex::new(HashMap::new()), log: Mutex::new(VecDeque::new()), clock, gate: RwLock::new(None) })
+        Arc::new(Self { settings, providers, cool: Mutex::new(HashMap::new()), log: Mutex::new(VecDeque::new()), limits: Mutex::new(HashMap::new()), clock, gate: RwLock::new(None) })
     }
 
     pub(super) fn now(&self) -> DateTime<Utc> {
@@ -121,7 +123,15 @@ impl RouteBook {
 
 impl Routes for RouteBook {
     fn walk(&self, ask: &WalkAsk<'_>) -> Walk {
-        let (walk, why) = self.plan(ask);
+        let (walk, why, limit) = self.plan(ask);
+        match limit {
+            Some(l) => {
+                self.limits.lock().unwrap().insert(ask.session_id.to_string(), l);
+            }
+            None => {
+                self.limits.lock().unwrap().remove(ask.session_id);
+            }
+        }
         self.push(ask.session_id, ask.turn_id, "walk", ask.model_ref, why);
         if let Some(first) = walk.steps.first() {
             self.push(ask.session_id, ask.turn_id, "chose", &first.model_ref, String::new());
@@ -138,11 +148,24 @@ impl Routes for RouteBook {
             cool.insert(model_ref.to_string(), Cool { fails, until: now + chrono::Duration::seconds(secs) });
             secs
         };
+        if class == "quota" && moved_to.is_none() {
+            // The turn ends on this request: a limit with the reset the limits give this entry now, else none.
+            let (account, model) = kagent_providers::split_ref(model_ref).unwrap_or((model_ref, ""));
+            let gate = self.gate.read().unwrap().clone();
+            let blocked = gate.and_then(|g| g.blocked(account, model, false, now));
+            let said = blocked.as_ref().map_or_else(|| format!("{} is out of quota", self.label(model_ref)), |b| format!("{} {}", self.label(model_ref), b.text));
+            self.limits.lock().unwrap().insert(session_id.to_string(), LimitSeen { until: blocked.and_then(|b| b.until), said });
+        }
         let to = moved_to.map(|m| format!("; the turn goes on with {m}")).unwrap_or_else(|| "; no entry is left in this turn".into());
         self.push(session_id, turn_id, "failed", model_ref, format!("{class}: left out for {secs} s{to}"));
     }
 
+    fn limit_seen(&self, session_id: &str) -> Option<LimitSeen> {
+        self.limits.lock().unwrap().remove(session_id)
+    }
+
     fn answered(&self, session_id: &str, turn_id: &str, model_ref: &str) {
+        self.limits.lock().unwrap().remove(session_id);
         let was_cooling = self.cool.lock().unwrap().remove(model_ref).is_some();
         if was_cooling {
             self.push(session_id, turn_id, "answered", model_ref, "answers again".into());
