@@ -67,12 +67,12 @@ function undoMs(): number {
 /** The deletes waiting for their toast to end, by conversation. */
 const waiting = new Map<string, { title: string; done: boolean }>();
 
-const unhide = (id: string) => patch({ hiddenSessions: getStore().hiddenSessions.filter((x) => x !== id) });
+const unhide = (ids: string[]) => patch({ hiddenSessions: getStore().hiddenSessions.filter((x) => !ids.includes(x)) });
 
-/** The conversation the window shows when the open one goes: the newest of the rest. */
-function nextOf(id: string): string | null {
+/** The conversation the window shows when the open one goes: the newest of the rest (none of `gone`). */
+function nextOf(gone: string[]): string | null {
   const s = getStore();
-  return s.sessions.filter((x) => x.id !== id && !s.hiddenSessions.includes(x.id) && !x.archived && x.origin !== "subagent")[0]?.id ?? null;
+  return s.sessions.filter((x) => !gone.includes(x.id) && !s.hiddenSessions.includes(x.id) && !x.archived && x.origin !== "subagent")[0]?.id ?? null;
 }
 
 /** The toast ended: the daemon deletes it (a refusal brings the row back with the reason). */
@@ -86,24 +86,31 @@ async function commit(id: string) {
     notify(`Not deleted: ${reason(e)}`);
   } finally {
     waiting.delete(id);
-    unhide(id);
+    unhide([id]);
   }
 }
 
 /** Delete a conversation: it is hidden at once, an Undo toast stays for 10 s, and the daemon deletes it when the toast ends. */
 export function deleteWithUndo(id: string) {
-  const s = getStore();
-  const row = s.sessions.find((x) => x.id === id);
-  if (!row || waiting.has(id)) return;
-  if (running(id)) {
+  if (running(id) && getStore().sessions.some((x) => x.id === id) && !waiting.has(id)) {
     notify("The conversation is running: stop it first.");
     return;
   }
-  const title = row.title || "New session";
-  waiting.set(id, { title, done: false });
-  const wasOpen = s.activeSession === id;
-  const next = wasOpen ? nextOf(id) : null;
-  patch({ hiddenSessions: [...s.hiddenSessions, id] });
+  deleteManyWithUndo([id]);
+}
+
+/** Delete several at once (shell.md section 5.1): all hidden together, one toast, one Undo that shows all of them again; the daemon is called for each
+ * when the toast ends. A running conversation is left out (the caller says so); the answer is the ids that went into the toast. */
+export function deleteManyWithUndo(ids: string[]): string[] {
+  const s = getStore();
+  const rows = ids.flatMap((id) => s.sessions.filter((x) => x.id === id && !waiting.has(id) && !running(id)));
+  if (rows.length === 0) return [];
+  const gone = rows.map((r) => r.id);
+  for (const r of rows) waiting.set(r.id, { title: r.title || "New session", done: false });
+  const open = s.activeSession;
+  const wasOpen = open !== null && gone.includes(open);
+  const next = wasOpen ? nextOf(gone) : null;
+  patch({ hiddenSessions: [...s.hiddenSessions, ...gone] });
   if (wasOpen) {
     quiet(() => patch({ activeSession: next }));
     if (next) void openSession(next);
@@ -112,22 +119,25 @@ export function deleteWithUndo(id: string) {
     key: null,
     level: "info",
     kind: "info",
-    text: `Deleted "${title}".`,
+    text: rows.length === 1 ? `Deleted "${waiting.get(gone[0])?.title}".` : `Deleted ${rows.length} conversations.`,
     ms: undoMs(),
     local: {
       label: "Undo",
       run: () => {
-        waiting.delete(id);
-        unhide(id);
+        for (const id of gone) waiting.delete(id);
+        unhide(gone);
         // The one that was open is open again.
-        if (wasOpen) {
-          quiet(() => patch({ activeSession: id }));
-          void openSession(id);
+        if (wasOpen && open) {
+          quiet(() => patch({ activeSession: open }));
+          void openSession(open);
         }
       },
     },
-    onEnd: () => void commit(id),
+    onEnd: () => {
+      for (const id of gone) void commit(id);
+    },
   });
+  return gone;
 }
 
 /** The window is closing during the 10 s: the deletes are done, not lost (shell.md section 5). */

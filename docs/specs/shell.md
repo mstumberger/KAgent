@@ -186,8 +186,8 @@ the single call, once per conversation.
 - **The bar**: while at least one row is selected a toolbar (`role="toolbar"`, `aria-label` "Selected conversations") sits above the list:
   "3 selected" (polite live region), **Move** (the menu of the row: the projects and "No project"), **Archive** (**Unarchive** when every
   selected row is archived), **Delete** and **Clear**. A selected row is drawn selected (`aria-pressed` on its button, class `selected`).
-  The selection is cleared when the query or the Projects/Recent view changes, and a row that goes (deleted, or hidden by the undo wait)
-  leaves it.
+  The selection is cleared when the query or the Projects/Recent view changes, and a row that is no longer drawn (deleted, hidden by the undo
+  wait, or in a folder that was closed) leaves it.
 - **Each row, as a single action does it**: Move skips an archived row and one already in that folder; Archive skips a row with a turn
   running and a row with an approval waiting (the daemon refuses it too, 409); Delete skips the same two, so a running turn or a pending approval is never
   touched without a word. The rows that were done leave the selection, the skipped ones stay in it. One notice sums up: "Archived 3.
