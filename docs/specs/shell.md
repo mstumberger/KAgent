@@ -352,6 +352,7 @@ window's browser is ended after `footprint.windowCloseAfterSecs` (default 0) and
   | Stop all (only while something runs) | the sidebar's status row (`.sb-status`), first |
   | Screen watch chip, time tracker chip, voice chip | the sidebar's status row, in that order, the same chips and menus |
   | Shrink to widget, Hide to tray (app window only) | the sidebar's top bar, at its end (`.sb-win`) |
+  | Close window (app window only; the same call as Hide to tray, `ui-settings.md` section 22) | the top right of the page (`.winbar`) |
   | Maximize, double click to maximize, drag, corner grip, resize edges | the system frame (KWin) |
 
 - **The sidebar is always there**: expanded (240 px) or the rail (48 px) from 900 px of width as before; below 900 px it
