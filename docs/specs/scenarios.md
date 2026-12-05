@@ -1662,3 +1662,12 @@ The owner's:
 2. Settings -> Models, a model, Advanced settings: "Answers to a JSON schema" saves and shows "override".
 3. On battery, ask for a screen watch: the card says it is on battery before you agree.
 4. Runs -> Compare: a finished comparison has "Delete this comparison"; Cancel keeps it, Delete removes it from the list and its runs stay on the board.
+
+## S-small2 The small items, second batch (2026-12-05)
+
+Automated: `cargo test -p kagentd health_weekly` (a held notice and the report across a restart), `scripts/test-perf-web.py` (43 checks, the resize sweep among them),
+`cargo test -p kagent-core scorecard` (an old-format run, the marker and Reset).
+The owner's:
+1. Switch the weekly check on, put it in quiet hours with a finding, restart the daemon: when the hours end the notice comes once. The Health tab shows the last weekly scan after the restart.
+2. Settings -> Workflows -> Scorecard after the update: rows of older runs are there, and the table says "n of m rows were made later" where parks and retries are not counted for them.
+3. Press Reset, restart the daemon: the old rows do not come back.
