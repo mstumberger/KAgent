@@ -1,7 +1,7 @@
 /* Settings screen (ui-settings.md section 2) and the shared parts of its pages
    (section 4). New rules live here; index.css is not rewritten. */
 
-/* ---- shell: the menu on the left, the page on the right */
+/* ---- shell: the open page (the menu is in the sidebar) */
 .settings {
   flex: 1 1 0;
   min-height: 0;
@@ -12,18 +12,41 @@
   display: none;
 }
 
-nav.settings-nav {
+/* The menu lives in the sidebar (ui-settings.md section 22): it fills what is under Back and scrolls inside itself. */
+aside.sidebar nav.settings-nav {
   display: block;
-  flex: 0 0 220px;
-  width: 220px;
+  flex: 1 1 0;
+  min-height: 0;
+  width: auto;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 10px 8px 16px;
+  padding: 6px 8px 16px;
   border: none;
-  border-right: 1px solid var(--rim);
+  border-top: 1px solid var(--rim);
   border-radius: 0;
   background: transparent;
   max-width: none;
+}
+.sb-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+.sb-back:hover {
+  background: rgba(124, 196, 255, 0.08);
+}
+@media (max-height: 620px) {
+  aside.sidebar nav.settings-nav {
+    flex: 1 0 220px;
+  }
 }
 
 .settings-nav-heading {
@@ -204,10 +227,6 @@ header nav .tab svg {
 @media (width < 900px) {
   .settings {
     flex-direction: column;
-  }
-
-  nav.settings-nav {
-    display: none;
   }
 
   .settings-jump {
