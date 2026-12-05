@@ -5206,3 +5206,32 @@ approved (a dead end since the first commit), and the helper had no update or up
 - **Not verified** (no root, no package manager was run, not even a simulation): every argv against the real apt, dnf and pacman,
   the phase words of dnf5 and pacman, the lock lines, `--noconfirm` replacements, needrestart's mode, the helper through real sudo.
   All package-manager output in the tests is written from documentation, not recorded.
+
+### Session 2026-12-05, later (security review of U1 and U2: F1 to F5, risks 1 to 5)
+
+- **F1, a root shell command on the live model's own words**: in a live session the model speaks the question, so an injected
+  model could call `shell {sudo: true, command: "rm -rf ..."}` and say something harmless. `CallAssessment.kagent_says` marks a
+  command the model wrote; in a live turn its card gets `voiceOk: false` (click only), nothing is asked out loud, and a `[SAY]`
+  frame tells the model "It is on the screen: click Allow to run it as root, or Deny.". Pipeline voice keeps the spoken
+  confirmation: there KAgent's own text to speech reads the card's summary, which holds the command.
+- **Update and upgrade in live voice**: the card now goes up BEFORE the question (`tool_call.rs` `start_root_run` starts the call,
+  waits up to 3 s for its card, and holds the run by call key); the owner's "confirm" answers that card when the model calls again,
+  and the first run's result is the answer. A "no" denies the held card. Decision: a held card whose question expires stays on the
+  screen for a click (it is not withdrawn).
+- **F2**: a root yes is void once the owner says anything in a later utterance before the repeated call; the repeated call must come
+  within 30 s of the question (90 s stays for other calls).
+- **Risk 4**: a root card is answered only by "confirm", "approve" and the Slovenian words of `approve.rs` STRONG ("potrdi",
+  "odobri", "dovoli" are kept: the spec lists the strong words as that list); "yes upgrade" no longer counts.
+- **F3**: with `sudo: true` a command holding a control character (tab, CR, LF, ESC...), a bidirectional override or isolate, a
+  zero-width or other invisible code point, a private-use or tag character is refused: by `precheck` before any card, again in
+  `call`, and by the helper (`ops::hidden_char`, the same list as `safety::hidden_char`). **Risk 3**: `shell_root` with `dryRun`
+  is refused (it would have run).
+- **F4**: pacman `upgrade` and its simulation answer `unsupported` with `sudo pacman -Syu` for the owner, until checked on Arch.
+  **F5**: the stream loop checks the time limit and the stop flag on every turn (a child printing without pause was never
+  stopped). The held-back list on the card is cut at 30 like the package list.
+- **Risk 1**: the reinstall commands (Root card, `kagentd sudoers`) start with `git -C <tree> status --porcelain
+  crates/kagent-priv Cargo.lock` ("must print nothing") and `git -C <tree> log -1 --format=%H -- crates/kagent-priv`: the agent
+  can write the source tree, so the owner builds the helper only from committed code he has read. The one-line setup
+  (`setup_oneliner`) installs a binary already built and is unchanged.
+- **Risks 2 and 5** are documented in `priv-ops.md` 8.1: a program running as the owner can click a card (with the root shell on,
+  one such click is root), and the dnf simulation runs as root and may refresh the lists before the click.

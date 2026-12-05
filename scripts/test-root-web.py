@@ -56,6 +56,7 @@ async def settings(env, results, theme, t):
     card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Root')"
     text = await page.js(f"{card}.innerText")
     results[f"{t}: an older helper says so and shows the reinstall commands"] = "older than this KAgent" in text and "sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv" in text
+    results[f"{t}: the reinstall checks the helper's source is committed before the build"] = text.index("git -C /src/KAgent status --porcelain crates/kagent-priv Cargo.lock") < text.index("cargo build --release -p kagent-priv") and "must print nothing" in text and "log -1 --format=%H -- crates/kagent-priv" in text
     results[f"{t}: the root shell is off and only the command to switch it on is shown"] = "Switch the root shell on" in text and "Switch the root shell off" not in text and "sudo touch /etc/kagent/allow-root-shell" in text
     results[f"{t}: the page says KAgent never runs them and what the switch means"] = "KAgent never runs them" in text and "your confirmation is the only guard" in text
     results[f"{t}: each command block has its Copy button"] = await page.js(f"{card}.querySelectorAll('.root-commands button').length") == 2
