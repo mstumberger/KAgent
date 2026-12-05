@@ -407,3 +407,21 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
   `write_file`'s allowlist does not include `/etc/kagent`; no setting exists for it), and
   cannot confirm it (cards of root actions are answered only by the owner's click or, in
   `full`, his voice).
+
+## 9. Capture on this PC (`net_capture`, stage N10 of `network-guard.md`; not built)
+
+The owner decided (D3, 2026-12-05) that KAgent may capture this PC's own traffic, through the helper only (the daemon never holds
+CAP_NET_RAW and never opens a packet socket).
+
+| op | Fields | Validation | Executes | Undo | Timeout |
+|---|---|---|---|---|---|
+| `net_capture` | `iface, seconds, kind` | `iface` `^[A-Za-z0-9_.-]{1,15}$` and present in `/sys/class/net`; `seconds` 1 to 30; `kind` `dns` or `conns`; no other field | an AF_PACKET socket opened by the helper on that interface, NOT promiscuous, read for `seconds`; each frame parsed in memory: `dns` keeps the question name (cleaned, at most 253 characters) and type of UDP port 53 packets, `conns` keeps the 5-tuple with byte and packet counts | none | seconds + 5 s |
+
+- The answer holds at most 5000 records and never a byte of payload; nothing is written to a file; no external program is run (no
+  `tcpdump`, no `tshark`).
+- The parser treats every frame as hostile: bounds-checked, no allocation by a length read from the frame beyond the frame, tested with
+  random and truncated frames.
+- The daemon side is one read-only tool (group `network`); its result is fenced as untrusted network text.
+- Tests without root: validation and the refusal of every bad field, the parser on fixture frames (built from the RFC layouts, marked
+  "from documentation, not recorded"), and a grep test that the daemon has no packet socket.
+- The owner reinstalls the helper for it (section 6.8).

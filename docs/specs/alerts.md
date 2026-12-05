@@ -26,7 +26,9 @@
 - Notification: desktop notification for `review` (normal urgency) and `high`
   (critical urgency); `info` only in the UI. Quiet hours suppress `info`/`review`
   notifications (stored, shown later), never `high`. Spoken only if
-  `watchers.spoken` and a live session is active.
+  `watchers.spoken` and a live session is active. (2026-12-05, G6 of the network guard: nothing reads
+  `watchers.spoken` yet and no alert is spoken; stage N5 of `network-guard.md` wires it, section 13.3 there.
+  The network rules follow `netguard.spoken` instead.)
 - Every raised alert is written to the audit log (`kind: alert`).
 
 ## 2. Watcher framework (S13)
@@ -113,6 +115,21 @@ Honeytokens (opt-in, created by `POST /api/sentinel/honeytokens`):
 
 Containment is never automatic. Proposals reference `router_block_ip` (external IPs)
 or "move device to quarantine VLAN" (owner action, documented, not automated in S15).
+
+### 5.1 The network guard's rules (v0.0.3, `network-guard.md` section 10; stage N2)
+
+| rule | Source | Severity | Cooldown | dedupeKey |
+|---|---|---|---|---|
+| `guard-mining-port` | a flow or connection from a LAN device to a public address on a port of `netguard.detection.miningPorts` | review (high when a pool name matches too) | 6 h | `mine:<dev>` |
+| `guard-pool-dns` | a remote address the device talks to has a router DNS cache name whose whole labels match the pool list | high | 6 h | `pool:<dev>:<name>` |
+| `guard-upload-new-dest` | more than `uploadMiB` (100) in 5 min to a /24 first seen in the last 24 h | review | 6 h | `up:<dev>:<net>` |
+| `guard-block-leak` | traffic still seen to or from an address with an active KAgent block | review | 1 h | `leak:<addr>` |
+| `guard-containment-missing` | blocking on but an owner-pasted `kagent:` raw or filter rule is missing or disabled | high | 24 h | `cont-missing` |
+
+- The trusted list is checked first. Flow rules only alert, never act (UDP flows can be spoofed from the LAN).
+- Proposals name the owner's buttons ("Block 1 h", "Quarantine 1 h").
+- Since N1 the router text in the alerts above (`lan-new-device` host names, the log lines in `router-*` evidence) is cleaned as
+  `network-guard.md` section 7 says.
 
 ## 6. Tests
 

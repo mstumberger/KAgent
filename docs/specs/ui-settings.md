@@ -461,3 +461,17 @@ The owner's four requests of 2026-12-05.
 4. **The close button** (main window only, `?app` and not the widget): a button at the top right of the page (`.winbar`, `aria-label` "Close window", title "Close the window; KAgent keeps running
    in the tray"). It posts `{mode: "hidden"}` to `/api/ui/window`, the call "Hide to tray" makes: the daemon's own path (`footprint.md` section 8.1), which ends the window's browser at once with the
    default `windowKeepWarm` off and `windowCloseAfterSecs` 0, and leaves it minimized when the owner chose to keep it warm. A plain browser tab and the widget do not show it.
+
+## 23. The Network view and Settings -> Network (v0.0.3, `network-guard.md` section 14; stage N4, actions N6, lockdown N8)
+
+- A top-level view `network` ("Network", sidebar icon `shield`), after `security` in `VIEWS` (`web/src/nav.ts`), the sidebar and the
+  daemon's `ui.rs`, so `ui show {view: "network"}` opens it.
+- Cards: Status, Threats, Devices, Live connections (refresh every 10 s only while the view is visible), Interfaces, Blocks, Lists, DNS
+  (N9), Lockdown (N8). What each holds: `network-guard.md` section 14.
+- Every string from the network (host names, DNS names, comments, log lines) is rendered as plain text, never markdown or a link.
+- The router form ("Network (MikroTik)" card of Security) moves to a settings section `network` (group Basics, after `watchers`) with
+  the blocking switch `netguard.blocking.enabled`, the caps and, from N9, the DNS sessions. Turning blocking on shows a confirm sheet
+  with the setup lines the router needs (`kagent-rw` user and the raw rules).
+- Remove-all, lockdown and list changes open a confirm sheet; no tool reaches them.
+- Until N4 and N6 are built, the owner switches blocking on in `settings.json` (or `PUT /api/settings`); the refusal of
+  `router_block_ip` says so.
