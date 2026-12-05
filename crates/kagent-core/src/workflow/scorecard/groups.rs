@@ -85,6 +85,8 @@ pub struct Group {
     pub seconds: u64,
     pub planned: u32,
     pub planned_done: u32,
+    /// Rows made later from runs that ended before scorecards existed; the numbers a row cannot know are left out of the sums above.
+    pub backfilled: u32,
 }
 
 fn add(a: &mut Option<u64>, b: Option<u64>) {
@@ -127,7 +129,13 @@ fn new(row: &Row, by_class: bool) -> Group {
         seconds: 0,
         planned: 0,
         planned_done: 0,
+        backfilled: 0,
     }
+}
+
+/// `n` when the row knows the field, else nothing: unknown is never added as zero.
+fn known(row: &Row, field: &str, n: u32) -> u32 {
+    if row.knows(field) { n } else { 0 }
 }
 
 fn order(role: &str) -> u8 {
@@ -162,19 +170,20 @@ pub fn groups(rows: &[Row], filter: &Filter, now: i64) -> Vec<Group> {
             "stopped" => g.stopped += 1,
             _ => {}
         }
-        g.first_pass += u32::from(row.first_pass);
+        g.first_pass += known(row, "firstPass", u32::from(row.first_pass));
         g.rounds += row.rounds;
-        g.changes_received += row.changes_received;
+        g.changes_received += known(row, "changesReceived", row.changes_received);
         g.passes_given += row.passes_given;
         g.checks_run += row.checks_run;
         g.checks_failed += row.checks_failed;
-        g.attempts += row.attempts;
-        g.retries += row.retries;
-        g.auto_retries += row.auto_retries;
-        g.continued_other_model += u32::from(row.continued_other_model);
-        g.limit_parks += row.limit_parks;
-        g.budget_parks += row.budget_parks;
-        g.stalls += row.stalls;
+        g.attempts += known(row, "attempts", row.attempts);
+        g.retries += known(row, "retries", row.retries);
+        g.auto_retries += known(row, "autoRetries", row.auto_retries);
+        g.continued_other_model += known(row, "continuedOtherModel", u32::from(row.continued_other_model));
+        g.limit_parks += known(row, "limitParks", row.limit_parks);
+        g.budget_parks += known(row, "budgetParks", row.budget_parks);
+        g.stalls += known(row, "stalls", row.stalls);
+        g.backfilled += u32::from(row.backfilled);
         add(&mut g.requests, row.requests);
         g.requests_rows += u32::from(row.requests.is_some());
         add(&mut g.input_tokens, row.input_tokens);
@@ -217,6 +226,9 @@ pub fn table(groups: &[Group]) -> String {
             "implementer" => line.push_str(&format!("; done {}, accepted {}, failed {}; first-round passes {}; rounds {}; reviewer changes {}; checks failed {} of {}; retries {}; parks {}/{}/{} (limit/budget/stall)", g.done, g.accepted, g.failed, g.first_pass, g.rounds, g.changes_received, g.checks_failed, g.checks_run, g.retries, g.limit_parks, g.budget_parks, g.stalls)),
             "reviewer" => line.push_str(&format!("; verdicts {}: pass {}, changes {}", g.rounds, g.passes_given, g.changes_received)),
             _ => line.push_str(&format!("; plans written {}, rejected by the owner {}; tasks planned {}, done {}", g.rounds, g.changes_received, g.planned, g.planned_done)),
+        }
+        if g.backfilled > 0 {
+            line.push_str(&format!("; {} of {} rows were made later from older runs (parks, stalls and what the run did not record are not counted for them)", g.backfilled, g.tasks));
         }
         let n = |v: Option<u64>| v.map_or("not reported".to_string(), |v| v.to_string());
         line.push_str(&format!("; requests {} over {} of {}; tokens in {} out {} over {}; {}s\n", n(g.requests), g.requests_rows, g.tasks, n(g.input_tokens), n(g.output_tokens), g.tokens_rows, g.seconds));

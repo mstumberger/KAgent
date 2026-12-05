@@ -65,6 +65,13 @@ pub struct Row {
     /// label, no comparison id: a row never says which candidate it was.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub comparison: bool,
+    /// The row was made later from a stored run that ended before scorecards existed (workflows.md section 18.8), not when the run ended.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub backfilled: bool,
+    /// The fields (their JSON names) a backfilled row cannot know: the number in them is a placeholder and no group sums it. Empty when
+    /// every field is known.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown: Vec<String>,
 }
 
 impl Default for Row {
@@ -100,6 +107,8 @@ impl Default for Row {
             planned: 0,
             planned_done: 0,
             comparison: false,
+            backfilled: false,
+            unknown: Vec::new(),
         }
     }
 }
@@ -108,6 +117,11 @@ impl Row {
     /// The identity of a row: a later row with the same key replaces it (a run that was reopened and ended again).
     pub fn key(&self) -> (&str, &str, &str) {
         (&self.run, &self.task, &self.role)
+    }
+
+    /// The field (a JSON name such as `limitParks`) is known: it was counted when the run ended, or the row says what it knows.
+    pub fn knows(&self, field: &str) -> bool {
+        !self.unknown.iter().any(|u| u == field)
     }
 }
 
@@ -147,11 +161,36 @@ fn name(text: &str) -> String {
 
 /// The rows of a run that ended: one per task and role that took part, and the planner's. Empty for a run that is not final.
 pub fn rows_of(run: &Run) -> Vec<Row> {
+    build(run, false)
+}
+
+/// The rows of a stored run that ended before scorecards existed (section 18.8): the same facts, from what the run holds. What an old run did not
+/// record (parks and stalls always, attempts when the task has none, the reviewers' verdicts when it has no worker records) is named in `unknown`.
+pub fn backfill_rows_of(run: &Run) -> Vec<Row> {
+    build(run, true)
+}
+
+const PARKS: [&str; 3] = ["limitParks", "budgetParks", "stalls"];
+const ATTEMPTS: [&str; 4] = ["attempts", "retries", "autoRetries", "continuedOtherModel"];
+const VERDICTS: [&str; 2] = ["firstPass", "changesReceived"];
+
+fn unknown_of(t: &Task, role: Role) -> Vec<String> {
+    let mut v: Vec<&str> = PARKS.to_vec();
+    if t.attempts.is_empty() {
+        v.extend(ATTEMPTS);
+    }
+    if role == Role::Implementer && t.workers.is_empty() {
+        v.extend(VERDICTS);
+    }
+    v.into_iter().map(String::from).collect()
+}
+
+fn build(run: &Run, backfill: bool) -> Vec<Row> {
     if !run.state.is_final() {
         return Vec::new();
     }
     let at_run = run.updated_at.timestamp();
-    let base = |role: Role| Row { run: run.id.clone(), role: role.word().into(), workflow: name(&run.workflow), at: at_run, comparison: run.compare.is_some(), ..Row::default() };
+    let base = |role: Role| Row { run: run.id.clone(), role: role.word().into(), workflow: name(&run.workflow), at: at_run, comparison: run.compare.is_some(), backfilled: backfill, ..Row::default() };
     let mut rows = Vec::new();
     if let Some(step) = run.definition.step(Role::Planner).filter(|_| run.planner_session.is_some() || !run.tasks.is_empty()) {
         let Some(w) = step.worker.as_ref() else { return rows };
@@ -177,7 +216,11 @@ pub fn rows_of(run: &Run) -> Vec<Row> {
         });
     }
     for t in &run.tasks {
-        let (Some(end), false) = (outcome(t), t.attempts.is_empty()) else { continue };
+        let Some(end) = outcome(t) else { continue };
+        // A task of today's run has an attempt; an old one took part when a worker or a round is recorded.
+        if t.attempts.is_empty() && !(backfill && (!t.workers.is_empty() || !t.rounds.is_empty())) {
+            continue;
+        }
         let at = t.ended_at.map_or(at_run, |e| e.timestamp());
         let parks = |role: Role| t.parked.get(role.word()).copied().unwrap_or_default();
         if let Some((w, model)) = run.definition.implementer_for(t.class) {
@@ -207,6 +250,7 @@ pub fn rows_of(run: &Run) -> Vec<Row> {
                 input_tokens: u.input_tokens,
                 output_tokens: u.output_tokens,
                 seconds: u.seconds,
+                unknown: if backfill { unknown_of(t, Role::Implementer) } else { Vec::new() },
                 ..base(Role::Implementer)
             });
         }
@@ -234,6 +278,7 @@ pub fn rows_of(run: &Run) -> Vec<Row> {
                 input_tokens: u.input_tokens,
                 output_tokens: u.output_tokens,
                 seconds: u.seconds,
+                unknown: if backfill { unknown_of(t, Role::Reviewer) } else { Vec::new() },
                 ..base(Role::Reviewer)
             });
         }
