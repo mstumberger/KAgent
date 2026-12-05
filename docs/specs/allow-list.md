@@ -86,7 +86,7 @@ Stored in `<config>/allow-list.json` (section 6), shown and edited in Settings -
 
 | kind | matches | limits |
 |---|---|---|
-| `literal` | exactly `value` | 1 to 256 printable characters, none of section 3.2's |
+| `literal` | exactly `value` | one plain word: 1 to 256 characters, no space, no quote, none of section 3.2's |
 | `oneOf` | exactly one of `values` | 1 to 16 values, each like a literal |
 | `integer` | decimal digits only, value from `min` to `max` | no sign, at most 18 digits, `0 <= min <= max` |
 | `path` | an absolute path that resolves under the folder `under` | section 3.4 |
