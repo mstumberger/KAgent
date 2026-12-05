@@ -12,6 +12,7 @@ use kagent_core::allowlist::{check_entry, entry_words, literal_entry, match_comm
 use kagent_core::permission::PermissionEngine;
 
 pub mod http;
+pub mod migrate;
 
 
 pub const FILE: &str = "allow-list.json";
@@ -223,3 +224,5 @@ impl kagent_core::allowlist::AllowSink for AllowStore {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_migrate;
