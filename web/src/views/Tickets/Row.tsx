@@ -49,6 +49,7 @@ export default function Row({ ticket: t, card = false, selected, project, onOpen
       {t.labels.map((l) => (
         <span key={l} className="tk-label">{l}</span>
       ))}
+      {(t.outOfLine?.length ?? 0) > 0 && <span className="tk-ool" title="A linked ticket changed">Out of line ({t.outOfLine?.length})</span>}
       {project && <span className="tk-project">{project}</span>}
       {t.assignee && <span className="tk-assignee" title="Assigned to the owner">me</span>}
       <MoveMenu ticket={t} onMove={onMove} />

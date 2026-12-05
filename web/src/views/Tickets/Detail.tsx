@@ -7,6 +7,7 @@ import { errorMessage, type Change, type Link, type LinkKind, type Ticket, type 
 import TicketChanges from "./TicketChanges";
 import { PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL } from "./model";
 import Select from "../../settings/Select";
+import OutOfLine from "./OutOfLine";
 import Related from "./Related";
 import TimeToday from "./TimeToday";
 
@@ -18,6 +19,9 @@ interface Props {
   /** A change; it rejects with the daemon's message. */
   onChange: (key: string, change: Change) => Promise<void>;
   onDelete: (key: string) => Promise<void>;
+  /** The owner's answer to a mark; it rejects with the daemon's message. */
+  onAlign: (key: string, mark: string, action: "accept" | "dismiss") => Promise<void>;
+  onOpenTicket?: (key: string) => void;
   onClose: () => void;
   /** More content under the fields (the Changes tab of the diff view). */
   children?: ReactNode;
@@ -61,9 +65,10 @@ const LINK_KINDS: { id: LinkKind; label: string; hint: string }[] = [
   { id: "commit", label: "Commit", hint: "a commit id" },
   { id: "conversation", label: "Conversation", hint: "a session id" },
   { id: "url", label: "URL", hint: "https://..." },
+  { id: "blocks", label: "Blocks", hint: "the key of the ticket it blocks" },
 ];
 
-export default function Detail({ ticket: t, siblings, projectName, onChange, onDelete, onClose, children }: Props) {
+export default function Detail({ ticket: t, siblings, projectName, onChange, onDelete, onAlign, onOpenTicket, onClose, children }: Props) {
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [label, setLabel] = useState("");
@@ -93,6 +98,7 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
     <aside className={`tk-detail${tab === "changes" ? " wide" : ""}`} aria-label={`Ticket ${t.key}`} data-key={t.key}>
       <div className="tk-detail-head">
         <h3>{t.key}</h3>
+        {(t.outOfLine?.length ?? 0) > 0 && <span className="tk-ool">Out of line ({t.outOfLine?.length})</span>}
         <span className="tk-project">{projectName}</span>
         <span className="spacer" />
         <button type="button" className="tk-icon" aria-label="Close the ticket" title="Close" onClick={onClose}>
@@ -111,6 +117,7 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
         <TicketChanges ticket={t} onAddLink={(link) => onChange(t.key, { links: [...t.links, link] })} />
       ) : (
         <>
+      <OutOfLine marks={t.outOfLine ?? []} onAlign={(mark, action) => onAlign(t.key, mark, action)} onOpenTicket={onOpenTicket} />
       <Text id="tk-title" label="Title" value={t.title} onSave={(title) => void save({ title })} />
       <TimeToday ticketKey={t.key} />
       <Related ticketKey={t.key} stamp={t.updatedAt} />
