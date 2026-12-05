@@ -97,7 +97,7 @@ async def review_checks(env, results, theme):
     results[f"{t}: Approve is off for a task that does not wait for the owner, and says why"] = await page.js("(() => { const b = [...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Approve'); return b.disabled && b.title.includes('The task is done') ; })()")
     # A task that waits for the owner.
     await page.js("document.querySelector('.rn-run[data-run=run_aaaa5]').click()")
-    await page.until("document.querySelector('.rn-state-badge') && document.querySelector('.rn-run[data-run=run_aaaa5]').getAttribute('aria-current') !== null || true", "run 5")
+    await page.until("!!document.querySelector('.rn-state-badge') && document.querySelector('.rn-run[data-run=run_aaaa5]').getAttribute('aria-selected') === 'true'", "run 5")
     await asyncio.sleep(0.4)
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
     await page.until("!!document.querySelector('.rn-table')", "the plan table of run 5")
