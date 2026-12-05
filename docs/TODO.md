@@ -384,6 +384,28 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   Runs -> Compare page only: no tool, schedule or agent route starts one. A record can be deleted (2026-12-05). Not built:
   a cost estimate before starting.
 
+## Network guard (`specs/network-guard.md`; plan `plans/network-guard.md`, local)
+
+Threats on the LAN through the MikroTik router, in a Network view and by live voice; blocks only by the owner, with an expiry the
+router enforces. One branch and one PR for the feature, a commit per stage.
+
+- [x] N0 The spec and the amendments of the other specs.
+- [x] N1 The guard core and the hardening of the router tools: never-block set, prefix limit, expiry, caps, kill switch (off by
+  default), the client's write allowlist and encoding, unblock journaled and audited, router text fenced and cleaned.
+  Built: on `v0.0.3`, against a fake router only. Not verified on the real router; `kagentd mikrotik-setup` still prints the old lines.
+- [ ] N2 Detection rules and DNS names.
+- [ ] N3 Live data, read routes and read-only tools (group `network`).
+- [ ] N4 The Network view, read-only; the router form to Settings -> Network.
+- [ ] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
+- [ ] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
+- [ ] N7 Voice actions with KAgent's read-back.
+- [ ] N8 Lockdown.
+- [ ] N9 Per-device DNS through the router's sniffer stream.
+- [ ] N10 Capture on this PC through the root helper (`priv-ops.md` section 9); class I of the allow list in code.
+- [ ] N11 The incident skill, scenarios, docs.
+- [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
+- [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
+
 ## System updates, the root shell and an allow list (`plans/root-updates-allow-list.md`)
 
 - [x] U1 System update and upgrade as fixed root helper operations (`specs/priv-ops.md` section 6): the simulation on the card, progress
