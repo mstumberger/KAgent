@@ -4,11 +4,14 @@
 
 pub mod http;
 mod ops;
+pub mod related;
 mod store;
 pub mod tool;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_related;
 #[cfg(test)]
 mod tests_tool;
 

@@ -78,3 +78,41 @@ pub async fn delete(State(st): State<Arc<AppState>>, Path(key): Path<String>) ->
     st.tickets.delete(&key)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+
+/// The local stores copied for `related::compute` (tickets.md section 11): bounded, newest first, nothing written.
+pub async fn related_sources(st: &AppState, of: &super::Ticket) -> super::related::Sources {
+    use super::related::{ChangeRef, RunRef, SessionRef, Sources};
+    let project = of.project.clone().unwrap_or_else(|| "inbox".into());
+    let tickets = st.tickets.list(&Filter { project: Some(project), ..Default::default() }).tickets;
+    let runs = match of.project.as_deref() {
+        Some(p) => st
+            .runs
+            .engine
+            .list(Some(p))
+            .iter()
+            .map(|r| RunRef {
+                id: r.id.clone(),
+                title: r.title.clone(),
+                goal: r.goal.clone(),
+                state: format!("{:?}", r.state).to_lowercase(),
+                ticket: r.ticket.clone(),
+                tasks: r.tasks.iter().filter_map(|t| t.ka_ticket.clone().map(|k| (t.id.clone(), k))).collect(),
+                origin_session: r.origin_session.clone(),
+                run_session: r.run_session.clone(),
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut metas = st.agent.store().list().await.unwrap_or_default();
+    metas.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    let sessions = metas.into_iter().take(200).map(|m| SessionRef { id: m.id, title: m.title, summary: m.summary.unwrap_or_default() }).collect();
+    let changes = st.services.journal.list(300).into_iter().map(|c| ChangeRef { id: c.id, session: c.session_id, summary: c.summary }).collect();
+    Sources { tickets, runs, sessions, changes }
+}
+
+/// `GET /api/tickets/:key/related`.
+pub async fn related(State(st): State<Arc<AppState>>, Path(key): Path<String>) -> ApiResult<Response> {
+    let of = st.tickets.get(&key)?;
+    let src = related_sources(&st, &of).await;
+    Ok(Json(super::related::compute(&of, &src)).into_response())
+}
