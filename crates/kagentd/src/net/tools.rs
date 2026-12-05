@@ -6,11 +6,19 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
-use kagent_core::tools::privop::record_user;
 
-use super::guard::registry::BlockRow;
-use super::guard::{BlockRequest, BLOCK_LIST};
+use super::guard::actions::{self, Who};
+use super::guard::BlockRequest;
 use super::Net;
+
+fn who(ctx: &ToolContext) -> Who {
+    Who { by: "agent", session_id: ctx.session_id.clone(), call_id: ctx.call_id.clone() }
+}
+
+/// A list name for `router_lists`: letters, digits, `-`, `_`, `.`, at most 64 (S-17); it is also percent-encoded.
+fn valid_list(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
 
 /// A block the guard refused: nothing was sent to the router (network-guard.md section 5.1).
 fn refused(why: &str) -> ToolOutput {
@@ -36,7 +44,7 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
         mk(ro("traffic_top", "Top traffic from Traffic Flow: per device or whole LAN, last N minutes: remote address, port, bytes.", json!({"type":"object","properties":{"device":{"type":"string","description":"LAN IP; omit for all"},"minutes":{"type":"integer","description":"default 60"}}}))),
         mk(ro("router_block_ip", "Block a public IP (or a prefix up to /24) at the router, in the address list kagent-block, for a limited time. Always asks; undoable. Refused for the router, its gateway and DNS, this PC, LAN and private addresses, and while the owner has blocking switched off.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"},"minutes":{"type":"integer","description":"how long, default 60; at most the owner's maxDays"},"timeout":{"type":"string","description":"older form of minutes, like 90m or 1d"},"reason":{"type":"string","description":"short reason, stored on the router entry"}}}))
             .mutating(SideEffect::Network, Risk::High)),
-        mk(ro("router_unblock_ip", "Remove an IP from the router block list.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"}}}))
+        mk(ro("router_unblock_ip", "Remove KAgent's block of an IP from the router block list (entries KAgent did not make are left). Always asks.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"}}}))
             .mutating(SideEffect::Network, Risk::Medium)),
     ]
 }
@@ -50,8 +58,8 @@ impl Tool for RouterTool {
         let addr = input.get("address").and_then(Value::as_str).unwrap_or("");
         let summary = format!("{} {addr}", self.contract.name).trim().to_string();
         let mut a = CallAssessment::from_contract(&self.contract, summary.clone(), summary);
-        if self.contract.name == "router_block_ip" {
-            a.always_ask = true; // containment is never remembered
+        if matches!(self.contract.name.as_str(), "router_block_ip" | "router_unblock_ip") {
+            a.always_ask = true; // containment is never remembered (network-guard.md S-01)
         }
         a
     }
@@ -84,8 +92,13 @@ impl Tool for RouterTool {
             }
             "router_lists" => {
                 let list = s("list");
-                let path = if list.is_empty() { "/ip/firewall/address-list".to_string() } else { format!("/ip/firewall/address-list?list={list}") };
-                let v = net.router.get(&path).await?;
+                let v = if list.is_empty() {
+                    net.router.get("/ip/firewall/address-list").await?
+                } else if valid_list(&list) {
+                    net.router.get_where("/ip/firewall/address-list", &[("list", list.as_str())]).await?
+                } else {
+                    return Ok(ToolOutput::error("list is a name of letters, digits, '-', '_' and '.' (at most 64)"));
+                };
                 let rows: Vec<String> = v.as_array().into_iter().flatten().map(|e| format!("{} {} timeout={} {}", e["list"].as_str().unwrap_or(""), e["address"].as_str().unwrap_or(""), e["timeout"].as_str().unwrap_or("-"), e["comment"].as_str().unwrap_or(""))).collect();
                 Ok(ToolOutput::ok(if rows.is_empty() { "empty".into() } else { rows.join("\n") }))
             }
@@ -110,30 +123,17 @@ impl Tool for RouterTool {
                 };
                 let reason = if s("reason").is_empty() { s("comment") } else { s("reason") };
                 let req = BlockRequest { address: s("address"), minutes, timeout: input.get("timeout").and_then(Value::as_str).map(String::from), reason };
-                let now = chrono::Utc::now().timestamp();
-                let plan = match net.guard.plan_block(&net.router, &req, now).await {
-                    Ok(p) => p,
-                    Err(why) => return Ok(refused(&why)),
-                };
-                let addr = plan.target.render();
-                let r = net.router.block(&addr, &plan.timeout, &plan.comment).await;
-                if let (Ok(v), Some(reg)) = (&r, &net.guard.registry) {
-                    let row = BlockRow { id: uuid::Uuid::new_v4().to_string(), list: BLOCK_LIST.into(), target: addr.clone(), router_id: v.get(".id").and_then(Value::as_str).unwrap_or("").into(), reason: plan.comment.clone(), by: "agent".into(), created: now, expires: now + plan.secs as i64 };
-                    if let Err(e) = reg.insert(&row) {
-                        tracing::warn!("network guard registry: {e:#}");
-                    }
-                }
-                let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "kagentd".into());
-                let undo = json!({"kind": "user", "action": "command", "argv": [exe, "router-unblock", addr]});
-                record_user(&ctx, "router_block_ip", &format!("router block {addr} for {}", plan.timeout), json!({"kind": "router", "action": "block", "address": addr, "timeout": plan.timeout}), r.is_ok(), Some(undo), None, None, &r.map(|v| v.to_string()).unwrap_or_else(|e| format!("{e:#}")))
-            }
-            "router_unblock_ip" => {
-                let addr = s("address");
-                match net.router.unblock(&addr).await {
-                    Ok(n) => Ok(ToolOutput::ok(format!("removed {n} block entries for {addr}"))),
-                    Err(e) => Ok(ToolOutput::error(format!("{e:#}"))),
+                match actions::block(net, &req, &who(&ctx)).await {
+                    Ok(d) if d.ok => Ok(ToolOutput::ok(d.text)),
+                    Ok(d) => Ok(ToolOutput::error(d.text)),
+                    Err(why) => Ok(refused(&why)),
                 }
             }
+            "router_unblock_ip" => match actions::unblock(net, &s("address"), false, &who(&ctx)).await {
+                Ok(d) if d.ok => Ok(ToolOutput::ok(d.text)),
+                Ok(d) => Ok(ToolOutput::error(d.text)),
+                Err(why) => Ok(ToolOutput::not_done(&format!("refused: {why}"), "tell the owner why it was refused")),
+            },
             other => Ok(ToolOutput::error(format!("unknown router tool {other}"))),
         }
     }
@@ -199,11 +199,14 @@ pub mod http {
         Json(st.net.store.as_ref().map(|s| s.top(dev, since)).unwrap_or_default()).into_response()
     }
 
+    /// The owner's unblock (the old undo command `kagentd router-unblock` too): through the guard, journaled and audited.
     pub async fn unblock(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
         let addr = body.get("address").and_then(Value::as_str).unwrap_or("");
-        match st.net.router.unblock(addr).await {
-            Ok(n) => Json(json!({"removed": n})).into_response(),
-            Err(e) => (axum::http::StatusCode::BAD_GATEWAY, Json(json!({"error": {"code": "router", "message": format!("{e:#}")}}))).into_response(),
+        let also_unknown = body.get("alsoUnknown").and_then(Value::as_bool).unwrap_or(false);
+        match crate::net::guard::actions::unblock(&st.net, addr, also_unknown, &crate::net::guard::actions::Who::owner()).await {
+            Ok(d) if d.ok => Json(json!({"removed": d.removed, "leftUnknown": d.left_unknown})).into_response(),
+            Ok(d) => (axum::http::StatusCode::BAD_GATEWAY, Json(json!({"error": {"code": "router", "message": d.text}}))).into_response(),
+            Err(why) => (axum::http::StatusCode::BAD_REQUEST, Json(json!({"error": {"code": "refused", "message": why}}))).into_response(),
         }
     }
 }

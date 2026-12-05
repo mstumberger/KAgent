@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::limits::Counts;
 
@@ -64,6 +64,17 @@ impl Registry {
         st.query_map([kind], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
+    /// The registry's row of a router entry that is still active, by the router's `.id`.
+    pub fn active_by_router_id(&self, router_id: &str) -> Option<String> {
+        let c = self.conn.lock().unwrap();
+        c.query_row("SELECT id FROM guard_blocks WHERE router_id=?1 AND ended IS NULL ORDER BY created DESC LIMIT 1", [router_id], |r| r.get(0)).optional().ok().flatten()
+    }
+
+    pub fn end(&self, id: &str, reason: &str, now: i64) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("UPDATE guard_blocks SET ended=?2, end_reason=?3 WHERE id=?1 AND ended IS NULL", params![id, now, reason])?;
+        Ok(())
+    }
+
     /// Until the lists' route (N6): tests add to a list here.
     #[cfg(test)]
     pub fn add_list(&self, kind: &str, value: &str, now: i64) {
@@ -88,12 +99,16 @@ mod tests {
         r.insert(&row("B", now - 600, now + 3600)).unwrap();
         r.insert(&row("C", now - 7200, now - 10)).unwrap();
         assert_eq!(r.counts(now), Counts { active: 2, last_minute: 1, last_hour: 2 });
+        assert_eq!(r.active_by_router_id("*A"), Some("A".into()));
+        r.end("A", "unblocked", now).unwrap();
+        assert_eq!(r.active_by_router_id("*A"), None);
+        assert_eq!(r.counts(now).active, 1);
         r.add_list("never_block", "203.0.113.200", now);
         assert_eq!(r.list("never_block"), vec!["203.0.113.200".to_string()]);
         assert!(r.list("trusted").is_empty());
         // The tables are additive: opening again keeps the rows.
         drop(r);
         let again = Registry::open(&d.path().join("net.sqlite")).unwrap();
-        assert_eq!(again.counts(now).active, 2);
+        assert_eq!(again.counts(now).active, 1);
     }
 }

@@ -420,6 +420,9 @@ async fn run() -> anyhow::Result<()> {
     let priv_client = Arc::new(kagent_core::tools::privop::PrivClient::new());
     tracing::info!("root helper {}: {}", priv_client.helper().display(), priv_client.status());
     let services = Arc::new(kagent_core::tool::ToolServices::new(journal.clone(), priv_client.clone()));
+    // Every router change of the network guard is journaled and audited (network-guard.md S-10); its blocks undo through it.
+    net.guard.attach(journal.clone(), audit.clone());
+    services.undo.write().unwrap().push(net.clone());
     *services.desktop.write().unwrap() = settings.desktop_prefs();
     // The progress of an update or upgrade goes to the conversation (`toolProgress`, priv-ops.md section 6.5).
     {
