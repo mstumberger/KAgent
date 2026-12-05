@@ -5312,3 +5312,18 @@ Six small items, one commit each (the last two in the log and the lists).
 - Mistake in this run: a shell one-liner truncated `docs/TODO.md` (the file was opened for writing before it was read); the owner's uncommitted "Orchestration hardening"
   block was rebuilt from `plans/todo-orchestration-hardening.patch` (same 35 lines count). Not verified byte for byte against what he had.
 - Not verified: Telegram against the real API (fakes only), a real battery, the dialog and the Compare page in the owner's window.
+
+### Session 2026-12-05, small items 2 (v0.0.3)
+
+Three small items, one commit each.
+
+- **Health**: the weekly check writes its scan to `health-weekly-report.json` and a notice held by the quiet hours to `health-weekly-held.txt` (the data folder,
+  `kagent_core::atomic`; an empty file is "nothing held", because the guard test forbids `remove_file` in that folder). Both are read back at start (`health.md` 9.3, section 5).
+- **Performance**: `scripts/test-perf-web.py` has a resize sweep (7 window sizes from 1600x900 to 360x640 and back): the layout and style cost of each step is under 50 ms
+  (measured 0.9 to 6.1 ms), the end stays in view, the window of drawn items stays small, nothing scrolls sideways at phone width. Budget in `ui-performance.md` section 5.
+- **Scorecards**: runs that ended before scorecards existed get rows once (`workflows.md` section 18.8): `backfilled: true` and `unknown` (the fields an old run never recorded)
+  on the row; groups skip unknown fields and count the backfilled rows; a marker file keeps the pass from running twice or undoing the owner's Reset.
+- Decisions: the sweep budget is 50 ms (8x headroom); backfilled rows sort before live ones so the cap drops them first; a once-only marker rather than "any run without rows"
+  (a Reset would be undone otherwise).
+- Not verified: the sweep on the owner's window manager (headless Chrome only); the backfill on the owner's real stored runs (constructed old-format runs and one engine test only);
+  a real daemon restart inside quiet hours.

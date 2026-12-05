@@ -277,3 +277,89 @@ fn reset_empties_the_store_and_the_file() {
     sc.record_run(&done_run("run_2"));
     assert_eq!(Scorecard::new(&path).snapshot().0.len(), 3, "it counts again after a reset");
 }
+
+/// A run as an older version stored it: no attempts, no parks, no models, no automatic retries on its tasks.
+fn old_format(r: &Run) -> Run {
+    let mut v = serde_json::to_value(r).unwrap();
+    for t in v["tasks"].as_array_mut().unwrap() {
+        for k in ["attempts", "parked", "models", "autoRetries"] {
+            t.as_object_mut().unwrap().remove(k);
+        }
+    }
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn old_runs_get_rows_that_say_what_they_cannot_know_and_it_is_done_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let sc = Scorecard::new(dir.path().join("scorecard.jsonl"));
+    let mut old = done_run("old_1");
+    old.tasks[0].attempts = vec![attempt(1, false)];
+    let old = old_format(&old);
+    assert!(old.tasks[0].attempts.is_empty() && rows_of(&old).iter().all(|r| r.role == "planner"), "the live rule skips a task with no attempt");
+    let live = done_run("live_1");
+    sc.record_run(&{
+        let mut l = live.clone();
+        l.tasks[0].attempts = vec![attempt(1, false)];
+        l
+    });
+    let mut open = done_run("open_1");
+    open.state = RunState::Working;
+    let before = sc.snapshot().0.len();
+    assert_eq!(sc.backfill(&[old.clone(), live, open]), 3, "the planner, the implementer and the reviewer of the old run; the run that has rows and the one still working get none");
+    let (rows, _) = sc.snapshot();
+    assert_eq!(rows.len(), before + 3);
+    let imp = role(&rows, "T1", "implementer");
+    assert!(imp.backfilled && imp.rounds == 1 && imp.outcome == "done" && imp.requests == Some(1), "what the run holds is counted: {imp:?}");
+    for f in ["limitParks", "budgetParks", "stalls", "attempts", "retries", "autoRetries", "continuedOtherModel"] {
+        assert!(!imp.knows(f), "{f} is unknown for an old run");
+    }
+    assert!(imp.knows("rounds") && imp.knows("firstPass"), "the verdicts are in the run, so they are known");
+    assert!(rows.iter().filter(|r| r.run == "live_1").all(|r| !r.backfilled && r.unknown.is_empty()), "a live row is never marked");
+    // The groups do not add an unknown number as zero, and say how many rows were made later.
+    let g = groups(&rows, &Filter::default(), NOW);
+    let gi = g.iter().find(|g| g.role == "implementer").unwrap();
+    assert_eq!((gi.tasks, gi.backfilled, gi.attempts), (2, 1, 1), "only the live row's attempt is counted");
+    assert!(table(&g).contains("1 of 2 rows were made later"));
+    // Again: nothing is written, and a new store over the file reads the same rows (the marks survive the file).
+    assert_eq!(sc.backfill(&[old]), 0);
+    assert_eq!(Scorecard::new(sc.path()).snapshot().0, sc.snapshot().0);
+}
+
+#[test]
+fn the_backfill_leaves_the_rows_that_exist_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scorecard.jsonl");
+    let live = |id: &str| {
+        let mut r = done_run(id);
+        r.tasks[0].attempts = vec![attempt(1, false)];
+        r
+    };
+    let sc = Scorecard::new(&path);
+    sc.record_run(&live("live_1"));
+    sc.record_run(&live("live_2"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let kept = sc.snapshot().0;
+    // Nothing to add (only runs that have rows, or are not final): the file is not written at all.
+    let mut open = done_run("open_1");
+    open.state = RunState::Working;
+    assert_eq!(sc.backfill(&[live("live_1"), open]), 0);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    // Old runs are added: every live row is still there, equal field for field, unmarked, and a new store reads them all.
+    assert_eq!(sc.backfill(&[old_format(&done_run("old_1"))]), 3);
+    let (rows, dropped) = sc.snapshot();
+    assert_eq!(dropped, 0);
+    for k in &kept {
+        assert_eq!(rows.iter().find(|r| r.key() == k.key()), Some(k), "a live row is kept as it was");
+    }
+    assert_eq!(rows.iter().filter(|r| !r.backfilled).count(), kept.len());
+    assert_eq!(Scorecard::new(&path).snapshot().0, rows);
+    // With a cap that is already full of live rows, the backfill drops its own rows first, never a live one.
+    let small = Scorecard::with_cap(dir.path().join("small.jsonl"), 6);
+    small.record_run(&live("live_1"));
+    small.record_run(&live("live_2"));
+    small.backfill(&[old_format(&done_run("old_1"))]);
+    let (rows, dropped) = small.snapshot();
+    assert_eq!((rows.len(), dropped), (6, 3));
+    assert!(rows.iter().all(|r| !r.backfilled), "the old rows were the ones dropped");
+}

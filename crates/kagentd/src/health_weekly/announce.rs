@@ -1,6 +1,7 @@
 //! The one notice of a run (health.md section 9.3, point 5): a toast with a button, a desktop notification, Telegram when the owner's switch says
 //! so, and held while the quiet hours last.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -22,14 +23,45 @@ pub trait Out: Send + Sync {
     fn telegram_goes(&self) -> bool;
 }
 
-/// The notice held back by the quiet hours (one: a newer run replaces it).
+/// The notice held back by the quiet hours (one: a newer run replaces it). Bound to a file, it survives a daemon restart.
 #[derive(Default)]
-pub struct Held(Mutex<Option<String>>);
+pub struct Held {
+    text: Mutex<Option<String>>,
+    file: Mutex<Option<PathBuf>>,
+}
 
 impl Held {
+    /// Keep the notice in `path` from now on, and take back what an earlier run of the daemon left there.
+    pub fn bind(&self, path: PathBuf) {
+        let saved = std::fs::read_to_string(&path).ok().filter(|t| !t.trim().is_empty());
+        let mut text = self.text.lock().unwrap();
+        if text.is_none() {
+            *text = saved;
+        }
+        *self.file.lock().unwrap() = Some(path);
+    }
+
+    fn set(&self, value: Option<String>) {
+        *self.text.lock().unwrap() = value.clone();
+        let Some(path) = self.file.lock().unwrap().clone() else { return };
+        // Nothing held is an empty file (this folder removes no file: tests::the_run_has_no_way_to_apply_a_fix).
+        let done = kagent_core::atomic::write_with(&path, value.unwrap_or_default().as_bytes(), kagent_core::atomic::Options::PRIVATE);
+        if let Err(e) = done {
+            tracing::warn!("the held health notice could not be saved: {e}");
+        }
+    }
+
+    fn take(&self) -> Option<String> {
+        let t = self.text.lock().unwrap().clone();
+        if t.is_some() {
+            self.set(None);
+        }
+        t
+    }
+
     #[cfg(test)]
     pub fn peek(&self) -> Option<String> {
-        self.0.lock().unwrap().clone()
+        self.text.lock().unwrap().clone()
     }
 }
 
@@ -40,10 +72,10 @@ pub async fn announce(out: &dyn Out, held: &Held, findings: &[Finding]) {
     }
     let text = notice_text(findings);
     if out.quiet() {
-        *held.0.lock().unwrap() = Some(text);
+        held.set(Some(text));
         return;
     }
-    *held.0.lock().unwrap() = None;
+    held.set(None);
     show(out, &text).await;
 }
 
@@ -52,7 +84,7 @@ pub async fn release(out: &dyn Out, held: &Held) -> bool {
     if out.quiet() {
         return false;
     }
-    let text = held.0.lock().unwrap().take();
+    let text = held.take();
     match text {
         Some(t) => {
             show(out, &t).await;

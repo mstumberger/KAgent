@@ -111,6 +111,26 @@ pub fn merge_recheck(id: &str, fresh: &Report) {
     r.causes.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(b.count.cmp(&a.count)).then(a.id.cmp(&b.id)));
 }
 
+/// The report as a file (the weekly check keeps its scan across a restart, health.md 9.3). Written whole.
+pub fn save_report(path: &std::path::Path, r: &Report) -> std::io::Result<()> {
+    crate::atomic::write_with(path, &serde_json::to_vec(r).map_err(std::io::Error::other)?, crate::atomic::Options::PRIVATE)
+}
+
+/// The report of a file; a missing or unreadable file is `None` (never an error at start).
+pub fn load_report(path: &std::path::Path) -> Option<Report> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// At the start of the daemon: the saved report is the last one, unless a scan of this run is already there.
+pub fn restore_report(path: &std::path::Path) -> bool {
+    let mut last = LAST.lock().unwrap();
+    if last.is_some() {
+        return false;
+    }
+    *last = load_report(path);
+    last.is_some()
+}
+
 pub fn remember(r: &Report) {
     *LAST.lock().unwrap() = Some(r.clone());
 }

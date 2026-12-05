@@ -116,3 +116,33 @@ async fn without_a_scorecard_nothing_is_written_and_the_tool_says_so() {
     w.until_state(&id, RunState::Done).await;
     assert!(w.engine.scorecard_text(None, None).contains("no scorecard"));
 }
+
+#[tokio::test]
+async fn the_backfill_of_old_runs_happens_once_and_the_owners_reset_is_not_undone() {
+    let w = wf().await;
+    w.model.script(PLAN, vec![with_usage(plan(&[("T1", &[], &[])]), 500, 50, None)]);
+    w.model.script("Implement T1: Title T1", vec![with_usage(say("changed a.rs"), 100, 20, None)]);
+    w.model.script("Review T1: Title T1", vec![with_usage(pass(), 50, 10, None)]);
+    // The run ends before any scorecard is attached: the engine writes no row for it.
+    let id = approved(&w, &[("T1", &[], &[])]).await;
+    w.until_state(&id, RunState::Done).await;
+    // The file of the run as an older version wrote it: no attempts, parks, models or automatic retries.
+    let file = w.dir.path().join("runs").join(&id).join("run.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for t in v["tasks"].as_array_mut().unwrap() {
+        for k in ["attempts", "parked", "models", "autoRetries"] {
+            t.as_object_mut().unwrap().remove(k);
+        }
+    }
+    std::fs::write(&file, serde_json::to_vec(&v).unwrap()).unwrap();
+    let (sc, path) = attach(&w);
+    assert_eq!(w.engine.backfill_scorecard(), 3, "the planner, the implementer and the reviewer");
+    let (rows, _) = sc.snapshot();
+    assert!(rows.iter().all(|r| r.backfilled && r.run == id));
+    assert_eq!(rows.iter().find(|r| r.role == "implementer").unwrap().input_tokens, Some(100), "usage the run holds is counted");
+    assert_eq!(w.engine.backfill_scorecard(), 0, "once");
+    // The owner's Reset empties it; the next start does not bring the old rows back.
+    assert_eq!(sc.reset(), 3);
+    assert_eq!(w.engine.backfill_scorecard(), 0);
+    assert!(Scorecard::new(&path).snapshot().0.is_empty());
+}
