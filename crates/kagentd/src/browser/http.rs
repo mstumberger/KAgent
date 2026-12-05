@@ -87,15 +87,27 @@ mod tests {
     use crate::browser::attach::BrowserSession;
     use crate::sections::AttachTrust;
 
+    /// A loopback port nothing listens on: bound, then closed again.
+    fn closed_port() -> u16 {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        port
+    }
+
     #[tokio::test]
     async fn the_status_of_a_browser_that_is_off() {
         let dir = tempfile::tempdir().unwrap();
         let profile = dir.path().join("Brave-Browser");
         std::fs::create_dir(&profile).unwrap();
-        let b = Browser::attach(dir.path(), Arc::new(BrowserSession::new(Some((profile.clone(), "Brave".into())))), AttachTrust::Strict);
+        let mut b = Browser::attach(dir.path(), Arc::new(BrowserSession::new(Some((profile.clone(), "Brave".into())))), AttachTrust::Strict);
+        assert_eq!(b.port, 9333, "KAgent's own window is asked on its fixed port");
+        // That port is open while the owner's KAgent browser window runs on this machine: the test asks a port that is
+        // surely closed instead (one the system just handed out and took back), so it does not depend on the machine.
+        b.port = closed_port();
         let st = b.status_json().await.0;
         assert_eq!(st.backend, "attach");
-        assert_eq!((st.own.running, st.own.port, st.own.tabs), (false, 9333, 0), "a closed port is a window that does not run");
+        assert_eq!((st.own.running, st.own.port, st.own.tabs), (false, b.port, 0), "a closed port is a window that does not run");
         assert_eq!(
             st.attach,
             AttachStatus {
