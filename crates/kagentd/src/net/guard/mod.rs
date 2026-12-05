@@ -15,6 +15,8 @@ pub mod fake;
 mod tests;
 #[cfg(test)]
 mod tests_actions;
+#[cfg(test)]
+mod tests_text;
 
 use std::net::IpAddr;
 use std::path::Path;
