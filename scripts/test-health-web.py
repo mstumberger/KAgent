@@ -183,7 +183,8 @@ async def disk_checks(env, results, theme):
 
 
 WEEKLY_DONE = {"weekly": {"enabled": True, "day": "friday", "hour": 7, "crashesPerWeek": 5, "failedUnits": 1, "diskFreePercent": 10, "journalErrorsPerDay": 200, "cleanOwnTemp": True},
-               "task": {"id": "task_health_weekly", "enabled": True, "nextRun": "2026-12-04T07:00:00+01:00", "lastRun": "2026-11-27T07:00:00+01:00", "lastStatus": "ok", "lastResult": "2 things need a look: 3 crashes of x in 7 days; 1 failed unit", "running": False}}
+               "task": {"id": "task_health_weekly", "enabled": True, "nextRun": "2026-12-04T07:00:00+01:00", "lastRun": "2026-11-27T07:00:00+01:00", "lastStatus": "ok", "lastResult": "2 things need a look: 3 crashes of x in 7 days; 1 failed unit", "running": False},
+               "trend": [{"id": "units", "text": "2 failed units", "change": "worse", "since": 1795000000}, {"id": "crash:x", "text": "3 crashes of x in 7 days", "change": "gone", "since": 1795000000}]}
 
 
 async def weekly_checks(env, results, theme):
@@ -194,7 +195,7 @@ async def weekly_checks(env, results, theme):
     await open_tab(env, theme, health=REPORT)
     await page.until("!!document.querySelector('.hc-weekly .wk-enabled')", "the Weekly check card")
     state = await page.js("""(() => { const c = document.querySelector('.hc-weekly'); return {on: c.querySelector('.wk-enabled').checked, day: c.querySelector('.wk-day .dd-value').textContent, hour: c.querySelector('.wk-hour .dd-value').textContent, nums: [...c.querySelectorAll('.wk-num')].map(i => i.dataset.key + '=' + i.value).join(), clean: c.querySelector('.wk-clean').checked, last: c.querySelector('.wk-last').textContent, next: !!c.querySelector('.wk-next'), runDisabled: c.querySelector('.wk-run').disabled}; })()""")
-    results[f"{t}: the card is above the causes, off, Sunday 10:00, the default limits, cleaning on, never run"] = state == {"on": False, "day": "Sunday", "hour": "10:00", "nums": "crashesPerWeek=3,failedUnits=1,diskFreePercent=10,journalErrorsPerDay=200", "clean": True, "last": "Never runRun now", "next": False, "runDisabled": False} and await page.js("document.querySelector('.hc-weekly').compareDocumentPosition(document.querySelector('.hc-card')) & Node.DOCUMENT_POSITION_FOLLOWING") > 0
+    results[f"{t}: the card is above the causes, off, Sunday 10:00, the default limits, cleaning on, never run"] = state == {"on": False, "day": "Sunday", "hour": "10:00", "nums": "crashesPerWeek=3,failedUnits=1,diskFreePercent=10,journalErrorsPerDay=200", "clean": True, "last": "Never runRun now", "next": False, "runDisabled": False} and await page.js("document.querySelector('.wk-trend-empty').textContent") == "No history yet" and await page.js("document.querySelector('.hc-weekly').compareDocumentPosition(document.querySelector('.hc-card')) & Node.DOCUMENT_POSITION_FOLLOWING") > 0
     # --- the switch: one PUT, then the next run is shown
     await page.js("document.querySelector('.wk-enabled').click()")
     await page.until("!!document.querySelector('.wk-next')", "the next run")
@@ -222,6 +223,7 @@ async def weekly_checks(env, results, theme):
     await open_tab(env, theme, health=REPORT, weekly=json.loads(json.dumps(WEEKLY_DONE)))
     await page.until("!!document.querySelector('.wk-status')", "the last run")
     results[f"{t}: the last run shows its status and result line"] = await page.js("document.querySelector('.wk-status').textContent") == "ok" and "1 failed unit" in await page.js("document.querySelector('.wk-result').textContent")
+    results[f"{t}: the trend lists each item with its change and since when"] = await page.js("[...document.querySelectorAll('.wk-trend-item')].map(i => i.dataset.change + ':' + /since/.test(i.textContent)).join()") == "worse:true,gone:true"
     await page.shot(f"weekly-{theme}")
     await page.js("document.querySelector('.wk-run').click()")
     await page.until("document.querySelector('.wk-run').textContent === 'Running...'", "the running state")
