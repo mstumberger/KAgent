@@ -510,7 +510,7 @@ A message takes up to 3 PDFs beside up to 4 images. A PDF is a document artifact
 that the message names it and the daemon puts its text into the message.
 
 - **Upload.** The composer sends the file to `POST /api/sessions/:id/artifacts` (40 MB, `%PDF-` first bytes; the route's own errors) and keeps the artifact `{id, name, bytes}`
-  as a chip with the file's name and size and a remove button. Dropping or pasting a PDF on the composer attaches it; a file that is not a PDF or an image is refused with a line.
+  as a chip with the file's name and size and a remove button. Dropping or pasting a PDF on the composer attaches it; a file that is not a PDF is left to the other attachments (images, audio). A fourth PDF, or one over 40 MB, is refused with a line.
 - **Send.** `POST /api/sessions/:id/messages` takes `documents?: [artifactId]`. At most 3 (400 over that), 404 for an id the session does not have, 400 for an artifact that
   is not a document. `text` may be empty when `images` or `documents` is not.
 - **Reading, before the turn starts.** For each document, in order, the daemon reads the first 10 pages exactly as `read_text` does with `format: text` (section 12.1 to 12.3: the
@@ -541,4 +541,4 @@ that the message names it and the daemon puts its text into the message.
   a PDF on a message from Telegram, voice, a task or a subagent; reading more than 10 pages on send.
 - **Tests.** Stand-in `lit` as in 12.7: the block of a two-page document (fence, header, separators, end marker), the name and the end marker made safe, a document that cannot be
   read still sent with its reason, three documents and the fourth refused, a missing id, an artifact that is an image, an empty text with a document, a cut document names
-  the next page; the UI checks in `scripts/test-loop-web.py` (chip, remove, the sent body, the folded card).
+  the next page; the UI checks in `scripts/test-vision-web.py` (chip, paste, drop, the file button, a fourth refused, remove, the sent body, the folded cards with the text shown as text).

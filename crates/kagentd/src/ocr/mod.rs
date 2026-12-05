@@ -2,6 +2,7 @@
 //! trait, OCRia-nano-1 through `lit` and Tesseract, and the rule that picks one. The files, the install and the routes
 //! are in the other modules of this folder.
 
+pub mod attach;
 pub mod lang;
 pub mod http;
 pub mod install;
@@ -29,6 +30,8 @@ mod tests_turn;
 pub(crate) mod pdf_fixture;
 #[cfg(test)]
 mod tests_pdf;
+#[cfg(test)]
+mod tests_attach;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]

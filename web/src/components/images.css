@@ -164,3 +164,75 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
+
+/* PDFs in the composer and in a message (DocChips.tsx, DocumentCards.tsx). */
+.docs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.docs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 4px 6px 4px 8px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--rim);
+  background: var(--glass-2);
+  font-size: 12px;
+}
+.docs-chip.busy {
+  opacity: 0.55;
+}
+.docs-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docs-size {
+  color: var(--dim);
+}
+.docs-remove {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--rim-strong);
+  background: transparent;
+  color: var(--ink);
+}
+.doc-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.doc-card {
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  font-size: 12px;
+}
+.doc-card summary {
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.doc-card-sum {
+  color: var(--dim);
+}
+.doc-card pre {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
