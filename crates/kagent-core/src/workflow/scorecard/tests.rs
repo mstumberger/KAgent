@@ -325,3 +325,41 @@ fn old_runs_get_rows_that_say_what_they_cannot_know_and_it_is_done_once() {
     assert_eq!(sc.backfill(&[old]), 0);
     assert_eq!(Scorecard::new(sc.path()).snapshot().0, sc.snapshot().0);
 }
+
+#[test]
+fn the_backfill_leaves_the_rows_that_exist_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scorecard.jsonl");
+    let live = |id: &str| {
+        let mut r = done_run(id);
+        r.tasks[0].attempts = vec![attempt(1, false)];
+        r
+    };
+    let sc = Scorecard::new(&path);
+    sc.record_run(&live("live_1"));
+    sc.record_run(&live("live_2"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let kept = sc.snapshot().0;
+    // Nothing to add (only runs that have rows, or are not final): the file is not written at all.
+    let mut open = done_run("open_1");
+    open.state = RunState::Working;
+    assert_eq!(sc.backfill(&[live("live_1"), open]), 0);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    // Old runs are added: every live row is still there, equal field for field, unmarked, and a new store reads them all.
+    assert_eq!(sc.backfill(&[old_format(&done_run("old_1"))]), 3);
+    let (rows, dropped) = sc.snapshot();
+    assert_eq!(dropped, 0);
+    for k in &kept {
+        assert_eq!(rows.iter().find(|r| r.key() == k.key()), Some(k), "a live row is kept as it was");
+    }
+    assert_eq!(rows.iter().filter(|r| !r.backfilled).count(), kept.len());
+    assert_eq!(Scorecard::new(&path).snapshot().0, rows);
+    // With a cap that is already full of live rows, the backfill drops its own rows first, never a live one.
+    let small = Scorecard::with_cap(dir.path().join("small.jsonl"), 6);
+    small.record_run(&live("live_1"));
+    small.record_run(&live("live_2"));
+    small.backfill(&[old_format(&done_run("old_1"))]);
+    let (rows, dropped) = small.snapshot();
+    assert_eq!((rows.len(), dropped), (6, 3));
+    assert!(rows.iter().all(|r| !r.backfilled), "the old rows were the ones dropped");
+}
