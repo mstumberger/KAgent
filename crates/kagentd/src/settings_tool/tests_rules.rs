@@ -24,3 +24,21 @@ async fn a_projects_provider_rule_is_the_owners_and_the_tool_cannot_set_widen_or
     assert!(keys::is_protected("projectRules") && keys::is_protected("projectRules.rules"));
     assert_eq!(h.settings(), before, "the rule is as the owner set it");
 }
+
+/// Security (allow-list.md section 5): the list of allowed commands is no setting, and the old rules are the owner's.
+#[tokio::test]
+async fn the_tool_cannot_reach_the_allow_list_nor_the_rules() {
+    let h = host();
+    let t = tool(&h);
+    let before = h.settings();
+    for changes in [
+        json!({"allowList": [{"program": "/usr/bin/bash", "args": []}]}),
+        json!({"allowList.entries": []}),
+        json!({"rules": [{"tool": "shell", "prefix": "bash -c"}]}),
+        json!({"rules": []}),
+    ] {
+        let out = run(&t, json!({"action": "set", "changes": changes})).await;
+        assert!(out.is_error, "{changes}: {}", out.content);
+    }
+    assert_eq!(h.settings(), before);
+}
