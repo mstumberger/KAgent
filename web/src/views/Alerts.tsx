@@ -5,9 +5,11 @@ import { openSession, refreshSessions, refreshState, setView, useStore } from ".
 import { Page, PageHeader } from "../components/page/Page";
 import Markets from "./markets/Markets";
 import "./markets/markets.css";
+import { countRender } from "../perfCount";
 
 export default function Alerts() {
   const s = useStore();
+  countRender("Alerts");
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
