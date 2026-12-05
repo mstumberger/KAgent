@@ -152,5 +152,5 @@ Where: the **Changes** tab of a task of a run (`workflows.md` section 8, `web/sr
 - **Not built**: comments on a diff of a journal change or a ticket; a comment that survives a reload; a comment on the unchanged lines between hunks; a reply thread;
   asking the worker to resolve a comment and checking it did.
 - **Tests.** The route: the note's exact text, each limit and refusal, steering with a running worker, mailbox with none, 404s, the composed note never contains diff text,
-  an agent token is refused at the route. Web (`scripts/test-diff-web.py`): the Comment button on a line (and not without `review`), saving, editing, removing, the count, Send
+  an agent token is refused at the route. Web (`scripts/test-runs-web.py`, `review_checks`; `scripts/test-diff-web.py` still has no comment buttons): the Comment button on a line (and not without `review`), saving, editing, removing, the count, Send
   posting the body, the cleared comments, Approve on and off by state, the confirmation with comments waiting.

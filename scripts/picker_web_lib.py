@@ -276,7 +276,7 @@ def runs_route(method, path, body):
              "createdAt": "2026-11-28T11:00:00Z", "updatedAt": "2026-11-28T11:00:00Z"}
         RUNS[r["id"]] = r
         return 201, r
-    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan|checks/approve)|/tasks/([^/]+)/(decision|diff|continue|retry)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
+    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan|checks/approve)|/tasks/([^/]+)/(decision|diff|continue|retry|comments)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
     if m:
         r = RUNS.get(m.group(1))
         if not r:
@@ -288,6 +288,11 @@ def runs_route(method, path, body):
             d = CFG.get("run_diffs", {}).get(f"{m.group(1)}/{m.group(3)}")
             return (200, d) if d else err(409, "conflict", "not a git repository")
         CALLS.append(f"POST {path} {json.dumps(body)}")
+        if m.group(3) and m.group(4) == "comments":
+            # The owner's line comments as one note to the worker (diff.md section 9): CFG["comment_via"] says which way it went.
+            if CFG.get("comment_error"):
+                return err(409, "conflict", CFG["comment_error"])
+            return 202, {"via": CFG.get("comment_via", "steering"), "id": "st_1", "state": "queued", "comments": len(body.get("comments", []))}
         if CFG.get("run_refuse"):
             return err(409, "conflict", CFG["run_refuse"])
         what = m.group(2)

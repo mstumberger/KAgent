@@ -53,3 +53,16 @@ button.dv-open:hover { color: var(--ice); text-decoration: underline; }
 .k-del .dv-intra { background: color-mix(in srgb, var(--bad) 42%, transparent); }
 .dv-row.current { outline: 2px solid var(--ice); outline-offset: -2px; }
 @media (max-width: 900px) { .dv-tree { width: 150px; } }
+/* Line comments and Approve (diff.md section 9). */
+.dv-text { position: relative; }
+.dv-add-comment { position: absolute; right: 4px; top: 0; padding: 0 6px; font-size: 11px; line-height: 16px; opacity: 0; }
+.dv-row:hover .dv-add-comment, .dv-add-comment:focus-visible { opacity: 1; }
+.dv-comment { display: flex; align-items: flex-start; gap: 8px; margin: 2px 10px 4px 52px; padding: 4px 8px; border: 1px solid var(--rim); border-left: 3px solid var(--ice); border-radius: 6px; background: var(--glass-2); font-family: inherit; }
+.dv-comment.editing { flex-direction: column; }
+.dv-comment textarea { width: 100%; box-sizing: border-box; }
+.dv-comment-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dv-comment-buttons { display: flex; align-items: center; gap: 6px; }
+.dv-comment-count { color: var(--dim); font-size: 11px; }
+.dv-review { display: inline-flex; align-items: center; gap: 6px; }
+.dv-review-note { color: var(--dim); font-size: 12px; }
+.dv-confirm { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--rim); background: var(--glass-2); }
