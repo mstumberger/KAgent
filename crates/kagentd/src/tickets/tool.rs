@@ -17,7 +17,7 @@ pub type TicketsCell = Arc<OnceLock<Arc<Tickets>>>;
 /// Lines `list` writes before it says how many more there are.
 const LIST_LINES: usize = 30;
 
-pub const DESCRIPTION: &str = "The owner's list of tickets for the project of this conversation (or the Inbox when it has none): add, update, list, close. Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' or 'what is on my list' and no multi-step job is running; todo_write is only the working list of a multi-step job you are doing now. Actions: add {title, description?, state?, priority?, labels?, done_when?, parent?}; update {key, title?, description?, state?, priority?, labels?, done_when?, parent?, note?}; list {state?, label?, text?, all_projects?}; close {key, note?} marks it done. State is backlog, todo, in_progress, in_review, done or dropped; priority none, low, medium, high or urgent.";
+pub const DESCRIPTION: &str = "The owner's list of tickets for the project of this conversation (or the Inbox when it has none): add, update, list, close. Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' or 'what is on my list' and no multi-step job is running; todo_write is only the working list of a multi-step job you are doing now. Actions: add {title, description?, state?, priority?, labels?, done_when?, parent?}; update {key, title?, description?, state?, priority?, labels?, done_when?, parent?, note?}; list {state?, label?, text?, all_projects?}; close {key, note?} marks it done; out_of_line {key?} reads the marks that say a linked ticket changed (only the owner resolves them). State is backlog, todo, in_progress, in_review, done or dropped; priority none, low, medium, high or urgent.";
 
 pub struct TicketsTool {
     contract: ToolContract,
@@ -50,7 +50,7 @@ impl TicketsTool {
             "tickets",
             DESCRIPTION,
             json!({"type":"object","required":["action"],"properties":{
-                "action":{"type":"string","enum":["add","update","list","close"]},
+                "action":{"type":"string","enum":["add","update","list","close","out_of_line"]},
                 "key":{"type":"string","description":"The ticket key, like KA-12 (update, close)."},
                 "title":{"type":"string"},
                 "description":{"type":"string","description":"Markdown."},
@@ -94,7 +94,8 @@ fn refusal(e: TicketError, what: &str) -> ToolOutput {
 
 fn line(t: &Ticket) -> String {
     let labels = if t.labels.is_empty() { String::new() } else { format!(" ({})", t.labels.join(", ")) };
-    format!("{} [{}, {}] {}{labels}", t.key, t.state.word(), t.priority.word(), t.title)
+    let marks = if t.out_of_line.is_empty() { String::new() } else { format!(" [out of line: {}]", t.out_of_line.len()) };
+    format!("{} [{}, {}] {}{labels}{marks}", t.key, t.state.word(), t.priority.word(), t.title)
 }
 
 /// The answer of `list` for these tickets.
@@ -167,6 +168,31 @@ impl TicketsTool {
         }
     }
 
+    /// The marks of one ticket or of the calling project (tickets.md section 12): read-only; resolving is the owner's.
+    fn out_of_line(&self, hub: &Tickets, project: Option<String>, i: Input) -> ToolOutput {
+        let scope = project_name(project.as_deref());
+        let filter = Filter { project: Some(project.clone().unwrap_or_else(|| "inbox".into())), ..Default::default() };
+        let mut tickets = hub.list(&filter).tickets;
+        if let Some(key) = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            tickets.retain(|t| t.key == key);
+            if tickets.is_empty() {
+                return unknown_key(key);
+            }
+        }
+        let lines: Vec<String> = tickets
+            .iter()
+            .filter(|t| !t.out_of_line.is_empty())
+            .map(|t| {
+                let marks: Vec<String> = t.out_of_line.iter().map(|m| format!("{} {} ({})", m.source, m.what, m.at.format("%Y-%m-%d %H:%M"))).collect();
+                format!("{} is out of line: {}", t.key, marks.join("; "))
+            })
+            .collect();
+        if lines.is_empty() {
+            return ToolOutput::ok(format!("Nothing is out of line in {scope}."));
+        }
+        ToolOutput::ok(lines.into_iter().take(LIST_LINES).collect::<Vec<_>>().join("\n"))
+    }
+
     fn list(&self, hub: &Tickets, project: Option<String>, i: Input, session: &str) -> ToolOutput {
         let scope = if i.all_projects { "all projects".to_string() } else { project_name(project.as_deref()) };
         let filter = Filter {
@@ -201,7 +227,7 @@ impl Tool for TicketsTool {
         };
         let a = CallAssessment::from_contract(&self.contract, what, format!("tickets {}", i.action));
         match i.action.as_str() {
-            "list" => a.as_read_only(),
+            "list" | "out_of_line" => a.as_read_only(),
             // Asked out loud from voice in every mode (permission.rs `voice_asks`), like the calendar changes.
             _ => CallAssessment { always_ask: true, ..a },
         }
@@ -219,7 +245,8 @@ impl Tool for TicketsTool {
             "update" => self.update(hub, project.as_deref(), i, false),
             "close" => self.update(hub, project.as_deref(), i, true),
             "list" => self.list(hub, project, i, &ctx.session_id),
-            other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close"),
+            "out_of_line" => self.out_of_line(hub, project, i),
+            other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close, or out_of_line to read the marks (only the owner resolves them)"),
         })
     }
 }

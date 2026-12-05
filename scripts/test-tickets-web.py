@@ -13,7 +13,9 @@ PROJECTS = [{"id": "inbox", "path": None, "name": "Inbox", "prefix": "IN", "coun
 TICKETS = [
     ticket("KA-1", "Fix the overlay focus", "in_progress", priority="high", labels=["ui"], assignee="owner", description="The **overlay** loses focus.", doneWhen=["focus stays after a click"]),
     ticket("KA-2", "Review the usage card", "in_review", priority="medium", labels=["ui", "usage"]),
-    ticket("KA-3", "Write the release notes", "todo", labels=["docs"]),
+    ticket("KA-3", "Write the release notes", "todo", labels=["docs"], outOfLine=[
+        {"id": "KA-1:state", "source": "KA-1", "kind": "state", "what": "state: todo -> dropped", "at": "2026-11-28T09:30:00Z"},
+        {"id": "KA-1:scope", "source": "KA-1", "kind": "scope", "what": "title, description changed", "at": "2026-11-28T09:40:00Z"}]),
     ticket("KA-4", "Think about the plasmoid", "backlog", priority="low"),
     ticket("KA-5", "Ship v0.0.2", "done"),
     ticket("KA-6", "Old idea", "dropped"),
@@ -203,6 +205,32 @@ async def checks(env, results, theme):
     results[f"{t}: the chosen view survives a reload"] = await page.js("document.querySelector('.tk-switch button[aria-pressed=true]').textContent") == "Board"
 
 
+async def aligning(env, results, theme):
+    """Out of line (section 12): the pill in the list and on the card, the block in the pane, Accept and Dismiss, a refusal."""
+    page = env.page
+    t = f"{theme} 1200x820 out of line"
+    await env.size(1200, 820)
+    await env.open(theme, hash=HASH, **CFG)
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-3]')", "the rows")
+    pills = await page.js("[...document.querySelectorAll('.tk-item .tk-ool')].map(p => p.closest('.tk-item').dataset.key + ':' + p.textContent)")
+    results[f"{t}: only the ticket with marks has the pill, with the count"] = pills == ["KA-3:Out of line (2)"]
+    await page.js("document.querySelector('.tk-item[data-key=KA-3]').click()")
+    await page.until("!!document.querySelector('.tk-ool-block')", "the block")
+    rows = await page.js("[...document.querySelectorAll('.tk-ool-block li')].map(l => l.dataset.mark + '|' + l.textContent)")
+    results[f"{t}: the pane lists each mark with its source and what changed"] = rows[0].startswith("KA-1:state|From KA-1: state: todo -> dropped") and rows[1].startswith("KA-1:scope|From KA-1: title, description changed")
+    results[f"{t}: the detail header has the pill too"] = await page.js("document.querySelector('.tk-detail-head .tk-ool').textContent") == "Out of line (2)"
+    await page.shot(f"out-of-line-{theme}")
+    await page.js("document.querySelector('.tk-ool-block button[aria-label^=\"Accept the change from KA-1 (state)\"]').click()")
+    await page.until("document.querySelectorAll('.tk-ool-block li').length === 1", "the accepted mark goes")
+    results[f"{t}: Accept posts the mark and the action, the mark goes and the note shows"] = 'POST /api/tickets/KA-3/align {"mark": "KA-1:state", "action": "accept"}' in calls() and "Aligned with KA-1" in await page.js("document.querySelector('.tk-note').textContent")
+    results[f"{t}: Accept changes no field (no PUT was sent)"] = not any(c.startswith("PUT /api/tickets/KA-3") for c in calls())
+    await page.js("document.querySelector('.tk-ool-block button[aria-label^=\"Dismiss the change from KA-1\"]').click()")
+    await page.until("!document.querySelector('.tk-ool-block')", "the block is gone with the last mark")
+    results[f"{t}: Dismiss posts dismiss and, with no mark left, the block and the pills are gone"] = 'POST /api/tickets/KA-3/align {"mark": "KA-1:scope", "action": "dismiss"}' in calls() and not await page.js("!!document.querySelector('.tk-ool')")
+    # the link kind Blocks is offered
+    results[f"{t}: the link kinds offered include blocks"] = await dd_values(page, ".dd-trigger[aria-label='Link kind']") == ["range", "commit", "conversation", "url", "blocks"]
+
+
 async def narrow(env, results, theme):
     page = env.page
     t = f"{theme} 700x500"
@@ -229,6 +257,7 @@ async def main():
     async with Env("kagent-tickets", "/tmp/kagent-v003-tickets-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
+            await aligning(env, results, theme)
             await narrow(env, results, theme)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/tickets" in e and "status of 400" in e)]

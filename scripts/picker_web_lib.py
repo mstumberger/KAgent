@@ -542,6 +542,17 @@ def tickets_route(method, path, body):
         t = ticket(f"{info['prefix']}-{n}", title, body.get("state", "todo"), project, **{k: v for k, v in body.items() if k in ("description", "priority", "labels", "doneWhen")})
         TICKETS["tickets"].append(t)
         return 201, t
+    m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/align", path)
+    if m and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        t = next((x for x in TICKETS["tickets"] if x["key"] == m.group(1)), None)
+        mark = next((x for x in (t or {}).get("outOfLine", []) if x["id"] == body.get("mark")), None)
+        if not mark:
+            return err(404, f"{m.group(1)} has no mark {body.get('mark')}")
+        t["outOfLine"].remove(mark)
+        if body.get("action") == "accept":
+            t["notes"].append({"at": "2026-11-28T10:00:00Z", "by": "owner", "text": f"Aligned with {mark['source']}: {mark['what']}."})
+        return 200, t
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/related", path)
     if m and method == "GET":
         CALLS.append(f"GET {path}")

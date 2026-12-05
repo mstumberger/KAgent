@@ -116,3 +116,9 @@ pub async fn related(State(st): State<Arc<AppState>>, Path(key): Path<String>) -
     let src = related_sources(&st, &of).await;
     Ok(Json(super::related::compute(&of, &src)).into_response())
 }
+
+/// `POST /api/tickets/:key/align`: the owner's answer to one mark. An agent token never gets here (the door refuses it).
+pub async fn align(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let input: super::align::AlignInput = serde_json::from_value(body).map_err(|e| shape_error("expected {mark, action: accept or dismiss}", e))?;
+    Ok(Json(st.tickets.align(&key, &input)?).into_response())
+}
