@@ -86,6 +86,8 @@ struct Inner {
     waiting: Option<runs::Waiting>,
     /// The questions of workers by the message that asks them: a reply to it is the answer.
     answers: HashMap<i64, (String, String)>,
+    /// The whole of the last answer that was cut (redacted), for "more" (bots.md section 3).
+    more: Option<String>,
     /// By session: the turn the chat is waiting for.
     working: HashMap<String, Working>,
     /// By key (a request id, or what `cards::ack_data` makes): the cards a press may still answer.

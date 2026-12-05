@@ -57,7 +57,7 @@ impl Bot {
                 }
             }
             Command::Text(text) => {
-                if !self.take_waiting(chat, &text, reply_to).await {
+                if !self.take_waiting(chat, &text, reply_to).await && !self.more_as_file(chat, &text).await {
                     self.turn(chat, &text).await;
                 }
             }

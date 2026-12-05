@@ -267,3 +267,27 @@ async fn an_error_that_names_the_token_is_scrubbed_before_it_is_kept_or_told() {
     assert!(told.contains("TelegramStatus"), "{told}");
     assert!(!told.contains(TOKEN), "{told}");
 }
+
+#[tokio::test]
+async fn a_cut_answer_is_sent_whole_as_a_file_when_the_owner_says_more() {
+    let r = rig().await.paired(json!({})).await;
+    let paragraph = |n: usize| format!("{n} {}", "word ".repeat(600));
+    let long = (1..=5).map(paragraph).collect::<Vec<_>>().join("\n\n") + "\n\npassword hunter2";
+    r.agent.ends_with(TurnStatus::Completed, &long);
+    r.api.update(text(80, 42, "write the long thing"));
+    assert!(r.api.until(|s| s.text.contains("[cut: say")).await, "{:?}", r.api.texts().len());
+    assert_eq!(r.api.sent().iter().filter(|s| s.text.contains("word word")).count(), 3, "at most three messages");
+    assert!(r.api.files.lock().unwrap().is_empty(), "no file before the owner asks");
+    // "more": the whole answer as one document, with the secret out, and it is not a turn.
+    let turns = r.agent.sends().len();
+    r.api.update(text(81, 42, "More"));
+    assert!(eventually(|| r.api.files.lock().unwrap().len() == 1).await, "the file was not sent");
+    let (chat, field, name, mime, size) = r.api.files.lock().unwrap()[0].clone();
+    assert_eq!((chat, field.as_str(), name.as_str(), mime.as_str()), (42, "document", "answer.md", "text/markdown"));
+    assert!(size > 3 * 4096 && size < long.len() + 100, "the whole answer, not a part: {size} of {}", long.len());
+    assert_eq!(r.agent.sends().len(), turns, "\"more\" is not a message to the agent");
+    // Once sent it is gone: the next "more" is an ordinary message.
+    r.api.update(text(82, 42, "more"));
+    assert!(eventually(|| r.agent.sends().len() == turns + 1).await, "a second more is a turn");
+    assert_eq!(r.api.files.lock().unwrap().len(), 1);
+}
