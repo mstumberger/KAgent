@@ -43,6 +43,8 @@ impl Known {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Budget {
     pub calls: Option<u32>,
+    /// Model requests (a workflow's unit, workflows.md section 17), not tool calls.
+    pub requests: Option<u64>,
     pub minutes: Option<u32>,
 }
 
@@ -95,7 +97,13 @@ impl Brief {
     }
 
     pub fn budget(mut self, calls: Option<u32>, minutes: Option<u32>) -> Self {
-        self.budget = Budget { calls, minutes };
+        self.budget = Budget { calls, requests: None, minutes };
+        self
+    }
+
+    /// The limits of a workflow run's task, in the engine's unit: model requests and minutes.
+    pub fn budget_requests(mut self, requests: Option<u64>, minutes: Option<u64>) -> Self {
+        self.budget = Budget { calls: None, requests, minutes: minutes.map(|m| m.min(u32::MAX as u64) as u32) };
         self
     }
 
@@ -150,12 +158,12 @@ impl Brief {
             Returns::Format(text) => text.trim().to_string(),
         }));
         out.push_str("Budget: ");
-        match (self.budget.calls, self.budget.minutes) {
+        match (self.budget.calls.map(u64::from).or(self.budget.requests), self.budget.minutes) {
             (None, None) => out.push_str("the limits of your profile."),
             (calls, minutes) => {
                 let mut parts = Vec::new();
                 if let Some(n) = calls {
-                    parts.push(format!("at most {n} tool calls"));
+                    parts.push(format!("at most {n} {}", if self.budget.calls.is_some() { "tool calls" } else { "model requests" }));
                 }
                 if let Some(m) = minutes {
                     parts.push(format!("about {m} minutes"));
