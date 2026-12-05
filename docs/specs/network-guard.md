@@ -473,7 +473,9 @@ One helper operation `net_capture {iface, seconds 1-30, kind: "dns" | "conns"}`:
 mode, metadata only (DNS question names and types, or 5-tuples with byte counts), at most 5000 records, no file written, no payload
 returned. The daemon gets a read-only tool over it; it never opens a packet socket (a grep test).
 
-## 18. Setup lines (printed by `kagentd mikrotik-setup <this-PC-IP>`, never run)
+## 18. Setup lines (for `kagentd mikrotik-setup <this-PC-IP>`, never run)
+
+The command prints these from stage N6; until then it prints the lines of S15.
 
 From documentation, not verified on the router. Lines marked (plan) come from the plan and are not in the documentation read for the facts
 file: the owner checks them in the RouterOS manual before pasting.
