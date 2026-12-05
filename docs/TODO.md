@@ -65,7 +65,7 @@ first three are done first.
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
   provider, and the answer as text and as a voice note.
-  Built: T1 and T3 (`docs/specs/bots.md` sections 10 to 12): owner-only checks on every update, the command menu, runs with a live message and their questions as buttons; not built: voice notes through a provider (T2), "more" as a file, pinning the live message. T2 since built (`docs/specs/bots.md` section 3.1): a voice note or an audio file (Ogg, MP3, M4A, FLAC, WAV, WebM; nothing is converted) is transcribed by the speech-to-text provider of Settings -> Voice and shown as `heard: ...`, and the answer also goes back as a voice note (`telegram.voiceReplies`, default when he spoke) through the text-to-speech provider, with the Voice card on the Telegram page; the Gemini model of S29 reads a voice note when no provider is set; not built: converting other formats (needs a transcoder, an owner decision), "more" as a file, pinning the live message.
+  Built: T1 and T3 (`docs/specs/bots.md` sections 10 to 12): owner-only checks on every update, the command menu, runs with a live message and their questions as buttons; not built: voice notes through a provider (T2), pinning the live message. T2 since built (`docs/specs/bots.md` section 3.1): a voice note or an audio file (Ogg, MP3, M4A, FLAC, WAV, WebM; nothing is converted) is transcribed by the speech-to-text provider of Settings -> Voice and shown as `heard: ...`, and the answer also goes back as a voice note (`telegram.voiceReplies`, default when he spoke) through the text-to-speech provider, with the Voice card on the Telegram page; the Gemini model of S29 reads a voice note when no provider is set; not built: converting other formats (needs a transcoder, an owner decision), pinning the live message. Since built (2026-12-05): "more" sends a turn's answer, cut at 3 messages, whole as a file.
 - [ ] Voice providers: live voice (one speech-to-speech model, as today) or pipeline
   voice (speech-to-text, the Brain, text-to-speech), switchable; a Settings page
   with the providers by kind, free and local ones first, with links; local speech
@@ -294,7 +294,7 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   task's worktree, a new edit, a finished `report_progress` step and, for a reviewer, a new call;
   bars on the run page and the board, in `workflow_status` and the report.
   A notice at 70 % and 90 % of each limit (section 17.12), once per limit, kept across a restart, a mark on the bar.
-  Not built: the brief's `Budget:` line is not filled from it; Claude
+  The implementer's brief states its limits (2026-12-05). Not built: Claude
   Code's tokens and Antigravity's counts cannot stop a coder in flight; a shell command's change
   is not an edit (its commit is progress); a budget across runs; money.
 - [x] H5 A scorecard per role and model: facts counted from finished runs (tasks, first-round
@@ -381,8 +381,8 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   asked once before anything starts, neutral labels (branch `cand-<label>`, no digest, names
   removed from the reviewer's text, its own words fenced), facts side by side, "Show which
   model" off by default, Keep is a label, cleanup is the owner's button. Owner routes and the
-  Runs -> Compare page only: no tool, schedule or agent route starts one. Not built: deleting a
-  comparison record, a cost estimate before starting.
+  Runs -> Compare page only: no tool, schedule or agent route starts one. A record can be deleted (2026-12-05). Not built:
+  a cost estimate before starting.
 
 ## System updates, the root shell and an allow list (`plans/root-updates-allow-list.md`)
 

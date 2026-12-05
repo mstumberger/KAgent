@@ -5293,3 +5293,22 @@ Seven commits on `v0.0.3`, web only, no daemon change.
   route; with the default settings the browser ends at once (the same result as the system frame's cross), with `windowKeepWarm` the window is only minimized.
 - **Tests**: new `scripts/test-settings-layout-web.py`; `test-shell-web.py` leaves Settings through Back (`click_nav`) and, in the drawer case, through the rail's button.
   Not verified: the owner's real main window, KWin, a real long warning, the button's effect on a real browser process.
+
+### Session 2026-12-05, small items (v0.0.3)
+
+Six small items, one commit each (the last two in the log and the lists).
+
+- **TODO hygiene**: entries found built but unticked were ticked (tickets per project, the shell, reliable web search, OpenCode as a coder, every completions API, the model
+  library, providers and quota) and the stale "not built" parts were removed (Antigravity, the first Usage line, "runs as tickets", the Telegram announcement and a step's
+  `fallback` in Workflows). Entries whose only gap is a real-service check say so.
+- **H4 remainder**: the implementer's brief states its task's limits in the engine's unit, "at most N model requests, about M minutes" (`Brief::budget_requests`,
+  `budget::task_limits`); tokens are not in the line, the reviewer's brief is not filled. Decision: requests, not tool calls, because that is what the gate counts.
+- **supportsJsonSchema** is a switch in the model dialog (Advanced settings), an override like its neighbours; `CONFIG_FIELDS` of `PUT /api/providers/:id` took the field.
+- **Telegram "more"**: an answer is at most 3 messages (as the spec said; the code sent all parts), the last one ends with a note; the whole answer (redacted) is held for
+  "more", which sends it once as `answer.md` and is not a message to the agent. Decision: only a bare "more" (any case) counts, and only while an answer is held.
+- **Screen watch on battery**: a start already asked every time, so the card now says "on battery: the looks are spaced further apart and still use power". A refusal
+  without a card stays not built (footprint.md section 7.3).
+- **Comparisons**: `DELETE /api/compare/:id` (owner only, 409 while it runs or waits for its checks), the button with a confirm. The candidates' runs, worktrees and branches stay.
+- Mistake in this run: a shell one-liner truncated `docs/TODO.md` (the file was opened for writing before it was read); the owner's uncommitted "Orchestration hardening"
+  block was rebuilt from `plans/todo-orchestration-hardening.patch` (same 35 lines count). Not verified byte for byte against what he had.
+- Not verified: Telegram against the real API (fakes only), a real battery, the dialog and the Compare page in the owner's window.
