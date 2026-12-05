@@ -1081,8 +1081,9 @@ workers, the coder stream), `workflow/hold.rs` (the park, Raise, Another model),
 
 ### 17.10 Not built, and what is not proven
 
-- The brief's `Budget:` line (agent-loop.md F.1) still says "the limits of your profile": it counts tool calls and the engine's unit is a request,
-  so the line is not filled from this budget.
+- The implementer's brief states its task's limits (`task_limits`: the owner's raise, the step's, the definition's default) as "at most N model
+  requests, about M minutes" (`Brief::budget_requests`); with no limit it keeps "the limits of your profile". Tokens are not in the line. The
+  reviewer's brief is not filled (it is short and has no task limit of its own to state).
 - Budgets of a coder are enforced by the stream; Claude Code's tokens and Antigravity's counts cannot stop it in flight (17.4). The stream lines
   are from documentation and one recorded fixture, not from a live account.
 - A budget across runs (a global one), money, an automatic raise or an automatic change of model: not built, on purpose.
