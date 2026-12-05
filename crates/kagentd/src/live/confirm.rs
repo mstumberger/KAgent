@@ -25,6 +25,9 @@ struct Pending {
     summary: String,
     /// Root or destructive: only an explicit "confirm" / "approve" / "potrdi" counts.
     strong: bool,
+    /// An update, upgrade or root shell command (priv-ops.md section 8): the answer comes within 30 s, in the first
+    /// thing the owner says after the question.
+    root: bool,
     asked_at: Instant,
     /// The owner's speech since the question was asked.
     heard: String,
@@ -88,6 +91,11 @@ pub fn sentence(summary: &str, strong: bool, destructive: bool) -> String {
     format!("I want to do this: {what}.{warning} {how}")
 }
 
+/// The sentence for a root action that only a click confirms (outside `full`, or a command that cannot be said).
+pub fn sentence_screen(summary: &str) -> String {
+    format!("I want to do this as root: {}. Confirm it on the screen: a spoken yes does not count for this one.", summary.trim().trim_end_matches('.'))
+}
+
 /// The sentence for the card of an outside agent: it says who asks and needs the strong word (agent-integration.md section 5).
 pub fn sentence_agent(summary: &str) -> String {
     format!("{}. This is a request of an outside agent. Say confirm to allow it, or no.", summary.trim().trim_end_matches('.'))
@@ -139,7 +147,7 @@ impl VoiceConfirm {
         }
         let strong = a.privileged || a.destructive;
         let say = say.map_or_else(|| sentence(&a.summary, strong, a.destructive), str::to_string);
-        *pending = Some(Pending { key, summary: a.summary.clone(), strong, asked_at: now, heard: String::new(), answer: None });
+        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root: a.root_action, asked_at: now, heard: String::new(), answer: None });
         Step::Ask(json!({
             "status": "needs_confirmation",
             "say": say,
@@ -149,12 +157,30 @@ impl VoiceConfirm {
 
     /// The owner's latest words. Answers the open question once; returns the answer then.
     pub fn hear(&self, chunk: &str) -> Option<Answer> {
+        self.hear_at(chunk, Instant::now())
+    }
+
+    /// `hear` at `now`. A root action's question takes no yes after `ROOT_VOICE_WINDOW`: it is void then.
+    pub fn hear_at(&self, chunk: &str, now: Instant) -> Option<Answer> {
         let mut pending = self.pending.lock().unwrap();
         let p = pending.as_mut().filter(|p| p.answer.is_none())?;
+        if p.root && now.duration_since(p.asked_at) > kagent_core::permission::ROOT_VOICE_WINDOW {
+            *pending = None;
+            return None;
+        }
         p.heard.push_str(chunk);
         let answer = classify_for(&p.heard, p.strong, &p.summary)?;
         p.answer = Some(answer);
         Some(answer)
+    }
+
+    /// The owner finished an utterance (the live model's turn ended). A root action's question that it did not answer is
+    /// void: something else was said in between, so a later "confirm" confirms nothing and the next call asks again.
+    pub fn utterance_end(&self) {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.as_ref().is_some_and(|p| p.root && p.answer.is_none() && !p.heard.trim().is_empty()) {
+            *pending = None;
+        }
     }
 
     /// The summary of the open question, while it waits for an answer.
@@ -266,6 +292,53 @@ mod tests {
         }
         assert!(r.first("terminal", &json!({"action": "send", "target": "konsole", "text": "uptime"}), t0), "another text is another call");
         assert!(r.first("terminal", &args, t0 + REPEAT_WINDOW + Duration::from_secs(1)), "later it may run again");
+    }
+
+    fn root(summary: &str) -> CallAssessment {
+        let mut a = assessment(summary, false);
+        a.privileged = true;
+        a.root_action = true;
+        a
+    }
+
+    /// priv-ops.md section 8: a spoken yes confirms only the root action just read out, only in time, and not after
+    /// something else was said in between.
+    #[test]
+    fn a_root_action_is_confirmed_only_right_after_its_question() {
+        let up = json!({"action": "upgrade"});
+        let shell = json!({"command": "apt-get clean", "sudo": true});
+        let t0 = Instant::now();
+        let c = VoiceConfirm::default();
+        let Step::Ask(v) = c.step("package", &up, &root("upgrade 12 packages, 3 of them security updates (apt)"), t0) else { panic!() };
+        assert_eq!(v["say"], "I want to do this: upgrade 12 packages, 3 of them security updates (apt). Say confirm to go ahead, or no.");
+        // A second, different root action is read out: the yes is for it, not for the first.
+        c.step("shell", &shell, &root("as ROOT: apt-get clean"), t0);
+        assert_eq!(c.hear_at("confirm", t0), Some(Answer::Yes));
+        assert!(matches!(c.step("package", &up, &root("upgrade 12 packages"), t0), Step::Ask(_)), "the first is asked again, not run");
+        // Too late.
+        let c = VoiceConfirm::default();
+        c.step("package", &up, &root("upgrade 12 packages"), t0);
+        assert_eq!(c.hear_at("confirm", t0 + Duration::from_secs(31)), None);
+        assert!(matches!(c.step("package", &up, &root("upgrade 12 packages"), t0 + Duration::from_secs(31)), Step::Ask(_)));
+        // Another utterance in between voids the question.
+        let c = VoiceConfirm::default();
+        c.step("package", &up, &root("upgrade 12 packages"), t0);
+        c.utterance_end();
+        assert!(c.waiting().is_some(), "the model's own turn (nothing heard) does not void it");
+        assert_eq!(c.hear_at("what is the weather", t0), None);
+        c.utterance_end();
+        assert_eq!(c.hear_at("confirm", t0), None, "the question is void");
+        assert!(matches!(c.step("package", &up, &root("upgrade 12 packages"), t0), Step::Ask(_)));
+        // In the first utterance, in time: runs. A bare yes is not enough.
+        assert_eq!(c.hear_at("yes", t0 + Duration::from_secs(5)), None);
+        assert_eq!(c.hear_at(" confirm", t0 + Duration::from_secs(6)), Some(Answer::Yes));
+        assert_eq!(c.step("package", &up, &root("upgrade 12 packages"), t0), Step::Run);
+        // A plain action keeps today's rules: an utterance in between does not void it.
+        let c = VoiceConfirm::default();
+        c.step("message", &json!({"text": "hi"}), &assessment("send a message", false), t0);
+        c.hear_at("hmm", t0);
+        c.utterance_end();
+        assert_eq!(c.hear_at(" yes", t0), Some(Answer::Yes));
     }
 
     #[test]

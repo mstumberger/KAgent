@@ -118,6 +118,17 @@ impl VoiceCards {
         pending(st, session)
     }
 
+    /// An utterance ended: a root card that heard words which did not answer it is no longer answered by voice
+    /// (priv-ops.md section 8).
+    pub fn utterance_end(&self, st: &AppState, session: &str) {
+        let heard = self.heard.lock().unwrap();
+        for p in self.pending(st, session).into_iter().filter(|p| p.root_action) {
+            if heard.get(&p.request_id).is_some_and(|h| !h.trim().is_empty()) {
+                spend(&p.request_id);
+            }
+        }
+    }
+
     /// Offer the user's latest words to the waiting cards; the first one they answer is resolved.
     pub fn hear(&self, st: &AppState, session: &str, chunk: &str, out: &mpsc::UnboundedSender<Value>) {
         let pending = self.pending(st, session);
@@ -173,9 +184,32 @@ pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
     st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || said.as_deref() == Some(a.request_id.as_str())).collect()
 }
 
+/// Root cards that something else was said after (priv-ops.md section 8): no spoken yes answers them any more.
+static SPENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The owner said something that did not answer this root card: from now on only a click does.
+pub fn spend(request_id: &str) {
+    let mut spent = SPENT.lock().unwrap();
+    if !spent.iter().any(|s| s == request_id) {
+        spent.push(request_id.to_string());
+        let n = spent.len();
+        if n > 64 {
+            spent.drain(..n - 64);
+        }
+    }
+}
+
+pub fn spent(request_id: &str) -> bool {
+    SPENT.lock().unwrap().iter().any(|s| s == request_id)
+}
+
 /// Resolve a waiting card with the user's answer, as a click on it would. False when
-/// it was resolved already (by the page, or by these words a moment earlier).
+/// it was resolved already (by the page, or by these words a moment earlier), or when the voice may not allow it (a root
+/// card: the broker's rules, and not after other words).
 pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, said: &str, out: &mpsc::UnboundedSender<Value>) -> bool {
+    if answer == Answer::Yes && request.root_action && spent(&request.request_id) {
+        return false;
+    }
     let decision = match answer {
         Answer::Yes => ApprovalDecision::AllowOnce,
         Answer::No => ApprovalDecision::Deny { reason: Some("denied by voice".into()) },
