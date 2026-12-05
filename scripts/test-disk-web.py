@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The cleanup groups of the Disk page (health.md section 7.1 to 7.5): five collapsible cards, List on a press, ticks, the confirm, the result,
+"""The cleanup groups of the Disk page (health.md section 7.1 to 7.5): six collapsible cards, List on a press, ticks, the confirm, the result,
 the states. The mock and the page driver are picker_web_lib.py (its cleanup routes). Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-disk-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import asyncio, json, sys, time
@@ -36,17 +36,19 @@ MODELS = lst([item("models:ollama:qwen2.5:7b-instruct", "qwen2.5:7b-instruct", 4
 VMS = lst([item("vms:/home/me/.local/share/libvirt/images/a.qcow2", "a.qcow2", 20_000_000_000, "listOnly", "", False, "A virtual machine is too easy to destroy to be removed from here.", detail="libvirt (user session)", last=NOW - 86400 * 40),
            item("vms:/home/me/Downloads/big.iso", "big.iso", 4_000_000_000, "listOnly", "", False, "A virtual machine is too easy to destroy to be removed from here.")], note="Remove it where it was made: virt-manager, GNOME Boxes or VirtualBox Manager.")
 OLD = lst([item("old:/home/me/Videos/big.mkv", "big.mkv", 2_000_000_000, "warn", warning="Moved to the trash: gone for good once the trash is emptied.", detail="~/Videos", last=NOW - 86400 * 500)], note="more than 200 found: showing the largest 200 of 340")
+BROWSERS = lst([item("browsers:/home/me/.cache/BraveSoftware/Brave-Browser/Default/Cache", "Brave - Default - Cache", 900_000_000, "inUse", "", False, "Brave is running (pid 42): close it first", detail="Brave", last=NOW - 3600),
+                item("browsers:/home/me/.cache/mozilla/firefox/abcd1234.default/cache2", "Firefox - abcd1234.default - cache2", 300_000_000, "safe", "moved to the trash", detail="Firefox", last=NOW - 86400)], note="Brave 900 MB, Firefox 300 MB")
 NONE = lst([])
 NA = lst([], unavailable="not available: docker needs root or the docker group here (permission denied while trying to connect to the Docker daemon socket)",
           ownerCommands=[{"text": "sudo docker image prune"}, {"text": "sudo docker container prune"}, {"text": "sudo docker builder prune"}])
-CFG = {"dev": {"list": DEV}, "docker": {"list": DOCKER, "errors": {"docker:container:docker:bbbbbbbbbbbb": "Error response from daemon: container is in use"}}, "models": {"list": MODELS}, "vms": {"list": VMS}, "old": {"list": OLD}}
+CFG = {"dev": {"list": DEV}, "docker": {"list": DOCKER, "errors": {"docker:container:docker:bbbbbbbbbbbb": "Error response from daemon: container is in use"}}, "models": {"list": MODELS}, "vms": {"list": VMS}, "old": {"list": OLD}, "browsers": {"list": BROWSERS}}
 
 
 async def open_disk(env, theme, cleanup=None):
     await env.open(theme, hash=HASH, disk=DISK, health=None, cleanup=cleanup or CFG)
     await env.page.until("!!document.querySelector('.sys-tabs')", "the System tabs")
     await env.page.js("document.querySelector('.sys-tabs [data-tab=disk]').click()")
-    await env.page.until("document.querySelectorAll('.cl-card').length === 5", "the five cards")
+    await env.page.until("document.querySelectorAll('.cl-card').length === 6", "the six cards")
 
 
 async def open_card(page, g):
@@ -64,8 +66,8 @@ async def checks(env, results, theme):
     t = f"{theme} 1200x820 cleanup"
     await env.size(1200, 820)
     await open_disk(env, theme)
-    results[f"{t}: five cards in the order dev, docker, models, vms, old, closed, none listed, and no request but the read of the state"] = (
-        await page.js("[...document.querySelectorAll('.cl-card')].map(c => c.dataset.group).join()") == "dev,docker,models,vms,old"
+    results[f"{t}: six cards in the order dev, docker, models, vms, old, browsers, closed, none listed, and no request but the read of the state"] = (
+        await page.js("[...document.querySelectorAll('.cl-card')].map(c => c.dataset.group).join()") == "dev,docker,models,vms,old,browsers"
         and await page.js("[...document.querySelectorAll('.cl-head')].every(h => h.getAttribute('aria-expanded') === 'false') && !document.querySelector('.cl-body')")
         and await page.js("[...document.querySelectorAll('.cl-state')].every(s => s.textContent === 'not listed yet')")
         and not [c for c in calls() if "cleanup" in c])
@@ -121,6 +123,9 @@ async def checks(env, results, theme):
     results[f"{t}: virtual machines are listed with no checkbox and no Remove, and say where to remove one"] = await page.js("""(() => { const c = document.querySelector('.cl-card[data-group=vms]'); return c.querySelectorAll('.cl-row').length === 2 && !c.querySelector('.cl-tick') && !c.querySelector('.cl-remove') && c.querySelector('.cl-vmnote').textContent.includes('virt-manager') && c.querySelector('.cl-badge').textContent === 'list only'; })()""")
     results[f"{t}: the virtual machine card offers only the size field"] = await page.js("!document.querySelector('.cl-card[data-group=vms] .cl-days') && document.querySelector('.cl-card[data-group=vms] .cl-mb').value === '1024'")
     # --- old: both fields and the cap
+    await open_card(page, "browsers")
+    await press_list(page, "browsers")
+    results[f"{t}: browser caches: a running browser has no tick, the other one is tickable, sizes per browser in the note"] = await page.js("""(() => { const c = document.querySelector('.cl-card[data-group=browsers]'); const ticks = [...c.querySelectorAll('.cl-tick')]; return c.querySelectorAll('.cl-row').length === 2 && ticks.filter(t => !t.disabled).length === 1 && c.querySelector('.cl-meta').textContent.includes('Firefox 300 MB'); })()""")
     await open_card(page, "old")
     results[f"{t}: old files offer the days (365) and the size (500 MB)"] = await page.js("document.querySelector('.cl-card[data-group=old] .cl-days').value") == "365" and await page.js("document.querySelector('.cl-card[data-group=old] .cl-mb').value") == "500"
     await page.js("""(() => { const i = document.querySelector('.cl-card[data-group=old] .cl-days'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '730'); i.dispatchEvent(new Event('input', {bubbles: true})); })()""")

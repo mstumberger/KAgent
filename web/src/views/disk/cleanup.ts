@@ -1,5 +1,5 @@
 // The cleanup groups of the Disk page as /api/disk/cleanup gives them (docs/specs/health.md section 7.1 to 7.3).
-export type GroupId = "dev" | "docker" | "models" | "vms" | "old";
+export type GroupId = "dev" | "docker" | "models" | "vms" | "old" | "browsers";
 export type ItemState = "safe" | "warn" | "inUse" | "listOnly";
 export interface CleanupItem {
   id: string;

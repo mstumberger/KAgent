@@ -248,8 +248,8 @@ path, the time limit, cancel, a root outside the home refused; the tool action's
 
 ### 7.1 The cleanup groups (v0.0.3, "the other cleanup groups" of the Disk page)
 
-Below **What can be freed** the page has five more cards, one per group: **Developer caches** (`dev`), **Docker and Podman** (`docker`), **Models** (`models`),
-**Virtual machines** (`vms`) and **Old large files** (`old`). Each shows what is in it, how much each item holds, and lets the owner remove ITEMS he ticks, one
+Below **What can be freed** the page has six more cards, one per group: **Developer caches** (`dev`), **Docker and Podman** (`docker`), **Models** (`models`),
+**Virtual machines** (`vms`), **Old large files** (`old`) and **Browser caches** (`browsers`). Each shows what is in it, how much each item holds, and lets the owner remove ITEMS he ticks, one
 group at a time. This is the one place where the owner removes things from the Disk page; the health groups of section 7 stay as they are.
 
 Code: `kagent_core::health::cleanup` (`crates/kagent-core/src/health/cleanup/`: `model`, `guard`, `state`, `dev`, `docker` and `docker_parse`, `models`, `vms`,
