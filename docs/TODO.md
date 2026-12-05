@@ -396,3 +396,8 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
 - [x] U4 After an upgrade the health check sees the new state (it reads pending updates fresh; the result says what still waits).
   Built: U1, U2, U4 on `v0.0.3`. Not verified on a real system: every argv, a real update and upgrade, the root shell through real
   sudo; the owner reinstalls the helper first (`IMPLEMENTATION.md` section G).
+
+## The settings screen (`specs/ui-settings.md` section 22)
+
+- [x] UI1 Settings take over the sidebar with Back, every page fits from 360 px to full screen, a warning stays inside its bar, a close button in the main window.
+  Built: on `v0.0.3`, web only. Not verified on the owner's desktop: the real main window and the close button's effect on its browser process.
