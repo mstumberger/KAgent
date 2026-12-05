@@ -1552,6 +1552,7 @@ budget, a stall) waits as any task does while the others go on. A daemon restart
 | POST `/api/compare/:id/checks/approve` | `{hashes}` as the card listed them |
 | POST `/api/compare/:id/keep` | `{label}` or `{label: null}` |
 | POST `/api/compare/:id/cleanup` | `{removed, kept}` as section 13.10 |
+| DELETE `/api/compare/:id` | the record of a comparison that is over (`done` or `stopped`) is deleted: `{deleted: id}`; 409 while it runs or waits for its checks (stop it first), 404 for an unknown id. Its candidate runs, worktrees and branches stay. The page asks first (a confirm) and shows the button only when the comparison is over. Owner only: no agent route, tool or MCP tool |
 
 `GET /api/runs` marks a candidate's row with `comparison: {id, label}`; the board's list does not show those rows (the Compare page does). The scorecard
 (18) counts each candidate as a task of its worker, as it does any run, and marks the rows `comparison: true`; `GET /api/scorecard?comparison=only|exclude`
@@ -1574,7 +1575,7 @@ surfaces. Web: the form, the labels, the table, the switch, Keep and cleanup, da
 
 ### 22.11 Not built
 
-Deleting a comparison record (a few KB each); a cost estimate before starting; comparing more than one task; a reviewer that is itself compared; a blind review by
+A cost estimate before starting; comparing more than one task; a reviewer that is itself compared; a blind review by
 the owner of the diffs alone (the page can hide the mapping, not the style of a diff).
 
 ## 23. The engine's checks run in a sandbox (H9, v0.0.3, security work)
