@@ -383,3 +383,14 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   model" off by default, Keep is a label, cleanup is the owner's button. Owner routes and the
   Runs -> Compare page only: no tool, schedule or agent route starts one. Not built: deleting a
   comparison record, a cost estimate before starting.
+
+## System updates, the root shell and an allow list (`plans/root-updates-allow-list.md`)
+
+- [x] U1 System update and upgrade as fixed root helper operations (`specs/priv-ops.md` section 6): the simulation on the card, progress
+  in the chat, Stop only while downloading, the confirmation rule of the owner's decision 1 (section 8).
+- [x] U2 The root shell wired: the `shell` tool's `sudo` option through `shell_root` when the owner's gate file exists; refused before any
+  card when off; Settings -> General -> Root (section 7).
+- [ ] U3 The allow list of commands (owner-only, also from voice). Not started.
+- [x] U4 After an upgrade the health check sees the new state (it reads pending updates fresh; the result says what still waits).
+  Built: U1, U2, U4 on `v0.0.3`. Not verified on a real system: every argv, a real update and upgrade, the root shell through real
+  sudo; the owner reinstalls the helper first (`IMPLEMENTATION.md` section G).
