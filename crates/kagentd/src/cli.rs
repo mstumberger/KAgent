@@ -64,8 +64,13 @@ fn print_sudoers() {
     println!("echo '{user} ALL=(root) NOPASSWD: {}' | sudo tee /etc/sudoers.d/kagent", kagent_core::tools::privop::DEFAULT_HELPER);
     println!("sudo chmod 0440 /etc/sudoers.d/kagent && sudo visudo -c");
     println!();
-    println!("# Optional: allow free-form root shell commands (each one still asks in KAgent):");
+    println!("# After an update of KAgent that adds helper operations (system update and upgrade, the root shell's");
+    println!("# switch): build and install the helper again with the two lines above; the sudoers line stays as it is.");
+    println!();
+    println!("# Optional: the root shell (the shell tool's sudo option). Once on, ANY command you confirm runs as root;");
+    println!("# each one still asks, every time. On:");
     println!("# sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell");
+    println!("# Off: sudo rm -f /etc/kagent/allow-root-shell");
     println!("# Remove everything: sudo rm /etc/sudoers.d/kagent {}", kagent_core::tools::privop::DEFAULT_HELPER);
 }
 

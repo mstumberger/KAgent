@@ -6,6 +6,7 @@ import { Badge, Field, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import Select from "../Select";
+import RootCard from "./RootCard";
 
 /** A word of a shell command that works as written: quoted when it holds a character the shell would read. */
 function shellWord(w: string): string {
@@ -97,6 +98,8 @@ export default function General({ title, description }: SectionProps) {
           </Select>
         </Row>
       </GroupCard>
+
+      <RootCard />
     </SectionPage>
   );
 }
