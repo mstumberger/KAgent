@@ -470,3 +470,29 @@ absent, from the settings, off by default, cannot be deleted, only `enabled` cha
 collectors: under the thresholds no notice and "nothing to do", over them exactly one notice with the button and a result line; quiet hours hold it until they end;
 Telegram only with `notifyAlerts`; the cancel; the own-temp rules of 9.4; the web suite (`scripts/test-health-web.py`, the card in dark and light, the PUT bodies).
 Not verified: a real weekly run on a real journal (collectors read fixtures in tests), a real notification on the desktop, a real Telegram message.
+
+### 9.7 The weekly history and its trend
+
+Decision: the owner sees not only what is wrong this week but whether it is getting better, and since when. The run keeps its own short history.
+
+- **The file**: `health-weekly-history.json` in the data folder, written whole through `kagent_core::atomic::write` after every run that ends (`ok`; a cancelled
+  run records nothing). `{"version": 1, "runs": [{"time": <unix seconds>, "findings": [{"id", "text", "value"}], "unread": ["journal"]}]}`. The last **12** runs are kept
+  (`MAX_RUNS`, a constant, not a setting; about three months of weekly runs); older ones are dropped on write. A file that is missing, damaged or of another version is
+  read as an empty history (a `warn` in the log) and the run never fails because of it. The history holds numbers and the finding sentences only: no path, no log
+  line, no content.
+- **`value`** of a finding is the number the threshold compares, where higher is worse: the crashes of the program in 7 days, the failed units, the error lines of the
+  last 24 hours, and the used percent of the file system (the sentence says the free percent). `unread` names the areas the run could not read
+  (`crashes`, `failed units`, `disks`, `journal`).
+- **The trend** (`history::trend`, pure) compares the latest run with the one before it, per finding id:
+  `new` (not in the previous run), `worse` (value up), `better` (value down), `same`, `gone` (in the previous run, not in the latest: the problem ended).
+  Each item says **since when** the problem exists: the time of the first run of the unbroken row of runs that ends at the latest run (for `gone`: the row that ended with
+  the previous run). A run that could not read the area of a finding neither continues nor breaks the row, and a finding of an area the latest run did not read is left
+  out of the trend (never reported as `gone` because a collector was missing).
+- **Where it shows**: the result line of the run (the weekly report) ends with "Trend: <sentence>: worse since 2026-11-22; ..." for every item that is not `new`, and
+  with nothing when there is none; `GET /api/health/weekly` has `trend: [{id, text, change, since, previous?}]` (the same items, `new` included, `since` as Unix seconds); the
+  card "Weekly check" shows them under the last run as a list: the sentence, the word (better, worse, same, new, gone) and "since <date>". An empty history shows
+  "No history yet".
+- **Tests**: `history::trend` on a table (new, same, worse, better, gone, a row of three weeks, a gap, an unread area, one run only, an empty history); the cap of 12; the file
+  round trip, a damaged file, a file of another version, an atomic write that leaves no temp file; a run end to end that records one entry and puts the trend in the
+  result line; the route; the card in the web suite.
+Not verified: a real weekly run for several weeks on a real journal.
