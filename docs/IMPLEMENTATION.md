@@ -908,6 +908,19 @@ Tests: `specs/work-windows.md` (its own list).
 Produces: `GET /api/sessions/:id/background`, the event `backgroundTask`, `WorkPanel.tsx`, `SidePane.tsx`.
 Check: the standard checks with `web/`; the headless pass at 1200x820 and in the widget; the live check by the owner.
 
+### N0 to N11 - The network guard (v0.0.3; security work)
+Spec: `specs/network-guard.md` (the stages and their models are its section 1.2); `specs/scenarios.md` "Network guard". Plan:
+`plans/network-guard.md` and `plans/network-guard-facts.md` (local). One branch and one PR for the feature, a commit per stage.
+- N0 the spec and the amendments (`alerts.md` 5.1, `tools.md` 11, `api.md` 30, `config.md` 2, 10, 28, `priv-ops.md` 9,
+  `allow-list.md` 4 class I, `voice.md` amendment, `ui-settings.md` 23).
+- N1 the guard core in `kagentd/src/net/guard/` (targets, limits, settings, registry, actions, clean) and the hardening of the router
+  tools: never-block set, prefix limit, expiry, caps, kill switch (off by default), write allowlist and encoding in `net/mikrotik.rs`,
+  unblock journaled and audited, the comment built by KAgent, router text fenced and cleaned, `netguard` protected.
+  Check: `cargo test -p kagentd net::`, `cargo clippy -p kagentd -- -D warnings`.
+- N2 detection rules and DNS names; N3 live data, read routes and tools (group `network`); N4 the Network view; N5 voice read-only;
+  N6 owner actions; N7 voice actions with read-back; N8 lockdown; N9 sniffer DNS (D5); N10 capture through the helper (D3); N11 the
+  incident skill and docs. N12 (automatic blocks) is dropped (D2). N13 and N14 (npm scanner, process guard) get their own specs.
+
 ### Session 2026-11-28 (S47: recommended local models, v0.0.2 item 8)
 
 Built: `specs/local-models.md` sections 1 to 6, in five commits on `v0.0.2` (the graphics card probe,

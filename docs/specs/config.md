@@ -56,7 +56,8 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   "browser": {"port": 9333, "binary": ""},
   "watchers": {"enabled": true, "disabled": [], "quietHours": "23:00-07:00", "spoken": false},
   "sentinel": {"honeytokens": false, "persistenceWatch": true},
-  "mikrotik": {"host": "", "user": "kagent-ro", "fingerprint": "", "flowPort": 2055, "containment": false}
+  "mikrotik": {"host": "", "user": "kagent-ro", "fingerprint": "", "flowPort": 2055, "honeypotIp": "", "trapUser": "", "https": false},
+  "netguard": {"blocking": {"enabled": false, "defaultMinutes": 60, "maxDays": 7, "maxEntries": 200, "perMinute": 5, "perHour": 30}}
 }
 ```
 - Unknown keys are preserved on save (forward compatible).
@@ -87,8 +88,11 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   same text is also said at the start of the voice session that `voice.listenOnStart`
   starts after login (`voice.md` section 14); a protected key of the `settings` tool.
 - `persona.language`: `auto` (answer in the user's language), `sl`, `en`.
-- Passwords/keys never live here (MikroTik password: Secret Service from S9; before S9
-  `<config>/secrets.json` 0600).
+- Passwords/keys never live here. The MikroTik password is `<config>/router.secret` (0600), on the token
+  guard's credential list; it was planned for Secret Service in S9 but never moved (G7 of the network guard,
+  2026-12-05: the spec follows the code; moving it is a TODO item).
+- `mikrotik.containment` (old, never read) is replaced by `netguard.blocking.enabled` (section 28); the old key is
+  read only as that key's default when it is true.
 
 ## 3. providers.builtin.json (generated, read-only, shipped)
 
@@ -283,6 +287,18 @@ CREATE TABLE dest_seen(src TEXT, dst TEXT, first_seen INTEGER, PRIMARY KEY(src, 
 CREATE INDEX flows_src ON flows_5m(src, bucket);
 ```
 Retention: delete `flows_5m` older than 14 days hourly. `bucket` = unix time / 300 * 300.
+
+The network guard adds (`network-guard.md` section 8; additive, `CREATE TABLE IF NOT EXISTS`):
+```sql
+CREATE TABLE guard_blocks(id TEXT PRIMARY KEY, list TEXT, target TEXT, router_id TEXT, reason TEXT, alert_id TEXT,
+  by TEXT, created INTEGER, expires INTEGER, ended INTEGER, end_reason TEXT);          -- N1
+CREATE TABLE guard_lists(kind TEXT, value TEXT, note TEXT, created INTEGER, PRIMARY KEY(kind, value));   -- N1
+CREATE TABLE dns_names(addr TEXT, name TEXT, last_seen INTEGER, PRIMARY KEY(addr, name));             -- N2
+CREATE TABLE dns_queries(device TEXT, name TEXT, qtype INTEGER, ts INTEGER);                           -- N9
+```
+`guard_blocks.by`: `click`, `voice`, `agent` (a tool call the owner approved) or `undo`; `end_reason`: `expired`, `unblocked`, `gone`,
+`removed-all`. Retention: ended blocks 90 days, `dns_names` `netguard.retentionDays.names` (7), `dns_queries` `netguard.dns.retentionHours`
+(24, at most 200,000 rows); the file is capped at 200 MB (oldest flow buckets pruned first).
 
 ## 11. Phase 4 paths, settings and files (S17-S33)
 
@@ -746,3 +762,28 @@ no restriction), `localOnly` or `allow`. `providers` (for `allow`, at most 32): 
 an id that names no provider allows nothing. `coders` (at most 16): `{profile, sendsTo}`, `sendsTo` 1 to 200 characters, a profile once. At most 100 rules.
 In a patch, `null` for a folder removes its rule. A folder under a rule's folder gets that rule; the deepest rule wins. Rules that cannot be read refuse every
 request that carries a project.
+
+## 28. settings.netguard (v0.0.3, `network-guard.md` section 9)
+
+The whole section is a protected key of the `settings` tool: the agent cannot switch blocking on, raise a cap or edit a list. Unknown keys
+are refused. Keys arrive with the stage that reads them.
+
+| Key | Default | Range | Stage |
+|---|---|---|---|
+| `netguard.blocking.enabled` | false; `mikrotik.containment` when that old key is true and this one is absent | bool: the kill switch of every block, quarantine and lockdown | N1 |
+| `netguard.blocking.defaultMinutes` | 60 | 1 to `maxDays * 1440` | N1 |
+| `netguard.blocking.maxDays` | 7 | 1 to 30 | N1 |
+| `netguard.blocking.maxEntries` | 200 | 1 to 1000 | N1 |
+| `netguard.blocking.perMinute` | 5 | 1 to 20 | N1 |
+| `netguard.blocking.perHour` | 30 | `perMinute` to 200 | N1 |
+| `netguard.enabled` | true | the detection rules | N2 |
+| `netguard.detection.miningPorts` | `[3333, 4444, 14433, 14444, 45560]` | 1 to 65535, at most 64 | N2 |
+| `netguard.detection.poolDomains` | the curated list of `network-guard.md` section 10 | at most 500 names | N2 |
+| `netguard.detection.uploadMiB` | 100 | 10 to 100000 | N2 |
+| `netguard.detection.disabled` | `[]` | rule ids | N2 |
+| `netguard.retentionDays.names` | 7 | 1 to 30 | N2 |
+| `netguard.spoken` | `high` | `off`, `high`, `review` | N5 |
+| `netguard.spokenPer10Min` | 3 | 1 to 10 | N5 |
+| `netguard.dns.enabled` | false | bool | N9 |
+| `netguard.dns.retentionHours` | 24 | 1 to 168 | N9 |
+| `netguard.dns.sessionMinutes` | 10 | 1 to 60 | N9 |
