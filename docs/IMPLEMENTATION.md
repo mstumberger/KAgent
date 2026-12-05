@@ -4150,6 +4150,7 @@ Phase 6 (planned 2026-11-27; S40 and S41 done)
 |---|---|
 | S3 | none (Ollama already running) |
 | S8 | install `kagent-priv` + sudoers drop-in (commands printed by `kagentd sudoers`) |
+| U1, U2 | reinstall the helper once (new operations; the sudoers file stays): `cd ~/SystemInterface/KAgent && cargo build --release -p kagent-priv && sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv`. Settings -> General -> Root then shows API 2. Optional root shell, on: `sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell`; off: `sudo rm -f /etc/kagent/allow-root-shell`. Once on, any command you confirm runs as root. Do not restart KAgent while an upgrade runs (the unit's stop ends the helper too). The checks only you can do: `specs/scenarios.md` U1 and U2 |
 | S10 | add a Gemini provider with your key in the UI |
 | S11 | install Tauri system packages (printed) |
 | S12 | `claude mcp add kagent -- kagentd mcp` |
@@ -5158,3 +5159,50 @@ conversation that started it, is closed with the SAME decision (`ContentRules::m
 - **Counts** (toolchain 1.95.0, `-D warnings`): `cargo test --workspace` 3250 -> 3282 passed, 0 failed, 3 ignored; `test-coders-web.py` 51 -> 87, `test-runs-web.py` 287 -> 287,
   `test-shell-web.py` 133 -> 133 on a fresh build in its own folder; `cargo check --release -p kagentd` and `tsc --noEmit` clean. Port 7878 was listening before and after: the owner's own daemon, not
   touched (the suites use a mocked API on their own ports).
+
+### Session 2026-12-05 (v0.0.3: system update and upgrade, the root shell wired; U1 and U2 of `plans/root-updates-allow-list.md`; `specs/priv-ops.md` sections 6 to 8)
+
+Why: the owner asked to "make a system update and make it healthy"; the `shell` tool's `sudo` option was refused AFTER its card was
+approved (a dead end since the first commit), and the helper had no update or upgrade.
+
+- **No sudoers change.** The installed `/etc/sudoers.d/kagent` is 58 bytes (not readable without root), exactly the length of the
+  line `kagentd sudoers` prints, `<user> ALL=(root) NOPASSWD: /usr/local/libexec/kagent-priv` and a newline. A command with no
+  arguments in sudoers allows any arguments, and the helper takes none (the op is on stdin): new operations need only a reinstall.
+- **Helper (API 2)**: `package_update`, `package_upgrade` (`securityOnly`, `dryRun`), `package_stop`, `info`; the exact argv per
+  backend and why each flag is in `priv-ops.md` 6.2. The children's whole environment is `system::CHILD_ENV` (tested with a real
+  `/usr/bin/env` child). One package operation at a time (`/run/kagent-priv/package.json`, a dead pid frees it); the lock of another
+  program is `locked` and dnf, which would wait, is stopped at its "Waiting for process" line.
+- **securityOnly only on dnf** (`--security`, documented, and the advisory data `platform/packages.rs` already parses). apt-get has no
+  fixed form for it and Arch publishes no advisories: `unsupported`.
+- **pacman**: `package_update` is refused (`-Sy` alone makes a later install a partial upgrade); `package_upgrade` is `-Syu
+  --noconfirm --noprogressbar`. A repository's replacement ("Replace X with Y? [Y/n]") is answered yes by `--noconfirm`: the one case
+  where an upgrade can take a package's place; not verified, an open question in the spec (the owner's machine is apt).
+- **dnf removals**: the helper's own simulation runs first; any `Removing`/`Erasing`/`Obsoleting` section refuses the upgrade
+  (`would_remove`) with the list. Stricter than dnf's own upgrade (an obsoleted package is a normal part of it): the owner does
+  those by hand.
+- **Stop** is decided inside the helper from the phase of the lines: stoppable only while no install line was seen AND the last
+  line was a known prepare or download line; an unknown line makes it not stoppable until the next known download line. The
+  daemon's Stop and the turn's cancel call `package_stop`, which only writes a flag; the daemon never kills the helper. The daemon
+  reads the helper's output to its end in its own task (also after the turn was cancelled) and journals the run there, so a
+  package manager is never left writing into a closed pipe and a cancelled run still has its record.
+- **Time limits**: update 600 s, simulation 180 s, upgrade 1800 s (the process group is killed and the answer names the repair
+  command for the owner: `sudo dpkg --configure -a`, `sudo dnf check`, `sudo pacman -Dk`). The daemon waits 31 minutes
+  (`CallAssessment.timeout_ms`, new: a call's own limit over the tool's). The shell's root command: 130 s over the helper's 120 s.
+- **Confirmation** (`permission/root.rs`, the owner's decision 1): `root_confirmation(mode, origin, unsayable)`; the card carries
+  `rootAction` and `voiceOk` and the broker allows a root card only by a click, or by voice when `voiceOk`, within 30 s, with no other
+  root card waiting. A denial counts from anywhere. Telegram, outside agents, tasks, workflows and subagents are refused before any
+  card (session origin `task`, `telegram`, `subagent`, `run`; an alert investigation is the owner's). Never rememberable.
+- **Voice**: live `VoiceConfirm` voids a root question once the owner said something else (at the live model's turn end) or after
+  30 s; the live path refuses a dead end before asking (`Agent::refusal_before_asking`) and, outside `full`, does not ask out loud at
+  all: the card waits for a click. The pipeline says "Confirm it on the screen" for such a card, and a new utterance spends a root
+  card for the voice (`approve::spend`).
+- **Root shell**: the daemon asks the helper's `info` (sudo only; with pkexec it would open a password window, so it is not asked and
+  the card appears, the helper refusing if off). Off, missing or old helper: refused before any card with the typed tools and
+  Settings -> General -> Root. A command is "sayable" at 100 characters, 16 words, letters, digits and `- _ . / = : , + @`.
+- **The health check** reads pending updates fresh each time (`tools/timeline.rs`): nothing to invalidate after an upgrade (U4).
+  The upgrade's result reads them once more and says how many wait and whether a reboot is needed.
+- **Not built**: the allow list of commands (U3). A daemon restart during an upgrade: the systemd unit stops the daemon's whole
+  cgroup, the helper's sudo included; do not restart KAgent while an upgrade runs (not handled; the owner's note in G).
+- **Not verified** (no root, no package manager was run, not even a simulation): every argv against the real apt, dnf and pacman,
+  the phase words of dnf5 and pacman, the lock lines, `--noconfirm` replacements, needrestart's mode, the helper through real sudo.
+  All package-manager output in the tests is written from documentation, not recorded.
