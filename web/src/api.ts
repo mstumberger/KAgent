@@ -318,6 +318,22 @@ export interface Settings {
     report?: { enabled?: boolean; weekdays?: string; weekends?: string; spoken?: boolean; telegram?: boolean; tomorrow?: boolean; tasks?: boolean; leaveBy?: boolean };
   };
   desktop?: { editor?: string; projectRoots?: string[] };
+  /** settings.footprint (footprint.md sections 7.1 and 8.2): a missing field is the default. */
+  footprint?: {
+    sweepHours?: number;
+    screenshotDays?: number;
+    imageDays?: number;
+    taskOutDays?: number;
+    logsMaxMb?: number;
+    cacheMaxMb?: number;
+    auditRotateMb?: number;
+    keepAliveMinutes?: number;
+    unloadIdle?: boolean;
+    batterySaver?: boolean;
+    windowKeepWarm?: boolean;
+    windowCloseAfterSecs?: number;
+    windowFlags?: boolean;
+  };
   /** settings.screenWatch (screen-watch.md): a missing field is the default. */
   screenWatch?: { enabled?: boolean; cloudConfirm?: boolean; telegram?: boolean; defaultMinutes?: number; everySec?: number };
   /** settings.tracker (time-tracker.md): off until the owner switches it on, here. */
