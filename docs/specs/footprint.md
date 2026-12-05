@@ -240,8 +240,8 @@ call it and note which consumer asked, for the System page).
 
 Never slowed, on battery or idle: the journal reader and the honeytokens, the persistence diff of the cheap parts, the time tracker (its
 samples are the record), alerts and notices, the owner's own requests, the voice session, and any turn. A watch that is already running
-goes on (slower), it is not stopped; the plan's "screen watch refuses to start without an explicit yes" is NOT built: it needs a card to ask, and the slower rate
-is the part that saves the power (decision, 7.8).
+goes on (slower), it is not stopped; a start already asks every time (`tools.md`), and on battery its card says so ("on battery: the looks are spaced further apart and still use
+power") before the owner agrees; a refusal without a card is not built, the slower rate is the part that saves the power (decision, 7.8).
 
 ### 7.4 Model keep-alive
 
