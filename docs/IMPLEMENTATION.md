@@ -5344,3 +5344,16 @@ Three items, one commit each (the first two with their spec first).
   resuming its session (it has nothing to keep); the retry count is the task's N = 3.
 - Not verified: the form on the owner's real daemon (headless Chrome with the mocked API); a planner parked by a real provider's limit (the fake provider and the route book's fake only);
   that a real provider reports usage on compaction, title and vision answers (the fakes do).
+
+- **The weekly health history and its trend** (`health.md` section 9.7): `health-weekly-history.json` in the data folder keeps the last 12 runs (atomic write; a damaged file is an
+  empty history), every finding has a `value` (higher is worse), and `history::trend` says per finding new, worse, better, same or gone and since when (an unread area neither
+  breaks nor continues a row). The result line ends with "Trend: ...", `GET /api/health/weekly` has `trend`, the card shows the list.
+- **Browser caches** (`health.md` section 7.2, group `browsers`): the sixth cleanup group. One closed list of cache folders (Brave, Chrome, Chromium under the XDG cache home, Firefox
+  `cache2`), no link accepted at any level, moved to the trash, `inUse` while the browser runs (program name or a held file), recomputed by the remover. Decision: flatpak, snap and
+  the profile folders under `~/.config` and `~/.mozilla` are not read (when in doubt a path is not offered).
+- **A media limit per conversation** (`media.md` section 8.8): `settings.media.maxPerConversation` (calls of `create_image` and `create_audio`, free ones too, table `media_made`) and
+  `budgets.<CUR>.conversation` (cost, from the ledger rows of the session). Refused before sending, one toast per conversation and limit, raised on the Media card.
+  Decision: a conversation limit alone is not a budget for unattended work.
+- **The Slovenian second read of a PDF page is NOT built**: Tesseract has no PDF path, so each page would have to be rendered to a picture first, which needs a renderer program
+  (`pdftoppm` or another helper) that nothing pins or installs today. That is a choice of the owner (which helper, whether `lit` may render), see `ocr.md` section 12.5.
+- Not verified: a weekly run over several real weeks; browser cache sizes on the owner's real profiles (temporary trees only); a real provider's charges against a conversation limit.
