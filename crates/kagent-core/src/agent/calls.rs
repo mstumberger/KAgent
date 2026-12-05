@@ -100,7 +100,9 @@ impl Agent {
         let tool = self.tools.get(&call.name)?;
         let input = normalize_input(&tool.contract().input_schema, call.input.clone());
         let assessment = self.named(session_id, tool.assess(&input));
-        let engine_asks = matches!(self.permissions.evaluate_from(session_id, &call.name, &assessment, Origin::Voice), Decision::Ask { .. });
+        // Every entry of the allow list applies from voice (allow-list.md section 9): a matched call is not asked out loud.
+        let listed = self.listed_sync(session_id, call, &assessment, Origin::Voice);
+        let engine_asks = matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, Origin::Voice, listed.as_ref().map(|l| l.entry.as_str())), Decision::Ask { .. });
         let ask = engine_asks || (assessment.always_ask && !assessment.read_only);
         Some((assessment, ask))
     }
