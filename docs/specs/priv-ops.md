@@ -166,7 +166,7 @@ caller's choice; an unknown backend is `unsupported`.
 |---|---|---|---|
 | apt | `/usr/bin/apt-get -q update` | `/usr/bin/apt-get -s -q upgrade` | `/usr/bin/apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade` |
 | dnf | `/usr/bin/dnf --refresh makecache` | `/usr/bin/dnf --assumeno upgrade` (`securityOnly`: `/usr/bin/dnf --assumeno upgrade --security`) | `/usr/bin/dnf -y upgrade` (`securityOnly`: `/usr/bin/dnf -y upgrade --security`) |
-| pacman | refused, `unsupported` | `/usr/bin/pacman -Su --print --print-format %n %v` (`%n %v` is one argument) | `/usr/bin/pacman -Syu --noconfirm --noprogressbar` |
+| pacman | refused, `unsupported` | refused, `unsupported` (security review F4) | refused, `unsupported`: the answer prints `sudo pacman -Syu` for the owner |
 
 Why these flags:
 - apt `-y`: answer the one "Do you want to continue?" with yes. `-q`: log-style output
@@ -183,6 +183,12 @@ Why these flags:
   advisory data `dnf updateinfo list --security` reads, which `platform/packages.rs`
   already parses). Only dnf has it: on apt and pacman `securityOnly` is `unsupported`
   (apt has no fixed `apt-get` form for it; Arch publishes no advisories).
+- pacman (security review F4, 2026-12-05): `pacman -Syu --noconfirm` can replace or
+  remove packages (a repository's "Replace X with Y?" defaults to yes), and a simulation
+  (`-Su --print`) is made on the lists as they are, which breaks "never removes a
+  package". So the pacman upgrade and its simulation answer `unsupported` with the command
+  for the owner to run in a terminal, and stay so until checked on a real Arch system. The
+  text below is what was planned:
 - pacman: refreshing the lists alone (`-Sy`) and installing later is a partial upgrade,
   which Arch does not support; so `package_update` is refused there and `package_upgrade`
   refreshes and upgrades in one command (`-Syu`). `--noconfirm`: see 6.1.
@@ -196,7 +202,7 @@ before the confirmation; the helper runs the simulation argv and returns its out
 (capped as always). The daemon parses it (`platform/upgrade.rs`, untrusted text, no
 root) into: the packages (name, from, to, security where the backend marks it: apt's
 origin ending `-security`, dnf `--security` runs, pacman none), the count, the list cut
-at 30 with "and N more", held back (apt "kept back", dnf "Skipping packages", "held"),
+at 30 with "and N more" (the held-back list too), held back (apt "kept back", dnf "Skipping packages", "held"),
 the download size when the output states it ("Need to get", "Total download size",
 "Total size of inbound packages"), and the age of the lists (mtime of
 `/var/lib/apt/lists`, `/var/cache/libdnf5` or `/var/cache/dnf`, `/var/lib/pacman/sync`;
@@ -239,6 +245,8 @@ or a newer kernel than the running one).
   no install line was seen AND the last line was a known prepare or download line. An
   unknown line makes it false until the next known download line. Once install started
   it is never true again. `package_update` is stoppable all along (it installs nothing).
+- The time limit and the stop flag are checked on every turn of the reading loop, also
+  while the child keeps printing (security review F5).
 - Time limits: `package_update` 600 s, simulation 180 s, `package_upgrade` 1800 s. At the
   limit the helper kills the child's process group (`KILL`) and answers `code:
   "timeout"` with the sentence for the owner: apt "the package system may be half

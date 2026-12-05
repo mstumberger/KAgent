@@ -165,12 +165,15 @@ fn the_exact_commands_per_package_manager() {
         argv(&["/usr/bin/dnf", "-y", "upgrade", "--security"]),
     ]);
 
+    // Arch: refused until checked on a real system (security review F4); the owner's command is printed.
     let mut s = Fake::pacman().reply("--print", "gpgme 2.3.1-1\nlibseccomp 2.6.2-1\n");
     assert_eq!(code(&go(&mut s, json!({"op": "package_update"}))), "unsupported", "no -Sy alone on Arch");
-    let r = go(&mut s, json!({"op": "package_upgrade"}));
-    assert!(r["ok"].as_bool().unwrap(), "{r}");
-    assert_eq!(s.runs, vec![argv(&["/usr/bin/pacman", "-Su", "--print", "--print-format", "%n %v"]), argv(&["/usr/bin/pacman", "-Syu", "--noconfirm", "--noprogressbar"])]);
-    assert_eq!(r["after"], "upgraded 2: gpgme libseccomp");
+    for req in [json!({"op": "package_upgrade"}), json!({"op": "package_upgrade", "dryRun": true})] {
+        let r = go(&mut s, req);
+        assert_eq!(code(&r), "unsupported");
+        assert!(r["message"].as_str().unwrap().ends_with("sudo pacman -Syu"));
+    }
+    assert!(s.runs.is_empty(), "nothing ran on Arch");
 }
 
 #[test]
@@ -400,7 +403,16 @@ fn the_limit_kills_the_group_and_the_stop_flag_is_heard() {
     let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     assert!(state.is_empty() || state.contains(") Z "), "the grandchild was killed: {state}");
 
+    // A child that never stops printing is still stopped at the limit (security review F5).
+    let mut w = Collect(Vec::new(), None);
+    let t = std::time::Instant::now();
+    let out = kagent_priv::stream::run_lines(&argv(&["/bin/sh", "-c", "while :; do echo line; done"]), Duration::from_millis(500), &mut w, Path::new("/nonexistent/stop"));
+    assert!(out.timed_out && t.elapsed() < Duration::from_secs(10), "the limit holds while lines stream");
     let flag = dir.join("stop");
+    std::fs::write(&flag, "stop").unwrap();
+    let mut w = Collect(Vec::new(), None);
+    let out = kagent_priv::stream::run_lines(&argv(&["/bin/sh", "-c", "while :; do echo line; done"]), Duration::from_secs(20), &mut w, &flag);
+    assert!(!out.timed_out && w.1.is_some(), "the stop flag is heard while lines stream");
     std::fs::write(&flag, "stop").unwrap();
     let mut w = Collect(Vec::new(), None);
     let out = kagent_priv::stream::run_lines(&argv(&["/bin/sh", "-c", "echo one; sleep 30"]), Duration::from_secs(20), &mut w, &flag);

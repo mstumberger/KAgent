@@ -22,6 +22,8 @@ pub const OPS: &[&str] = &[
     "package_update", "package_upgrade", "package_stop", "info",
 ];
 const MAX_PROGRESS: usize = 4000;
+/// What an Arch system gets instead of an upgrade (priv-ops.md section 6.2).
+pub const PACMAN_BY_HAND: &str = "KAgent does not upgrade Arch yet: pacman's --noconfirm may replace or remove packages and it was not checked on a real system. The owner runs it in a terminal: sudo pacman -Syu";
 const ROOT_SHELL_FLAG: &str = "/etc/kagent/allow-root-shell";
 
 pub fn update_argv(pm: Pm) -> Option<Vec<String>> {
@@ -38,7 +40,6 @@ pub fn simulate_argv(pm: Pm, security_only: bool) -> Option<Vec<String>> {
         (Pm::Apt, false) => Some(argv(&["/usr/bin/apt-get", "-s", "-q", "upgrade"])),
         (Pm::Dnf, false) => Some(argv(&["/usr/bin/dnf", "--assumeno", "upgrade"])),
         (Pm::Dnf, true) => Some(argv(&["/usr/bin/dnf", "--assumeno", "upgrade", "--security"])),
-        (Pm::Pacman, false) => Some(argv(&["/usr/bin/pacman", "-Su", "--print", "--print-format", "%n %v"])),
         _ => None,
     }
 }
@@ -48,7 +49,8 @@ pub fn upgrade_argv(pm: Pm, security_only: bool) -> Option<Vec<String>> {
         (Pm::Apt, false) => Some(argv(&["/usr/bin/apt-get", "-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"])),
         (Pm::Dnf, false) => Some(argv(&["/usr/bin/dnf", "-y", "upgrade"])),
         (Pm::Dnf, true) => Some(argv(&["/usr/bin/dnf", "-y", "upgrade", "--security"])),
-        (Pm::Pacman, false) => Some(argv(&["/usr/bin/pacman", "-Syu", "--noconfirm", "--noprogressbar"])),
+        // pacman: refused until checked on a real Arch system (priv-ops.md section 6.2): `--noconfirm` may replace or
+        // remove packages, and the simulation would be made on stale lists.
         _ => None,
     }
 }
@@ -364,6 +366,9 @@ pub(crate) fn update(sys: &mut dyn System, dry: bool, r: &mut Response) -> Resul
 
 pub(crate) fn upgrade(sys: &mut dyn System, security_only: bool, dry: bool, r: &mut Response) -> Result<(), Fail> {
     let pm = package_manager(&*sys)?;
+    if pm == Pm::Pacman {
+        return fail("unsupported", PACMAN_BY_HAND);
+    }
     let (Some(sim_argv), Some(run_argv)) = (simulate_argv(pm, security_only), upgrade_argv(pm, security_only)) else {
         return fail("unsupported", "securityOnly is supported only with dnf (apt-get and pacman have no fixed form for it)");
     };

@@ -76,18 +76,22 @@ pub fn run_lines(argv: &[String], timeout: Duration, w: &mut dyn Watch, stop_fla
         let _ = out.flush();
     };
     loop {
-        match rx.recv_timeout(Duration::from_millis(25)) {
+        // The deadline and the stop flag are checked on every turn, also while lines keep coming (security review F5).
+        let closed = match rx.recv_timeout(Duration::from_millis(25)) {
             Ok(line) => {
                 if w.line(&line) == Flow::Stop && !stopped {
                     stopped = true;
                     kill_group(pgid, "TERM");
                 }
                 emit(w);
-                continue;
+                false
             }
             // Both streams closed: the child is done (or detached its output).
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => true,
+            Err(mpsc::RecvTimeoutError::Timeout) => false,
+        };
+        if closed {
+            break;
         }
         if Instant::now() >= deadline && !timed_out {
             timed_out = true;
