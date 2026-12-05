@@ -32,7 +32,13 @@ struct Pending {
     /// The owner's speech since the question was asked.
     heard: String,
     answer: Option<Answer>,
+    /// A root action's yes was heard and that utterance ended: any later words void it.
+    closed: bool,
 }
+
+/// The run of a root action whose card is already on the screen while its question is asked (priv-ops.md section 8):
+/// the call and the run.
+pub type RootRun = (kagent_core::protocol::ToolCall, tokio::task::JoinHandle<(kagent_core::protocol::Message, kagent_core::protocol::ToolCallStatus)>);
 
 /// What the live session does with a call that would need approval.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +57,8 @@ pub struct VoiceConfirm {
     pending: Mutex<Option<Pending>>,
     /// Tools the owner said yes to for the rest of the voice session (`screen`, vision.md section 3).
     covered: Mutex<HashSet<String>>,
+    /// Root actions started before their question, by call key.
+    root_runs: Mutex<std::collections::HashMap<String, RootRun>>,
 }
 
 /// Within this time the same changing call (tool and arguments) is not run twice: a
@@ -129,7 +137,9 @@ impl VoiceConfirm {
     pub fn step_saying(&self, tool: &str, args: &Value, a: &CallAssessment, now: Instant, say: Option<&str>) -> Step {
         let key = key(tool, args);
         let mut pending = self.pending.lock().unwrap();
-        if let Some(p) = pending.as_ref().filter(|p| p.key == key && now.duration_since(p.asked_at) <= VALID_FOR) {
+        // A root action's repeated call comes within 30 s of the question, not the 90 s of other calls.
+        let valid = |p: &Pending| if p.root { kagent_core::permission::ROOT_VOICE_WINDOW } else { VALID_FOR };
+        if let Some(p) = pending.as_ref().filter(|p| p.key == key && now.duration_since(p.asked_at) <= valid(p)) {
             match p.answer {
                 Some(Answer::Yes) => {
                     *pending = None;
@@ -147,7 +157,7 @@ impl VoiceConfirm {
         }
         let strong = a.privileged || a.destructive;
         let say = say.map_or_else(|| sentence(&a.summary, strong, a.destructive), str::to_string);
-        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root: a.root_action, asked_at: now, heard: String::new(), answer: None });
+        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root: a.root_action, asked_at: now, heard: String::new(), answer: None, closed: false });
         Step::Ask(json!({
             "status": "needs_confirmation",
             "say": say,
@@ -163,13 +173,20 @@ impl VoiceConfirm {
     /// `hear` at `now`. A root action's question takes no yes after `ROOT_VOICE_WINDOW`: it is void then.
     pub fn hear_at(&self, chunk: &str, now: Instant) -> Option<Answer> {
         let mut pending = self.pending.lock().unwrap();
+        // A root action's yes is void once the owner says anything in a later utterance before the repeated call.
+        if pending.as_ref().is_some_and(|p| p.root && p.closed && !super::approve::words(chunk).is_empty()) {
+            *pending = None;
+            return None;
+        }
         let p = pending.as_mut().filter(|p| p.answer.is_none())?;
         if p.root && now.duration_since(p.asked_at) > kagent_core::permission::ROOT_VOICE_WINDOW {
             *pending = None;
             return None;
         }
         p.heard.push_str(chunk);
-        let answer = classify_for(&p.heard, p.strong, &p.summary)?;
+        // Only "confirm" or "approve" answer a root action: never "yes" with the action's word.
+        let action = if p.root { "" } else { p.summary.as_str() };
+        let answer = classify_for(&p.heard, p.strong, action)?;
         p.answer = Some(answer);
         Some(answer)
     }
@@ -180,7 +197,24 @@ impl VoiceConfirm {
         let mut pending = self.pending.lock().unwrap();
         if pending.as_ref().is_some_and(|p| p.root && p.answer.is_none() && !p.heard.trim().is_empty()) {
             *pending = None;
+        } else if let Some(p) = pending.as_mut().filter(|p| p.root && p.answer.is_some()) {
+            p.closed = true;
         }
+    }
+
+    /// A root action's run was started for `key` (its card is on the screen).
+    pub fn has_root_run(&self, key: &str) -> bool {
+        let mut runs = self.root_runs.lock().unwrap();
+        runs.retain(|_, (_, h)| !h.is_finished());
+        runs.contains_key(key)
+    }
+
+    pub fn hold_root_run(&self, key: String, run: RootRun) {
+        self.root_runs.lock().unwrap().insert(key, run);
+    }
+
+    pub fn take_root_run(&self, key: &str) -> Option<RootRun> {
+        self.root_runs.lock().unwrap().remove(key)
     }
 
     /// The summary of the open question, while it waits for an answer.
@@ -329,8 +363,9 @@ mod tests {
         c.utterance_end();
         assert_eq!(c.hear_at("confirm", t0), None, "the question is void");
         assert!(matches!(c.step("package", &up, &root("upgrade 12 packages"), t0), Step::Ask(_)));
-        // In the first utterance, in time: runs. A bare yes is not enough.
+        // In the first utterance, in time: runs. A bare yes, and a yes with the action's word, are not enough.
         assert_eq!(c.hear_at("yes", t0 + Duration::from_secs(5)), None);
+        assert_eq!(c.hear_at(" upgrade", t0 + Duration::from_secs(5)), None, "yes upgrade is not a root confirmation");
         assert_eq!(c.hear_at(" confirm", t0 + Duration::from_secs(6)), Some(Answer::Yes));
         assert_eq!(c.step("package", &up, &root("upgrade 12 packages"), t0), Step::Run);
         // A plain action keeps today's rules: an utterance in between does not void it.
@@ -339,6 +374,34 @@ mod tests {
         c.hear_at("hmm", t0);
         c.utterance_end();
         assert_eq!(c.hear_at(" yes", t0), Some(Answer::Yes));
+    }
+
+    /// Security review F2: a yes is void after later speech, and the repeated call comes within 30 s.
+    #[test]
+    fn a_root_yes_is_void_after_later_speech_and_after_30_seconds() {
+        let up = json!({"action": "upgrade"});
+        let t0 = Instant::now();
+        let c = VoiceConfirm::default();
+        c.step("package", &up, &root("upgrade 2 packages"), t0);
+        assert_eq!(c.hear_at("confirm", t0), Some(Answer::Yes));
+        c.utterance_end();
+        c.hear_at("actually wait, what was that", t0 + Duration::from_secs(2));
+        assert!(matches!(c.step("package", &up, &root("upgrade 2 packages"), t0 + Duration::from_secs(3)), Step::Ask(_)), "the later words void the yes");
+        // The yes is kept while the same utterance goes on, and the repeated call runs.
+        let c = VoiceConfirm::default();
+        c.step("package", &up, &root("upgrade 2 packages"), t0);
+        c.hear_at("confirm", t0);
+        c.hear_at(" please", t0);
+        assert_eq!(c.step("package", &up, &root("upgrade 2 packages"), t0 + Duration::from_secs(5)), Step::Run);
+        // The repeated call after 30 s is asked again (other calls keep 90 s).
+        let c = VoiceConfirm::default();
+        c.step("package", &up, &root("upgrade 2 packages"), t0);
+        c.hear_at("confirm", t0 + Duration::from_secs(1));
+        assert!(matches!(c.step("package", &up, &root("upgrade 2 packages"), t0 + Duration::from_secs(31)), Step::Ask(_)));
+        let c = VoiceConfirm::default();
+        c.step("message", &json!({"t": 1}), &assessment("send a message", false), t0);
+        c.hear_at("yes", t0);
+        assert_eq!(c.step("message", &json!({"t": 1}), &assessment("send a message", false), t0 + Duration::from_secs(60)), Step::Run);
     }
 
     #[test]

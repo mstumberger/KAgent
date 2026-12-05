@@ -56,6 +56,8 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         // "Look at my screen" (vision.md section 3): the frame goes to this session, not to a vision model.
         let is_screen = look::is_look(&c.name, &c.args);
         let _frame_goes_here = (c.name == "screen").then(|| look::register(&call.id, tool_tx.clone()));
+        // A root action whose card went up before its question: the run that waited on it (priv-ops.md section 8).
+        let mut ran: Option<(ToolCall, (Message, kagent_core::protocol::ToolCallStatus))> = None;
         if let Some((assessment, ask)) = st.agent.voice_gate(&session, &call) {
             let refuse = |state: &str, response: Value| {
                 calls.finish(&call.id);
@@ -75,10 +77,48 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                     Step::Ask(response) => return refuse("awaiting voice confirmation", response),
                     Step::Refused(response) => return refuse("denied", response),
                 }
-            } else if assessment.root_action && kagent_core::permission::root_confirmation(st.agent.permissions().mode(), kagent_core::permission::Origin::Voice, assessment.unsayable) != kagent_core::permission::RootConfirm::Spoken {
-                // A root action outside `full` (or a command that cannot be said word for word): the card on the screen,
-                // answered by a click; nothing is asked out loud (priv-ops.md section 8).
+            } else if assessment.root_action && (assessment.kagent_says || kagent_core::permission::root_confirmation(st.agent.permissions().mode(), kagent_core::permission::Origin::Voice, assessment.unsayable) != kagent_core::permission::RootConfirm::Spoken) {
+                // A root action outside `full`, a command that cannot be said word for word, and any root shell command
+                // here (the live model would speak its question, and could say something else than what runs): the card
+                // on the screen, answered by a click; nothing is asked out loud (priv-ops.md section 8).
                 let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "awaiting the card on the screen"}));
+                let _ = tool_tx.send(protocol::say_frame(ON_SCREEN));
+            } else if assessment.root_action {
+                // An update or upgrade in `full`: its card goes up FIRST, then the question; the owner's "confirm" answers
+                // that card, so the screen shows what the yes approves.
+                let k = super::confirm::key(&c.name, &c.args);
+                match confirm.step_saying(&c.name, &c.args, &assessment, Instant::now(), None) {
+                    Step::Run => match confirm.take_root_run(&k) {
+                        Some((first, run)) => {
+                            answer_card_by_voice(st.clone(), session.clone(), first.id.clone(), out.clone());
+                            match run.await {
+                                Ok(result) => ran = Some((first, result)),
+                                Err(_) => return refuse("error", json!({"status": "error", "output": "the confirmed run ended without a result"})),
+                            }
+                        }
+                        None => {
+                            // Nothing on the screen for this yes: start it, and ask again with the card up.
+                            start_root_run(&st, &session, &call, &confirm, &k, &cancel, privilege).await;
+                            if let Step::Ask(response) = confirm.step_saying(&c.name, &c.args, &assessment, Instant::now(), None) {
+                                return refuse("awaiting voice confirmation", response);
+                            }
+                        }
+                    },
+                    Step::Ask(response) => {
+                        if !confirm.has_root_run(&k) {
+                            start_root_run(&st, &session, &call, &confirm, &k, &cancel, privilege).await;
+                        }
+                        return refuse("awaiting voice confirmation", response);
+                    }
+                    Step::Refused(response) => {
+                        if let Some((first, _run)) = confirm.take_root_run(&k) {
+                            if let Some(card) = approve::pending(&st, &session).into_iter().find(|r| r.call_id == first.id) {
+                                approve::resolve(&st, &card, Answer::No, "refused by voice", &out);
+                            }
+                        }
+                        return refuse("denied", response);
+                    }
+                }
             } else if ask || noise_question.is_some() {
                 // A call that follows only a noise fragment is asked out loud in every mode (agent-loop.md A.2).
                 match confirm.step_saying(&c.name, &c.args, &assessment, Instant::now(), noise_question.as_deref()) {
@@ -95,10 +135,13 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 return refuse("duplicate", json!({"status": "duplicate", "output": output}));
             }
         }
-        let (msg, status) = st.agent.execute_call(&session, "live", &call, &own, privilege).await;
+        let (call_done, (msg, status)) = match ran {
+            Some(done) => done,
+            None => (call.clone(), st.agent.execute_call(&session, "live", &call, &own, privilege).await),
+        };
         calls.finish(&call.id);
         // Keep the voice tool call in the session so the transcript shows what was done.
-        let record = vec![Message::assistant(String::new(), vec![call.clone()]).with_via(Via::Voice), msg.clone()];
+        let record = vec![Message::assistant(String::new(), vec![call_done]).with_via(Via::Voice), msg.clone()];
         if let Err(e) = st.agent.append_external(&session, record).await {
             tracing::warn!("could not store voice tool call: {e:#}");
         }
@@ -112,6 +155,22 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         let result = json!({"status": state, "output": kagent_core::util::cut_with_note(&msg.content, 6_000, "ask for less, or look at the chat")});
         let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, result)]));
     });
+}
+
+/// What the live model is told to say for a root action only a click confirms.
+const ON_SCREEN: &str = "It is on the screen: click Allow to run it as root, or Deny. A spoken yes does not count for this one.";
+
+/// Start a root action so its card is on the screen before the question (at most 3 s for it to appear).
+async fn start_root_run(st: &Arc<AppState>, session: &str, call: &ToolCall, confirm: &Arc<VoiceConfirm>, key: &str, cancel: &CancellationToken, privilege: kagent_core::tool::PrivilegeMethod) {
+    let (st2, s2, c2, token) = (st.clone(), session.to_string(), call.clone(), cancel.child_token());
+    let run = tokio::spawn(async move { st2.agent.execute_call(&s2, "live", &c2, &token, privilege).await });
+    confirm.hold_root_run(key.to_string(), (call.clone(), run));
+    for _ in 0..30 {
+        if approve::pending(st, session).iter().any(|r| r.call_id == call.id) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// The confirmed call raises its card as every call does; the owner already said yes out

@@ -87,3 +87,32 @@ async fn off_is_refused_before_any_card_and_on_runs_the_one_string() {
     let (card, _, text) = run_from(&agent, &events, &chat, call("id -u"), Origin::Chat, click).await;
     assert!(card.is_none() && text.contains("older than this KAgent") && text.contains("reinstalls"), "{text}");
 }
+
+/// Security review F1: in a live session the model speaks the question, so a root shell command it wrote is never
+/// confirmed by voice: its card takes only a click, in `full` too. Pipeline voice (a turn with `Via::Voice`) keeps it.
+#[tokio::test]
+async fn a_live_root_shell_card_is_click_only() {
+    let h = FakeHelper::new();
+    h.answer("info.json", &json!({"ok": true, "op": "info", "info": {"api": 2, "version": "0.0.3", "ops": ["shell_root"], "rootShell": true}}));
+    let journal = tempfile::tempdir().unwrap();
+    let services = h.services(journal.path(), Arc::new(Mutex::new(Vec::new())));
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, events) = agent_with(dir.path(), PermissionMode::Full, vec![Arc::new(Shell::new())], Some(services));
+    let s = agent.store().create("voice").await.unwrap().id;
+    let call = ToolCall { id: "c1".into(), name: "shell".into(), input: json!({"command": "id -u", "sudo": true}) };
+    let mut rx = events.subscribe();
+    let (a, s2, c2) = (agent.clone(), s.clone(), call.clone());
+    let running = tokio::spawn(async move { a.execute_call(&s2, "live", &c2, &tokio_util::sync::CancellationToken::new(), crate::tool::PrivilegeMethod::None).await });
+    let card = loop {
+        if let Ok(crate::protocol::AgentEvent::ApprovalRequested(r)) = rx.recv().await {
+            break r;
+        }
+    };
+    assert!(card.root_action && !card.voice_ok, "the live model's root command: click only");
+    assert!(!agent.broker().resolve(&card.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Voice), "a spoken confirm does not answer it");
+    assert!(agent.broker().resolve(&card.request_id, ApprovalDecision::Deny { reason: None }, ApprovalVia::Click));
+    assert_eq!(running.await.unwrap().1, ToolCallStatus::Denied);
+    // The same command in a Brain turn of voice: KAgent's own voice reads the card, so it may be confirmed by voice.
+    let (card, ..) = run_from(&agent, &events, &s, call, Origin::Voice, Some((ApprovalDecision::Deny { reason: None }, ApprovalVia::Click))).await;
+    assert!(card.unwrap().voice_ok);
+}

@@ -320,7 +320,9 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
 | where the request came from | read-only | ask | trusted | full |
 |---|---|---|---|---|
 | chat (the owner types) | refused (read-only mode) | card, answered by a click | card | card |
-| voice (live, auto, routed, pipeline) | refused | card, answered by a click; a spoken yes does not answer it | card | spoken confirmation: KAgent says what will run, the owner says "confirm" (or "approve") |
+| voice, update or upgrade (live, auto, routed, pipeline) | refused | card, answered by a click; a spoken yes does not answer it | card | the card appears FIRST, then the question; the owner says "confirm" (or "approve") |
+| voice, root shell command, pipeline (KAgent's own text to speech says it) | refused | card, click | card | the card appears first, KAgent's own voice reads the exact command, the owner says "confirm" |
+| voice, root shell command, live (only the live model has a voice) | refused | card, click | card | card, click only: the model is told to say "it is on the screen, click to approve"; a spoken yes never answers it |
 | Telegram, an outside agent (MCP, agent API), a task or schedule, a workflow, a subagent | refused with a sentence before any card, in every mode | | | |
 
 - Never rememberable: the card has no "This session" or "Always" button, and no rule,
@@ -328,10 +330,24 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
 - A card of a root action is allowed only by a click (`ApprovalVia::Click`), or by voice
   when its `voiceOk` is set (mode `full`, origin voice, a sayable command). A denial
   counts from anywhere. Telegram's buttons cannot allow it.
-- The spoken yes (`voice.md` section 12) for a root action: the strong word only; within
-  30 s of the card appearing; only when it is the only root card waiting (two waiting:
-  answer them on the screen); and in a live session the question is void once the owner
-  said something else in between (the next call asks again).
+- Why a root shell command is never confirmed by voice in a live session (security review
+  F1, 2026-12-05): there the live MODEL speaks the question. A model under a prompt
+  injection could call `shell {sudo: true, command: "rm -rf ..."}` and say something
+  harmless; the owner's "confirm" would then answer a card he never heard read out. A
+  spoken yes counts for a root shell command only when KAgent itself made the exact
+  command known before the yes: the card is on the screen before the question, and the
+  question is spoken by KAgent's own text to speech (pipeline voice). An update or an
+  upgrade is a fixed operation (nothing the model wrote runs), so live voice keeps the
+  spoken yes for it, but its card too appears before the question, so the screen shows
+  what the yes approves (`CallAssessment.kagent_says` marks the root shell).
+- The spoken yes (`voice.md` section 12) for a root action: "confirm" or "approve" (and
+  their Slovenian words of `approve.rs` STRONG); "yes" with the action's word does not
+  count for a root action; within 30 s of the card appearing, and the model's repeated
+  call within 30 s of the question too (not the 90 s of other calls); only when it is the
+  only root card waiting (two waiting: answer them on the screen); in a live session the
+  question is void once the owner said something else in between (the next call asks
+  again), and a yes is void once the owner said anything in a later utterance before the
+  repeated call came.
 - A root shell command is said in words only when it is at most 100 characters and 16
   words of letters, digits, spaces and `- _ . / = : , + @`. Anything else (a pipe,
   quotes, `$`, `;`, `&`, a redirect, a glob, a backslash, a newline) is not sayable
