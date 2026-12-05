@@ -5,6 +5,7 @@ import DiffView from "../components/diff/DiffView";
 import type { Diff, Texts } from "../components/diff/model";
 import { useStore } from "../store";
 import { Page, PageHeader } from "../components/page/Page";
+import { countRender } from "../perfCount";
 
 /** `GET /api/changes/:id/diff` (diff.md section 3). */
 interface ChangeDiff {
@@ -21,6 +22,7 @@ const editsAFile = (c: Change) => c.tool === "write_file" || c.tool === "edit_fi
 
 export default function Changes() {
   const s = useStore();
+  countRender("Changes");
   const [changes, setChanges] = useState<Change[]>([]);
   const [msg, setMsg] = useState("");
   const [open, setOpen] = useState<string | null>(null);

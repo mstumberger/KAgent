@@ -1,7 +1,7 @@
 // Minimal store with useSyncExternalStore (no Redux/Zustand): state is replaced
 // wholesale by the reducer; views subscribe via useStore().
 
-import { useSyncExternalStore } from "react";
+import { useTracked } from "./storeTracked";
 import { api, ApiError, postPlan, putImagesNotice, putProject, putTodo, requestCompaction, type ProjectView, type SessionMeta, type Message, type ApprovalRequest, type StateView, type TodoItem } from "./api";
 import { skillsApi, type SkillView } from "./skillsApi";
 import { builtinOf, projectArg } from "./commands";
@@ -124,7 +124,7 @@ export function subscribe(l: () => void): () => void {
 }
 
 export function useStore(): Store {
-  return useSyncExternalStore(subscribe, getStore);
+  return useTracked(getStore, subscribe);
 }
 
 // ---------------------------------------------------------------- actions

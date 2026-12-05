@@ -23,6 +23,7 @@ import Scorecard from "../../settings/workflows/Scorecard";
 import "../../settings/workflows/workflows.css";
 import "./runs.css";
 import "./compare/compare.css";
+import { countRender } from "../../perfCount";
 
 interface Tab {
   key: string;
@@ -39,6 +40,7 @@ const BASE: Tab[] = [
 
 export default function Runs() {
   const s = useStore();
+  countRender("Runs");
   const [rows, setRows] = useState<RunRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
