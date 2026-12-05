@@ -170,7 +170,7 @@ mod tests {
         let (st, v) = body(get_all().await).await;
         assert_eq!(st, StatusCode::OK);
         let ids: Vec<&str> = v["groups"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["dev", "docker", "models", "vms", "old"]);
+        assert_eq!(ids, ["dev", "docker", "models", "vms", "old", "browsers"]);
         assert!(v["groups"].as_array().unwrap().iter().all(|g| g["list"].is_null() && g["phase"] == "idle"), "opening the page collects nothing: {v}");
         assert_eq!(v["removing"], false);
         let (st, v) = body(get_one(Path("nope".into())).await).await;
