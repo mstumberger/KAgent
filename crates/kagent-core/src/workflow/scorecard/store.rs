@@ -112,6 +112,10 @@ impl Scorecard {
     /// Rows for the stored runs that ended and have no row yet (workflows.md section 18.8). A run that already has a row, of any role, is left as
     /// it is, so running it again writes nothing. How many rows were added.
     pub fn backfill(&self, runs: &[Run]) -> usize {
+        // Nothing that ended: the file is not even read, so the pass touches nothing and the first use still reads it.
+        if !runs.iter().any(|r| r.state.is_final()) {
+            return 0;
+        }
         let mut g = self.inner.lock().unwrap();
         let g = self.load(&mut g);
         let mut added = Vec::new();
