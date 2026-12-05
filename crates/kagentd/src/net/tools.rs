@@ -8,7 +8,14 @@ use serde_json::{json, Value};
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use kagent_core::tools::privop::record_user;
 
+use super::guard::registry::BlockRow;
+use super::guard::{BlockRequest, BLOCK_LIST};
 use super::Net;
+
+/// A block the guard refused: nothing was sent to the router (network-guard.md section 5.1).
+fn refused(why: &str) -> ToolOutput {
+    ToolOutput::not_done(&format!("refused: {why}"), "tell the owner why it was refused; do not try another target or duration to get around it")
+}
 
 pub struct RouterTool {
     contract: ToolContract,
@@ -27,22 +34,11 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
         mk(ro("router_log", "Recent router log lines (logins, DHCP, firewall), optional text filter.", json!({"type":"object","properties":{"grep":{"type":"string"},"limit":{"type":"integer"}}}))),
         mk(ro("router_lists", "Router firewall address lists (scanners, kagent-block, ...).", json!({"type":"object","properties":{"list":{"type":"string"}}}))),
         mk(ro("traffic_top", "Top traffic from Traffic Flow: per device or whole LAN, last N minutes: remote address, port, bytes.", json!({"type":"object","properties":{"device":{"type":"string","description":"LAN IP; omit for all"},"minutes":{"type":"integer","description":"default 60"}}}))),
-        mk(ro("router_block_ip", "Block an IP at the router (address list kagent-block with a timeout). Always asks; undoable.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"},"timeout":{"type":"string","description":"RouterOS time, default 1d"},"comment":{"type":"string"}}}))
+        mk(ro("router_block_ip", "Block a public IP (or a prefix up to /24) at the router, in the address list kagent-block, for a limited time. Always asks; undoable. Refused for the router, its gateway and DNS, this PC, LAN and private addresses, and while the owner has blocking switched off.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"},"minutes":{"type":"integer","description":"how long, default 60; at most the owner's maxDays"},"timeout":{"type":"string","description":"older form of minutes, like 90m or 1d"},"reason":{"type":"string","description":"short reason, stored on the router entry"}}}))
             .mutating(SideEffect::Network, Risk::High)),
         mk(ro("router_unblock_ip", "Remove an IP from the router block list.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"}}}))
             .mutating(SideEffect::Network, Risk::Medium)),
     ]
-}
-
-fn valid_ip(s: &str) -> bool {
-    match s.split_once('/') {
-        None => s.parse::<std::net::IpAddr>().is_ok(),
-        Some((ip, p)) => match (ip.parse::<std::net::IpAddr>(), p.parse::<u8>()) {
-            (Ok(std::net::IpAddr::V4(_)), Ok(p)) => p <= 32,
-            (Ok(std::net::IpAddr::V6(_)), Ok(p)) => p <= 128,
-            _ => false,
-        },
-    }
 }
 
 #[async_trait]
@@ -105,16 +101,31 @@ impl Tool for RouterTool {
                 Ok(ToolOutput::ok(rows.iter().map(|r| format!("{} -> {}:{} proto {} {:.1} MiB", r["device"].as_str().unwrap_or(""), r["remote"].as_str().unwrap_or(""), r["port"], r["proto"], r["bytes"].as_i64().unwrap_or(0) as f64 / 1048576.0)).collect::<Vec<_>>().join("\n")))
             }
             "router_block_ip" => {
-                let addr = s("address");
-                if !valid_ip(&addr) {
-                    return Ok(ToolOutput::error("address must be an IP or CIDR"));
+                let minutes = match input.get("minutes") {
+                    None | Some(Value::Null) => None,
+                    Some(m) => match m.as_i64() {
+                        Some(m) => Some(m),
+                        None => return Ok(refused("minutes must be a whole number")),
+                    },
+                };
+                let reason = if s("reason").is_empty() { s("comment") } else { s("reason") };
+                let req = BlockRequest { address: s("address"), minutes, timeout: input.get("timeout").and_then(Value::as_str).map(String::from), reason };
+                let now = chrono::Utc::now().timestamp();
+                let plan = match net.guard.plan_block(&net.router, &req, now).await {
+                    Ok(p) => p,
+                    Err(why) => return Ok(refused(&why)),
+                };
+                let addr = plan.target.render();
+                let r = net.router.block(&addr, &plan.timeout, &plan.comment).await;
+                if let (Ok(v), Some(reg)) = (&r, &net.guard.registry) {
+                    let row = BlockRow { id: uuid::Uuid::new_v4().to_string(), list: BLOCK_LIST.into(), target: addr.clone(), router_id: v.get(".id").and_then(Value::as_str).unwrap_or("").into(), reason: plan.comment.clone(), by: "agent".into(), created: now, expires: now + plan.secs as i64 };
+                    if let Err(e) = reg.insert(&row) {
+                        tracing::warn!("network guard registry: {e:#}");
+                    }
                 }
-                let timeout = if s("timeout").is_empty() { "1d".to_string() } else { s("timeout") };
-                let comment = if s("comment").is_empty() { "blocked by KAgent".to_string() } else { s("comment") };
-                let r = net.router.block(&addr, &timeout, &comment).await;
                 let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "kagentd".into());
                 let undo = json!({"kind": "user", "action": "command", "argv": [exe, "router-unblock", addr]});
-                record_user(&ctx, "router_block_ip", &format!("router block {addr} for {timeout}"), json!({"kind": "router", "action": "block", "address": addr}), r.is_ok(), Some(undo), None, None, &r.map(|v| v.to_string()).unwrap_or_else(|e| format!("{e:#}")))
+                record_user(&ctx, "router_block_ip", &format!("router block {addr} for {}", plan.timeout), json!({"kind": "router", "action": "block", "address": addr, "timeout": plan.timeout}), r.is_ok(), Some(undo), None, None, &r.map(|v| v.to_string()).unwrap_or_else(|e| format!("{e:#}")))
             }
             "router_unblock_ip" => {
                 let addr = s("address");
@@ -194,14 +205,5 @@ pub mod http {
             Ok(n) => Json(json!({"removed": n})).into_response(),
             Err(e) => (axum::http::StatusCode::BAD_GATEWAY, Json(json!({"error": {"code": "router", "message": format!("{e:#}")}}))).into_response(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn ip_validation() {
-        assert!(super::valid_ip("203.0.113.9") && super::valid_ip("10.0.0.0/8") && super::valid_ip("2001:db8::1"));
-        assert!(!super::valid_ip("evil; /system reset") && !super::valid_ip("1.2.3.4/99"));
     }
 }

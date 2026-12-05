@@ -33,6 +33,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     // owner's browser, the router, the unit that starts the daemon, the watchers.
     "browser",
     "mikrotik",
+    // network-guard.md S-31: the kill switch of blocking at the router, its caps and (later) its lists are the owner's, on the screen.
+    "netguard",
     "sentinel",
     "search.searxUrl",
     // web.md section 3.1: the chain decides where queries go and whether a browser reads pages.
@@ -145,6 +147,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("agents", section::<crate::agent_api::settings::AgentsSection>(s, "agents")),
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
         ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
+        ("netguard", section::<crate::net::guard::settings::NetguardSection>(s, "netguard")),
         ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
         ("health", section::<crate::health_weekly::HealthSection>(s, "health")),
         ("footprint", section::<crate::footprint_settings::FootprintSection>(s, "footprint")),

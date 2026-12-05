@@ -1,0 +1,149 @@
+//! A fake RouterOS REST router for tests (docs/specs/network-guard.md section 19, S-32): axum on 127.0.0.1 on an ephemeral port,
+//! plain HTTP, every request recorded. The fixtures are from documentation, not recorded, and use documentation ranges only.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::State;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+#[derive(Debug, Clone)]
+pub struct Req {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub body: String,
+}
+
+#[derive(Default)]
+pub struct FakeState {
+    pub requests: Vec<Req>,
+    /// The address-list entries the fake holds.
+    pub lists: Vec<Value>,
+    pub fixtures: HashMap<String, Value>,
+    /// Answer every PUT with this status and body (a router error).
+    pub fail_put: Option<(u16, Value)>,
+    next_id: u32,
+}
+
+pub struct Fake {
+    pub addr: SocketAddr,
+    pub state: Arc<Mutex<FakeState>>,
+}
+
+impl Fake {
+    pub fn requests(&self) -> Vec<Req> {
+        self.state.lock().unwrap().requests.clone()
+    }
+    pub fn writes(&self) -> Vec<Req> {
+        self.requests().into_iter().filter(|r| r.method != "GET").collect()
+    }
+    pub fn add_entry(&self, list: &str, address: &str, comment: &str) -> String {
+        let mut s = self.state.lock().unwrap();
+        s.next_id += 1;
+        let id = format!("*{:X}", 0x100 + s.next_id);
+        s.lists.push(json!({".id": id, "list": list, "address": address, "timeout": "59m", "comment": comment, "dynamic": "true"}));
+        id
+    }
+}
+
+/// From documentation, not recorded: the shapes of the REST API's answers for these menus, with documentation addresses.
+fn fixtures() -> HashMap<String, Value> {
+    HashMap::from([
+        ("/ip/address".to_string(), json!([{".id": "*1", "address": "192.0.2.1/24", "interface": "bridge"}, {".id": "*2", "address": "198.51.100.20/24", "interface": "ether1"}])),
+        ("/ip/route".to_string(), json!([{".id": "*3", "dst-address": "0.0.0.0/0", "gateway": "198.51.100.1", "immediate-gw": "198.51.100.1%ether1"}, {".id": "*4", "dst-address": "192.0.2.0/24", "gateway": "bridge"}])),
+        ("/ip/dns".to_string(), json!({"servers": "203.0.113.53", "dynamic-servers": "203.0.113.54", "allow-remote-requests": "true"})),
+        ("/ip/arp".to_string(), json!([])),
+        ("/ip/dhcp-server/lease".to_string(), json!([])),
+        ("/log".to_string(), json!([])),
+    ])
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex {
+                    Some(v) => {
+                        out.push(v);
+                        i += 3;
+                    }
+                    None => {
+                        out.push(b'%');
+                        i += 1;
+                    }
+                }
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query(q: &str) -> Vec<(String, String)> {
+    q.split('&').filter(|p| !p.is_empty()).map(|p| p.split_once('=').unwrap_or((p, ""))).map(|(k, v)| (decode(k), decode(v))).collect()
+}
+
+async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Uri, _headers: HeaderMap, body: String) -> Response {
+    let path = uri.path().strip_prefix("/rest").unwrap_or(uri.path()).to_string();
+    let q = uri.query().unwrap_or("").to_string();
+    let mut s = st.lock().unwrap();
+    s.requests.push(Req { method: method.to_string(), path: path.clone(), query: q.clone(), body: body.clone() });
+    match (method.as_str(), path.as_str()) {
+        ("GET", "/ip/firewall/address-list") => {
+            let want = query(&q);
+            let rows: Vec<Value> = s.lists.iter().filter(|e| want.iter().all(|(k, v)| e.get(k).and_then(Value::as_str) == Some(v.as_str()))).cloned().collect();
+            Json(Value::Array(rows)).into_response()
+        }
+        ("PUT", "/ip/firewall/address-list") => {
+            if let Some((code, b)) = s.fail_put.clone() {
+                return (StatusCode::from_u16(code).unwrap(), Json(b)).into_response();
+            }
+            let mut v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+            s.next_id += 1;
+            v[".id"] = json!(format!("*{:X}", 0x100 + s.next_id));
+            s.lists.push(v.clone());
+            Json(v).into_response()
+        }
+        ("DELETE", p) if p.starts_with("/ip/firewall/address-list/") => {
+            let id = decode(&p["/ip/firewall/address-list/".len()..]);
+            let before = s.lists.len();
+            s.lists.retain(|e| e.get(".id").and_then(Value::as_str) != Some(id.as_str()));
+            if s.lists.len() == before {
+                return (StatusCode::NOT_FOUND, Json(json!({"error": 404, "message": "Not Found"}))).into_response();
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        ("GET", p) => match s.fixtures.get(p) {
+            Some(v) => Json(v.clone()).into_response(),
+            None => (StatusCode::NOT_FOUND, Json(json!({"error": 404, "message": "Not Found"}))).into_response(),
+        },
+        _ => (StatusCode::BAD_REQUEST, Json(json!({"error": 400, "message": "Bad Request"}))).into_response(),
+    }
+}
+
+pub async fn start() -> Fake {
+    let state = Arc::new(Mutex::new(FakeState { fixtures: fixtures(), ..Default::default() }));
+    let app = axum::Router::new().fallback(handle).with_state(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    Fake { addr, state }
+}
