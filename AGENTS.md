@@ -30,6 +30,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/scenarios.md` | acceptance scenarios per stage |
 | `docs/PLASMA-NATIVE.md` | plan: native Plasma widget/app (voice in daemon first) |
 | `docs/specs/platform.md` | desktop (KDE/GNOME/other) and package manager (apt/dnf/pacman) backends |
+| `docs/specs/allow-list.md` | the allow list of commands of the shell tool: entries, patterns, matching on the parsed command, what is never allowed, the carry-over of the old Always rules (U3) |
 | `docs/specs/token-guard.md` | token guard: the agent never reads KAgent's own API token (S34) |
 | `docs/specs/foundations.md` | phase 4 foundations: turn handle, session allowances, settings sections (S17) |
 | `docs/specs/skills.md` | skills library, self-authoring, import and git sources (S18, S20, S21) |
