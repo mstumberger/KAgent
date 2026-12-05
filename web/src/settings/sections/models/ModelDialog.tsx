@@ -218,6 +218,10 @@ export default function ModelDialog({
                   <Toggle label="Supports tool calls" checked={draft.supportsToolCall} onChange={() => update(toggleOf(draft, "supportsToolCall", inherited))} />
                   {override(draft.held.includes("supportsToolCall"))}
                 </div>
+                <div className="md-toggle">
+                  <Toggle label="Answers to a JSON schema" checked={draft.supportsJsonSchema} onChange={() => update(toggleOf(draft, "supportsJsonSchema", inherited))} />
+                  {override(draft.held.includes("supportsJsonSchema"))}
+                </div>
               </div>
 
               <div className="md-block" role="group" aria-label="API type">
