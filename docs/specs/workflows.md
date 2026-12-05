@@ -626,7 +626,7 @@ this run). `reason` of the run says "a usage limit: continues at 15:00" (or "no 
 
 ### 13.12 Not built
 
-Parking the planner; a `fallback` on a step; the board's push step (`do: push`) and pull requests; merging a task with two branch parents;
+A `fallback` on a step; the board's push step (`do: push`) and pull requests; merging a task with two branch parents;
 cleaning up by itself; a real usage limit of a real coding agent (the words and reset formats come from documentation and one recorded
 fixture, not from a live account).
 

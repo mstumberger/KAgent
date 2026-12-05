@@ -124,12 +124,111 @@ async fn other_tasks_go_on_and_a_subagent_limit_comes_from_the_route_book() {
 }
 
 #[tokio::test]
-async fn a_planner_that_hits_a_limit_fails_the_run_with_the_reason() {
+async fn a_planner_that_hits_a_limit_parks_the_run_and_plans_again_at_the_reset() {
     let w = routed(Some("12:00:00")).await;
-    w.model.script("Plan: g", vec![fail("429 quota")]);
+    w.model.script("Plan: g", vec![fail("429 quota"), plan(&[("T1", &[], &[])])]);
+    w.model.script("Implement T1: Title T1", vec![say("T1 done")]);
+    w.model.script("Review T1: Title T1", vec![pass()]);
     let id = w.start("par2", "g").await.id;
+    let run = w.until_state(&id, RunState::Parked).await;
+    let park = run.planner_park.as_ref().expect("the run holds the planner's park");
+    assert_eq!((park.until, park.auto, run.planner_parks, run.parked_until), (Some(hm("12:00:00")), true, 1, Some(hm("12:00:00"))));
+    assert!(run.tasks.is_empty() && run.reason.contains("continues at"), "{}", run.reason);
+    assert!(w.notices().iter().any(|n| n.contains("the planner is parked until")), "{:?}", w.notices());
+    // Saved: the file holds the park.
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(w.dir.path().join(format!("runs/{id}/run.json"))).unwrap()).unwrap();
+    assert_eq!((saved["state"].as_str(), saved["plannerParks"].as_u64()), (Some("parked"), Some(1)));
+    assert!(saved["plannerPark"]["until"].is_string());
+    // Before the reset plus a minute nothing happens, however often the timer looks.
+    w.at("12:00:30");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((w.run(&id).state, w.model.of("Plan: g").len()), (RunState::Parked, 1));
+    // After it the timer alone wakes the planner, and the run goes on to the end.
+    w.at("12:01:05");
+    let run = w.until_state(&id, RunState::Done).await;
+    assert_eq!((run.planner_park.is_none(), run.planner_parks, run.parked_until, w.model.of("Plan: g").len()), (true, 1, None, 2));
+    assert!(w.notices().iter().any(|n| n.contains("the planner goes on: the limit has reset")), "{:?}", w.notices());
+}
+
+#[tokio::test]
+async fn continue_plans_a_parked_planner_now_and_stop_ends_the_park() {
+    let w = routed(None).await;
+    w.model.script("Plan: g", vec![fail("429 quota"), plan(&[("T1", &[], &[])])]);
+    w.model.script("Implement T1: Title T1", vec![say("T1 done")]);
+    w.model.script("Review T1: Title T1", vec![pass()]);
+    let id = w.start("par2", "g").await.id;
+    let run = w.until_state(&id, RunState::Parked).await;
+    assert_eq!((run.planner_park.as_ref().and_then(|p| p.until), run.parked_until), (None, None));
+    assert!(run.reason.contains("no reset time known"), "{}", run.reason);
+    // No reset time: no wake-up, however late.
+    w.at("23:00:00");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(w.run(&id).state, RunState::Parked);
+    assert!(w.engine.pause_run(&id).await.unwrap_err().to_string().contains("stop it, or continue it now"));
+    assert!(w.engine.continue_parked(&id, Some("T1")).is_err(), "a task is not what waits");
+    w.engine.continue_parked(&id, None).unwrap();
+    let run = w.until_state(&id, RunState::Done).await;
+    assert_eq!((run.planner_park.is_none(), w.model.of("Plan: g").len()), (true, 2));
+    // Stop of a parked planner: stopped, no park, no wake-up.
+    let w = routed(Some("12:00:00")).await;
+    w.model.script("Plan: g", vec![fail("429 quota"), plan(&[("T1", &[], &[])])]);
+    let id = w.start("par2", "g").await.id;
+    w.until_state(&id, RunState::Parked).await;
+    let run = w.engine.stop_run(&id).await.unwrap();
+    assert_eq!((run.state, run.planner_park.is_none(), run.parked_until), (RunState::Stopped, true, None));
+    w.at("13:00:00");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!((w.run(&id).state, w.model.of("Plan: g").len()), (RunState::Stopped, 1), "no wake-up after a stop");
+}
+
+#[tokio::test]
+async fn a_planner_that_keeps_hitting_the_limit_fails_the_run_at_the_fourth() {
+    let w = routed(Some("12:00:00")).await;
+    w.model.script("Plan: g", vec![fail("429 quota"), fail("429 quota"), fail("429 quota"), fail("429 quota")]);
+    let id = w.start("par2", "g").await.id;
+    for n in 1..=3u32 {
+        let run = w.until_state(&id, RunState::Parked).await;
+        assert_eq!(run.planner_parks, n);
+        w.engine.continue_parked(&id, None).unwrap();
+    }
     let run = w.until_state(&id, RunState::Failed).await;
-    assert!(run.reason.contains("the planner ran into a usage limit"), "{}", run.reason);
+    assert!(run.reason.contains("again after 3 parks"), "{}", run.reason);
+}
+
+#[tokio::test]
+async fn a_planner_parked_over_a_restart_keeps_its_wake_up() {
+    let w = routed(Some("12:00:00")).await;
+    w.model.script("Plan: g", vec![fail("429 quota"), plan(&[("T1", &[], &[])])]);
+    w.model.script("Implement T1: Title T1", vec![say("T1 done")]);
+    w.model.script("Review T1: Title T1", vec![pass()]);
+    let id = w.start("par2", "g").await.id;
+    w.until_state(&id, RunState::Parked).await;
+    // The first engine's clock stays at 10:00, so only the new engine wakes the planner.
+    let clock = Arc::new(Mutex::new(hm("10:30:00")));
+    let second = restarted(&w, &clock);
+    let run = second.get(&id).unwrap();
+    assert_eq!((run.state, run.planner_park.as_ref().and_then(|p| p.until)), (RunState::Parked, Some(hm("12:00:00"))));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(w.model.of("Plan: g").len(), 1);
+    *clock.lock().unwrap() = hm("12:01:30");
+    until(10, "the new engine plans again", || second.get(&id).is_some_and(|r| r.state == RunState::Done)).await;
+    assert_eq!(w.model.of("Plan: g").len(), 2);
+}
+
+#[tokio::test]
+async fn a_planner_parked_with_a_late_wake_waits_for_continue() {
+    let w = routed(Some("12:00:00")).await;
+    w.model.script("Plan: g", vec![fail("429 quota"), plan(&[("T1", &[], &[])])]);
+    w.model.script("Implement T1: Title T1", vec![say("T1 done")]);
+    w.model.script("Review T1: Title T1", vec![pass()]);
+    let id = w.start("par2", "g").await.id;
+    w.until_state(&id, RunState::Parked).await;
+    let clock = Arc::new(Mutex::new(hm("13:00:00")));
+    let second = restarted(&w, &clock);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(second.get(&id).unwrap().state, RunState::Parked, "more than 30 minutes late: only the owner continues");
+    second.continue_parked(&id, None).unwrap();
+    until(10, "plans on Continue", || second.get(&id).is_some_and(|r| r.state == RunState::Done)).await;
 }
 
 #[tokio::test]
