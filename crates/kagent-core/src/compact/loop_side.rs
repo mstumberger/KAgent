@@ -10,7 +10,7 @@ use crate::agent::notice::{provider_key, provider_of, ErrorClass};
 use crate::agent::state::SessionState;
 use crate::agent::routes::RouteStep;
 use crate::agent::{Agent, AgentConfig};
-use crate::compact::{before_last_user, without_notes, is_capacity_error, is_unreachable_error, should_compact, stored_index, summarize, summary_message, CompactError, CompactView, CompactionConfig, History, Plan, Step, Trigger, MIN_MANUAL_MESSAGES};
+use crate::compact::{before_last_user, without_notes, is_capacity_error, is_unreachable_error, should_compact, stored_index, summarize_counted, summary_message, CompactError, CompactView, CompactionConfig, History, Plan, Step, Trigger, MIN_MANUAL_MESSAGES};
 use crate::context::{self, sanitize_history, HistorySummary};
 use crate::protocol::{AgentEvent, Message};
 
@@ -111,7 +111,9 @@ impl Agent {
         self.imageless(session_id, &mut messages, brain, cancel).await;
         // The summary request carries the session's folder (routes.md section 12.5): a compaction by hand runs outside a turn.
         let project = state.meta.lock().await.project.clone();
-        let text = crate::model::CALL_PROJECT.scope(project, summarize(self.model.clone(), model_ref, old, &messages, cancel.clone())).await?;
+        let (text, usage) = crate::model::CALL_PROJECT.scope(project, summarize_counted(self.model.clone(), model_ref, old, &messages, cancel.clone())).await?;
+        // A worker's compaction counts toward its run like its answers do (workflows.md section 14.1).
+        self.tap_usage(session_id, crate::workflow::usage::Reported::answer(model_ref, usage.input_tokens, usage.output_tokens, usage.cost));
         {
             let mut meta = state.meta.lock().await;
             let previous = (meta.summary.take(), meta.summary_upto.take());

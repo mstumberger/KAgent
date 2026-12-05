@@ -193,12 +193,17 @@ pub fn summary_request(model_ref: &str, old_summary: Option<&str>, messages: &[M
 /// Ask for a summary of `messages` (and the summary there is). An error says why: the
 /// request failed (cancel included) or the answer was empty.
 pub async fn summarize(model: Arc<dyn ModelClient>, model_ref: &str, old_summary: Option<&str>, messages: &[Message], cancel: CancellationToken) -> anyhow::Result<String> {
+    summarize_counted(model, model_ref, old_summary, messages, cancel).await.map(|(text, _)| text)
+}
+
+/// `summarize` with what the answer said it used, for the one who counts it (workflows.md section 14.1).
+pub async fn summarize_counted(model: Arc<dyn ModelClient>, model_ref: &str, old_summary: Option<&str>, messages: &[Message], cancel: CancellationToken) -> anyhow::Result<(String, crate::protocol::Usage)> {
     anyhow::ensure!(!model_ref.trim().is_empty() && !messages.is_empty(), "nothing to summarize without a model and messages");
     let (tx, _rx) = mpsc::unbounded_channel();
     let response = model.complete(summary_request(model_ref, old_summary, messages), tx, cancel).await.context("the summary request failed")?;
     let text = response.text.trim();
     anyhow::ensure!(!text.is_empty(), "the model returned no summary");
-    Ok(text.to_string())
+    Ok((text.to_string(), response.usage))
 }
 
 /// The synthetic user message a compacted request starts with (compaction.md section 4).

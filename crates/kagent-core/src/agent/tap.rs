@@ -93,6 +93,11 @@ impl Agent {
         }
     }
 
+    /// The usage listener as it is now (for a task that outlives the call).
+    pub(crate) fn usage_tap_now(&self) -> Option<UsageTap> {
+        self.tap.usage.lock().unwrap().clone()
+    }
+
     /// May the session send a model request now? `Err` is the reason it may not (the request is not sent).
     pub(crate) fn request_permit(&self, session_id: &str) -> Result<Permit, String> {
         let gate = self.tap.gate.lock().unwrap().clone();
