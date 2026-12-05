@@ -38,3 +38,21 @@ async fn a_background_title_and_a_todo_change_both_stay() {
     assert_eq!(saved.title, "Disk usage check", "the meta in memory has the refined title");
     assert_eq!((saved.todo.len(), saved.message_count), (2, 1));
 }
+
+#[tokio::test]
+async fn the_title_request_is_told_to_the_usage_tap() {
+    let usage = kagent_core::protocol::Usage { input_tokens: 41, output_tokens: 6, ..Default::default() };
+    let mut r = rig(vec![ModelResponse { text: "Disk usage check".into(), usage, ..Default::default() }], Arc::new(Mutex::new(Spans::default()))).await;
+    let told: Arc<Mutex<Vec<(String, kagent_core::workflow::usage::Reported)>>> = Arc::default();
+    let sink = told.clone();
+    r.agent.set_usage_tap(Arc::new(move |session, reported| sink.lock().unwrap().push((session.to_string(), reported))));
+    let mut meta = r.store.create("New session").await.unwrap();
+    r.store.append(&meta.id, &[Message::user("why is my disk so full today")]).await.unwrap();
+    meta.message_count = 1;
+    r.store.save_meta(&meta).await.unwrap();
+    r.agent.backfill_titles().await;
+    wait_event(&mut r.events, 5, |e| matches!(e, AgentEvent::SessionUpdated { title, .. } if title == "Disk usage check")).await;
+    let all = told.lock().unwrap().clone();
+    assert_eq!(all.len(), 1);
+    assert_eq!((all[0].0.as_str(), all[0].1.requests, all[0].1.input_tokens, all[0].1.output_tokens), (meta.id.as_str(), Some(1), Some(41), Some(6)));
+}

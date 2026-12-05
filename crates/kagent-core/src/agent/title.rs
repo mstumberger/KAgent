@@ -69,6 +69,11 @@ pub fn clean_summary(raw: &str) -> Option<String> {
 
 /// Ask the model for a short title (3-6 words, the text's language). None on failure.
 pub async fn summarize(model: Arc<dyn ModelClient>, model_ref: &str, text: &str) -> Option<String> {
+    summarize_counted(model, model_ref, text).await.map(|(title, _)| title)
+}
+
+/// `summarize` with what the answer said it used, for the one who counts it (workflows.md section 14.1).
+pub async fn summarize_counted(model: Arc<dyn ModelClient>, model_ref: &str, text: &str) -> Option<(String, crate::protocol::Usage)> {
     if model_ref.trim().is_empty() {
         return None;
     }
@@ -81,7 +86,7 @@ pub async fn summarize(model: Arc<dyn ModelClient>, model_ref: &str, text: &str)
     };
     let (tx, _rx) = mpsc::unbounded_channel();
     let r = tokio::time::timeout(std::time::Duration::from_secs(20), model.complete(req, tx, CancellationToken::new())).await.ok()?.ok()?;
-    clean_summary(&r.text)
+    clean_summary(&r.text).map(|t| (t, r.usage))
 }
 
 /// Give session `sid` the title `title`. A session in memory is changed under its meta's
@@ -122,11 +127,16 @@ impl super::Agent {
     /// get it as soon as it is ready.
     pub(super) fn refine_title(&self, session_id: &str, text: String) {
         let (model, model_ref) = (self.model.clone(), self.config().model_ref);
+        let tap = self.usage_tap_now();
         let (refined, sessions, store, events, sid) = (self.refined.clone(), self.sessions.clone(), self.store.clone(), self.events.clone(), session_id.to_string());
         tokio::spawn(async move {
             // The title request carries the session's folder (routes.md section 12.5): this task is not the turn's.
             let project = store.meta(&sid).await.ok().and_then(|m| m.project);
-            let Some(t) = crate::model::CALL_PROJECT.scope(project, summarize(model, &model_ref, &text)).await else { return };
+            let Some((t, usage)) = crate::model::CALL_PROJECT.scope(project, summarize_counted(model, &model_ref, &text)).await else { return };
+            // A worker's title request counts toward its run like its answers do (workflows.md section 14.1).
+            if let Some(tap) = tap {
+                tap(&sid, crate::workflow::usage::Reported::answer(&model_ref, usage.input_tokens, usage.output_tokens, usage.cost));
+            }
             apply_title(&sessions, &store, &refined, &sid, &t).await;
             let _ = events.send(AgentEvent::SessionUpdated { session_id: sid, title: t });
         });

@@ -372,3 +372,24 @@ async fn a_compaction_by_hand_summarizes_everything_before_the_last_user_message
     assert!(matches!(&error, CompactError::Failed(e) if e.contains("summary down")), "{error}");
     assert_eq!(r.summary_upto().await, None);
 }
+
+#[tokio::test]
+async fn the_summary_request_is_told_to_the_usage_tap_and_a_failed_one_is_not() {
+    let off = CompactionConfig { enabled: false, ..Default::default() };
+    let r = rig(vec![Reply::Text("one"), Reply::Text("two"), Reply::Reported(700, "SUMMARY"), Reply::Text("three"), Reply::Fail("summary down")], config(32_768, 8_192), off).await;
+    let told: Arc<Mutex<Vec<(String, kagent_core::workflow::usage::Reported)>>> = Arc::default();
+    let sink = told.clone();
+    r.agent.set_usage_tap(Arc::new(move |session, reported| sink.lock().unwrap().push((session.to_string(), reported))));
+    let _ = turn(&r, "one").await;
+    let _ = turn(&r, "two").await;
+    assert_eq!(told.lock().unwrap().len(), 2, "the two answers of the loop");
+    r.agent.compact(&r.session).await.unwrap();
+    let all = told.lock().unwrap().clone();
+    assert_eq!(all.len(), 3, "the summary is the third request");
+    let (session, reported) = &all[2];
+    assert_eq!((session.as_str(), reported.requests, reported.input_tokens, reported.output_tokens), (r.session.as_str(), Some(1), Some(700), Some(5)));
+    assert!(r.agent.compact(&r.session).await.is_ok(), "nothing new to summarize: no request");
+    let _ = turn(&r, "three").await;
+    assert!(r.agent.compact(&r.session).await.is_err(), "the summary fails");
+    assert_eq!(told.lock().unwrap().len(), 4, "the third turn is counted, the failed summary is not: a request that failed has no usage and is not counted");
+}

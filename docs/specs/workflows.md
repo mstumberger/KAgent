@@ -651,7 +651,9 @@ whose answer carried no token counts, while others did: the page says "n without
 | a coder, Antigravity | nothing: its output has no counts | always |
 
 A request that failed has no usage and is not counted (as `usage.md` section 2). Requests a worker's session makes outside its turn loop
-(a compaction summary, an image description, a title) are in `usage.sqlite` only. A **price list is never used**: no cost is made from
+(a compaction summary, an image description, a title) are told to the same tap by the code that makes them (`compact/loop_side.rs`,
+`agent/vision.rs`, `agent/title.rs`) and count as requests of the worker, its task and the run, with the model that answered; they are in
+`usage.sqlite` as before. A **price list is never used**: no cost is made from
 tokens, and a model whose answers report no cost has `cost: null` ("not reported").
 
 **Which task**: the engine knows the session of every worker (`Engine.workers`: session -> run, task). A session whose parent chain in
