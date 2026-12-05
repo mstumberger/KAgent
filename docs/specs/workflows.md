@@ -435,8 +435,8 @@ The engine has no list of limits of its own. A worker's end is a **limit** (`Lim
   (the `until` the limits give that entry now, else none). A `quota` failure with no route book (tests of the core) is a limit with no
   reset time. The route book keeps one such note per session and gives it up once (`limit_seen` takes it).
 
-The Brain is not asked, and nothing is parsed out of a model's words. A planner that hits a limit is **not parked** (it has no task and
-nothing to lose): the run fails with the limit's text, and starting it again is cheap.
+The Brain is not asked, and nothing is parsed out of a model's words. A planner that hits a limit **parks the run** itself (13.13): it
+has no task, so the run holds the park.
 
 ### 13.2 The task state `parked`
 
@@ -606,6 +606,23 @@ that is not a repository, a project without a commit, a dirty project, hostile t
 cleanup that removes a clean finished worktree and refuses a dirty one, one with a commit on another branch, a detached HEAD, a locked
 one and an unfinished task, the refusals of `Git::run`. Daemon: the routes, the setting, the route book's `limit_seen`. Web: the parked
 task, the header, Continue, the stack and the cleanup button in dark and light; the form's switch.
+
+### 13.13 The planner parks (W-park)
+
+A planner (the `plan` step, run `planning`) whose worker ended on a limit (13.1) does not fail the run. The run becomes `parked` and holds
+`plannerPark {reason, until, since, auto}` (in `run.json`; the run has no task to carry it) and `plannerParks` (how often the planner parked in
+this run). `reason` of the run says "a usage limit: continues at 15:00" (or "no reset time known; press Continue"), `parkedUntil` is the reset.
+
+- **Wake**: as 13.3: one timer, `until + 1 minute`, the same late rule (more than 30 minutes late, `continueAfterLimit` off or no reset time:
+  only Continue). The run goes back to `planning` and the planner starts again with its first prompt (a planner leaves nothing to keep:
+  the plan is the only thing it makes and it was not made). The count is `N = 3` as for a task: a fourth limit fails the run ("the planner ran
+  into a usage limit again after 3 parks: <said>").
+- **Continue** (`POST /api/runs/:id/continue`) on a run parked in this way plans now. **Stop** stops the run and ends the timer. **Pause** is
+  refused as for any parked run. Approval, rejection and the plan are not reachable while parked.
+- **Restart**: a run `parked` with a `plannerPark` stays `parked` and its driver starts again with the timer (`recover`); the wake time that
+  passed while the daemon was off follows the late rule. A run that was `planning` (not parked) still comes back `paused`.
+- **Notices**: as 13.5 (`run:<id>:parked`, warn "the planner is parked until 15:00: <said>", closed by an info notice when it plans again).
+- A budget stop of the planner (17.3) still fails the run: it is not a limit.
 
 ### 13.12 Not built
 
