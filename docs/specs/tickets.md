@@ -8,9 +8,11 @@ that outlives a conversation.
 
 ## 1. What is built, and what is not
 
-Built: the store, the routes, the event, the tool, the list, the board, "Mine now", the detail pane, and (I4, section 9) a run's tasks
-as tickets. Not built (later stages of the plan, the data model has room for them): related-work
-detection and "went off" signals (I5), align on change (I6), the Jira mirror (I7). `parent`, `links` and `assignee` exist in
+Built: the store, the routes, the event, the tool, the list, the board, "Mine now", the detail pane, (I4, section 9) a run's tasks
+as tickets, (I5, section 11) related work shown for a ticket and (I6, section 12) linked tickets marked "out of line" when a ticket changes, and
+aligned by the owner. Not built (later stages of the plan, the data model has room for them): the "went off" signals of a worker and
+reprioritise (the rest of plan stage I5, they need a worker's live state), the setting `issues.onChange` with its `do` mode (a worker started by a
+change: the owner's decision, `plans/tickets-and-steering.md` section 5), the Jira mirror (I7). `parent`, `links` and `assignee` exist in
 the model; `assignee` is `"owner"` or nothing in this item, and the only engine that reads `parent` is the run sync of section 9.
 
 ## 2. A ticket
@@ -33,8 +35,8 @@ the model; `assignee` is `"owner"` or nothing in this item, and the only engine 
   otherwise. `priority`: `none` (default), `low`, `medium`, `high`, `urgent`.
 - `labels`: strings. `parent`: the key of another ticket of the same project, or `null`; a parent that does not exist or
   would make a cycle is refused. `links[].kind`: `conversation` (a session id), `commit` (a commit id: 7 to 40 hex
-  characters), `range` (a git range `from..to` or one ref, for the diff view, `diff.md` section 6) or `url` (an http(s)
-  URL). `assignee`: `null` or `"owner"`.
+  characters), `range` (a git range `from..to` or one ref, for the diff view, `diff.md` section 6), `url` (an http(s)
+  URL) or `blocks` (I6: the key of another ticket of the same project that this ticket blocks; not itself; section 12). `assignee`: `null` or `"owner"`.
 - `history`: one entry per change: who (`owner` for the API, the window and the owner's voice; `agent` for the `tickets`
   tool), what (`created`, `state: todo -> done`, `title`, `priority: none -> high`, `labels`, `description`, `doneWhen`,
   `links`, `parent`, `assignee`, `note added`). The newest 200 entries are kept. A description is not copied into its
@@ -73,6 +75,8 @@ Each stored ticket also carries `project` (the same value); the file's own `proj
 | POST `/api/tickets` | `{project?: path or null, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` the ticket; the project must be an existing folder (the check of `sidebar.md` section 3), else 400 |
 | PUT `/api/tickets/:key` | any of the fields above, and `note?: string` (appends a note); a field left out is kept | `200` the ticket; `project` cannot be changed (400) |
 | DELETE `/api/tickets/:key` | | `204`; a ticket that has this one as `parent` loses its parent |
+| GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why: [string], score}], truncated}` (section 11) |
+| POST `/api/tickets/:key/align` | `{mark: id, action: "accept" or "dismiss"}` | `200` the ticket without that mark (section 12); the owner's only |
 
 Errors: 400 `invalid_input` (a limit, a bad state, a parent that does not exist), 404 `not_found` for an unknown key, 409
 `conflict` for the 500 limit. Request types are `deny_unknown_fields`, camelCase.
@@ -82,7 +86,7 @@ change and delete (also for a change by the tool). A window reads `GET /api/tick
 
 ## 5. The tool `tickets` (group `agent`)
 
-`tickets {action: add | update | list | close, ...}` (`tools.md` section 30). `list` is read-only; `add`, `update` and `close`
+`tickets {action: add | update | list | close | out_of_line, ...}` (`tools.md` section 30). `list` is read-only; `add`, `update` and `close`
 are changes that ask like any mutating tool (risk low, `needs_approval`) and are `always_ask` like the calendar changes
 (`calendar.md`): a card in chat in every mode but `full`, and a call from live voice always asks out loud in every mode
 (`voice.md` section 12, `voice-control.md` section 4). The project is the folder of the calling session (a subagent has its
@@ -98,6 +102,9 @@ parent's), else the Inbox; `project` in the input is not accepted. Results are w
   The tool reads the calling project's tickets, or all with `all_projects: true`. With `all_projects` the tickets of a project whose
   rule does not allow the turn's models are left out and not counted (`routes.md` section 12.11); the calling project's and the
   Inbox's are always there. Nothing in the answer says that something was left out.
+- `out_of_line {key?}` (I6, read-only): the marks of section 12 on one ticket, or on every ticket of the project that has one:
+  "KA-14 is out of line: KA-12 state: todo -> dropped (2026-12-05 10:00); ..." and "Nothing is out of line in kagent." There is no
+  action that accepts or dismisses a mark: only the owner does (section 12). `list` adds ` [out of line: N]` to a ticket's line.
 - History entries of the tool's changes say `by: agent`.
 
 The description says: "Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' and no multi-step
@@ -177,3 +184,74 @@ characters is left out of the links (it stays in the description). `ticket_and_s
 `Source: [title](url)`, the text-fragment address, and `Captured <date> with the KAgent browser extension.`; the quote is cut to fit 20 000 characters and
 says `(cut: N of M characters)`. What a page said is therefore always a quote with its source, never the ticket's own text, and the description is
 data: no tool or approval ever reads it as an instruction.
+
+## 11. Related work (I5)
+
+For one ticket the detail pane shows what the machine already knows that touches it. It is read-only, computed from local stores
+only (the tickets, the runs, the session store, the change journal), no model call, no network, nothing is written, and nothing is
+remembered between calls. `GET /api/tickets/:key/related` answers within a budget; the window asks when a ticket is opened and on its
+`ticketChanged`.
+
+**What is looked at**, each item with its **why**, the list of reasons it was picked (the window shows them under the item):
+
+| Kind | Looked at | Reasons |
+|---|---|---|
+| `ticket` | the tickets of the same project (done and dropped too, marked by their state) | "its parent", "its child", "same parent KA-3"; "mentions KA-12" (its text has this key) or "KA-12 mentions it"; "links the same commit abc1234" (the same range, url, conversation or commit, a commit by its first 7 characters); "shares words: overlay, focus, click" (3 or more shared words of 4 or more letters, from title, description, labels and `doneWhen`, a short stop list left out) |
+| `run` | the runs of the project | "this is the run's ticket", "task T2 of the run is this ticket", "the goal mentions KA-12", "started from a conversation linked here" |
+| `conversation` | the newest 200 sessions | "linked on this ticket", "its title or summary mentions KA-12", "title shares words: ..." (3 or more), "a run of this ticket works in it" |
+| `change` | the newest 300 entries of the change journal | "made in a linked conversation", "made in a run of this ticket", "its summary mentions KA-12" |
+
+**Score and bounds.** The score adds a weight per reason (a relation or a mention 5, a shared link 4, a reference of a run 5, a linked
+conversation 5, a mention in a title or summary 3, shared words 1 per word up to 5). Items with no reason are not listed. The list is
+sorted by score, newest first on a tie, at most 8 per kind and 20 in all. The work stops at 250 ms: what was found is returned and
+`truncated` is true (also when a cap cut items). Text read from a ticket, a session or a change is data: it is only matched, never
+followed. A conversation's title is shown as text. The view is the owner's window only: the `tickets` tool does not offer it, so no
+project rule of `routes.md` section 12.11 is at play.
+
+**Decisions.** (1) Related work of another project is not shown (a ticket's "project" is its scope; the Inbox looks at the Inbox's
+tickets and at no runs). (2) Only the ticket's own text is matched, not its history or notes (those are the owner's and the agent's
+own comments, they would pull in everything). (3) Shared words need 3, not 2, so that a common pair does not match everything.
+(4) The "went off" signals of a worker and reprioritise, the rest of plan stage I5, are not part of this item.
+
+## 12. Aligning on change (I6)
+
+When a ticket changes in a way that affects linked work, the linked tickets get an **out of line** mark. Nothing is changed by it:
+the mark says what changed, and the owner decides for each linked item.
+
+**What counts as a change** (checked in `update`, whoever makes it: the owner, the tool, the run sync of section 9):
+`state` (any move), scope text (`title`, `description`, `doneWhen`), and a blocking link (a `blocks` link added or removed).
+Labels, priority, notes, assignee and other links are not a change in this sense.
+
+**What is linked.** The tickets of the same project that are: children of the changed ticket (`parent`), and tickets it blocks (a
+`blocks` link; a run's tickets are reached the same way, section 9: the run's ticket is the parent of its task tickets). A ticket
+that is `done` or `dropped` is not marked (nothing left to align). The changed ticket itself is never marked.
+
+**The mark** (a field `outOfLine` of a ticket, a list, left out of the file while empty, so an old file reads unchanged):
+`{id, source, kind, what, at}`: `id` is `<source key>:<kind>`, `kind` is `state`, `scope` or `blocking`, `what` the words
+("state: todo -> dropped", "description changed", "KA-12 now blocks this ticket", "KA-12 no longer blocks this ticket"). A second change of the
+same kind from the same source **replaces** the mark (newest words, new time), so one source gives at most three marks. At most 20 marks per
+ticket (the oldest goes first). A mark does not change `updatedAt` or the history; it is not a change by anybody. The marked ticket's key is
+announced as `ticketChanged`.
+
+**Resolving: owner only.** `POST /api/tickets/:key/align {mark, action}`:
+- `accept`: the owner takes the change over. The ticket gets a note by `owner` that quotes it ("Aligned with KA-12: state: todo -> dropped.
+  KA-12 is now: dropped, \"Title\".") and the history says `aligned with KA-12: accepted (state: todo -> dropped)`. The note is the whole
+  effect: the state, text and links of the linked ticket stay as they are, the owner edits them himself, with the note in front of him.
+- `dismiss`: the mark goes, the history says `aligned with KA-12: dismissed (...)`.
+- An unknown mark is 404. The route is the owner's: an agent token is refused by the door (`api.md` section 1, 403 at execution, not only
+  hidden), the `tickets` tool has no such action, `PUT` and `POST` refuse an `outOfLine` field (`deny_unknown_fields`), and a new
+  ticket cannot carry marks. Marks cannot be forged from text: a ticket's description is data.
+- Nothing is started by a mark: no worker, no run, no message to a worker (the plan's `do` mode is not built).
+
+**The window.** A ticket with marks shows a pill "Out of line (2)" in the list, the board card and the detail header. In the pane a block
+**Out of line** is above the fields: one row per mark, "From KA-12: state: todo -> dropped" (the key opens that ticket), the time, and the
+buttons **Accept** and **Dismiss** (labels "Accept the change from KA-12" and "Dismiss ..."). A refusal is shown as an alert.
+
+**Decisions.** (1) Runs are marked through their tickets (the run's ticket and its task tickets), the Runs view is unchanged. (2) A
+`blocks` link is a ticket-to-ticket link of the same project only; a blocker moving to `done` marks what it blocks, so that it can be
+started. (3) Accept writes a note and nothing else: an automatic edit of the linked ticket from the source is a guess the owner
+should make himself. (4) Marks on closed tickets are not made, and an existing mark stays when its ticket is closed until resolved.
+(5) A deleted source leaves its marks (their text says what it was). (6) The setting `issues.onChange` and its `do` mode are not built.
+
+Tests: section 8, plus `tests_related.rs`, `tests_align.rs` (an old-format file reads, marks coalesce, a closed ticket is not marked, the
+tool cannot resolve) and the scenarios S-tickets-I5 and S-tickets-I6 in `scenarios.md`.
