@@ -226,6 +226,8 @@ impl Agent {
         // The image goes where the conversation goes (vision.md section 2), under its project's rule (routes.md section 12.5).
         let project = self.project(session_id).await.ok().flatten();
         let answer = crate::model::CALL_PROJECT.scope(project, self.model.complete(request, tx, cancel.clone())).await.map_err(|e| anyhow::anyhow!("the vision model {describer} could not read the image: {e:#}"))?;
+        // A worker's image description counts toward its run like its answers do (workflows.md section 14.1).
+        self.tap_usage(session_id, crate::workflow::usage::Reported::answer(describer, answer.usage.input_tokens, answer.usage.output_tokens, answer.usage.cost));
         let text = answer.text.trim().to_string();
         anyhow::ensure!(!text.is_empty(), "the vision model {describer} returned no description: try again, or pick another vision model in Settings -> Models");
         self.described.lock().unwrap().insert(key, text.clone());

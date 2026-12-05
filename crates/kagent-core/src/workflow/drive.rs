@@ -48,10 +48,11 @@ impl Engine {
                         self.end_run(id, RunState::Failed, &why, &cancel);
                         return;
                     }
-                    // A planner has no task to park and nothing to lose: the run fails with the limit's text (workflows.md section 13.1).
+                    // A planner that hit a usage limit parks the run (workflows.md section 13.13).
                     Err(Stop::Limited(hit)) => {
-                        self.end_run(id, RunState::Failed, &format!("the planner ran into a usage limit: {}", hit.said), &cancel);
-                        return;
+                        if !self.park_planner(id, &cancel, &hit) {
+                            return;
+                        }
                     }
                     // The same for a budget (workflows.md section 17.3).
                     Err(Stop::Budget(hold)) => {
@@ -59,6 +60,11 @@ impl Engine {
                         return;
                     }
                 },
+                RunState::Parked if cell.run.lock().unwrap().planner_park.is_some() => {
+                    if !self.planner_wait(id, &cancel).await {
+                        return;
+                    }
+                }
                 RunState::Working | RunState::Parked => {
                     self.work_phase(id, &cancel).await;
                     return;
@@ -321,7 +327,7 @@ mod tests {
         let text = include_str!("../../../../workflows/plan-implement-review.yaml").replace("parallel: 1", &format!("parallel: {parallel}"));
         let def = crate::workflow::Definition::parse(&text, "plan-implement-review", &|_, _| true).unwrap();
         let now = chrono::Utc::now();
-        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, created_at: now, updated_at: now }
+        Run { id: "r".into(), workflow: "w".into(), definition: def, project: "/p".into(), goal: "g".into(), title: "g".into(), state: RunState::Working, reason: String::new(), origin_session: None, run_session: "s".into(), ticket: None, plan_summary: String::new(), tasks, questions: vec![], messages: vec![], planner_session: None, feedback: None, rejections: 0, schedule: None, report: String::new(), parked_until: None, planner_park: None, planner_parks: 0, base: None, stack: vec![], conflicts: Default::default(), usage: Default::default(), planner_usage: Default::default(), pending_checks: vec![], raised: Default::default(), over: vec![], warned: vec![], compare: None, created_at: now, updated_at: now }
     }
 
     fn task(id: &str, deps: &[&str], files: &[&str]) -> Task {

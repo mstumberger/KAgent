@@ -24,6 +24,7 @@ impl Engine {
         self.modify(id, |run| {
             run.state = RunState::Stopped;
             run.reason = "stopped by the owner".into();
+            run.planner_park = None;
             for t in run.tasks.iter_mut().filter(|t| matches!(t.state, TaskState::Waiting | TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::Parked | TaskState::NeedsOwner)) {
                 Engine::stopped_note(t);
                 t.state = TaskState::Stopped;
