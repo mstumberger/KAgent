@@ -128,7 +128,12 @@ impl Tool for RouterTool {
                     },
                 };
                 let reason = if s("reason").is_empty() { s("comment") } else { s("reason") };
-                let req = BlockRequest { address: s("address"), minutes, timeout: input.get("timeout").and_then(Value::as_str).map(String::from), reason };
+                let timeout = match input.get("timeout") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(t)) => Some(t.clone()),
+                    Some(_) => return Ok(refused("timeout must be text like 90m or 1d; use minutes for a number")),
+                };
+                let req = BlockRequest { address: s("address"), minutes, timeout, reason };
                 match actions::block(net, &req, &who(&ctx)).await {
                     Ok(d) if d.ok => Ok(ToolOutput::ok(d.text)),
                     Ok(d) => Ok(ToolOutput::error(d.text)),

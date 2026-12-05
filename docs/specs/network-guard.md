@@ -187,31 +187,40 @@ Limits that stay: hardware-offloaded traffic is invisible to Traffic Flow and th
 
 ### 4.1 Parsing
 
-A target is an IPv4 or IPv6 address, or a prefix `address/len`, written with only hex digits, `.`, `:` and `/`; anything else
+A target is an IPv4 address, or a prefix `address/len`, written with only hex digits, `.`, `:` and `/`; anything else
 (`1.2.3.4&list=x`, a host name, spaces) is refused before any request. The prefix is normalised to its network (`203.0.113.77/24` ->
-`203.0.113.0/24`, as the router itself stores it); `/32` and `/128` become the plain address. IPv4-mapped IPv6 is read as IPv4.
+`203.0.113.0/24`, as the router itself stores it); `/32` becomes the plain address. IPv4-mapped IPv6 is read as IPv4. Any other IPv6
+address is refused with the reason: `/ip/firewall/address-list` holds IPv4 only, and blocking IPv6 (`/ipv6 firewall address-list`) comes
+with a later stage (review fix B).
 
 ### 4.2 The never-block set (S-03, S-09)
 
 Refused when the target equals or overlaps any of:
-- built in: `0.0.0.0/8`, `127.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`,
-  `224.0.0.0/4`, `240.0.0.0/4` (with `255.255.255.255`), `::/128`, `::1/128`, `fc00::/7`, `fe80::/10`, `ff00::/8`. Private and shared
-  ranges are LAN devices: a LAN device is quarantined (N6), never put on `kagent-block`, whose raw drop would cut it off entirely;
-- the router's own addresses (`/ip/address`, field `address`, the part before `/`);
+- built in: `0.0.0.0/8`, `127.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`,
+  `192.168.0.0/16`, `198.18.0.0/15`, `224.0.0.0/4`, `240.0.0.0/4` (with `255.255.255.255`). Private and shared ranges are LAN devices: a
+  LAN device is quarantined (N6), never put on `kagent-block`, whose raw drop would cut it off entirely. The documentation ranges
+  (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) stay blockable: the tests use them as public addresses and no real host has them;
+- the router's own addresses (`/ip/address`, field `address`, the part before `/`), and for a /32 address its `network` field: the far
+  end of a point-to-point link (the PPPoE peer);
 - the default gateways (`/ip/route` entries with `dst-address` `0.0.0.0/0` or `::/0`: `gateway` and `immediate-gw`, the address part
   before any `%`);
-- the router's DNS servers (`/ip/dns`, `servers` and `dynamic-servers`, comma lists);
+- the router's DNS servers (`/ip/dns`, `servers` and `dynamic-servers`, comma lists), and its DNS over HTTPS server (`use-doh-server`):
+  its address, or, for a host name, the A records of that name in the router's DNS cache (`/ip/dns/cache?name=<host>`, one filtered
+  read). A DoH host name the cache does not resolve refuses every block until it does (limit: an address the router resolves only
+  later, or by another path, is not known);
 - this PC's addresses (`/proc/net/fib_trie` local host entries, `/proc/net/if_inet6`) and its resolvers (`nameserver` lines of
   `/etc/resolv.conf` and `/run/systemd/resolve/resolv.conf`);
 - the configured router host and the honeypot address (settings `mikrotik`);
 - the owner's never-block list (registry `guard_lists`, kind `never_block`; edited in the view from N6).
 
-The router facts are read at every block (three GETs). When they cannot be read, the block is refused ("could not read the router's own
-addresses, so the never-block check cannot run; nothing was sent"): fail closed.
+The router facts are read at every block (three GETs, a fourth for a DoH host name). Fail closed: a failed read, an answer that is not
+JSON, `/ip/address` that is not a list or holds no address, `/ip/route` that is not a list, `/ip/dns` that is not one record, a failed
+read of `/proc/net/fib_trie` or one with no address (a failed read of `/proc/net/if_inet6` other than its absence with IPv6 off) refuses
+the block: "... so the never-block check cannot run; nothing was sent".
 
 ### 4.3 Prefix limit (S-04)
 
-IPv4 /24 to /32, IPv6 /48 to /128. A wider prefix is refused with "at most /24 (IPv4) or /48 (IPv6)".
+IPv4 /24 to /32 (IPv6, /48 to /128, when a later stage adds it). A wider prefix is refused with "at most /24 (IPv4) or /48 (IPv6)".
 
 ## 5. Actions (`guard/actions.rs`; N1 block and unblock, N6 quarantine and lists, N8 lockdown)
 
@@ -221,7 +230,8 @@ IPv4 /24 to /32, IPv6 /48 to /128. A wider prefix is refused with "at most /24 (
 a block (the undo handler `netguard`), and from N6 the view and the alert buttons, all call `actions::block` or `actions::unblock`. The
 checks run in this order and stop at the first refusal:
 
-Block:
+Block (one at a time: a lock is held from step 1 to the registry row of step 9, so concurrent calls cannot both pass the caps or the
+duplicate check; the kill switch is checked again just before the PUT):
 1. Kill switch (S-07). Off: refused, nothing sent. The answer: `refused: blocking at the router is switched off (netguard.blocking.enabled
    is false). Only the owner switches it on, in Settings (settings.json or PUT /api/settings; the switch on the Network page comes with
    stage N6); the agent cannot change this setting. Nothing was sent to the router.`
@@ -236,6 +246,9 @@ Block:
 8. The PUT (through the write allowlist, section 6.1) with `{list: "kagent-block", address, timeout, comment}`.
 9. Registry row, journal change with undo `{"kind":"user","action":"netguard","step":"unblock","blockId":...,"address":...}`, audit
    `containment` `{action: "block", list, target, minutes, by, ok, blockId}`. A failed PUT is journaled as failed and audited too.
+   A PUT that times out or fails may still have been applied: KAgent reads the list again, and an entry for the address with KAgent's
+   comment is recorded as the block. A failed attempt is kept as an ended registry row (`end_reason` `failed`): it counts toward
+   `perMinute` and `perHour`, not toward the active entries.
 
 Unblock:
 1. HTTPS (S-19). The kill switch does NOT stop an unblock (removing a block only lowers the risk, and the owner must be able to undo).
@@ -250,7 +263,8 @@ Unblock:
 
 Input `minutes` (integer, 1 to `maxDays * 1440`), or the older `timeout` (accepted for one release): a RouterOS duration of one or more
 `<number><unit>` parts, units `w d h m s`, nothing else. Both absent: `defaultMinutes` (60). Present but empty, zero, below 60 s, or above
-`maxDays` (and the hard cap of 30 days): refused. KAgent renders the router's string itself from the seconds: `90m` -> `1h30m`,
+`maxDays` (and the hard cap of 30 days): refused. A `timeout` that is not text (a number, `true`, a list) and a `minutes` that is not
+a whole number are refused, never replaced by the default. KAgent renders the router's string itself from the seconds: `90m` -> `1h30m`,
 `1d` -> `1d`, `3600s` -> `1h`. A block is never static (a static entry is permanent and survives a reboot, facts B.2).
 
 ### 5.3 What the registry does not know (S-11)
@@ -324,7 +338,7 @@ base64) are replaced by `<redacted>`, and `kagent_core::secrets::scrub` runs ove
 
 ```sql
 CREATE TABLE guard_blocks(id TEXT PRIMARY KEY, list TEXT, target TEXT, router_id TEXT, reason TEXT, alert_id TEXT,
-  by TEXT /* click|voice|agent|undo */, created INTEGER, expires INTEGER, ended INTEGER, end_reason TEXT /* expired|unblocked|gone|removed-all */);
+  by TEXT /* click|voice|agent|undo */, created INTEGER, expires INTEGER, ended INTEGER, end_reason TEXT /* expired|unblocked|gone|removed-all|failed */);
 CREATE TABLE guard_lists(kind TEXT /* trusted|never_block|never_quarantine */, value TEXT, note TEXT, created INTEGER, PRIMARY KEY(kind, value));
 CREATE TABLE dns_names(addr TEXT, name TEXT, last_seen INTEGER, PRIMARY KEY(addr, name));        -- N2
 CREATE TABLE dns_queries(device TEXT, name TEXT, qtype INTEGER, ts INTEGER);                       -- N9

@@ -16,6 +16,8 @@ mod tests;
 #[cfg(test)]
 mod tests_actions;
 #[cfg(test)]
+mod tests_closed;
+#[cfg(test)]
 mod tests_text;
 #[cfg(test)]
 mod tests_tls;
@@ -43,6 +45,8 @@ pub struct Guard {
     /// The change journal and the audit log every router change is written to (S-10), attached at start.
     journal: RwLock<Option<Arc<ChangeJournal>>>,
     audit: RwLock<Option<Arc<AuditLog>>>,
+    /// One block at a time, from the first check to the registry row: the caps and the duplicate check cannot race (`actions::block`).
+    pub block_lock: tokio::sync::Mutex<()>,
     /// This PC's addresses and resolvers in tests (the real ones are read from `/proc` and `/etc`).
     #[cfg(test)]
     pub local: std::sync::Mutex<Option<(Vec<IpAddr>, Vec<IpAddr>)>>,
@@ -76,6 +80,7 @@ impl Guard {
             registry,
             journal: Default::default(),
             audit: Default::default(),
+            block_lock: Default::default(),
             #[cfg(test)]
             local: Default::default(),
         }
@@ -103,10 +108,10 @@ impl Guard {
         self.audit.read().unwrap().clone()
     }
 
-    fn local(&self) -> (Vec<IpAddr>, Vec<IpAddr>) {
+    fn local(&self) -> Result<(Vec<IpAddr>, Vec<IpAddr>), String> {
         #[cfg(test)]
         if let Some(l) = self.local.lock().unwrap().clone() {
-            return l;
+            return Ok(l);
         }
         targets::read_local()
     }
@@ -142,11 +147,21 @@ impl Guard {
         let addresses = router.get("/ip/address").await.map_err(unread)?;
         let routes = router.get("/ip/route").await.map_err(unread)?;
         let dns = router.get("/ip/dns").await.map_err(unread)?;
-        let (router_ips, gateways, servers) = targets::router_facts(&addresses, &routes, &dns);
-        let (local, resolvers) = self.local();
+        let shape = |e: String| format!("{e}, so the never-block check cannot run; nothing was sent");
+        let mut rf = targets::router_facts(&addresses, &routes, &dns).map_err(shape)?;
+        if let Some(host) = rf.doh_host.take() {
+            // The DoH server named by a host name: its addresses from the router's DNS cache (one filtered read). Unknown: refuse, the
+            // address of the server the whole house resolves through must never be blocked.
+            let cache = router.get_where("/ip/dns/cache", &[("name", host.as_str())]).await.map_err(unread)?;
+            rf.doh = targets::cache_addresses(&cache);
+            if rf.doh.is_empty() {
+                return Err(format!("the router resolves names over HTTPS through '{}', whose address is not in the router's DNS cache, so KAgent cannot keep it off the block list; nothing was sent", clean::line(&host, clean::HOST)));
+            }
+        }
+        let (local, resolvers) = self.local().map_err(shape)?;
         let cfg = router.cfg.lock().unwrap().clone();
         let configured = [targets::host_ip(&cfg.host), targets::host_ip(&cfg.honeypot_ip)].into_iter().flatten().collect();
         let owner = registry.list("never_block").iter().filter_map(|v| Prefix::parse(v).ok()).collect();
-        Ok(Facts { router: router_ips, gateways, dns: servers, local, resolvers, configured, owner })
+        Ok(Facts { router: rf.router, gateways: rf.gateways, peers: rf.peers, dns: rf.dns, doh: rf.doh, local, resolvers, configured, owner })
     }
 }

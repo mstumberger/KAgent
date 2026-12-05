@@ -54,6 +54,9 @@ impl Prefix {
         };
         let mut addr: IpAddr = ip.parse().map_err(|_| format!("'{s}' is not an IP address"))?;
         let mapped = matches!(addr, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some());
+        if addr.is_ipv6() && !mapped {
+            return Err(format!("'{s}' is an IPv6 address: the router's /ip firewall address-list holds IPv4 only, and blocking IPv6 (/ipv6) comes with a later stage"));
+        }
         let max = full(&addr);
         let mut len = match len {
             None => max,
@@ -91,11 +94,13 @@ impl Prefix {
     }
 }
 
-/// Private, shared, loopback, link-local, multicast, broadcast and reserved ranges (S-03, O5, O6). A LAN device is quarantined, never
-/// put on `kagent-block`, whose raw drop would cut it off entirely.
+/// Private, shared, loopback, link-local, protocol-assignment, benchmarking, multicast, broadcast and reserved ranges (S-03, O5, O6).
+/// A LAN device is quarantined, never put on `kagent-block`, whose raw drop would cut it off entirely. IPv6 targets are refused by
+/// `Prefix::parse`. The documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) stay blockable: the tests use them as
+/// public addresses, and no real host has them.
 const BUILT_IN: &[&str] = &[
-    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
-    "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15",
+    "224.0.0.0/4", "240.0.0.0/4",
 ];
 
 /// What the never-block check knows (network-guard.md section 4.2).
@@ -103,7 +108,11 @@ const BUILT_IN: &[&str] = &[
 pub struct Facts {
     pub router: Vec<IpAddr>,
     pub gateways: Vec<IpAddr>,
+    /// The far end of a point-to-point link of the router (the `network` of a /32 address: the PPPoE peer).
+    pub peers: Vec<IpAddr>,
     pub dns: Vec<IpAddr>,
+    /// The router's DNS over HTTPS server (`use-doh-server`), as an address or resolved from the router's DNS cache.
+    pub doh: Vec<IpAddr>,
     pub local: Vec<IpAddr>,
     pub resolvers: Vec<IpAddr>,
     /// The router host and the honeypot set in Settings -> Network.
@@ -134,10 +143,12 @@ pub fn check_built_in(p: &Prefix) -> Result<(), String> {
 
 /// The never-block set from the facts (S-03, S-09): the reason, when the target is or holds one of them.
 pub fn check_facts(p: &Prefix, f: &Facts) -> Result<(), String> {
-    let groups: [(&[IpAddr], &str); 6] = [
+    let groups: [(&[IpAddr], &str); 8] = [
         (&f.router, "one of the router's own addresses"),
         (&f.gateways, "a default gateway of the router"),
+        (&f.peers, "the far end of a point-to-point link of the router (PPPoE)"),
         (&f.dns, "a DNS server of the router"),
+        (&f.doh, "the router's DNS over HTTPS server"),
         (&f.local, "an address of this PC"),
         (&f.resolvers, "a DNS resolver of this PC"),
         (&f.configured, "the router or the honeypot set in Settings -> Network"),
@@ -160,33 +171,74 @@ fn ip_part(s: &str) -> Option<IpAddr> {
     s.parse().ok().map(plain)
 }
 
-fn items(v: &Value) -> Vec<&Value> {
-    match v {
-        Value::Array(a) => a.iter().collect(),
-        Value::Object(_) => vec![v],
-        _ => vec![],
-    }
+/// What the router says about itself (section 4.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RouterFacts {
+    pub router: Vec<IpAddr>,
+    pub gateways: Vec<IpAddr>,
+    pub peers: Vec<IpAddr>,
+    pub dns: Vec<IpAddr>,
+    pub doh: Vec<IpAddr>,
+    /// The DoH server's host name when it is not an address: resolved from the router's DNS cache by the caller.
+    pub doh_host: Option<String>,
 }
 
-/// The router's addresses, default gateways and DNS servers from `/ip/address`, `/ip/route` and `/ip/dns`.
-pub fn router_facts(addresses: &Value, routes: &Value, dns: &Value) -> (Vec<IpAddr>, Vec<IpAddr>, Vec<IpAddr>) {
+/// The host of `https://<host>[:port]/dns-query`.
+fn url_host(url: &str) -> Option<String> {
+    let rest = url.trim().strip_prefix("https://").or_else(|| url.trim().strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+    let host = if let Some(v6) = host.strip_prefix('[') { v6.split(']').next()? } else { host.split(':').next()? };
+    (!host.is_empty()).then(|| host.to_string())
+}
+
+/// The router's addresses, peers, default gateways, DNS servers and DoH server from `/ip/address`, `/ip/route` and `/ip/dns`. Fails
+/// closed: an answer that is not the expected shape (not a list, an empty list of addresses, nothing parsed) is an error, never empty facts.
+pub fn router_facts(addresses: &Value, routes: &Value, dns: &Value) -> Result<RouterFacts, String> {
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let router = items(addresses).into_iter().filter_map(|a| ip_part(&s(a, "address"))).collect();
-    let mut gateways = Vec::new();
-    for r in items(routes) {
-        if matches!(s(r, "dst-address").as_str(), "0.0.0.0/0" | "::/0") {
-            for k in ["gateway", "immediate-gw"] {
-                gateways.extend(s(r, k).split(',').filter_map(ip_part));
+    let Some(addrs) = addresses.as_array() else { return Err("the router's /ip/address answer is not a list".into()) };
+    let Some(routes) = routes.as_array() else { return Err("the router's /ip/route answer is not a list".into()) };
+    let dns = match dns {
+        Value::Object(_) => dns,
+        Value::Array(a) if a.len() == 1 && a[0].is_object() => &a[0],
+        _ => return Err("the router's /ip/dns answer is not one record".into()),
+    };
+    let mut f = RouterFacts::default();
+    for a in addrs {
+        let address = s(a, "address");
+        if let Some(ip) = ip_part(&address) {
+            f.router.push(ip);
+            if address.ends_with("/32") {
+                f.peers.extend(ip_part(&s(a, "network")).filter(|n| *n != ip));
             }
         }
     }
-    let mut servers = Vec::new();
-    for d in items(dns) {
-        for k in ["servers", "dynamic-servers"] {
-            servers.extend(s(d, k).split(',').filter_map(ip_part));
+    if f.router.is_empty() {
+        return Err("the router's /ip/address answer holds no address".into());
+    }
+    for r in routes {
+        if matches!(s(r, "dst-address").as_str(), "0.0.0.0/0" | "::/0") {
+            for k in ["gateway", "immediate-gw"] {
+                f.gateways.extend(s(r, k).split(',').filter_map(ip_part));
+            }
         }
     }
-    (router, gateways, servers)
+    for k in ["servers", "dynamic-servers"] {
+        f.dns.extend(s(dns, k).split(',').filter_map(ip_part));
+    }
+    if let Some(host) = url_host(&s(dns, "use-doh-server")) {
+        match host.parse::<IpAddr>() {
+            Ok(ip) => f.doh.push(plain(ip)),
+            Err(_) => f.doh_host = Some(host),
+        }
+    }
+    Ok(f)
+}
+
+/// The A records of a name in the router's DNS cache (`/ip/dns/cache`: `name`, `type`, `data`).
+pub fn cache_addresses(cache: &Value) -> Vec<IpAddr> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    cache.as_array().into_iter().flatten().filter(|e| matches!(s(e, "type").as_str(), "A" | "")).filter_map(|e| ip_part(&s(e, "data")).or_else(|| ip_part(&s(e, "address")))).collect()
 }
 
 /// This PC's IPv4 addresses from `/proc/net/fib_trie`: the `|-- <ip>` line before a `/32 host LOCAL` line.
@@ -218,14 +270,24 @@ pub fn parse_resolv(text: &str) -> Vec<IpAddr> {
     text.lines().filter_map(|l| l.trim().strip_prefix("nameserver")).filter_map(ip_part).collect()
 }
 
-/// This PC's addresses and resolvers, read from files (no program is started).
-pub fn read_local() -> (Vec<IpAddr>, Vec<IpAddr>) {
+/// This PC's addresses and resolvers, read from files (no program is started). A failed read of `/proc/net/fib_trie`, or one with
+/// no address in it, is an error: the check would otherwise run without this PC. `if_inet6` is absent with IPv6 off; resolv.conf may
+/// be absent.
+pub fn read_local() -> Result<(Vec<IpAddr>, Vec<IpAddr>), String> {
+    let trie = std::fs::read_to_string("/proc/net/fib_trie").map_err(|e| format!("could not read this PC's addresses (/proc/net/fib_trie: {e})"))?;
+    let mut local = parse_fib_trie(&trie);
+    if local.is_empty() {
+        return Err("no address of this PC in /proc/net/fib_trie".into());
+    }
+    match std::fs::read_to_string("/proc/net/if_inet6") {
+        Ok(t) => local.extend(parse_if_inet6(&t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not read this PC's IPv6 addresses (/proc/net/if_inet6: {e})")),
+    }
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
-    let mut local = parse_fib_trie(&read("/proc/net/fib_trie"));
-    local.extend(parse_if_inet6(&read("/proc/net/if_inet6")));
     let mut resolvers = parse_resolv(&read("/etc/resolv.conf"));
     resolvers.extend(parse_resolv(&read("/run/systemd/resolve/resolv.conf")));
-    (local, resolvers)
+    Ok((local, resolvers))
 }
 
 /// The host part of `mikrotik.host` (`192.0.2.1`, `192.0.2.1:8443`, `[2001:db8::1]:443`) when it is an address.

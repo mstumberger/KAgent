@@ -297,7 +297,7 @@ CREATE TABLE dns_names(addr TEXT, name TEXT, last_seen INTEGER, PRIMARY KEY(addr
 CREATE TABLE dns_queries(device TEXT, name TEXT, qtype INTEGER, ts INTEGER);                           -- N9
 ```
 `guard_blocks.by`: `click`, `voice`, `agent` (a tool call the owner approved) or `undo`; `end_reason`: `expired`, `unblocked`, `gone`,
-`removed-all`. Retention: ended blocks 90 days, `dns_names` `netguard.retentionDays.names` (7), `dns_queries` `netguard.dns.retentionHours`
+`removed-all` or `failed` (a block the router refused: kept for the rate limit). Retention: ended blocks 90 days, `dns_names` `netguard.retentionDays.names` (7), `dns_queries` `netguard.dns.retentionHours`
 (24, at most 200,000 rows); the file is capped at 200 MB (oldest flow buckets pruned first).
 
 ## 11. Phase 4 paths, settings and files (S17-S33)
