@@ -139,6 +139,8 @@ export interface ResolvedModelConfig {
   /** A level and the body patch sent for it. */
   reasoningPatches: Record<string, unknown>;
   supportsLive: boolean;
+  /** The model answers to a JSON schema as `response_format` (models.md section 4). */
+  supportsJsonSchema?: boolean;
   liveProtocol: string | null;
   requestPatch: unknown;
   roles: string[];
@@ -150,6 +152,7 @@ export interface ModelConfigPatch {
   maxOutputTokens?: number;
   supportsToolCall?: boolean;
   supportsImage?: boolean;
+  supportsJsonSchema?: boolean;
   reasoningLevels?: string[];
   reasoningPatches?: Record<string, unknown>;
 }

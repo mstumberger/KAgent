@@ -24,6 +24,19 @@ impl Engine {
         self.comparison(id).ok_or_else(|| EngineError::NotFound(format!("no comparison '{id}'")))
     }
 
+    /// Delete the record of a comparison that is over (section 22.8): the mapping and the facts side by side go; the candidates' runs, their
+    /// worktrees and branches stay as they are (the cleanup button and the owner's own git are for those). One that is still running or
+    /// waiting for its checks is refused: stop it first.
+    pub fn delete_comparison(&self, id: &str) -> Result<(), EngineError> {
+        let c = self.comparison(id).ok_or_else(|| EngineError::NotFound(format!("no comparison '{id}'")))?;
+        if self.comparison_state(&c).is_open() {
+            return Err(EngineError::Conflict("the comparison is still running or waiting for its checks: stop it first".into()));
+        }
+        self.compare_store.remove(id).map_err(|e| EngineError::Failed(format!("the comparison cannot be deleted: {e}")))?;
+        self.comparisons.lock().unwrap().remove(id);
+        Ok(())
+    }
+
     /// The owner's button: remove the worktrees of the candidates that are not the kept one (all, when none is kept) by the rules of
     /// section 13.7. No branch is deleted.
     pub async fn cleanup_comparison(self: &Arc<Self>, id: &str) -> Result<Vec<(String, Vec<CleanupRow>)>, EngineError> {

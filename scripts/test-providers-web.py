@@ -17,7 +17,7 @@ STATE = {"providers": [], "puts": [], "embedding": {}, "settings_puts": [], "tes
 
 def config(**kw):
     base = {"enabled": True, "contextWindow": 128000, "maxOutputTokens": 8192, "supportsToolCall": True, "supportsImage": False, "reasoningLevels": [],
-            "reasoningPatches": {}, "supportsLive": False, "liveProtocol": None, "requestPatch": {}, "roles": ["chat"]}
+            "reasoningPatches": {}, "supportsLive": False, "supportsJsonSchema": False, "liveProtocol": None, "requestPatch": {}, "roles": ["chat"]}
     return {**base, **kw}
 
 
@@ -118,6 +118,17 @@ async def dialog_checks(env, results, theme):
     await page.js("document.querySelector('button.primary[type=submit]').click()")
     await page.until("document.querySelector('.md-form') === null", "the dialog closed")
     results[f"{t}: the provider's default is saved as null"] = STATE["puts"][-1]["models"][0].get("apiType", "x") is None
+    # The JSON schema switch (models.md section 4): off by default, saved as an override when switched on.
+    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit a-model').click()")
+    await page.until("!!document.querySelector('.md-form')", "the dialog of a-model again")
+    await page.js("document.querySelector('.md-advanced-toggle').click()")
+    schema = "[...document.querySelectorAll('.md-toggle')].find(d => d.textContent.includes('JSON schema')).querySelector('input')"
+    await page.until(f"!!{schema}", "the JSON schema switch")
+    results[f"{t}: the JSON schema switch is off for a model that does not say"] = await page.js(f"{schema}.checked") is False
+    await page.js(f"{schema}.click()")
+    await page.js("document.querySelector('button.primary[type=submit]').click()")
+    await page.until("document.querySelector('.md-form') === null", "the dialog closed after the schema switch")
+    results[f"{t}: Save sends supportsJsonSchema as an override"] = STATE["puts"][-1]["models"][0]["config"].get("supportsJsonSchema") is True
     await page.shot(f"dialog-{theme}")
 
 

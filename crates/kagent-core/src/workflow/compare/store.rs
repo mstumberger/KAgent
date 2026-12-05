@@ -30,6 +30,17 @@ impl CompareStore {
         write_atomic(&self.file(&c.id), &serde_json::to_vec_pretty(c).map_err(std::io::Error::other)?)
     }
 
+    /// The record's file is removed; a record that is not there is already removed.
+    pub fn remove(&self, id: &str) -> std::io::Result<()> {
+        if !valid_id(id) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a comparison id"));
+        }
+        match std::fs::remove_file(self.file(id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Every readable comparison; a file that cannot be read is skipped with a warning and left on disk.
     pub fn load_all(&self) -> Vec<Comparison> {
         let Ok(rd) = std::fs::read_dir(&self.dir) else { return Vec::new() };

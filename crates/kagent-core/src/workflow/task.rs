@@ -11,6 +11,7 @@ use super::attempts::{transient_reason, Retried};
 use super::definition::Role;
 use super::engine::Engine;
 use super::model::{Finding, Round, Run, Task, TaskState, Verdict};
+use super::budget;
 use super::prompts;
 use super::worker::{Prompt, Stop};
 
@@ -130,7 +131,7 @@ impl Engine {
         let findings: Vec<&Finding> = if task.state == TaskState::Changes { task.open_findings() } else { Vec::new() };
         let restarted = task.workers.iter().any(|w| w.role == Role::Implementer.word() && w.round == task.round) && task.rounds.iter().all(|r| r.round != task.round);
         // A brief without what done means fails its worker before it starts (agent-loop.md F.1).
-        let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
+        let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted, &budget::task_limits(run, &task.id, Role::Implementer)).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
         // The same implementer session goes on with the findings (workflows.md section 3.3), when it still can.
         // A worker of an earlier attempt is not resumed: a new attempt starts a new worker (workflows.md section 15.1).
         let last = task.workers.iter().rev().find(|w| w.role == Role::Implementer.word() && w.attempt == task.attempt_n()).map(|w| w.session.clone());

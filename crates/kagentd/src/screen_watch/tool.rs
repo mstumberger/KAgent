@@ -88,7 +88,9 @@ impl Tool for ScreenWatchTool {
                     super::capture::active_title_blocking().map(|t| format!("\"{t}\"")).unwrap_or_else(|| "the active window".into())
                 };
                 let goal = i.goal.as_deref().unwrap_or("").trim();
-                CallAssessment::from_contract(&self.contract, format!("watch {what} for {minutes} minutes: {goal}"), "screen_watch start".into())
+                // On battery the card says so before the owner agrees: the looks are spaced further apart (footprint.md section 7.3).
+                let power = if kagent_core::power::on_battery() { " (on battery: the looks are spaced further apart and still use power)" } else { "" };
+                CallAssessment::from_contract(&self.contract, format!("watch {what} for {minutes} minutes: {goal}{power}"), "screen_watch start".into())
             }
             _ => CallAssessment::from_contract(&self.contract, "screen watch status or stop".into(), "screen_watch".into()).as_read_only(),
         }
