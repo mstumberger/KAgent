@@ -107,6 +107,7 @@ fn a_long_list_is_cut_and_says_so() {
         done_when: vec![],
         notes: vec![],
         history: vec![],
+        out_of_line: vec![],
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),
     };

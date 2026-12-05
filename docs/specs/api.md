@@ -575,6 +575,8 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 | POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
 | PUT `/api/tickets/:key` | any of those but `project`, and `note?` | Ticket; 404 unknown key |
 | DELETE `/api/tickets/:key` | | `204`; 404 |
+| GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why, score}], truncated}`: related work from local stores, `tickets.md` section 11; 404 |
+| POST `/api/tickets/:key/align` | `{mark, action: "accept"\|"dismiss"}` | the Ticket without that mark (`tickets.md` section 12); 404 unknown key or mark; the owner's token only (an agent token is 403) |
 | GET `/api/changes/:id/diff` | | `{id, path, after: "stored" \| "now", before, afterText, diff: Diff}`; 404; 409 when the change is no file edit or its copy is gone |
 | POST `/api/diff` | `{project, from, to?}` | `{project, from, to, diff: Diff}`; 400 for a project that is not in the projects list or a ref that is refused; 409 for a folder that is not a git repository |
 | GET `/api/sessions/:id/subagents` | | `{children: [ChildView]}` with `lastAction`, `files`, `steering` |

@@ -79,3 +79,14 @@
   .tk-main { padding: 12px; }
   .tk-detail { position: absolute; inset: 0; width: auto; border-left: 0; z-index: 3; }
 }
+.tk-related ul { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.tk-related li { padding: 3px 0; }
+.tk-why { color: var(--dim); font-size: 12px; }
+.tk-ool { font-size: 11px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--warn, #c98a00); color: var(--warn, #c98a00); white-space: nowrap; }
+.tk-ool-block { border: 1px solid var(--warn, #c98a00); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 12.5px; }
+.tk-ool-head { font-weight: 600; font-size: 12px; }
+.tk-ool-block ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.tk-ool-block li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 3px 0; flex-wrap: wrap; }
+.tk-ool-block time { color: var(--dim); margin-left: 4px; }
+.tk-ool-actions { display: flex; gap: 6px; }
+.tk-ool-src { flex: 0 0 auto; }
