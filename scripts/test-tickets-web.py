@@ -22,6 +22,12 @@ TICKETS = [
 ]
 CFG = dict(tickets=TICKETS, ticket_projects=PROJECTS, projects=[{"path": P1, "name": "kagent", "agentsMd": True}, {"path": P2, "name": "web-ui", "agentsMd": False}], dirs={P1, P2},
            sessions={"s1": {"title": "Chat", "updatedAt": "2026-11-28T09:00:00Z"}})
+RELATED = {"KA-1": {"key": "KA-1", "truncated": True, "related": [
+    {"kind": "ticket", "id": "KA-2", "title": "Review the usage card", "state": "in_review", "why": ["its child", "shares words: overlay, focus, click"], "score": 8},
+    {"kind": "run", "id": "run_1", "title": "Fix the loop", "state": "working", "why": ["this is the run's ticket"], "score": 5},
+    {"kind": "conversation", "id": "s1", "title": "Chat about focus", "why": ["linked on this ticket"], "score": 5},
+    {"kind": "change", "id": "c1", "title": "edit_file src/focus.rs", "why": ["made in a linked conversation"], "score": 4}]}}
+CFG["ticket_related"] = RELATED
 HASH = "&view=tickets"
 ROWS = "[...document.querySelectorAll('.tk-item')].map(r => r.dataset.key)"
 SHOW = {"in_progress": "KA-1", "in_review": "KA-2"}
@@ -142,6 +148,12 @@ async def checks(env, results, theme):
     await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
     await page.until("!!document.querySelector('aside.tk-detail')", "the detail pane")
     d = await page.js("(() => { const a = document.querySelector('aside.tk-detail'); return {head: a.querySelector('h3').textContent, project: a.querySelector('.tk-project').textContent, title: a.querySelector('#tk-title').value, state: a.querySelector('#tk-state').value, pri: a.querySelector('#tk-priority').value, assignee: a.querySelector('#tk-assignee').value, desc: a.querySelector('#tk-description').value, preview: a.querySelector('.tk-preview').textContent, done: a.querySelector('#tk-done').value, labels: [...a.querySelectorAll('.tk-chips .tk-label')].map(l => l.textContent.trim()), history: a.querySelectorAll('.tk-history li').length}; })()")
+    # --- related work (section 11): opening KA-1 asks for it, and each item shows its kind, title and why
+    await page.until("!!document.querySelector('.tk-related li')", "the related work")
+    rel = await page.js("[...document.querySelectorAll('.tk-related li')].map(l => l.dataset.kind + ':' + l.dataset.id + ':' + l.querySelector('.tk-why').textContent)")
+    results[f"{t}: the pane lists the related work, one item per match, with why"] = rel == ["ticket:KA-2:its child; shares words: overlay, focus, click", "run:run_1:this is the run's ticket", "conversation:s1:linked on this ticket", "change:c1:made in a linked conversation"]
+    results[f"{t}: a cut list says so in its heading"] = "not all shown" in await page.js("document.querySelector('.tk-related > span').textContent")
+    results[f"{t}: related work is read with a GET and never written"] = "GET /api/tickets/KA-1/related" in calls() and not any("related" in c and not c.startswith("GET") for c in calls())
     results[f"{t}: a click opens the detail pane with every field"] = d == {"head": "KA-1", "project": "kagent", "title": "Fix the overlay focus", "state": "in_progress", "pri": "high", "assignee": "owner", "desc": "The **overlay** loses focus.", "preview": "The overlay loses focus.", "done": "focus stays after a click", "labels": ["ui"], "history": 1}
     await page.shot(f"detail-{theme}")
     # a field saves on blur, one PUT

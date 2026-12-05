@@ -79,3 +79,6 @@
   .tk-main { padding: 12px; }
   .tk-detail { position: absolute; inset: 0; width: auto; border-left: 0; z-index: 3; }
 }
+.tk-related ul { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.tk-related li { padding: 3px 0; }
+.tk-why { color: var(--dim); font-size: 12px; }

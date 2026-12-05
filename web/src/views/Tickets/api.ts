@@ -38,6 +38,21 @@ export interface TProject {
   count: number;
 }
 
+export interface RelatedItem {
+  kind: "ticket" | "run" | "conversation" | "change";
+  id: string;
+  title: string;
+  state?: string;
+  why: string[];
+  score: number;
+}
+
+export interface RelatedWork {
+  key: string;
+  related: RelatedItem[];
+  truncated: boolean;
+}
+
 export interface Listing {
   projects: TProject[];
   tickets: Ticket[];
@@ -66,6 +81,7 @@ export const ticketsApi = {
   list: () => api.get<Listing>("/api/tickets"),
   create: (body: NewTicket) => api.post<Ticket>("/api/tickets", body),
   change: (key: string, body: Change) => api.put<Ticket>(`/api/tickets/${encodeURIComponent(key)}`, body),
+  related: (key: string) => api.get<RelatedWork>(`/api/tickets/${encodeURIComponent(key)}/related`),
   remove: (key: string) => api.del<void>(`/api/tickets/${encodeURIComponent(key)}`),
 };
 

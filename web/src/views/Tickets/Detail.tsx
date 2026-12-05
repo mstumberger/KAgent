@@ -7,6 +7,7 @@ import { errorMessage, type Change, type Link, type LinkKind, type Ticket, type 
 import TicketChanges from "./TicketChanges";
 import { PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL } from "./model";
 import Select from "../../settings/Select";
+import Related from "./Related";
 import TimeToday from "./TimeToday";
 
 interface Props {
@@ -112,6 +113,7 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
         <>
       <Text id="tk-title" label="Title" value={t.title} onSave={(title) => void save({ title })} />
       <TimeToday ticketKey={t.key} />
+      <Related ticketKey={t.key} stamp={t.updatedAt} />
       <div className="tk-grid">
         <label className="tk-field" htmlFor="tk-state">
           <span>State</span>

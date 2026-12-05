@@ -542,6 +542,10 @@ def tickets_route(method, path, body):
         t = ticket(f"{info['prefix']}-{n}", title, body.get("state", "todo"), project, **{k: v for k, v in body.items() if k in ("description", "priority", "labels", "doneWhen")})
         TICKETS["tickets"].append(t)
         return 201, t
+    m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/related", path)
+    if m and method == "GET":
+        CALLS.append(f"GET {path}")
+        return 200, CFG.get("ticket_related", {}).get(m.group(1), {"key": m.group(1), "related": [], "truncated": False})
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)", path)
     if m:
         t = next((x for x in TICKETS["tickets"] if x["key"] == m.group(1)), None)
