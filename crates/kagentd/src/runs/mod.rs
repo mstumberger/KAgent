@@ -129,6 +129,11 @@ impl Runs {
         // The scorecard of facts per role and model sits beside the runs, never inside a run's folder (workflows.md section 18.4).
         if let Some(data) = data_runs_parent {
             engine.set_scorecard(Arc::new(kagent_core::workflow::scorecard::Scorecard::new(data.join("scorecard.jsonl"))));
+            // Runs that ended before scorecards existed get a row once (workflows.md section 18.8).
+            let added = engine.backfill_scorecard();
+            if added > 0 {
+                tracing::info!("{added} scorecard row(s) made from older runs");
+            }
         }
         let n = engine.recover();
         if n > 0 {

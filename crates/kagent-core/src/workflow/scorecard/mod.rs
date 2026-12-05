@@ -5,7 +5,7 @@ mod row;
 mod store;
 
 pub use groups::{groups, table, workflows, Filter, Group, Mix, MIN_SAMPLES};
-pub use row::{rows_of, worker_word, ParkCount, Row};
+pub use row::{backfill_rows_of, rows_of, worker_word, ParkCount, Row};
 pub use store::{Scorecard, MAX_ROWS};
 
 #[cfg(test)]

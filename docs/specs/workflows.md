@@ -1187,8 +1187,7 @@ the page says so once, plainly.
 - **The store**: `<data>/scorecard.jsonl` (mode 0600, one JSON row per line, appended; a replaced row rewrites the file atomically), read at start.
   Beside the runs, **not inside a run's folder**: a run's folder removed by the owner leaves the rows (decision: the aggregate is the owner's record of
   what the models did; deleting a run does not make the model better or worse). No run can be deleted from KAgent today. A line that cannot be read is
-  skipped with a warning and the rest is used. Runs that ended before this version are **not read back**: their parks and stalls were not recorded,
-  so the scorecard starts with the first run that ends after the update (said on the page).
+  skipped with a warning and the rest is used. Runs that ended before this version are read back once, as marked rows (18.8).
 - **A cap of its own**: at most 20 000 rows (about 4 MB). Past it the oldest rows are dropped by the store (never by the sweep), `dropped` counts them
   and the page says "n older rows were dropped". **The growth sweep never opens it** (`footprint.md` section 7.2: the file is on the never-trimmed
   list, tested with every cap at its smallest). It is not a cache: the owner's record.
@@ -1224,6 +1223,24 @@ a dropped and a stopped one; a task with no usage reported = `null`); the planne
 (a worker whose report says "model: x"). Footprint: the file survives the sweep with every cap at its smallest. Daemon: the routes, Reset needs `confirm`,
 and per surface: no agent route, no tool, no MCP tool writes it and an agent token cannot reach the owner's routes. Web: the card, the filters, the
 greyed rows, Reset with a confirm, dark, light, 700 px.
+
+### 18.8 Runs that ended before scorecards existed (H5, the backfill)
+
+At the start of the daemon, once per data folder, the engine reads the stored runs and writes rows for every run that has reached a final state and
+has **no row yet** (`Engine::backfill_scorecard`, `Scorecard::backfill`). The rows hold what the stored run holds: the same fields as 18.1, counted by the
+same rules, except that a task takes part when a worker or a round is recorded (an old task has no attempts). A row made this way has `backfilled: true`
+and `unknown`: the JSON names of the fields the old run never recorded. The number in such a field is a placeholder: **no group adds it** (unknown is not
+zero) and the group's `backfilled` count says how many of its rows were made later; `workflow_status` says it in words. Always unknown: `limitParks`,
+`budgetParks`, `stalls`; with no attempts on the task also `attempts`, `retries`, `autoRetries`, `continuedOtherModel`; with no worker records also
+`firstPass`, `changesReceived` of the implementer. Usage that the run did not report stays `null`.
+
+- **Once**: a marker file `scorecard.backfilled` beside `scorecard.jsonl` is written after the first pass and stays after the owner's Reset, so a Reset is
+  never undone by the next start. Without the marker a run that already has a row (of any role) is left as it is: the pass is idempotent.
+- Backfilled rows are placed before the live ones, so the cap of 20 000 drops them first. Same file, same mode and the same atomic rewrite as any
+  replaced row.
+- Tests: an old-format run (its tasks without attempts, parks, models and automatic retries) gets rows that name what they cannot know; the groups
+  skip those fields and count the rows; a second pass writes nothing; a run that has rows or is still working gets none; the marker stops a second
+  pass and survives Reset (engine test with a stored run file).
 
 ## 19. A task's class picks its worker (H6, v0.0.3)
 
