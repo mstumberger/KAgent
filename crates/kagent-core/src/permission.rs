@@ -30,6 +30,9 @@ pub enum PermissionMode {
     Full,
 }
 
+/// The reason of a decision the allow list made, before the entry's id.
+pub const LISTED_REASON: &str = "matched the allowed command ";
+
 /// "Always allow" rule: tool name + prefix of the call's rule key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +81,8 @@ pub struct PermissionEngine {
     /// with the session's meta, as it does the session rules; the plan step of `evaluate`
     /// reads it, so no mode, rule or override gets past it.
     planning: RwLock<HashSet<String>>,
+    /// The allow list of commands of the shell tool (allow-list.md): set by the daemon from its store.
+    allow: crate::allowlist::AllowListState,
 }
 
 impl PermissionEngine {
@@ -88,7 +93,13 @@ impl PermissionEngine {
             rules: RwLock::new(rules),
             session_rules: RwLock::new(HashMap::new()),
             planning: RwLock::new(HashSet::new()),
+            allow: Default::default(),
         }
+    }
+
+    /// The allow list of commands (allow-list.md).
+    pub fn allow_list(&self) -> &crate::allowlist::AllowListState {
+        &self.allow
     }
 
     pub fn mode(&self) -> PermissionMode {
@@ -147,6 +158,13 @@ impl PermissionEngine {
     /// every mode, `full` included (voice-control.md section 4): `full` lets those through
     /// in chat only.
     pub fn evaluate_from(&self, session_id: &str, tool: &str, call: &CallAssessment, origin: Origin) -> Decision {
+        self.evaluate_listed(session_id, tool, call, origin, None)
+    }
+
+    /// `evaluate_from` for a shell call that matched the entry `listed` of the allow list (allow-list.md section 1): the
+    /// match turns an "ask" into "allow" after the deny override, read-only mode, plan mode, destructive and an outside
+    /// agent, and never for a privileged, root or always-ask call, nor from Telegram or an outside agent.
+    pub fn evaluate_listed(&self, session_id: &str, tool: &str, call: &CallAssessment, origin: Origin, listed: Option<&str>) -> Decision {
         let ovr = self.overrides.read().unwrap().get(tool).copied();
         if ovr == Some(ToolOverride::Deny) {
             return Decision::Deny { reason: format!("'{tool}' is set to deny in tool overrides") };
@@ -187,6 +205,11 @@ impl PermissionEngine {
         if origin.is_remote() && call.ask_first && !call.always_ask {
             return Decision::Ask { reason: if origin == Origin::Telegram { "from Telegram this call always asks" } else { "from voice this call always asks" }.into() };
         }
+        if let Some(id) = listed.filter(|_| tool == "shell" && matches!(origin, Origin::Chat | Origin::Voice)) {
+            if !call.privileged && !call.root_action && !call.always_ask && !call.destructive && ovr != Some(ToolOverride::Ask) {
+                return Decision::Allow { reason: format!("{LISTED_REASON}{id}") };
+            }
+        }
         if mode == PermissionMode::Full && !call.privileged && ovr != Some(ToolOverride::Ask) && !voice_asks {
             return Decision::Allow { reason: "full control".into() };
         }
@@ -204,7 +227,8 @@ impl PermissionEngine {
             Some(ToolOverride::Allow) => return Decision::Allow { reason: format!("'{tool}' is set to allow") },
             _ => {}
         }
-        let matched = self.rules.read().unwrap().iter().any(|r| r.tool == tool && call.rule_key.starts_with(&r.prefix))
+        // A remembered rule of the shell tool allows nothing since the allow list (allow-list.md section 7).
+        let matched = self.rules.read().unwrap().iter().any(|r| r.tool == tool && tool != "shell" && call.rule_key.starts_with(&r.prefix))
             || (!session_id.is_empty()
                 && self
                     .session_rules
@@ -229,49 +253,8 @@ impl PermissionEngine {
     }
 }
 
-/// Where a call comes from: the chat, voice (a live tool call, or a call inside a turn
-/// that was sent with `Via::Voice`), Telegram (a turn started by the owner's message there), or an outside agent
-/// (the MCP server).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Origin {
-    #[default]
-    Chat,
-    Voice,
-    /// The owner's words from a remote place (bots.md section 10): it is judged like `Voice`, a call that is
-    /// `always_ask` or destructive asks in every mode, and nothing it asks is remembered.
-    Telegram,
-    /// A coding agent outside KAgent, through `kagentd mcp`: every call that is not read-only asks, in every
-    /// mode, and no remembered rule satisfies it (tools.md, the per-call assessment).
-    Agent,
-}
-
-/// What the card of an outside agent's call starts with.
-pub const AGENT_SUMMARY_PREFIX: &str = "Outside agent (MCP): ";
-
-impl Origin {
-    /// The word of the audit record.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Chat => "chat",
-            Self::Voice => "voice",
-            Self::Telegram => "telegram",
-            Self::Agent => "agent",
-        }
-    }
-
-    pub fn of_via(via: crate::protocol::Via) -> Self {
-        match via {
-            crate::protocol::Via::Voice => Self::Voice,
-            crate::protocol::Via::Telegram => Self::Telegram,
-            _ => Self::Chat,
-        }
-    }
-
-    /// The owner speaks from a place that is not the desktop (voice, Telegram): what asks there asks every time.
-    pub fn is_remote(self) -> bool {
-        matches!(self, Self::Voice | Self::Telegram)
-    }
-}
+mod origin;
+pub use origin::{Origin, AGENT_SUMMARY_PREFIX};
 
 /// What a card is about: a tool call, or a plan to approve (plan mode, `plan_exit`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -445,3 +428,5 @@ impl PermissionBroker {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_listed;
