@@ -35,6 +35,7 @@ mod picker;
 pub mod project;
 pub mod project_rules;
 mod recording;
+mod root_calls;
 pub mod routes;
 mod spawn;
 mod tap;

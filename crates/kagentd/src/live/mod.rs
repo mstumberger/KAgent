@@ -363,6 +363,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 let _ = out.send(json!({"type": "interrupted"}));
                             }
                             ServerEvent::TurnComplete => {
+                                // A root action's question is answered in the first utterance after it, or it is void.
+                                voice_confirm.utterance_end();
+                                voice_cards.utterance_end(&st, &session);
                                 close_turn!();
                                 let _ = out.send(json!({"type": "turnComplete"}));
                                 // `settings set liveVoice` (voice-control.md section 2): the sentence that

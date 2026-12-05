@@ -26,21 +26,38 @@ pub struct PrivResponse {
     pub backup: Option<String>,
     pub code: Option<String>,
     pub message: Option<String>,
+    /// The answer of `info` (priv-ops.md section 6.7).
+    pub info: Option<Value>,
 }
 
 pub struct PrivClient {
     helper: PathBuf,
+    /// The last `info` answer and when (priv-ops.md section 6.7: asked at most every 30 s).
+    pub(crate) info_cache: std::sync::Mutex<Option<(std::time::Instant, super::privinfo::HelperState)>>,
+    /// Tests only: run the (fake) helper as it is, without sudo, and trust it without the root-owner check.
+    direct: bool,
 }
 
 impl PrivClient {
     /// `KAGENT_PRIV` overrides the helper path (tests, development builds).
     pub fn new() -> Self {
         let helper = std::env::var_os("KAGENT_PRIV").map(PathBuf::from).unwrap_or_else(|| DEFAULT_HELPER.into());
-        Self { helper }
+        Self { helper, direct: false, info_cache: Default::default() }
     }
 
     pub fn with_path(helper: impl Into<PathBuf>) -> Self {
-        Self { helper: helper.into() }
+        Self { helper: helper.into(), direct: false, info_cache: Default::default() }
+    }
+
+    /// A fake helper of a test: run as the test's user, never through sudo.
+    #[cfg(test)]
+    pub(crate) fn direct(helper: impl Into<PathBuf>) -> Self {
+        Self { helper: helper.into(), direct: true, info_cache: Default::default() }
+    }
+
+    /// A test's fake helper (run without sudo).
+    pub(crate) fn is_direct(&self) -> bool {
+        self.direct
     }
 
     pub fn helper(&self) -> &std::path::Path {
@@ -51,6 +68,9 @@ impl PrivClient {
     /// run something the user can modify).
     pub fn status(&self) -> &'static str {
         use std::os::unix::fs::MetadataExt;
+        if self.direct {
+            return if self.helper.is_file() { "installed" } else { "missing" };
+        }
         match std::fs::metadata(&self.helper) {
             Ok(m) if m.uid() == 0 && m.mode() & 0o022 == 0 => "installed",
             Ok(_) => "unsafe",
@@ -75,7 +95,7 @@ impl PrivClient {
         let mut big = ctx.clone();
         big.max_output_bytes = big.max_output_bytes.max(64 * 1024);
         let helper = self.helper.display().to_string();
-        let r = exec(&big, &[helper]).privileged(true).stdin(op.to_string()).run().await?;
+        let r = exec(&big, &[helper]).privileged(!self.direct).stdin(op.to_string()).run().await?;
         if r.timed_out {
             anyhow::bail!("root helper timed out");
         }
@@ -96,7 +116,8 @@ impl Default for PrivClient {
     }
 }
 
-fn record(ctx: &ToolContext, tool: &str, summary: &str, op: Value, privileged: bool, ok: bool, undo: Option<Value>, before: Option<String>, after: Option<String>) -> anyhow::Result<Option<Change>> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record(ctx: &ToolContext, tool: &str, summary: &str, op: Value, privileged: bool, ok: bool, undo: Option<Value>, before: Option<String>, after: Option<String>) -> anyhow::Result<Option<Change>> {
     let Some(services) = ctx.services.as_deref() else { return Ok(None) };
     let change = Change {
         id: ChangeJournal::new_id(),

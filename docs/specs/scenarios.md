@@ -1569,3 +1569,47 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    what is on the screen or in KAgent's page instead of the old "content used in another conversation".
 7. The owner (not verified by the agent: no real provider): in a conversation with no project and a cloud Brain, ask "what did we decide in the acme chat"
    and see that nothing of acme comes back.
+
+## U1 System update and upgrade through the root helper (priv-ops.md section 6)
+
+Automatic (no root, fake helper and fake package managers; outputs written from documentation, not recorded):
+1. `kagent-priv` `tests/upgrade.rs`: the exact argv per backend for update, simulation and upgrade; every other shape refused
+   before anything runs; the simulation first; `would_remove`, `busy`, `locked`, the time limit with the repair sentence; the
+   phases, Stop before installing and not after; `info`; a real child with exactly the fixed environment; the limit kills the group.
+2. `kagent-core` `tools/root_tests.rs`: the `package` tool asks the helper for the simulation and nothing else, the card lists the
+   packages with security marked, held back and the lists' age; the run sends `{"op":"package_upgrade","securityOnly":false}` and
+   nothing else; progress reaches the conversation; the journal records it; one package call at a time; the matrix of who confirms.
+3. `scripts/test-root-web.py`: the upgrade card, the progress with Stop only while downloading, the escaped package output.
+
+The owner's (not verified by the agent: no root was used and no package manager was run):
+4. After reinstalling the helper (`IMPLEMENTATION.md` section G): Settings -> General -> Root shows the helper with API 2.
+5. In the chat: "update the system". KAgent calls `package update`, the card says it refreshes the lists; then `package upgrade`:
+   the card lists the packages (security marked, held back, the download size). Allow: the progress shows in the chat, Stop is
+   there while it downloads and "installing: cannot be stopped safely" after; the result says what was upgraded, held back, how many
+   updates still wait and whether a reboot is needed; "is the system healthy" counts the new state.
+6. By voice in mode `full`: "update the system" is asked out loud ("upgrade N packages, M of them security updates") and runs after
+   "confirm"; a bare "yes", or "confirm" after another sentence, does not run it. In mode `ask` the card waits for a click.
+7. With another apt running (Software Updater): the answer says the lock is held and nothing is retried.
+
+## U2 The root shell (priv-ops.md section 7)
+
+Automatic: `kagent-core` `tools/root_shell_tests.rs` (off: refused before any card with the typed tools and the Settings path; on:
+the card with the exact command, the command sent as one string, journaled; Telegram and outside agents refused; an older helper:
+reinstall), `permission/root.rs` (the broker allows a root card only by a click, or by voice where the card says so).
+
+The owner's:
+1. With the switch off: ask for something with `sudo: true` (for example "run apt-get clean as root"): the answer names the typed
+   tools and Settings -> General -> Root, and no card appears.
+2. Switch it on with the printed command; Settings -> General -> Root shows "on". The same request shows a card with the exact
+   command and "runs as ROOT"; `rm` in it adds "looks destructive"; after Allow it runs as root (`id -u` answers 0).
+3. Switch it off again with the printed command.
+
+Security review (2026-12-05), automatic: a live root shell card is click only and a spoken confirm does not answer it
+(`root_shell_tests.rs`); a root yes is void after later speech and the repeated call after 30 s is asked again; "yes upgrade"
+does not answer a root card (`confirm.rs`, `approve.rs`); a command with CR, LF, tab, ESC, a bidi override or a zero-width
+character is refused before any card, in the call and by the helper, and `shell_root` has no dry run (`kagent-priv`
+`tests/upgrade.rs`); pacman upgrade is `unsupported` with the owner's command; the time limit and Stop hold while a child prints
+without pause; the reinstall commands start with the `git status` check.
+
+The owner's: 4. In a live voice session in `full`, ask for a root shell command: the card appears, KAgent says it is on the
+screen, and "confirm" does not run it; a click does. 5. Ask for an upgrade by voice: the card is on the screen before the question.

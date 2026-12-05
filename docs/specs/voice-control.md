@@ -94,6 +94,29 @@ turn sent with `Via::Voice` (the Brain turn of `routed` and `auto`).
   only terminal without a question), `settings set`, and the calendar changes
   (`calendar.md`).
 
+### Root actions by voice (U1, U2; `priv-ops.md` section 8)
+
+- An update, an upgrade and a root shell command are root actions. From voice they are
+  confirmed by the spoken question only in permission mode `full`; in every other mode
+  the card appears and only a click answers it (the voice cannot).
+- The question says what will run: "I want to do this: upgrade 12 packages, 3 of them
+  security updates (apt). Say confirm to go ahead, or no." / "I want to do this: as
+  ROOT: <the command>. ..." A root shell command too long or not sayable word for word
+  (over 100 characters or 16 words, or any character but letters, digits, spaces and
+  `- _ . / = : , + @`) is not asked out loud: its card appears.
+- The yes is "confirm" or "approve" (a bare "yes", and "yes" with the action's word, do
+  not count), within 30 s of the card, for the one root card waiting (two root cards:
+  answer on the screen), and in a live session not after another utterance in between:
+  the question is void and the model's next call asks again. A yes followed by another
+  utterance before the model's repeated call is void too; the repeated call must come
+  within 30 s of the question.
+- The card appears before the question, so the screen shows what the yes approves.
+- A root shell command is never confirmed by voice in a LIVE session, where the model
+  speaks the question (it could say something other than the command): it is a card and a
+  click, and the model is told to say "it is on the screen, click to approve". In
+  pipeline voice KAgent's own text to speech reads the exact command from the card, and
+  "confirm" answers it (`priv-ops.md` section 8).
+
 ## 5. The owner's name
 
 - `persona.address` empty means KAgent does not know the owner's name.

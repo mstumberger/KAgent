@@ -11,6 +11,7 @@ import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
 import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
+import { onToolProgress } from "./rootProgress";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
 
 const set = patch;
@@ -82,6 +83,9 @@ export function handleEvent(ev: AgentEvent) {
       void refreshState();
       break;
     }
+    case "toolProgress":
+      onToolProgress(ev);
+      break;
     case "approvalResolved": {
       set({ approvals: getStore().approvals.filter((a) => a.requestId !== ev.requestId) });
       void refreshState();

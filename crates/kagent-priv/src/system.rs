@@ -20,6 +20,37 @@ impl RunOutput {
     }
 }
 
+/// The whole environment of every child (priv-ops.md section 1): nothing of the daemon's
+/// environment reaches a command the helper runs.
+pub const CHILD_ENV: &[(&str, &str)] = &[
+    ("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
+    ("LC_ALL", "C.UTF-8"),
+    ("DEBIAN_FRONTEND", "noninteractive"),
+    ("APT_LISTCHANGES_FRONTEND", "none"),
+    ("NEEDRESTART_MODE", "l"),
+    ("UCF_FORCE_CONFOLD", "1"),
+];
+
+/// Asked to stop by `package_stop` (priv-ops.md section 6.6); the running helper looks for it.
+pub const STOP_FLAG: &str = "/run/kagent-priv/stop";
+
+/// What a watcher of a running child wants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flow {
+    Go,
+    /// Stop the child's process group (`TERM`): only while that is safe.
+    Stop,
+}
+
+/// Watches the lines of a child as they come (`System::run_lines`).
+pub trait Watch {
+    fn line(&mut self, line: &str) -> Flow;
+    /// The owner asked to stop: `Stop` when it is safe now, `Go` to go on.
+    fn stop_requested(&mut self) -> Flow;
+    /// Progress lines to write to stdout now.
+    fn drain(&mut self) -> Vec<String>;
+}
+
 pub trait System {
     fn read(&self, path: &Path) -> Option<String>;
     fn exists(&self, path: &Path) -> bool;
@@ -33,11 +64,33 @@ pub trait System {
     /// Home directory of the user who invoked sudo/pkexec.
     fn caller_home(&self) -> Option<PathBuf>;
     fn now_stamp(&self) -> String;
+    /// Run `argv` in its own process group with stdin closed, giving each line of its
+    /// output to `w` as it comes. The default (fakes) runs it to the end first.
+    fn run_lines(&mut self, argv: &[String], timeout: Duration, w: &mut dyn Watch) -> RunOutput {
+        let mut out = self.run(argv, timeout);
+        for l in out.stdout.clone().lines().chain(out.stderr.clone().lines()) {
+            let flow = w.line(l);
+            for p in w.drain() {
+                self.emit(&p);
+            }
+            if flow == Flow::Stop {
+                out.exit = None;
+                break;
+            }
+        }
+        out
+    }
+    /// One progress line to the daemon (stdout), before the response line.
+    fn emit(&mut self, _line: &str) {}
+    /// This helper's own process id.
+    fn pid(&self) -> u32 {
+        std::process::id()
+    }
 }
 
-const OUTPUT_CAP: usize = 64 * 1024;
+pub(crate) const OUTPUT_CAP: usize = 64 * 1024;
 
-fn cap_tail(bytes: Vec<u8>) -> String {
+pub(crate) fn cap_tail(bytes: Vec<u8>) -> String {
     let start = bytes.len().saturating_sub(OUTPUT_CAP);
     String::from_utf8_lossy(&bytes[start..]).into_owned()
 }
@@ -89,12 +142,7 @@ impl System for RealSystem {
     }
     fn run(&mut self, argv: &[String], timeout: Duration) -> RunOutput {
         let mut cmd = Command::new(&argv[0]);
-        cmd.args(&argv[1..])
-            .env_clear()
-            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
-            .env("LC_ALL", "C.UTF-8")
-            .env("DEBIAN_FRONTEND", "noninteractive")
-            .stdin(Stdio::null())
+        cmd.args(&argv[1..]).env_clear().envs(CHILD_ENV.iter().copied()).stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = match cmd.spawn() {
@@ -145,6 +193,16 @@ impl System for RealSystem {
             let f: Vec<&str> = l.split(':').collect();
             (f.len() >= 7 && f[2] == uid).then(|| PathBuf::from(f[5]))
         })
+    }
+    fn run_lines(&mut self, argv: &[String], timeout: Duration, w: &mut dyn Watch) -> RunOutput {
+        crate::stream::run_lines(argv, timeout, w, Path::new(STOP_FLAG))
+    }
+    fn emit(&mut self, line: &str) {
+        use std::io::Write;
+        // The daemon may be gone: a lost line never stops the run.
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
     }
     fn now_stamp(&self) -> String {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

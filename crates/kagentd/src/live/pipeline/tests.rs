@@ -95,6 +95,8 @@ fn card(summary: &str, destructive: bool) -> ApprovalRequest {
     ApprovalRequest {
         request_id: "r1".into(), session_id: "s1".into(), call_id: "c1".into(), tool: "system_power".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: summary.into(),
         reason: String::new(), risk: Risk::High, privileged: destructive, destructive, can_remember: false, rule_key: String::new(), preview: None, agent: None,
+        root_action: false,
+        voice_ok: false,
     }
 }
 

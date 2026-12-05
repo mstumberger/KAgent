@@ -57,7 +57,7 @@ export const SECTIONS: Section[] = [
     title: "General",
     group: "Basics",
     description: "Who KAgent is to you, how it starts, and how it may act as root.",
-    keywords: ["persona", "name", "language", "startup", "greeting", "widget", "root helper", "privilege", "sudo"],
+    keywords: ["persona", "name", "language", "startup", "greeting", "widget", "root helper", "privilege", "sudo", "root shell", "system update", "upgrade"],
     icon: "sliders",
     component: General,
   },

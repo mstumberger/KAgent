@@ -9,6 +9,7 @@ export type AgentEvent =
   | { type: "toolCallFinished"; sessionId: string; turnId: string; callId: string; name: string; status: string; output: string; durationMs: number }
   | { type: "approvalRequested"; requestId: string; sessionId: string; tool: string; summary: string; risk: string; reason: string; canRemember: boolean; privileged: boolean }
   | { type: "approvalResolved"; requestId: string; decision: string }
+  | { type: "toolProgress"; sessionId: string; callId: string; text: string; phase: string; stoppable: boolean }
   | { type: "turnFinished"; sessionId: string; turnId: string; status: string; error?: string; usage: { inputTokens: number; outputTokens: number } }
   | { type: "sessionUpdated"; sessionId: string; title: string }
   | { type: "settingsChanged"; settings: unknown }

@@ -16,6 +16,10 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         ask_first: false,
         remote_asks: false,
         ask_reason: None,
+        root_action: false,
+        unsayable: false,
+        kagent_says: false,
+        timeout_ms: None,
     }
 }
 
@@ -124,6 +128,8 @@ async fn broker_resolves_and_cancels() {
         can_remember: true,
         rule_key: String::new(),
         preview: None, agent: None,
+        root_action: false,
+        voice_ok: false,
     };
     let b2 = broker.clone();
     let waiter = tokio::spawn({

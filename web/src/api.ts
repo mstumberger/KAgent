@@ -405,6 +405,10 @@ export interface ApprovalRequest {
   ruleKey: string;
   /** An outside agent asks (agent-integration.md section 5): its token's name, and its own words (untrusted: plain text only). */
   agent?: { name: string; reason: string; tokenId?: string; proposalId?: string };
+  /** An update, upgrade or root shell command (priv-ops.md section 8): never remembered, answered by a click (by voice only when `voiceOk`). */
+  rootAction?: boolean;
+  voiceOk?: boolean;
+  destructive?: boolean;
 }
 
 export interface StateView {
