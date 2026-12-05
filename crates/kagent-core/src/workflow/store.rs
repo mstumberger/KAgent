@@ -96,6 +96,8 @@ mod tests {
             schedule: None,
             report: String::new(),
             parked_until: None,
+            planner_park: None,
+            planner_parks: 0,
             base: None,
             stack: Vec::new(),
             conflicts: Default::default(),

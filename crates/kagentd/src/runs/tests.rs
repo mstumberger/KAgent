@@ -201,6 +201,8 @@ pub(super) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         schedule: None,
         report: String::new(),
         parked_until: None,
+        planner_park: None,
+        planner_parks: 0,
         base: None,
         stack: vec![],
         conflicts: Default::default(),

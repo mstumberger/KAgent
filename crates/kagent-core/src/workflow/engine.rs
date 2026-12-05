@@ -396,6 +396,8 @@ impl Engine {
             schedule: req.schedule.filter(|s| !s.is_empty()),
             report: String::new(),
             parked_until: None,
+            planner_park: None,
+            planner_parks: 0,
             base: candidate.as_ref().map(|c| c.base.clone()),
             stack: Vec::new(),
             conflicts: Default::default(),
