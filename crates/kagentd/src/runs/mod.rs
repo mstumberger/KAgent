@@ -3,6 +3,7 @@
 
 pub mod budget;
 pub mod checks;
+pub mod comments;
 pub mod compare;
 pub mod defs;
 pub mod http;
@@ -15,6 +16,8 @@ pub mod tickets;
 mod budget_tests;
 #[cfg(test)]
 mod checks_tests;
+#[cfg(test)]
+mod comments_tests;
 #[cfg(test)]
 mod class_tests;
 #[cfg(test)]
