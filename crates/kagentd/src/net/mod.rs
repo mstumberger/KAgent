@@ -154,7 +154,7 @@ impl Net {
                 }
             }
         }
-        if let Ok(list) = self.router.get("/ip/firewall/address-list?list=scanners").await {
+        if let Ok(list) = self.router.get_where("/ip/firewall/address-list", &[("list", "scanners")]).await {
             for e in list.as_array().into_iter().flatten() {
                 let addr = e.get("address").and_then(Value::as_str).unwrap_or("").to_string();
                 if !addr.is_empty() && seen_scanners.insert(addr.clone()) && !first {

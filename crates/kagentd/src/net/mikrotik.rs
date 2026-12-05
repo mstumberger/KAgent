@@ -1,11 +1,12 @@
 //! MikroTik RouterOS v7 REST client (`https://<router>/rest/...`). Self-signed router
 //! certificates are accepted only when their SHA-256 matches the pinned fingerprint
-//! (trust on first use: the owner's "connect" call pins it).
+//! (trust on first use: the owner's "connect" call pins it). Writes go through ONE function with an allowlist
+//! (docs/specs/network-guard.md section 6): a `write` user can change anything on the router, so KAgent limits itself.
 
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -24,6 +25,43 @@ pub struct Router {
     pub cfg: Mutex<RouterConfig>,
     pass: Mutex<String>,
     http: reqwest::Client,
+    /// Tests talk to a fake router over plain HTTP on loopback; the daemon never writes over HTTP (S-19).
+    #[cfg(test)]
+    pub plain_http_writes: std::sync::atomic::AtomicBool,
+}
+
+/// The address lists KAgent may write (S-16, O13).
+pub const KAGENT_LISTS: [&str; 3] = ["kagent-block", "kagent-quarantine", "kagent-lockdown"];
+
+/// A router `.id` as the router gives it: `*` and hex digits.
+pub fn valid_id(id: &str) -> bool {
+    id.len() >= 2 && id.len() <= 17 && id.starts_with('*') && id[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The write allowlist (S-16): PUT an entry into a KAgent list, DELETE an entry by the router's id. Nothing else, ever (the sniffer's
+/// three POSTs come with N9).
+pub fn allowed_write(method: &str, path: &str, body: &Value) -> Result<(), String> {
+    match method {
+        "PUT" if path == "/ip/firewall/address-list" => {
+            let Some(obj) = body.as_object() else { return Err("an address-list entry is a JSON object".into()) };
+            if let Some(k) = obj.keys().find(|k| !["list", "address", "timeout", "comment"].contains(&k.as_str())) {
+                return Err(format!("the field '{k}' is not written to the router"));
+            }
+            let list = obj.get("list").and_then(Value::as_str).unwrap_or("");
+            if !KAGENT_LISTS.contains(&list) {
+                return Err(format!("only KAgent's lists are written, not '{list}'"));
+            }
+            if obj.get("timeout").and_then(Value::as_str).is_none_or(str::is_empty) {
+                return Err("an entry without a timeout would be permanent".into());
+            }
+            Ok(())
+        }
+        "DELETE" => match path.strip_prefix("/ip/firewall/address-list/") {
+            Some(id) if valid_id(id) => Ok(()),
+            _ => Err(format!("DELETE {path} is not allowed")),
+        },
+        _ => Err(format!("{method} {path} is not allowed: KAgent writes only its own address-list entries")),
+    }
 }
 
 pub fn fingerprint(der: &[u8]) -> String {
@@ -38,7 +76,13 @@ impl Router {
             .timeout(Duration::from_secs(10))
             .build()
             .expect("http client");
-        Self { cfg: Mutex::new(cfg), pass: Mutex::new(pass), http }
+        Self {
+            cfg: Mutex::new(cfg),
+            pass: Mutex::new(pass),
+            http,
+            #[cfg(test)]
+            plain_http_writes: Default::default(),
+        }
     }
 
     pub fn configured(&self) -> bool {
@@ -77,7 +121,30 @@ impl Router {
         Ok(())
     }
 
+    /// The router's text with the password and the Basic credential taken out (S-18), cleaned and cut at 300 characters.
+    pub fn scrub(&self, text: &str) -> String {
+        use base64::Engine;
+        let pass = self.pass.lock().unwrap().clone();
+        let user = self.cfg.lock().unwrap().user.clone();
+        let mut out = text.to_string();
+        if !pass.is_empty() {
+            if pass.chars().count() < 3 {
+                return "router error (details hidden)".into();
+            }
+            let basic = format!("{user}:{pass}");
+            for secret in [base64::engine::general_purpose::STANDARD.encode(&basic), basic, pass] {
+                out = out.replace(&secret, "<redacted>");
+            }
+        }
+        let out = kagent_core::secrets::scrub(&out);
+        super::guard::clean::line(&out, 300)
+    }
+
     async fn send(&self, req: reqwest::RequestBuilder) -> anyhow::Result<Value> {
+        self.send_raw(req).await.map_err(|e| anyhow::anyhow!(self.scrub(&format!("{e:#}"))))
+    }
+
+    async fn send_raw(&self, req: reqwest::RequestBuilder) -> anyhow::Result<Value> {
         if !self.configured() {
             anyhow::bail!("MikroTik router not configured (Settings -> Network)");
         }
@@ -92,30 +159,45 @@ impl Router {
         Ok(body)
     }
 
+    /// A read of a fixed path. Values go through `get_where`, never into the path (S-17).
     pub async fn get(&self, path: &str) -> anyhow::Result<Value> {
+        if !path.chars().all(|c| c.is_ascii_alphanumeric() || "/-".contains(c)) {
+            anyhow::bail!("a router path is fixed text; values go through get_where");
+        }
         self.send(self.http.get(self.url(path))).await
     }
-    pub async fn put(&self, path: &str, body: Value) -> anyhow::Result<Value> {
-        self.send(self.http.put(self.url(path)).json(&body)).await
-    }
-    pub async fn delete(&self, path: &str) -> anyhow::Result<Value> {
-        self.send(self.http.delete(self.url(path))).await
-    }
 
-    pub async fn block(&self, address: &str, timeout: &str, comment: &str) -> anyhow::Result<Value> {
-        self.put("/ip/firewall/address-list", json!({"list": "kagent-block", "address": address, "timeout": timeout, "comment": comment})).await
-    }
-
-    pub async fn unblock(&self, address: &str) -> anyhow::Result<usize> {
-        let entries = self.get(&format!("/ip/firewall/address-list?list=kagent-block&address={address}")).await?;
-        let mut n = 0;
-        for e in entries.as_array().into_iter().flatten() {
-            if let Some(id) = e.get(".id").and_then(Value::as_str) {
-                self.delete(&format!("/ip/firewall/address-list/{id}")).await?;
-                n += 1;
-            }
+    /// A read with query values, percent-encoded by the HTTP client (S-17).
+    pub async fn get_where(&self, path: &str, query: &[(&str, &str)]) -> anyhow::Result<Value> {
+        if !path.chars().all(|c| c.is_ascii_alphanumeric() || "/-".contains(c)) {
+            anyhow::bail!("a router path is fixed text");
         }
-        Ok(n)
+        self.send(self.http.get(self.url(path)).query(query)).await
+    }
+
+    /// Writes need HTTPS (S-19): over plain HTTP the password and the change could be read or altered on the way.
+    pub fn writes_allowed(&self) -> Result<(), String> {
+        #[cfg(test)]
+        if self.plain_http_writes.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
+        if self.cfg.lock().unwrap().https {
+            Ok(())
+        } else {
+            Err("writes to the router need HTTPS (www-ssl with a certificate, Settings -> Network); reading over HTTP still works. Nothing was sent".into())
+        }
+    }
+
+    /// The ONE way to change the router: the allowlist and HTTPS are checked before any request.
+    pub async fn write(&self, method: &str, path: &str, body: Value) -> anyhow::Result<Value> {
+        allowed_write(method, path, &body).map_err(anyhow::Error::msg)?;
+        self.writes_allowed().map_err(anyhow::Error::msg)?;
+        let url = self.url(path);
+        let req = match method {
+            "PUT" => self.http.put(url).json(&body),
+            _ => self.http.delete(url),
+        };
+        self.send(req).await
     }
 }
 
@@ -159,6 +241,8 @@ pub fn login_success(msg: &str) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]

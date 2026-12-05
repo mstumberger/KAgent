@@ -18,7 +18,7 @@ pub const FAKE_PASSWORD: &str = "fake-Router-PW-7f3k";
 pub struct Rig {
     pub fake: Fake,
     pub net: Arc<Net>,
-    pub _dir: tempfile::TempDir,
+    pub dir: tempfile::TempDir,
 }
 
 pub async fn rig(enabled: bool) -> Rig {
@@ -30,11 +30,24 @@ pub async fn rig(enabled: bool) -> Rig {
     let cfg = RouterConfig { host: fake.addr.to_string(), user: "kagent-rw".into(), ..Default::default() };
     let net = Net::new(cfg, dir.path(), dir.path(), alerts);
     net.guard.set_config(BlockingConfig { enabled, ..Default::default() });
+    net.router.plain_http_writes.store(true, std::sync::atomic::Ordering::SeqCst);
+    let journal = Arc::new(kagent_core::journal::ChangeJournal::new(dir.path().join("changes")).unwrap());
+    let audit = Arc::new(kagent_core::audit::AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
+    net.guard.attach(journal, audit);
     *net.guard.local.lock().unwrap() = Some((vec!["192.0.2.10".parse().unwrap()], vec!["203.0.113.60".parse().unwrap()]));
-    Rig { fake, net, _dir: dir }
+    Rig { fake, net, dir }
 }
 
 impl Rig {
+    /// Everything KAgent wrote to disk about the router changes: the journal's files and the audit log.
+    pub fn written(&self) -> String {
+        let mut out = std::fs::read_to_string(self.dir.path().join("audit.jsonl")).unwrap_or_default();
+        for e in std::fs::read_dir(self.dir.path().join("changes")).into_iter().flatten().flatten() {
+            out.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
+        }
+        out
+    }
+
     pub async fn call(&self, name: &str, input: Value) -> ToolOutput {
         let tool = crate::net::tools::all(self.net.clone()).into_iter().find(|t| t.contract().name == name).unwrap();
         tool.call(input, ToolContext::standalone(Duration::from_secs(30), 64 * 1024)).await.unwrap()
