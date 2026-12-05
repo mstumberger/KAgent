@@ -29,8 +29,8 @@ pub async fn rig(enabled: bool) -> Rig {
     let alerts = crate::watch::AlertManager::new(dir.path().join("alerts.json"), events, None, false);
     let cfg = RouterConfig { host: fake.addr.to_string(), user: "kagent-rw".into(), ..Default::default() };
     let net = Net::new(cfg, dir.path(), dir.path(), alerts);
-    net.guard.set_config(BlockingConfig { enabled, ..Default::default() });
-    net.router.plain_http_writes.store(true, std::sync::atomic::Ordering::SeqCst);
+    net.set_blocking(BlockingConfig { enabled, ..Default::default() });
+    net.router.test_plain_http.store(true, std::sync::atomic::Ordering::SeqCst);
     let journal = Arc::new(kagent_core::journal::ChangeJournal::new(dir.path().join("changes")).unwrap());
     let audit = Arc::new(kagent_core::audit::AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
     net.guard.attach(journal, audit);

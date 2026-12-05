@@ -130,7 +130,9 @@ Router access:
   they are (facts B.1). (N1)
 - **S-18** The router password never reaches a model, a log line, a tool result, the live context, an alert, an error or test output;
   the router's error bodies are cut and scrubbed before they are shown (section 6.4). (N1)
-- **S-19** TLS stays pinned; writes are refused over plain HTTP (`mikrotik.https: false`): reading over HTTP stays possible. (N1)
+- **S-19** TLS is pinned and the pin is checked inside the handshake, before any request; writes are refused over plain HTTP
+  (`mikrotik.https: false`) and while no certificate is pinned; once blocking is switched on, every request over plain HTTP is refused,
+  reads too (they carry the same password). (N1, review fix A)
 
 Untrusted data:
 - **S-20** Privacy and retention: no payload stored. Kept: 5-minute flow aggregates (14 days), DNS names per remote address (7 days),
@@ -223,7 +225,7 @@ Block:
 1. Kill switch (S-07). Off: refused, nothing sent. The answer: `refused: blocking at the router is switched off (netguard.blocking.enabled
    is false). Only the owner switches it on, in Settings (settings.json or PUT /api/settings; the switch on the Network page comes with
    stage N6); the agent cannot change this setting. Nothing was sent to the router.`
-2. HTTPS (S-19): with `mikrotik.https` false, refused ("writes to the router need HTTPS (www-ssl); reading over HTTP still works").
+2. HTTPS and a pinned certificate (S-19): with `mikrotik.https` false, or no fingerprint pinned yet, refused before any request.
 3. Target parse, built-in never-block set, prefix limit (sections 4.1 to 4.3).
 4. Expiry (S-05, section 5.2).
 5. Caps (S-06), counted from the registry: active entries (`ended` empty and `expires` in the future), blocks created in the last 60 s and
@@ -287,8 +289,16 @@ Query values are percent-encoded by the HTTP client (`get_where`); keys and path
 
 ### 6.3 TLS and HTTP (S-19)
 
-The pin of the certificate is unchanged (trust on first use, then a changed fingerprint is refused). With `https: false` every write is
-refused; reads work.
+- The router's certificate is self-signed, so the client trusts no certificate authority: a custom rustls verifier (`net/pin.rs`)
+  compares the SHA-256 of the leaf with the pinned fingerprint INSIDE the TLS handshake and checks the handshake signature with that
+  certificate's key. A different certificate ends the handshake: no request line, no Basic credential and no body is sent to it.
+- Nothing pinned yet: a READ accepts the leaf and pins it (trust on first use; the owner's "connect" in Settings -> Network is that
+  read). A WRITE is refused until a certificate is pinned.
+- A change of the router configuration rebuilds the HTTP client, so no pooled connection outlives the pin it was checked against.
+- `https: false`: every write is refused. Reads work while blocking is off; once `netguard.blocking.enabled` is on, every request over
+  plain HTTP is refused.
+- A successful answer must be JSON (an empty body is read as nothing, for a DELETE); anything else is an error, never "empty".
+- Tests: a self-signed fake router over real TLS on loopback (certificates made for the tests only) records what reached it.
 
 ### 6.4 The password (S-18, G7)
 
