@@ -5235,3 +5235,43 @@ approved (a dead end since the first commit), and the helper had no update or up
   (`setup_oneliner`) installs a binary already built and is unchanged.
 - **Risks 2 and 5** are documented in `priv-ops.md` 8.1: a program running as the owner can click a card (with the root shell on,
   one such click is root), and the dnf simulation runs as root and may refresh the lists before the click.
+
+### Session 2026-12-05, evening (v0.0.3: the allow list of commands; U3 of `plans/root-updates-allow-list.md`; `specs/allow-list.md`)
+
+Security work. Eight commits on `v0.0.3` (the first fixes a test that failed while the owner's KAgent browser window was open).
+
+- **Where the match sits**: `PermissionEngine::evaluate_listed` turns "ask" into "allow" for a shell call that matched an entry,
+  after the deny override, read-only mode, plan mode, destructive and an outside agent, and never for a privileged, root or
+  always-ask call or an `ask` override. Only `Origin::Chat` and `Origin::Voice`, and not in a session of a task, Telegram, a
+  workflow or a subagent (the test of root actions: `agent/listed.rs`). Before U3 a two-word shell rule also let a task or a
+  subagent run that command in mode `ask`; now it asks there (stricter, on purpose).
+- **Matching on the parsed command**: `safety::simple_argv` uses the existing lexer and refuses any of
+  `; & | < > ( ) $ \` \ # * ? [ ] { } ~`, new lines and hidden characters anywhere, even quoted, and anything the lexer finds odd.
+  Five pattern kinds (literal, one of, integer, path under a folder, simple name), no free regex; a non-literal pattern never
+  matches an argument that starts with `-`.
+- **PATH shadowing**: a bare name is resolved in the fixed path `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+  never `$PATH`; the resolved file and every folder above it must be owned by root and not writable by others; the resolved path
+  is stored. A matched call does not go through `bash -c`: the shell tool runs the stored program with the parsed arguments
+  (handed over in the task-local `allowlist::LISTED`, which a model cannot set). Tested with a planted program first in `$PATH`.
+- **The same file under another name**: this machine's `/usr/bin/rm` is `gnurm` and `ls` is a hard link of a multi-call binary;
+  a program is refused when its resolved path is the resolved path of any refused or destructive name (`refuse::file_refusal`),
+  and the detectors run on the typed name and the resolved one.
+- **At add time** every combination of the `oneOf` values (at most 4096, else refused) goes through `destructive_reason` and the
+  token guard; at match time the whole command text does again. The list of refused programs (classes A to D2) and options
+  (class E) is in the spec with the reason for each.
+- **The card's Always** on a shell call makes the narrowest entry (the exact command, every argument literal) through the store,
+  only on `ApprovalVia::Click`; by voice it counts as once. The card offers Always (and This session) for a shell call only when
+  such an entry can be made. A shell rule in `settings.rules` allows nothing any more; "This session" keeps its two-word rule
+  (memory only).
+- **Storage**: `<config>/allow-list.json` (separate from the settings, so neither `PUT /api/settings` nor the `settings` tool
+  reaches it) and the backup `<config>/allow-list-rules-backup.json`, both protected files (`hooks/protect.rs`). The daemon checks
+  every entry again on load; one that fails stays in the file, is shown with the reason and never matches. Routes under `/api`
+  behind the owner's bearer (an agent token: 403).
+- **Carry-over**: once, at the first start; a shell rule's prefix becomes exactly its words (literals, no trailing list), or is
+  listed as not carried over with the reason; every shell rule leaves `settings.rules`; other tools' rules stay.
+- **Literal values** take no spaces or quotes (the spec's table said "printable"; a value is one plain word): a command with a
+  quoted argument holding a space cannot be made an entry, and its card offers no Always.
+- **Not verified**: with the owner's real settings (his old rules and their conversion), on another distribution's `/usr/bin`
+  layout, by voice on a real session, the UI against the owner's daemon. The working folder of a matched call is free; a
+  program that reads its own configuration from it (git) can be made to run something by a file the agent wrote (spec section
+  11).

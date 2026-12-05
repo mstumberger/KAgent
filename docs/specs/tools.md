@@ -268,6 +268,13 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   flatpak(only list|info) docker(only ps|images|inspect|logs) podman(same) wpctl(only status|inspect)
   nmcli(only dev status|dev wifi list|con show|general) bluetoothctl(only devices|info|show)`.
 - Otherwise MUT, risk medium; rule_key = first two words of the command.
+- The allow list (`allow-list.md`, U3): a call that matches one of the owner's entries (one program
+  plus anchored argument patterns, matched on the parsed command) runs without a card in the
+  owner's chat and from voice, directly by the entry's absolute program (no `bash -c`); never for a
+  destructive, privileged, `sudo: true` or `background: true` call, never in `read-only` mode for a
+  command that is not read-only, never from Telegram, tasks, workflows, subagents or outside agents.
+  The card's Always makes the narrowest entry (the exact command); a two-word rule of the shell tool
+  in `settings.rules` allows nothing any more.
 - Asks in every mode, never rememberable (the destructive gate, `token-guard.md`): a
   command that names one of KAgent's credential files (`<config>/token`, the `*.secret`
   files: as an argument, inside `$(...)` or backticks, after a `cd`, through a wildcard),

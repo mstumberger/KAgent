@@ -67,6 +67,32 @@ pub fn hidden_reason(cmd: &str) -> Option<String> {
     cmd.chars().find(|c| hidden_char(*c)).map(|c| format!("the command holds a hidden or direction-changing character (U+{:04X}: a control, invisible or bidirectional character), so what the card shows may not be what runs; write it with plain printable characters on one line", c as u32))
 }
 
+/// The characters a command of the allow list may not hold anywhere, quoted or not (allow-list.md section 3.2):
+/// operators, substitutions, redirections, globs, brace and tilde expansion, comments and escapes.
+pub const NOT_PLAIN: &str = ";&|<>()$`\\#*?[]{}~\n\r";
+
+/// The words of a command line that is exactly one simple command of plain words (allow-list.md section 3.2), after
+/// the quote removal of bash; `None` for anything else: one of `NOT_PLAIN`, a hidden character, a word with an
+/// expansion, an operator, a redirect, something the lexer finds odd, writing a file or running as root.
+pub fn simple_argv(cmd: &str) -> Option<Vec<String>> {
+    if cmd.chars().any(|c| NOT_PLAIN.contains(c) || hidden_char(c)) {
+        return None;
+    }
+    let mut s = scan::Scan::default();
+    let toks = lex::lex(cmd, 0, &mut s);
+    if s.odd || s.file_redirect || s.root {
+        return None;
+    }
+    let mut out = Vec::new();
+    for t in toks {
+        match t {
+            lex::Tok::Word(w) if !w.expand => out.push(w.text),
+            _ => return None,
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// A shell command line that runs a program as root (`sudo`, `doas`, `pkexec`, `su`, `run0`
 /// at a command position, tools.md section 5): assessed like `sudo: true`.
 pub fn runs_as_root(cmd: &str) -> bool {

@@ -100,7 +100,9 @@ impl Agent {
         let tool = self.tools.get(&call.name)?;
         let input = normalize_input(&tool.contract().input_schema, call.input.clone());
         let assessment = self.named(session_id, tool.assess(&input));
-        let engine_asks = matches!(self.permissions.evaluate_from(session_id, &call.name, &assessment, Origin::Voice), Decision::Ask { .. });
+        // Every entry of the allow list applies from voice (allow-list.md section 9): a matched call is not asked out loud.
+        let listed = self.listed_sync(session_id, call, &assessment, Origin::Voice);
+        let engine_asks = matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, Origin::Voice, listed.as_ref().map(|l| l.entry.as_str())), Decision::Ask { .. });
         let ask = engine_asks || (assessment.always_ask && !assessment.read_only);
         Some((assessment, ask))
     }
@@ -207,8 +209,11 @@ impl Agent {
         if let Some(why) = tokio::time::timeout(Duration::from_secs(20), tool.precheck(&call.input, &ctx)).await.ok().flatten() {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
         }
+        // The allow list of the shell tool (allow-list.md): matched on the call as it will run, after the hooks.
+        let listed = self.listed_match(session_id, &call, &assessment, origin).await;
+        let listed_id = listed.as_ref().map(|l| l.entry.as_str());
         // Dry run for the approval card, only when we are going to ask (the engine, or a hook).
-        let preview = if hook_ask.is_some() || matches!(self.permissions.evaluate_from(session_id, &call.name, &assessment, origin), Decision::Ask { .. }) {
+        let preview = if hook_ask.is_some() || matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, origin, listed_id), Decision::Ask { .. }) {
             tokio::time::timeout(Duration::from_secs(20), tool.preview(&call.input, &ctx)).await.ok().flatten()
         } else {
             None
@@ -219,18 +224,20 @@ impl Agent {
         if turn_id == "live" && assessment.kagent_says {
             assessment.unsayable = true;
         }
-        match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, origin).await {
-            Ok(()) => {}
+        let listed = match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, origin, listed.as_ref()).await {
+            Ok(true) => listed,
+            Ok(false) => None,
             Err(reason) => {
                 let status = if cancel.is_cancelled() { ToolCallStatus::Cancelled } else { ToolCallStatus::Denied };
                 return self.finish(session_id, turn_id, &call, status, format!("not executed: {reason}"), started, assessment.summary, origin);
             }
-        }
+        };
 
         // A call of the live voice model or of an outside agent has no turn of a provider model behind it: what a project's rule
         // lets into it is decided without a scope (routes.md section 12.11), never with the session's last turn's.
         let unscoped = turn_id == "live" || origin == Origin::Agent;
-        let run = crate::content_rule::UNSCOPED.scope(unscoped, tool.call(call.input.clone(), ctx.clone()));
+        // A run the allow list allowed goes to the shell tool in a task-local: the model's input cannot set it.
+        let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, tool.call(call.input.clone(), ctx.clone())));
         let outcome = tokio::select! {
             r = run => Some(r),
             _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => None,
@@ -267,6 +274,8 @@ impl Agent {
 
     /// Ask the broker for `call` (hooks.md section 3 for `hook_ask`: what the engine
     /// would allow gets its card too, and a hook is never satisfied by a remembered rule).
+    /// `Ok(true)`: the allow list allowed it without a card (allow-list.md section 1).
+    #[allow(clippy::too_many_arguments)]
     async fn authorize(
         &self,
         session_id: &str,
@@ -276,22 +285,23 @@ impl Agent {
         cancel: &CancellationToken,
         hook_ask: Option<String>,
         origin: Origin,
-    ) -> Result<(), String> {
+        listed: Option<&crate::allowlist::ListedRun>,
+    ) -> Result<bool, String> {
         // A call the owner approved as a proposal (agent-integration.md section 5): the engine can still refuse it, but he
         // is not asked a second time, unless a hook of his own asks.
         let caller = self.callers.get(&call.id);
         if caller.as_ref().is_some_and(|c| c.preapproved) && hook_ask.is_none() {
             return match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
                 Decision::Deny { reason } => Err(reason),
-                _ => Ok(()),
+                _ => Ok(false),
             };
         }
         // A hook's `ask` gets its card where the engine would allow the call (hooks.md
         // section 3). The other way round a hook relaxes nothing: a denial stays one.
-        let reason = match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
-            Decision::Allow { .. } => match hook_ask.as_deref() {
+        let reason = match self.permissions.evaluate_listed(session_id, &call.name, assessment, origin, listed.map(|l| l.entry.as_str())) {
+            Decision::Allow { reason: why } => match hook_ask.as_deref() {
                 Some(reason) => format!("a PreToolUse hook asks for your confirmation: {reason}"),
-                None => return Ok(()),
+                None => return Ok(self.listed_allowed(call, &why, listed)),
             },
             Decision::Deny { reason } => return Err(reason),
             Decision::Ask { reason } => match hook_ask.as_deref() {
@@ -318,7 +328,14 @@ impl Agent {
             privileged: assessment.privileged,
             destructive: assessment.destructive,
             // A hook that asks is asked every time, and so is an outside agent's call: there is nothing to remember.
-            can_remember: !assessment.always_ask && !assessment.privileged && !assessment.destructive && !assessment.root_action && hook_ask.is_none() && origin != Origin::Agent && origin != Origin::Telegram,
+            can_remember: !assessment.always_ask
+                && !assessment.privileged
+                && !assessment.destructive
+                && !assessment.root_action
+                && hook_ask.is_none()
+                && origin != Origin::Agent
+                && origin != Origin::Telegram
+                && super::listed::shell_rememberable(call),
             rule_key: assessment.rule_key.clone(),
             preview,
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
@@ -343,7 +360,7 @@ impl Agent {
             }
         }
         match decision {
-            ApprovalDecision::AllowOnce => Ok(()),
+            ApprovalDecision::AllowOnce => Ok(false),
             ApprovalDecision::AllowSession => {
                 if can_remember {
                     self.permissions.add_session_rule(session_id, AllowRule {
@@ -351,7 +368,18 @@ impl Agent {
                         prefix: assessment.rule_key.clone(),
                     });
                 }
-                Ok(())
+                Ok(false)
+            }
+            // The shell tool's Always makes the narrowest entry of the allow list, on the owner's click only.
+            ApprovalDecision::AllowAlways if call.name == "shell" => {
+                if can_remember && via == crate::permission::ApprovalVia::Click {
+                    let command = call.input.get("command").and_then(Value::as_str).unwrap_or("");
+                    match self.permissions.allow_list().remember(command) {
+                        Ok(id) => tracing::info!("allow list: the owner's Always added {id}"),
+                        Err(why) => tracing::info!("allow list: Always not remembered: {why}"),
+                    }
+                }
+                Ok(false)
             }
             ApprovalDecision::AllowAlways => {
                 if can_remember {
@@ -363,7 +391,7 @@ impl Agent {
                         sink(self.permissions.rules());
                     }
                 }
-                Ok(())
+                Ok(false)
             }
             ApprovalDecision::Deny { reason } => {
                 Err(reason.unwrap_or_else(|| "the user denied this action".into()))
@@ -383,6 +411,7 @@ impl Agent {
         summary: String,
         origin: Origin,
     ) -> (Message, ToolCallStatus) {
+        let allow_entry = self.permissions.allow_list().take_run(&call.id);
         if let Some(audit) = &self.audit {
             let output_sha256: String = {
                 use sha2::Digest;
@@ -404,6 +433,10 @@ impl Agent {
             // The name of the token of an outside agent (agent-integration.md section 4).
             if let Some(caller) = self.callers.get(&call.id) {
                 data["originDetail"] = serde_json::json!(caller.name);
+            }
+            // The entry of the allow list that let it run without a card (allow-list.md section 1.3).
+            if let Some(id) = allow_entry {
+                data["allowEntry"] = serde_json::json!(id);
             }
             if let Err(e) = audit.append(crate::audit::AuditKind::ToolCall, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");

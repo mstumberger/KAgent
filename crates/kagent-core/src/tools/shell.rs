@@ -101,7 +101,7 @@ impl Shell {
         Self {
             contract: ToolContract::read_only(
                 "shell",
-                "Run a bash command line. Read-only commands (ls, cat, grep, ip, journalctl -k, systemctl status, ...) run without approval; anything else asks. Prefer the typed tools (sysctl, systemd, files) when one fits. background: true starts it and answers at once with a task id (read its output with task_output, stop it with task_stop).",
+                "Run a bash command line. Read-only commands (ls, cat, grep, ip, journalctl -k, systemctl status, ...) and the commands the owner put on his allow list run without approval; anything else asks. Prefer the typed tools (sysctl, systemd, files) when one fits. background: true starts it and answers at once with a task id (read its output with task_output, stop it with task_stop).",
                 json!({"type":"object","required":["command"],"properties":{
                     "command":{"type":"string","description":"bash command line"},
                     "cwd":{"type":"string"},
@@ -204,6 +204,13 @@ impl Tool for Shell {
                 return Ok(ToolOutput::error(super::privinfo::root_shell_refusal("the root shell is off (the owner switched it off in the meantime)")));
             }
             return Ok(out);
+        }
+        // A command the owner's allow list allowed (allow-list.md section 1.2): its entry's absolute program with the
+        // parsed arguments, no shell and no PATH lookup, so what was matched is what runs.
+        if let Some(run) = crate::allowlist::ListedRun::current(command).filter(|_| args.background != Some(true)) {
+            let r = exec(&ctx, &run.argv).cwd(args.cwd.clone().map(expand_tilde)).run().await?;
+            let out = r.render();
+            return Ok(if r.success() { ToolOutput::ok(out) } else { ToolOutput::error(out) });
         }
         // In the background (agents.md section 4): started in its own process group, the
         // answer comes at once. What the call may do is judged as always (`assess`).

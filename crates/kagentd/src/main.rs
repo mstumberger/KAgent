@@ -56,6 +56,7 @@ mod mcp_client;
 mod memory;
 mod net;
 mod notify;
+mod allow_list;
 mod ocr;
 mod paths;
 mod model_api;
@@ -189,6 +190,8 @@ pub struct AppState {
     pub mcp: Arc<mcp_client::Mcp>,
     /// The jobs of Settings -> Import (import.md): behind `/api/import`.
     pub import_jobs: import::http::Jobs,
+    /// The allow list of commands of the shell tool (allow-list.md): behind `/api/allow-list`, the owner's only.
+    pub allow_list: Arc<allow_list::AllowStore>,
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -424,7 +427,22 @@ async fn run() -> anyhow::Result<()> {
             let _ = events.send(ev);
         }));
     }
+    // The allow list of commands (allow-list.md): the engine matches the shell tool's calls against its active entries. The
+    // Always rules of the shell tool are carried over once, before the engine reads the rules (section 7); when that fails
+    // they stay in the file, and the engine ignores a shell rule anyway.
+    let allow_store = allow_list::AllowStore::open(&paths.config);
+    match allow_store.migrate_once(&paths.config, &settings.rules) {
+        Ok(Some(stay)) if stay != settings.rules => {
+            settings.rules = stay;
+            if let Err(e) = settings.save(&paths.settings()) {
+                tracing::warn!("allow list: the settings without the shell rules not saved: {e:#}");
+            }
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("allow list: the Always rules were not carried over: {e}"),
+    }
     let engine = Arc::new(PermissionEngine::new(settings.permission_mode, settings.rules.clone()));
+    allow_store.attach(engine.clone());
     let broker = PermissionBroker::new(events.clone(), std::time::Duration::from_secs(settings.approval_timeout_sec));
     let store = SessionStore::new(paths.sessions())?;
 
@@ -725,6 +743,7 @@ async fn run() -> anyhow::Result<()> {
     }
     markets.start();
     let state = Arc::new(AppState {
+        allow_list: allow_store,
         markets,
         net,
         ui: ui_hub,
