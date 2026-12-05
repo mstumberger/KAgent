@@ -1,0 +1,99 @@
+//! The registry of KAgent's router entries and the owner's lists, in `net.sqlite` (docs/specs/network-guard.md section 8). Unblock
+//! and undo delete only what is here (S-11); the caps count from here (S-06).
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection};
+
+use super::limits::Counts;
+
+/// One block entry KAgent made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockRow {
+    pub id: String,
+    pub list: String,
+    pub target: String,
+    pub router_id: String,
+    pub reason: String,
+    /// `click`, `voice`, `agent` or `undo`.
+    pub by: String,
+    pub created: i64,
+    pub expires: i64,
+}
+
+pub struct Registry {
+    conn: Mutex<Connection>,
+}
+
+impl Registry {
+    pub fn open(path: &Path) -> anyhow::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS guard_blocks(id TEXT PRIMARY KEY, list TEXT, target TEXT, router_id TEXT, reason TEXT, alert_id TEXT, by TEXT, created INTEGER, expires INTEGER, ended INTEGER, end_reason TEXT);
+             CREATE INDEX IF NOT EXISTS guard_blocks_router ON guard_blocks(router_id);
+             CREATE TABLE IF NOT EXISTS guard_lists(kind TEXT, value TEXT, note TEXT, created INTEGER, PRIMARY KEY(kind, value));",
+        )?;
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    pub fn insert(&self, b: &BlockRow) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute(
+            "INSERT INTO guard_blocks(id,list,target,router_id,reason,by,created,expires) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![b.id, b.list, b.target, b.router_id, b.reason, b.by, b.created, b.expires],
+        )?;
+        Ok(())
+    }
+
+    /// Active entries (not ended, not expired) and the blocks made in the last minute and hour.
+    pub fn counts(&self, now: i64) -> Counts {
+        let c = self.conn.lock().unwrap();
+        let n = |sql: &str, t: i64| c.query_row(sql, [t], |r| r.get::<_, i64>(0)).unwrap_or(0).clamp(0, i64::from(u32::MAX)) as u32;
+        Counts {
+            active: n("SELECT COUNT(*) FROM guard_blocks WHERE ended IS NULL AND expires > ?1", now),
+            last_minute: n("SELECT COUNT(*) FROM guard_blocks WHERE created > ?1", now - 60),
+            last_hour: n("SELECT COUNT(*) FROM guard_blocks WHERE created > ?1", now - 3600),
+        }
+    }
+
+    /// The values of one list (`trusted`, `never_block`, `never_quarantine`).
+    pub fn list(&self, kind: &str) -> Vec<String> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT value FROM guard_lists WHERE kind=?1 ORDER BY value") else { return vec![] };
+        st.query_map([kind], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Until the lists' route (N6): tests add to a list here.
+    #[cfg(test)]
+    pub fn add_list(&self, kind: &str, value: &str, now: i64) {
+        self.conn.lock().unwrap().execute("INSERT OR REPLACE INTO guard_lists(kind,value,note,created) VALUES(?1,?2,'',?3)", params![kind, value, now]).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str, created: i64, expires: i64) -> BlockRow {
+        BlockRow { id: id.into(), list: "kagent-block".into(), target: "203.0.113.9".into(), router_id: format!("*{id}"), reason: "kagent: x".into(), by: "agent".into(), created, expires }
+    }
+
+    #[test]
+    fn counts_lists_and_ending() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Registry::open(&d.path().join("net.sqlite")).unwrap();
+        let now = 1_000_000;
+        r.insert(&row("A", now - 30, now + 3600)).unwrap();
+        r.insert(&row("B", now - 600, now + 3600)).unwrap();
+        r.insert(&row("C", now - 7200, now - 10)).unwrap();
+        assert_eq!(r.counts(now), Counts { active: 2, last_minute: 1, last_hour: 2 });
+        r.add_list("never_block", "203.0.113.200", now);
+        assert_eq!(r.list("never_block"), vec!["203.0.113.200".to_string()]);
+        assert!(r.list("trusted").is_empty());
+        // The tables are additive: opening again keeps the rows.
+        drop(r);
+        let again = Registry::open(&d.path().join("net.sqlite")).unwrap();
+        assert_eq!(again.counts(now).active, 2);
+    }
+}

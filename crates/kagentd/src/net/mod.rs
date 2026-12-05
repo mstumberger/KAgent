@@ -2,6 +2,7 @@
 //! router-log watchers, router tools. Everything is idle until a router is configured.
 
 pub mod flows;
+pub mod guard;
 pub mod mikrotik;
 pub mod store;
 pub mod tools;
@@ -21,6 +22,8 @@ use store::{Agg, FlowStore};
 pub struct Net {
     pub router: Router,
     pub store: Option<FlowStore>,
+    /// What may be blocked, how long and how often (network-guard.md): every block goes through it.
+    pub guard: guard::Guard,
     secret_path: PathBuf,
     alerts: Arc<AlertManager>,
     started: Mutex<Option<CancellationToken>>,
@@ -35,7 +38,7 @@ impl Net {
         let secret_path = config_dir.join("router.secret");
         let pass = std::fs::read_to_string(&secret_path).unwrap_or_default().trim().to_string();
         let store = FlowStore::open(&data_dir.join("net.sqlite")).map_err(|e| tracing::warn!("net store: {e:#}")).ok();
-        Arc::new(Self { router: Router::new(cfg, pass), store, secret_path, alerts, started: Mutex::new(None) })
+        Arc::new(Self { router: Router::new(cfg, pass), store, guard: guard::Guard::new(data_dir), secret_path, alerts, started: Mutex::new(None) })
     }
 
     pub fn save_secret(&self, pass: &str) -> anyhow::Result<()> {

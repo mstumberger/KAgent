@@ -303,6 +303,7 @@ async fn run() -> anyhow::Result<()> {
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
     let net = net::Net::new(router_cfg, &paths.config, &paths.data, alerts.clone());
+    net.guard.set_config(net::guard::settings::blocking(&settings));
     for t in net::tools::all(net.clone()) {
         registry.register(t);
     }

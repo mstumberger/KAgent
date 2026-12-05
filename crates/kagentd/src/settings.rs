@@ -363,6 +363,7 @@ impl Settings {
         self.section::<crate::agent_api::settings::AgentsSection>("agents")?.validate()?;
         self.section::<crate::tracker::settings::TrackerSection>("tracker")?.validate()?;
         self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
+        self.section::<crate::net::guard::settings::NetguardSection>("netguard")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
         self.section::<crate::local_models::settings::ModelsSection>("models")?.validate()?;
