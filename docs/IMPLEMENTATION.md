@@ -5327,3 +5327,20 @@ Three small items, one commit each.
   (a Reset would be undone otherwise).
 - Not verified: the sweep on the owner's window manager (headless Chrome only); the backfill on the owner's real stored runs (constructed old-format runs and one engine test only);
   a real daemon restart inside quiet hours.
+
+### Session 2026-12-05, small items 3 (v0.0.3)
+
+Three items, one commit each (the first two with their spec first).
+
+- **The footprint form**: a card "Footprint and window" on Desktop and apps (`web/src/settings/footprint/Card.tsx`, `ui-settings.md` section 14b) with every key
+  of `settings.footprint`: four switches that save on change, nine numbers in one form with Save. The ranges are the daemon's (`footprint_settings.rs`) and a wrong
+  one keeps Save off with the daemon's wording; the patch holds the changed keys only.
+- **The planner parks** (`workflows.md` section 13.13): a planner that ends on a usage limit no longer fails the run. The run is `parked` with `plannerPark`
+  (`park_planner.rs`), one timer wakes it at the reset plus a minute (the late rule and `continueAfterLimit` as for a task), Continue plans now, Stop ends it, a restart keeps
+  it parked, the fourth limit fails the run. The planner starts again with its first prompt.
+- **A worker's own requests are counted** (H1 remainder): the compaction summary, the title and the image description of a worker's session are told to the usage tap
+  (`compact/loop_side.rs`, `agent/title.rs`, `agent/vision.rs`), so the run, task and worker counters, the budgets and the board have them.
+- Decisions: the form lives on Desktop and apps (the closest section; the window keys belong to the app window); a parked planner restarts from its first prompt rather than
+  resuming its session (it has nothing to keep); the retry count is the task's N = 3.
+- Not verified: the form on the owner's real daemon (headless Chrome with the mocked API); a planner parked by a real provider's limit (the fake provider and the route book's fake only);
+  that a real provider reports usage on compaction, title and vision answers (the fakes do).
