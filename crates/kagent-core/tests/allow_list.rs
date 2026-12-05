@@ -185,3 +185,30 @@ async fn the_cards_always_makes_the_narrowest_entry_on_a_click_only() {
         assert!(card.is_some_and(|c| !c.can_remember), "{cmd}");
     }
 }
+
+#[tokio::test]
+async fn from_voice_a_listed_command_is_not_asked_and_runs() {
+    let r = rig(PermissionMode::Ask);
+    let voice = r.agent.store().create_with("voice", SessionOrigin::Voice, None).await.unwrap();
+    let (_, ask) = r.agent.voice_gate(&voice.id, &shell("echo hello-allow")).unwrap();
+    assert!(!ask, "a matched call is not asked out loud");
+    for cmd in ["echo hello-allow; id", "echo other", "echo hello-allow > /tmp/kagent-allow-v"] {
+        let (_, ask) = r.agent.voice_gate(&voice.id, &shell(cmd)).unwrap();
+        assert!(ask, "{cmd}: asked as before");
+    }
+    let sudo = ToolCall { id: "c_sudo".into(), name: "shell".into(), input: json!({"command": "echo hello-allow", "sudo": true}) };
+    assert!(r.agent.voice_gate(&voice.id, &sudo).unwrap().1, "sudo: true asks");
+    // The live model's call (turn "live", origin voice): no card, it runs.
+    let mut events = r.events.resubscribe();
+    let (msg, status) = r.agent.execute_call(&voice.id, "live", &shell("echo hello-allow"), &CancellationToken::new(), PrivilegeMethod::None).await;
+    assert_eq!(status, ToolCallStatus::Ok, "{}", msg.content);
+    assert!(msg.content.contains("hello-allow"));
+    let mut carded = false;
+    while let Ok(ev) = events.try_recv() {
+        carded |= matches!(ev, AgentEvent::ApprovalRequested(_));
+    }
+    assert!(!carded, "no card");
+    let rec = audit(&r);
+    let last = rec.iter().rev().find(|x| x["kind"] == "toolCall").unwrap();
+    assert_eq!((last["data"]["origin"].as_str(), last["data"]["allowEntry"].as_str()), (Some("voice"), Some("al_echo")));
+}
