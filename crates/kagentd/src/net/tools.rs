@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 use super::guard::actions::{self, Who};
+use super::guard::clean::{self, fenced, line, FENCE, HOST, LOG, OTHER};
 use super::guard::BlockRequest;
 use super::Net;
 
@@ -67,28 +68,32 @@ impl Tool for RouterTool {
         let net = &self.net;
         let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         match self.contract.name.as_str() {
-            "router_status" => Ok(ToolOutput::json(&net.status().await)),
+            "router_status" => {
+                let v = clean::value(&net.status().await);
+                Ok(ToolOutput::ok(format!("{FENCE}\n{}", serde_json::to_string_pretty(&v).unwrap_or_default())))
+            }
             "lan_devices" => {
                 let devs = net.store.as_ref().map(|s| s.devices()).unwrap_or_default();
                 if devs.is_empty() {
                     let live = super::mikrotik::lan_devices(&net.router.get("/ip/dhcp-server/lease").await.unwrap_or(Value::Null), &net.router.get("/ip/arp").await?);
-                    return Ok(ToolOutput::ok(live.iter().map(|(m, i, h)| format!("{i} {m} {h}")).collect::<Vec<_>>().join("\n")));
+                    let rows: Vec<String> = live.iter().map(|(m, i, h)| format!("{} {} {}", line(i, OTHER), line(m, OTHER), line(h, HOST))).collect();
+                    return Ok(ToolOutput::ok(fenced(&rows)));
                 }
                 let rows: Vec<String> = devs
                     .iter()
-                    .map(|d| format!("{} {} {} first {} last {}", d["ip"].as_str().unwrap_or(""), d["mac"].as_str().unwrap_or(""), d["hostname"].as_str().unwrap_or(""), fmt_ts(d["firstSeen"].as_i64()), fmt_ts(d["lastSeen"].as_i64())))
+                    .map(|d| format!("{} {} {} first {} last {}", line(d["ip"].as_str().unwrap_or(""), OTHER), line(d["mac"].as_str().unwrap_or(""), OTHER), line(d["hostname"].as_str().unwrap_or(""), HOST), fmt_ts(d["firstSeen"].as_i64()), fmt_ts(d["lastSeen"].as_i64())))
                     .collect();
-                Ok(ToolOutput::ok(rows.join("\n")))
+                Ok(ToolOutput::ok(fenced(&rows)))
             }
             "router_log" => {
                 let log = net.router.get("/log").await?;
                 let grep = s("grep").to_lowercase();
                 let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(60) as usize;
                 let lines: Vec<String> = log.as_array().into_iter().flatten().filter_map(|e| {
-                    let line = format!("{} [{}] {}", e["time"].as_str().unwrap_or(""), e["topics"].as_str().unwrap_or(""), e["message"].as_str().unwrap_or(""));
-                    (grep.is_empty() || line.to_lowercase().contains(&grep)).then_some(line)
+                    let row = format!("{} [{}] {}", line(e["time"].as_str().unwrap_or(""), OTHER), line(e["topics"].as_str().unwrap_or(""), OTHER), line(e["message"].as_str().unwrap_or(""), LOG));
+                    (grep.is_empty() || row.to_lowercase().contains(&grep)).then_some(row)
                 }).collect();
-                Ok(ToolOutput::ok(lines[lines.len().saturating_sub(limit)..].join("\n")))
+                Ok(ToolOutput::ok(fenced(&lines[lines.len().saturating_sub(limit)..])))
             }
             "router_lists" => {
                 let list = s("list");
@@ -99,8 +104,8 @@ impl Tool for RouterTool {
                 } else {
                     return Ok(ToolOutput::error("list is a name of letters, digits, '-', '_' and '.' (at most 64)"));
                 };
-                let rows: Vec<String> = v.as_array().into_iter().flatten().map(|e| format!("{} {} timeout={} {}", e["list"].as_str().unwrap_or(""), e["address"].as_str().unwrap_or(""), e["timeout"].as_str().unwrap_or("-"), e["comment"].as_str().unwrap_or(""))).collect();
-                Ok(ToolOutput::ok(if rows.is_empty() { "empty".into() } else { rows.join("\n") }))
+                let rows: Vec<String> = v.as_array().into_iter().flatten().map(|e| format!("{} {} timeout={} {}", line(e["list"].as_str().unwrap_or(""), OTHER), line(e["address"].as_str().unwrap_or(""), OTHER), line(e["timeout"].as_str().unwrap_or("-"), OTHER), line(e["comment"].as_str().unwrap_or(""), OTHER))).collect();
+                Ok(ToolOutput::ok(fenced(&if rows.is_empty() { vec!["empty".to_string()] } else { rows })))
             }
             "traffic_top" => {
                 let Some(store) = &net.store else { return Ok(ToolOutput::error("traffic store unavailable")) };
@@ -111,7 +116,8 @@ impl Tool for RouterTool {
                 if rows.is_empty() {
                     return Ok(ToolOutput::ok("no flow data yet (is Traffic Flow exporting to this PC?)"));
                 }
-                Ok(ToolOutput::ok(rows.iter().map(|r| format!("{} -> {}:{} proto {} {:.1} MiB", r["device"].as_str().unwrap_or(""), r["remote"].as_str().unwrap_or(""), r["port"], r["proto"], r["bytes"].as_i64().unwrap_or(0) as f64 / 1048576.0)).collect::<Vec<_>>().join("\n")))
+                let rows: Vec<String> = rows.iter().map(|r| format!("{} -> {}:{} proto {} {:.1} MiB", line(r["device"].as_str().unwrap_or(""), OTHER), line(r["remote"].as_str().unwrap_or(""), OTHER), r["port"], r["proto"], r["bytes"].as_i64().unwrap_or(0) as f64 / 1048576.0)).collect();
+                Ok(ToolOutput::ok(fenced(&rows)))
             }
             "router_block_ip" => {
                 let minutes = match input.get("minutes") {
