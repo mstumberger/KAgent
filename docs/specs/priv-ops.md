@@ -304,6 +304,12 @@ says how many updates still wait, and whether a reboot is needed.
   sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell     # on
   sudo rm -f /etc/kagent/allow-root-shell                                  # off
   ```
+- A command holding a hidden or direction-changing character (a control character other
+  than the plain space: tab, CR, LF, ESC; a bidirectional override or isolate; a zero-width
+  or other invisible code point; a private-use or tag character) is refused with the
+  reason: by the daemon before any card and again in the call, and by the helper (security
+  review F3, 2026-12-05): what the card shows must be what runs. `shell_root` has no dry
+  run: a request with `dryRun` is refused, never run.
 - What it means: once on, ANY command the owner confirms runs as root. The confirmation
   is the only guard. The destructive detector still marks a command; its card then
   says "runs as ROOT and looks destructive: <reason>".

@@ -162,6 +162,11 @@ impl Tool for Shell {
             a.root_action = true;
             a.unsayable = !sayable(command);
             a.kagent_says = true;
+            // Refused in `precheck` and in `call`; the summary says why in case a card is drawn at all.
+            if crate::safety::hidden_reason(command).is_some() {
+                a.summary = "as ROOT: a command with hidden characters (refused)".into();
+                a.unsayable = true;
+            }
             a.timeout_ms = Some(130_000);
             a.ask_reason = Some(match crate::safety::destructive_reason(command) {
                 Some(why) => format!("runs as ROOT and looks destructive: {why}"),
@@ -189,6 +194,9 @@ impl Tool for Shell {
         if args.sudo == Some(true) {
             if args.background == Some(true) {
                 return Ok(ToolOutput::error("not executed: a root command does not run in the background; call it without background"));
+            }
+            if let Some(why) = crate::safety::hidden_reason(command) {
+                return Ok(ToolOutput::error(format!("not executed: {why}")));
             }
             // As ONE string to the helper, which runs it with its own limits; the daemon adds nothing.
             let out = super::privop::apply_root(&ctx, "shell", &format!("root shell: {}", truncate(command, 200)), json!({"op": "shell_root", "command": command})).await?;
@@ -219,6 +227,10 @@ impl Tool for Shell {
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         if input.get("sudo").and_then(Value::as_bool) != Some(true) {
             return None;
+        }
+        // No card for a command whose text is not what it shows (security review F3).
+        if let Some(why) = input.get("command").and_then(Value::as_str).and_then(crate::safety::hidden_reason) {
+            return Some(format!("not executed: {why}"));
         }
         // No card for a dead end (priv-ops.md section 7): the helper says whether the owner switched the root shell on.
         match super::privinfo::helper_state(ctx).await {
