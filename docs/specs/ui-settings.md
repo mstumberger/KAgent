@@ -52,7 +52,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Basics | `training` | Training | `training.md` section 15: the runs, "New run" in five steps, a run's page, the sandbox and the environment, the night window, the default teacher | v0.0.3 |
 | Basics | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
 | Basics | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
-| Basics | `desktop` | Desktop and apps | Editor, project folders | S19 |
+| Basics | `desktop` | Desktop and apps | Editor, project folders, the Screen watch card, the Footprint and window card (section 14b) | S19 |
 | Basics | `watchers` | Watchers | Quiet hours | S19 |
 | Basics | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
 | Agent capabilities | `skills` | Skills | `skills.md` section 9 | S20 |
@@ -305,6 +305,24 @@ default. The chip is `components/WatchChip.tsx` (`watch.css`): see `screen-watch
 the chip from the daemon at load and from the event, the countdown, the popover and its updates, paused, each end state, Stop, every
 view, the widget, the card in both themes at 1200x820 and 340x460, each save, the refusal and its link; screenshots in
 `/tmp/kagent-s48-shots/`.
+
+
+## 14b. The Footprint and window card (R4, R5)
+
+A card on Desktop and apps, after "Screen watch" (`settings/footprint/Card.tsx`, imported by `sections/Desktop.tsx`; Desktop and apps is the
+closest section: the window keys are about the app's window and the rest about what KAgent keeps on this machine). It edits every key of
+`settings.footprint` (`config.md` section 22, `footprint.md` sections 7.1 and 8.2) in three groups:
+
+- **Window**: "Keep a hidden window warm" (`windowKeepWarm`, a switch), "Close a hidden window after" (`windowCloseAfterSecs`, seconds, 0 to
+  3600, 0 = at once), "Memory flags on the window" (`windowFlags`, a switch; the hint says to turn it off if the microphone or the orb breaks).
+- **What is kept**: whole numbers `sweepHours` (1-168), `screenshotDays`, `imageDays`, `taskOutDays` (0-3650, 0 = no age limit), `logsMaxMb`
+  (5-2000), `cacheMaxMb` (10-5000), `auditRotateMb` (1-1000).
+- **Local models and power**: `keepAliveMinutes` (0-240), "Unload an idle local model" (`unloadIdle`), "Save power on battery" (`batterySaver`).
+
+Switches save on change; the numbers are one form with "Save" (one `PUT /api/settings {"footprint": {...}}` with the changed keys only, the
+daemon merges). The same ranges are checked before saving, with the server's wording ("must be between lo and hi") under the field, and Save
+stays off while one is wrong; a refusal of the daemon shows in the page header as for every save. The card fits from 360 px (one column, the
+number fields full width) to full screen; `scripts/test-settings-layout-web.py` sweeps it with its section.
 
 ## 15. The model chooser and usage (v0.0.3)
 
