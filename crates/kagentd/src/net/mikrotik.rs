@@ -1,9 +1,10 @@
 //! MikroTik RouterOS v7 REST client (`https://<router>/rest/...`). Self-signed router
-//! certificates are accepted only when their SHA-256 matches the pinned fingerprint
-//! (trust on first use: the owner's "connect" call pins it). Writes go through ONE function with an allowlist
+//! certificates are accepted only when their SHA-256 matches the pinned fingerprint, checked inside
+//! the TLS handshake (`pin.rs`; trust on first use for reads: the owner's "connect" call pins it). Writes go through ONE function with an allowlist
 //! (docs/specs/network-guard.md section 6): a `write` user can change anything on the router, so KAgent limits itself.
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -24,10 +25,16 @@ pub struct RouterConfig {
 pub struct Router {
     pub cfg: Mutex<RouterConfig>,
     pass: Mutex<String>,
-    http: reqwest::Client,
-    /// Tests talk to a fake router over plain HTTP on loopback; the daemon never writes over HTTP (S-19).
+    /// Rebuilt when the configuration changes, so no pooled connection outlives the pin it was checked against.
+    http: Mutex<reqwest::Client>,
+    /// The pin the handshake checks (`cfg.fingerprint`), and the certificate the last handshake saw.
+    pin: Arc<Mutex<String>>,
+    seen: Arc<Mutex<String>>,
+    /// Blocking is switched on: then no request goes over plain HTTP, reads included (they carry the same password).
+    pub require_https: AtomicBool,
+    /// Tests talk to a fake router over plain HTTP on loopback; the daemon never does once blocking is on, and never writes (S-19).
     #[cfg(test)]
-    pub plain_http_writes: std::sync::atomic::AtomicBool,
+    pub test_plain_http: AtomicBool,
 }
 
 /// The address lists KAgent may write (S-16, O13).
@@ -70,19 +77,36 @@ pub fn fingerprint(der: &[u8]) -> String {
 
 impl Router {
     pub fn new(cfg: RouterConfig, pass: String) -> Self {
-        let http = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true) // pinned below instead
-            .tls_info(true)
-            .timeout(Duration::from_secs(10))
-            .build()
-            .expect("http client");
+        let pin = Arc::new(Mutex::new(cfg.fingerprint.clone()));
+        let seen = Arc::new(Mutex::new(String::new()));
+        let http = Self::client(&pin, &seen);
         Self {
             cfg: Mutex::new(cfg),
             pass: Mutex::new(pass),
-            http,
+            http: Mutex::new(http),
+            pin,
+            seen,
+            require_https: AtomicBool::new(false),
             #[cfg(test)]
-            plain_http_writes: Default::default(),
+            test_plain_http: Default::default(),
         }
+    }
+
+    fn client(pin: &Arc<Mutex<String>>, seen: &Arc<Mutex<String>>) -> reqwest::Client {
+        let tls = super::pin::PinVerifier::new(pin.clone(), seen.clone()).client_config();
+        reqwest::Client::builder().use_preconfigured_tls(tls).timeout(Duration::from_secs(10)).build().expect("http client")
+    }
+
+    fn http(&self) -> reqwest::Client {
+        self.http.lock().unwrap().clone()
+    }
+
+    fn plain_http_for_tests(&self) -> bool {
+        #[cfg(test)]
+        if self.test_plain_http.load(Ordering::SeqCst) {
+            return true;
+        }
+        false
     }
 
     pub fn configured(&self) -> bool {
@@ -91,10 +115,13 @@ impl Router {
     }
 
     pub fn set(&self, cfg: RouterConfig, pass: Option<String>) {
+        *self.pin.lock().unwrap() = cfg.fingerprint.clone();
+        self.seen.lock().unwrap().clear();
         *self.cfg.lock().unwrap() = cfg;
         if let Some(p) = pass {
             *self.pass.lock().unwrap() = p;
         }
+        *self.http.lock().unwrap() = Self::client(&self.pin, &self.seen);
     }
 
     fn url(&self, path: &str) -> String {
@@ -102,23 +129,17 @@ impl Router {
         format!("{}://{}/rest{}", if c.https { "https" } else { "http" }, c.host, path)
     }
 
-    /// Verify (or, when unset, learn) the certificate fingerprint of this response.
-    fn check_pin(&self, resp: &reqwest::Response) -> anyhow::Result<()> {
+    /// After a request over HTTPS that the handshake let through: with nothing pinned yet, the certificate it saw becomes the pin
+    /// (trust on first use, reads only).
+    fn learn_pin(&self) {
         let mut c = self.cfg.lock().unwrap();
-        if !c.https {
-            return Ok(());
+        if c.https && c.fingerprint.is_empty() {
+            let seen = self.seen.lock().unwrap().clone();
+            if !seen.is_empty() {
+                c.fingerprint = seen.clone();
+                *self.pin.lock().unwrap() = seen;
+            }
         }
-        let der = resp.extensions().get::<reqwest::tls::TlsInfo>().and_then(|i| i.peer_certificate()).map(|d| d.to_vec());
-        let Some(der) = der else { anyhow::bail!("router sent no TLS certificate") };
-        let fp = fingerprint(&der);
-        if c.fingerprint.is_empty() {
-            c.fingerprint = fp;
-            return Ok(());
-        }
-        if c.fingerprint != fp {
-            anyhow::bail!("router certificate changed (pinned {}, got {fp}): possible interception; re-pin in Settings if you replaced the certificate", c.fingerprint);
-        }
-        Ok(())
     }
 
     /// The router's text with the password and the Basic credential taken out (S-18), cleaned and cut at 300 characters.
@@ -148,15 +169,25 @@ impl Router {
         if !self.configured() {
             anyhow::bail!("MikroTik router not configured (Settings -> Network)");
         }
-        let (user, pass) = (self.cfg.lock().unwrap().user.clone(), self.pass.lock().unwrap().clone());
+        let (user, https) = {
+            let c = self.cfg.lock().unwrap();
+            (c.user.clone(), c.https)
+        };
+        if !https && self.require_https.load(Ordering::SeqCst) && !self.plain_http_for_tests() {
+            anyhow::bail!("blocking at the router is switched on, so KAgent talks to the router over HTTPS only (www-ssl, Settings -> Network): the password would cross the LAN in clear. Nothing was sent");
+        }
+        let pass = self.pass.lock().unwrap().clone();
+        // The pin is checked in the handshake (pin.rs): a wrong certificate fails here, before the request is written.
         let resp = req.basic_auth(user, Some(pass)).send().await?;
-        self.check_pin(&resp)?;
+        self.learn_pin();
         let status = resp.status();
-        let body: Value = resp.json().await.unwrap_or(Value::Null);
+        let bytes = resp.bytes().await?;
+        let body: Option<Value> = if bytes.iter().all(u8::is_ascii_whitespace) { Some(Value::Null) } else { serde_json::from_slice(&bytes).ok() };
         if !status.is_success() {
+            let body = body.unwrap_or(Value::Null);
             anyhow::bail!("router {status}: {}", body.get("detail").or(body.get("message")).and_then(Value::as_str).unwrap_or(""));
         }
-        Ok(body)
+        body.ok_or_else(|| anyhow::anyhow!("the router answered {status} with something that is not JSON"))
     }
 
     /// A read of a fixed path. Values go through `get_where`, never into the path (S-17).
@@ -164,7 +195,7 @@ impl Router {
         if !path.chars().all(|c| c.is_ascii_alphanumeric() || "/-".contains(c)) {
             anyhow::bail!("a router path is fixed text; values go through get_where");
         }
-        self.send(self.http.get(self.url(path))).await
+        self.send(self.http().get(self.url(path))).await
     }
 
     /// A read with query values, percent-encoded by the HTTP client (S-17).
@@ -172,20 +203,23 @@ impl Router {
         if !path.chars().all(|c| c.is_ascii_alphanumeric() || "/-".contains(c)) {
             anyhow::bail!("a router path is fixed text");
         }
-        self.send(self.http.get(self.url(path)).query(query)).await
+        self.send(self.http().get(self.url(path)).query(query)).await
     }
 
-    /// Writes need HTTPS (S-19): over plain HTTP the password and the change could be read or altered on the way.
+    /// Writes need HTTPS (S-19) and a pinned certificate: over plain HTTP, or to a certificate never checked, the password and the
+    /// change could be read or altered on the way. No trust on first use for a write.
     pub fn writes_allowed(&self) -> Result<(), String> {
-        #[cfg(test)]
-        if self.plain_http_writes.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.plain_http_for_tests() {
             return Ok(());
         }
-        if self.cfg.lock().unwrap().https {
-            Ok(())
-        } else {
-            Err("writes to the router need HTTPS (www-ssl with a certificate, Settings -> Network); reading over HTTP still works. Nothing was sent".into())
+        let c = self.cfg.lock().unwrap();
+        if !c.https {
+            return Err("writes to the router need HTTPS (www-ssl with a certificate, Settings -> Network); reading over HTTP still works. Nothing was sent".into());
         }
+        if c.fingerprint.is_empty() {
+            return Err("the router's certificate is not pinned yet: connect once in Settings -> Network (a read pins it), then try again. Nothing was sent".into());
+        }
+        Ok(())
     }
 
     /// The ONE way to change the router: the allowlist and HTTPS are checked before any request.
@@ -193,9 +227,10 @@ impl Router {
         allowed_write(method, path, &body).map_err(anyhow::Error::msg)?;
         self.writes_allowed().map_err(anyhow::Error::msg)?;
         let url = self.url(path);
+        let http = self.http();
         let req = match method {
-            "PUT" => self.http.put(url).json(&body),
-            _ => self.http.delete(url),
+            "PUT" => http.put(url).json(&body),
+            _ => http.delete(url),
         };
         self.send(req).await
     }

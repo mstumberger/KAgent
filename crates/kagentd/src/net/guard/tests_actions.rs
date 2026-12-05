@@ -52,12 +52,20 @@ async fn undo_change_of_a_block_removes_exactly_that_block() {
 #[tokio::test]
 async fn writes_over_plain_http_are_refused_before_any_request() {
     let r = rig(true).await;
-    r.net.router.plain_http_writes.store(false, std::sync::atomic::Ordering::SeqCst);
+    r.net.router.test_plain_http.store(false, std::sync::atomic::Ordering::SeqCst);
     let out = r.call("router_block_ip", json!({"address": "203.0.113.9"})).await;
     assert!(out.is_error && out.content.contains("need HTTPS"), "{}", out.content);
     let out = r.call("router_unblock_ip", json!({"address": "203.0.113.9"})).await;
     assert!(out.is_error && out.content.contains("need HTTPS"), "{}", out.content);
+    // With blocking on, reads over plain HTTP are refused too: they carry the same password.
+    let read = r.net.router.get("/ip/firewall/address-list").await.unwrap_err().to_string();
+    assert!(read.contains("HTTPS only"), "{read}");
     assert!(r.fake.requests().is_empty());
+    // With blocking off, a read over HTTP goes out as before.
+    r.net.set_blocking(super::settings::BlockingConfig::default());
+    let read = r.call("router_lists", json!({})).await;
+    assert!(!read.is_error, "{}", read.content);
+    assert_eq!(r.fake.requests().len(), 1);
 }
 
 #[tokio::test]

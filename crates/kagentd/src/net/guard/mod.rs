@@ -17,6 +17,8 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_text;
+#[cfg(test)]
+mod tests_tls;
 
 use std::net::IpAddr;
 use std::path::Path;
