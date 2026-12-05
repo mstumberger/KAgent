@@ -1,7 +1,7 @@
 # The diff view
 
 Status: v0.0.3, stage I2 (plan `plans/tickets-and-steering.md` section 3, local). The daemon computes the diff; the web part
-only renders it. Comments on lines and "Approve" belong to the workflow stage and are not built.
+only renders it. Comments on lines and "Approve" for a worker's task are section 9 (DIFF-c).
 
 ## 1. The model
 
@@ -95,8 +95,8 @@ The answer is `{"project", "from", "to", "diff": Diff}`. A single `range` link `
   file header's **Open in editor** opens its first changed line. The tree is a `role=navigation` region, not a `nav` element (the
   global `nav` style is the sidebar's pill).
 - Actions: **Open in editor** on a line (the `open_in_editor` path, `POST /api/ui/tools/open_in_editor/call {path, line}`), and
-  **Revert file** on a journal change (the existing undo, `POST /api/changes/:id/undo`, which asks). Comments and Approve are not
-  built.
+  **Revert file** on a journal change (the existing undo, `POST /api/changes/:id/undo`, which asks). Comments and Approve are section 9
+  and exist only where the view is given a `review` (a workflow task's Changes tab).
 
 ## 6. Where it is used
 
@@ -119,3 +119,38 @@ ranges; the git parser on real output samples; the ref validation (a ref startin
 unknown ref); `POST /api/diff` on temporary repositories created by the test (two commits, a rename, a deletion, a binary
 file, the working tree, a file over 1 MB); a project that is not in the list; a journal change with and without
 `afterBackup`; and `scripts/test-diff-web.py`.
+
+## 9. Line comments and Approve for a worker's task (DIFF-c, v0.0.3)
+
+Where: the **Changes** tab of a task of a run (`workflows.md` section 8, `web/src/views/runs/ChangesTab.tsx`). The journal's and the ticket's views are not given a
+`review` and look as before. Nothing here changes a file: a comment is the owner's message to the worker, and the diff itself stays data.
+
+- **Comments.** With a `review`, each line of a hunk has a **Comment** button (visible on hover and on keyboard focus; `aria-label` "Comment on <path> line <n>"). It
+  opens a text box under the line (Enter saves, Shift+Enter is a new line, Escape cancels; 1 to 300 characters). A saved comment shows under its line with
+  **Edit** and **Remove**. A comment is kept by `path`, `line` and `side`: `new` for an added or unchanged line (its new number), `old` for a removed line
+  (its old number); in the side-by-side layout a row that has a new line takes the comment on the new side. Comments live in the page only until sent: leaving the tab
+  or reloading drops them, and the bar says so ("not saved until sent").
+- **The bar** (next to Previous and Next): "N comments", **Send to worker** and **Approve**. Send is off with no comment (and says why), and while a send is under way.
+- **Send to worker**: `POST /api/runs/:id/tasks/:task/comments`, body (`deny_unknown_fields`) `{comments: [{path, line, side, text}]}`. The route is the owner's: under
+  the API token like every route, and **not under `/api/agent/*`**, no tool and no MCP tool reaches it (`api.md` lists it beside the decision route). 1 to 20 comments; `path` 1 to 300 characters without control characters; `line` an integer from 1; `side` `new` or `old`; `text` 1 to 300 characters,
+  newlines become spaces, control characters are refused; the whole note is at most 1500 characters, else 400 "the comments are over 1500 characters: send the most
+  important ones first". 404 for an unknown run or task. The daemon composes **one note**:
+
+      Review comments from the owner on your changes (the owner's own words, by file and line):
+      - src/a.rs:12 (new): rename this
+      - src/b.rs:3 (old): why was this removed?
+
+  The note holds the owner's words and the path and line only: **no line of the diff is quoted**, so file content never rides inside the owner's message.
+  Delivery uses what exists: when the task's last implementer worker is a **running subagent**, the note goes through the steering path (`POST /api/agents/:id/message`'s
+  function, `steering.md` section 3: `[from the owner]`, a receipt `queued` then `delivered`); otherwise (the worker ended, is queued, is a coding agent, or the task
+  is in review or waits for the owner) it goes to the **mailbox** of the task (`workflows.md` section 4.3: it is read by the implementer at its next running moment,
+  at most 8 waiting). The answer is `202 {via: "steering" | "mailbox", id, state, comments: n}`; a refusal of the mailbox (full) is 409 with its words. The page then
+  clears the comments and says how it went ("sent to the worker now" or "waits until the worker runs again"). Neither path answers an approval card or approves anything.
+- **Approve**: the existing decision of a task that waits for the owner, `POST /api/runs/:id/tasks/:task/decision {choice: "accept"}` (`workflows.md` section 4: "Accept as is"), with a
+  confirmation line in the button's title. It is on only while the task is `needs_owner`; in any other state it is off with the reason ("the task is <state>: nothing waits for
+  your approval"). It never sends the pending comments (the page asks first when there are some: "Approve without sending your N comments?").
+- **Not built**: comments on a diff of a journal change or a ticket; a comment that survives a reload; a comment on the unchanged lines between hunks; a reply thread;
+  asking the worker to resolve a comment and checking it did.
+- **Tests.** The route: the note's exact text, each limit and refusal, steering with a running worker, mailbox with none, 404s, the composed note never contains diff text,
+  an agent token is refused at the route. Web (`scripts/test-runs-web.py`, `review_checks`; `scripts/test-diff-web.py` still has no comment buttons): the Comment button on a line (and not without `review`), saving, editing, removing, the count, Send
+  posting the body, the cleared comments, Approve on and off by state, the confirmation with comments waiting.

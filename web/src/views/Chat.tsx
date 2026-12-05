@@ -17,6 +17,8 @@ import Attachments from "../components/Attachments";
 import { useComposerImages } from "../components/useComposerImages";
 import { tellProviderLine, imageFiles, ACCEPT } from "../images";
 import { AUDIO_TYPES, audioLine, uploadAudio } from "../artifacts";
+import DocChips from "../components/DocChips";
+import { useComposerDocs } from "../documents";
 import { notify } from "../components/toasts";
 import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage, setPlan, setView, takeComposerDraft, useStore } from "../store";
 import Icon from "../components/Icon";
@@ -77,7 +79,10 @@ export default function Chat() {
   const { ref: listRef, follow } = useStick<HTMLDivElement>();
   // Images of the message being written (vision.md section 1): pasted, dropped on the conversation, or attached.
   const pics = useComposerImages(s.activeSession, choice.answering, s.models, (s.state?.settings.visionModel as string | undefined) ?? "");
+  // PDFs of the message being written (ocr.md section 12.8).
+  const docs = useComposerDocs(s.activeSession, (t) => notify(t));
   const fileInput = useRef<HTMLInputElement>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   // Audio goes to the conversation as an artifact; the message names it so the model has its id (media.md section 4).
   const attachAudio = (files: File[]) => {
@@ -92,7 +97,7 @@ export default function Chat() {
   };
   const [dropping, setDropping] = useState(false);
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-  const canSend = !pics.uploading && (text.trim().length > 0 || pics.items.length > 0) && canAnswer;
+  const canSend = !pics.uploading && !docs.uploading && (text.trim().length > 0 || pics.items.length > 0 || docs.items.length > 0) && canAnswer;
   // One shared empty list: a fresh `[]` per render would defeat the memo of the cards.
   const messages = s.activeSession ? (s.messages[s.activeSession] ?? NO_MESSAGES) : NO_MESSAGES;
   const running = s.activeSession ? s.running.has(s.activeSession) : false;
@@ -181,6 +186,7 @@ export default function Chat() {
           e.preventDefault();
           setDropping(false);
           pics.add(imageFiles(e.dataTransfer.files));
+          docs.add(Array.from(e.dataTransfer.files));
           attachAudio(Array.from(e.dataTransfer.files));
         }}
       >
@@ -249,7 +255,7 @@ export default function Chat() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!canSend) return;
-            if (text.trim() === "/plan" && pics.items.length === 0) {
+            if (text.trim() === "/plan" && pics.items.length === 0 && docs.items.length === 0) {
               // The command alone: the next message starts in plan mode.
               setPlanNext({ session: s.activeSession, on: true });
               setText("");
@@ -257,26 +263,31 @@ export default function Chat() {
             }
             const sentText = text;
             const sentImages = pics.items;
+            const sentDocs = docs.items;
             if (pics.providerLine && s.activeSession) {
               tellProviderLine(s.activeSession);
               void rememberImagesNotice(s.activeSession);
             }
             // A message that was not accepted comes back to the composer with its images.
-            sendMessage(sentText, armed, sentImages.map((a) => a.ref?.id ?? "")).catch((err) => {
+            sendMessage(sentText, armed, sentImages.map((a) => a.ref?.id ?? ""), sentDocs.map((d) => d.id ?? "")).catch((err) => {
               setText(sentText);
               pics.restore(sentImages);
+              docs.restore(sentDocs);
               // A refused turn has its notice already (vision.md section 2).
               if (!(err instanceof ApiError && err.code === "refused")) notify(err instanceof Error ? err.message : String(err));
             });
             setText("");
             pics.clear();
+            docs.clear();
             setPlanNext({ session: null, on: false });
           }}
         >
           <Attachments items={pics.items} onRemove={pics.remove} providerLine={pics.providerLine} />
+          <DocChips items={docs.items} onRemove={docs.remove} />
           <CommandInput
             value={text}
             onImages={pics.add}
+            onDocs={docs.add}
             skills={s.skills}
             suspend={menuOpen}
             onChange={setText}
@@ -290,6 +301,10 @@ export default function Chat() {
               <input ref={audioInput} type="file" accept={AUDIO_TYPES.join(",")} multiple hidden aria-label="Attach audio files" onChange={(e) => { attachAudio(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button type="button" className="pics-btn" title="Attach an image" aria-label="Attach an image" disabled={!s.activeSession} onClick={() => fileInput.current?.click()}>
                 <Icon name="paperclip" size={16} />
+              </button>
+              <input ref={pdfInput} type="file" accept="application/pdf" multiple hidden aria-label="Attach PDFs" onChange={(e) => { docs.add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <button type="button" className="pics-btn" title="Attach a PDF" aria-label="Attach a PDF" disabled={!s.activeSession} onClick={() => pdfInput.current?.click()}>
+                <Icon name="file" size={16} />
               </button>
               <button type="button" className="pics-btn" title="Attach an audio file" aria-label="Attach an audio file" disabled={!s.activeSession} onClick={() => audioInput.current?.click()}>
                 <Icon name="volume" size={16} />

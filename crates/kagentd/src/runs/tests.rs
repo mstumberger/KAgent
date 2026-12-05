@@ -76,7 +76,17 @@ impl ModelClient for Hang {
 }
 
 pub(super) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, tempfile::TempDir) {
+    rig_seeded(model, &[]).await
+}
+
+/// A rig whose runs folder already holds `seed`, as a restart finds it (`<runs>/<id>/run.json`, workflows.md section 3.5).
+pub(super) async fn rig_seeded(model: Arc<dyn ModelClient>, seed: &[Run]) -> (Arc<super::Runs>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
+    for run in seed {
+        let at = dir.path().join("runs").join(&run.id);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("run.json"), serde_json::to_vec_pretty(run).unwrap()).unwrap();
+    }
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(256);
     let cfg = AgentConfig { model_ref: "fake::m".into(), system_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };

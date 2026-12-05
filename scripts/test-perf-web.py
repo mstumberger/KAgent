@@ -132,6 +132,7 @@ async def functional(env, results):
     await emit(page, {"type": "turnFinished", "turnId": "t2", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
     await resize_sweep(env, results)
     await burst_and_hidden(env, results)
+    await other_views(env, results)
 
 
 async def layout_ms(page):
@@ -167,6 +168,34 @@ async def resize_sweep(env, results):
     r["resize: at phone width nothing makes the page scroll sideways"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1")
     await env.size(1200, 820)
     await page.js(SETTLE)
+
+
+# Other views (ui-performance.md section 6): the store change that is not theirs, and the views that must not render at it.
+# {view button label: (the counted component, the event that is not its own)}
+OTHER = {"Alerts": ("Alerts", "tasksChanged"), "Changes": ("Changes", "ticketChanged"), "Tasks": ("Tasks", "changeRecorded"), "Tickets": ("Tickets", "runUpdated"), "Runs": ("Runs", "tasksChanged")}
+OWN = {"Alerts": "alertRaised", "Changes": "changeRecorded", "Tasks": "tasksChanged", "Tickets": "ticketChanged", "Runs": "runUpdated"}
+
+
+async def other_views(env, results):
+    """A view open, an event that bumps a key the view does not read: it renders 0 times. Its own key's event renders it (the test is not blind)."""
+    page, r = env.page, results
+    await env.open("dark", init=pl.INIT, messages={"s1": [{"role": "user", "content": "go"}]}, sessions={"s1": {"title": "Views", "updatedAt": "2026-11-28T09:00:00Z"}})
+    await page.until("document.querySelectorAll('.bubble').length === 1", "the question")
+    for label, (name, other) in OTHER.items():
+        await page.js("(() => { const b = [...document.querySelectorAll('.sb-nav-item')].find((e) => e.textContent.trim().toLowerCase() === %s || e.getAttribute('aria-label') === %s); if (b) b.click(); })()" % (json.dumps(label.lower()), json.dumps(label)))
+        await asyncio.sleep(0.5)
+        await page.js(SETTLE)
+        await page.js("window.__renders = {}")
+        for _ in range(5):
+            await emit(page, {"type": other})
+            await page.js(SETTLE)
+        n = await page.js("(window.__renders || {})[%s] || 0" % json.dumps(name))
+        r[f"{label}: five store changes that are not its own render it {n} times (budget 0)"] = n == 0
+        await page.js("window.__renders = {}")
+        await emit(page, {"type": OWN[label]})
+        await page.js(SETTLE)
+        m = await page.js("(window.__renders || {})[%s] || 0" % json.dumps(name))
+        r[f"{label}: a change of its own key renders it ({m} times)"] = m >= 1
 
 
 async def burst_and_hidden(env, results):

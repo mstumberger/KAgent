@@ -61,6 +61,14 @@ DOM nodes, the equality of markdown) are exact and judged on every run.
    again), and a block being written grows only at its end.
 7. **No work while hidden.** A view that is not shown is not mounted, so it has no timer, observer or subscription. The
    transcript's observers (the size of the window's items) are disconnected on unmount.
+8. **A view hears only the keys it reads** (`storeTracked.ts`). `patch()` replaces the whole store, and `useStore()` used to return
+   it to its 77 callers, so every change (a ticket, a run, a change record, a task) rendered the open view and the sidebar, also when
+   the view read none of that key. `useStore()` now returns a proxy over the live store that records the keys read; the component is
+   rendered again only when a recorded key's value differs (`!==`) from the one it last rendered with. Keys are only added, never
+   forgotten (a key read in an event handler or by a child that was handed the store counts from then on), and the proxy reads the
+   live store, so a handler never sees a stale value. No caller changed, no behaviour changed. Measured on Alerts, Changes, Tasks,
+   Tickets and Runs (`countRender`): five events that bump a key the view does not read rendered it 5 times before and 0 after; an event
+   of its own key still renders it (the check is not blind).
 
 ## 4. Windowing
 
@@ -115,6 +123,7 @@ a burst of 2000 pieces, frames that never come), then runs the scenario 3 times.
 | renders of the waiting line per piece | 0 (it is gone with the first piece; its own timer ticks once a second and renders nothing else) | 0 | none (exact) | every run |
 | renders per piece: StreamBubble, Bubble, Markdown | 1.05 | 1.00 | the frame of a turn start | every run |
 | renders per piece: MarkdownBlock | 1.25 | 1.02 | a new block starting | every run |
+| renders of Alerts, Changes, Tasks, Tickets, Runs at 5 store changes that are not theirs | 0 | 0 (5 before) | none (exact) | `scripts/test-perf-web.py` (`other_views`) |
 | markdown by blocks equals markdown whole | every prefix of the samples and 3000 random texts | equal | none (exact) | `scripts/test-markdown.sh` |
 
 The timing budgets take the best of 3 runs because another worker builds and tests on this machine; the structural ones are exact.

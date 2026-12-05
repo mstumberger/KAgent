@@ -23,6 +23,7 @@ import Scorecard from "../../settings/workflows/Scorecard";
 import "../../settings/workflows/workflows.css";
 import "./runs.css";
 import "./compare/compare.css";
+import { countRender } from "../../perfCount";
 
 interface Tab {
   key: string;
@@ -39,6 +40,7 @@ const BASE: Tab[] = [
 
 export default function Runs() {
   const s = useStore();
+  countRender("Runs");
   const [rows, setRows] = useState<RunRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
@@ -262,7 +264,7 @@ export default function Runs() {
               {tab.kind === "overview" && <Overview run={run} onError={setError} onChanged={changed} />}
               {tab.kind === "plan" && <PlanTab run={run} onChanged={changed} onOpenWorker={openWorker} onOpenChanges={(t) => openTab({ key: `changes:${t}`, label: `Changes ${t}`, kind: "changes", task: t })} onError={setError} />}
               {tab.kind === "worker" && <SubagentPane key={tab.session} tab={sideTab(tab)} />}
-              {tab.kind === "changes" && tab.task && <ChangesTab runId={run.id} task={tab.task} stamp={run.updatedAt} />}
+              {tab.kind === "changes" && tab.task && <ChangesTab runId={run.id} task={tab.task} stamp={run.updatedAt} state={run.tasks.find((t) => t.id === tab.task)?.state} onChanged={changed} />}
             </div>
           </>
         )}

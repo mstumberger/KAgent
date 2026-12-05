@@ -103,3 +103,11 @@ fn every_image_error_has_its_status() {
     assert_eq!(status(ImageError::TooMany(5)), 400);
     assert_eq!(status(ImageError::NotFound("x".into())), 404);
 }
+
+#[test]
+fn documents_of_a_message_body_are_a_list_of_strings() {
+    assert_eq!(document_ids(&json!({"text": "x"})).unwrap(), Vec::<String>::new());
+    assert_eq!(document_ids(&json!({"documents": ["a", "b"]})).unwrap(), ["a", "b"]);
+    assert!(document_ids(&json!({"documents": "a"})).is_err());
+    assert!(document_ids(&json!({"documents": [1]})).is_err());
+}

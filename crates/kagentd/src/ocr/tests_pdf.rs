@@ -20,21 +20,21 @@ use super::*;
 const TWO_PAGES: &str = include_str!("fixtures/lit-parse-twopage.json");
 const TABLE_MD: &str = include_str!("fixtures/lit-parse-table_01.md");
 
-struct Rig {
-    dir: tempfile::TempDir,
-    cell: ReadTextCell,
-    sessions: kagent_core::session::SessionStore,
-    session: String,
+pub(super) struct Rig {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) cell: ReadTextCell,
+    pub(super) sessions: kagent_core::session::SessionStore,
+    pub(super) session: String,
     credential: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Rig {
-    fn tools(&self) -> PathBuf {
+    pub(super) fn tools(&self) -> PathBuf {
         self.dir.path().join("tools")
     }
 
     /// What the stand-in `lit` prints for `--format json`.
-    fn json(&self, doc: &str) {
+    pub(super) fn json(&self, doc: &str) {
         std::fs::write(self.tools().join("out.json"), doc).unwrap();
     }
 
@@ -44,7 +44,7 @@ impl Rig {
     }
 
     /// The command lines the stand-in was started with.
-    fn calls(&self) -> Vec<String> {
+    pub(super) fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.tools().join("calls.log")).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
     }
 
@@ -62,7 +62,7 @@ impl Rig {
 }
 
 /// `lit`: true is a stand-in OCRia; the script logs its arguments, prints `out.json` or the markdown of the page asked for, or fails as `fail` says.
-async fn rig(lit: bool, tesseract: bool, engine: Engine) -> Rig {
+pub(super) async fn rig(lit: bool, tesseract: bool, engine: Engine) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let tools = dir.path().join("tools");
     std::fs::create_dir_all(&tools).unwrap();

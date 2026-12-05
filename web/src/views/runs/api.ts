@@ -385,6 +385,8 @@ export const runsApi = {
   /** Continue with another model: a new attempt that uses it (and the raise it needs, for a task at its budget). */
   switchModel: (id: string, task: string, body: { model: string } & Limits) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/model`, body),
   decide: (id: string, task: string, choice: Choice) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/decision`, { choice }),
+  /** The owner's line comments on a task's diff, as one note to its worker (diff.md section 9). */
+  comment: (id: string, task: string, comments: { path: string; line: number; side: "new" | "old"; text: string }[]) => api.post<{ via: "steering" | "mailbox"; id: string; state: string; comments: number }>(`/api/runs/${enc(id)}/tasks/${enc(task)}/comments`, { comments }),
   answer: (id: string, qid: string, text: string) => api.post<Run>(`/api/runs/${enc(id)}/questions/${enc(qid)}/answer`, { text }),
   diff: (id: string, task: string) => api.get<{ project: string; from: string; files: string[]; diff: Diff }>(`/api/runs/${enc(id)}/tasks/${enc(task)}/diff`),
 };

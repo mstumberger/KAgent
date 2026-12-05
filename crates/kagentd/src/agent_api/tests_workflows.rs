@@ -30,7 +30,7 @@ async fn an_agent_token_has_no_way_to_write_or_schedule_a_definition() {
     assert_eq!(b["error"]["code"], "refused", "{b}");
     assert_eq!(r.ran("write_file"), 0);
     // The routes of the owner are not the agent's: there is none for a definition or a schedule under /api/agent.
-    for path in ["/api/agent/workflows", "/api/agent/workflows/mine", "/api/agent/workflows/mine/schedule", "/api/agent/tasks", "/api/agent/runs/run_x/tasks/T1/retry", "/api/agent/runs/run_x/tasks/T1/decision", "/api/agent/runs/run_x/tasks/T1/budget", "/api/agent/runs/run_x/tasks/T1/model"] {
+    for path in ["/api/agent/workflows", "/api/agent/workflows/mine", "/api/agent/workflows/mine/schedule", "/api/agent/tasks", "/api/agent/runs/run_x/tasks/T1/retry", "/api/agent/runs/run_x/tasks/T1/decision", "/api/agent/runs/run_x/tasks/T1/comments", "/api/agent/runs/run_x/tasks/T1/budget", "/api/agent/runs/run_x/tasks/T1/model"] {
         for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
             let res = r.req(method.clone(), path, &t).json(&json!({"definition": {}})).send().await.unwrap();
             assert_eq!(res.status(), 404, "{method} {path}");

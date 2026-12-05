@@ -86,6 +86,7 @@ def reset(**kw):
     READS.clear()
     IMAGES.clear()
     UPLOADS.clear()
+    DOCS.clear()
     # Stored images the session already has: {session: {id: base64 of a PNG}}.
     for sid, stored in (kw.get("images") or {}).items():
         for iid, b64 in stored.items():
@@ -275,7 +276,7 @@ def runs_route(method, path, body):
              "createdAt": "2026-11-28T11:00:00Z", "updatedAt": "2026-11-28T11:00:00Z"}
         RUNS[r["id"]] = r
         return 201, r
-    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan|checks/approve)|/tasks/([^/]+)/(decision|diff|continue|retry)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
+    m = re.fullmatch(r"/api/runs/([^/]+)(?:/(stop|pause|continue|plan|checks/approve)|/tasks/([^/]+)/(decision|diff|continue|retry|comments)|/questions/([^/]+)/answer|/(worktrees)/cleanup)?", path)
     if m:
         r = RUNS.get(m.group(1))
         if not r:
@@ -287,6 +288,11 @@ def runs_route(method, path, body):
             d = CFG.get("run_diffs", {}).get(f"{m.group(1)}/{m.group(3)}")
             return (200, d) if d else err(409, "conflict", "not a git repository")
         CALLS.append(f"POST {path} {json.dumps(body)}")
+        if m.group(3) and m.group(4) == "comments":
+            # The owner's line comments as one note to the worker (diff.md section 9): CFG["comment_via"] says which way it went.
+            if CFG.get("comment_error"):
+                return err(409, "conflict", CFG["comment_error"])
+            return 202, {"via": CFG.get("comment_via", "steering"), "id": "st_1", "state": "queued", "comments": len(body.get("comments", []))}
         if CFG.get("run_refuse"):
             return err(409, "conflict", CFG["run_refuse"])
         what = m.group(2)
@@ -814,6 +820,23 @@ def image_upload(sid, ctype, raw):
     return 400, json.dumps({"error": {"code": "invalid_input", "message": "no file"}}).encode(), "application/json"
 
 
+DOCS = []  # PDFs uploaded as artifacts: [session, name, size], in order (the PDF on a message, ocr.md section 12.8)
+
+
+def document_upload(sid, ctype, raw):
+    """The answer of `POST /api/sessions/:id/artifacts` for a PDF in the multipart field `file`: the artifact, as the daemon makes it."""
+    boundary = re.search(r"boundary=(.+)", ctype).group(1).strip('"').encode()
+    for part in raw.split(b"--" + boundary):
+        head, _, data = part.partition(b"\r\n\r\n")
+        if b'name="file"' in head:
+            data = data.rsplit(b"\r\n", 1)[0]
+            name = re.search(rb'filename="([^"]*)"', head).group(1).decode()
+            DOCS.append([sid, name, len(data)])
+            aid = f"doc{len(DOCS)}"
+            return 200, json.dumps({"id": aid, "kind": "document", "mime": "application/pdf", "bytes": len(data), "madeBy": {"provider": "", "model": ""}, "at": "2026-12-05T09:00:00Z", "name": name}).encode(), "application/json"
+    return 400, json.dumps({"error": {"code": "invalid_input", "message": "no file"}}).encode(), "application/json"
+
+
 def uploads():
     return json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/__uploads").read())["uploads"]
 
@@ -1057,6 +1080,9 @@ class Mock(BaseHTTPRequestHandler):
                 return self.send(*image_upload(mi.group(1), ctype, raw))
             if method == "GET" and mi.group(2) in IMAGES.get(mi.group(1), {}):
                 return self.send(200, IMAGES[mi.group(1)][mi.group(2)][0], "image/png")
+        ma = re.fullmatch(r"/api/sessions/([^/]+)/artifacts", path)
+        if ma and method == "POST" and ma.group(1) in SESSIONS:
+            return self.send(*document_upload(ma.group(1), ctype, raw))
         mp = re.fullmatch(r"/api/sessions/([^/]+)/messages", path)
         if mp and method == "POST" and mp.group(1) in SESSIONS:
             CALLS.append(f"POST {path} {json.dumps(body)}")

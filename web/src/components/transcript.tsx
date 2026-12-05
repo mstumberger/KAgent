@@ -5,6 +5,8 @@ import type { Message } from "../api";
 import Markdown from "./Markdown";
 import { AgentNote } from "./AgentsCard";
 import MessageImages from "./MessageImages";
+import DocumentCards from "./DocumentCards";
+import { splitDocuments } from "../documents";
 import { countRender } from "../perfCount";
 import ArtifactCard from "./ArtifactCard";
 import "./artifact.css";
@@ -72,6 +74,9 @@ export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }
   // A step that only calls tools has no words: its results show as tool chips.
   if (!isUser && !text && !thinking && m.toolCalls && m.toolCalls.length > 0) return null;
   const images = isUser ? (m.images ?? []) : [];
+  // A PDF on the message: the daemon stored its text after what the owner typed (ocr.md section 12.8); it is drawn folded.
+  const docs = isUser ? splitDocuments(text) : null;
+  const shown = docs && docs.blocks.length > 0 ? docs.typed : text;
   return (
     <div className={`bubble ${isUser ? "user" : "assistant"}`}>
       {via === "voice" && <span className="via">voice</span>}
@@ -83,7 +88,8 @@ export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }
         </details>
       )}
       {images.length > 0 && <MessageImages sessionId={sessionId ?? null} images={images} />}
-      {(text || images.length === 0) && <div className="content">{isUser ? text : text ? <Markdown text={text} live={streaming !== undefined} /> : <span className="typing" aria-label="working" />}</div>}
+      {(shown || (images.length === 0 && !docs?.blocks.length)) && <div className="content">{isUser ? shown : text ? <Markdown text={text} live={streaming !== undefined} /> : <span className="typing" aria-label="working" />}</div>}
+      {docs && docs.blocks.length > 0 && <DocumentCards blocks={docs.blocks} />}
     </div>
   );
 });

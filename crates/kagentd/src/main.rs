@@ -742,6 +742,11 @@ async fn run() -> anyhow::Result<()> {
         let m = markets.clone();
         calendar.set_market_block(Arc::new(move || m.morning_block()));
     }
+    {
+        // The runs and the unanswered cards for the report's work block (calendar.md section 6 item 5): read only.
+        let (engine, agent) = (runs.engine.clone(), agent.clone());
+        calendar.set_work_data(Arc::new(move |since| calendar::work::gather(&engine.list(None), &agent.broker().pending(), since)));
+    }
     markets.start();
     let state = Arc::new(AppState {
         allow_list: allow_store,

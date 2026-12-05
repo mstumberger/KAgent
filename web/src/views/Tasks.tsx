@@ -9,6 +9,7 @@ import TaskForm from "./tasks/TaskForm";
 import TaskHistory from "./tasks/TaskHistory";
 import "./tasks/tasks.css";
 import { Page, PageHeader } from "../components/page/Page";
+import { countRender } from "../perfCount";
 
 /** The pill of a row: what the task is doing. */
 function stateOf(t: Task): { label: string; cls: string } {
@@ -34,6 +35,7 @@ function policy(t: Task): string {
 
 export default function Tasks() {
   const s = useStore();
+  countRender("Tasks");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [templates, setTemplates] = useState<TaskTemplate[]>([]);
   const [error, setError] = useState("");

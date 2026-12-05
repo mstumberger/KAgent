@@ -19,6 +19,7 @@ pub mod settings;
 pub mod state;
 pub mod place_tool;
 pub mod tools;
+pub mod work;
 
 #[cfg(test)]
 mod fake;
@@ -198,6 +199,8 @@ pub struct Calendar {
     pub(crate) memo: Mutex<change::Memo>,
     /// The block of market watch for the morning report (markets.md section 8), when the feature gives one.
     pub(crate) market_block: std::sync::OnceLock<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
+    /// The runs and the cards for the work block of the morning report (calendar.md section 6 item 5), given the time of the last report.
+    pub(crate) work_data: std::sync::OnceLock<Arc<dyn Fn(chrono::DateTime<chrono::Utc>) -> work::WorkData + Send + Sync>>,
     inner: Mutex<Inner>,
     /// One refresh at a time.
     refreshing: tokio::sync::Mutex<()>,
@@ -207,6 +210,11 @@ impl Calendar {
     /// Market watch adds its block after the reminders of today's report.
     pub fn set_market_block(&self, block: Arc<dyn Fn() -> Option<String> + Send + Sync>) {
         let _ = self.market_block.set(block);
+    }
+
+    /// The runs and the cards that the report's work block counts.
+    pub fn set_work_data(&self, f: Arc<dyn Fn(chrono::DateTime<chrono::Utc>) -> work::WorkData + Send + Sync>) {
+        let _ = self.work_data.set(f);
     }
 
     pub async fn new(parts: Parts) -> Arc<Self> {
@@ -242,6 +250,7 @@ impl Calendar {
             http,
             memo: Default::default(),
             market_block: std::sync::OnceLock::new(),
+            work_data: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner { secrets, access: None, pending: Pending::default(), sticky: None, told_reconnect: false }),
             refreshing: tokio::sync::Mutex::new(()),
         })

@@ -1,5 +1,5 @@
 // One file of a diff: its header, and its hunks and the unchanged lines between them, side by side or unified.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   MARK,
   gapLines,
@@ -13,6 +13,8 @@ import {
   type Layout,
   type Texts,
 } from "./model";
+import { CommentButton, LineComments } from "./Comments";
+import { target, type Notes } from "./review";
 
 interface Props {
   file: FileDiff;
@@ -23,6 +25,8 @@ interface Props {
   current: number;
   onOpenEditor?: (path: string, line: number) => void;
   onRevert?: (path: string) => void;
+  /** Line comments (diff.md section 9); without it the view has no comment buttons. */
+  notes?: Notes;
 }
 
 /** The text of a line with the changed characters marked. */
@@ -52,19 +56,21 @@ function Num({ n, path, onOpen }: { n: number | null; path: string; onOpen?: (pa
 
 const SIGN = { ctx: " ", add: "+", del: "-" } as const;
 
-function Cell({ line, side }: { line: DiffLine | null; side: "left" | "right" }) {
+function Cell({ line, side, comment }: { line: DiffLine | null; side: "left" | "right"; comment?: { notes: Notes; path: string } }) {
   if (!line) return <span className="dv-text empty" aria-hidden="true" />;
+  const at = comment ? target(line) : null;
   // A context line is the same on both sides; it is drawn once per side.
   const kind = line.kind;
   return (
     <span className={`dv-text k-${kind}${side === "left" ? " l" : " r"}`}>
       <span className="dv-sign" aria-hidden="true">{SIGN[kind]}</span>
       <span className="dv-code"><Text line={line} /></span>
+      {comment && at && <CommentButton notes={comment.notes} path={comment.path} line={at.line} side={at.side} />}
     </span>
   );
 }
 
-export default function FileView({ file, layout, texts, firstBlock, current, onOpenEditor, onRevert }: Props) {
+export default function FileView({ file, layout, texts, firstBlock, current, onOpenEditor, onRevert, notes }: Props) {
   const [opened, setOpened] = useState<Record<number, boolean>>({});
   const after = texts?.after != null ? splitLines(texts.after) : null;
   const items = parts(file, after ? after.length : null);
@@ -122,21 +128,33 @@ export default function FileView({ file, layout, texts, firstBlock, current, onO
     return (
       <div key={`h${p.index}`} className={`dv-block ${layout}`} data-hunk={p.index}>
         <div className="dv-hunkhead">@@ -{h.oldStart},{h.oldLines} +{h.newStart},{h.newLines} @@ {h.header}</div>
-        {side?.map((r, i) => (
-          <div key={i} className={`dv-row${r.block !== null ? " start" : ""}${r.block !== null && r.block === current ? " current" : ""}`} data-change={r.block ?? undefined}>
-            <Num n={r.left?.old ?? null} path={file.path} />
-            <Cell line={r.left} side="left" />
-            <Num n={r.right?.new ?? null} path={file.path} onOpen={onOpenEditor} />
-            <Cell line={r.right} side="right" />
-          </div>
-        ))}
-        {uni?.map((r, i) => (
-          <div key={i} className={`dv-row${r.block !== null ? " start" : ""}${r.block !== null && r.block === current ? " current" : ""}`} data-change={r.block ?? undefined}>
-            <Num n={r.line.old} path={file.path} />
-            <Num n={r.line.new} path={file.path} onOpen={onOpenEditor} />
-            <Cell line={r.line} side="left" />
-          </div>
-        ))}
+        {side?.map((r, i) => {
+          const at = notes ? target((r.right ?? r.left) as DiffLine) : null;
+          return (
+            <Fragment key={i}>
+              <div className={`dv-row${r.block !== null ? " start" : ""}${r.block !== null && r.block === current ? " current" : ""}`} data-change={r.block ?? undefined}>
+                <Num n={r.left?.old ?? null} path={file.path} />
+                <Cell line={r.left} side="left" comment={notes && !r.right ? { notes, path: file.path } : undefined} />
+                <Num n={r.right?.new ?? null} path={file.path} onOpen={onOpenEditor} />
+                <Cell line={r.right} side="right" comment={notes ? { notes, path: file.path } : undefined} />
+              </div>
+              {notes && at && <LineComments notes={notes} path={file.path} line={at.line} side={at.side} />}
+            </Fragment>
+          );
+        })}
+        {uni?.map((r, i) => {
+          const at = notes ? target(r.line) : null;
+          return (
+            <Fragment key={i}>
+              <div className={`dv-row${r.block !== null ? " start" : ""}${r.block !== null && r.block === current ? " current" : ""}`} data-change={r.block ?? undefined}>
+                <Num n={r.line.old} path={file.path} />
+                <Num n={r.line.new} path={file.path} onOpen={onOpenEditor} />
+                <Cell line={r.line} side="left" comment={notes ? { notes, path: file.path } : undefined} />
+              </div>
+              {notes && at && <LineComments notes={notes} path={file.path} line={at.line} side={at.side} />}
+            </Fragment>
+          );
+        })}
       </div>
     );
   });

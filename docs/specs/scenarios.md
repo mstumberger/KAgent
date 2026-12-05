@@ -1691,3 +1691,16 @@ The owner's:
 1. System -> Health check: Run now twice a few minutes apart; the card lists each finding with better, worse or same and since when.
 2. System -> Disk -> Browser caches: List; close the browser first, tick one cache folder, Remove: it goes to the trash and cookies, history and logins are untouched.
 3. Settings -> Models -> Media: set "Calls per conversation" to 2; ask for three pictures in one conversation: the third is refused and a toast says how to raise the limit.
+
+## S-small5 Re-renders, a PDF on a message, the morning report, diff comments (2026-12-05)
+
+Automated: `scripts/test-perf-web.py` (the views' render counts), `cargo test -p kagentd --bin kagentd ocr::` (the blocks of a document), `scripts/test-vision-web.py` (chips, paste, drop, the cards),
+`cargo test -p kagentd --bin kagentd calendar::` (the work block), `cargo test -p kagentd --bin kagentd runs::` and `scripts/test-runs-web.py` (comments, Approve).
+The owner's:
+1. Open Alerts while a run works: the page does not flicker or reload its list on a ticket, run or change event of another view (devtools: no extra requests).
+2. In the chat, attach a PDF with the new button (and by dropping one): a chip with its name and size; Send: the message shows a folded card "name.pdf, 12 pages" whose text starts with the untrusted-data line;
+   ask a question about it. With OCRia not installed, a PDF without a text layer says "not read".
+3. Let a run finish and another wait for a plan approval, leave a tool card unanswered, then Settings -> Calendar -> Send the report now: a "Work, since the last report" block lists them, names the kind of card
+   and shows no command.
+4. Runs -> a task that needs you -> Changes: Comment on two lines, Send to worker: the worker's next reply mentions the comments; Approve asks first when comments wait.
+
