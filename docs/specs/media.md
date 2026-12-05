@@ -166,7 +166,7 @@ the recorded ones already in `crates/kagent-providers/tests/fixtures/`.
 ## 8. X6: prices, estimates, budgets and recipes (v0.0.3)
 
 Plan decision 3 of `plans/multimedia-models.md` ("the media budget") is taken here: the owner sets a limit per day and per month, per
-currency. A limit per conversation is not built (the plan names none). Nothing in this section has a real-world price in it: a price is
+currency. A limit per conversation is section 8.8. Nothing in this section has a real-world price in it: a price is
 what the OWNER typed, or what a provider's own list said (`imagePrice`); the shipped templates carry the field and no value.
 
 ### 8.1 Money and prices
@@ -248,6 +248,30 @@ All are `not done: <what>. Next: <next>.` and nothing is sent.
   (Settings -> Models -> Media); do not retry`.
 - Unknown price: `the price of flux (Pictures) is not known, so the media budget cannot be kept` (attended, a budget is set) or `... so an
   unattended call cannot be allowed` (unattended). Next: `ask the owner to type its price in the model's dialog`.
+
+### 8.8 A limit per conversation (v0.0.3)
+
+Decision: one conversation that runs away (a model that makes pictures in a loop, a long chat that keeps asking) must not use the whole day's budget. Two limits, both the owner's,
+both optional, both in `settings.media` (a protected section: the screen only, never the `settings` tool or an agent route):
+
+- **Cost**: `settings.media.budgets.<CURRENCY>.conversation`, decimal text above zero like `day` and `month` ("1.50"). What the conversation has spent is read from the ledger rows of
+  its session (`media_spend.session`, held and done, all of the conversation's life, not a day or a month). It is checked in the same transaction as the day and the month, after them
+  (`Which::Conversation`). A conversation limit alone is NOT a budget for unattended work (8.3, rule 2 still wants a day or a month limit), but it applies to every call.
+- **Count**: `settings.media.maxPerConversation`, a whole number 1 to 10 000, absent for no limit: how many calls of `create_image` and `create_audio` one conversation may make, free
+  calls and local models included (a loop of free pictures fills a disk). `transcribe` makes no media and is not counted. A call counts from the moment it is allowed; it stops
+  counting when it is released (an error, a refusal of the provider, a stop) and counts once settled. The calls are the table `media_made(id, session, kind, at)` of `usage.sqlite`
+  (one transaction with the check, pruned with `media_spend`: a conversation older than that starts counting again, said here and accepted). The count is checked first.
+- **Refusals** (8.4 form, nothing sent): `this conversation has made 5 pictures and sounds, which is the limit of 5 the owner set`; `the media budget of 1.50 USD for this conversation would
+  be passed: 1.40 USD is spent in it (0.20 USD of it estimated), 0.10 USD is left and this call is estimated at 0.20 USD`. Next: `tell the owner; the limit is his to change in Settings ->
+  Models -> Media. Do not try another model, a smaller call or a new conversation to get around it`.
+- **The notice**: when a call is refused by one of these limits, the daemon sends one toast per conversation and limit (`Notice{level: "warn", key: "media:conversation:<session>:<count|cost>",
+  session_id}`): "Media limit of this conversation reached: <the refusal>. Raise it in Settings -> Models -> Media." A second refusal in the same conversation merges into the open toast.
+- **The owner's way to raise it**: the card Media (Settings -> Models): a field **Per conversation** in each currency row and a field **Calls per conversation** ("no limit" when empty);
+  saved with the budgets. A raised limit applies to the next call, also in a conversation that was stopped by it.
+- Tests (`media/tests_budget.rs`, the fake provider): the count limit refuses call N+1 with nothing sent and counts free calls; a released call does not count; `transcribe` is not counted;
+  the cost limit is per conversation (a second conversation is untouched), is checked after the day and the month, and a raise opens room; both limits through the settings validation
+  (zero, negative, 10 001, a typo); the toast once per conversation; the section stays protected; the web card (`scripts/test-media-web.py`): both fields, one PUT.
+Not verified: a real provider's charges against a conversation limit.
 
 ### 8.5 Recipes are skills
 
