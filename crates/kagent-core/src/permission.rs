@@ -173,7 +173,9 @@ impl PermissionEngine {
         }
         // Destructive: asks in every mode (full control too), before overrides and rules.
         if call.destructive {
-            return Decision::Ask { reason: "potentially destructive: needs your explicit confirmation".into() };
+            // A root shell command says so on its card: "runs as ROOT and looks destructive: <reason>".
+            let reason = call.ask_reason.clone().filter(|_| call.root_action).unwrap_or_else(|| "potentially destructive: needs your explicit confirmation".into());
+            return Decision::Ask { reason };
         }
         // An outside agent's call asks in every mode: before `full`, before an override `allow` and before any
         // remembered rule (a rule of the owner's was made for the owner's own chat).

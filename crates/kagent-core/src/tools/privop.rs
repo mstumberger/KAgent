@@ -26,10 +26,14 @@ pub struct PrivResponse {
     pub backup: Option<String>,
     pub code: Option<String>,
     pub message: Option<String>,
+    /// The answer of `info` (priv-ops.md section 6.7).
+    pub info: Option<Value>,
 }
 
 pub struct PrivClient {
     helper: PathBuf,
+    /// The last `info` answer and when (priv-ops.md section 6.7: asked at most every 30 s).
+    pub(crate) info_cache: std::sync::Mutex<Option<(std::time::Instant, super::privinfo::HelperState)>>,
     /// Tests only: run the (fake) helper as it is, without sudo, and trust it without the root-owner check.
     direct: bool,
 }
@@ -38,17 +42,17 @@ impl PrivClient {
     /// `KAGENT_PRIV` overrides the helper path (tests, development builds).
     pub fn new() -> Self {
         let helper = std::env::var_os("KAGENT_PRIV").map(PathBuf::from).unwrap_or_else(|| DEFAULT_HELPER.into());
-        Self { helper, direct: false }
+        Self { helper, direct: false, info_cache: Default::default() }
     }
 
     pub fn with_path(helper: impl Into<PathBuf>) -> Self {
-        Self { helper: helper.into(), direct: false }
+        Self { helper: helper.into(), direct: false, info_cache: Default::default() }
     }
 
     /// A fake helper of a test: run as the test's user, never through sudo.
     #[cfg(test)]
     pub(crate) fn direct(helper: impl Into<PathBuf>) -> Self {
-        Self { helper: helper.into(), direct: true }
+        Self { helper: helper.into(), direct: true, info_cache: Default::default() }
     }
 
     /// A test's fake helper (run without sudo).

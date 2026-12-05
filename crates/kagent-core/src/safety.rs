@@ -10,6 +10,11 @@ mod scan;
 /// A shell command line that can lose data or the session: deletes, overwrites, kills,
 /// power actions, disk/partition tools, destructive git.
 pub fn looks_destructive(cmd: &str) -> bool {
+    destructive_reason(cmd).is_some()
+}
+
+/// Why a command line looks destructive, in a few words (a root shell card says it, priv-ops.md section 7).
+pub fn destructive_reason(cmd: &str) -> Option<&'static str> {
     let c = cmd.to_lowercase();
     let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ";|&()`$".contains(ch)).filter(|w| !w.is_empty()).collect();
     let has = |w: &str| words.contains(&w);
@@ -27,7 +32,17 @@ pub fn looks_destructive(cmd: &str) -> bool {
     // A redirect only when it writes a file (tools.md section 5): `2>/dev/null` does not.
     let truncate = scan::destructive_redirect(cmd) || has("truncate");
     let pkg = (has("apt") || has("apt-get") || has("dnf") || has("pacman")) && (has("remove") || has("purge") || has("autoremove") || has("-r") || has("-rns"));
-    power || delete || disk || kill || git || truncate || pkg
+    [
+        (power, "it powers off, reboots or ends the session"),
+        (delete, "it deletes files"),
+        (disk, "it writes to a disk or partition directly"),
+        (kill, "it kills processes"),
+        (git, "it throws away git work"),
+        (truncate, "it overwrites or truncates a file"),
+        (pkg, "it removes packages"),
+    ]
+    .into_iter()
+    .find_map(|(hit, why)| hit.then_some(why))
 }
 
 /// A shell command line that runs a program as root (`sudo`, `doas`, `pkexec`, `su`, `run0`
