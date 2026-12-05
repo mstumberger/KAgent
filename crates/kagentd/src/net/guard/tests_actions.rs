@@ -143,7 +143,7 @@ async fn the_router_password_appears_in_no_output_log_or_record() {
     let refused = r.call("router_block_ip", json!({"address": "203.0.113.10"})).await;
     outputs.push(refused.content);
     let logged = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
-    assert!(logged.contains("router block of 203.0.113.9 failed"), "the capture works: {logged}");
+    assert!(logged.contains("router block of 203.0.113.9:"), "the capture works: {logged}");
     for text in outputs.iter().chain([&r.written(), &logged]) {
         assert!(!text.contains(FAKE_PASSWORD), "the password leaked: {text}");
         assert!(!text.contains(&basic), "the Basic credential leaked: {text}");

@@ -25,8 +25,12 @@ pub struct FakeState {
     /// The address-list entries the fake holds.
     pub lists: Vec<Value>,
     pub fixtures: HashMap<String, Value>,
+    /// Answer a GET of this path with 200 and this text instead of JSON.
+    pub raw: HashMap<String, String>,
     /// Answer every PUT with this status and body (a router error).
     pub fail_put: Option<(u16, Value)>,
+    /// Apply the PUT, then answer with this status anyway (a timeout or an error after the change).
+    pub apply_then_fail: Option<u16>,
     next_id: u32,
 }
 
@@ -57,6 +61,7 @@ fn fixtures() -> HashMap<String, Value> {
         ("/ip/address".to_string(), json!([{".id": "*1", "address": "192.0.2.1/24", "interface": "bridge"}, {".id": "*2", "address": "198.51.100.20/24", "interface": "ether1"}])),
         ("/ip/route".to_string(), json!([{".id": "*3", "dst-address": "0.0.0.0/0", "gateway": "198.51.100.1", "immediate-gw": "198.51.100.1%ether1"}, {".id": "*4", "dst-address": "192.0.2.0/24", "gateway": "bridge"}])),
         ("/ip/dns".to_string(), json!({"servers": "203.0.113.53", "dynamic-servers": "203.0.113.54", "allow-remote-requests": "true"})),
+        ("/ip/dns/cache".to_string(), json!([])),
         ("/ip/arp".to_string(), json!([])),
         ("/ip/dhcp-server/lease".to_string(), json!([])),
         ("/log".to_string(), json!([])),
@@ -115,9 +120,16 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
                 return (StatusCode::from_u16(code).unwrap(), Json(b)).into_response();
             }
             let mut v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+            // From documentation, not recorded: /ip/firewall/address-list is IPv4 only.
+            if v.get("address").and_then(Value::as_str).is_some_and(|a| a.contains(':')) {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": 400, "message": "Bad Request", "detail": "invalid value for argument address"}))).into_response();
+            }
             s.next_id += 1;
             v[".id"] = json!(format!("*{:X}", 0x100 + s.next_id));
             s.lists.push(v.clone());
+            if let Some(code) = s.apply_then_fail {
+                return (StatusCode::from_u16(code).unwrap(), Json(json!({"error": code, "message": "Internal Server Error"}))).into_response();
+            }
             Json(v).into_response()
         }
         ("DELETE", p) if p.starts_with("/ip/firewall/address-list/") => {
@@ -129,6 +141,7 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
             }
             StatusCode::NO_CONTENT.into_response()
         }
+        ("GET", p) if s.raw.contains_key(p) => s.raw[p].clone().into_response(),
         ("GET", p) => match s.fixtures.get(p) {
             Some(v) => Json(v.clone()).into_response(),
             None => (StatusCode::NOT_FOUND, Json(json!({"error": 404, "message": "Not Found"}))).into_response(),
