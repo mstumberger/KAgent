@@ -24,9 +24,16 @@ interface WeeklyTask {
   lastResult: string | null;
   running: boolean;
 }
+interface TrendItem {
+  id: string;
+  text: string;
+  change: "new" | "worse" | "better" | "same" | "gone";
+  since: number;
+}
 interface View {
   weekly: Weekly;
   task: WeeklyTask | null;
+  trend?: TrendItem[];
 }
 
 const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -102,6 +109,7 @@ export default function WeeklyCard() {
 
   if (!view) return error ? <div className="hc-error" role="alert">{error.text}</div> : null;
   const w = view.weekly;
+  const trend = view.trend ?? [];
   const task = view.task;
   const running = task?.running === true || task?.lastStatus === "running";
   const err = (key: string) => error && error.key === key && <div className="hc-error wk-error" role="alert">{error.text}</div>;
@@ -169,6 +177,19 @@ export default function WeeklyCard() {
         </button>
       </div>
       {err("run")}
+      <div className="wk-trend" aria-label="Trend">
+        {trend.length === 0 ? (
+          <span className="hint wk-trend-empty">No history yet</span>
+        ) : (
+          <ul>
+            {trend.map((t) => (
+              <li key={t.id} className={`wk-trend-item wk-${t.change}`} data-change={t.change}>
+                {t.text}: <b>{t.change}</b> <span className="hint">since {new Date(t.since * 1000).toLocaleDateString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

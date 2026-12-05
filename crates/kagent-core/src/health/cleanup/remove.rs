@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::guard::{self, clean_text, valid_ref};
 use super::model::*;
-use super::{dev, docker, docker_parse, models, state, Cx};
+use super::{browsers, dev, docker, docker_parse, models, state, Cx};
 use crate::health::collect::Ran;
 use crate::health::fix_exec::record;
 use crate::health::procfs::Holders;
@@ -101,9 +101,10 @@ fn check_trash(group: Group, item: &Item, path: &Path, parent: &Path, cx: &Cx, h
                 return Err("read or changed since the list was made".into());
             }
         }
+        Group::Browsers => browsers::check_removal(cx, path, parent, holders)?,
         _ => return Err("this group does not move files to the trash".into()),
     }
-    guard::directly_in(path, parent, group != Group::Old)?;
+    guard::directly_in(path, parent, !matches!(group, Group::Old | Group::Browsers))?;
     let held = holders.holding(path);
     if !held.is_empty() {
         return Err(format!("a running process holds it (pid {})", held[0]));

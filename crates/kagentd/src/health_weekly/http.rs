@@ -18,7 +18,8 @@ pub fn view(st: &AppState) -> Value {
     let task = st.tasks.builtin(WEEKLY_HEALTH).map(|t| {
         json!({"id": t.id, "enabled": t.enabled, "nextRun": t.next_run, "lastRun": t.last_run, "lastStatus": t.last_status, "lastResult": t.last_result, "running": st.tasks.is_running(&t.id)})
     });
-    json!({"weekly": weekly, "task": task})
+    let trend = st.tasks.data_dir().map(|d| kagent_core::health::history::History::load(&d.join(super::check::HISTORY_FILE)).trend()).unwrap_or_default();
+    json!({"weekly": weekly, "task": task, "trend": trend})
 }
 
 pub async fn get(State(st): State<Arc<AppState>>) -> Json<Value> {

@@ -1,4 +1,4 @@
-// The cleanup groups under "What can be freed" (docs/specs/health.md section 7.1): five collapsible cards, none listed until the owner presses List.
+// The cleanup groups under "What can be freed" (docs/specs/health.md section 7.1): six collapsible cards, none listed until the owner presses List.
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../../api";
 import type { GroupStatus } from "./cleanup";

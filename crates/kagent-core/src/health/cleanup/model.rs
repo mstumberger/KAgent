@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-/// The five groups of the Disk page.
+/// The six groups of the Disk page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Group {
@@ -13,9 +13,10 @@ pub enum Group {
     Models,
     Vms,
     Old,
+    Browsers,
 }
 
-pub const GROUPS: [Group; 5] = [Group::Dev, Group::Docker, Group::Models, Group::Vms, Group::Old];
+pub const GROUPS: [Group; 6] = [Group::Dev, Group::Docker, Group::Models, Group::Vms, Group::Old, Group::Browsers];
 
 /// The most items a listing keeps (the largest ones).
 pub const MAX_ITEMS: usize = 200;
@@ -28,6 +29,7 @@ impl Group {
             Group::Models => "models",
             Group::Vms => "vms",
             Group::Old => "old",
+            Group::Browsers => "browsers",
         }
     }
     pub fn parse(id: &str) -> Option<Group> {
@@ -40,6 +42,7 @@ impl Group {
             Group::Models => "Models",
             Group::Vms => "Virtual machines",
             Group::Old => "Old large files",
+            Group::Browsers => "Browser caches",
         }
     }
     pub fn blurb(self) -> &'static str {
@@ -48,13 +51,14 @@ impl Group {
             Group::Docker => "Dangling images, stopped containers, unused volumes and the build cache.",
             Group::Models => "Ollama, Hugging Face, KAgent's own models and OCR engines, other model folders.",
             Group::Vms => "Disk images of virtual machines. Listed only: remove a machine in the program that made it.",
+            Group::Browsers => "Cache folders of Brave, Chrome, Chromium and Firefox. Never profiles, cookies, history, logins or extensions; not offered while the browser runs.",
             Group::Old => "Large files in the home folder that were not read or changed for a long time. Removed to the trash only.",
         }
     }
     /// The seconds a listing may take.
     pub fn deadline_secs(self) -> u64 {
         match self {
-            Group::Dev | Group::Docker | Group::Old => 25,
+            Group::Dev | Group::Docker | Group::Old | Group::Browsers => 25,
             Group::Models => 20,
             Group::Vms => 15,
         }

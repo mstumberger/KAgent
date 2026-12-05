@@ -56,7 +56,7 @@ impl CheckRunner for Check {
         let env = kagent_core::health::real_env(&ctx);
         let runner = kagent_core::health::collect::ExecRunner::new(&ctx);
         let ocr_tmp = self.st.ocr.loc.root.join("tmp");
-        let checked = run_check(&Parts { runner: &runner, env: &env, cfg: &cfg, ocr_tmp: Some(&ocr_tmp), remember: true }).await;
+        let checked = run_check(&Parts { runner: &runner, env: &env, cfg: &cfg, ocr_tmp: Some(&ocr_tmp), remember: true, history: self.st.tasks.data_dir().map(|d| d.join(HISTORY_FILE)).as_deref() }).await;
         if let (Some(dir), Some(report)) = (self.st.tasks.data_dir(), kagent_core::health::last_report()) {
             if let Err(e) = kagent_core::health::save_report(&dir.join(REPORT_FILE), &report) {
                 tracing::warn!("the weekly health report could not be saved: {e}");
@@ -69,6 +69,7 @@ impl CheckRunner for Check {
 
 /// The two small files of the weekly check, beside the task file.
 pub const HELD_FILE: &str = "health-weekly-held.txt";
+pub const HISTORY_FILE: &str = "health-weekly-history.json";
 pub const REPORT_FILE: &str = "health-weekly-report.json";
 
 /// At the start of the daemon: the held notice and the last report of the weekly scan come back from the data folder.

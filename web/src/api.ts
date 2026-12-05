@@ -281,7 +281,7 @@ export interface Settings {
   visionModel?: string;
   imageModel?: string;
   /** settings.media (media.md section 8.3): the budgets per currency, the prices of the speech providers. */
-  media?: { budgets?: Record<string, { day?: string | null; month?: string | null }>; speechPrices?: Record<string, MediaPrice> };
+  media?: { budgets?: Record<string, { day?: string | null; month?: string | null; conversation?: string | null }>; speechPrices?: Record<string, MediaPrice>; maxPerConversation?: number | null };
   permissionMode: "read-only" | "ask" | "trusted" | "full";
   rules: { tool: string; prefix: string }[];
   /** Tool name -> `allow`, `ask` or `deny`; applied after the mode, before the rules. */

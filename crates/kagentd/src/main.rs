@@ -472,6 +472,7 @@ async fn run() -> anyhow::Result<()> {
     speech.load_keys().await;
     let media_svc = media::Media::new(providers.clone(), settings_arc.clone(), SessionStore::new(paths.sessions())?, usage.clone(), speech.clone(), web.transport.clone());
     let _ = media_svc.skills.set(skills.clone());
+    let _ = media_svc.events.set(events.clone());
     let _ = media_cell.set(media_svc.clone());
     let tickets = tickets::Tickets::new(paths.data.join("tickets"), events.clone());
     let _ = tickets_cell.set(tickets.clone());

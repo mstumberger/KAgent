@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use kagent_core::health::collect::{Runner, ALL_AREAS};
 use kagent_core::health::model::Env;
 use kagent_core::health::weekly::{self, Finding};
-use kagent_core::health::{disk, own_temp};
+use kagent_core::health::{disk, history, own_temp};
 
 use super::settings::WeeklySection;
 
@@ -19,6 +19,8 @@ pub struct Parts<'a> {
     pub ocr_tmp: Option<&'a Path>,
     /// Keep the scan as the last report of the Health tab.
     pub remember: bool,
+    /// `<data>/health-weekly-history.json`: the run is added to it (health.md section 9.7).
+    pub history: Option<&'a Path>,
 }
 
 pub struct Checked {
@@ -39,11 +41,26 @@ pub async fn run_check(p: &Parts<'_>) -> Checked {
     if !removed.paths.is_empty() {
         tracing::info!(count = removed.paths.len(), bytes = removed.bytes, "weekly health check: KAgent's own temp files removed: {}", removed.paths.iter().map(|x| x.display().to_string()).collect::<Vec<_>>().join(", "));
     }
-    let line = weekly::result_line(&findings, removed.line().as_deref(), &not_read);
+    let trend = record(p, &findings, &not_read);
+    let mut line = weekly::result_line(&findings, removed.line().as_deref(), &not_read);
+    if let Some(t) = history::trend_line(&trend) {
+        line.push_str(&format!(". {t}"));
+    }
     Checked { findings, line }
 }
 
 async fn clean(env: &Env, ocr_tmp: Option<&Path>) -> own_temp::Removed {
     let (roots, tmp, proc_root, uid, now): (Vec<PathBuf>, Option<PathBuf>, PathBuf, u32, i64) = (env.ram_roots.clone(), ocr_tmp.map(Path::to_path_buf), env.proc_root.clone(), env.uid, env.now);
     tokio::task::spawn_blocking(move || own_temp::clean(&own_temp::Spec { ram_roots: &roots, ocr_tmp: tmp.as_deref(), proc_root: &proc_root, uid, now })).await.unwrap_or_default()
+}
+
+/// Add this run to the history file and give the trend; a file that cannot be written is a warning, never a failed run.
+fn record(p: &Parts<'_>, findings: &[Finding], not_read: &[String]) -> Vec<history::Trend> {
+    let Some(path) = p.history else { return Vec::new() };
+    let mut h = history::History::load(path);
+    h.push(history::Run { time: p.env.now, findings: findings.iter().map(history::point).collect(), unread: history::unread_areas(not_read) });
+    if let Err(e) = h.save(path) {
+        tracing::warn!("the weekly health history could not be saved: {e}");
+    }
+    h.trend()
 }

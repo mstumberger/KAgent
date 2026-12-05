@@ -721,7 +721,7 @@ default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClipp
 
 - `settings.media` (a protected section: the `settings` tool refuses every key under it): `budgets` maps a currency code (three capital letters) to
   `{day?, month?}`, each a decimal text above 0 with at most 6 decimals, e.g. `{"USD": {"day": "2.00", "month": "20"}}`; a `null` removes a currency
-  (`{"budgets": {"EUR": null}}`) or a window. `speechPrices` maps `tts:<providerId>` or `stt:<providerId>` to a price. Unknown keys are refused. Nothing is
+  (`{"budgets": {"EUR": null}}`) or a window. `conversation` is the most one conversation may spend in all (media.md section 8.8); `maxPerConversation` (1 to 10000, `null`: none) is how many pictures and sounds one conversation may make. `speechPrices` maps `tts:<providerId>` or `stt:<providerId>` to a price. Unknown keys are refused. Nothing is
   prefilled and the default is no budget.
 - A price is `{"unit": "image"|"megapixel"|"second"|"kchars"|"request", "amount": "0.04", "currency": "USD"}` (amount: decimal text, 0 to 1000000, at most 6
   decimals). It is kept on a model row as `capabilities.price` (`providers.json`; image models: per image or per megapixel), in `settings.media.speechPrices`
