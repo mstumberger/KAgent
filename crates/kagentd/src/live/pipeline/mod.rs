@@ -223,6 +223,10 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, gate: &Gate, cards: &Ar
             if approve::is_stop(&words) {
                 ctl.interrupt();
             }
+            // New words, not an answer: a waiting root card is answered on the screen from now on (priv-ops.md section 8).
+            for card in approve::pending(st, session).iter().filter(|c| c.root_action) {
+                approve::spend(&card.request_id);
+            }
             let (st, session, out, cards, calls, ctl) = (st.clone(), session.to_string(), out.clone(), cards.clone(), calls.clone(), ctl.clone());
             tokio::spawn(async move {
                 let id = format!("pipe_{}", uuid::Uuid::new_v4().simple());

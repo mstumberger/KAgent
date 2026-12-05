@@ -44,7 +44,15 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         // about, and every `always_ask` call (typing into a terminal, changing a
         // setting), runs only after the owner's own "yes" / "confirm"; its card, if it
         // has one, is then answered by that voice, not by a click.
-        st.agent.prime_call(&call).await;
+        let privilege = st.settings.read().unwrap().privilege_method();
+        // A dead end is refused before anything is said out loud (the root shell switched off, priv-ops.md section 7).
+        if let Some(why) = st.agent.refusal_before_asking(&session, &call, privilege, kagent_core::permission::Origin::Voice).await {
+            calls.finish(&call.id);
+            let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "denied"}));
+            let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "denied", "output": why}))]));
+            return;
+        }
+        st.agent.prime_call_as(&session, &call, privilege).await;
         // "Look at my screen" (vision.md section 3): the frame goes to this session, not to a vision model.
         let is_screen = look::is_look(&c.name, &c.args);
         let _frame_goes_here = (c.name == "screen").then(|| look::register(&call.id, tool_tx.clone()));
@@ -67,6 +75,10 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                     Step::Ask(response) => return refuse("awaiting voice confirmation", response),
                     Step::Refused(response) => return refuse("denied", response),
                 }
+            } else if assessment.root_action && kagent_core::permission::root_confirmation(st.agent.permissions().mode(), kagent_core::permission::Origin::Voice, assessment.unsayable) != kagent_core::permission::RootConfirm::Spoken {
+                // A root action outside `full` (or a command that cannot be said word for word): the card on the screen,
+                // answered by a click; nothing is asked out loud (priv-ops.md section 8).
+                let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "awaiting the card on the screen"}));
             } else if ask || noise_question.is_some() {
                 // A call that follows only a noise fragment is asked out loud in every mode (agent-loop.md A.2).
                 match confirm.step_saying(&c.name, &c.args, &assessment, Instant::now(), noise_question.as_deref()) {
@@ -83,7 +95,6 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 return refuse("duplicate", json!({"status": "duplicate", "output": output}));
             }
         }
-        let privilege = st.settings.read().unwrap().privilege_method();
         let (msg, status) = st.agent.execute_call(&session, "live", &call, &own, privilege).await;
         calls.finish(&call.id);
         // Keep the voice tool call in the session so the transcript shows what was done.
