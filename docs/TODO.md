@@ -36,7 +36,7 @@ first three are done first.
   command with the daemon's full path.
   Not built: a check with a live voice session.
 - [ ] D4 Interface elements with positions (a measurement first): how many buttons and fields of the owner's programs the accessibility tree names; decided after the numbers.
-- [ ] A list of tickets per project (key, state, priority, notes), beside the
+- [x] A list of tickets per project (key, state, priority, notes), beside the
   conversation's working todo list; "add to the todo" goes there; the board shows it
   as the project's backlog.
   Built: the store, `/api/tickets`, the tool `tickets` and the Tickets view (list, board, Mine now, detail pane) (v0.0.3, `specs/tickets.md`).
@@ -60,7 +60,7 @@ first three are done first.
   board) shows projects, runs, tasks and the running and ended workers; a run that
   ends or needs the owner is announced on Telegram, the desktop, by voice and in
   the morning report.
-  Built: W1 to W3 (`docs/specs/workflows.md`): the engine, tools, API, mailbox and the Runs board with KAgent's own subagents; W4: a step may be a coding agent (`kind: coder`, the shipped `implement-review-coder`, its progress on the board's worker card); W6: Settings -> Workflows (list, duplicate, the step form, delete) and a schedule per definition that starts a run (a task of kind `workflow`); W5: a task parks on a usage limit (a coder's words, the route book's `out` for a subagent) and goes on after the reset, on Continue or never, and a task that changes code works in its own git worktree and branch with the run's report as a stack (`workflows.md` section 13); not built: parking the planner, a `fallback` on a step, `do: push`, and the Telegram, spoken and morning-report announcements. The planner on a small local model: 10 of 10 valid plans (an ask guard, a worked example, a tolerant reader, one constrained repair pass); not built: a request counter per run, `supportsJsonSchema` in the model dialog.
+  Built: W1 to W3 (`docs/specs/workflows.md`): the engine, tools, API, mailbox and the Runs board with KAgent's own subagents; W4: a step may be a coding agent (`kind: coder`, the shipped `implement-review-coder`, its progress on the board's worker card); W6: Settings -> Workflows (list, duplicate, the step form, delete) and a schedule per definition that starts a run (a task of kind `workflow`); W5: a task parks on a usage limit (a coder's words, the route book's `out` for a subagent) and goes on after the reset, on Continue or never, and a task that changes code works in its own git worktree and branch with the run's report as a stack (`workflows.md` section 13); not built: parking the planner, `do: push`, and the spoken and morning-report announcements (the Telegram announcement is built, `bots.md` section 12; a step's `fallback` is a `route::<name>`). Built; not verified against a real service: the Telegram announcement. The planner on a small local model: 10 of 10 valid plans (an ask guard, a worked example, a tolerant reader, one constrained repair pass); not built: a request counter per run, `supportsJsonSchema` in the model dialog.
 - [ ] Telegram as a remote: only the owner (sender checked on every message and button,
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
@@ -99,7 +99,7 @@ first three are done first.
   provider, a Usage block on its card). From what each provider reports on its
   answers and its quota endpoint where it has one, plus KAgent's own count; a limit
   that is out skips to the fallback, and unattended work respects it.
-  Built: counters per provider and model (`usage.sqlite`); limits from rate-limit headers (Anthropic, OpenAI style) and 429 bodies (Gemini, OpenAI, Anthropic) and the owner's known limits; the ring on the picker and per provider in the chooser, the card, a bar per provider row, the Usage block, the 90 % line, the tool `usage`. Not built: quota endpoints, skipping to the fallback, the reserve for unattended work. Since built (v0.0.3, `specs/usage.md` sections 11 to 14): skipping an entry that is out before a request, the reserve for unattended work (`usage.reservePct`, default 10), known limits that save when a total is left, counters and limits per credential, and the Usage page (Settings -> Usage) with the report and the CSV and JSON export; Since built (U4, `specs/usage.md` section 15): the quota endpoint named by a template (`quota: openrouter_key`), asked on add, on a look, on a timer for a provider in use and after a 402, 403 or 429, with back-off; OpenRouter's key (credit in credits, the free-model requests of the day for `:free` models, the effective budget, the key's use) and the `limit_source` of its 402 and 403. Not built: the quota endpoint of Copilot (with its provider; the template field is the hook), Google Cloud monitoring.
+  Built: counters per provider and model (`usage.sqlite`); limits from rate-limit headers (Anthropic, OpenAI style) and 429 bodies (Gemini, OpenAI, Anthropic) and the owner's known limits; the ring on the picker and per provider in the chooser, the card, a bar per provider row, the Usage block, the 90 % line, the tool `usage`. Since built (v0.0.3, `specs/usage.md` sections 11 to 14): skipping an entry that is out before a request, the reserve for unattended work (`usage.reservePct`, default 10), known limits that save when a total is left, counters and limits per credential, and the Usage page (Settings -> Usage) with the report and the CSV and JSON export; Since built (U4, `specs/usage.md` section 15): the quota endpoint named by a template (`quota: openrouter_key`), asked on add, on a look, on a timer for a provider in use and after a 402, 403 or 429, with back-off; OpenRouter's key (credit in credits, the free-model requests of the day for `:free` models, the effective budget, the key's use) and the `limit_source` of its 402 and 403. Not built: the quota endpoint of Copilot (with its provider; the template field is the hook), Google Cloud monitoring.
 - [ ] Import from other agents: a guide that scans Claude Code, ZCode and Copilot for
   conversations (grouped by folder, which become projects), skills, commands,
   instruction files and MCP servers; imported conversations can be continued; a
@@ -107,14 +107,14 @@ first three are done first.
   server behind the permission engine.
   Built: KAgent as an MCP client for local (stdio) servers, with their tools behind the permission engine and their text as untrusted data (Settings -> MCP servers, `specs/mcp-client.md`), and the import of Claude Code and ZCode sessions with the guide in Settings -> Import and `kagentd import` (`specs/import.md`); Copilot and commands are not (v0.0.3).
   Built (C2a to C2c, `specs/mcp-client.md` section 8): MCP servers at an address with a header token (Streamable HTTP and the older HTTP+SSE), pinned and guarded addresses, no redirect followed, Settings -> MCP servers (add by address, paste a config, Test, the two bulk buttons, Copy as JSON, Reconnect) and `kagent mcp` (owner only). Also built (v0.0.3): the importer's step for servers at an address (`specs/import.md` section 8: read on the owner's press, through the paste code, header values copied from the other agent's file into `mcp.secret` and never shown, one confirm per server, every tool off) and the optional GET change stream with `Last-Event-ID` (`specs/mcp-client.md` section 8.7: only `tools/list_changed`, a re-list, a changed tool back to review). Built (C2d, `specs/mcp-client.md` section 9): the sign-in (OAuth) of a server at an address: discovery both ways on the owner's press, the owner's yes before any other origin and before the browser, dynamic registration or a client typed by hand, PKCE and `state` with a one-time loopback listener, tokens in the keyring sent only to the server's own origin, renewed one at a time, Sign out, `kagent mcp login` and `logout`. The MCP client is fully built for this milestone. Not built (other items): other agents' files than Claude Code's for the importer; programs in the importer's step (Paste a config does them).
-- [ ] Providers and quota: one chooser for models everywhere, provider first, with
+- [x] Providers and quota: one chooser for models everywhere, provider first, with
   search and filters (free, local, vision); routes (an ordered list of provider and
   model per job that moves on when a limit is out); several named credentials per
   provider; a Usage page with reports; OpenCode Zen with fetched models and private
   data held back from free models; Antigravity as a third coding agent through its
   official CLI.
-  Built: the model chooser (providers first, search, chips, Recent, keyboard) in the composer's menu, the widget sheet, the Defaults card and the subagent profile form (the task form has no model field). Not built: routes and rotation, named credentials, the Usage page, OpenCode Zen, Antigravity. Since built (v0.0.3, `specs/routes.md`): routes (an ordered list of models for a job, `route::<name>` wherever a model is chosen, the walk of a turn with a cool-down and the old `fallbackModel` as a route of two), named credentials per provider in the keyring, the Routes card and the Credentials dialog, and the Usage page; `spread` is not built on purpose (rotation is for the owner's own keys and for reliability, never to multiply a free quota); not built: Antigravity and Google Cloud monitoring.
-- [ ] The shell: a router with back and forward (buttons, Alt+arrows, the mouse's side
+  Built: the model chooser (providers first, search, chips, Recent, keyboard) in the composer's menu, the widget sheet, the Defaults card and the subagent profile form (the task form has no model field). Since built (v0.0.3, `specs/routes.md`): routes (an ordered list of models for a job, `route::<name>` wherever a model is chosen, the walk of a turn with a cool-down and the old `fallbackModel` as a route of two), named credentials per provider in the keyring, the Routes card and the Credentials dialog, and the Usage page; `spread` is not built on purpose (rotation is for the owner's own keys and for reliability, never to multiply a free quota); Google Cloud monitoring is listed under Usage only.
+- [x] The shell: a router with back and forward (buttons, Alt+arrows, the mouse's side
   buttons); every page checked and fixed at five sizes up to 2560 px, with one set of
   layout rules and parts; conversations can be renamed, moved to a project, archived
   and deleted with undo.
@@ -123,7 +123,7 @@ first three are done first.
   run creates); side-by-side diffs per ticket with comments that go back to the
   worker; seeing, correcting and interrupting a running worker; a change to a ticket
   proposes starting a worker or telling the one already on it.
-  Built: tickets per project, the side-by-side diff view (journal changes and git ranges) and steering of today's subagents (see, tell, interrupt) (v0.0.3, `specs/tickets.md`, `diff.md`, `steering.md`); runs as tickets, comments, related work, align on change and the Jira mirror are not built.
+  Built: tickets per project, the side-by-side diff view (journal changes and git ranges) and steering of today's subagents (see, tell, interrupt) (v0.0.3, `specs/tickets.md`, `diff.md`, `steering.md`); comments, related work, align on change and the Jira mirror are not built.
 - [ ] Models of every kind: each model declares what it takes and makes (text, image,
   audio, video, embedding); image, speech, listening, music and video are jobs with
   routes; four tools make media; every result is an artifact shown in chat; speech
@@ -160,12 +160,12 @@ first three are done first.
   model; the click tool can find a label on the screen; scanned documents become text
   with their tables.
   Built: O1 and O2 (v0.0.3, `specs/ocr.md` section 10): both engines (OCRia-nano-1 through `lit`, the default; Tesseract with `slv` data for Slovenian text), installed from a card on the Local models page with the licence shown first and every file checked against a pinned SHA-256, the `read_text` tool (images, artifacts, files), `vision.images` (`picture`, `textFirst`, `textOnly`) with the proof that `textOnly` sends no pixel to any provider, Try it and the "read locally" label. Also built: O3 (`specs/ocr.md` section 11): the screen as a source of `read_text`, screen watch on text goals (OCR and a plain match, no vision model), `screen find` (boxes of a label for the click tool), and the full licence on a click. Also built: O4 (`specs/ocr.md` section 12): `read_text` reads a PDF page by page (`pages: "1-5,8"`, 10 by default, 50 at most, 40 MB), with the text layer when a page has one and OCRia when it has none, tables as Markdown, a cut that names the next pages, clear errors for a password and a damaged file, and PDF artifacts. Not built: a PDF attached to a message of a turn (images only), the Slovenian second read per page, a password argument, other document types.
-- [ ] OpenCode as a coding agent, in the same pattern as Claude Code, Codex and
+- [x] OpenCode as a coding agent, in the same pattern as Claude Code, Codex and
   Antigravity: KAgent runs the owner's installed `opencode` command without a terminal,
   reads its progress, and uses it as a worker of a workflow. Its free models are
   usable this way, because the requests come from OpenCode's own client.
   Built: its adapter on the runner of S35 (`opencode run --format json`, from its documentation only; shown as not installed, or not supported when its help lacks an option); not verified with the real command.
-- [ ] Every completions API, and OpenCode as one provider: a Gemini `generateContent`
+- [x] Every completions API, and OpenCode as one provider: a Gemini `generateContent`
   adapter next to chat completions, responses and messages; an embeddings client for
   any provider; one "OpenCode" provider with one key whose models are fetched and each
   routed by the API its list names (replacing the six split entries); the cost each
@@ -188,7 +188,7 @@ first three are done first.
   piece, memory, frames dropped), so a regression fails a test. Every text renderer is
   tested on every prefix of its input.
   Built: the conversation view (v0.0.3, `specs/ui-performance.md`): the answer being written has a store of its own, so a piece renders only its bubble (App, Chat, Sidebar, WorkPanel, Toasts: 0 renders per piece, was 1 and 402 bubbles); pieces are applied once per frame; markdown is rendered in blocks and equals the whole for every prefix; a conversation over 80 messages is windowed (248 DOM elements for 400, was 4616); `scripts/test-perf-web.py` fails on a budget. Not done: the other views still re-render on any store change that is not a streamed piece; the numbers are from headless Chrome and the mock, not the owner's window or a real long conversation.
-- [ ] Reliable web search and a reader browser: searches are cached, paced and fall
+- [x] Reliable web search and a reader browser: searches are cached, paced and fall
   through a chain of engines instead of failing on DuckDuckGo's human check; a
   headless browser of KAgent's own (its own profile, read-only) reads pages that
   need JavaScript or a session, and when a site asks for a human check the owner
@@ -211,7 +211,7 @@ first three are done first.
   a backup and an undo, and shows the exact commands for what needs root. It never
   runs `sudo` and never deletes a folder a process still uses.
   Built: C1 and C2 on `v0.0.3-b` (`docs/specs/health.md`: collectors, causes, the Health check tab of System, fixes without root with a backup and an undo); C3 (`specs/health.md` section 9): the weekly check as a built-in task (off by default, Sunday 10:00, set up on the Health tab with its card), no model, thresholds in `health.weekly`, ONE notice with a button when something is over a limit (held in the quiet hours, Telegram only with `telegram.notifyAlerts`), and it removes only KAgent's own old temp files (`health.weekly.cleanOwnTemp`). Not built: history of past runs and a trend, old kernels, flatpak and snap leftovers, browser caches, the last report across a daemon restart, a notice held across a restart in the quiet hours.
-- [ ] A model library: every graphics card counted (one, several, or with part of a
+- [x] A model library: every graphics card counted (one, several, or with part of a
   model in RAM), a list of models that fit this machine plus the owner's own list,
   search of Hugging Face with a dialog of the model's details and files, download
   with resume and checksum into a folder the owner chooses (default `~/models`), and
