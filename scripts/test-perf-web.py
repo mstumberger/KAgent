@@ -25,7 +25,10 @@ BUDGET = dict(
     dom_elements=600,           # measured about 241 for 400 messages
     first_render_ms=800,        # measured 110 to 430 under load
     switch_back_ms=40,          # measured 4 to 6 (55 before)
+    resize_step_ms=50,          # layout + style recalculation of one window size of the sweep (docs/specs/ui-performance.md section 5)
 )
+# The window sizes of the resize sweep (width, height): wide, laptop, narrow window, phone width, back to the start.
+SWEEP = [(1600, 900), (1200, 820), (900, 520), (700, 600), (480, 800), (360, 640), (1200, 820)]
 # Per streamed piece: the components that must not render at all, and the ceiling of those that may (the bubble of the answer and its markdown).
 NEVER = ("App", "Chat", "Sidebar", "WorkPanel", "Toasts")
 CEILING = dict(StreamBubble=1.05, Bubble=1.05, Markdown=1.05, MarkdownBlock=1.25)
@@ -127,7 +130,43 @@ async def functional(env, results):
     await env.size(1200, 820)
     await page.js(SETTLE)
     await emit(page, {"type": "turnFinished", "turnId": "t2", "status": "completed", "usage": {"inputTokens": 0, "outputTokens": 0}})
+    await resize_sweep(env, results)
     await burst_and_hidden(env, results)
+
+
+async def layout_ms(page):
+    m = (await page.send("Performance.getMetrics"))["metrics"]
+    v = {e["name"]: e["value"] for e in m}
+    return (v["LayoutDuration"] + v["RecalcStyleDuration"]) * 1000
+
+
+async def resize_sweep(env, results):
+    """The window goes through a set of sizes: each step's layout and style cost is under the budget (best of 2 passes, the machine is shared),
+    the end of the conversation stays in view, the window of drawn items stays small and nothing in the page is wider than the window."""
+    page, r = env.page, results
+    await page.send("Performance.enable")
+    near = "(() => { const m = document.querySelector('.messages'); return m.scrollHeight - m.scrollTop - m.clientHeight; })()"
+    await page.js("document.querySelector('.messages').scrollTop = document.querySelector('.messages').scrollHeight")
+    await page.js(SETTLE)
+    cost = {}
+    for _ in range(2):
+        for w, h in SWEEP:
+            before = await layout_ms(page)
+            await env.size(w, h)
+            await page.js(SETTLE)
+            cost[(w, h)] = min(cost.get((w, h), 1e9), round(await layout_ms(page) - before, 1))
+    worst = max(cost.values())
+    r[f"resize: the layout and style cost of a size step is {worst} ms at most over {len(SWEEP)} steps (budget {BUDGET['resize_step_ms']}; {cost})"] = worst <= BUDGET["resize_step_ms"]
+    await env.size(1200, 820)
+    await page.js(SETTLE)
+    await asyncio.sleep(0.2)
+    r["resize: after the sweep the end of the conversation is in view"] = await page.js(near) < 60
+    r["resize: after the sweep only part of the 400 messages is drawn"] = await page.js("document.querySelectorAll('.msg-slot').length") <= 80
+    await env.size(360, 640)
+    await page.js(SETTLE)
+    r["resize: at phone width nothing makes the page scroll sideways"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    await env.size(1200, 820)
+    await page.js(SETTLE)
 
 
 async def burst_and_hidden(env, results):

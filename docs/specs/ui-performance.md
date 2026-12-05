@@ -108,6 +108,7 @@ a burst of 2000 pieces, frames that never come), then runs the scenario 3 times.
 | frames over 25 ms during the stream | 3 | 0 | 3 frames: a slow second of the other checkout | best of 3 |
 | first render of 400 messages | 800 ms | 110 to 430 ms (load) | 1.9x of the slowest | best of 3 |
 | switch back to the conversation | 40 ms | 4 to 6 ms | 7x | best of 3 |
+| resize sweep: layout + style of one window size | 50 ms per step over 1600x900, 1200x820, 900x520, 700x600, 480x800, 360x640 and back (best of 2 passes) | 0.9 to 6.1 ms | 8x | best of 2 |
 | heap growth after the stream and a GC | 15 MB (the owner's floor) | 0.4 MB | 37x | every run |
 | DOM elements, 400 messages | 600 | 248 (4616 before) | 2.4x: the window holds about 20 messages, more when taller ones are on the screen | every run |
 | renders per piece: App, Chat, Sidebar, WorkPanel, Toasts | 0 | 0 | none (exact) | every run |
