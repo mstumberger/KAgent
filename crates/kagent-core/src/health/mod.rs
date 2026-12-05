@@ -10,6 +10,7 @@ pub mod fix_exec;
 pub mod group;
 pub mod group_disk;
 pub mod guard;
+pub mod history;
 pub mod model;
 pub mod own_temp;
 pub mod parse;

@@ -58,7 +58,7 @@ fn every_threshold_is_a_finding_at_its_limit_and_none_just_under() {
     let mut f = empty_facts();
     assert!(run(&f, &fs(50, "/"), &j_under, &t).0.is_empty(), "no failed unit, no finding");
     f.failed_user = Probe::ok("u", vec![unit("a.service")]);
-    assert_eq!(run(&f, &fs(50, "/"), &j_under, &t).0, [Finding { id: "units".into(), text: "1 failed unit".into() }]);
+    assert_eq!(run(&f, &fs(50, "/"), &j_under, &t).0, [Finding { id: "units".into(), text: "1 failed unit".into(), value: 1 }]);
     let t2 = Thresholds { failed_units: 2, ..t };
     assert!(run(&f, &fs(50, "/"), &j_under, &t2).0.is_empty());
     f.failed_system = Probe::ok("s", vec![unit("b.service")]);
@@ -84,10 +84,10 @@ fn what_could_not_be_read_is_named_and_never_counted_as_nothing() {
 
 #[test]
 fn the_words_of_the_notice_and_the_result() {
-    let two = vec![Finding { id: "a".into(), text: "3 crashes of x in 7 days".into() }, Finding { id: "b".into(), text: "1 failed unit".into() }];
+    let two = vec![Finding { id: "a".into(), text: "3 crashes of x in 7 days".into(), value: 3 }, Finding { id: "b".into(), text: "1 failed unit".into(), value: 1 }];
     assert_eq!(notice_text(&two), "Health check: 2 things need a look: 3 crashes of x in 7 days; 1 failed unit");
     assert_eq!(notice_text(&two[1..]), "Health check: 1 thing needs a look: 1 failed unit");
-    let many: Vec<Finding> = (0..7).map(|i| Finding { id: i.to_string(), text: format!("f{i}") }).collect();
+    let many: Vec<Finding> = (0..7).map(|i| Finding { id: i.to_string(), text: format!("f{i}"), value: 1 }).collect();
     assert!(notice_text(&many).ends_with("f4; and 2 more"), "{}", notice_text(&many));
     assert_eq!(result_line(&[], None, &[]), "nothing to do");
     assert_eq!(result_line(&[], Some("removed 2 of KAgent's own temp files (1 MB)"), &[]), "nothing to do. removed 2 of KAgent's own temp files (1 MB)");
