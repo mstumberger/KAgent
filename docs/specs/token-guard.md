@@ -19,6 +19,10 @@ else XDG); the rules read the environment at each check.
 - `search_files` leaves out the rows that come from them.
 - `list_dir` shows their names and sizes only.
 
+The allow list of commands (`allow-list.md`, U3) never allows a command that reads one of these files or reaches
+KAgent's own API, nor one whose path argument resolves into `<config>` or `<data>`; `<config>/allow-list.json` and
+`<config>/allow-list-rules-backup.json` are protected files of KAgent's own configuration.
+
 ## 2. Shell rules (each asks in every mode)
 
 A shell command is marked destructive (the engine's gate that asks in `full` too, as

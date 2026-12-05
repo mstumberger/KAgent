@@ -346,7 +346,8 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
 | Telegram, an outside agent (MCP, agent API), a task or schedule, a workflow, a subagent | refused with a sentence before any card, in every mode | | | |
 
 - Never rememberable: the card has no "This session" or "Always" button, and no rule,
-  override or session allowance satisfies it (privileged calls ask in every mode).
+  override, session allowance or entry of the allow list (`allow-list.md` section 4, class A)
+  satisfies it (privileged calls ask in every mode).
 - A card of a root action is allowed only by a click (`ApprovalVia::Click`), or by voice
   when its `voiceOk` is set (mode `full`, origin voice, a sayable command). A denial
   counts from anywhere. Telegram's buttons cannot allow it.

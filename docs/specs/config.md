@@ -64,6 +64,9 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   (`SessionMeta.reasoningLevel`, section 12). The field stays so that a value in an old file
   survives a load and a save, as `options.maxOutputTokens` does since S40.
 - `permissionMode`: `read-only | ask | trusted`. `privilege`: `sudo | pkexec | none`.
+- `rules`: the Always-allow rules of the tools other than `shell`. A rule of tool `shell` allows nothing
+  since U3: the shell tool has the allow list (`allow-list.md`, stored in `<config>/allow-list.json`); the
+  old shell rules were carried over once, the old value is in `<config>/allow-list-rules-backup.json`.
 - `toolOverrides`: tool -> `allow | ask | deny` (applied after mode, before rules;
   never relaxes PRIV/always_ask).
 - `mcpToolGroups`: since the agent integration (v0.0.3) only the default of what an agent token may READ when
