@@ -8,6 +8,7 @@ import { installDiagnostics } from "./diag";
 import ResizeEdges from "./components/ResizeEdges";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Toasts from "./components/Toasts";
+import WinBar from "./components/WinBar";
 import SidePane from "./components/work/SidePane";
 import { usePane } from "./components/work/state";
 import { countRender } from "./perfCount";
@@ -134,6 +135,7 @@ export default function App() {
       <Sidebar win={win} />
       <main className={pane ? "with-pane" : ""}>
         <div className="view">
+        {isApp && <WinBar close={win?.hide} />}
         <ErrorBoundary key={s.view} name={s.view}>
         {s.view === "chat" && <Chat />}
         {s.view === "voice" && <Voice />}

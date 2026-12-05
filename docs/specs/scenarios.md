@@ -1640,3 +1640,12 @@ The owner's:
 3. The same by voice in mode `ask`: no question is asked for `hostname -s`.
 4. Try to add `sudo`, `bash` and `rm`: each is refused with its reason.
 
+
+## UI1 Settings take over the sidebar, pages fit, warnings stay in their bar, the close button (ui-settings.md section 22)
+
+Automated: `scripts/test-settings-layout-web.py` (97 checks: the swap and Back, 27 pages x 5 sizes x dark and light, the warning cases, the close button).
+On the owner's desktop, by hand:
+1. Press Settings in the sidebar: the sidebar becomes Back and the menu, there is no second column. Back (and Escape) bring the sidebar and the view you were on.
+2. Shrink the window to the smallest the window manager allows, and open a few pages (Models, Tools and permissions, General): nothing sideways, everything reachable.
+3. Make a long warning (stop the network and send a message): the notice stays in its corner, scrolls inside itself, and the sidebar's buttons still work.
+4. Press the cross at the top right of the page in KAgent's own window: the window goes away and the tray icon stays; open it again from the tray. A browser tab has no cross.

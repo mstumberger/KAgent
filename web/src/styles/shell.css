@@ -80,6 +80,12 @@
 .md li {
   overflow-wrap: anywhere;
 }
+.hint code,
+.ui-card code,
+.ui-row-text code,
+.page-head code {
+  overflow-wrap: anywhere;
+}
 .scroll-x {
   max-width: 100%;
   overflow-x: auto;
@@ -133,3 +139,29 @@
 .messages.windowed > * { margin-bottom: 16px; }
 .messages.windowed > .msg-pad { margin-bottom: 0; }
 .msg-slot { display: flex; flex-direction: column; gap: 16px; }
+
+/* 6. A warning in the flow has a bounded bar (ui-settings.md section 22): at most 30 % of the window high, it scrolls inside itself,
+   long words wrap, and it never makes the page wider. The toast stack has its own bound (toasts.css). */
+.ul,
+.mcp-warning,
+.banner,
+.imported-banner,
+.agent-readonly,
+.root-banner,
+.hc-error,
+.rn-error,
+.tk-error,
+.sb-error,
+.mem-error,
+.dk-error {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  max-height: 30vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+pre.banner {
+  white-space: pre-wrap;
+}

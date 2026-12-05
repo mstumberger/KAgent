@@ -46,6 +46,7 @@ and the title bar of S42 has no room for it.
   `key` and shows itself for 6 s. `info` stays 6 s. Hover or focus holds the timer.
 - At most 4 are shown; older ones fold into "2 more" (a click opens them). "Dismiss
   all" appears with 2 or more.
+- The stack never takes the window (2026-12-05): at most 45 % of the window high, it scrolls inside itself, it leaves the 48 px rail free, and a toast's text is 2 lines in a window under 520 px high.
 - Closed toasts are not stored; a reload starts empty. The last 20 notices of the
   session are in the work window's Activity tab (`work-windows.md`).
 - Accessibility: the stack is `role="region"` `aria-label="Notifications"`; an error
