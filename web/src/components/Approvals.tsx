@@ -52,7 +52,7 @@ function ToolCard({ a }: { a: ApprovalRequest }) {
         {a.summary} <span className={`risk risk-${a.risk}`}>{a.risk}</span>
         {a.privileged && <span className="risk risk-critical">root</span>}
       </div>
-      <div className="approval-reason">{a.reason}</div>
+      <div className={`approval-reason${a.rootAction && a.destructive ? " root-banner-destructive" : ""}`}>{a.reason}</div>
       {a.rootAction && (
         <div className="root-banner" role="note">
           <span className="root-banner-badge">runs as root</span>

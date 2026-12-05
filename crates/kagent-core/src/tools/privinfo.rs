@@ -1,0 +1,97 @@
+//! What the installed root helper says about itself (`info`, priv-ops.md section 6.7):
+//! its API, its operations, and whether the owner switched the root shell on. Asked only
+//! with the privilege method `sudo` (pkexec would show a password window for it), at
+//! most every 30 seconds.
+
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::tool::{PrivilegeMethod, ToolContext};
+
+/// The helper API this daemon needs (update, upgrade, stop, info).
+pub const EXPECTED_API: u64 = 2;
+const FRESH: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelperState {
+    /// It answered `info`.
+    Known { api: u64, version: String, ops: Vec<String>, root_shell: bool },
+    /// An older helper: it does not know `info`.
+    Older,
+    /// Not asked or no answer: the reason.
+    Unknown(String),
+}
+
+impl HelperState {
+    pub fn root_shell(&self) -> Option<bool> {
+        match self {
+            Self::Known { root_shell, .. } => Some(*root_shell),
+            Self::Older => Some(false),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    pub fn older(&self) -> bool {
+        matches!(self, Self::Older) || matches!(self, Self::Known { api, .. } if *api < EXPECTED_API)
+    }
+
+    pub fn to_json(&self) -> Value {
+        match self {
+            Self::Known { api, version, ops, root_shell } => json!({"api": api, "version": version, "ops": ops, "rootShell": root_shell}),
+            _ => Value::Null,
+        }
+    }
+}
+
+/// Ask the helper (or take the answer of the last 30 s).
+pub async fn helper_state(ctx: &ToolContext) -> HelperState {
+    let Ok(services) = ctx.services() else { return HelperState::Unknown("no services".into()) };
+    let client = &services.priv_client;
+    if let Some((at, s)) = client.info_cache.lock().unwrap().clone() {
+        if at.elapsed() <= FRESH {
+            return s;
+        }
+    }
+    let state = match client.status() {
+        "installed" if ctx.privilege == PrivilegeMethod::Sudo || client.is_direct() => {
+            let mut short = ctx.clone();
+            short.timeout = Duration::from_secs(10);
+            match client.call(&short, &json!({"op": "info"})).await {
+                Ok(r) if r.ok => {
+                    let i = r.info.unwrap_or_default();
+                    HelperState::Known {
+                        api: i["api"].as_u64().unwrap_or(0),
+                        version: i["version"].as_str().unwrap_or("").to_string(),
+                        ops: i["ops"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default(),
+                        root_shell: i["rootShell"].as_bool().unwrap_or(false),
+                    }
+                }
+                Ok(r) if r.code.as_deref() == Some("invalid_input") => HelperState::Older,
+                Ok(r) => HelperState::Unknown(r.message.unwrap_or_else(|| "the helper did not answer info".into())),
+                Err(e) => HelperState::Unknown(format!("{e:#}")),
+            }
+        }
+        "installed" => HelperState::Unknown("not asked: with pkexec every question would show a password window".into()),
+        "unsafe" => HelperState::Unknown("the helper is not root-owned or is writable by others: reinstall it".into()),
+        _ => HelperState::Unknown("the root helper is not installed".into()),
+    };
+    *client.info_cache.lock().unwrap() = Some((Instant::now(), state.clone()));
+    state
+}
+
+/// The commands the owner runs as root (printed, never run by KAgent): reinstall the helper, switch the root shell on
+/// or off (priv-ops.md sections 6.8 and 7).
+pub fn owner_commands(repo: &str) -> Value {
+    let helper = super::privop::DEFAULT_HELPER;
+    json!({
+        "reinstall": [format!("cd {repo}"), "cargo build --release -p kagent-priv".to_string(), format!("sudo install -o root -g root -m 0755 target/release/kagent-priv {helper}")],
+        "enable": ["sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell"],
+        "disable": ["sudo rm -f /etc/kagent/allow-root-shell"],
+    })
+}
+
+/// The sentence of a refused root shell call (priv-ops.md section 7): the typed tools, and where to switch it on.
+pub fn root_shell_refusal(why: &str) -> String {
+    format!("not executed: {why}. Use a typed tool instead: package (update, upgrade, install, remove), systemd, sysctl, kernel_module. The owner can switch the root shell on in Settings -> General -> Root, which prints the command he runs as root; KAgent never runs it.")
+}
