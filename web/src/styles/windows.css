@@ -60,11 +60,12 @@
 .pv-status.error { color: var(--bad); }
 .pv-status.nokey { color: var(--signal); }
 .pv-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
-.pv-field { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--dim); }
+.pv-field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 6px 12px; font-size: 13px; color: var(--dim); }
 .pv-field > a { grid-column: 2; font-size: 12px; }
 .pv-field input[readonly] { color: var(--dim); }
 .pv-key { display: flex; gap: 6px; }
-.pv-key input { flex: 1; }
+.pv-key { min-width: 0; }
+.pv-key input { flex: 1; min-width: 0; }
 .pv-feedback { padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; border: 1px solid var(--rim); }
 .pv-feedback.ok { border-color: rgba(79,209,165,0.4); color: var(--ok); }
 .pv-feedback.bad { border-color: rgba(255,107,125,0.45); color: var(--bad); }
@@ -96,7 +97,7 @@
 .pv-switch.small { width: 28px; height: 16px; flex-basis: 28px; }
 .pv-switch.small span::after { width: 10px; height: 10px; }
 .pv-switch.small input:checked + span::after { transform: translateX(12px); }
-@media (max-width: 760px) { .pv-layout { grid-template-columns: 1fr; } .pv-nav { position: static; } .pv-field { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .pv-layout { grid-template-columns: 1fr; } .pv-nav { position: static; } .pv-field { grid-template-columns: minmax(0, 1fr); } }
 
 /* resize edges of the frameless widget */
 .rz { position: fixed; z-index: 20; }

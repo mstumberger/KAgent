@@ -130,6 +130,9 @@ header nav .tab svg {
 
 .ui-section-head {
   flex: 0 0 auto;
+  /* a short window: a long description scrolls inside the header and never takes the body's room */
+  max-height: 35vh;
+  overflow-y: auto;
   border-bottom: 1px solid var(--rim);
   background: var(--bg);
 }
@@ -275,5 +278,18 @@ header nav .tab svg {
   .ui-tools th:nth-child(2),
   .ui-tools td:nth-child(2) {
     width: 146px;
+  }
+}
+
+/* A phone-width window: the columns of the tools table share the width instead of adding up to more than it. */
+@media (width < 520px) {
+  .ui-tools th:first-child,
+  .ui-tools td:first-child {
+    width: 36%;
+  }
+
+  .ui-tools th:nth-child(2),
+  .ui-tools td:nth-child(2) {
+    width: 36%;
   }
 }
