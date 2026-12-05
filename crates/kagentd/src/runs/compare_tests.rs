@@ -78,10 +78,20 @@ async fn the_routes_check_their_bodies_show_labels_in_the_list_and_the_mapping_o
     assert_eq!(refused(e.keep_candidate(&c.id, Some("Z")).map_err(HttpError::from)).0, StatusCode::BAD_REQUEST);
     assert_eq!(refused(e.approve_compare_checks(&c.id, &[]).await.map_err(HttpError::from)).0, StatusCode::CONFLICT);
     assert_eq!(refused(compare::view(e, "cmp_nope", false).await).0, StatusCode::NOT_FOUND);
+    // Delete: refused while it runs; once stopped the record goes (list, view, file) and its runs stay.
+    let r = refused(e.delete_comparison(&c.id).map_err(HttpError::from));
+    assert!(r.0 == StatusCode::CONFLICT && r.1.contains("stop it first"), "{}", r.1);
+    assert!(e.comparison(&c.id).is_some());
     // Stop ends it; a second Stop is a conflict.
     e.stop_comparison(&c.id).await.unwrap();
     assert_eq!(compare::view(e, &c.id, false).await.unwrap()["state"], "stopped");
     assert_eq!(refused(e.stop_comparison(&c.id).await.map_err(HttpError::from)).0, StatusCode::CONFLICT);
+    e.delete_comparison(&c.id).unwrap();
+    assert_eq!(refused(compare::view(e, &c.id, false).await).0, StatusCode::NOT_FOUND);
+    assert_eq!(compare::list(e, None)["comparisons"], json!([]));
+    assert!(e.get(&first).is_some(), "its runs stay");
+    assert_eq!(refused(e.delete_comparison(&c.id).map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
+    assert_eq!(refused(e.delete_comparison("../x").map_err(HttpError::from)).0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -143,7 +143,7 @@ async fn an_agent_token_cannot_start_stop_keep_or_read_a_comparison_by_any_surfa
         }
     }
     // The owner's routes do not take an agent token.
-    for (method, path) in [(reqwest::Method::GET, "/api/compare"), (reqwest::Method::POST, "/api/compare"), (reqwest::Method::GET, "/api/compare/cmp_12345678?reveal=1"), (reqwest::Method::POST, "/api/compare/cmp_12345678/keep"), (reqwest::Method::POST, "/api/compare/cmp_12345678/stop")] {
+    for (method, path) in [(reqwest::Method::GET, "/api/compare"), (reqwest::Method::POST, "/api/compare"), (reqwest::Method::GET, "/api/compare/cmp_12345678?reveal=1"), (reqwest::Method::POST, "/api/compare/cmp_12345678/keep"), (reqwest::Method::POST, "/api/compare/cmp_12345678/stop"), (reqwest::Method::DELETE, "/api/compare/cmp_12345678")] {
         let res = r.req(method.clone(), path, &t).json(&json!({"label": "A"})).send().await.unwrap();
         assert!(res.status() == 401 || res.status() == 403 || res.status() == 404, "{method} {path}: {}", res.status());
     }
