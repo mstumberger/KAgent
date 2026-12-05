@@ -68,6 +68,13 @@ impl Calendar {
         let tasks = if cfg.report.tasks { (self.tasks)(date) } else { Vec::new() };
         let address = self.settings.read().unwrap().persona.address.clone();
         let mut text = report::text(&Data { lang: self.lang(), address, date, day, items, clashes, leave, tomorrow, tasks });
+        // The runs that ended or wait, and the unanswered cards (calendar.md section 6 item 5): today's report only.
+        if today {
+            if let Some(block) = self.work_block() {
+                text.push_str("\n\n");
+                text.push_str(&block);
+            }
+        }
         // Market watch's block, only for today's report and only when the feature has something (markets.md section 8).
         if today {
             if let Some(block) = self.market_block.get().and_then(|f| f()) {
@@ -76,6 +83,13 @@ impl Calendar {
             }
         }
         Ok(text)
+    }
+
+    /// The work block, or `None` when nothing was wired or there is nothing to say. The lower bound is the last report, else the last day.
+    fn work_block(&self) -> Option<String> {
+        let gather = self.work_data.get()?;
+        let since = self.saved.lock().unwrap().last_report.as_ref().and_then(|r| chrono::DateTime::parse_from_rfc3339(&r.at).ok()).map(|t| t.with_timezone(&chrono::Utc)).unwrap_or_else(|| self.now() - Duration::hours(super::work::FIRST_HOURS));
+        super::work::text(self.lang(), &gather(since))
     }
 
     /// "Leave by 08:05": the first event that is still to come and has a place, from home. Needs a Maps key and `home`.
