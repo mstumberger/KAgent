@@ -97,6 +97,11 @@ fn read(path: &Path, defaults: &TasksSection) -> Vec<Task> {
 }
 
 impl TaskStore {
+    /// The folder of the task file (the daemon's data folder): other small state files of built-in tasks live beside it.
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.path.parent()
+    }
+
     pub fn load(data: &Path, events: broadcast::Sender<AgentEvent>, defaults: TasksSection) -> Arc<Self> {
         let path = data.join("tasks.json");
         let tasks = read(&path, &defaults);
