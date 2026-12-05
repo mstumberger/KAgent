@@ -31,7 +31,7 @@ default model of each role).
 | `config` | the personal patch (`ModelConfigPatch`) |
 
 - The editable fields are `contextWindow`, `maxOutputTokens`, `supportsToolCall`,
-  `supportsImage`, `reasoningLevels` and `reasoningPatches`. The rest of the patch
+  `supportsImage`, `supportsJsonSchema`, `reasoningLevels` and `reasoningPatches`. The rest of the patch
   (`enabled`, `roles`, `supportsLive`, `liveProtocol`, `requestPatch`) stays what the
   built-in rules set; the dialog does not show it.
 - A row without `roles` (the first format of `config.md` section 4) is a chat model.
@@ -230,7 +230,8 @@ Over the page with `settings/dialog.tsx` (`wide`). Title "Edit model" or "Add mo
   it equals the inherited value; clearing the field removes the override.
 - "Advanced settings", collapsed (a chevron button; it opens by itself when the error
   is in one of its fields):
-  - Accepts images, Supports tool calls: toggles.
+  - Accepts images, Supports tool calls, Answers to a JSON schema (`supportsJsonSchema`: the model takes
+    `response_format` with a schema, off by default): toggles.
   - Roles: the chips `chat` and `live`.
   - Reasoning levels: an ordered list with add, remove, up and down.
   - Reasoning parameter mapping: one JSON text field (an object: a level and the body

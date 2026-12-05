@@ -32,9 +32,9 @@ use crate::AppState;
 const API_TYPES: [&str; 5] = ["anthropic-messages", "openai-chat-completions", "openai-responses", "ollama-native", "gemini-generate-content"];
 
 /// The fields of a model's `config` the API takes; another key is a typo.
-const CONFIG_FIELDS: [&str; 11] = [
-    "enabled", "contextWindow", "maxOutputTokens", "supportsToolCall", "supportsImage", "reasoningLevels", "reasoningPatches", "supportsLive", "liveProtocol", "requestPatch",
-    "roles",
+const CONFIG_FIELDS: [&str; 12] = [
+    "enabled", "contextWindow", "maxOutputTokens", "supportsToolCall", "supportsImage", "reasoningLevels", "reasoningPatches", "supportsLive", "supportsJsonSchema", "liveProtocol",
+    "requestPatch", "roles",
 ];
 
 /// The models the settings name, `(setting, model ref)`: what a removed model may

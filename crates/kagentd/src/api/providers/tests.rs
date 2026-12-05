@@ -227,3 +227,17 @@ fn the_lists_and_the_provider_view_say_what_is_local_and_free() {
     let views = s.masked();
     assert_eq!(views.iter().map(|v| (v["id"].as_str().unwrap(), v["local"].as_bool().unwrap())).collect::<Vec<_>>(), [("nvidia", false), (box_id.as_str(), true)]);
 }
+
+/// The dialog's switch (models.md section 4): `supportsJsonSchema` is a field of a model's `config`, off until the owner sets it, and a
+/// typo next to it is still refused.
+#[test]
+fn the_json_schema_switch_is_a_field_of_the_model_config() {
+    let (_d, s) = store();
+    let m = with_provider(&s, "nvidia");
+    let settings = Settings::defaults();
+    let put = |on: bool| update(&s, &settings, "nvidia", &json!({"models": [{"id": m, "config": {"supportsJsonSchema": on}}]}));
+    let effective = |v: &Value| v["models"].as_array().unwrap().iter().find(|x| x["id"] == m.as_str()).unwrap()["effective"]["supportsJsonSchema"].clone();
+    assert_eq!(effective(&ok(put(true))), true);
+    assert_eq!(effective(&ok(put(false))), false);
+    is(&refused(update(&s, &settings, "nvidia", &json!({"models": [{"id": m, "config": {"supportsJsonSchemas": true}}]}))), StatusCode::BAD_REQUEST, "invalid_input", "supportsJsonSchemas");
+}
