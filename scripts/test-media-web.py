@@ -321,9 +321,11 @@ async def media_checks(env, results, theme, w, h):
     await type_in(page, "input[aria-label='Currency 1']", "USD")
     await type_in(page, "input[aria-label='Day limit USD']", "2.00")
     await type_in(page, "input[aria-label='Month limit USD']", "20")
+    await type_in(page, "input[aria-label='Conversation limit USD']", "1.50")
+    await type_in(page, "input[aria-label='Calls per conversation']", "5")
     await page.js("document.querySelector('.mc-budgets button.primary').click()")
     await asyncio.sleep(0.8)
-    results[f"{t}: Save sends the budget, a limit left empty as null"] = STATE["media_puts"] == [{"media": {"budgets": {"USD": {"day": "2.00", "month": "20"}}}}]
+    results[f"{t}: Save sends the budget with the per-conversation cost and call limits, a limit left empty as null"] = STATE["media_puts"] == [{"media": {"budgets": {"USD": {"day": "2.00", "month": "20", "conversation": "1.50"}}, "maxPerConversation": 5}}]
     # A wrong currency and a wrong amount are said before anything is sent.
     await page.js(f"{button('Add a currency', 'document.querySelector(\".mc-budgets\")')}.click()")
     await type_in(page, "input[aria-label='Currency 2']", "X1")
@@ -339,7 +341,7 @@ async def media_checks(env, results, theme, w, h):
     await page.js(f"document.querySelector('button[aria-label=\"Remove the USD budget\"]').click()")
     await page.js("document.querySelector('.mc-budgets button.primary').click()")
     await asyncio.sleep(0.8)
-    results[f"{t}: removing a budget sends a null for its currency"] = STATE["media_puts"][-1] == {"media": {"budgets": {"USD": None}}}
+    results[f"{t}: removing a budget sends a null for its currency"] = STATE["media_puts"][-1] == {"media": {"budgets": {"USD": None}, "maxPerConversation": 5}}
     # Speech prices of the providers set in Settings -> Voice.
     results[f"{t}: the providers of Settings -> Voice have a price row each, empty"] = await page.js("[...document.querySelectorAll('.mc-price-row')].map(r => r.dataset.speech + ':' + r.querySelector('input').value)") == ["tts:", "stt:"]
     await type_in(page, "input[aria-label='tts price amount']", "0.015")

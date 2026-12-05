@@ -19,6 +19,9 @@ pub struct Limits {
     pub day: Option<String>,
     #[serde(default)]
     pub month: Option<String>,
+    /// What one conversation may spend in all (media.md section 8.8).
+    #[serde(default)]
+    pub conversation: Option<String>,
 }
 
 impl Limits {
@@ -28,6 +31,10 @@ impl Limits {
 
     pub fn month_micro(&self) -> Option<i64> {
         self.month.as_deref().and_then(|t| parse_micro(t).ok()).filter(|m| *m > 0)
+    }
+
+    pub fn conversation_micro(&self) -> Option<i64> {
+        self.conversation.as_deref().and_then(|t| parse_micro(t).ok()).filter(|m| *m > 0)
     }
 
     /// A budget exists in this currency: a day or a month limit.
@@ -43,6 +50,8 @@ pub struct MediaSection {
     pub budgets: BTreeMap<String, Limits>,
     /// `tts:<providerId>` or `stt:<providerId>` to what a request costs.
     pub speech_prices: BTreeMap<String, Price>,
+    /// The most calls of `create_image` and `create_audio` one conversation may make; none: no limit (media.md section 8.8).
+    pub max_per_conversation: Option<u32>,
 }
 
 impl MediaSection {
@@ -50,7 +59,7 @@ impl MediaSection {
         let bad = |message: String| SectionError::Invalid { key: "media".into(), message };
         for (currency, limits) in &self.budgets {
             check_currency(currency).map_err(|e| bad(format!("budgets: {e}")))?;
-            for (window, text) in [("day", &limits.day), ("month", &limits.month)] {
+            for (window, text) in [("day", &limits.day), ("month", &limits.month), ("conversation", &limits.conversation)] {
                 if let Some(text) = text {
                     match parse_micro(text) {
                         Ok(m) if m > 0 => {}
@@ -58,6 +67,11 @@ impl MediaSection {
                         Err(e) => return Err(bad(format!("budgets.{currency}.{window}: {e}"))),
                     }
                 }
+            }
+        }
+        if let Some(n) = self.max_per_conversation {
+            if !(1..=10_000).contains(&n) {
+                return Err(bad("maxPerConversation: a whole number from 1 to 10000; remove it for no limit".into()));
             }
         }
         for (key, price) in &self.speech_prices {
@@ -99,6 +113,10 @@ mod tests {
         assert_eq!((m.budgets["USD"].day_micro(), m.budgets["USD"].month_micro(), m.budgets["EUR"].day_micro()), (Some(2_000_000), Some(20_000_000), None));
         s.patch(json!({"media": {"budgets": {"EUR": null}}})).unwrap();
         assert!(!s.media_config().budgets.contains_key("EUR") && s.media_config().budgets.contains_key("USD"));
+        s.patch(json!({"media": {"budgets": {"USD": {"conversation": "1.50"}}, "maxPerConversation": 5}})).unwrap();
+        assert_eq!((s.media_config().budgets["USD"].conversation_micro(), s.media_config().max_per_conversation), (Some(1_500_000), Some(5)));
+        s.patch(json!({"media": {"maxPerConversation": null, "budgets": {"USD": {"conversation": null}}}})).unwrap();
+        assert_eq!((s.media_config().budgets["USD"].conversation_micro(), s.media_config().max_per_conversation), (None, None));
         s.patch(json!({"media": {"budgets": {"USD": {"day": null}}}})).unwrap();
         assert_eq!(s.media_config().budgets["USD"].day_micro(), None, "a null limit is no limit");
         for (bad, why) in [
@@ -107,6 +125,9 @@ mod tests {
             (json!({"budgets": {"USD": {"day": "-1"}}}), "not an amount"),
             (json!({"budgets": {"USD": {"day": "1.1234567"}}}), "decimals"),
             (json!({"budgets": {"USD": {"week": "1"}}}), "week"),
+            (json!({"budgets": {"USD": {"conversation": "0"}}}), "above zero"),
+            (json!({"maxPerConversation": 0}), "1 to 10000"),
+            (json!({"maxPerConversation": 10001}), "1 to 10000"),
             (json!({"speechPrices": {"tts:nope": {"unit": "kchars", "amount": "1", "currency": "USD"}}}), "no speech provider"),
             (json!({"speechPrices": {"stt:openai": {"unit": "kchars", "amount": "1", "currency": "USD"}}}), "cannot use"),
             (json!({"speechPrices": {"voice": {"unit": "request", "amount": "1", "currency": "USD"}}}), "not tts"),

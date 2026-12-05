@@ -18,6 +18,7 @@ interface BudgetDraft {
   currency: string;
   day: string;
   month: string;
+  conversation: string;
 }
 
 interface PriceDraft {
@@ -26,7 +27,7 @@ interface PriceDraft {
   currency: string;
 }
 
-const toRows = (stored: Record<string, { day?: string | null; month?: string | null }>): BudgetDraft[] => Object.entries(stored).map(([currency, l]) => ({ currency, day: l.day ?? "", month: l.month ?? "" }));
+const toRows = (stored: Record<string, { day?: string | null; month?: string | null; conversation?: string | null }>): BudgetDraft[] => Object.entries(stored).map(([currency, l]) => ({ currency, day: l.day ?? "", month: l.month ?? "", conversation: l.conversation ?? "" }));
 
 /** One window as a bar: spent over the limit, and what is left. */
 function Bar({ label, w, currency }: { label: string; w: BudgetWindow; currency: string }) {
@@ -74,6 +75,7 @@ export default function MediaCard() {
   const stored = settings?.media?.budgets ?? {};
   const speech = settings?.media?.speechPrices ?? {};
   const [rows, setRows, dirty] = useDraft<BudgetDraft[]>(toRows(stored));
+  const [cap, setCap, capDirty] = useDraft<string>(settings?.media?.maxPerConversation ? String(settings.media.maxPerConversation) : "");
   const [error, setError] = useState("");
   const [view, setView] = useState<BudgetView | null>(null);
   const key = JSON.stringify([stored, speech]);
@@ -91,20 +93,22 @@ export default function MediaCard() {
   const saveBudgets = (e: FormEvent) => {
     e.preventDefault();
     const seen = new Set<string>();
-    const budgets: Record<string, { day: string | null; month: string | null } | null> = {};
+    const budgets: Record<string, { day: string | null; month: string | null; conversation: string | null } | null> = {};
     for (const r of rows) {
       const currency = r.currency.trim();
       if (!CURRENCY.test(currency)) return setError(`'${currency}' is not a currency: three capital letters, like USD or EUR.`);
       if (seen.has(currency)) return setError(`${currency} is listed twice.`);
       seen.add(currency);
-      for (const [window, text] of [["day", r.day], ["month", r.month]] as const) {
+      for (const [window, text] of [["day", r.day], ["month", r.month], ["conversation", r.conversation]] as const) {
         if (text.trim() !== "" && (!AMOUNT.test(text.trim()) || Number(text) <= 0)) return setError(`The ${window} limit of ${currency}: an amount above 0, like 2.50.`);
       }
-      budgets[currency] = { day: r.day.trim() || null, month: r.month.trim() || null };
+      budgets[currency] = { day: r.day.trim() || null, month: r.month.trim() || null, conversation: r.conversation.trim() || null };
     }
     for (const gone of Object.keys(stored)) if (!seen.has(gone)) budgets[gone] = null;
+    const calls = cap.trim();
+    if (calls !== "" && (!/^\d{1,5}$/.test(calls) || Number(calls) < 1 || Number(calls) > 10000)) return setError("Calls per conversation: a whole number from 1 to 10000, or empty for no limit.");
     setError("");
-    void save("media", { budgets });
+    void save("media", { budgets, maxPerConversation: calls === "" ? null : Number(calls) });
   };
 
   const savePrices = (e: FormEvent) => {
@@ -139,16 +143,22 @@ export default function MediaCard() {
             <Field label="Per month">
               <input type="text" inputMode="decimal" aria-label={`Month limit ${r.currency}`} placeholder="no limit" value={r.month} onChange={(e) => set(i, { month: e.target.value })} />
             </Field>
+            <Field label="Per conversation">
+              <input type="text" inputMode="decimal" aria-label={`Conversation limit ${r.currency}`} placeholder="no limit" value={r.conversation} onChange={(e) => set(i, { conversation: e.target.value })} />
+            </Field>
             <button type="button" aria-label={`Remove the ${r.currency} budget`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
               Remove
             </button>
           </div>
         ))}
+        <Field label="Calls per conversation" hint="Pictures and sounds one conversation may make, free ones too. Empty: no limit.">
+          <input type="text" inputMode="numeric" aria-label="Calls per conversation" placeholder="no limit" value={cap} onChange={(e) => setCap(e.target.value)} />
+        </Field>
         <div className="row">
-          <button type="button" onClick={() => setRows([...rows, { currency: rows.length ? "" : "USD", day: "", month: "" }])}>
+          <button type="button" onClick={() => setRows([...rows, { currency: rows.length ? "" : "USD", day: "", month: "", conversation: "" }])}>
             Add a currency
           </button>
-          <button className="primary" type="submit" disabled={!dirty}>
+          <button className="primary" type="submit" disabled={!dirty && !capDirty}>
             Save budgets
           </button>
           {error && <span className="ui-inline-bad" role="alert">{error}</span>}

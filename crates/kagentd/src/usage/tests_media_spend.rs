@@ -15,16 +15,16 @@ fn meta() -> SpendMeta {
 fn a_hold_counts_as_spent_until_it_is_settled_or_released() {
     let c = Counters::memory().unwrap();
     let t = at(2026, 12, 3, 10, 0);
-    let a = c.spend_reserve(t, "USD", 800_000, Some(2_000_000), Some(20_000_000), &meta()).unwrap();
+    let a = c.spend_reserve(t, "USD", 800_000, Some(2_000_000), Some(20_000_000), None, &meta()).unwrap();
     assert_eq!(c.spend_totals(t, "USD").0.micro, 800_000);
     assert_eq!(c.spend_totals(t, "USD").0.estimated, 800_000, "a hold is an estimate");
     c.spend_settle(a, 770_000, false);
     let (day, month) = c.spend_totals(t, "USD");
     assert_eq!((day.micro, day.estimated, month.micro), (770_000, 0, 770_000), "what was charged, not marked estimated");
-    let b = c.spend_reserve(t, "USD", 500_000, Some(2_000_000), None, &meta()).unwrap();
+    let b = c.spend_reserve(t, "USD", 500_000, Some(2_000_000), None, None, &meta()).unwrap();
     c.spend_release(b);
     assert_eq!(c.spend_totals(t, "USD").0.micro, 770_000, "a released hold is gone");
-    let d = c.spend_reserve(t, "USD", 100_000, None, None, &meta()).unwrap();
+    let d = c.spend_reserve(t, "USD", 100_000, None, None, None, &meta()).unwrap();
     c.spend_settle(d, 100_000, true);
     assert_eq!(c.spend_totals(t, "USD").0.estimated, 100_000, "a settled estimate stays marked");
     assert_eq!(c.spend_totals(t, "EUR").0.micro, 0, "each currency has its own total");
@@ -35,33 +35,33 @@ fn a_hold_counts_as_spent_until_it_is_settled_or_released() {
 fn a_limit_is_passed_by_the_call_that_would_pass_it_and_the_day_is_checked_first() {
     let c = Counters::memory().unwrap();
     let t = at(2026, 12, 3, 10, 0);
-    c.spend_reserve(t, "USD", 1_900_000, Some(2_000_000), Some(3_000_000), &meta()).unwrap();
-    let over = c.spend_reserve(t, "USD", 200_000, Some(2_000_000), Some(3_000_000), &meta()).unwrap_err();
+    c.spend_reserve(t, "USD", 1_900_000, Some(2_000_000), Some(3_000_000), None, &meta()).unwrap();
+    let over = c.spend_reserve(t, "USD", 200_000, Some(2_000_000), Some(3_000_000), None, &meta()).unwrap_err();
     assert_eq!((over.which, over.limit, over.spent), (Which::Day, 2_000_000, 1_900_000));
-    c.spend_reserve(t, "USD", 100_000, Some(2_000_000), Some(3_000_000), &meta()).expect("exactly the limit fits");
+    c.spend_reserve(t, "USD", 100_000, Some(2_000_000), Some(3_000_000), None, &meta()).expect("exactly the limit fits");
     // Tomorrow the day is empty but the month is not: 2.0 spent of 3.0.
     let next = at(2026, 12, 4, 0, 0);
-    let over = c.spend_reserve(next, "USD", 1_500_000, Some(2_000_000), Some(3_000_000), &meta()).unwrap_err();
+    let over = c.spend_reserve(next, "USD", 1_500_000, Some(2_000_000), Some(3_000_000), None, &meta()).unwrap_err();
     assert_eq!((over.which, over.limit, over.spent), (Which::Month, 3_000_000, 2_000_000));
-    c.spend_reserve(next, "USD", 1_000_000, Some(2_000_000), Some(3_000_000), &meta()).unwrap();
+    c.spend_reserve(next, "USD", 1_000_000, Some(2_000_000), Some(3_000_000), None, &meta()).unwrap();
 }
 
 #[test]
 fn the_day_rolls_over_at_local_midnight_and_the_month_at_the_end_of_the_month() {
     let c = Counters::memory().unwrap();
     let before = at(2026, 11, 30, 23, 59);
-    c.spend_reserve(before, "USD", 2_000_000, Some(2_000_000), Some(5_000_000), &meta()).unwrap();
-    assert!(c.spend_reserve(before, "USD", 1, Some(2_000_000), None, &meta()).is_err(), "the day is full at 23:59");
+    c.spend_reserve(before, "USD", 2_000_000, Some(2_000_000), Some(5_000_000), None, &meta()).unwrap();
+    assert!(c.spend_reserve(before, "USD", 1, Some(2_000_000), None, None, &meta()).is_err(), "the day is full at 23:59");
     let after = at(2026, 12, 1, 0, 0);
     assert_eq!(c.spend_totals(after, "USD").0.micro, 0, "a new day starts empty");
     assert_eq!(c.spend_totals(after, "USD").1.micro, 0, "and a new month too");
-    c.spend_reserve(after, "USD", 2_000_000, Some(2_000_000), Some(5_000_000), &meta()).expect("room again after midnight");
+    c.spend_reserve(after, "USD", 2_000_000, Some(2_000_000), Some(5_000_000), None, &meta()).expect("room again after midnight");
     assert_eq!(c.spend_totals(before, "USD").1.micro, 2_000_000, "November keeps its own spend");
     // A month that is not full of days: the 31st of January and the 1st of February.
     let jan = at(2027, 1, 31, 23, 59);
-    c.spend_reserve(jan, "EUR", 5_000_000, None, Some(5_000_000), &meta()).unwrap();
-    assert!(c.spend_reserve(jan, "EUR", 1, None, Some(5_000_000), &meta()).is_err());
-    c.spend_reserve(at(2027, 2, 1, 0, 0), "EUR", 5_000_000, None, Some(5_000_000), &meta()).expect("February starts empty");
+    c.spend_reserve(jan, "EUR", 5_000_000, None, Some(5_000_000), None, &meta()).unwrap();
+    assert!(c.spend_reserve(jan, "EUR", 1, None, Some(5_000_000), None, &meta()).is_err());
+    c.spend_reserve(at(2027, 2, 1, 0, 0), "EUR", 5_000_000, None, Some(5_000_000), None, &meta()).expect("February starts empty");
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn two_calls_at_once_cannot_both_pass_a_limit_that_fits_one() {
         let threads: Vec<_> = (0..8)
             .map(|_| {
                 let c = c.clone();
-                std::thread::spawn(move || c.spend_reserve(t, "USD", 600_000, Some(1_000_000), Some(1_000_000), &meta()).is_ok())
+                std::thread::spawn(move || c.spend_reserve(t, "USD", 600_000, Some(1_000_000), Some(1_000_000), None, &meta()).is_ok())
             })
             .collect();
         let passed = threads.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count();
@@ -88,13 +88,13 @@ fn a_hold_left_by_a_crash_is_an_estimated_spend_at_the_next_start_and_unpriced_c
     let t = at(2026, 12, 3, 10, 0);
     {
         let c = Counters::open(&file).unwrap();
-        c.spend_reserve(t, "USD", 300_000, Some(1_000_000), None, &meta()).unwrap();
+        c.spend_reserve(t, "USD", 300_000, Some(1_000_000), None, None, &meta()).unwrap();
         c.spend_unpriced(t, &meta());
     }
     let c = Counters::open(&file).unwrap();
     let (day, _) = c.spend_totals(t, "USD");
     assert_eq!((day.micro, day.estimated), (300_000, 300_000), "it may have been sent, so it counts");
-    assert!(c.spend_reserve(t, "USD", 800_000, Some(1_000_000), None, &meta()).is_err());
+    assert!(c.spend_reserve(t, "USD", 800_000, Some(1_000_000), None, None, &meta()).is_err());
     assert_eq!(c.spend_unpriced_counts(t), (1, 1));
     assert_eq!(c.spend_currencies(t), vec!["USD".to_string()], "the unpriced row has no currency");
 }
