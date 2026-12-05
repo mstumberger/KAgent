@@ -120,6 +120,21 @@ const SYSCTL_PERSIST: &str = "/etc/sysctl.d/99-kagent.conf";
 const BACKUP_DIR: &str = "/var/lib/kagent/backup";
 const ROOT_SHELL_FLAG: &str = "/etc/kagent/allow-root-shell";
 
+/// A character that is invisible, moves the cursor, or changes the reading direction: a command holding one may run
+/// something else than what was shown (priv-ops.md section 7). The same list as the daemon's `safety::hidden_char`.
+pub fn hidden_char(c: char) -> bool {
+    let u = c as u32;
+    (c.is_control() && c != ' ')
+        || matches!(u, 0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180E | 0x3164 | 0xFEFF | 0xFFA0)
+        || (0x200B..=0x200F).contains(&u)
+        || (0x2028..=0x202E).contains(&u)
+        || (0x2060..=0x206F).contains(&u)
+        || (0xFFF0..=0xFFFB).contains(&u)
+        || (0xE000..=0xF8FF).contains(&u)
+        || (0xE0000..=0xE007F).contains(&u)
+        || u >= 0xF0000
+}
+
 /// Lexical check: absolute, no `..`, `.` or empty components.
 fn clean_abs(path: &str) -> bool {
     path.starts_with('/') && !path.split('/').skip(1).any(|c| c.is_empty() || c == "." || c == "..")
@@ -435,11 +450,18 @@ fn run(op: Op, sys: &mut dyn System, dry: bool, r: &mut Response) -> Result<(), 
             output(r, sys.run(&["/usr/bin/bpftrace".into(), "-e".into(), body], Duration::from_secs(seconds + 15)));
         }
         Op::ShellRoot { command } => {
+            // A dry run of a shell command cannot be computed: refused, never run (priv-ops.md section 7).
+            if dry {
+                return fail("invalid_input", "shell_root has no dry run");
+            }
             if !sys.exists(Path::new(ROOT_SHELL_FLAG)) {
                 return fail("not_allowed", format!("root shell disabled (owner creates {ROOT_SHELL_FLAG} to enable)"));
             }
             if command.is_empty() || command.len() > 4096 {
                 return fail("invalid_input", "command must be 1-4096 bytes");
+            }
+            if let Some(c) = command.chars().find(|c| hidden_char(*c)) {
+                return fail("invalid_input", format!("the command holds a hidden or direction-changing character (U+{:04X}): what the owner read is not what would run", c as u32));
             }
             output(r, sys.run(&argv(&["/bin/bash", "-c", &command]), Duration::from_secs(120)));
         }

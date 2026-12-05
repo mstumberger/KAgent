@@ -116,3 +116,25 @@ async fn a_live_root_shell_card_is_click_only() {
     let (card, ..) = run_from(&agent, &events, &s, call, Origin::Voice, Some((ApprovalDecision::Deny { reason: None }, ApprovalVia::Click))).await;
     assert!(card.unwrap().voice_ok);
 }
+
+/// Security review F3: a root command with a hidden or direction-changing character is refused before any card and in
+/// the call itself; the helper is never asked to run it.
+#[tokio::test]
+async fn hidden_characters_are_refused_before_any_card_and_in_the_call() {
+    let h = FakeHelper::new();
+    h.answer("info.json", &json!({"ok": true, "op": "info", "info": {"api": 2, "version": "0.0.3", "ops": ["shell_root"], "rootShell": true}}));
+    let journal = tempfile::tempdir().unwrap();
+    let services = h.services(journal.path(), Arc::new(Mutex::new(Vec::new())));
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, events) = agent_with(dir.path(), PermissionMode::Full, vec![Arc::new(Shell::new())], Some(services.clone()));
+    let chat = agent.store().create("chat").await.unwrap().id;
+    for cmd in ["ls\rrm -rf /", "id\n-u", "ls\t-la", "ls \u{1b}[2K", "echo \u{202e}fdp", "rm\u{200b} x", "a\u{2066}b"] {
+        let call = ToolCall { id: "c1".into(), name: "shell".into(), input: json!({"command": cmd, "sudo": true}) };
+        let (card, status, text) = run_from(&agent, &events, &chat, call, Origin::Chat, Some((ApprovalDecision::AllowOnce, ApprovalVia::Click))).await;
+        assert!(card.is_none() && status == ToolCallStatus::Denied && text.contains("hidden or direction-changing"), "{cmd:?}: {text}");
+    }
+    // The call itself refuses too, whoever reaches it.
+    let out = Shell::new().call(json!({"command": "id\u{202e}", "sudo": true}), super::root_tests::ctx(services)).await.unwrap();
+    assert!(out.is_error && out.content.contains("hidden or direction-changing"));
+    assert!(h.requests().iter().all(|r| r["op"] != "shell_root"), "nothing reached shell_root");
+}

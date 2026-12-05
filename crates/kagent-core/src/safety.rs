@@ -45,6 +45,28 @@ pub fn destructive_reason(cmd: &str) -> Option<&'static str> {
     .find_map(|(hit, why)| hit.then_some(why))
 }
 
+/// A character that is invisible, moves the cursor, or changes the reading direction (control characters but the plain
+/// space, bidirectional overrides and isolates, zero-width and other invisible code points, private-use and tag
+/// characters): a root command holding one may run something else than what the card showed (priv-ops.md section 7).
+/// The helper has the same list (`kagent-priv` `ops::hidden_char`).
+pub fn hidden_char(c: char) -> bool {
+    let u = c as u32;
+    (c.is_control() && c != ' ')
+        || matches!(u, 0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180E | 0x3164 | 0xFEFF | 0xFFA0)
+        || (0x200B..=0x200F).contains(&u)
+        || (0x2028..=0x202E).contains(&u)
+        || (0x2060..=0x206F).contains(&u)
+        || (0xFFF0..=0xFFFB).contains(&u)
+        || (0xE000..=0xF8FF).contains(&u)
+        || (0xE0000..=0xE007F).contains(&u)
+        || u >= 0xF0000
+}
+
+/// Why a root command is refused for its characters, if it is.
+pub fn hidden_reason(cmd: &str) -> Option<String> {
+    cmd.chars().find(|c| hidden_char(*c)).map(|c| format!("the command holds a hidden or direction-changing character (U+{:04X}: a control, invisible or bidirectional character), so what the card shows may not be what runs; write it with plain printable characters on one line", c as u32))
+}
+
 /// A shell command line that runs a program as root (`sudo`, `doas`, `pkexec`, `su`, `run0`
 /// at a command position, tools.md section 5): assessed like `sudo: true`.
 pub fn runs_as_root(cmd: &str) -> bool {
