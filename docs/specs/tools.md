@@ -368,8 +368,8 @@ error listing available skills.
 ### package
 `{action: enum [search, info, install, remove, update, upgrade], name: string, packages: string[], securityOnly: boolean}`.
 - update/upgrade (U1, `priv-ops.md` section 6): "update the system" means `update` then
-  `upgrade`. `update` refreshes the package lists (helper op `package_update`; refused on
-  Arch, where `upgrade` refreshes them itself). `upgrade` installs the available upgrades
+  `upgrade`. `update` refreshes the package lists (helper op `package_update`). On Arch both are
+  refused until checked on a real system; the answer gives the owner `sudo pacman -Syu`. `upgrade` installs the available upgrades
   and never removes a package (`package_upgrade`); `securityOnly: true` only where the
   backend supports it (dnf). Both are root actions (`priv-ops.md` section 8). Before the
   confirmation the helper's simulation gives the card its content: how many, the list (30

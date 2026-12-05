@@ -117,8 +117,9 @@ impl AfterUpgrade for Machine {
 /// Run `update` or `upgrade` and say what changed.
 pub async fn run(action: &str, input: &Value, ctx: &ToolContext, after: &dyn AfterUpgrade) -> anyhow::Result<ToolOutput> {
     let pm = crate::platform::package_manager();
-    if pm == PackageManager::Pacman && action == "update" {
-        return Ok(ToolOutput::error("on Arch the package lists are refreshed only together with the upgrade: call package with action upgrade"));
+    if pm == PackageManager::Pacman {
+        // Not checked on a real Arch system (priv-ops.md section 6.2): the owner runs it himself.
+        return Ok(ToolOutput::error("not done: KAgent does not update or upgrade Arch yet (pacman's --noconfirm may replace or remove packages, and it was not checked on a real system). Tell the owner to run this in a terminal: sudo pacman -Syu"));
     }
     if security_only(input) && pm != PackageManager::Dnf {
         return Ok(ToolOutput::error(format!("securityOnly is supported only with dnf; {} has no fixed form for it: upgrade everything, or say which packages to install", pm.name())));

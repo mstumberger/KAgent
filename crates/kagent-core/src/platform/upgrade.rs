@@ -165,7 +165,8 @@ pub fn card_text(pm: PackageManager, s: &Simulation, age: Option<Duration>) -> S
         }
     }
     if !s.held_back.is_empty() {
-        out.push_str(&format!("Held back (not upgraded, nothing is removed): {}\n", s.held_back.join(" ")));
+        let more = if s.held_back.len() > 30 { format!(" and {} more", s.held_back.len() - 30) } else { String::new() };
+        out.push_str(&format!("Held back (not upgraded, nothing is removed): {}{more}\n", s.held_back.iter().take(30).cloned().collect::<Vec<_>>().join(" ")));
     }
     if let Some(d) = &s.download {
         out.push_str(&format!("Download: {d}\n"));
@@ -208,6 +209,9 @@ mod tests {
         let many: String = (0..45).map(|i| format!("Inst p{i} [1] (2 Ubuntu:24.04/noble-updates [amd64])\n")).collect();
         let card = card_text(PackageManager::Apt, &parse(PackageManager::Apt, &many, false), None);
         assert!(card.contains("45 packages to upgrade") && card.contains("and 15 more") && !card.contains("p31 "));
+        let held: String = format!("Calculating upgrade...\nThe following packages have been kept back:\n  {}\n", (0..40).map(|i| format!("k{i}")).collect::<Vec<_>>().join(" "));
+        let card = card_text(PackageManager::Apt, &parse(PackageManager::Apt, &held, false), None);
+        assert!(card.contains("k29 and 10 more") && !card.contains("k30"), "held back is cut like the list: {card}");
         let odd = parse(PackageManager::Apt, "Something new in apt 9: <b>hi</b>\n", false);
         assert!(odd.unreadable);
         assert!(card_text(PackageManager::Apt, &odd, None).starts_with("could not be read: showing the tool's own output\nSomething new in apt 9"));
