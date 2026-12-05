@@ -900,6 +900,15 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    "Move to" menu (keyboard: Enter, arrows, Escape); "Mine now"; the filters (project, label, text); the detail pane saves each field
    with one PUT and shows the history and links; the Changes tab; refusals are shown; no horizontal scroll at 700x500.
 6. The owner: say "add to the todo: renew the certificate" in a conversation of a project; the ticket appears in Tickets of that project.
+7. **[auto]** S-tickets-I5, related work: tickets are related by parent, child, mention (`KA-1` does not match `KA-12`), the same commit, range, url or
+   conversation, and 3 shared words, each with its why; runs by their ticket, a task's ticket, the goal and the origin conversation; conversations
+   linked, mentioning or sharing words; journal changes made in a linked conversation or a run of the ticket; another project's tickets are not
+   listed; at most 8 per kind and 20 in all; a spent time budget returns what was found with `truncated`. The pane lists them with their why.
+8. **[auto]** S-tickets-I6, align on change: a state, title, description or doneWhen change of a ticket marks its open children and the tickets it
+   blocks (not closed ones, not itself), a `blocks` link added or removed marks its target, labels and notes mark nothing; a second change of the
+   same kind replaces the mark; at most 20 marks; a file of the old format reads and is written without marks; the owner's Accept writes one note and
+   changes no field, Dismiss writes none; no body (PUT, POST, the tool) carries marks; the tool reads marks and has no action that resolves them;
+   an agent token on `/api/tickets/:key/align` is 401 or 403. The pane shows the block, the pill and the Accept and Dismiss buttons.
 
 ## S-diff The diff view (diff.md)
 1. **[auto]** The line diff on fixed pairs (insert, delete, change, CRLF, identical, a middle over the cell limit) and the intra-line
