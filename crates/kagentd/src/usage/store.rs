@@ -193,6 +193,7 @@ impl Counters {
         let c = self.conn.lock().unwrap();
         // The media ledger (media.md section 8.3) goes with them.
         let _ = c.execute("DELETE FROM media_spend WHERE day<?1", params![Window::Day.key(cutoff)]);
+        let _ = c.execute("DELETE FROM media_made WHERE day<?1", params![Window::Day.key(cutoff)]);
         [Window::Minute, Window::Day, Window::Month]
             .iter()
             .map(|w| c.execute("DELETE FROM usage WHERE win=?1 AND start<?2", params![w.name(), w.key(cutoff)]).unwrap_or(0))

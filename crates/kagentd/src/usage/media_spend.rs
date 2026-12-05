@@ -22,6 +22,8 @@ pub struct SpendMeta {
 pub enum Which {
     Day,
     Month,
+    /// The conversation's own limit.
+    Conversation,
 }
 
 /// A limit that would be passed: its size, what is spent in the window and the part of that which is an estimate (micro-units).
@@ -49,6 +51,8 @@ pub(super) fn init(conn: &Connection) -> rusqlite::Result<()> {
            source TEXT NOT NULL, session TEXT NOT NULL, at TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS media_spend_day ON media_spend(day, currency);
          CREATE INDEX IF NOT EXISTS media_spend_month ON media_spend(month, currency);
+         CREATE TABLE IF NOT EXISTS media_made(id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, session TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS media_made_session ON media_made(session);
          UPDATE media_spend SET state='done', estimated=1 WHERE state='held';",
     )
 }
@@ -64,7 +68,7 @@ fn window_sum(c: &Connection, col: &str, key: &str, currency: &str) -> rusqlite:
 impl Counters {
     /// Holds `micro` of `currency` for a call that is about to be sent, if it fits under `day` and `month` (the day is checked first).
     /// Check and insert are one transaction under the connection's lock, so two calls at once cannot both pass a limit that fits one.
-    pub fn spend_reserve(&self, at: DateTime<Local>, currency: &str, micro: i64, day: Option<i64>, month: Option<i64>, meta: &SpendMeta) -> Result<i64, Over> {
+    pub fn spend_reserve(&self, at: DateTime<Local>, currency: &str, micro: i64, day: Option<i64>, month: Option<i64>, conversation: Option<i64>, meta: &SpendMeta) -> Result<i64, Over> {
         let mut c = self.conn.lock().unwrap();
         let (dk, mk) = (Window::Day.key(at), Window::Month.key(at));
         let tx = c.transaction().map_err(|_| Over { which: Which::Day, limit: 0, spent: 0, estimated: 0 })?;
@@ -75,6 +79,14 @@ impl Counters {
                 return Err(Over { which, limit, spent: spent.micro, estimated: spent.estimated });
             }
         }
+        if let Some(limit) = conversation {
+            let spent = tx
+                .query_row("SELECT COALESCE(SUM(micro),0), COALESCE(SUM(CASE WHEN estimated=1 THEN micro ELSE 0 END),0) FROM media_spend WHERE session=?1 AND currency=?2", params![meta.session, currency], |r| Ok(Spent { micro: r.get(0)?, estimated: r.get(1)? }))
+                .unwrap_or_default();
+            if spent.micro.saturating_add(micro) > limit {
+                return Err(Over { which: Which::Conversation, limit, spent: spent.micro, estimated: spent.estimated });
+            }
+        }
         tx.execute(
             "INSERT INTO media_spend(day,month,currency,micro,state,estimated,kind,provider,model,source,session,at) VALUES(?1,?2,?3,?4,'held',1,?5,?6,?7,?8,?9,?10)",
             params![dk, mk, currency, micro, meta.kind, meta.provider, meta.model, meta.source, meta.session, at.to_rfc3339()],
@@ -83,6 +95,27 @@ impl Counters {
         let id = tx.last_insert_rowid();
         tx.commit().map_err(|_| Over { which: Which::Day, limit: 0, spent: 0, estimated: 0 })?;
         Ok(id)
+    }
+
+    /// Counts one call of `meta.session` if the conversation has made fewer than `limit` (`None`: no limit, still counted). Check and insert are one transaction.
+    /// `Err((limit, made))` when it is at the limit.
+    pub fn made_reserve(&self, at: DateTime<Local>, limit: Option<u32>, meta: &SpendMeta) -> Result<i64, (u32, u32)> {
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction().map_err(|_| (0, 0))?;
+        let made: u32 = tx.query_row("SELECT COUNT(*) FROM media_made WHERE session=?1", params![meta.session], |r| r.get(0)).unwrap_or(0);
+        if let Some(limit) = limit.filter(|l| made >= *l) {
+            return Err((limit, made));
+        }
+        tx.execute("INSERT INTO media_made(day,session,kind,at) VALUES(?1,?2,?3,?4)", params![Window::Day.key(at), meta.session, meta.kind, at.to_rfc3339()]).map_err(|_| (0, 0))?;
+        let id = tx.last_insert_rowid();
+        tx.commit().map_err(|_| (0, 0))?;
+        Ok(id)
+    }
+
+    /// The call gave nothing: it is not counted.
+    pub fn made_release(&self, id: i64) {
+        let c = self.conn.lock().unwrap();
+        let _ = c.execute("DELETE FROM media_made WHERE id=?1", params![id]);
     }
 
     /// The call ended well: the row is `done` with `micro` (what was charged, or the estimate when `estimated`).
