@@ -5357,3 +5357,21 @@ Three items, one commit each (the first two with their spec first).
 - **The Slovenian second read of a PDF page is NOT built**: Tesseract has no PDF path, so each page would have to be rendered to a picture first, which needs a renderer program
   (`pdftoppm` or another helper) that nothing pins or installs today. That is a choice of the owner (which helper, whether `lit` may render), see `ocr.md` section 12.5.
 - Not verified: a weekly run over several real weeks; browser cache sizes on the owner's real profiles (temporary trees only); a real provider's charges against a conversation limit.
+
+### View re-renders, PDF attachments, the morning report and diff comments (2026-12-05)
+
+- **Views do not re-render on changes that are not theirs** (`ui-performance.md` section 3.8). `useStore()` returns a proxy over the live store that records the keys a component reads; it
+  is rendered again only when one of them changed (`web/src/storeTracked.ts`). Keys are only added, never forgotten, and reads are live, so a handler never sees a stale value. Measured:
+  five events that bump a key Alerts, Changes, Tasks, Tickets or Runs does not read rendered each 5 times before and 0 after (`scripts/test-perf-web.py`, 43 -> 53 checks).
+  Not verified: the owner's window (WebKitGTK) and a real long session.
+- **A PDF attached to a message** (`ocr.md` section 12.8). The PDF is a document artifact (the existing upload); `POST .../messages` takes `documents: [artifactId]` (3 at most); the daemon
+  reads the first 10 pages with `read_pdf_bytes` (what `read_text` uses) before the turn and stores one fenced block per document after the typed text. Decisions: the block is in the
+  message text (history and compaction see it as text) and the transcript folds it into a card; a name and a text cannot close a block; a document that cannot be read still sends the message
+  with the reason. No page renderer: a scanned PDF needs OCRia (inside `lit`), else the block says so. The renderer stays the owner's decision.
+- **Runs and cards in the morning report** (`calendar.md` section 6 item 5, `workflows.md` section 24). A block after the tasks, before market watch's: runs ended since the last report (24 h when
+  none), runs waiting for the owner, and approval cards counted by kind. Decisions: a failure reason and every card's command, path, input and summary stay out; `Parked` for a usage limit is not the
+  owner's; at most 5 run lines. The spoken announcement of a run's end is not built.
+- **Diff comments and Approve** (`diff.md` section 9). `POST /api/runs/:id/tasks/:task/comments` makes one note of the owner's words by file and line (no diff text) and sends it by steering to a running
+  subagent implementer, else to the task's mailbox. Approve is the existing `decision {accept}`, on only for a `needs_owner` task, with a question first when comments wait. The run page tests
+  (`scripts/test-runs-web.py`) went 287 -> 309. Not built: comments in the journal's and the ticket's views; comments that survive a reload.
+
