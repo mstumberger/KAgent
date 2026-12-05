@@ -86,6 +86,7 @@ def reset(**kw):
     READS.clear()
     IMAGES.clear()
     UPLOADS.clear()
+    DOCS.clear()
     # Stored images the session already has: {session: {id: base64 of a PNG}}.
     for sid, stored in (kw.get("images") or {}).items():
         for iid, b64 in stored.items():
@@ -814,6 +815,23 @@ def image_upload(sid, ctype, raw):
     return 400, json.dumps({"error": {"code": "invalid_input", "message": "no file"}}).encode(), "application/json"
 
 
+DOCS = []  # PDFs uploaded as artifacts: [session, name, size], in order (the PDF on a message, ocr.md section 12.8)
+
+
+def document_upload(sid, ctype, raw):
+    """The answer of `POST /api/sessions/:id/artifacts` for a PDF in the multipart field `file`: the artifact, as the daemon makes it."""
+    boundary = re.search(r"boundary=(.+)", ctype).group(1).strip('"').encode()
+    for part in raw.split(b"--" + boundary):
+        head, _, data = part.partition(b"\r\n\r\n")
+        if b'name="file"' in head:
+            data = data.rsplit(b"\r\n", 1)[0]
+            name = re.search(rb'filename="([^"]*)"', head).group(1).decode()
+            DOCS.append([sid, name, len(data)])
+            aid = f"doc{len(DOCS)}"
+            return 200, json.dumps({"id": aid, "kind": "document", "mime": "application/pdf", "bytes": len(data), "madeBy": {"provider": "", "model": ""}, "at": "2026-12-05T09:00:00Z", "name": name}).encode(), "application/json"
+    return 400, json.dumps({"error": {"code": "invalid_input", "message": "no file"}}).encode(), "application/json"
+
+
 def uploads():
     return json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/__uploads").read())["uploads"]
 
@@ -1057,6 +1075,9 @@ class Mock(BaseHTTPRequestHandler):
                 return self.send(*image_upload(mi.group(1), ctype, raw))
             if method == "GET" and mi.group(2) in IMAGES.get(mi.group(1), {}):
                 return self.send(200, IMAGES[mi.group(1)][mi.group(2)][0], "image/png")
+        ma = re.fullmatch(r"/api/sessions/([^/]+)/artifacts", path)
+        if ma and method == "POST" and ma.group(1) in SESSIONS:
+            return self.send(*document_upload(ma.group(1), ctype, raw))
         mp = re.fullmatch(r"/api/sessions/([^/]+)/messages", path)
         if mp and method == "POST" and mp.group(1) in SESSIONS:
             CALLS.append(f"POST {path} {json.dumps(body)}")

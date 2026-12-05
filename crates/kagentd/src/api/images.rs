@@ -54,6 +54,29 @@ pub fn image_ids(body: &serde_json::Value) -> ApiResult<Vec<String>> {
     }
 }
 
+/// `documents: [artifactId]` of a message body: strings only (ocr.md section 12.8).
+pub fn document_ids(body: &serde_json::Value) -> ApiResult<Vec<String>> {
+    match body.get("documents") {
+        None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+        Some(serde_json::Value::Array(items)) => items.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| bad_request("documents must be a list of artifact ids"))).collect(),
+        Some(_) => Err(bad_request("documents must be a list of artifact ids")),
+    }
+}
+
+/// The typed text with the blocks of the PDFs after it (400 over 3 or for an artifact that is not a PDF, 404 for an unknown one).
+pub async fn with_documents(ocr: &crate::ocr::Ocr, store: &SessionStore, session_id: &str, text: String, ids: &[String]) -> ApiResult<String> {
+    use crate::ocr::attach::{blocks, AttachError};
+    if ids.is_empty() {
+        return Ok(text);
+    }
+    let blocks = blocks(ocr, store, session_id, ids).await.map_err(|e| match e {
+        AttachError::TooMany => bad_request(format!("a message takes at most {} documents: remove one", crate::ocr::attach::MAX_DOCUMENTS)),
+        AttachError::Artifact(e) => super::artifacts::http_error(e),
+        AttachError::NotDocument(id) => bad_request(format!("{id} is not a PDF document")),
+    })?;
+    Ok(if text.trim().is_empty() { blocks } else { format!("{}\n\n{blocks}", text.trim_end()) })
+}
+
 /// `POST /api/sessions/:id/images`: one file in the multipart field `file`.
 pub async fn post_image(State(st): State<Arc<AppState>>, Path(id): Path<String>, form: Multipart) -> ApiResult<Response> {
     handle_upload(st.agent.store(), &id, form).await
