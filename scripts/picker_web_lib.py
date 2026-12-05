@@ -53,6 +53,11 @@ UPLOADS = []
 # The local models page (S47; set with `reset(local=<the view of GET /api/local-models>)`): the view the mock answers and changes
 # as the page downloads, cancels, removes and sets a model. Empty: the routes fall through to the daemon.
 LOCAL = {}
+# Settings -> General -> Root (api.md section 29): the mock answers it itself, never the test daemon, so no suite reaches a
+# root helper; a suite changes it in place.
+ROOT_VIEW = {"helper": "missing", "privilege": "sudo", "info": None, "expectedApi": 2, "daemonVersion": "test", "older": False, "rootShell": "unknown",
+             "note": "the root helper is not installed", "commands": {"reinstall": ["cd /src/KAgent", "cargo build --release -p kagent-priv", "sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv"],
+             "enable": ["sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell"], "disable": ["sudo rm -f /etc/kagent/allow-root-shell"]}}
 # Routes a suite adds to the mock: callables (method, path, body) -> (status, body) or None; checked before the daemon routes.
 ROUTES = []
 # The query string of the request a route is answering (a route gets the path alone): `QUERY["v"]`.
@@ -667,6 +672,8 @@ def stub(method, path, body):
         return j(200, None)
     if method == "GET" and path == "/api/sentinel":
         return j(200, {"honeytokens": [], "baseline": False})
+    if method == "GET" and path == "/api/root":
+        return j(200, ROOT_VIEW)
     if method == "GET" and path == "/api/doctor":
         return j(200, {"score": 100, "checks": []})
     if method == "GET" and path == "/api/net":
@@ -882,6 +889,12 @@ class Mock(BaseHTTPRequestHandler):
             if out:
                 # A route may name its own content type as a third element (a file: bytes).
                 return self.send(out[0], out[1], out[2] if len(out) > 2 else "application/json")
+        # The root helper's routes never reach the test daemon (api.md section 29): the mock answers them.
+        if path == "/api/root" and method == "GET":
+            return self.send(200, ROOT_VIEW)
+        if path == "/api/package/stop" and method == "POST":
+            CALLS.append("POST /api/package/stop")
+            return self.send(200, {"ok": True, "message": "stop requested: it stops only while nothing is being installed"})
         if path == "/api/ocr" and method == "GET":
             # The OCR card of the Local models page (ocr.md section 10.4): by default nothing is installed, Tesseract is not either.
             return self.send(200, {"engine": "auto", "images": "picture", "canRead": False,

@@ -63,3 +63,33 @@
 .approval-preview {
   overflow-wrap: anywhere;
 }
+/* Settings -> General -> Root: the commands the owner runs as root. */
+.root-commands {
+  margin: 6px 0;
+  min-width: 0;
+}
+.root-commands-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.root-commands-text {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel2);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.root-ops,
+.root-version {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.root-older {
+  color: var(--danger);
+}

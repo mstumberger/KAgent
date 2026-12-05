@@ -174,6 +174,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/approvals/{id}", post(api::resolve_approval))
         .route("/stop-all", post(api::stop_all))
         .route("/package/stop", post(crate::root_api::post_package_stop))
+        .route("/root", get(crate::root_api::get_root))
         .route("/system", get(api::get_system))
         .route("/doctor", get(api::get_doctor))
         .route("/audit", get(api::get_audit))
