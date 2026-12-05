@@ -170,7 +170,8 @@ pub fn strong(request: &ApprovalRequest) -> bool {
 /// The action word that counts with a yes for a strong card: its summary, but never for a card of another origin (only "approve" or
 /// "confirm" answers that one: its summary is the other program's words).
 pub fn action_of(request: &ApprovalRequest) -> &str {
-    if request.agent.is_some() || request.session_id.starts_with("agent:") {
+    // A root action: only "confirm" or "approve" (priv-ops.md section 8).
+    if request.agent.is_some() || request.session_id.starts_with("agent:") || request.root_action {
         ""
     } else {
         &request.summary
@@ -281,6 +282,15 @@ mod tests {
         let c = Card::of(&agent_card);
         assert!(c.answers("yes") && c.answers("ok go ahead") && c.answers("no") && c.answers("stop"));
         assert!(!c.answers("yes agent please restart the nginx service and then the database too"), "a long utterance is a new request");
+        // A root action (priv-ops.md section 8): "yes" with the action's word does not answer it, only confirm/approve.
+        let mut upgrade = agent_card.clone();
+        upgrade.agent = None;
+        upgrade.session_id = "s".into();
+        upgrade.summary = "upgrade 2 packages (apt)".into();
+        upgrade.privileged = true;
+        upgrade.root_action = true;
+        let c = Card::of(&upgrade);
+        assert!(!c.answers("yes upgrade") && !c.answers("yes") && c.answers("confirm") && c.answers("approve"));
         let root = Card { strong: true, summary: String::new() };
         assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
         let card = Card { strong: false, summary: "send the message".into() };

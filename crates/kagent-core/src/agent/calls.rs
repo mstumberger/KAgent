@@ -214,6 +214,11 @@ impl Agent {
             None
         };
 
+        // The live model speaks its own questions: a root command it wrote is never confirmed on its words (priv-ops.md
+        // section 8), so its card takes only a click.
+        if turn_id == "live" && assessment.kagent_says {
+            assessment.unsayable = true;
+        }
         match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, origin).await {
             Ok(()) => {}
             Err(reason) => {

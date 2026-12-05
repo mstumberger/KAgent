@@ -138,6 +138,10 @@ pub struct CallAssessment {
     /// A root action that cannot be said word for word (a long or unpronounceable command): by voice it is a card.
     #[serde(default)]
     pub unsayable: bool,
+    /// What runs is the model's own text (a root shell command): a spoken yes counts only when KAgent itself, not the
+    /// live model, read it out (priv-ops.md section 8). In a live session it is a card and a click.
+    #[serde(default)]
+    pub kagent_says: bool,
     /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
@@ -160,6 +164,7 @@ impl CallAssessment {
             ask_reason: None,
             root_action: false,
             unsayable: false,
+            kagent_says: false,
             timeout_ms: None,
         }
     }

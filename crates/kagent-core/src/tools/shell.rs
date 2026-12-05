@@ -161,6 +161,7 @@ impl Tool for Shell {
             a.rule_key = "shell sudo".into();
             a.root_action = true;
             a.unsayable = !sayable(command);
+            a.kagent_says = true;
             a.timeout_ms = Some(130_000);
             a.ask_reason = Some(match crate::safety::destructive_reason(command) {
                 Some(why) => format!("runs as ROOT and looks destructive: {why}"),

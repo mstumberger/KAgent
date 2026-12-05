@@ -104,10 +104,18 @@ turn sent with `Via::Voice` (the Brain turn of `routed` and `auto`).
   ROOT: <the command>. ..." A root shell command too long or not sayable word for word
   (over 100 characters or 16 words, or any character but letters, digits, spaces and
   `- _ . / = : , + @`) is not asked out loud: its card appears.
-- The yes is the strong word ("confirm", "approve"; a bare "yes" does not count), within
-  30 s of the card, for the one root card waiting (two root cards: answer on the
-  screen), and in a live session not after another utterance in between: the question
-  is void and the model's next call asks again.
+- The yes is "confirm" or "approve" (a bare "yes", and "yes" with the action's word, do
+  not count), within 30 s of the card, for the one root card waiting (two root cards:
+  answer on the screen), and in a live session not after another utterance in between:
+  the question is void and the model's next call asks again. A yes followed by another
+  utterance before the model's repeated call is void too; the repeated call must come
+  within 30 s of the question.
+- The card appears before the question, so the screen shows what the yes approves.
+- A root shell command is never confirmed by voice in a LIVE session, where the model
+  speaks the question (it could say something other than the command): it is a card and a
+  click, and the model is told to say "it is on the screen, click to approve". In
+  pipeline voice KAgent's own text to speech reads the exact command from the card, and
+  "confirm" answers it (`priv-ops.md` section 8).
 
 ## 5. The owner's name
 
