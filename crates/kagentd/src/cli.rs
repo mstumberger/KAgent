@@ -58,6 +58,10 @@ fn print_sudoers() {
     } else {
         println!("# KAgent root helper setup. Review, then run these yourself (KAgent never runs sudo).");
     }
+    println!("# must print nothing: the agent can write this folder, so build the helper only from committed code you have read");
+    println!("git -C {repo} status --porcelain crates/kagent-priv Cargo.lock");
+    println!("# the commit the helper is built from: read its changes to crates/kagent-priv first");
+    println!("git -C {repo} log -1 --format=%H -- crates/kagent-priv");
     println!("cd {repo}");
     println!("cargo build --release -p kagent-priv");
     println!("sudo install -o root -g root -m 0755 target/release/kagent-priv {}", kagent_core::tools::privop::DEFAULT_HELPER);

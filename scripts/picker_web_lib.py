@@ -56,7 +56,7 @@ LOCAL = {}
 # Settings -> General -> Root (api.md section 29): the mock answers it itself, never the test daemon, so no suite reaches a
 # root helper; a suite changes it in place.
 ROOT_VIEW = {"helper": "missing", "privilege": "sudo", "info": None, "expectedApi": 2, "daemonVersion": "test", "older": False, "rootShell": "unknown",
-             "note": "the root helper is not installed", "commands": {"reinstall": ["cd /src/KAgent", "cargo build --release -p kagent-priv", "sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv"],
+             "note": "the root helper is not installed", "commands": {"reinstall": ["# must print nothing: the agent can write this folder, so build the helper only from committed code you have read", "git -C /src/KAgent status --porcelain crates/kagent-priv Cargo.lock", "# the commit the helper is built from: read its changes to crates/kagent-priv first", "git -C /src/KAgent log -1 --format=%H -- crates/kagent-priv", "cd /src/KAgent", "cargo build --release -p kagent-priv", "sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv"],
              "enable": ["sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell"], "disable": ["sudo rm -f /etc/kagent/allow-root-shell"]}}
 # Routes a suite adds to the mock: callables (method, path, body) -> (status, body) or None; checked before the daemon routes.
 ROUTES = []

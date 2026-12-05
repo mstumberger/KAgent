@@ -85,7 +85,15 @@ pub async fn helper_state(ctx: &ToolContext) -> HelperState {
 pub fn owner_commands(repo: &str) -> Value {
     let helper = super::privop::DEFAULT_HELPER;
     json!({
-        "reinstall": [format!("cd {repo}"), "cargo build --release -p kagent-priv".to_string(), format!("sudo install -o root -g root -m 0755 target/release/kagent-priv {helper}")],
+        "reinstall": [
+            "# must print nothing: the agent can write this folder, so build the helper only from committed code you have read".to_string(),
+            format!("git -C {repo} status --porcelain crates/kagent-priv Cargo.lock"),
+            "# the commit the helper is built from: read its changes to crates/kagent-priv first".to_string(),
+            format!("git -C {repo} log -1 --format=%H -- crates/kagent-priv"),
+            format!("cd {repo}"),
+            "cargo build --release -p kagent-priv".to_string(),
+            format!("sudo install -o root -g root -m 0755 target/release/kagent-priv {helper}"),
+        ],
         "enable": ["sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell"],
         "disable": ["sudo rm -f /etc/kagent/allow-root-shell"],
     })
@@ -94,4 +102,19 @@ pub fn owner_commands(repo: &str) -> Value {
 /// The sentence of a refused root shell call (priv-ops.md section 7): the typed tools, and where to switch it on.
 pub fn root_shell_refusal(why: &str) -> String {
     format!("not executed: {why}. Use a typed tool instead: package (update, upgrade, install, remove), systemd, sysctl, kernel_module. The owner can switch the root shell on in Settings -> General -> Root, which prints the command he runs as root; KAgent never runs it.")
+}
+
+#[cfg(test)]
+mod tests {
+    /// Security review risk 1: the reinstall starts with the check that the helper's source is committed.
+    #[test]
+    fn the_reinstall_checks_the_source_first() {
+        let c = super::owner_commands("/src/KAgent");
+        let lines: Vec<&str> = c["reinstall"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+        assert!(lines[0].starts_with("# must print nothing: the agent can write this folder"));
+        assert_eq!(lines[1], "git -C /src/KAgent status --porcelain crates/kagent-priv Cargo.lock");
+        assert_eq!(lines[3], "git -C /src/KAgent log -1 --format=%H -- crates/kagent-priv");
+        let build = lines.iter().position(|l| l.starts_with("cargo build")).unwrap();
+        assert!(build > 3, "the check comes before the build");
+    }
 }

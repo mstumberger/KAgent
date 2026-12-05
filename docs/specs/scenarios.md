@@ -1603,3 +1603,13 @@ The owner's:
 2. Switch it on with the printed command; Settings -> General -> Root shows "on". The same request shows a card with the exact
    command and "runs as ROOT"; `rm` in it adds "looks destructive"; after Allow it runs as root (`id -u` answers 0).
 3. Switch it off again with the printed command.
+
+Security review (2026-12-05), automatic: a live root shell card is click only and a spoken confirm does not answer it
+(`root_shell_tests.rs`); a root yes is void after later speech and the repeated call after 30 s is asked again; "yes upgrade"
+does not answer a root card (`confirm.rs`, `approve.rs`); a command with CR, LF, tab, ESC, a bidi override or a zero-width
+character is refused before any card, in the call and by the helper, and `shell_root` has no dry run (`kagent-priv`
+`tests/upgrade.rs`); pacman upgrade is `unsupported` with the owner's command; the time limit and Stop hold while a child prints
+without pause; the reinstall commands start with the `git status` check.
+
+The owner's: 4. In a live voice session in `full`, ask for a root shell command: the card appears, KAgent says it is on the
+screen, and "confirm" does not run it; a click does. 5. Ask for an upgrade by voice: the card is on the screen before the question.

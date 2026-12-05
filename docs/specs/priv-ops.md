@@ -280,8 +280,14 @@ would show a password window) and keeps the answer for 30 seconds.
 
 ### 6.8 Reinstall (the owner, once after U1 and U2)
 
-The sudoers file stays as it is (section 1). The owner runs, from the source tree:
+The sudoers file stays as it is (section 1). The agent can write the source tree, so the
+owner first checks that the helper's source is committed and reads what changed in it
+(security review risk 1), then builds:
 ```
+# must print nothing: the agent can write this folder, so build the helper only from committed code you have read
+git -C <tree> status --porcelain crates/kagent-priv Cargo.lock
+# the commit the helper is built from: read its changes to crates/kagent-priv first
+git -C <tree> log -1 --format=%H -- crates/kagent-priv
 cargo build --release -p kagent-priv
 sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv
 ```
@@ -384,6 +390,17 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
 - **A daemon bug passing arguments**: the helper takes no argument it would put on a
   command line; extra fields, wrong types and unknown backends are refused (tests in
   `tests/upgrade.rs`).
+- **A program running as the owner can click a card** (security review risk 2): a
+  background shell command, the desktop-control tools (`input`, `terminal send`), or any
+  program of the user can reach the page or the API as the owner does. A card's click is
+  the owner's session, not proof of a human. With the root shell on, one such click is
+  root. The agent's own calls to KAgent's API ask in every mode (token guard), but a
+  program outside KAgent is not stopped; this is why the root shell is off by default.
+- **The dnf simulation runs as root** (risk 5): `dnf --assumeno upgrade` resolves as root
+  and may refresh the repository metadata before the owner clicks. It installs nothing.
+- **The source of the helper** (risk 1): the agent can write the source tree; the
+  reinstall commands check that `crates/kagent-priv` and `Cargo.lock` are committed and
+  name the commit, so the owner builds only code he has read (section 6.8).
 - **The root shell**: once the owner enabled it, a confirmed command runs as root with
   nothing else in the way. The agent cannot enable it (the gate is a root-owned file;
   `write_file`'s allowlist does not include `/etc/kagent`; no setting exists for it), and
