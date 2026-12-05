@@ -145,6 +145,42 @@ async fn quiet_hours_hold_the_notice_until_they_end_and_telegram_follows_its_swi
 }
 
 #[tokio::test]
+async fn a_held_notice_survives_a_restart_and_goes_once_when_the_hours_end() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("held.txt");
+    let findings = vec![kagent_core::health::weekly::Finding { id: "units".into(), text: "1 failed unit".into() }];
+    let out = Rec::new(true, false);
+    let first = Held::default();
+    first.bind(file.clone());
+    announce(&out, &first, &findings).await;
+    assert!(file.exists(), "held in the quiet hours: written");
+    // The daemon restarts inside the quiet hours: a new Held reads the file.
+    let second = Held::default();
+    second.bind(file.clone());
+    assert_eq!(second.peek().as_deref(), Some("Health check: 1 thing needs a look: 1 failed unit"));
+    assert!(!release(&out, &second).await, "still quiet");
+    out.quiet.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(release(&out, &second).await);
+    assert!(std::fs::read_to_string(&file).unwrap().is_empty(), "sent: the file is empty, so a third start does not send it again");
+    let third = Held::default();
+    third.bind(file);
+    assert!(third.peek().is_none());
+}
+
+#[test]
+fn the_last_weekly_report_is_read_back_and_a_broken_file_is_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("report.json");
+    let r = kagent_core::health::Report { scanned_at: "2026-12-06T10:00:00+00:00".into(), took_ms: 12, causes: vec![], unavailable: vec![] };
+    kagent_core::health::save_report(&file, &r).unwrap();
+    let back = kagent_core::health::load_report(&file).unwrap();
+    assert_eq!((back.scanned_at.as_str(), back.took_ms), ("2026-12-06T10:00:00+00:00", 12));
+    std::fs::write(&file, "{ not json").unwrap();
+    assert!(kagent_core::health::load_report(&file).is_none());
+    assert!(kagent_core::health::load_report(&d.path().join("missing.json")).is_none());
+}
+
+#[tokio::test]
 async fn a_collector_that_is_missing_is_named_and_is_not_a_zero() {
     let d = tempfile::tempdir().unwrap();
     let t = now();
