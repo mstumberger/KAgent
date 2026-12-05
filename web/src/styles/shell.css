@@ -80,6 +80,12 @@
 .md li {
   overflow-wrap: anywhere;
 }
+.hint code,
+.ui-card code,
+.ui-row-text code,
+.page-head code {
+  overflow-wrap: anywhere;
+}
 .scroll-x {
   max-width: 100%;
   overflow-x: auto;
