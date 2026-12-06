@@ -310,6 +310,8 @@ pub async fn set_window_with(st: &AppState, mode: Mode, extra: Option<&str>) {
     }
     if mode != Mode::Hidden {
         st.ui.command("layout", layout(mode));
+        // The window was kept invisible for this switch: show it when the page says it painted the layout (shell.md section 10.8).
+        st.windows.spawn_show();
     }
 }
 
@@ -319,6 +321,7 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
         Action::Toggle => match st.windows.toggle().await {
             Ok(m) if m != Mode::Hidden => {
                 st.ui.command("layout", layout(m));
+                st.windows.spawn_show();
             }
             Ok(_) => {}
             Err(e) => tracing::warn!("tray: {e}"),

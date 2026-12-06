@@ -11,6 +11,8 @@ pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
+pub(crate) mod ready;
+mod show;
 mod drag_x11;
 mod launch;
 mod layout;
@@ -106,6 +108,11 @@ pub struct AppWindows {
     hidden_since: Mutex<Option<tokio::time::Instant>>,
     /// `footprint.windowKeepWarm`, `windowCloseAfterSecs`, `windowFlags`.
     policy: Mutex<lifecycle::Policy>,
+    /// The window is invisible until its page is ready (`ready.rs`, `show.rs`).
+    gate: Mutex<ready::Gate>,
+    gate_wake: tokio::sync::Notify,
+    /// Opacity 1 or 0 of the window (`show.rs`).
+    visibility: show::Visibility,
 }
 
 fn ctx() -> ToolContext {
@@ -130,6 +137,9 @@ impl AppWindows {
             lifecycle_changed: Arc::default(),
             hidden_since: Mutex::new(None),
             policy: Mutex::new(lifecycle::Policy::default()),
+            gate: Mutex::new(ready::Gate::default()),
+            gate_wake: tokio::sync::Notify::new(),
+            visibility: show::kwin_visibility(),
         }
     }
 
@@ -253,6 +263,7 @@ impl AppWindows {
 
     /// `set_mode`, with `extra` added to the address of a window that is started (`listen=<marker>`, voice.md section 14).
     pub async fn set_mode_with(&self, mode: Mode, extra: Option<&str>) -> Result<(), String> {
+        let mut launched = false;
         if !self.running().await {
             if mode == Mode::Hidden {
                 return Ok(());
@@ -264,6 +275,7 @@ impl AppWindows {
                 None => q.to_string(),
             };
             self.launch(mode, &q, "").await?;
+            launched = true;
         }
         let previous = *self.mode.lock().unwrap();
         // Leaving a visible mode: remember where the widget or the main window was (the main window with its frame).
@@ -287,6 +299,12 @@ impl AppWindows {
             Mode::Full if previous != Mode::Full => saved.full.filter(sane_full).map(Place::At).unwrap_or(Place::Default),
             _ => Place::Keep,
         };
+        if mode == Mode::Hidden {
+            self.open_gate();
+        } else if previous != mode && !launched {
+            // A switch of a running window: invisible first, shown by the page's ready after the layout command.
+            self.hold_for_switch().await;
+        }
         self.apply(mode, place).await;
         *self.mode.lock().unwrap() = mode;
         self.note_hidden(previous, mode);
@@ -318,6 +336,7 @@ impl AppWindows {
         *self.mode.lock().unwrap() = mode;
         self.note_hidden(Mode::Compact, mode);
         if mode != Mode::Hidden {
+            self.show_now().await;
             self.apply(mode, Place::Keep).await;
         }
         self.bump();
@@ -345,6 +364,7 @@ impl AppWindows {
             let _ = c.start_kill();
         }
         self.forget_id();
+        self.open_gate();
         self.bump();
     }
 }

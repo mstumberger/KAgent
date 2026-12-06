@@ -42,12 +42,18 @@ impl AppWindows {
             *self.child.lock().unwrap() = Some(child);
             Ok(())
         };
-        if desktop() == Desktop::Kde {
+        // On KDE the window is mapped invisible and shown when its page says it is ready (`show.rs`).
+        let hold = self.hold_for_launch();
+        let started = if desktop() == Desktop::Kde {
             let saved = self.saved();
-            let script = watch::kwin_watch_script(mode, launch_place(mode, saved.compact, saved.full), false);
-            watch::watched_spawn(std::sync::Arc::new(Live), script, spawn, watch::POLL, watch::LIMIT).await?;
+            let script = watch::kwin_watch_script(mode, launch_place(mode, saved.compact, saved.full), hold);
+            watch::watched_spawn(std::sync::Arc::new(Live), script, spawn, watch::POLL, watch::LIMIT).await
         } else {
-            spawn.await?;
+            spawn.await
+        };
+        if let Err(e) = started {
+            self.open_gate();
+            return Err(e);
         }
         // Wait for the window to map (up to ~6 s).
         let mut seen = false;
@@ -60,6 +66,9 @@ impl AppWindows {
         }
         if !seen {
             tracing::warn!("window: the browser started but no window appeared in 6 s");
+        }
+        if hold {
+            self.window_seen();
         }
         self.bump();
         Ok(())

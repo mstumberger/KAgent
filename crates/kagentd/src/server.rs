@@ -240,6 +240,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ui/report", post(crate::ui::http::report))
         .route("/ui/window", post(crate::ui::http::window))
         .route("/ui/frame", post(crate::ui::http::frame))
+        .route("/ui/ready", post(crate::ui::http::ready))
         .route("/ui/ticket", post(crate::appwin::ticket::issue_route))
         .route("/ui/snapshot/{id}", post(crate::ui::http::snapshot))
         .route("/voice/levels", get(crate::voice_levels::http::levels))
