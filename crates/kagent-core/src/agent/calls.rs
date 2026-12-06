@@ -360,6 +360,12 @@ impl Agent {
             }
         }
         match decision {
+            // By voice there is no "for this conversation" to say: a yes to a call that only reads is that allowance
+            // (coders.md section 4), so the next plan run of the same profile and project does not ask again.
+            ApprovalDecision::AllowOnce if assessment.research && can_remember && origin == Origin::Voice && via == crate::permission::ApprovalVia::Voice => {
+                self.permissions.add_session_rule(session_id, AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() });
+                Ok(false)
+            }
             ApprovalDecision::AllowOnce => Ok(false),
             ApprovalDecision::AllowSession => {
                 if can_remember {

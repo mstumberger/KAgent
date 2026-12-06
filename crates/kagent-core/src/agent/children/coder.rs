@@ -12,8 +12,8 @@ use super::*;
 use crate::protocol::AgentEvent;
 use crate::session::SessionOrigin;
 
-/// A coder run says why it cannot start in plan mode: it is not research.
-pub const PLAN_CODER_DENIED: &str = "plan mode researches only: a coder run is not research (it reads and may edit a project folder). Leave plan mode first, or use agent_run with explore";
+/// A coder run that may edit says why it cannot start in plan mode: only a plan profile is research.
+pub const PLAN_CODER_DENIED: &str = "plan mode researches only: this profile may edit the project folder. Use the -plan profile of the tool (it reads and answers), or hand the plan to the owner with plan_exit first";
 
 impl Agent {
     /// The daemon's launcher of coder runs; the first call wins nothing, the last one is kept (tests replace it).
@@ -51,7 +51,8 @@ impl Agent {
         if parent.origin == SessionOrigin::Subagent {
             anyhow::bail!("a subagent cannot start a coder run: do the work with your own tools and end with a complete answer");
         }
-        if parent.planning {
+        // Plan mode (plan-todo.md section 2): a plan profile reads and answers, so it is research; any other is refused.
+        if parent.planning && (req.profile.mode != CoderMode::Plan || req.profile.skip_permissions) {
             anyhow::bail!(PLAN_CODER_DENIED);
         }
         // A coding agent talks to its own provider (routes.md section 12.1): under a project's rule only an explicit allow lets it start.

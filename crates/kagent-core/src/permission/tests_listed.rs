@@ -16,6 +16,7 @@ fn shell(read_only: bool) -> CallAssessment {
         rule_key: "git status".into(),
         destructive: false,
         ask_first: false,
+        research: false,
         remote_asks: false,
         ask_reason: None,
         root_action: false,

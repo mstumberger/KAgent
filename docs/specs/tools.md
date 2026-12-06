@@ -693,10 +693,13 @@ states, events, card and report. Runs, profiles, the report and what a coder may
 | `coder_run` | MUT, needs approval, `ask_first`: asks the first time in each conversation (every mode but full control), covered by an allowance of that conversation, and every time from voice and from an outside agent; rule key `coder_run <profile> <project>`; risk low for `plan`, medium for `edit`. A profile that skips the tool's checks or is not known: `always_ask`, risk high, never rememberable. A prompt that `looks_destructive`, or a `project` that is a folder outside the projects, is destructive (asks in every mode) | `{description: string (<= 80), prompt: string or an array of lines (the schema says `anyOf`; <= 16000 chars), project?: string (a project name, as the `projects` tool lists it; left out: the folder of the conversation when it is a project; an absolute path only for a folder the owner approves in the card), profile?: string (default `settings.coders.defaultProfile`), background?: boolean (default true); S37 adds `resume?: string`; S38 adds `worktree?: boolean}` | starts a coder run (a child session with origin `subagent`, parent = this session) with the job on the tool's stdin. Returns `agentId` and `running` or `queued`; with `background: false` it waits up to 120 s for the report, then answers as `agent_run` does. The report arrives later as a message that starts with `[Agent ...]` (`coders.md` section 2). Read-only mode and plan mode refuse the call; a subagent does not have it |
 | `coder_sessions` (S37) | RO | `{action: list\|read\|worktrees, project?, tool?, session?, limit?: 1..50 (default 20)}` | the conversations Claude Code and Codex kept for a project on this machine, the last messages of one, and the linked worktrees of a project (`coders.md` sections 7 and 8). The text of a conversation is labelled untrusted |
 
-The description of `coder_run` tells the model: it is for code in a project folder
-(implementing, fixing, refactoring, tests, review), not for this machine's files,
-settings or apps, and not for research (the agent's own tools, `agent_run`); `prompt`
-holds the whole job; `profile` says what the coder may do (`claude-plan` reads and
+The description of `coder_run` tells the model: it is for a job about the code, the history or the
+docs of a project folder (finding out how it works or what was built, a plan, implementing, fixing,
+refactoring, tests, review, the project's docs), which the model does not do itself with `shell` or the
+file tools; a `-plan` profile first, then after the owner's go the `-edit` profile with the plan in
+`known` (`coders.md` section 4, 2026-12-06); not for this machine's files, settings or apps, and not for
+research outside a project (`agent_run`); a plan profile is research: allowed in plan mode, asked once by voice
+in a conversation, and a call with an unknown profile or project is refused before its card; `prompt` holds the whole job; `profile` says what the coder may do (`claude-plan` reads and
 analyses, `claude-edit` edits and runs tests; `agy-*` for Antigravity and `opencode-*` for OpenCode;
 S36 adds the `codex-*` names; there is no profile that skips the tool's own checks unless the owner made one); for N jobs it makes N calls in one answer. The
 wording is settled with raw replays of the local model (`coders.md` section 4).

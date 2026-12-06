@@ -14,6 +14,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         rule_key: "systemctl restart nginx".into(),
         destructive: false,
         ask_first: false,
+        research: false,
         remote_asks: false,
         ask_reason: None,
         root_action: false,
@@ -207,6 +208,25 @@ fn a_call_that_asks_first_always_asks_from_voice_and_from_an_outside_agent() {
         e.add_session_rule("s1", AllowRule { tool: "coder_run".into(), prefix: key.into() });
         assert!(matches!(e.evaluate_from("s1", "coder_run", &first(key), Origin::Voice), Decision::Ask { .. }), "{mode:?}: voice asks, whatever was allowed");
         assert!(matches!(e.evaluate_from("s1", "coder_run", &first(key), Origin::Agent), Decision::Ask { .. }), "{mode:?}: an outside agent asks");
+    }
+}
+
+#[test]
+fn a_call_that_only_reads_asks_once_by_voice_and_the_conversation_covers_the_next() {
+    let key = "coder_run claude-plan app";
+    let plan = || CallAssessment { research: true, ..first(key) };
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+        // A remembered rule is not this conversation's allowance: the first call by voice asks in every mode.
+        let e = PermissionEngine::new(mode, vec![AllowRule { tool: "coder_run".into(), prefix: "coder_run".into() }]);
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan(), Origin::Voice), Decision::Ask { .. }), "{mode:?}: the first call asks");
+        e.add_session_rule("s1", AllowRule { tool: "coder_run".into(), prefix: key.into() });
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan(), Origin::Voice), Decision::Allow { .. }), "{mode:?}: covered by the conversation");
+        assert!(matches!(e.evaluate_from("s2", "coder_run", &plan(), Origin::Voice), Decision::Ask { .. }), "{mode:?}: another conversation asks");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &CallAssessment { research: true, ..first("coder_run claude-plan other") }, Origin::Voice), Decision::Ask { .. }), "{mode:?}: another project asks");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &first(key), Origin::Voice), Decision::Ask { .. }), "{mode:?}: a call that is not research asks every time");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan(), Origin::Telegram), Decision::Ask { .. }), "{mode:?}: Telegram asks every time");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan(), Origin::Agent), Decision::Ask { .. }), "{mode:?}: an outside agent asks every time");
+        assert!(matches!(e.evaluate_from("s1", "coder_run", &plan().destructive(), Origin::Voice), Decision::Ask { .. }), "{mode:?}: a destructive job asks every time");
     }
 }
 
