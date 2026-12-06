@@ -9,7 +9,7 @@
 
 .todo-items { list-style: none; margin: 0; padding: 0 6px 6px; }
 .todo-line { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--radius-s); cursor: pointer; }
-.todo-line:hover { background: rgba(124, 196, 255, 0.07); }
+.todo-line:hover { background: rgba(var(--ice-rgb), 0.07); }
 .todo-line:has(input:disabled) { cursor: default; }
 /* The general input rule of index.css is for text fields: a checkbox keeps its own look. */
 .todo-line input[type="checkbox"] {
@@ -31,4 +31,4 @@
 .todo-item.completed .todo-text { color: var(--dim); text-decoration: line-through; }
 .todo-state { flex: 0 0 auto; color: var(--ice); font-size: 10.5px; letter-spacing: 0.02em; }
 /* A high item: a mark in the colour of "needs you". */
-.todo-high { flex: 0 0 auto; color: var(--signal, #f0a868); font-weight: 700; text-decoration: none; cursor: help; }
+.todo-high { flex: 0 0 auto; color: var(--signal); font-weight: 700; text-decoration: none; cursor: help; }

@@ -35,8 +35,8 @@
 .rn-run { padding-left: 20px !important; }
 .rn-task { padding-left: 38px !important; font-size: 12.5px; }
 .rn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rn-id { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--dim); }
-.rn-key { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dim); }
+.rn-id { font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); }
+.rn-key { font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
 
 .rn-state-badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rim-strong); }
 .rn-state-badge[data-state="working"], .rn-state-badge[data-state="planning"] { color: var(--ice); }
@@ -125,7 +125,7 @@
 .rn-stack-title { overflow-wrap: anywhere; }
 .rn-stack-line, .rn-stack-checks { margin: 4px 0; font-size: 12.5px; overflow-wrap: anywhere; }
 .rn-stack-commits { margin: 4px 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
-.rn-stack code { font-family: ui-monospace, monospace; font-size: 11.5px; }
+.rn-stack code { font-family: var(--font-mono); font-size: 11.5px; }
 .rn-stack-cmds { margin: 6px 0 0; padding: 6px 8px; font-size: 11.5px; border: 1px solid var(--rim); border-radius: 6px; overflow: auto; user-select: all; white-space: pre; }
 
 /* usage and attempts (workflows.md sections 14 and 15) */
@@ -165,7 +165,7 @@
 .rn-merge-note { font-size: 12.5px; overflow-wrap: anywhere; }
 .rn-merge-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: var(--dim); }
 .rn-merge-clean { background: var(--ok); }
-.rn-merge-conflicts { background: var(--warn, #e0a030); }
+.rn-merge-conflicts { background: var(--warn); }
 
 /* budgets, the stall limit and the owner's choices at a hold (workflows.md section 17.8) */
 .rn-budgets { margin: 6px 0; display: grid; gap: 6px; }

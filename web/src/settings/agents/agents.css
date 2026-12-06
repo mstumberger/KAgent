@@ -17,12 +17,12 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--accent, #6aa5ff);
+  border: 1px solid var(--accent);
   border-radius: 8px;
 }
 
 .ag-secret {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   word-break: break-all;
   user-select: all;
 }
@@ -103,5 +103,5 @@
 }
 
 .ag-bad {
-  color: var(--bad, #ff6b7d);
+  color: var(--bad);
 }

@@ -8,8 +8,8 @@
   border-radius: var(--radius-m);
   background: rgba(255, 255, 255, 0.02);
 }
-:root[data-theme="light"] .agent-card { background: #f6f8fd; }
-.agent-card[data-status="running"] { border-color: rgba(124, 196, 255, 0.4); }
+:root[data-theme="light"] .agent-card { background: var(--card-light); }
+.agent-card[data-status="running"] { border-color: rgba(var(--ice-rgb), 0.4); }
 .agent-card[data-status="failed"] { border-color: rgba(255, 107, 125, 0.45); }
 
 .agent-line { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 4px; }
@@ -28,7 +28,7 @@
   font-size: 13.5px;
   cursor: pointer;
 }
-.agent-open:hover { background: rgba(124, 196, 255, 0.08); }
+.agent-open:hover { background: rgba(var(--ice-rgb), 0.08); }
 .agent-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .agent-card[data-status="running"] .agent-dot { background: var(--ice); animation: agent-pulse 1.2s ease-in-out infinite; }
 .agent-card[data-status="done"] .agent-dot { background: var(--ok); }
@@ -49,7 +49,7 @@
   padding: 0 7px;
   color: var(--dim);
 }
-.agent-status.status-running { color: var(--ice); border-color: rgba(124, 196, 255, 0.4); }
+.agent-status.status-running { color: var(--ice); border-color: rgba(var(--ice-rgb), 0.4); }
 .agent-status.status-done { color: var(--ok); }
 .agent-status.status-failed { color: var(--bad); }
 .agent-stop { flex: 0 0 auto; font-size: 12px; line-height: 1.6; }
@@ -77,11 +77,11 @@
   padding: 8px 12px;
   border: 1px solid var(--rim);
   border-radius: var(--radius-m);
-  background: rgba(18, 26, 46, 0.7);
+  background: rgba(var(--glass-rgb), 0.7);
   font-size: 13px;
   color: var(--dim);
 }
-:root[data-theme="light"] .agent-readonly { background: #fff; color: var(--ink); }
+:root[data-theme="light"] .agent-readonly { background: var(--paper); color: var(--ink); }
 .agent-readonly strong { color: var(--ink); }
 
 /* How many subagents a session started, on its row of the list. */
@@ -108,8 +108,8 @@
 }
 
 /* A coding agent (coders.md): the current action, the files and the tail of what it wrote, under its line. */
-.agent-tool { font-size: 0.75em; padding: 1px 6px; border-radius: 8px; background: var(--surface-2, #8882); opacity: 0.9; white-space: nowrap; }
+.agent-tool { font-size: 0.75em; padding: 1px 6px; border-radius: 8px; background: var(--surface-2); opacity: 0.9; white-space: nowrap; }
 .coder-live { margin: 2px 0 0 18px; display: flex; flex-direction: column; gap: 2px; font-size: 0.85em; }
 .coder-files { opacity: 0.8; overflow-wrap: anywhere; }
-.coder-tail { list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; border-left: 2px solid var(--border, #3335); display: flex; flex-direction: column; gap: 1px; opacity: 0.85; }
+.coder-tail { list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 1px; opacity: 0.85; }
 .coder-tail li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

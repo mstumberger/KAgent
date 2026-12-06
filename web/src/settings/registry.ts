@@ -29,6 +29,7 @@ import ImportGuide from "./sections/Import";
 import UsageSection from "./sections/Usage";
 import OutsideAgents from "./sections/OutsideAgents";
 import Training from "./sections/Training";
+import About from "./sections/About";
 
 export type SectionGroup = "Basics" | "Agent capabilities" | "Channels";
 
@@ -65,8 +66,8 @@ export const SECTIONS: Section[] = [
     id: "appearance",
     title: "Appearance",
     group: "Basics",
-    description: "Dark, light, or as the system is set.",
-    keywords: ["theme", "dark", "light", "auto", "system", "colours"],
+    description: "The colours and the type: System Interface or KAgent, dark, light, or as the system is set.",
+    keywords: ["theme", "dark", "light", "auto", "system", "colours", "skin", "System Interface", "brand", "Nunito"],
     icon: "contrast",
     component: Appearance,
   },
@@ -177,6 +178,15 @@ export const SECTIONS: Section[] = [
     keywords: ["search", "web", "DuckDuckGo", "Brave", "SearXNG", "fetch", "engine", "reader", "browser", "captcha", "human check"],
     icon: "globe",
     component: WebSection,
+  },
+  {
+    id: "about",
+    title: "About",
+    group: "Basics",
+    description: "The KAgent brand: the System Interface mark and wordmark.",
+    keywords: ["about", "brand", "mark", "logo", "System Interface", "KAgent", "version"],
+    icon: "box",
+    component: About,
   },
   {
     id: "skills",

@@ -2,7 +2,7 @@
 // (the controls of the former title bar, shell.md section 10.2), New session, the search, the switch between
 // Projects and Recent, the list, and the views at the bottom. Expanded (240 px) or a rail (48 px) from 900 px
 // of width; below it the rail, with the drawer over the content beside it.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { setSidebarView as setView, closeDrawer, createSession, showFromSidebar } from "./sidebar/store";
 import { useNarrow } from "./sidebar/useNarrow";
 import { VIEWS, type View } from "../nav";
@@ -14,6 +14,8 @@ import { PermissionRow } from "./PermissionPicker";
 import ThemeSwitch from "./ThemeSwitch";
 import SidebarBar, { type WindowActions } from "./sidebar/SidebarBar";
 import SettingsMenu from "../settings/SettingsMenu";
+import SiMark from "../brand/SiMark";
+import { readAppliedSkin, subscribeAppliedSkin } from "../skin";
 import { leaveSettings, useSettingsEscape } from "./sidebar/settingsMode";
 import "./sidebar.css";
 import "./sidebar-foot.css";
@@ -34,11 +36,28 @@ interface BodyProps {
   win?: WindowActions;
   /** The sidebar of the window (inline or drawer): while Settings is open it shows the settings menu with Back (ui-settings.md section 22). */
   takeOver?: boolean;
+  /** The head of the side menu in the si skin (the mark and the wordmark); not in the widget's sheet. */
+  brand?: boolean;
+}
+
+/** The head of the side menu in the si skin: the mark and the wordmark, the mark alone in the rail. */
+function SidebarBrand({ rail }: { rail: boolean }) {
+  return (
+    <div className="sb-brand" {...(rail ? { role: "img", "aria-label": "System Interface" } : {})}>
+      <SiMark size={rail ? 16 : 22} className="sb-mark" />
+      {!rail && (
+        <span className="sb-wordmark">
+          <b>SYSTEM</b> <span>INTERFACE</span>
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** The content of the sidebar: the frame below and the widget's sheet both draw it. */
-export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, win, takeOver = false }: BodyProps) {
+export function SidebarBody({ rail = false, onView = showFromSidebar, foot = false, bar = false, win, takeOver = false, brand = false }: BodyProps) {
   const s = useStore();
+  const skin = useSyncExternalStore(subscribeAppliedSkin, readAppliedSkin, readAppliedSkin);
   const [query, setQuery] = useState("");
   // The search leaves archived conversations out unless this filter is pressed (shell.md section 5).
   const [archived, setArchived] = useState(false);
@@ -70,6 +89,7 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
   return (
     <>
       {bar && <SidebarBar rail={rail} win={win} />}
+      {brand && skin === "si" && <SidebarBrand rail={rail} />}
       <div className="sb-top">
         {rail ? (
           <button type="button" className="sb-icon-btn" aria-label="New session" title="New session" onClick={() => void createSession()}>
@@ -150,7 +170,7 @@ function Drawer() {
     <>
       <div className="sidebar-scrim" onClick={closeDrawer} />
       <aside ref={box} id="sidebar-drawer" className="sidebar drawer" aria-label="Sidebar">
-        <SidebarBody foot takeOver />
+        <SidebarBody foot takeOver brand />
       </aside>
     </>
   );
@@ -170,7 +190,7 @@ export default function Sidebar({ win }: { win?: WindowActions }) {
   return (
     <>
       <aside id="sidebar" className={`sidebar inline${rail ? " rail" : ""}${narrow ? " narrow" : ""}`} aria-label="Sidebar">
-        <SidebarBody rail={rail} foot bar win={win} takeOver />
+        <SidebarBody rail={rail} foot bar brand win={win} takeOver />
       </aside>
       {narrow && s.sidebarDrawer && <Drawer />}
     </>

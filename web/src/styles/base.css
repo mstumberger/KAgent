@@ -1,7 +1,8 @@
 /* Design tokens, base elements and the chat view.
    Part of index.css, which imports the parts in order: the order is the cascade. */
 
-/* KAgent design tokens. Night navy glass; two meaningful accents:
+/* KAgent design tokens (these are the KAgent skin's values; the System Interface skin
+   overrides them in skin.css). Night navy glass; two meaningful accents:
    ice = the agent (orb, its replies, focus), signal = needs you (approvals). */
 :root {
   --night: #0b1020;
@@ -12,8 +13,14 @@
   --ink: #e6ebf7;
   --dim: #8b95b2;
   --ice: #7cc4ff;
+  /* the accent and the line colour as channels, for the translucent tints (rgba(var(--ice-rgb), a)) */
+  --ice-rgb: 124, 196, 255;
+  --rim-rgb: 140, 170, 255;
+  --glass-rgb: 18, 26, 46;
+  --ok-rgb: 79, 209, 165;
   --signal: #ffb547;
   --ok: #4fd1a5;
+  --orb-you: var(--ok);
   --bad: #ff6b7d;
   /* legacy names used across views */
   --bg: var(--night);
@@ -29,6 +36,49 @@
   --radius-m: 12px;
   --radius-l: 18px;
   --font: "Sora Variable", "Sora", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* The skin (skin.ts) sets these two; the KAgent skin keeps today's look. */
+  --link: var(--ice);
+  --accent-3: #9d4edd;
+  /* Warning tones and the fixed dark palette of the widget. They are not on the brand
+     board; their values keep today's look in the KAgent skin. */
+  --warn: #e0a030;
+  --warn-battery: #c9902a;
+  --warn-soft: #b7791f;
+  --warn-strong: #c98a00;
+  --amber: #d29922;
+  --surface-2: rgba(136, 136, 136, 0.13);
+  --surface-3: rgba(136, 136, 136, 0.07);
+  --highlight: #ffffff;
+  --ice-light: #9ad3ff;
+  --bad-light: #ff8a97;
+  --ok-light: #7ee2a8;
+  --on-signal: #1a1200;
+  --on-ice: #06101f;
+  --on-bad: #2a0006;
+  --on-ok: #04140c;
+  --paper: #ffffff;
+  --black: #000000;
+  --card-light: #f6f8fd;
+  --widget-night: #0b0f17;
+  --widget-glow: #16213a;
+  --widget-ink: #e6edf3;
+  --widget-ink-soft: #dddddd;
+  --widget-dim: #8b949e;
+  --widget-dot: #6e7681;
+  --widget-you: #7ee2a8;
+  --widget-you-soft: #9be9a8;
+  --widget-ok: #3fb950;
+  --widget-warn: #f0a868;
+  --widget-warn-text: #f0c36d;
+  --widget-bad: #ff7b72;
+  --widget-bad-strong: #f85149;
+  --widget-focus: #58a6ff;
+  --widget-agent: #79c0ff;
+  --widget-stop: #da3633;
+  --widget-link: #c9d5ff;
+  --widget-you-bg: rgba(63, 185, 80, 0.1);
+  --widget-warn-bg: rgba(210, 153, 34, 0.25);
   /* translucent bars without a blur behind them (shell.md section 10.5): the blur was recomputed on every resize */
   --bar-bg: rgba(18, 26, 46, 0.72);
   --composer-bg: rgba(18, 26, 46, 0.7);
@@ -255,7 +305,7 @@ select {
   padding: 8px 12px;
 }
 .tool-name {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   color: var(--accent);
 }
 .tool-state {

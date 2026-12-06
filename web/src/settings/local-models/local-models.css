@@ -97,7 +97,7 @@
 }
 
 .lm-meta code {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 

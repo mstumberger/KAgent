@@ -12,6 +12,6 @@
 .sb-facts dt { color: var(--dim); }
 .sb-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sb-error { color: var(--bad); font-size: 13px; margin: 0 0 8px; }
-.sb-prompt { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; }
+.sb-prompt { font-family: var(--font-mono); font-size: 12.5px; }
 .sb-max input { max-width: 120px; }
 .sb-delete { margin-left: auto; }

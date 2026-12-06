@@ -63,7 +63,7 @@ export default function Orb({ mic, play, state, theme, size = 280 }: Props) {
     let level = 0;
     const t0 = performance.now();
     const ice = cssVar("--ice", "#7cc4ff");
-    const you = cssVar("--ok", "#4fd1a5");
+    const you = cssVar("--orb-you", "#4fd1a5");
     const bad = cssVar("--bad", "#ff6b7d");
     const amber = cssVar("--signal", "#ffb547");
 

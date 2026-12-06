@@ -27,7 +27,7 @@ export default function Calendars({ view, settings, onSave }: { view: CalendarVi
       <div className="cal-list" role="group" aria-label="Calendars of the account">
         {list.map((c) => (
           <div className="cal-item" key={c.id}>
-            <span className="cal-dot" style={{ background: c.color || "var(--dim, #888)" }} aria-hidden="true" />
+            <span className="cal-dot" style={{ background: c.color || "var(--dim)" }} aria-hidden="true" />
             <span className="cal-name">
               {c.name}
               {!c.writable && <Badge tone="neutral">read-only</Badge>}

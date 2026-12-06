@@ -4,8 +4,8 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  border: 1px solid color-mix(in srgb, var(--warn, #e0a030) 55%, transparent);
-  background: color-mix(in srgb, var(--warn, #e0a030) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
   border-radius: 999px;
   margin: 0 6px 0 0;
 }
@@ -32,7 +32,7 @@
   outline-offset: 1px;
 }
 .watch-chip svg {
-  color: var(--warn, #e0a030);
+  color: var(--warn);
 }
 .watch-chip.paused svg {
   color: var(--dim);
@@ -93,7 +93,7 @@
 }
 /* The widget is dark in both themes: its chip reads on that, its popover is the house popup. */
 .watch-chip.compact .watch-btn {
-  color: #e6edf3;
+  color: var(--widget-ink);
   height: 22px;
   padding: 0 8px;
 }
