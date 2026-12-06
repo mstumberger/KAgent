@@ -259,10 +259,11 @@ pub fn lan_devices(leases: &Value, arp: &Value) -> Vec<(String, String, String)>
     out.into_iter().map(|(m, (i, h))| (m, i, h)).collect()
 }
 
-/// `login failure for user X from Y via Z` -> (user, ip).
+/// `login failure for user X from Y via Z` -> (user, ip). The user name is the attacker's text and may hold " from ": the source is
+/// the router's own suffix, the LAST " from ".
 pub fn login_failure(msg: &str) -> Option<(String, String)> {
-    let rest = msg.split("login failure for user ").nth(1)?;
-    let (user, rest) = rest.split_once(" from ")?;
+    let rest = msg.split_once("login failure for user ")?.1;
+    let (user, rest) = rest.rsplit_once(" from ")?;
     let ip = rest.split_whitespace().next()?;
     Some((user.to_string(), ip.to_string()))
 }
@@ -270,7 +271,7 @@ pub fn login_failure(msg: &str) -> Option<(String, String)> {
 /// `user X logged in from Y via Z` -> (user, ip).
 pub fn login_success(msg: &str) -> Option<(String, String)> {
     let rest = msg.strip_prefix("user ")?;
-    let (user, rest) = rest.split_once(" logged in from ")?;
+    let (user, rest) = rest.rsplit_once(" logged in from ")?;
     Some((user.to_string(), rest.split_whitespace().next()?.to_string()))
 }
 
@@ -289,6 +290,9 @@ mod tests {
         assert_eq!(login_failure("login failure for user admin from 192.168.88.66 via ssh"), Some(("admin".into(), "192.168.88.66".into())));
         assert_eq!(login_success("user admin2 logged in from 10.0.0.9 via winbox"), Some(("admin2".into(), "10.0.0.9".into())));
         assert!(login_failure("dhcp lease").is_none());
+        // A user name chosen to forge the source: the router's suffix decides.
+        assert_eq!(login_failure("login failure for user admin2 from 1.1.1.1 via ssh from 203.0.113.66 via ssh"), Some(("admin2 from 1.1.1.1 via ssh".into(), "203.0.113.66".into())));
+        assert_eq!(login_success("user admin2 logged in from 1.1.1.1 via ssh logged in from 203.0.113.67 via winbox"), Some(("admin2 logged in from 1.1.1.1 via ssh".into(), "203.0.113.67".into())));
         assert_eq!(fingerprint(b"x").len(), 32 * 3 - 1);
     }
 }

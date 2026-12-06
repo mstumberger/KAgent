@@ -161,7 +161,7 @@ impl Net {
                 let (mac, ip, host) = (clean::line(&mac, clean::OTHER), clean::line(&ip, clean::OTHER), clean::line(&host, clean::HOST));
                 // The first inventory is the baseline, not a flood of "new device".
                 if s.upsert_device(&mac, &ip, &host, now())? && !fresh_db {
-                    self.alerts.hit(Hit { rule: "lan-new-device", key: format!("newdev:{mac}"), severity: Severity::Review, title: format!("New device on the LAN: {} ({ip}, {mac})", if host.is_empty() { "unknown" } else { &host }), cause: "a MAC address KAgent has never seen joined the network".into(), evidence: format!("{mac} {ip} {host}"), proposal: "if you do not recognise it: check the router's wireless clients and change the Wi-Fi password".into(), threshold: None, cooldown: Duration::ZERO });
+                    self.alerts.hit(Hit { rule: "lan-new-device", key: format!("newdev:{mac}"), severity: Severity::Review, title: format!("New device on the LAN: '{}' ({ip}, {mac})", if host.is_empty() { "unknown" } else { &host }), cause: "a MAC address KAgent has never seen joined the network".into(), evidence: format!("{mac} {ip} {host}"), proposal: "if you do not recognise it: check the router's wireless clients and change the Wi-Fi password".into(), threshold: None, cooldown: Duration::ZERO });
                 }
             }
         }
@@ -182,7 +182,7 @@ impl Net {
             let msg = &clean::line(e.get("message").and_then(Value::as_str).unwrap_or(""), clean::LOG);
             if let Some((user, ip)) = mikrotik::login_failure(msg) {
                 let sev = if !trap.is_empty() && user == trap { Severity::High } else { Severity::Review };
-                self.alerts.hit(Hit { rule: if sev == Severity::High { "router-trap-account" } else { "router-login-failed" }, key: format!("rtr-login:{ip}"), severity: sev, title: format!("Router login failure as {user} from {ip}"), cause: "someone tried to log into the router".into(), evidence: msg.into(), proposal: "if repeated: block the source and check the router's exposed services".into(), threshold: if sev == Severity::High { None } else { Some((3, Duration::from_secs(600))) }, cooldown: Duration::from_secs(3600) });
+                self.alerts.hit(Hit { rule: if sev == Severity::High { "router-trap-account" } else { "router-login-failed" }, key: format!("rtr-login:{ip}"), severity: sev, title: format!("Router login failure as '{user}' from {ip}"), cause: "someone tried to log into the router".into(), evidence: msg.into(), proposal: "if repeated: block the source and check the router's exposed services".into(), threshold: if sev == Severity::High { None } else { Some((3, Duration::from_secs(600))) }, cooldown: Duration::from_secs(3600) });
             }
             if let Some((user, ip)) = mikrotik::login_success(msg) {
                 if !trap.is_empty() && user == trap {
