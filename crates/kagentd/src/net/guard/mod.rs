@@ -135,7 +135,7 @@ impl Guard {
         targets::check_facts(&target, &facts)?;
         let existing = router.get_where("/ip/firewall/address-list", &[("list", BLOCK_LIST), ("address", &target.render())]).await.map_err(|e| format!("could not read the block list ({e:#}); nothing was sent"))?;
         if let Some(e) = existing.as_array().and_then(|a| a.first()) {
-            let left = e.get("timeout").and_then(Value::as_str).unwrap_or("no timeout");
+            let left = clean::line(e.get("timeout").and_then(Value::as_str).unwrap_or("no timeout"), clean::OTHER);
             return Err(format!("{} is already blocked ({left} left); unblock it first to change the block", target.render()));
         }
         Ok(Plan { target, secs, timeout: limits::render(secs), comment: limits::comment(&req.reason) })

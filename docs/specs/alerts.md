@@ -129,7 +129,7 @@ or "move device to quarantine VLAN" (owner action, documented, not automated in 
 - The trusted list is checked first. Flow rules only alert, never act (UDP flows can be spoofed from the LAN).
 - Proposals name the owner's buttons ("Block 1 h", "Quarantine 1 h").
 - Since N1 the router text in the alerts above (`lan-new-device` host names, the log lines in `router-*` evidence) is cleaned as
-  `network-guard.md` section 7 says.
+  `network-guard.md` section 7 says; the alert session's starting task and `list_alerts` fence alert text (review fix D, 2026-12-06).
 
 ## 6. Tests
 
