@@ -273,7 +273,6 @@ impl AppWindows {
     pub async fn set_mode_with(&self, mode: Mode, extra: Option<&str>) -> Result<(), String> {
         // A show during the 5 to 8 seconds of a close would be applied to the dying window (shell.md section 10.8).
         self.wait_closed().await;
-        let mut launched = false;
         if !self.running().await {
             if mode == Mode::Hidden {
                 return Ok(());
@@ -285,7 +284,6 @@ impl AppWindows {
                 None => q.to_string(),
             };
             self.launch(mode, &q, "").await?;
-            launched = true;
         }
         let previous = *self.mode.lock().unwrap();
         // Leaving a visible mode: remember where the widget or the main window was (the main window with its frame).
@@ -310,11 +308,10 @@ impl AppWindows {
             Mode::Full if previous != Mode::Full => saved.full.filter(sane_full).map(Place::At).unwrap_or(Place::Default),
             _ => Place::Keep,
         };
+        // A switch of a running window stays visible (shell.md section 10.9): making it invisible for a switch was the blink.
+        // Only a launch is held until the page's first paint (`launch.rs`).
         if mode == Mode::Hidden {
             self.open_gate();
-        } else if previous != mode && !launched {
-            // A switch of a running window: invisible first, shown by the page's ready after the layout command.
-            self.hold_for_switch().await;
         }
         self.apply(mode, place).await;
         *self.mode.lock().unwrap() = mode;

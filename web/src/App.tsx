@@ -61,8 +61,8 @@ export default function App() {
     if (c) setMaximized(false);
     if (!c) document.documentElement.classList.remove("overlay-mode");
   };
-  // In the daemon's window the daemon changes the window first (invisible meanwhile) and sends the layout back; this page takes it
-  // when the call is answered, so the layout and the window change in one step (shell.md section 10.8).
+  // In the daemon's window the daemon changes the window first (it stays visible and frameless) and this page takes the layout when
+  // the call is answered, a moment after the window changed size, so the two change together (shell.md sections 10.8, 10.9).
   const switchLayout = (mode: "compact" | "full") => {
     if (!isApp) {
       applyLayout(mode);
