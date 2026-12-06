@@ -27,6 +27,8 @@ pub mod package_upgrade;
 pub(crate) mod root_tests;
 #[cfg(test)]
 mod root_shell_tests;
+#[cfg(test)]
+mod package_helper_tests;
 pub mod security;
 pub mod seen;
 pub mod services;

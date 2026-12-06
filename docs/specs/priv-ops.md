@@ -278,6 +278,17 @@ exists>}`. A helper older than this (API 1) answers `invalid_input` ("unknown va
 it". The daemon asks it only with the privilege method `sudo` (with `pkexec` every call
 would show a password window) and keeps the answer for 30 seconds.
 
+The `package` tool's `update` and `upgrade` need API 2. With an older helper they are
+refused before any card or spoken question (the tool's `precheck`, as the root shell in
+section 7), nothing is sent to the helper, and the answer says: the helper is older than
+this KAgent, the owner reinstalls it (Settings -> General -> Root, section 6.8) or runs the
+package manager in a terminal himself, and the model does not call it again or ask the
+owner to confirm it. Without the question (`pkexec`), the helper's own `invalid_input`
+"unknown variant `package_...`" is turned into the same sentence. Reason: on 2026-12-06 a
+helper of 2026-11-24 refused each confirmed update and upgrade with the bare serde line,
+the model asked "say confirm" again after each, and the owner confirmed eight times for
+nothing.
+
 ### 6.8 Reinstall (the owner, once after U1 and U2)
 
 The sudoers file stays as it is (section 1). The agent can write the source tree, so the
@@ -361,14 +372,38 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
   upgrade is a fixed operation (nothing the model wrote runs), so live voice keeps the
   spoken yes for it, but its card too appears before the question, so the screen shows
   what the yes approves (`CallAssessment.kagent_says` marks the root shell).
-- The spoken yes (`voice.md` section 12) for a root action: "confirm" or "approve" (and
-  their Slovenian words of `approve.rs` STRONG); "yes" with the action's word does not
+- The spoken yes (`voice.md` section 12) for a root action: a word of the closed list
+  `approve.rs` STRONG, exactly: approve, approved, confirm, confirmed, potrdi, potrjujem,
+  potrjeno, odobri, dovoli ("confirmed", "potrjujem" and "potrjeno" added on 2026-12-06;
+  a plain "yes", "go ahead" or "da" stays out: that is the owner's decision); "yes" with the action's word does not
   count for a root action; within 30 s of the card appearing, and the model's repeated
   call within 30 s of the question too (not the 90 s of other calls); only when it is the
   only root card waiting (two waiting: answer them on the screen); in a live session the
   question is void once the owner said something else in between (the next call asks
   again), and a yes is void once the owner said anything in a later utterance before the
   repeated call came.
+- The run whose card went up before the question (live, `full`, update or upgrade) is
+  answered however the card was answered: by the spoken "confirm" and the model's repeated
+  call, or by a click on the card (also after the spoken question went void). When it ends
+  and no repeated call took its result, the result is not lost: the call and its result
+  are stored in the conversation, the live model gets a text turn that says the action
+  ended, how (ok, error, denied) and that the result is in the chat, and the model's
+  repeated call of the same call within 90 s gets that result instead of a new question,
+  a new card and a new run. Only KAgent's own words go into that text turn (the summary
+  and the status), never the package manager's output. Reason: on 2026-12-06 the owner
+  clicked Allow on four upgrade cards in a row; each run ended with nobody waiting for its
+  result, so the model asked "say confirm" again after each click.
+- A question that went void is never repeated as if nothing happened: the next question
+  of the same call starts with the reason, "A yes does not count for a root action: only
+  the word confirm does." (he said a yes of the plain list) or "Something else was said
+  after my question, so I ask again." And its card is new: a waiting card of the same
+  tool that no spoken yes can answer any more (spent), or of an older call of the tool
+  with other arguments, is denied ("replaced by a new question") before the new card goes
+  up and the question is asked, so one root card waits and the owner's "confirm" answers
+  the card he sees. The rule itself stays: the yes counts only in the first utterance
+  after the question that KAgent's sentence asked, for the card that was up before it.
+  Reason: the same session; after a stray "Allora." the card took only a click, yet the
+  model said "Say confirm" again and each of his "confirm"s did nothing.
 - A root shell command is said in words only when it is at most 100 characters and 16
   words of letters, digits, spaces and `- _ . / = : , + @`. Anything else (a pipe,
   quotes, `$`, `;`, `&`, a redirect, a glob, a backslash, a newline) is not sayable

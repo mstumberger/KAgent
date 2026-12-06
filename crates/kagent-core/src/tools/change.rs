@@ -155,6 +155,13 @@ impl Tool for Package {
             self.sims.refresh(input, ctx).await;
         }
     }
+    async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
+        // No card and no spoken question for an update the installed helper cannot run (priv-ops.md section 6.7).
+        match input.get("action").and_then(Value::as_str) {
+            Some("update" | "upgrade") => super::package_upgrade::precheck(ctx).await,
+            _ => None,
+        }
+    }
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let action = input.get("action").and_then(Value::as_str)?;
         if action == "update" || action == "upgrade" {
