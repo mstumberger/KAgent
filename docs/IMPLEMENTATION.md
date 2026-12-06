@@ -5460,3 +5460,31 @@ Three items, one commit each (the first two with their spec first).
   is not held. Without KDE nothing is held. The test mocks of the `?app` suites got the `/api/ui/ready` route (a 404 is a console error); no check was changed.
 - Counts: `kagentd` 2222 -> 2242 passed (all its test binaries); `kagent-core` 1009; `scripts/test-shell-web.py` 133 -> 145, sidebar 174, settings-layout 107.
   Not verified: everything on the real desktop (a real KWin, a real Brave, the flicker itself).
+
+### The window has no system frame, and can be maximized (W3; 2026-12-06)
+
+- **The owner's report** about `a3b662f`: clicking the widget brings KWin's title bar, the expand flickers, the main window cannot be maximized, and the title
+  bar comes back after a resize. He decided: the main window frameless too, like ZCode.
+- **Cause, measured** on a test window of a throwaway daemon (class `kagent-app-test-<pid>`, port 7979, KDE Plasma 6 X11): KWin checks the border again
+  whenever a shaped window loses its X shape, and Brave's Motif hint asked for decorations (`2,0,1,0,0`, never changed). Brave clears the widget's rounded
+  shape on its own state changes; after a minimize and re-activate the frame extents flipped `0` <-> `28` about ten times and stayed at 28. The one-shot
+  scripts were long unloaded. Maximize was possible for the window manager (an EWMH request worked); the page had no maximize. The flicker was the switch's
+  opacity 0, two one-shot scripts of 0.3 s each, the page's ready and opacity 1, plus the border added in full mode.
+- **Fix** (`shell.md` section 10.9): the daemon writes `_MOTIF_WM_HINTS = 2,0,0,0,0` on its window in every mode (`appwin/frameless.rs`, one X request); the
+  KWin script that waits for the window stays loaded for its life and sets `noBorder = true` on `activeChanged`, `frameGeometryChanged`,
+  `clientGeometryChanged` and `maximizedChanged` (not `decorationChanged`: re-entrant), unloaded when the browser is closed, loaded again on adopt. Full mode
+  is `noBorder = true`. The page's `.winbar` drags the main window (`/api/ui/frame` now works in full mode too, not when maximized; smallest 560x400; no shape
+  at the end), a double click or its Maximize button posts `/api/ui/window {maximize: "toggle"}` (`appwin/maximize.rs`: `w.setMaximize`, toggle from the real
+  `_NET_WM_STATE`), the main layout has the eight resize edges while not maximized. A switch no longer hides the window; the mode script returns as soon as
+  KWin ran it (`watch::run_now`, the unload 300 ms later in the background). Going to the widget restores a maximized window and a maximized size is not stored.
+- **Decisions:** the Motif hint AND the resident script (the hint stops the border at its source, the script covers a browser that writes the hint again);
+  no KWin window rule (the owner's configuration; listed in TODO as his option); `custom_chrome_frame` stays false (true makes Brave draw its own title bar);
+  the double click is detected by time (400 ms), because Chrome gives `pointerdown` a `detail` of 0, so the old `e.detail > 1` guard never fired.
+- **Measured after the fix** (the same test window): frame extents `0,0,0,0` after open, focus, two minimize and re-activate cycles, a resize, widget to
+  main, a resize of the main window, maximize (2560x1396, `_NET_WM_STATE_MAXIMIZED_*`), restore (back to 1000x700), main to widget; KWin wrote the property
+  about 25 times and every value was 0; no opacity change during the switches; `_MOTIF_WM_HINTS` `2,0,0,0,0` throughout.
+- Checks changed because the spec changed: `appwin/tests.rs` (full mode `noBorder = true`, the Motif hint, the frame refusal per mode and maximized state),
+  `watch_tests.rs` (the script stays loaded; the 30 s unload tests went), `test-sidebar-web.py` (the `?app` check now wants the eight resize edges; the
+  label "maximize is the frame's" became "in the page's bar").
+- Counts: `kagentd` 2242 -> 2249 passed (all its test binaries); `scripts/test-shell-web.py` 145 -> 167, sidebar 174, settings-layout 107.
+  Not verified: the owner's own window, a real pointer drag of the main window, the look of the switch by eye, other window managers (`wmctrl` maximize).
