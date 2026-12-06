@@ -15,6 +15,7 @@ import { countRender } from "./perfCount";
 import { voice } from "./voice/controller";
 import { startIfAsked } from "./voice/listenStart";
 import { isPref, readPref, storePref, subscribeSystemTheme, systemTheme, themeOf, type ThemePref } from "./theme";
+import { isSkin, readSkin, storeSkin, type Skin } from "./skin";
 import SettingsPage from "./settings/SettingsPage";
 import Chat from "./views/Chat";
 import System from "./views/System";
@@ -103,6 +104,8 @@ export default function App() {
   const [gate, setGate] = useState<{ ready: boolean; refused?: string }>({ ready: false });
   // The owner's choice (auto by default) and the theme in use (theme.ts).
   const [pref, setPref] = useState<ThemePref>(readPref);
+  // The skin (skin.ts): System Interface by default, KAgent the look before v0.0.3.
+  const [skin, setSkin] = useState<Skin>(readSkin);
   const system = useSyncExternalStore(subscribeSystemTheme, systemTheme, systemTheme);
   const theme = themeOf(pref, system);
 
@@ -124,15 +127,25 @@ export default function App() {
       const v = (e as CustomEvent).detail;
       if (isPref(v)) setPref(v);
     };
+    const onSkin = (e: Event) => {
+      const v = (e as CustomEvent).detail;
+      if (isSkin(v)) setSkin(v);
+    };
     window.addEventListener("kagent-theme", onTheme);
-    return () => window.removeEventListener("kagent-theme", onTheme);
+    window.addEventListener("kagent-skin", onSkin);
+    return () => {
+      window.removeEventListener("kagent-theme", onTheme);
+      window.removeEventListener("kagent-skin", onSkin);
+    };
   }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.themePref = pref;
+    document.documentElement.dataset.skin = skin;
     storePref(pref);
-  }, [theme, pref]);
+    storeSkin(skin);
+  }, [theme, pref, skin]);
 
   if (token && compact) {
     return (

@@ -1,23 +1,29 @@
 // The theme (ui-settings.md section 3, Appearance): the owner's choice, kept in this
 // browser, is `auto` (follow the system's light or dark setting; the default of a new
-// install), `dark` or `light`. The page always carries the theme in use as `data-theme`
+// install in the KAgent skin), `dark` or `light`. In the System Interface skin a new install
+// starts `light` (Mist paper, Pine accent: the owner's choice of 2026-12-06). The page always carries the theme in use as `data-theme`
 // (dark or light), so the styles and the widget frames need nothing else; the choice is
 // `data-theme-pref`.
 export type ThemePref = "auto" | "dark" | "light";
 export type Theme = "dark" | "light";
 
+import { readSkin } from "./skin";
+
 export const THEME_KEY = "kagent.theme";
+
+/** The choice of a window that stored none: light in the System Interface skin, the system's in the KAgent skin. */
+export const defaultPref = (): ThemePref => (readSkin() === "si" ? "light" : "auto");
 const QUERY = "(prefers-color-scheme: light)";
 
 export const isPref = (v: unknown): v is ThemePref => v === "auto" || v === "dark" || v === "light";
 
-/** The stored choice; `auto` when there is none or storage cannot be read. */
+/** The stored choice; `defaultPref` when there is none or storage cannot be read. */
 export function readPref(): ThemePref {
   try {
     const v = localStorage.getItem(THEME_KEY);
-    return isPref(v) ? v : "auto";
+    return isPref(v) ? v : defaultPref();
   } catch {
-    return "auto";
+    return defaultPref();
   }
 }
 

@@ -4,6 +4,7 @@
 // up to this page) under a CSP that allows inline script and style and nothing else. Only the
 // height comes back, by postMessage, and only from this frame's own window.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { readAppliedSkin, subscribeAppliedSkin, type Skin } from "../skin";
 import "./widget.css";
 
 const TOKEN_KEY = "kagent.token";
@@ -14,7 +15,7 @@ const MIN_HEIGHT = 300;
 const MAX_HEIGHT = 600;
 const DEFAULT_HEIGHT = 360;
 /** The variables a fragment may use: the app's tokens of the same names, read from the page. */
-const TOKENS = ["night", "glass", "ink", "dim", "ice", "ok", "bad", "signal"];
+const TOKENS = ["night", "glass", "ink", "dim", "ice", "ok", "bad", "signal", "link", "accent-3"];
 
 /** Posts the height of the content to the parent: on load, on resize, on a change of the content, and three times after loading. */
 const RESIZE_SCRIPT = `(function () {
@@ -58,12 +59,12 @@ function themeVariables(): Record<string, string> {
 
 const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** The document of a panel, written here: the head (the policy, then the theme), then the fragment as the body. */
-function panelDocument(theme: Theme, variables: Record<string, string>, title: string, fragment: string): string {
+/** The document of a panel, written here: the head (the policy, then the theme and the skin), then the fragment as the body. */
+function panelDocument(skin: Skin, theme: Theme, variables: Record<string, string>, title: string, fragment: string): string {
   const themeStyle = TOKENS.map((token) => `--k-${token}:${variables[`--k-${token}`]};`).join("");
   return [
     "<!doctype html>",
-    `<html data-theme="${theme}"><head>`,
+    `<html data-skin="${skin}" data-theme="${theme}"><head>`,
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
     '<meta charset="utf-8">',
     `<title>${escapeText(title)}</title>`,
@@ -116,6 +117,7 @@ type Loaded = Fragment | "missing" | "failed" | undefined;
 
 export default function Widget({ id }: { id: string }) {
   const theme = useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+  const skin = useSyncExternalStore(subscribeAppliedSkin, readAppliedSkin, readAppliedSkin);
   // Read on each render: a panel renders a handful of times (loaded, its height, the theme).
   const variables = themeVariables();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -174,7 +176,7 @@ export default function Widget({ id }: { id: string }) {
         title={loaded.title || "widget"}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
-        srcDoc={panelDocument(theme, variables, loaded.title, loaded.html)}
+        srcDoc={panelDocument(skin, theme, variables, loaded.title, loaded.html)}
         style={{ height: sized.id === id ? sized.height : DEFAULT_HEIGHT }}
       />
     </figure>
