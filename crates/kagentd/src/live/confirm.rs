@@ -36,10 +36,6 @@ struct Pending {
     closed: bool,
 }
 
-/// The run of a root action whose card is already on the screen while its question is asked (priv-ops.md section 8):
-/// the call and the run.
-pub type RootRun = (kagent_core::protocol::ToolCall, tokio::task::JoinHandle<(kagent_core::protocol::Message, kagent_core::protocol::ToolCallStatus)>);
-
 /// What the live session does with a call that would need approval.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Step {
@@ -57,8 +53,27 @@ pub struct VoiceConfirm {
     pending: Mutex<Option<Pending>>,
     /// Tools the owner said yes to for the rest of the voice session (`screen`, vision.md section 3).
     covered: Mutex<HashSet<String>>,
-    /// Root actions started before their question, by call key.
-    root_runs: Mutex<std::collections::HashMap<String, RootRun>>,
+    /// Root actions started before their question, by call key, and the results of those that ended with nobody waiting.
+    pub runs: super::root_runs::RootRuns,
+    /// The root question that went void last (its call key) and why, so the next question says it (priv-ops.md section 8).
+    voided: Mutex<Option<(String, Void)>>,
+}
+
+/// Why a root action's question went void.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Void {
+    /// The owner said a yes that does not count for a root action ("yes", "go ahead").
+    WeakYes,
+    /// The owner said something else after the question, or after his "confirm".
+    OtherWords,
+}
+
+/// What the question says first when the one before it went void.
+pub fn void_reason(why: Void) -> &'static str {
+    match why {
+        Void::WeakYes => "A yes does not count for a root action: only the word confirm does.",
+        Void::OtherWords => "Something else was said after my question, so I ask again.",
+    }
 }
 
 /// Within this time the same changing call (tool and arguments) is not run twice: a
@@ -156,7 +171,10 @@ impl VoiceConfirm {
             }
         }
         let strong = a.privileged || a.destructive;
-        let say = say.map_or_else(|| sentence(&a.summary, strong, a.destructive), str::to_string);
+        let mut say = say.map_or_else(|| sentence(&a.summary, strong, a.destructive), str::to_string);
+        if let Some((_, why)) = self.voided.lock().unwrap().take().filter(|(k, _)| *k == key) {
+            say = format!("{} {say}", void_reason(why));
+        }
         *pending = Some(Pending { key, summary: a.summary.clone(), strong, root: a.root_action, asked_at: now, heard: String::new(), answer: None, closed: false });
         Step::Ask(json!({
             "status": "needs_confirmation",
@@ -175,7 +193,8 @@ impl VoiceConfirm {
         let mut pending = self.pending.lock().unwrap();
         // A root action's yes is void once the owner says anything in a later utterance before the repeated call.
         if pending.as_ref().is_some_and(|p| p.root && p.closed && !super::approve::words(chunk).is_empty()) {
-            *pending = None;
+            let p = pending.take().unwrap();
+            *self.voided.lock().unwrap() = Some((p.key, Void::OtherWords));
             return None;
         }
         let p = pending.as_mut().filter(|p| p.answer.is_none())?;
@@ -196,25 +215,20 @@ impl VoiceConfirm {
     pub fn utterance_end(&self) {
         let mut pending = self.pending.lock().unwrap();
         if pending.as_ref().is_some_and(|p| p.root && p.answer.is_none() && !p.heard.trim().is_empty()) {
-            *pending = None;
+            let p = pending.take().unwrap();
+            let weak = classify_for(&p.heard, false, "") == Some(Answer::Yes);
+            *self.voided.lock().unwrap() = Some((p.key, if weak { Void::WeakYes } else { Void::OtherWords }));
         } else if let Some(p) = pending.as_mut().filter(|p| p.root && p.answer.is_some()) {
             p.closed = true;
         }
     }
 
-    /// A root action's run was started for `key` (its card is on the screen).
-    pub fn has_root_run(&self, key: &str) -> bool {
-        let mut runs = self.root_runs.lock().unwrap();
-        runs.retain(|_, (_, h)| !h.is_finished());
-        runs.contains_key(key)
-    }
-
-    pub fn hold_root_run(&self, key: String, run: RootRun) {
-        self.root_runs.lock().unwrap().insert(key, run);
-    }
-
-    pub fn take_root_run(&self, key: &str) -> Option<RootRun> {
-        self.root_runs.lock().unwrap().remove(key)
+    /// The question about `key` is answered by the end of its run (priv-ops.md section 8): it waits no more.
+    pub fn forget_question(&self, key: &str) {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.as_ref().is_some_and(|p| p.key == key) {
+            *pending = None;
+        }
     }
 
     /// The summary of the open question, while it waits for an answer.

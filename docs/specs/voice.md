@@ -343,7 +343,7 @@ The lookup is a read; when it finds nothing the words of the model stand and the
 - A root shell command (`shell` with `sudo: true`) in a live session is never asked out loud: the card appears, a
   `[SAY]` frame tells the model to say "It is on the screen: click Allow to run it as root, or Deny.", and only a click
   answers it. Pipeline voice reads it with KAgent's own text to speech from the card.
-- Only "confirm", "approve" and the Slovenian words of `approve.rs` STRONG answer a root card; "yes, <action>" does not.
+- Only the closed list of `approve.rs` STRONG (`priv-ops.md` section 8: approve, approved, confirm, confirmed, potrdi, potrjujem, potrjeno, odobri, dovoli) answers a root card; "yes, <action>" does not.
 
 ### Amendment 2026-12-05: the allow list of commands (`allow-list.md` section 9)
 
