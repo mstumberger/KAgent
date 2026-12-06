@@ -125,6 +125,22 @@ async fn a_failed_spawn_unloads_the_script_at_once_and_a_failed_load_changes_not
     assert_eq!(host.seen(), ["load true", "spawn"], "KWin took no script: the spawn runs alone, nothing to unload");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_mode_script_goes_on_at_once_and_is_unloaded_after_its_margin() {
+    let host = Fake::new();
+    assert!(run_now(host.clone(), "w.noBorder = true;".into()).await);
+    assert_eq!(host.seen(), ["load false"], "the caller goes on as soon as KWin ran the script: no 300 ms wait before the layout");
+    tokio::time::sleep(Duration::from_millis(299)).await;
+    assert_eq!(host.seen().len(), 1);
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    assert_eq!(host.seen(), ["load false", "unload 7"]);
+    let host = Fake::new();
+    host.loads.store(false, SeqCst);
+    assert!(!run_now(host.clone(), String::new()).await, "KWin took no script");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(host.seen(), ["load false"], "nothing to unload");
+}
+
 #[tokio::test]
 async fn a_test_never_loads_a_script_into_the_desktop() {
     assert!(Live.load(kwin_watch_script(Mode::Compact, Place::Keep, false)).await.is_none());

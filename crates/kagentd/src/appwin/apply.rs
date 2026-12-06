@@ -28,7 +28,8 @@ impl AppWindows {
         }
         let c = ctx();
         if desktop() == Desktop::Kde {
-            let _ = kagent_core::tools::apps::run_kwin_script(&c, &kwin_mode_script(mode, place)).await;
+            // One script for the mode's properties and the geometry; the daemon goes on as soon as KWin ran it (shell.md section 10.9).
+            let _ = super::watch::run_now(std::sync::Arc::new(super::watch::Live), kwin_mode_script(mode, place)).await;
             self.say_frameless(mode).await;
             return;
         }

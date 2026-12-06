@@ -4,6 +4,7 @@
 //! The daemon unloads it when the window's browser is closed.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::layout::{mode_body, place_code, Place};
 use super::lifecycle::Fut;
@@ -60,6 +61,20 @@ pub async fn watched_spawn<H: Kwin, T, F: std::future::Future<Output = Result<T,
         }
         h => (spawned, h),
     }
+}
+
+/// How long a one-shot script stays loaded after it ran (KWin runs it inside `run`; this is only a margin before the unload).
+pub const SETTLE: Duration = Duration::from_millis(300);
+
+/// Run a one-shot script and go on at once (shell.md section 10.9): the unload waits `SETTLE` in the background, so a mode switch
+/// sends the page its layout as soon as KWin has changed the window. Returns whether KWin took the script.
+pub async fn run_now<H: Kwin>(host: Arc<H>, script: String) -> bool {
+    let Some(handle) = host.load(script).await else { return false };
+    tokio::spawn(async move {
+        tokio::time::sleep(SETTLE).await;
+        host.unload(handle).await;
+    });
+    true
 }
 
 /// The real desktop: KWin through `qdbus6`.
