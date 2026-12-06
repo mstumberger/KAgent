@@ -146,6 +146,20 @@ pub mod http {
         }
     }
 
+    /// The page painted (its first paint, or a new layout): the daemon's window, kept invisible meanwhile, is shown (shell.md section 10.8).
+    /// Changes only the window's visibility; answers `{ok: true}` whether or not a window was held.
+    pub async fn ready(State(st): State<Arc<AppState>>) -> Json<Value> {
+        ready_for(&st.windows)
+    }
+
+    /// What the route does, for a window handle (tested over a real listener with the bearer check).
+    pub fn ready_for(windows: &Arc<crate::appwin::AppWindows>) -> Json<Value> {
+        if windows.page_ready() {
+            windows.spawn_show();
+        }
+        Json(json!({"ok": true}))
+    }
+
     /// A drag or resize of the widget from the page (shell.md section 10.3): `{"drag": "move" | "resize:<edge>" | "stop"}`.
     /// The main window has the system frame: the window manager moves and resizes it, the daemon does not.
     pub async fn frame(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Json<Value> {

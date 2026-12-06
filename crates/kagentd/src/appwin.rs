@@ -11,12 +11,16 @@ pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
+pub(crate) mod ready;
+mod show;
 mod drag_x11;
+mod launch;
 mod layout;
 pub mod lifecycle;
 pub mod profile;
 pub(crate) mod scope;
 pub mod ticket;
+pub(crate) mod watch;
 
 pub use layout::*;
 
@@ -104,6 +108,13 @@ pub struct AppWindows {
     hidden_since: Mutex<Option<tokio::time::Instant>>,
     /// `footprint.windowKeepWarm`, `windowCloseAfterSecs`, `windowFlags`.
     policy: Mutex<lifecycle::Policy>,
+    /// The window is invisible until its page is ready (`ready.rs`, `show.rs`).
+    gate: Mutex<ready::Gate>,
+    gate_wake: tokio::sync::Notify,
+    /// Opacity 1 or 0 of the window (`show.rs`).
+    visibility: show::Visibility,
+    /// `true` while `close_browser` runs: a show waits for it to end (`closing.rs`).
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 fn ctx() -> ToolContext {
@@ -128,6 +139,10 @@ impl AppWindows {
             lifecycle_changed: Arc::default(),
             hidden_since: Mutex::new(None),
             policy: Mutex::new(lifecycle::Policy::default()),
+            gate: Mutex::new(ready::Gate::default()),
+            gate_wake: tokio::sync::Notify::new(),
+            visibility: show::kwin_visibility(),
+            closing: tokio::sync::watch::channel(false).0,
         }
     }
 
@@ -222,20 +237,7 @@ impl AppWindows {
     }
 
     async fn find_window(&self) -> Option<String> {
-        // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
-        if let Some(found) = crate::tracker::x11::client_with_class(class()) {
-            return found;
-        }
-        let c = ctx();
-        let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
-        for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
-            if let Ok(p) = exec(&c, &["xprop", "-id", &id, "WM_CLASS"]).run().await {
-                if p.stdout.contains(&format!("\"{}\"", class())) {
-                    return Some(id);
-                }
-            }
-        }
-        None
+        find_window_by_class().await
     }
 
     /// The process id of the window's browser, when this daemon started it (`footprint.md` reads its scope).
@@ -256,40 +258,6 @@ impl AppWindows {
         ours || self.window_id().await.is_some()
     }
 
-    /// Start the window. `query` e.g. `compact&listen=<marker>`.
-    async fn launch(&self, query: &str, hash: &str) -> Result<(), String> {
-        let Some(bin) = Self::browser() else {
-            return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
-        };
-        let profile = profile::path(&self.data);
-        let _ = std::fs::create_dir_all(&profile);
-        profile::migrate(&self.data);
-        if let Err(e) = grant_mic(&profile, &format!("http://127.0.0.1:{}", self.port)) {
-            tracing::warn!("could not pre-allow the microphone: {e}");
-        }
-        if let Err(e) = prefer_system_frame(&profile) {
-            tracing::warn!("could not ask for the system frame: {e}");
-        }
-        let a = self.command_line(&bin, query, hash, scope::under_systemd(), which("systemd-run").as_deref());
-        let child = kagent_core::footprint::tokio_command(&a[0])
-            .args(&a[1..])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("{bin}: {e}"))?;
-        *self.child.lock().unwrap() = Some(child);
-        // Wait for the window to map (up to ~6 s).
-        for _ in 0..24 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            if self.window_id().await.is_some() {
-                break;
-            }
-        }
-        self.bump();
-        Ok(())
-    }
-
     /// Put the window into a mode, starting it when needed. The caller also tells the
     /// page to switch its layout (`uiCommand layout`).
     pub async fn set_mode(&self, mode: Mode) -> Result<(), String> {
@@ -298,6 +266,9 @@ impl AppWindows {
 
     /// `set_mode`, with `extra` added to the address of a window that is started (`listen=<marker>`, voice.md section 14).
     pub async fn set_mode_with(&self, mode: Mode, extra: Option<&str>) -> Result<(), String> {
+        // A show during the 5 to 8 seconds of a close would be applied to the dying window (shell.md section 10.8).
+        self.wait_closed().await;
+        let mut launched = false;
         if !self.running().await {
             if mode == Mode::Hidden {
                 return Ok(());
@@ -308,7 +279,8 @@ impl AppWindows {
                 Some(extra) => format!("{q}&{extra}"),
                 None => q.to_string(),
             };
-            self.launch(&q, "").await?;
+            self.launch(mode, &q, "").await?;
+            launched = true;
         }
         let previous = *self.mode.lock().unwrap();
         // Leaving a visible mode: remember where the widget or the main window was (the main window with its frame).
@@ -332,6 +304,12 @@ impl AppWindows {
             Mode::Full if previous != Mode::Full => saved.full.filter(sane_full).map(Place::At).unwrap_or(Place::Default),
             _ => Place::Keep,
         };
+        if mode == Mode::Hidden {
+            self.open_gate();
+        } else if previous != mode && !launched {
+            // A switch of a running window: invisible first, shown by the page's ready after the layout command.
+            self.hold_for_switch().await;
+        }
         self.apply(mode, place).await;
         *self.mode.lock().unwrap() = mode;
         self.note_hidden(previous, mode);
@@ -363,6 +341,7 @@ impl AppWindows {
         *self.mode.lock().unwrap() = mode;
         self.note_hidden(Mode::Compact, mode);
         if mode != Mode::Hidden {
+            self.show_now().await;
             self.apply(mode, Place::Keep).await;
         }
         self.bump();
@@ -390,8 +369,26 @@ impl AppWindows {
             let _ = c.start_kill();
         }
         self.forget_id();
+        self.open_gate();
         self.bump();
     }
+}
+
+pub(crate) async fn find_window_by_class() -> Option<String> {
+    // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
+    if let Some(found) = crate::tracker::x11::client_with_class(class()) {
+        return found;
+    }
+    let c = ctx();
+    let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
+    for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
+        if let Ok(p) = exec(&c, &["xprop", "-id", &id, "WM_CLASS"]).run().await {
+            if p.stdout.contains(&format!("\"{}\"", class())) {
+                return Some(id);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

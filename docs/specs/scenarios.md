@@ -1746,3 +1746,15 @@ The owner's (back up `~/.local/share/kagent/net.sqlite` before the first start o
 4. Ask to block the router's address, the gateway, `10.0.0.0/8` and this PC: each is refused with its reason.
 5. Undo the block from Changes: the entry is gone; Changes shows the unblock too.
 6. Ask "what devices are on my network" and "show the router log": the answer starts with the untrusted-data line.
+
+## The window appears in its mode, and only when ready (W1, W2; shell.md section 10.8)
+
+Automated: the script text per mode, the load and unload order with a fake KWin (also a window that maps after 20 s), the gate with an injected clock, the route with and
+without the token, a show that waits for a close; `scripts/test-shell-web.py` (the inline background, the policy, the ready posts).
+
+The owner's (KWin and Brave; nothing of it was run by the builder):
+1. Open the widget from the tray 10 times: no title bar is seen at any time, and no white page.
+2. Click "Shrink to widget" and "Expand" in the window 10 times: the window and the layout change together, no half-switched frame.
+3. Hide, then show at once while the old browser is still closing (a fast double click on the tray icon): one clean window opens, in its mode.
+4. Open a link with `target=_blank` from the window: the extra browser window (tabs, toolbar) keeps its own frame and is not moved.
+5. Stop the daemon while the window is held (kill it right after a show) and start it again: the adopted window is visible.

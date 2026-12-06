@@ -85,6 +85,37 @@ pub async fn run_kwin_script(ctx: &ToolContext, script: &str) -> anyhow::Result<
     Ok((ok, load))
 }
 
+/// A KWin script that stays loaded (it connects to a signal), until `unload_kwin_script`.
+#[derive(Debug, Clone)]
+pub struct LoadedScript {
+    plugin: String,
+    path: std::path::PathBuf,
+}
+
+/// Load and run a KWin script and leave it loaded. `None` when KWin did not take it.
+pub async fn load_kwin_script(ctx: &ToolContext, script: &str) -> Option<LoadedScript> {
+    let path = std::env::temp_dir().join(format!("kagent-kwin-{}.js", uuid::Uuid::new_v4().simple()));
+    tokio::fs::write(&path, script).await.ok()?;
+    let plugin = format!("kagent_{}", uuid::Uuid::new_v4().simple());
+    let p = path.display().to_string();
+    let loaded = match exec(ctx, &["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", &p, &plugin]).run().await {
+        Ok(load) if load.success() => load.stdout.trim().parse::<i64>().ok().filter(|i| *i >= 0),
+        _ => None,
+    };
+    let Some(id) = loaded else {
+        let _ = tokio::fs::remove_file(&path).await;
+        return None;
+    };
+    let _ = exec(ctx, &["qdbus6", "org.kde.KWin", &format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run"]).run().await;
+    Some(LoadedScript { plugin, path })
+}
+
+/// Unload a script `load_kwin_script` left loaded and remove its file.
+pub async fn unload_kwin_script(ctx: &ToolContext, script: &LoadedScript) {
+    let _ = exec(ctx, &["qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", &script.plugin]).run().await;
+    let _ = tokio::fs::remove_file(&script.path).await;
+}
+
 #[async_trait]
 impl Tool for Windows {
     fn contract(&self) -> &ToolContract {

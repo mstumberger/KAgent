@@ -17,7 +17,9 @@ STATE = {"used": False}
 
 
 def route(method, path, body):
-    """`POST /api/voice/listen-start`: true once, for the marker the daemon made (here VALID)."""
+    """`POST /api/voice/listen-start`: true once, for the marker the daemon made (here VALID). `POST /api/ui/ready`: the app window's page painted."""
+    if path == "/api/ui/ready" and method == "POST":
+        return 200, {"ok": True}
     if path == "/api/voice/listen-start" and method == "POST":
         ok = (body or {}).get("marker") == VALID and not STATE["used"]
         STATE["used"] = STATE["used"] or ok

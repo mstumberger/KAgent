@@ -5,7 +5,7 @@ restored), the matrix of every page at every size with zero findings, and the co
 
 Dark and light; screenshots in /tmp/kagent-v003-shell-shots/test/. Run from the repo root with KAGENT_DIST set to a build of web/
 (`npx vite build --outDir <dir>`)."""
-import asyncio, json, sys
+import asyncio, json, os, sys
 import picker_web_lib as lib
 import shell_matrix_lib as M
 from picker_web_lib import Env, calls, opened, report
@@ -448,6 +448,41 @@ def source_has_no_native_select(results):
     results["no `<select` in web/src outside the dropdown's own files"] = not found
 
 
+def window_calls(method, path, body):
+    """The window routes of the daemon, recorded (the stand-in has none of its own)."""
+    if path in ("/api/ui/window", "/api/ui/frame", "/api/ui/ready") and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body)}")
+        return 200, {"ok": True}
+    return None
+
+
+lib.ROUTES.append(window_calls)
+READY = "POST /api/ui/ready null"
+
+
+async def window_ready(env, results, theme):
+    """W2 (shell.md section 10.8): the first paint is the theme's background before any script, the policy still holds, and the
+    window's page says `ready` once after its first paint and again after a switch of layout; a browser tab says nothing."""
+    t, page = theme, env.page
+    html = open(os.path.join(os.environ["KAGENT_DIST"], "index.html")).read()
+    module = html.find('type="module"')
+    results[f"{t}: index.html paints the dark background and reads the stored theme before any script of the app"] = 0 < html.replace(" ", "").find("html{background:#0b1020}") < module and 0 < html.find("kagent.theme") < module and "#eef2fa" in html
+    results[f"{t}: the Content Security Policy still holds (inline allowed only as before, nothing remote)"] = "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'" in html and "frame-src 'none'" in html and "connect-src 'self'" in html
+    await env.open(theme, query="?app", **DATA)
+    await asyncio.sleep(0.6)
+    results[f"{t}: the window's page posts ready once after its first paint"] = calls().count(READY) == 1
+    await page.click(".sb-win [aria-label='Shrink to widget']")
+    await page.until("!!document.querySelector('.widget-status')", "the widget")
+    await asyncio.sleep(0.6)
+    results[f"{t}: after a switch of layout it posts ready again, after the daemon was asked for the window"] = calls().count(READY) >= 2 and calls().index('POST /api/ui/window {"mode": "compact"}') < len(calls()) - 1 and calls()[-1] == READY
+    # The stored theme paints before the app: a light theme sets the background on the page's first script.
+    await env.open("light", **DATA)
+    results[f"{t}: with the light theme stored the page's background is the light one from the first script"] = await page.js("document.documentElement.style.background") in ("rgb(238, 242, 250)", "#eef2fa")
+    await env.open(theme, **DATA)
+    await asyncio.sleep(0.4)
+    results[f"{t}: a page in a browser tab posts no ready"] = READY not in calls()
+
+
 async def main():
     results = {}
     source_has_no_native_select(results)
@@ -455,6 +490,7 @@ async def main():
         for theme in ("dark", "light"):
             await router(env, results, theme)
             await tickets(env, results, theme)
+            await window_ready(env, results, theme)
             await conversations(env, results, theme)
         await matrix(env, results)
         # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for; the 401 the used ticket.
