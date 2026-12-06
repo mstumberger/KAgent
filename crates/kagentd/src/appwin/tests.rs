@@ -116,7 +116,7 @@ fn the_daemon_moves_the_widget_and_the_frameless_main_window() {
     assert_eq!(frame_refusal(Mode::Hidden, false, "move"), Some("the window is hidden"));
     assert!(frame_refusal(Mode::Compact, false, "maximize").is_some(), "maximize is its own call, not a drag");
     assert_eq!(drag::limits(Mode::Compact), ((240, 280), 14), "the widget ends round");
-    assert_eq!(drag::limits(Mode::Full), ((560, 400), 0), "the main window ends without a shape, never smaller than a sane stored size");
+    assert_eq!(drag::limits(Mode::Full), ((560, 400), 14), "the main window ends round too, never smaller than a sane stored size");
     assert!(sane_full(&Geom { x: 0, y: 0, w: drag::limits(Mode::Full).0 .0, h: drag::limits(Mode::Full).0 .1 }));
 }
 

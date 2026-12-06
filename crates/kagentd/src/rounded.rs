@@ -1,5 +1,5 @@
-//! Rounded corners for KAgent's frameless widget on X11 (the main window has the system frame
-//! and no shape: shell.md section 10): the window gets a rounded
+//! Rounded corners for KAgent's frameless windows on X11, the widget and the main window alike (shell.md
+//! section 10.10; square only while maximized or while it is dragged): the window gets a rounded
 //! bounding shape (X SHAPE extension), which every window manager honours. A browser
 //! window cannot be transparent, so CSS alone cannot round the real edge. The browser
 //! clears the shape whenever the window is moved or resized, so a guard that is told of
@@ -18,13 +18,13 @@ use crate::appwin::{AppWindows, Mode};
 
 mod guard_loop;
 
-/// The radius the window should have now (pure, tested): `None` (hands off) while the widget is
-/// dragged, rounded only as the widget, and no shape while it is maximized; the main window has the
-/// system frame and no shape.
+/// The radius the window should have now (pure, tested): `None` (hands off) while the window is
+/// dragged; rounded as the widget and as the main window (owner, 2026-12-06: "rounded corners on the full
+/// window that is not full screen"); no shape while it is maximized or hidden.
 pub fn wanted(mode: Mode, maximized: bool, dragging: bool, radius: u16) -> Option<u16> {
     if dragging {
         None
-    } else if mode == Mode::Compact && !maximized {
+    } else if mode != Mode::Hidden && !maximized {
         Some(radius)
     } else {
         Some(0)
@@ -181,7 +181,7 @@ fn check(window_hex: &str, mode: Mode, dragging: bool, radius: u16) -> Option<bo
 /// when the window is gone.
 const MIN_PUT_GAP: Duration = Duration::from_millis(50);
 
-fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> Option<u16>) -> Option<()> {
+fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn(bool) -> Option<u16>) -> Option<()> {
     conn.shape_select_input(id, true).ok()?.check().ok()?;
     conn.change_window_attributes(id, &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY)).ok()?.check().ok()?;
     // A brake: should the server ever answer a shape that never compares equal, the
@@ -191,9 +191,13 @@ fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> Option<u16>)
         match conn.wait_for_event().ok()? {
             Event::DestroyNotify(e) if e.window == id => return None,
             Event::ShapeNotify(e) if e.shape_kind == SK::BOUNDING && e.affected_window == id => {}
+            // A new size (a maximize, a restore): the shape for the old size is wrong, and nothing says the browser touched it.
+            Event::ConfigureNotify(e) if e.window == id => {}
             _ => continue,
         }
-        let Some(r) = radius_now() else { continue }; // a drag runs: it puts the shape at its end
+        // Maximized is read from the window manager now: the main window is not polled, so what the daemon last heard can be old.
+        let maximized = wm_maximized(conn, id).unwrap_or(false);
+        let Some(r) = radius_now(maximized) else { continue }; // a drag runs: it puts the shape at its end
         let (w, h, current) = state(conn, id)?;
         if action(&current, w, h, r) != Action::Keep {
             let since = last_put.elapsed();
@@ -211,7 +215,7 @@ fn guard<C: Connection>(conn: &C, id: u32, radius_now: impl Fn() -> Option<u16>)
 fn follow(window_hex: &str, radius: u16, windows: &Arc<AppWindows>) -> Option<()> {
     let id = id_of(window_hex)?;
     let (conn, _) = x11rb::connect(None).ok()?;
-    guard(&conn, id, || wanted(windows.current_mode(), windows.is_maximized(), windows.dragging(), radius))
+    guard(&conn, id, |maximized| wanted(windows.current_mode(), maximized, windows.dragging(), radius))
 }
 
 /// The daemon's windows as the loop sees them.
@@ -333,12 +337,14 @@ mod tests {
     }
 
     #[test]
-    fn only_the_widget_is_rounded() {
+    fn the_widget_and_the_main_window_are_rounded_unless_maximized() {
         assert_eq!(wanted(Mode::Compact, false, false, 14), Some(14));
         assert_eq!(wanted(Mode::Compact, true, false, 14), Some(0), "a maximized widget fills the screen");
-        assert_eq!(wanted(Mode::Full, false, false, 14), Some(0), "the main window has the system frame and no shape");
+        assert_eq!(wanted(Mode::Full, false, false, 14), Some(14), "the main window is rounded like the widget");
+        assert_eq!(wanted(Mode::Full, true, false, 14), Some(0), "a maximized main window fills the screen edge to edge");
+        assert_eq!(wanted(Mode::Full, false, true, 14), None, "square while it is dragged");
         assert_eq!(wanted(Mode::Hidden, false, false, 14), Some(0));
-        // A shape left from the widget is cleared once on the main window, then nothing is written.
+        // A shape left from before the maximize is cleared once, then nothing is written.
         assert_eq!(action(&rounded_rects(1200, 820, 14), 1200, 820, 0), Action::Clear);
         assert_eq!(action(&[Rectangle { x: 0, y: 0, width: 1200, height: 820 }], 1200, 820, 0), Action::Keep);
     }
@@ -368,7 +374,7 @@ mod tests {
         let id = mine.generate_id().unwrap();
         mine.create_window(x11rb::COPY_DEPTH_FROM_PARENT, id, mine.setup().roots[0].root, 0, 0, 120, 80, 0, x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT, 0, &x11rb::protocol::xproto::CreateWindowAux::new()).unwrap().check().unwrap();
         assert_eq!(wm_maximized(&mine, id), Some(false), "a plain window is not maximized");
-        let guard = std::thread::spawn(move || guard(&its, id, || Some(14)));
+        let guard = std::thread::spawn(move || guard(&its, id, |_| Some(14)));
         let mut back = false;
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !back && std::time::Instant::now() < deadline {
