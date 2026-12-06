@@ -5488,3 +5488,28 @@ Three items, one commit each (the first two with their spec first).
   label "maximize is the frame's" became "in the page's bar").
 - Counts: `kagentd` 2242 -> 2249 passed (all its test binaries); `scripts/test-shell-web.py` 145 -> 167, sidebar 174, settings-layout 107.
   Not verified: the owner's own window, a real pointer drag of the main window, the look of the switch by eye, other window managers (`wmctrl` maximize).
+
+### The system update that was confirmed many times and never ran (2026-12-06)
+
+- **The owner's report:** by live voice (mode `full`, model `nvidia/nemotron-3.5-bolt-e4b`) he asked to update the system and confirmed about
+  20 times; nothing was installed. Session of 11:31-11:36 UTC, audit and `journalctl --user -u kagentd`.
+- **What happened, from the audit:** `package update` was approved by his spoken "confirm" three times and `package upgrade` by a click four
+  times; every run was refused by the installed root helper (`/usr/local/libexec/kagent-priv` of 2026-11-24, API 1): `invalid_input`
+  "unknown variant `package_update`" / "`package_upgrade`". Only one result of each reached the conversation.
+- **Causes, in KAgent:** (1) the `package` tool asked for a confirmation the old helper could never carry out, although the daemon knows
+  the helper's API (`privinfo::helper_state`), and passed the bare serde line, so the model retried and asked again; (2) the run of a live
+  root action starts before its question so its card is on the screen; when the owner answered that card by a click (or the run ended
+  before the model's repeated call), the result went nowhere and the model, which had only `needs_confirmation`, asked "Say confirm"
+  again; (3) a stray word after the question ("Allora.", "Yes.", "Go ahead.") voids it and spends its card (click only), yet the next
+  question said "Say confirm" again over that same card, so each later "confirm" did nothing; retries with other arguments
+  (`{"action":"upgrade","name":"upgrade"}`) added cards beside it.
+- **Fix** (`priv-ops.md` sections 6.7 and 8): (1) `package` update and upgrade are refused before any card or question when the helper is
+  older (`Package::precheck`), and the helper's own "unknown variant `package_...`" (pkexec) says the same: reinstall in Settings ->
+  General -> Root or run the package manager in a terminal, do not call again; (2) a held run that ends with nobody waiting is released
+  (`live/root_runs.rs`): stored in the conversation, the model gets a text turn in KAgent's own words, and the repeated call within 90 s
+  gets the result; (3) a void question is asked again with its reason, a spent card and older cards of the same tool are denied
+  ("replaced by a new question") before a fresh card and the question; the closed list of confirming words gained "confirmed",
+  "potrjujem", "potrjeno".
+- **Not a KAgent defect:** the helper on his machine is older than this KAgent; the update needs the reinstall of section 6.8 (his step).
+- **Decision for the owner (not taken):** whether a plain "yes" / "go ahead" / "da" may confirm an update or upgrade by voice (a fixed
+  operation whose card KAgent raised). Today it does not; the question now says so at once.
