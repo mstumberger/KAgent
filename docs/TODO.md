@@ -423,3 +423,9 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 
 - [x] UI1 Settings take over the sidebar with Back, every page fits from 360 px to full screen, a warning stays inside its bar, a close button in the main window.
   Built: on `v0.0.3`, web only. Not verified on the owner's desktop: the real main window and the close button's effect on its browser process.
+
+## The window (`specs/shell.md` section 10.8)
+
+- [x] W1 A window started by the daemon is put into its mode the moment it appears (a KWin script loaded before the browser), never seen with a title bar in compact mode.
+- [x] W2 Nothing is shown before the page is ready (the stored theme's background first, `POST /api/ui/ready`, a 3 s timeout), a switch between widget and main window in one step, a show waits for a closing browser.
+  Built: on `v0.0.3`, Brave window only (the Tauri host is not built). Not verified on the owner's desktop: a real KWin and Brave (the role `pop-up`, opacity on a real window, the flicker itself).
