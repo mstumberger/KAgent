@@ -28,9 +28,11 @@ pub(super) fn words(text: &str) -> Vec<String> {
 }
 
 const NO: [&str; 12] = ["no", "nope", "don't", "dont", "stop", "cancel", "deny", "wait", "ne", "nikar", "počakaj", "prekliči"];
-const YES: [&str; 17] = ["yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "allow", "confirm", "proceed", "ja", "lahko", "potrdi", "dovoli", "seveda", "izvedi"];
+const YES: [&str; 20] = ["yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "allow", "confirm", "confirmed", "proceed", "ja", "lahko", "potrdi", "potrjujem", "potrjeno", "dovoli", "seveda", "izvedi"];
 const YES_PHRASES: [&str; 6] = ["do it", "go ahead", "send it", "run it", "go on", "daj ga"];
-const STRONG: [&str; 6] = ["approve", "approved", "confirm", "potrdi", "odobri", "dovoli"];
+/// The closed list of words that confirm a root or destructive action (priv-ops.md section 8): an explicit word of
+/// confirming, never a plain yes.
+const STRONG: [&str; 9] = ["approve", "approved", "confirm", "confirmed", "potrdi", "potrjujem", "potrjeno", "odobri", "dovoli"];
 
 /// The user's answer in this utterance, if any. "No" wins over "yes" ("no, don't send it").
 /// `privileged`: only explicit approve/confirm words count as yes.
@@ -238,6 +240,12 @@ mod tests {
         assert_eq!(classify("ok now write to Miha that I will be late for the meeting today", false), None, "a new request, not an answer");
         assert_eq!(classify("yes", true), None, "root needs an explicit approve");
         assert_eq!(classify("I approve", true), Some(Answer::Yes));
+        for said in ["Confirmed.", "Potrjujem.", "Da, potrdi.", "potrjeno"] {
+            assert_eq!(classify(said, true), Some(Answer::Yes), "{said}: a word of the closed list");
+        }
+        for said in ["Yes.", "Go ahead.", "Allora.", "upgrade", "da"] {
+            assert_eq!(classify(said, true), None, "{said}: not a root confirmation");
+        }
         // Destructive: the transcript that rebooted the PC must not confirm anything.
         assert_eq!(classify_for("Should we reboot?", true, "reboot now"), None);
         assert_eq!(classify_for("Ezel", true, "reboot now"), None);
