@@ -2,6 +2,7 @@ use super::*;
 use crate::appwin::Geom;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
+use std::time::Duration;
 
 const PLACE: Place = Place::At(Geom { x: 10, y: 20, w: 340, h: 460 });
 
@@ -20,9 +21,10 @@ fn the_script_connects_the_signal_and_matches_class_and_role() {
     for p in ["w.noBorder = true;", "w.keepAbove = true;", "w.onAllDesktops = true;", "w.skipTaskbar = true;", "w.skipPager = true;"] {
         assert!(compact.contains(p), "{p}");
     }
-    assert!(!compact.contains("frameGeometry"), "no place asked: none set");
+    assert!(!compact.contains("w.frameGeometry ="), "no place asked: none set");
     let full = kwin_watch_script(Mode::Full, Place::Default, false);
-    assert!(full.contains("w.noBorder = false;") && full.contains("w.keepAbove = false;") && full.contains("workspace.clientArea(KWin.PlacementArea"), "{full}");
+    assert!(full.contains("w.noBorder = true;") && full.contains("w.keepAbove = false;") && full.contains("workspace.clientArea(KWin.PlacementArea"), "{full}");
+    assert!(!full.contains("noBorder = false"), "no system frame in any mode (shell.md section 10.9)");
     assert!(kwin_watch_script(Mode::Hidden, Place::Keep, false).contains("w.minimized = true;"));
     assert!(kwin_watch_script(Mode::Compact, Place::Keep, true).contains("w.opacity = 0;"), "hold: the window is mapped invisible");
 }
@@ -38,6 +40,21 @@ fn the_script_is_made_of_fixed_text_and_numbers_only() {
 }
 
 #[test]
+fn the_script_keeps_the_border_off_after_every_change_of_the_window() {
+    for mode in [Mode::Compact, Mode::Full] {
+        let s = kwin_watch_script(mode, Place::Keep, false);
+        assert!(s.contains("function kagentKeep(w) { if (!w.noBorder) w.noBorder = true; }"), "{s}");
+        for sig in ["activeChanged", "frameGeometryChanged", "clientGeometryChanged", "maximizedChanged"] {
+            assert!(s.contains(&format!("w.{sig}.connect(function () {{ kagentKeep(w); }});")), "{sig}: {s}");
+        }
+        assert!(!s.contains("decorationChanged"), "never inside KWin's own making of the decoration");
+        // The signals are connected inside kagentPut, after the class and role test: only KAgent's window is kept.
+        let put = s.find("function kagentPut").unwrap();
+        assert!(s.find("activeChanged").unwrap() > s[put..].find("if (!kagentMine(w)) return;").unwrap() + put);
+    }
+}
+
+#[test]
 fn the_opacity_script_shows_and_hides_only_the_app_window() {
     let on = kwin_opacity_script(true);
     let off = kwin_opacity_script(false);
@@ -48,15 +65,12 @@ fn the_opacity_script_shows_and_hides_only_the_app_window() {
 #[derive(Default)]
 struct Fake {
     log: Mutex<Vec<String>>,
-    /// Polls before the window exists.
-    appears_after: Mutex<u32>,
-    never: AtomicBool,
     loads: AtomicBool,
 }
 
 impl Fake {
-    fn new(polls: u32) -> Arc<Self> {
-        Arc::new(Self { appears_after: Mutex::new(polls), loads: AtomicBool::new(true), ..Default::default() })
+    fn new() -> Arc<Self> {
+        Arc::new(Self { loads: AtomicBool::new(true), ..Default::default() })
     }
     fn log(&self, s: &str) {
         self.log.lock().unwrap().push(s.to_string());
@@ -77,62 +91,51 @@ impl Kwin for Fake {
         self.log(&format!("unload {h}"));
         Box::pin(async {})
     }
-    fn window_present(&self) -> Fut<bool> {
-        let mut n = self.appears_after.lock().unwrap();
-        let present = !self.never.load(SeqCst) && *n == 0;
-        *n = n.saturating_sub(1);
-        Box::pin(async move { present })
-    }
 }
 
-async fn run(host: &Arc<Fake>, spawn_ok: bool) -> Result<(), String> {
+async fn run(host: &Arc<Fake>, spawn_ok: bool) -> (Result<(), String>, Option<u32>) {
     let h = host.clone();
     let spawn = async move {
         h.log("spawn");
         if spawn_ok { Ok(()) } else { Err("no browser".to_string()) }
     };
-    watched_spawn(host.clone(), "windowAdded".into(), spawn, POLL, LIMIT).await
+    watched_spawn(host.clone(), "windowAdded".into(), spawn).await
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_script_is_loaded_before_the_spawn_and_unloaded_when_the_window_is_in_place() {
-    let host = Fake::new(2);
-    run(&host, true).await.unwrap();
-    assert_eq!(host.seen(), ["load true", "spawn"], "loaded first, the spawn returns at once, the unload waits for the window");
-    tokio::time::sleep(Duration::from_secs(5)).await;
-    assert_eq!(host.seen(), ["load true", "spawn", "unload 7"]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_window_that_maps_late_is_still_covered() {
-    // The window appears after 20 s (the old poll gave up at 6 s and nothing ran again): the script is still loaded then.
-    let host = Fake::new(80);
-    run(&host, true).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(19)).await;
-    assert_eq!(host.seen(), ["load true", "spawn"], "still loaded at 19 s");
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(host.seen(), ["load true", "spawn", "unload 7"], "unloaded once the window was there");
-}
-
-#[tokio::test(start_paused = true)]
-async fn without_a_window_the_script_is_unloaded_after_30_seconds() {
-    let host = Fake::new(0);
-    host.never.store(true, SeqCst);
-    run(&host, true).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(29)).await;
-    assert_eq!(host.seen().len(), 2, "loaded at 29 s");
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert_eq!(host.seen(), ["load true", "spawn", "unload 7"]);
+async fn the_script_is_loaded_before_the_spawn_and_stays_loaded_for_the_life_of_the_window() {
+    let host = Fake::new();
+    let (r, kept) = run(&host, true).await;
+    r.unwrap();
+    assert_eq!(kept, Some(7), "the caller keeps the script");
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(host.seen(), ["load true", "spawn"], "loaded first, and never unloaded by the watch: a late window, a focus change or a resize minutes later is still covered");
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_failed_spawn_unloads_the_script_at_once_and_a_failed_load_changes_nothing() {
-    let host = Fake::new(0);
-    assert_eq!(run(&host, false).await, Err("no browser".into()));
+    let host = Fake::new();
+    let (r, kept) = run(&host, false).await;
+    assert_eq!((r, kept), (Err("no browser".into()), None));
     assert_eq!(host.seen(), ["load true", "spawn", "unload 7"]);
-    let host = Fake::new(0);
+    let host = Fake::new();
     host.loads.store(false, SeqCst);
-    run(&host, true).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(40)).await;
+    let (r, kept) = run(&host, true).await;
+    assert_eq!((r, kept), (Ok(()), None));
     assert_eq!(host.seen(), ["load true", "spawn"], "KWin took no script: the spawn runs alone, nothing to unload");
+}
+
+#[tokio::test]
+async fn a_test_never_loads_a_script_into_the_desktop() {
+    assert!(Live.load(kwin_watch_script(Mode::Compact, Place::Keep, false)).await.is_none());
+}
+
+#[tokio::test]
+async fn closing_the_window_drops_its_script_and_a_new_launch_replaces_the_old_one() {
+    let d = tempfile::tempdir().unwrap();
+    let w = crate::appwin::AppWindows::new(d.path(), 7878);
+    assert!(w.keeper.lock().unwrap().is_none());
+    w.keep_script(None);
+    w.close();
+    assert!(w.keeper.lock().unwrap().is_none(), "nothing kept, nothing to unload");
 }

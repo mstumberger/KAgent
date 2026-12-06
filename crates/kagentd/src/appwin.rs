@@ -3,7 +3,7 @@
 //! reloading, so a voice session keeps running (shell.md section 10):
 //! - `compact`: the small orb widget, frameless, above all windows, on every desktop,
 //!   out of the taskbar, where the user last put it (default: bottom-right);
-//! - `full`: the main window with the system frame: the window manager moves and resizes it;
+//! - `full`: the main window, frameless too: the page draws its bar (drag, maximize, close; shell.md section 10.9);
 //! - `hidden`: minimized to the tray (voice keeps listening).
 //! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
 
@@ -11,6 +11,7 @@ pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
+mod frameless;
 pub(crate) mod ready;
 mod show;
 mod drag_x11;
@@ -115,6 +116,8 @@ pub struct AppWindows {
     visibility: show::Visibility,
     /// `true` while `close_browser` runs: a show waits for it to end (`closing.rs`).
     closing: tokio::sync::watch::Sender<bool>,
+    /// The KWin script that keeps the window's border off, loaded for the life of the window (`watch.rs`).
+    keeper: Mutex<Option<kagent_core::tools::apps::LoadedScript>>,
 }
 
 fn ctx() -> ToolContext {
@@ -143,6 +146,7 @@ impl AppWindows {
             gate_wake: tokio::sync::Notify::new(),
             visibility: show::kwin_visibility(),
             closing: tokio::sync::watch::channel(false).0,
+            keeper: Mutex::new(None),
         }
     }
 
@@ -344,6 +348,7 @@ impl AppWindows {
             self.show_now().await;
             self.apply(mode, Place::Keep).await;
         }
+        self.keep_adopted(visible).await;
         self.bump();
         true
     }
@@ -368,6 +373,7 @@ impl AppWindows {
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
         }
+        self.drop_script();
         self.forget_id();
         self.open_gate();
         self.bump();

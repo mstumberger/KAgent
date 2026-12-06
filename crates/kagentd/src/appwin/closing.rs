@@ -69,7 +69,9 @@ impl AppWindows {
             Some(id) => Some(id),
             None => self.window_id().await,
         };
-        if desktop() == Desktop::Kde {
+        if cfg!(test) {
+            // A test never closes a window of the desktop it runs on.
+        } else if desktop() == Desktop::Kde {
             let _ = kagent_core::tools::apps::run_kwin_script(&c, &layout::kwin_close_script()).await;
         } else if let Some(id) = &id {
             let _ = exec(&c, &["wmctrl", "-i", "-c", id]).run().await;
