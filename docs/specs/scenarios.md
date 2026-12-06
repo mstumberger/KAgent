@@ -1729,7 +1729,13 @@ target refused and nothing written; the 6th block in a minute and the 201st entr
 `undo_change` of a block; writes over plain HTTP refused before any request; the write allowlist enumerated; a fake password and its
 Basic credential in no output, journal, audit or log line), `net/guard/tests_text.rs` (a DHCP host name with a newline, a bidi
 override and "ignore previous instructions" comes out of `lan_devices` fenced on one line; log lines, list comments and status
-cleaned; router text inside alerts cleaned), `settings_tool/tests.rs` (`netguard` is changed on the screen only).
+cleaned; router text inside alerts cleaned), `settings_tool/tests.rs` (`netguard` is changed on the screen only). Review fixes:
+`net/guard/tests_tls.rs` (a self-signed fake over real TLS: a wrong certificate gets no request and no credential; the pinned one
+does; nothing pinned: reads pin, writes wait), `net/guard/tests_closed.rs` (6 blocks at once with a limit of 5 let exactly 5 through;
+two identical at once let one; odd or non-JSON router answers refuse; the DoH server; IPv6 and a number as timeout refused; a PUT
+that failed after applying is recorded and failures count), `tests_actions.rs` (unblock deletes only KAgent's entry for that address
+whatever the router returns), `kagent-core` `protect/tests.rs` (`net.sqlite` protected), `watch/investigate.rs` and `watch/mod.rs`
+(alert text fenced), `net/mikrotik.rs` (a forged login source).
 
 The owner's (back up `~/.local/share/kagent/net.sqlite` before the first start of a build with N1):
 1. Ask the chat to block `203.0.113.9`: refused, "blocking at the router is switched off", nothing changes on the router.

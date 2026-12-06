@@ -4118,6 +4118,19 @@ moves), and the API token leaves every command line.
   `kagentd mikrotik-setup` still prints the S15 lines (the new lines are in the spec, the command follows with N6).
 - **Counts**: `cargo test -p kagentd net::` 8 -> 32; kagentd 2186 passed (3 ignored), kagent-core 1008 passed; `cargo check --release
   -p kagentd` clean. `cargo clippy -p kagentd -- -D warnings` fails on 74 findings that were there before (none in a changed file).
+- **Review fixes** (read-only security review of N1, same day, commits A to D): the pin is checked inside the TLS handshake by a rustls
+  verifier (`net/pin.rs`; `rustls` 0.23 with ring added as a direct dependency of kagentd, the version reqwest already used: no new
+  crate), writes need a pinned certificate, every request over plain HTTP is refused once blocking is on; one block at a time (a lock
+  from the first check to the registry row, the kill switch checked again before the PUT); odd router answers, a non-JSON 200 and a
+  failed `/proc` read refuse the block; the PPPoE peer and the DoH server are never blocked (a DoH host name the router's DNS cache does
+  not resolve refuses blocks); IPv6 targets refused until `/ipv6` support, `192.0.0.0/24` and `198.18.0.0/15` built in, the
+  documentation ranges stay blockable; a PUT that failed after applying is recorded, failed attempts count toward the rate; a number as
+  `timeout` refused; unblock checks list and address of each entry and the registry's target and expiry; `net.sqlite` protected by
+  the token guard (and `sqlite3` on a protected file counts as a change); `kagentd router-unblock` no longer sends `alsoUnknown` and has
+  no flag for it (the agent can run the command and nothing would stop the flag): blocks made before N1 are removed by the owner on the
+  router; the login source is read after the last " from "; alert text is fenced in the alert session's starting task and in
+  `list_alerts`. Counts: `net::` 32 -> 42 plus the TLS tests (45 in the guard and client), all kagentd test binaries 2222 passed
+  (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
 ## F. Progress
 
