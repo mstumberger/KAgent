@@ -8,7 +8,8 @@ fn argv_scripts_and_geometry() {
     assert!(kwin_mode_script(Mode::Compact, Place::Default).contains("workspace.clientArea(KWin.PlacementArea"));
     assert!(s.contains(r#"String(w.resourceClass) !== "kagent-app""#) && s.contains("w.keepAbove = true") && s.contains("width: 340, height: 460"));
     assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.keepAbove = false"));
-    assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.noBorder = false"), "the main window has KWin's frame");
+    assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.noBorder = true"), "the main window is frameless too (shell.md section 10.9)");
+    assert!(!kwin_mode_script(Mode::Full, Place::Keep).contains("noBorder = false"));
     assert!(kwin_mode_script(Mode::Compact, Place::Keep).contains("w.noBorder = true"), "the widget is frameless");
     assert!(kwin_mode_script(Mode::Hidden, Place::Keep).contains("w.minimized = true"));
     assert_eq!(default_compact(2560, 1440), Geom { x: 2196, y: 916, w: 340, h: 460 });
@@ -57,9 +58,8 @@ fn the_command_line_of_the_window_holds_a_ticket_and_no_token() {
 }
 
 #[test]
-fn the_main_window_asks_for_the_system_frame_and_the_widget_for_none() {
-    assert_eq!(motif_hint(Mode::Full), "2, 0, 1, 0, 0");
-    assert_eq!(motif_hint(Mode::Compact), "2, 0, 0, 0, 0");
+fn the_browser_draws_no_title_bar_of_its_own_and_the_window_asks_for_no_decorations() {
+    assert_eq!(frameless::MOTIF_NO_DECORATIONS, [2, 0, 0, 0, 0], "no decorations, in every mode");
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(d.path().join("Default")).unwrap();
     std::fs::write(d.path().join("Default/Preferences"), r#"{"browser":{"x":1,"custom_chrome_frame":true}}"#).unwrap();
