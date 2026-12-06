@@ -131,8 +131,8 @@ pub async fn block(net: &Net, req: &BlockRequest, who: &Who) -> Result<Done, Str
     Ok(Done { ok, text, removed: 0, left_unknown: 0 })
 }
 
-/// Remove the blocks of an address that the registry holds (S-11). `also_unknown` (the owner's route and the old undo command only)
-/// removes entries of `kagent-block` the registry does not know too. The kill switch does not stop an unblock.
+/// Remove the blocks of an address that the registry holds (S-11). `also_unknown` (the owner's route only) removes entries of
+/// `kagent-block` for that address that the registry does not know too. The kill switch does not stop an unblock.
 pub async fn unblock(net: &Net, address: &str, also_unknown: bool, who: &Who) -> Result<Done, String> {
     net.router.writes_allowed()?;
     let target = Prefix::parse(address)?.render();
@@ -141,7 +141,12 @@ pub async fn unblock(net: &Net, address: &str, also_unknown: bool, who: &Who) ->
     let now = now();
     for e in entries.as_array().into_iter().flatten() {
         let Some(id) = e.get(".id").and_then(Value::as_str) else { continue };
-        let known = net.guard.registry.as_ref().and_then(|r| r.active_by_router_id(id));
+        // Only an entry of KAgent's list for exactly this address, whatever the router sent back for the query.
+        let field = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("");
+        if field("list") != BLOCK_LIST || field("address") != target {
+            continue;
+        }
+        let known = net.guard.registry.as_ref().and_then(|r| r.active_block(id, &target, now));
         if known.is_none() && !also_unknown {
             left += 1;
             continue;

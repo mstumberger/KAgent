@@ -236,6 +236,24 @@ fn the_scorecard_file_is_protected_in_every_written_form() {
     assert!(!is_protected("/tmp/project/scorecard.jsonl"), "a file of that name elsewhere is nothing");
 }
 
+/// network-guard.md section 8: the registry of the router blocks. Deleting its rows would reset the caps; a forged row would make the
+/// agent's unblock delete an entry of the owner's.
+#[test]
+fn the_network_guard_store_is_protected() {
+    let f = files();
+    for name in ["net.sqlite", "net.sqlite-wal", "net.sqlite-shm"] {
+        let path = format!("{}/{name}", f.data);
+        assert!(is_protected(&path), "{path}");
+        for cmd in [format!("rm {path}"), format!("truncate -s 0 {path}"), format!("echo x > {path}"), format!("cp /tmp/x {path}")] {
+            assert!(protected_command(&cmd, None), "{cmd}");
+        }
+    }
+    let db = format!("{}/net.sqlite", f.data);
+    assert!(protected_command(&format!("sqlite3 {db} 'DELETE FROM guard_blocks'"), None));
+    assert!(protected_command(&format!("cd {} && sqlite3 net.sqlite 'INSERT INTO guard_blocks VALUES(1)'", f.data), None));
+    assert!(!is_protected("/tmp/project/net.sqlite"), "a file of that name elsewhere is nothing");
+}
+
 #[test]
 fn the_owners_coder_profiles_are_protected_and_codex_login_file_is_a_credential() {
     let f = files();

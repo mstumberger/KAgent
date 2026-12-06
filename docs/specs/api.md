@@ -1012,7 +1012,7 @@ answered by a click; by voice only when `voiceOk`) and `voiceOk`.
 
 | Method and path | Body | Answer | Stage |
 |---|---|---|---|
-| POST `/api/net/unblock` | `{address, alsoUnknown?}` | `{removed, leftUnknown}`: removes the entries of `kagent-block` for that address that the registry holds; with `alsoUnknown` also those it does not know (blocks made before N1, or by hand). Journaled and audited. Refused over plain HTTP to the router. | N1 |
+| POST `/api/net/unblock` | `{address, alsoUnknown?}` | `{removed, leftUnknown}`: removes the entries of `kagent-block` for that address that the registry holds; with `alsoUnknown` also those it does not know (blocks made before N1, or by hand); the `kagentd router-unblock` command never sends it. Journaled and audited. Refused over plain HTTP to the router. | N1 |
 | GET `/api/netguard` | | `{blocking: {enabled, caps, used}, router: {ok}, containmentReady, pauseUntil, counts}` | N3 |
 | GET `/api/netguard/devices`, `/connections?device=`, `/rates`, `/names?addr=`, `/blocks`, `/lists`, `/dns?device=&minutes=` | | cleaned rows | N3, N9 |
 | POST `/api/netguard/blocks` | `{target, minutes, reason, alertId?}` | the block, or `{error: {code: "refused", message}}` | N6 |

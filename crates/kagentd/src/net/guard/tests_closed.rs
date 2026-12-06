@@ -70,7 +70,7 @@ async fn a_put_that_failed_after_applying_is_recorded_and_failures_count_toward_
     assert!(!out.is_error && out.content.contains("done"), "{}", out.content);
     let id = r.fake.state.lock().unwrap().lists[0][".id"].as_str().unwrap().to_string();
     let reg = r.net.guard.registry.as_ref().unwrap();
-    assert!(reg.active_by_router_id(&id).is_some(), "the entry on the router is KAgent's");
+    assert!(reg.active_block(&id, "203.0.113.9", chrono::Utc::now().timestamp()).is_some(), "the entry on the router is KAgent's");
     // Failed attempts count toward the rate limit.
     let r = rig(true).await;
     r.fake.state.lock().unwrap().fail_put = Some((500, json!({"error": 500, "message": "busy"})));

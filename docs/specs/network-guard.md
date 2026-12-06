@@ -270,9 +270,17 @@ a whole number are refused, never replaced by the default. KAgent renders the ro
 ### 5.3 What the registry does not know (S-11)
 
 Entries in `kagent-block` made before N1 (by the old tool, with no registry) or by hand are not KAgent's by the registry. The agent's
-tool never removes them. The owner's route `POST /api/net/unblock {address, alsoUnknown: true}` removes them too, and the
-`kagentd router-unblock <address>` command (the undo argv of blocks made before N1) sends `alsoUnknown: true`, because that command is
-the owner's undo of a block KAgent made. From N6 the view shows them as "not made by KAgent" with their own remove card.
+tool never removes them. The owner's route `POST /api/net/unblock {address, alsoUnknown: true}` removes them too (the session token,
+which the agent never reads). The `kagentd router-unblock <address>` command (the undo argv of blocks made before N1) does NOT send
+`alsoUnknown` and has no flag for it (review fix C): the agent can run that command through the shell tool, and nothing in the token
+guard stops it from adding a flag, so it removes only what the registry holds. The owner removes a block made before N1 on the router
+(or, from N6, with its card in the view).
+
+Before each DELETE the entry the router returned must be in `kagent-block` and have exactly the target address (whatever the router sent
+back for the query), and the registry's row must match the router's `.id`, the same target, not be ended and not be expired.
+`net.sqlite` (and its `-wal` and `-shm`) is a protected file of the token guard (`token-guard.md`): deleting rows would reset the caps,
+a forged row would make an unblock delete an owner's entry. Writing it with `rm`, `truncate`, `cp`, `mv`, a redirect or `sqlite3` asks
+in every mode; another program that writes it (an interpreter) is not recognised by name, the same limit as the other protected files.
 
 ### 5.4 The comment (G9)
 
