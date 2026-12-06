@@ -2,6 +2,7 @@
 // (the controls of the former title bar, shell.md section 10.2), New session, the search, the switch between
 // Projects and Recent, the list, and the views at the bottom. Expanded (240 px) or a rail (48 px) from 900 px
 // of width; below it the rail, with the drawer over the content beside it.
+import PaneHandle from "./panes/PaneHandle";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { setSidebarView as setView, closeDrawer, createSession, showFromSidebar } from "./sidebar/store";
 import { useNarrow } from "./sidebar/useNarrow";
@@ -192,6 +193,7 @@ export default function Sidebar({ win }: { win?: WindowActions }) {
       <aside id="sidebar" className={`sidebar inline${rail ? " rail" : ""}${narrow ? " narrow" : ""}`} aria-label="Sidebar">
         <SidebarBody rail={rail} foot bar brand win={win} takeOver />
       </aside>
+      <PaneHandle name="sidebar" cssVar="--sb-w" def={240} min={240} edge="right" label="Width of the side menu" />
       {narrow && s.sidebarDrawer && <Drawer />}
     </>
   );
