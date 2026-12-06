@@ -461,6 +461,8 @@ The owner's four requests of 2026-12-05.
 4. **The close button** (main window only, `?app` and not the widget): a button at the top right of the page (`.winbar`, `aria-label` "Close window", title "Close the window; KAgent keeps running
    in the tray"). It posts `{mode: "hidden"}` to `/api/ui/window`, the call "Hide to tray" makes: the daemon's own path (`footprint.md` section 8.1), which ends the window's browser at once with the
    default `windowKeepWarm` off and `windowCloseAfterSecs` 0, and leaves it minimized when the owner chose to keep it warm. A plain browser tab and the widget do not show it.
+   Since `shell.md` section 10.9 the main window has no system frame: the same strip is its bar. A drag on it moves the window, a double click maximizes or restores it, and a **Maximize**
+   button (`aria-label` "Maximize", "Restore" while maximized) sits before Close. They post `/api/ui/frame {drag: "move"}` and `/api/ui/window {maximize: "toggle"}`.
 
 ## 23. The Network view and Settings -> Network (v0.0.3, `network-guard.md` section 14; stage N4, actions N6, lockdown N8)
 
