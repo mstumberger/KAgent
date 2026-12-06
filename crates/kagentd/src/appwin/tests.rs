@@ -179,3 +179,34 @@ async fn one_change_of_the_window_wakes_the_corner_guard_and_the_lifecycle() {
     let lifecycle = tokio::time::timeout(Duration::from_millis(1), w.lifecycle_changed.notified()).await;
     assert!(guard.is_ok() && lifecycle.is_ok(), "both were told");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_show_during_a_close_waits_for_the_close_to_end() {
+    let d = tempfile::tempdir().unwrap();
+    let w = Arc::new(AppWindows::new(d.path(), 7878));
+    w.wait_closed().await; // no close running: returns at once
+    w.closing.send_replace(true);
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let task = {
+        let (w, done) = (w.clone(), done.clone());
+        tokio::spawn(async move {
+            w.wait_closed().await;
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    };
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "the close still runs: the show waits");
+    w.closing.send_replace(false);
+    task.await.unwrap();
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_that_never_ends_does_not_block_a_show_for_ever() {
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    w.closing.send_replace(true);
+    let started = tokio::time::Instant::now();
+    w.wait_closed().await;
+    assert_eq!(started.elapsed(), Duration::from_secs(20));
+}
