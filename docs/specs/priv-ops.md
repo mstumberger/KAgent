@@ -278,6 +278,17 @@ exists>}`. A helper older than this (API 1) answers `invalid_input` ("unknown va
 it". The daemon asks it only with the privilege method `sudo` (with `pkexec` every call
 would show a password window) and keeps the answer for 30 seconds.
 
+The `package` tool's `update` and `upgrade` need API 2. With an older helper they are
+refused before any card or spoken question (the tool's `precheck`, as the root shell in
+section 7), nothing is sent to the helper, and the answer says: the helper is older than
+this KAgent, the owner reinstalls it (Settings -> General -> Root, section 6.8) or runs the
+package manager in a terminal himself, and the model does not call it again or ask the
+owner to confirm it. Without the question (`pkexec`), the helper's own `invalid_input`
+"unknown variant `package_...`" is turned into the same sentence. Reason: on 2026-12-06 a
+helper of 2026-11-24 refused each confirmed update and upgrade with the bare serde line,
+the model asked "say confirm" again after each, and the owner confirmed eight times for
+nothing.
+
 ### 6.8 Reinstall (the owner, once after U1 and U2)
 
 The sudoers file stays as it is (section 1). The agent can write the source tree, so the
