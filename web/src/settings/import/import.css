@@ -1,28 +1,28 @@
 /* Settings -> Import (import.md section 6). It keeps the rules of controls.css. */
 .imp-steps { list-style: none; display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; padding: 0; counter-reset: imp; }
-.imp-steps li { counter-increment: imp; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--rim, var(--border, #444)); font-size: 13px; color: var(--dim); }
+.imp-steps li { counter-increment: imp; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--rim); font-size: 13px; color: var(--dim); }
 .imp-steps li::before { content: counter(imp); display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font-size: 11.5px; }
-.imp-steps li[aria-current="step"] { color: var(--text, inherit); border-color: var(--accent, #6af); background: color-mix(in srgb, var(--accent, #6af) 12%, transparent); }
-.imp-steps li[data-done="true"] { color: var(--text, inherit); }
-.imp-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--rim, var(--border, #444)); font-size: 13px; line-height: 1.45; }
+.imp-steps li[aria-current="step"] { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.imp-steps li[data-done="true"] { color: var(--text); }
+.imp-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--rim); font-size: 13px; line-height: 1.45; }
 .imp-source { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
 .imp-source h3 { margin: 0; font-size: 15px; }
 .imp-facts { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
 .imp-facts b { font-weight: 600; }
 .imp-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-.imp-tabs button[aria-pressed="true"] { border-color: var(--accent, #6af); background: color-mix(in srgb, var(--accent, #6af) 14%, transparent); }
+.imp-tabs button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .imp-folders { display: flex; flex-direction: column; margin: 8px 0; }
-.imp-folder { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rim, var(--border, #444)); }
+.imp-folder { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rim); }
 .imp-folder:first-child { border-top: 0; }
-.imp-folder .imp-path { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; flex: 1 1 260px; }
+.imp-folder .imp-path { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; flex: 1 1 260px; }
 .imp-folder .imp-meta { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .imp-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .imp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-.imp-progress { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--dim, #888) 25%, transparent); overflow: hidden; margin: 8px 0; }
-.imp-progress > div { height: 100%; background: var(--accent, #6af); transition: width 0.2s; }
+.imp-progress { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--dim) 25%, transparent); overflow: hidden; margin: 8px 0; }
+.imp-progress > div { height: 100%; background: var(--accent); transition: width 0.2s; }
 .imp-counts { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .imp-results { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
-.imp-result { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rim, var(--border, #444)); font-size: 13px; }
+.imp-result { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rim); font-size: 13px; }
 .imp-result .imp-title { overflow-wrap: anywhere; }
 .imp-result .imp-why { grid-column: 2 / 4; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
 .imp-result[data-status="failed"] .imp-why { color: var(--bad); }
@@ -31,7 +31,7 @@
   .imp-result { grid-template-columns: 1fr; }
   .imp-result .imp-why { grid-column: 1; }
 }
-.imp-offer { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--rim, var(--border, #444)); }
+.imp-offer { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--rim); }
 .imp-offer:first-of-type { border-top: 0; }
 .imp-offer-head { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .imp-tick { display: flex; gap: 8px; align-items: center; font-size: 13px; }

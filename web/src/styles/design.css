@@ -5,7 +5,7 @@
    Later rules override the base rules above (same specificity, later wins). */
 body {
   background:
-    radial-gradient(1200px 700px at 85% -10%, rgba(124, 196, 255, 0.08), transparent 60%),
+    radial-gradient(1200px 700px at 85% -10%, rgba(var(--ice-rgb), 0.08), transparent 60%),
     radial-gradient(900px 600px at -10% 110%, rgba(120, 100, 255, 0.06), transparent 60%),
     var(--night);
   font-size: 14px;
@@ -13,7 +13,7 @@ body {
   font-feature-settings: "tnum" 1, "ss01" 1;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: rgba(124, 196, 255, 0.3); }
+::selection { background: rgba(var(--ice-rgb), 0.3); }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 * { scrollbar-width: thin; scrollbar-color: var(--rim-strong) transparent; }
 
@@ -39,8 +39,8 @@ header {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff 0 12%, var(--ice) 45%, rgba(124, 196, 255, 0.25) 100%);
-  box-shadow: 0 0 12px rgba(124, 196, 255, 0.55);
+  background: radial-gradient(circle at 35% 30%, var(--highlight) 0 12%, var(--ice) 45%, rgba(var(--ice-rgb), 0.25) 100%);
+  box-shadow: 0 0 12px rgba(var(--ice-rgb), 0.55);
 }
 .dot {
   padding: 3px 10px;
@@ -63,10 +63,10 @@ nav { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: r
   transition: color 0.15s, background 0.15s;
 }
 .tab:hover { color: var(--ink); }
-.tab.active { color: var(--ink); background: rgba(124, 196, 255, 0.14); border-bottom-color: transparent; box-shadow: inset 0 0 0 1px rgba(124, 196, 255, 0.25); }
+.tab.active { color: var(--ink); background: rgba(var(--ice-rgb), 0.14); border-bottom-color: transparent; box-shadow: inset 0 0 0 1px rgba(var(--ice-rgb), 0.25); }
 header > .tab { border: 1px solid var(--rim); }
 .tab.danger { color: var(--bad); }
-.badge { background: var(--signal); color: #1a1200; border-radius: 999px; padding: 0 6px; margin-left: 5px; font-size: 11px; font-weight: 600; }
+.badge { background: var(--signal); color: var(--on-signal); border-radius: 999px; padding: 0 6px; margin-left: 5px; font-size: 11px; font-weight: 600; }
 
 /* controls */
 button {
@@ -80,11 +80,11 @@ button {
 button:hover:not(:disabled) { border-color: var(--rim-strong); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button.primary {
-  background: linear-gradient(180deg, #9ad3ff, var(--ice));
+  background: linear-gradient(180deg, var(--ice-light), var(--ice));
   border-color: transparent;
   color: var(--accent-text);
   font-weight: 600;
-  box-shadow: 0 6px 20px -8px rgba(124, 196, 255, 0.7);
+  box-shadow: 0 6px 20px -8px rgba(var(--ice-rgb), 0.7);
 }
 button.danger { border-color: rgba(255, 107, 125, 0.45); color: var(--bad); }
 /* A disabled button reads as one in both themes: the bright primary loses its colour and
@@ -100,8 +100,8 @@ input, select, textarea {
   color: var(--ink);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-:root[data-theme="light"] input, :root[data-theme="light"] select, :root[data-theme="light"] textarea { background: #fff; }
-input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(124, 196, 255, 0.6); box-shadow: 0 0 0 3px rgba(124, 196, 255, 0.15); }
+:root[data-theme="light"] input, :root[data-theme="light"] select, :root[data-theme="light"] textarea { background: var(--paper); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(var(--ice-rgb), 0.6); box-shadow: 0 0 0 3px rgba(var(--ice-rgb), 0.15); }
 /* The popup of a select is drawn by the browser and stays light in Brave on Linux,
    also in the dark theme, so each row carries its own colours (as `.perm option` does). */
 select option { background-color: var(--glass-2); color: var(--ink); }
@@ -111,13 +111,13 @@ input[type="range"] { accent-color: var(--ice); padding: 0; border: none; backgr
 .sessions { width: 250px; background: transparent; border-right: 1px solid var(--rim); padding: 14px 10px; gap: 2px; }
 .session-item { padding: 8px 10px; border-radius: var(--radius-s); color: var(--dim); transition: background 0.15s, color 0.15s; }
 .session-item:hover { background: rgba(255, 255, 255, 0.03); color: var(--ink); }
-.session-item.active { background: rgba(124, 196, 255, 0.1); outline: none; color: var(--ink); box-shadow: inset 2px 0 0 var(--ice); }
+.session-item.active { background: rgba(var(--ice-rgb), 0.1); outline: none; color: var(--ink); box-shadow: inset 2px 0 0 var(--ice); }
 .messages { padding: 28px max(24px, calc((100% - 760px) / 2)); gap: 16px; }
 .bubble { max-width: min(640px, 100%); line-height: 1.6; font-size: 14.5px; }
 .bubble.user {
-  background: linear-gradient(180deg, rgba(124, 196, 255, 0.22), rgba(124, 196, 255, 0.14));
+  background: linear-gradient(180deg, rgba(var(--ice-rgb), 0.22), rgba(var(--ice-rgb), 0.14));
   color: var(--ink);
-  border: 1px solid rgba(124, 196, 255, 0.3);
+  border: 1px solid rgba(var(--ice-rgb), 0.3);
   border-radius: var(--radius-l) var(--radius-l) 6px var(--radius-l);
   padding: 10px 16px;
 }
@@ -125,7 +125,7 @@ input[type="range"] { accent-color: var(--ice); padding: 0; border: none; backgr
 .bubble.assistant {
   background: transparent;
   border: none;
-  border-left: 2px solid rgba(124, 196, 255, 0.55);
+  border-left: 2px solid rgba(var(--ice-rgb), 0.55);
   border-radius: 0;
   padding: 2px 0 2px 16px;
 }
@@ -137,7 +137,7 @@ input[type="range"] { accent-color: var(--ice); padding: 0; border: none; backgr
 .tool-card.tool-error { border-color: rgba(255, 107, 125, 0.45); }
 .tool-head { padding: 7px 12px; font-size: 12.5px; color: var(--dim); }
 .tool-name { font-family: inherit; font-weight: 600; color: var(--ice); }
-.tool-body { background: rgba(0, 0, 0, 0.22); font-size: 12px; font-family: ui-monospace, "JetBrains Mono", monospace; }
+.tool-body { background: rgba(0, 0, 0, 0.22); font-size: 12px; font-family: var(--font-mono); }
 .composer {
   margin: 0 max(16px, calc((100% - 792px) / 2)) 18px;
   padding: 8px;
@@ -172,20 +172,20 @@ input[type="range"] { accent-color: var(--ice); padding: 0; border: none; backgr
   border-radius: var(--radius-m);
   padding: 18px 20px;
 }
-:root[data-theme="light"] .card { background: #fff; }
+:root[data-theme="light"] .card { background: var(--paper); }
 .card h3 { font-size: 14px; font-weight: 600; letter-spacing: -0.005em; color: var(--ink); margin: 0 0 12px; }
 .hint, .sub { color: var(--dim); font-size: 12.5px; }
 table th { color: var(--dim); font-weight: 500; font-size: 12px; }
 .table td, .table th, td, th { border-color: var(--rim); }
-code { background: rgba(124, 196, 255, 0.1); color: var(--ice); border-radius: 5px; padding: 1px 5px; }
+code { background: rgba(var(--ice-rgb), 0.1); color: var(--ice); border-radius: 5px; padding: 1px 5px; }
 .chip { border-radius: 999px; border: 1px solid var(--rim); }
-.chip.on { background: rgba(124, 196, 255, 0.14); border-color: rgba(124, 196, 255, 0.4); }
+.chip.on { background: rgba(var(--ice-rgb), 0.14); border-color: rgba(var(--ice-rgb), 0.4); }
 .alert-card { border-radius: var(--radius-m); }
 .alert-card.sev-high { border-color: rgba(255, 107, 125, 0.5); }
 
 /* voice page: the orb is the stage */
 .voice-stage {
-  background: radial-gradient(60% 55% at 50% 42%, rgba(124, 196, 255, 0.1), transparent 70%);
+  background: radial-gradient(60% 55% at 50% 42%, rgba(var(--ice-rgb), 0.1), transparent 70%);
 }
 .voice-status { font-size: 13px; color: var(--dim); }
 .voice-status.st-live { color: var(--ok); }
@@ -193,11 +193,11 @@ button.big { padding: 12px 34px; font-size: 15px; border-radius: 999px; }
 .transcript { gap: 12px; }
 .tline { line-height: 1.6; }
 .tline .who { color: var(--dim); font-size: 11.5px; margin-right: 8px; }
-.tline.assistant { border-left: 2px solid rgba(124, 196, 255, 0.55); padding-left: 12px; }
+.tline.assistant { border-left: 2px solid rgba(var(--ice-rgb), 0.55); padding-left: 12px; }
 .tline.user { color: var(--ink); }
 
 /* header voice chip */
-.voice-chip { background: rgba(79, 209, 165, 0.08); border: 1px solid rgba(79, 209, 165, 0.3); border-radius: 999px; padding: 2px; }
+.voice-chip { background: rgba(var(--ok-rgb), 0.08); border: 1px solid rgba(var(--ok-rgb), 0.3); border-radius: 999px; padding: 2px; }
 .voice-chip .tab { padding: 3px 10px; }
 .voice-chip.muted { background: rgba(255, 107, 125, 0.08); border-color: rgba(255, 107, 125, 0.35); }
 
@@ -233,8 +233,11 @@ button.big { padding: 12px 34px; font-size: 15px; border-radius: 999px; }
 .perm { position: relative; display: inline-flex; align-items: center; gap: 0; border-radius: 999px; border: 1px solid var(--rim); padding-left: 10px; background: rgba(255,255,255,0.02); }
 .perm select { border: none; background: transparent; box-shadow: none; padding: 4px 10px 4px 6px; font-size: 12.5px; color: var(--ink); cursor: pointer; border-radius: 999px; }
 .perm select:focus { box-shadow: none; }
-.perm:focus-within { border-color: rgba(124,196,255,0.6); }
+.perm:focus-within { border-color: rgba(var(--ice-rgb),0.6); }
 .perm option { background: var(--glass); color: var(--ink); }
+/* The themed dropdown inside the pill is part of the pill: no box of its own (it showed as a grey square inside the rounded one). */
+:root:root .perm .dd-trigger { width: auto; gap: 6px; border: none; background: transparent; box-shadow: none; padding: 4px 10px 4px 6px; font-size: 12.5px; border-radius: 999px; }
+:root:root .perm.compact .dd-trigger { font-size: 11.5px; padding: 2px 6px 2px 5px; }
 .perm-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .perm-ask .perm-dot { background: var(--ice); }
 .perm-trusted .perm-dot { background: var(--ok); }
@@ -254,19 +257,19 @@ header > .icon-tab { width: 32px; height: 30px; padding: 0; display: inline-flex
 html.overlay-mode body { box-shadow: inset 0 0 0 1px var(--rim-strong); }
 
 /* widget refinements */
-.widget { padding: 8px 12px 12px; box-shadow: inset 0 0 0 1px rgba(140,170,255,0.16); }
+.widget { padding: 8px 12px 12px; box-shadow: inset 0 0 0 1px rgba(var(--rim-rgb),0.16); }
 .widget-top { cursor: grab; padding: 2px 0 4px; margin: 0 -4px; padding-left: 4px; border-radius: 8px; }
 .widget-top:active { cursor: grabbing; }
 .wicon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; color: var(--dim); }
-.widget-bar { gap: 6px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,0.035); border: 1px solid rgba(140,170,255,0.1); }
+.widget-bar { gap: 6px; padding: 6px; border-radius: 14px; background: rgba(255,255,255,0.035); border: 1px solid rgba(var(--rim-rgb),0.1); }
 .wbtn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 32px; height: 30px; padding: 0 8px; border-radius: 10px; }
-.wbtn.on { background: linear-gradient(180deg, #ff8a97, var(--bad)); border-color: transparent; color: #2a0006; }
-.wbtn:not(.on):first-child { background: linear-gradient(180deg, #9ad3ff, var(--ice)); border-color: transparent; color: #06101f; }
+.wbtn.on { background: linear-gradient(180deg, var(--bad-light), var(--bad)); border-color: transparent; color: var(--on-bad); }
+.wbtn:not(.on):first-child { background: linear-gradient(180deg, var(--ice-light), var(--ice)); border-color: transparent; color: var(--on-ice); }
 .wbtn.look span { font-size: 11px; color: var(--dim); }
 .wvol-icon { display: inline-flex; color: var(--dim); margin-left: 2px; }
 .wvol { min-width: 40px; }
-.wl { background: rgba(255,255,255,0.045); border: 1px solid rgba(140,170,255,0.08); }
-.wl.assistant { background: rgba(124,196,255,0.07); }
+.wl { background: rgba(255,255,255,0.045); border: 1px solid rgba(var(--rim-rgb),0.08); }
+.wl.assistant { background: rgba(var(--ice-rgb),0.07); }
 .wl b { text-transform: none; letter-spacing: 0; font-size: 11px; }
 .messages > * { flex-shrink: 0; }
 .wicon, .win-btn, .icon-tab { padding: 0; }

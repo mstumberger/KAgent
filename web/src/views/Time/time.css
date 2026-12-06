@@ -17,13 +17,13 @@
 .time-rows { width: 100%; border-collapse: collapse; }
 .time-rows th { text-align: left; font-weight: 500; color: var(--dim); font-size: 12px; padding: 4px 6px; }
 .time-rows td { padding: 3px 6px; border-top: 1px solid var(--rim); vertical-align: middle; }
-.time-rows input.bad { border-color: var(--danger, #c33); }
+.time-rows input.bad { border-color: var(--danger); }
 .time-rows tr.logged td { color: var(--dim); }
 .time-month tbody tr { cursor: pointer; }
 .time-month tbody tr:hover, .time-month tbody tr:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .time-month tr.off td { color: var(--dim); }
 .time-month tr.missing td:first-child { text-decoration: underline dotted; }
-.time-error { color: var(--danger, #c33); }
+.time-error { color: var(--danger); }
 @media (max-width: 720px) {
   .time-rows { display: block; overflow-x: auto; }
 }

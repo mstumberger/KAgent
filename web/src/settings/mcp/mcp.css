@@ -2,13 +2,13 @@
 .mcp-warning { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 9%, transparent); font-size: 13px; line-height: 1.45; }
 .mcp-server-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 0 8px; }
 .mcp-server-head h3 { margin: 0; font-size: 15px; }
-.mcp-cmd { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; white-space: pre-wrap; display: block; margin: 0 0 8px; }
+.mcp-cmd { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; white-space: pre-wrap; display: block; margin: 0 0 8px; }
 .mcp-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .mcp-actions button { padding: 4px 10px; font-size: 12.5px; }
 .mcp-error { color: var(--bad); font-size: 13px; margin: 0 0 8px; overflow-wrap: anywhere; }
-.mcp-tool { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--rim, var(--border, #444)); }
+.mcp-tool { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--rim); }
 .mcp-tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.mcp-tool-name { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 600; }
+.mcp-tool-name { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; }
 .mcp-switches { display: flex; align-items: center; gap: 14px; margin-left: auto; flex-wrap: wrap; font-size: 12.5px; }
 .mcp-switches label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .mcp-desc { font-size: 12.5px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; max-height: 120px; overflow-y: auto; }
@@ -16,7 +16,7 @@
 .mcp-changed { padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); font-size: 12.5px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .mcp-changed h4 { margin: 0 0 4px; font-size: 12px; }
 .mcp-changed p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mcp-log { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; opacity: 0.92; }
+.mcp-log { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; opacity: 0.92; }
 .mcp-form { display: flex; flex-direction: column; gap: 10px; max-width: 620px; }
 .mcp-form textarea, .mcp-form input { font-size: 12.5px; }
 @media (max-width: 720px) {
@@ -29,10 +29,10 @@
 .mcp-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .mcp-tabs button[aria-pressed="true"] { border-color: var(--accent, currentColor); font-weight: 600; }
 .mcp-preview { display: flex; flex-direction: column; gap: 10px; }
-.mcp-preview-item, .mcp-bulk-list { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--rim, var(--border, #444)); display: flex; flex-direction: column; gap: 4px; }
+.mcp-preview-item, .mcp-bulk-list { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--rim); display: flex; flex-direction: column; gap: 4px; }
 .mcp-bulk { margin: 6px 0 8px; display: flex; flex-direction: column; gap: 6px; }
 .mcp-bulk-item { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; font-size: 12.5px; }
-.mcp-json { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-json { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mcp-signin { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
 .mcp-signin-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mcp-signin-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent, currentColor) 45%, transparent); font-size: 13px; }

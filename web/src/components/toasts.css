@@ -29,8 +29,8 @@
   right: 8px;
   width: auto;
   --glass-2: #18223b;
-  --rim: rgba(140, 170, 255, 0.12);
-  --rim-strong: rgba(140, 170, 255, 0.24);
+  --rim: rgba(var(--rim-rgb), 0.12);
+  --rim-strong: rgba(var(--rim-rgb), 0.24);
   --ink: #e6ebf7;
   --dim: #8b95b2;
   --ice: #7cc4ff;
@@ -44,7 +44,7 @@
   padding: 9px 8px 9px 10px;
   border-radius: var(--radius-m, 12px);
   border: 1px solid var(--rim-strong, var(--rim));
-  background: rgba(18, 26, 46, 0.94);
+  background: rgba(var(--glass-rgb), 0.94);
   backdrop-filter: blur(14px) saturate(140%);
   color: var(--ink);
   font-size: 12.5px;

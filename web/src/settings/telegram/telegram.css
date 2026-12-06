@@ -25,7 +25,7 @@
 }
 
 .tg-bad {
-  color: var(--bad, #d33);
+  color: var(--bad);
 }
 
 .tg-code {

@@ -1,0 +1,163 @@
+/* The System Interface skin (brand.md section 4): the two token blocks and the type.
+   The page carries data-skin="si" (skin.ts); the theme (data-theme) still chooses the dark
+   or the light form. The KAgent skin is base.css. */
+
+:root[data-skin="si"] {
+  --night: #1e2022; /* a dark grey ground: the owner's choice of 2026-12-06 over the board's Ink */
+  --glass: #26292c; /* derived, not on the board */
+  --glass-2: #2e3236; /* derived, not on the board */
+  --rim: #3a3f44; /* derived */
+  --rim-strong: #4e545b; /* derived */
+  --ink: #f2f6f4;
+  --dim: #a6adb5; /* derived */
+  --ice-rgb: 0, 130, 79;
+  --rim-rgb: 166, 173, 181; /* derived: the grey of the lines */
+  --glass-rgb: 38, 41, 44;
+  --ok-rgb: 0, 130, 79;
+  --ice: #00824f; /* Pine, the green of the light form, not the neon Signal: the owner, 2026-12-06 */
+  --signal: #ffb547; /* approvals stay amber */
+  --ok: #00824f;
+  --bad: #ff6b7d;
+  --accent-text: #ffffff;
+  --link: #00e0ff;
+  --accent-3: #9d4edd;
+  --font: "Nunito Variable", "Nunito", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  /* derived shades of the accent and the statuses, for gradients and the bars */
+  --ice-light: #33a677;
+  --ok-light: #33a677;
+  --bad-light: #ffa6b1;
+  --on-ice: #ffffff;
+  --on-ok: #ffffff;
+  --on-bad: #131516;
+  --bar-bg: rgba(38, 41, 44, 0.72);
+  --composer-bg: rgba(38, 41, 44, 0.7);
+  /* The widget is a dark card in both themes: it takes the skin's dark form. */
+  --widget-night: #1e2022;
+  --widget-glow: #2e3236;
+  --widget-ink: #f2f6f4;
+  --widget-ink-soft: #cfd4d9;
+  --widget-dim: #a6adb5;
+  --widget-dot: #6b727a;
+  --widget-you: #00e0ff;
+  --widget-you-soft: #66e8ff;
+  --widget-ok: #00824f;
+  --widget-warn: #ffb547;
+  --widget-warn-text: #ffd08a;
+  --widget-bad: #ff6b7d;
+  --widget-bad-strong: #ff6b7d;
+  --widget-focus: #00e0ff;
+  --widget-agent: #00824f;
+  --widget-stop: #ff6b7d;
+  --widget-link: #00e0ff;
+  --widget-you-bg: rgba(0, 224, 255, 0.1);
+  --widget-warn-bg: rgba(255, 181, 71, 0.25);
+  --orb-you: var(--link);
+  color-scheme: dark;
+}
+
+:root[data-skin="si"][data-theme="light"] {
+  --ice-rgb: 0, 130, 79;
+  --rim-rgb: 10, 14, 26;
+  --night: #f2f6f4;
+  --glass: #ffffff;
+  --glass-2: #e8eeeb; /* derived */
+  --rim: rgba(10, 14, 26, 0.12);
+  --rim-strong: rgba(10, 14, 26, 0.22);
+  --ink: #0a0e1a;
+  --dim: #4a5568; /* derived */
+  --ice: #00824f;
+  --signal: #c77a00; /* approvals stay amber */
+  --ok: #00824f;
+  --bad: #d63451;
+  --accent-text: #ffffff;
+  --link: #007a8c; /* derived */
+  --accent-3: #7b2cbf; /* derived */
+  --ice-light: #33a677;
+  --ok-light: #33a677;
+  --bad-light: #e46a80;
+  --on-ice: #ffffff;
+  --on-ok: #ffffff;
+  --on-bad: #ffffff;
+  --bar-bg: rgba(255, 255, 255, 0.8);
+  --composer-bg: #ffffff;
+  color-scheme: light;
+}
+
+/* The widget's frames (its sheet, menus, work sheet and notices) are dark in both themes;
+   in si they carry the skin's dark tokens too. */
+:root[data-skin="si"] .sheet,
+:root[data-skin="si"] .work-sheet,
+:root[data-skin="si"] .toasts.compact,
+:root[data-skin="si"].overlay-mode .menu,
+:root[data-skin="si"].overlay-mode .attach {
+  --glass: #26292c;
+  --glass-2: #2e3236;
+  --rim: #3a3f44;
+  --rim-strong: #4e545b;
+  --ink: #f2f6f4;
+  --dim: #a6adb5;
+  --ice: #00824f;
+  --ok: #00824f;
+  --bad: #ff6b7d;
+  --signal: #ffb547;
+}
+:root[data-skin="si"] .toasts.compact .toast {
+  background: rgba(var(--glass-rgb), 0.94);
+}
+:root[data-skin="si"]:not([data-theme="light"]) .toasts:not(.compact) .toast {
+  background: rgba(var(--glass-rgb), 0.94);
+}
+
+/* Type (board 03): body 500, headings 800, strong 700; code in JetBrains Mono. */
+:root[data-skin="si"] body {
+  font-weight: 500;
+}
+:root[data-skin="si"] h1,
+:root[data-skin="si"] h2,
+:root[data-skin="si"] h3,
+:root[data-skin="si"] h4,
+:root[data-skin="si"] h5,
+:root[data-skin="si"] h6 {
+  font-weight: 800;
+}
+:root[data-skin="si"] strong,
+:root[data-skin="si"] b {
+  font-weight: 700;
+}
+:root[data-skin="si"] code,
+:root[data-skin="si"] pre,
+:root[data-skin="si"] kbd,
+:root[data-skin="si"] samp {
+  font-family: var(--font-mono);
+}
+/* Links follow the skin's Cyan. */
+:root[data-skin="si"] a {
+  color: var(--link);
+}
+
+/* The shell, taken from ZCode (owner, 2026-12-06; ZCode `ui/src/app-shell/WorkspaceShellLayout.tsx` and
+   `workspaceShellWindowChrome.ts`, the Linux branch): the content column has `pr-1 pb-1` and a 4 px strip above it, and the
+   panel is `rounded-xl border border-border bg-background`: 12 px corners and a 1 px line of 10 percent white (dark) or
+   10 percent near-black (light), also when the window is maximized. The side menu stands on the frame with no line of its own. */
+:root[data-skin="si"] {
+  --shell-bg: var(--glass);
+  --shell-line: rgba(255, 255, 255, 0.1);
+}
+:root[data-skin="si"][data-theme="light"] {
+  --shell-bg: var(--glass-2);
+  --shell-line: rgba(13, 13, 13, 0.1);
+}
+:root[data-skin="si"] .app {
+  background: var(--shell-bg);
+}
+:root[data-skin="si"] aside.sidebar.inline {
+  background: transparent;
+  border-right: none;
+}
+:root[data-skin="si"] .shell > main {
+  margin: 4px 4px 4px 0;
+  border: 1px solid var(--shell-line);
+  border-radius: 12px;
+  background: var(--night);
+}

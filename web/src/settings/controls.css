@@ -11,7 +11,7 @@
 }
 
 :root[data-theme="light"] .ui-card {
-  background: #fff;
+  background: var(--paper);
 }
 
 .ui-card-head {
@@ -181,8 +181,8 @@
 }
 
 .ui-toggle input:checked + .ui-toggle-track {
-  background: rgba(124, 196, 255, 0.3);
-  border-color: rgba(124, 196, 255, 0.6);
+  background: rgba(var(--ice-rgb), 0.3);
+  border-color: rgba(var(--ice-rgb), 0.6);
 }
 
 .ui-toggle input:checked + .ui-toggle-track::after {
@@ -191,7 +191,7 @@
 }
 
 .ui-toggle input:focus-visible + .ui-toggle-track {
-  box-shadow: 0 0 0 3px rgba(124, 196, 255, 0.25);
+  box-shadow: 0 0 0 3px rgba(var(--ice-rgb), 0.25);
 }
 
 .ui-toggle:has(input:disabled) {
@@ -229,7 +229,7 @@
 
 .ui-badge.ui-accent {
   color: var(--ice);
-  border-color: rgba(124, 196, 255, 0.4);
+  border-color: rgba(var(--ice-rgb), 0.4);
 }
 
 /* ---- empty state */

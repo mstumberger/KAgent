@@ -22,8 +22,8 @@
 html.overlay-mode .menu,
 html.overlay-mode .attach {
   --glass: #121a2e;
-  --rim: rgba(140, 170, 255, 0.12);
-  --rim-strong: rgba(140, 170, 255, 0.24);
+  --rim: rgba(var(--rim-rgb), 0.12);
+  --rim-strong: rgba(var(--rim-rgb), 0.24);
   --ink: #e6ebf7;
   --dim: #8b95b2;
   --ice: #7cc4ff;
