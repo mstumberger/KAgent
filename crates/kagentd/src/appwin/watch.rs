@@ -11,7 +11,7 @@ use super::{class, Mode};
 
 /// The JavaScript test that says a window is KAgent's: the daemon's class AND the role of an app window. A normal tabbed
 /// window of the same profile (a `target=_blank` link, a crash restore) has role `browser` and is never touched.
-fn mine() -> String {
+pub(super) fn mine() -> String {
     let c = serde_json::to_string(class()).unwrap_or_default();
     format!("function kagentMine(w) {{ return String(w.resourceClass) === {c} && String(w.windowRole) === \"pop-up\"; }}\n")
 }

@@ -18,6 +18,10 @@ impl AppWindows {
     }
 
     pub(super) async fn apply(&self, mode: Mode, place: Place) {
+        // The widget is never maximized (its script restores the window first: `layout.rs`).
+        if mode == Mode::Compact {
+            self.set_maximized(false);
+        }
         // A test never changes the desktop it runs on.
         if cfg!(test) {
             return;

@@ -6,7 +6,16 @@
 //! per step. The drag ends when the button is up, on the page's stop or when the window is gone; then
 //! the rounded shape is put once, for the final geometry.
 
-use super::{resized, DragKind, Geom};
+use super::{resized, DragKind, Geom, Mode};
+
+/// The smallest size and the corner radius a drag of the window ends with (pure, tested): the widget's 240x280 and its rounded
+/// corners; the frameless main window's 560x400 (a sane stored size, `layout.rs`) and no shape (shell.md section 10.9).
+pub fn limits(mode: Mode) -> ((u32, u32), u16) {
+    match mode {
+        Mode::Full => ((560, 400), 0),
+        _ => (super::COMPACT_MIN, super::RADIUS),
+    }
+}
 
 /// The pointer in root coordinates, and whether the first button is still held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

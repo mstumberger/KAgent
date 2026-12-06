@@ -1,7 +1,6 @@
-// The frameless widget's chrome (shell.md section 10.3): its top drags it, its edges resize it. The daemon moves
-// the real X11 window in its own process (POST /api/ui/frame): the page only says start/stop, the daemon follows the
-// real pointer (browser screen coordinates do not match X11 on multi-monitor setups). The main window has the system
-// frame: the window manager moves, resizes and maximizes it, and nothing here is used there.
+// The frameless window's chrome (shell.md sections 10.3, 10.9): the widget's top and the main window's bar drag it, the edges
+// resize it. The daemon moves the real X11 window in its own process (POST /api/ui/frame): the page only says start/stop, the
+// daemon follows the real pointer (browser screen coordinates do not match X11 on multi-monitor setups).
 import type React from "react";
 import { api } from "./api";
 
@@ -27,9 +26,17 @@ function daemonDrag(e: React.PointerEvent<HTMLElement>, kind: string) {
   el.addEventListener("lostpointercapture", up);
 }
 
-/** onPointerDown for the widget's top. */
+// A pointer down within this many ms of the last one is the second press of a double click: it starts no drag (Chrome gives
+// `pointerdown` a `detail` of 0, so the click count cannot tell; the double click maximizes the main window, shell.md section 10.9).
+const DOUBLE_MS = 400;
+let lastDown = -Infinity;
+
+/** onPointerDown for the widget's top and the main window's bar. */
 export function startDrag(e: React.PointerEvent<HTMLElement>) {
-  if (!isAppWindow() || e.button !== 0 || interactive(e.target) || e.detail > 1) return;
+  if (!isAppWindow() || e.button !== 0 || interactive(e.target)) return;
+  const second = e.timeStamp - lastDown < DOUBLE_MS;
+  lastDown = e.timeStamp;
+  if (second || e.detail > 1) return;
   daemonDrag(e, "move");
 }
 
