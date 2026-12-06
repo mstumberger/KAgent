@@ -74,7 +74,7 @@
   width: 100%;
 }
 .tracker-chip.compact .tracker-btn {
-  color: #e6edf3;
+  color: var(--widget-ink);
   height: 22px;
   padding: 0 8px;
 }

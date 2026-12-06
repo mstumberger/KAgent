@@ -53,13 +53,13 @@
 /* A field the patch holds: the accent border and the tag */
 .md-field.md-override > .md-input > input,
 .md-field.md-override > .md-input > textarea {
-  border-color: rgba(124, 196, 255, 0.6);
+  border-color: rgba(var(--ice-rgb), 0.6);
 }
 
 .md-tag {
   flex: 0 0 auto;
   padding: 0 7px;
-  border: 1px solid rgba(124, 196, 255, 0.4);
+  border: 1px solid rgba(var(--ice-rgb), 0.4);
   border-radius: 999px;
   font-size: 10.5px;
   line-height: 1.6;
@@ -69,7 +69,7 @@
 
 .md-json {
   min-height: 120px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   resize: vertical;
 }
@@ -129,7 +129,7 @@ button.md-advanced-toggle {
 }
 
 .md-block:focus-visible {
-  outline: 2px solid rgba(124, 196, 255, 0.6);
+  outline: 2px solid rgba(var(--ice-rgb), 0.6);
   outline-offset: 4px;
   border-radius: 4px;
 }
