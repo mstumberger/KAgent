@@ -131,6 +131,13 @@ fn state<C: Connection>(conn: &C, id: u32) -> Option<(u16, u16, Vec<Rectangle>)>
     Some((g.width, g.height, shape))
 }
 
+/// Whether the window manager has the window maximized now (`None` without an X server or such a window; `maximize.rs`).
+pub fn maximized(window_hex: &str) -> Option<bool> {
+    let id = id_of(window_hex)?;
+    let (conn, _) = x11rb::connect(None).ok()?;
+    wm_maximized(&conn, id)
+}
+
 /// Whether the window manager reports the window as maximized.
 fn wm_maximized<C: Connection>(conn: &C, id: u32) -> Option<bool> {
     let (state, vert, horz) = (

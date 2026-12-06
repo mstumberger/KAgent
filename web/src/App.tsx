@@ -49,6 +49,8 @@ export default function App() {
   countRender("App");
   const pane = usePane();
   const [compact, setCompact] = useState(initialCompact);
+  // The main window maximized by the window manager, as the daemon last answered (shell.md section 10.9).
+  const [maximized, setMaximized] = useState(false);
   const isApp = new URLSearchParams(location.search).has("app");
   // Local switch (from the daemon's `layout` command) vs. a click here, which also asks
   // the daemon to resize and pin the window.
@@ -56,6 +58,7 @@ export default function App() {
     const c = mode === "compact";
     setCompact(c);
     setCompactInUrl(c);
+    if (c) setMaximized(false);
     if (!c) document.documentElement.classList.remove("overlay-mode");
   };
   // In the daemon's window the daemon changes the window first (invisible meanwhile) and sends the layout back; this page takes it
@@ -87,6 +90,14 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const toggleMax = () => {
+    void api
+      .post<{ ok?: boolean; maximized?: boolean }>("/api/ui/window", { maximize: "toggle" })
+      .then((r) => {
+        if (r?.ok) setMaximized(!!r.maximized);
+      })
+      .catch(() => {});
+  };
   const [token, setToken] = useState<string | null>(null);
   // Until the ticket is exchanged there is nothing to show; a refusal says why (shell.md section 10.4).
   const [gate, setGate] = useState<{ ready: boolean; refused?: string }>({ ready: false });
@@ -143,16 +154,17 @@ export default function App() {
     );
   }
 
-  // The main window has the system frame (shell.md section 10.2): no title bar of its own. Its controls are at the
-  // top of the sidebar; the window buttons (Shrink to widget, Hide to tray) in KAgent's own window only.
+  // The main window has no system frame (shell.md section 10.9): the page's bar (WinBar) moves, maximizes and closes it, and the
+  // resize edges resize it. Its other controls are at the top of the sidebar; the window buttons (Shrink to widget, Hide to tray) in KAgent's own window only.
   const win = isApp ? { shrink: () => switchLayout("compact"), hide: () => void api.post("/api/ui/window", { mode: "hidden" }) } : undefined;
   return (
     <div className="app">
+      {isApp && !maximized && <ResizeEdges />}
       <div className="shell">
       <Sidebar win={win} />
       <main className={pane ? "with-pane" : ""}>
         <div className="view">
-        {isApp && <WinBar close={win?.hide} />}
+        {isApp && <WinBar close={win?.hide} maximized={maximized} toggleMax={toggleMax} />}
         <ErrorBoundary key={s.view} name={s.view}>
         {s.view === "chat" && <Chat />}
         {s.view === "voice" && <Voice />}

@@ -11,6 +11,7 @@ fn argv_scripts_and_geometry() {
     assert!(kwin_mode_script(Mode::Full, Place::Keep).contains("w.noBorder = true"), "the main window is frameless too (shell.md section 10.9)");
     assert!(!kwin_mode_script(Mode::Full, Place::Keep).contains("noBorder = false"));
     assert!(kwin_mode_script(Mode::Compact, Place::Keep).contains("w.noBorder = true"), "the widget is frameless");
+    assert!(kwin_mode_script(Mode::Compact, Place::Keep).contains("w.setMaximize(false, false);"), "the widget is never maximized");
     assert!(kwin_mode_script(Mode::Hidden, Place::Keep).contains("w.minimized = true"));
     assert_eq!(default_compact(2560, 1440), Geom { x: 2196, y: 916, w: 340, h: 460 });
     assert_eq!(centered_full(2560, 1440), Geom { x: 680, y: 310, w: 1200, h: 820 });
@@ -104,13 +105,19 @@ fn a_new_daemon_adopts_the_stored_mode() {
 }
 
 #[test]
-fn the_daemon_moves_the_widget_only() {
+fn the_daemon_moves_the_widget_and_the_frameless_main_window() {
     use crate::ui::http::frame_refusal;
-    assert_eq!(frame_refusal(Mode::Compact, "move"), None);
-    assert_eq!(frame_refusal(Mode::Compact, "resize:nw"), None);
-    assert_eq!(frame_refusal(Mode::Full, "move"), Some("the main window is moved and resized by the window manager"));
-    assert!(frame_refusal(Mode::Full, "resize:se").is_some() && frame_refusal(Mode::Hidden, "move").is_some());
-    assert!(frame_refusal(Mode::Compact, "maximize").is_some(), "no maximize from the page any more");
+    assert_eq!(frame_refusal(Mode::Compact, false, "move"), None);
+    assert_eq!(frame_refusal(Mode::Compact, false, "resize:nw"), None);
+    assert_eq!(frame_refusal(Mode::Full, false, "move"), None, "the main window has no frame: the page's bar moves it (shell.md section 10.9)");
+    assert_eq!(frame_refusal(Mode::Full, false, "resize:se"), None);
+    assert_eq!(frame_refusal(Mode::Full, true, "move"), Some("the window is maximized; restore it first"));
+    assert_eq!(frame_refusal(Mode::Full, true, "resize:e"), Some("the window is maximized; restore it first"));
+    assert_eq!(frame_refusal(Mode::Hidden, false, "move"), Some("the window is hidden"));
+    assert!(frame_refusal(Mode::Compact, false, "maximize").is_some(), "maximize is its own call, not a drag");
+    assert_eq!(drag::limits(Mode::Compact), ((240, 280), 14), "the widget ends round");
+    assert_eq!(drag::limits(Mode::Full), ((560, 400), 0), "the main window ends without a shape, never smaller than a sane stored size");
+    assert!(sane_full(&Geom { x: 0, y: 0, w: drag::limits(Mode::Full).0 .0, h: drag::limits(Mode::Full).0 .1 }));
 }
 
 /// The flags of footprint.md section 8.4: exactly the plan's list, none else, and no secret in any of them.

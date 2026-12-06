@@ -12,7 +12,7 @@ use x11rb::protocol::Event as XEvent;
 use x11rb::rust_connection::RustConnection;
 
 use super::drag::{self, DragIo, Event, Pointer};
-use super::{AppWindows, DragKind, Geom, COMPACT_MIN, RADIUS};
+use super::{AppWindows, DragKind, Geom};
 
 /// XIAllMasterDevices: the events of every master pointer.
 const ALL_MASTER_DEVICES: u16 = 1;
@@ -128,7 +128,9 @@ impl AppWindows {
     fn drag_blocking(&self, id: &str, kind: DragKind, generation: u64) {
         use std::sync::atomic::Ordering;
         static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let (mut io, waker) = match XDrag::open(id, RADIUS) {
+        // The widget ends round at its smallest 240x280; the main window ends without a shape at its smallest 560x400.
+        let (min, radius) = drag::limits(self.current_mode());
+        let (mut io, waker) = match XDrag::open(id, radius) {
             Ok(x) => x,
             Err(e) => {
                 if !SAID.swap(true, Ordering::SeqCst) {
@@ -147,7 +149,7 @@ impl AppWindows {
             return;
         }
         self.dragging.store(true, Ordering::SeqCst);
-        let out = drag::run(&mut io, drag::Drag::new(kind, (p0.x, p0.y), g0, COMPACT_MIN));
+        let out = drag::run(&mut io, drag::Drag::new(kind, (p0.x, p0.y), g0, min));
         self.dragging.store(false, Ordering::SeqCst);
         *self.waker.lock().unwrap() = None;
         if out == drag::Outcome::Gone {

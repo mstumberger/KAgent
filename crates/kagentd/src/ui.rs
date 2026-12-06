@@ -135,14 +135,29 @@ pub mod http {
         Json(json!({"ok": true}))
     }
 
-    /// `{"mode": "compact" | "full" | "hidden"}` from the page's expand/shrink buttons.
+    /// `{"mode": "compact" | "full" | "hidden"}` from the page's expand/shrink buttons, or `{"maximize": true | false | "toggle"}`
+    /// from the main window's bar (shell.md section 10.9).
     pub async fn window(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Json<Value> {
+        if let Some(m) = body.get("maximize") {
+            return maximize_for(&st.windows, m).await;
+        }
         match body.get("mode").and_then(Value::as_str).and_then(crate::appwin::Mode::parse) {
             Some(m) => {
                 crate::tray::set_window(&st, m).await;
                 Json(json!({"ok": true}))
             }
             None => Json(json!({"ok": false, "error": "mode must be compact, full or hidden"})),
+        }
+    }
+
+    /// What `{maximize}` does, for a window handle (tested).
+    pub async fn maximize_for(windows: &crate::appwin::AppWindows, m: &Value) -> Json<Value> {
+        let Some(want) = crate::appwin::maximize::parse(m) else {
+            return Json(json!({"ok": false, "error": "maximize must be true, false or \"toggle\""}));
+        };
+        match windows.maximize(want).await {
+            Ok(on) => Json(json!({"ok": true, "maximized": on})),
+            Err(e) => Json(json!({"ok": false, "error": e})),
         }
     }
 
@@ -160,15 +175,17 @@ pub mod http {
         Json(json!({"ok": true}))
     }
 
-    /// A drag or resize of the widget from the page (shell.md section 10.3): `{"drag": "move" | "resize:<edge>" | "stop"}`.
-    /// The main window has the system frame: the window manager moves and resizes it, the daemon does not.
+    /// A drag or resize of the window from the page (shell.md sections 10.3, 10.9): `{"drag": "move" | "resize:<edge>" | "stop"}`.
+    /// The widget and the frameless main window alike; not a hidden or a maximized window.
     pub async fn frame(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Json<Value> {
         let kind = body.get("drag").and_then(Value::as_str).unwrap_or("");
         if kind == "stop" {
             st.windows.drag_stop();
             return Json(json!({"ok": true}));
         }
-        if let Some(refused) = frame_refusal(st.windows.current_mode(), kind) {
+        let mode = st.windows.current_mode();
+        let maximized = mode == crate::appwin::Mode::Full && st.windows.maximized_now().await;
+        if let Some(refused) = frame_refusal(mode, maximized, kind) {
             return Json(json!({"ok": false, "error": refused}));
         }
         match kind {
@@ -178,15 +195,17 @@ pub mod http {
         Json(json!({"ok": true}))
     }
 
-    /// Why a frame request is not done (pure, tested): only the widget is dragged by the daemon.
-    pub fn frame_refusal(mode: crate::appwin::Mode, kind: &str) -> Option<&'static str> {
-        if mode != crate::appwin::Mode::Compact {
-            return Some("the main window is moved and resized by the window manager");
-        }
+    /// Why a frame request is not done (pure, tested): the daemon moves and resizes the widget and the main window, never a hidden
+    /// one, and not a maximized main window (the window manager holds it at the screen's size).
+    pub fn frame_refusal(mode: crate::appwin::Mode, maximized: bool, kind: &str) -> Option<&'static str> {
         if kind != "move" && !kind.starts_with("resize") {
             return Some("drag must be move, resize:<edge> or stop");
         }
-        None
+        match mode {
+            crate::appwin::Mode::Hidden => Some("the window is hidden"),
+            crate::appwin::Mode::Full if maximized => Some("the window is maximized; restore it first"),
+            _ => None,
+        }
     }
 
     pub async fn snapshot(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> Json<Value> {

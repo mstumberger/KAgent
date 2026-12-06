@@ -12,6 +12,7 @@ pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
 mod frameless;
+pub(crate) mod maximize;
 pub(crate) mod ready;
 mod show;
 mod drag_x11;
@@ -292,7 +293,8 @@ impl AppWindows {
             if let Some(g) = self.geometry().await {
                 match previous {
                     Mode::Compact if sane_compact(&g) => self.save(|s| s.compact = Some(g)),
-                    Mode::Full => {
+                    // A maximized main window is not stored: it comes back at its size from before the maximize.
+                    Mode::Full if !self.is_maximized() => {
                         let framed = crate::rounded::frame_extents(&self.window_id_cached().await.unwrap_or_default()).map(|e| frame_geom(g, e)).unwrap_or(g);
                         if sane_full(&framed) {
                             self.save(|s| s.full = Some(framed));

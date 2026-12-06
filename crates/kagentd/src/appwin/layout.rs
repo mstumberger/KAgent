@@ -109,7 +109,7 @@ pub enum Place {
 pub(super) fn mode_body(mode: Mode) -> &'static str {
     // No system frame in any mode (shell.md section 10.9): the page draws the main window's bar.
     match mode {
-        Mode::Compact => "w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
+        Mode::Compact => "w.setMaximize(false, false); w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
         Mode::Full => "w.noBorder = true; w.minimized = false; w.keepAbove = false; w.onAllDesktops = false; w.skipTaskbar = false; w.skipPager = false; workspace.activeWindow = w;",
         Mode::Hidden => "w.skipTaskbar = true; w.minimized = true;",
     }
