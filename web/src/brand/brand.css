@@ -1,0 +1,86 @@
+/* The System Interface mark in the side menu and on About (brand.md section 5). The mark is
+   the same drawing; on the light form it stands on a small Ink tile, never recoloured. */
+.sb-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center; /* centred in the side menu (owner, 2026-12-06) */
+  gap: 8px;
+  padding: 10px 12px 2px;
+  color: var(--ink);
+  min-width: 0;
+}
+.sb-brand .sb-mark {
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+:root[data-skin="si"][data-theme="light"] .sb-brand .sb-mark {
+  background: var(--ink);
+  border-radius: 4px;
+  padding: 2px;
+}
+.sidebar.rail .sb-brand {
+  justify-content: center;
+  padding: 10px 0 2px;
+}
+.sb-wordmark {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
+}
+.sb-wordmark b {
+  font-weight: 800;
+}
+.sb-wordmark span {
+  font-weight: 500;
+}
+
+/* About: the mark and the wordmark, on a page of their own. */
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 0 8px;
+  color: var(--ink);
+  min-width: 0;
+}
+:root[data-skin="si"][data-theme="light"] .about-mark {
+  background: var(--ink);
+  border-radius: 8px;
+  padding: 6px;
+}
+.about-wordmark {
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--ink);
+}
+.about-wordmark b {
+  font-weight: 800;
+}
+.about-wordmark span {
+  font-weight: 500;
+}
+
+/* The mark behind the conversation (brand.md section 5): one large, faint copy in the middle of the chat pane. It stays
+   where it is while the messages scroll over it, and it is never in the way of a click. */
+:root[data-skin="si"] .chat-main {
+  position: relative;
+  isolation: isolate;
+}
+:root[data-skin="si"] .chat-main::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/si-mark.svg") center 42% / min(36%, 300px) no-repeat;
+  opacity: 0.09;
+  pointer-events: none;
+}
+:root[data-skin="si"][data-theme="light"] .chat-main::before {
+  opacity: 0.12;
+}
