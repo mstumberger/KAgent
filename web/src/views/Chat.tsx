@@ -6,6 +6,8 @@ import ModelMenu from "../components/ModelMenu";
 import { useChoice } from "../components/useChoice";
 import { Bubble } from "../components/transcript";
 import WorkPanel from "../components/WorkPanel";
+import { useWide } from "../components/panes/useWide";
+import PaneHandle from "../components/panes/PaneHandle";
 import AgentsCard from "../components/AgentsCard";
 import { agentCards, placeAgents } from "../components/agents";
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -169,6 +171,9 @@ export default function Chat() {
     return () => window.removeEventListener("kagent-composer", onComposer);
   }, []);
 
+  // The work panel opens in a column on the right of the conversation when the window is wide (sidebar.md "Resizable panes").
+  const wide = useWide();
+  const [workSlot, setWorkSlot] = useState<HTMLElement | null>(null);
   return (
     <div className="chat-layout">
       <section
@@ -234,7 +239,7 @@ export default function Chat() {
             ))}
         </div>
 
-        <WorkPanel sessionId={s.activeSession} />
+        <WorkPanel sessionId={s.activeSession} slot={wide ? workSlot : null} />
 
         {subagent ? (
           <div className="agent-readonly" role="note">
@@ -344,6 +349,12 @@ export default function Chat() {
         </>
         )}
       </section>
+      {wide && (
+        <>
+          <PaneHandle name="work" cssVar="--work-w" def={340} min={280} edge="left" label="Width of the work column" />
+          <aside className="chat-work" aria-label="Work" ref={setWorkSlot} />
+        </>
+      )}
     </div>
   );
 }

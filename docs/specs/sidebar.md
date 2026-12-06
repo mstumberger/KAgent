@@ -589,3 +589,32 @@ amendments above where they differ.
 - Maximize, the drag area and the resize edges are the system frame's. The widget layout is unchanged.
 - Keyboard order: the top bar, the status row, New session, the rest of the sidebar, the view.
 - Checks: `scripts/test-sidebar-web.py` and `scripts/test-shell-web.py`.
+
+## Resizable panes (v0.0.3, 2026-12-06)
+
+Owner's words: "sidebar ... to be resizable ... agents and work should be displayed on the right when in chat mode, just
+like ZCode ... when the right sidebar is opened we should also be able to resize it". The pattern and the numbers are
+ZCode's (`ui/src/app-shell/WorkspaceShellLayout.tsx`): the width is a CSS variable on the page, so a drag is layout only
+and no render; it is kept in this browser; a pane takes at most half the window.
+
+- **The handle** (`components/panes/PaneHandle.tsx`, `panes.css`): a separator 4 px wide on the pane's edge, `ew-resize`,
+  a thin line on hover, on focus and while dragged. Pointer capture for the drag; the left and right arrow keys move it 16
+  px; a double click puts the usual width back and forgets the kept one. The widths are kept under `localStorage`
+  `kagent.panes` (`{sidebar, side, work}`), clamped when read and when the window changes size.
+
+| Pane | Variable | Usual and smallest width | When it can be resized |
+|---|---|---|---|
+| The side menu (sessions; the settings menu) | `--sb-w` | 240 px, 240 px | the wide inline menu only: not the rail, not the narrow window's drawer |
+| The side pane (`work/SidePane.tsx`) | `--pane-w` | 380 px, 300 px | beside the view, not as an overlay |
+| The work column (below) | `--work-w` | 340 px, 280 px | whenever it shows |
+
+- **The work column.** In a window at least 1100 px wide (`panes/useWide.ts`) the panel of the work capsule opens in a
+  column on the right of the conversation (`aside.chat-work`, filled through a portal from `WorkPanel`), with a one-line
+  head; the capsule stays above the composer and still opens and closes it. In a narrower window the panel opens under
+  the capsule as before. Whether it is open is kept in this browser (`kagent.work.open`), closed at first. The
+  conversation keeps at least 35 percent of the width. The agent cards stay in the conversation where they were started.
+- The widget is not touched.
+- Tests: `scripts/test-sidebar-web.py` (the handle is a focusable separator; the arrows widen by 16 px, main follows, the
+  width is kept; never under 240 px or over half the window; the double click). Not tested: a drag with the pointer, the
+  side pane's and the work column's handles, the column itself (seen in `docs/images/chat.png`).
+- Not built: "a knob like in the status bar in ReelGen" (the owner's words; what it switches is not known yet).

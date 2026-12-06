@@ -1,6 +1,7 @@
 // The side pane (work-windows.md section 5.4): 380 px at the right of the chat, in the full window
 // only. Its tabs belong to the open session; with one tab a header, with several a tab bar.
 // Escape with the focus inside closes the active tab.
+import PaneHandle from "../panes/PaneHandle";
 import Icon from "../Icon";
 import { useStore } from "../../store";
 import { useNarrow } from "../sidebar/useNarrow";
@@ -22,6 +23,7 @@ export default function SidePane() {
   return (
     <>
       {overlay && <div className="side-scrim" onClick={() => closeTab(active.key)} />}
+      <PaneHandle name="side" cssVar="--pane-w" def={380} min={300} edge="left" label="Width of the side pane" />
       <aside
         className={`side-pane${overlay ? " overlay" : ""}`}
         aria-label="Side pane"
