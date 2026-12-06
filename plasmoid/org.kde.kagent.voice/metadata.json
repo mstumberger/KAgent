@@ -5,7 +5,7 @@
         "Id": "org.kde.kagent.voice",
         "Name": "KAgent Voice",
         "Description": "Live waveform of KAgent's voice session and what the agent is doing",
-        "Icon": "audio-input-microphone",
+        "Icon": "org.kde.kagent.voice",
         "Category": "System Information",
         "License": "MIT",
         "Version": "0.1.0",
