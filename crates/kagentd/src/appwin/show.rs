@@ -106,6 +106,11 @@ pub(super) type Visibility = Box<dyn Fn(bool) -> super::lifecycle::Fut<()> + Sen
 pub(super) fn kwin_visibility() -> Visibility {
     Box::new(|visible| {
         Box::pin(async move {
+            // A test never loads a script into the desktop it runs on, also when it forgot the recorder.
+            if cfg!(test) {
+                let _ = visible;
+                return;
+            }
             let _ = kagent_core::tools::apps::run_kwin_script(&ctx(), &watch::kwin_opacity_script(visible)).await;
         })
     })
