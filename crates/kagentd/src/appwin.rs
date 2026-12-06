@@ -113,6 +113,8 @@ pub struct AppWindows {
     gate_wake: tokio::sync::Notify,
     /// Opacity 1 or 0 of the window (`show.rs`).
     visibility: show::Visibility,
+    /// `true` while `close_browser` runs: a show waits for it to end (`closing.rs`).
+    closing: tokio::sync::watch::Sender<bool>,
 }
 
 fn ctx() -> ToolContext {
@@ -140,6 +142,7 @@ impl AppWindows {
             gate: Mutex::new(ready::Gate::default()),
             gate_wake: tokio::sync::Notify::new(),
             visibility: show::kwin_visibility(),
+            closing: tokio::sync::watch::channel(false).0,
         }
     }
 
@@ -263,6 +266,8 @@ impl AppWindows {
 
     /// `set_mode`, with `extra` added to the address of a window that is started (`listen=<marker>`, voice.md section 14).
     pub async fn set_mode_with(&self, mode: Mode, extra: Option<&str>) -> Result<(), String> {
+        // A show during the 5 to 8 seconds of a close would be applied to the dying window (shell.md section 10.8).
+        self.wait_closed().await;
         let mut launched = false;
         if !self.running().await {
             if mode == Mode::Hidden {
