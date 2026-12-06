@@ -18,7 +18,7 @@ use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContr
 /// How long `coder_run` with `background: false` waits (as `agent_run`).
 const RUN_WAIT: Duration = children::RUN_WAIT;
 
-const DESCRIPTION: &str = "Hand a programming job in one project folder to a coding agent (Claude Code, Antigravity, OpenCode): implement, fix a bug, refactor, add a test, review code. Call it whenever the request names Claude Code, Antigravity (agy) or OpenCode, or asks to write or change code in a project. Not for this machine's settings or apps (use the other tools), and not for plain research (agent_run). `prompt` is the goal; `done_when` (needed) are the checkable lines that say when it is finished, `known` the facts it starts from, `constraints` what it must not touch; `profile` says which tool and what it may do (claude-plan reads and answers, claude-edit edits and runs tests; agy-* for Antigravity, opencode-* for OpenCode). For N jobs make N calls in one answer. The report arrives later as a message that starts with [Agent ...]. The owner approves each run.";
+const DESCRIPTION: &str = "Hand a job in one project folder to a coding agent (Claude Code, Antigravity, OpenCode): find out how the code works or what was built lately, write a plan, implement, fix a bug, refactor, add a test, review code, write the project's docs. Call it whenever the request names Claude Code, Antigravity (agy) or OpenCode, or is about the code, the history or the docs of a project: such a job is not yours to do with shell or the file tools, and not agent_run's. Plan first, then build: a `-plan` profile researches and plans and changes nothing; you tell the owner the plan, and after their go a second call with the `-edit` profile carries it out, with the plan in `known`. Not for this machine's settings or apps (use the other tools), and not for research outside a project (agent_run). `prompt` is the goal; `done_when` (needed) are the checkable lines that say when it is finished, `known` the facts it starts from, `constraints` what it must not touch; `profile` says which tool and what it may do (claude-plan reads and answers, claude-edit edits and runs tests; agy-* for Antigravity, opencode-* for OpenCode). For N jobs make N calls in one answer. The report arrives later as a message that starts with [Agent ...]. The owner approves each run.";
 
 pub struct CoderRun {
     contract: ToolContract,
@@ -86,7 +86,10 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
     let mut a = CallAssessment::from_contract(contract, format!("coding agent {name}: {} in {project}", children::cut(description, MAX_DESCRIPTION_CHARS)), format!("coder_run {name} {project}"));
     a.ask_first = true;
     match profile {
-        Some(p) if !p.skip_permissions => a.risk = if p.mode == CoderMode::Plan { Risk::Low } else { Risk::Medium },
+        Some(p) if !p.skip_permissions => {
+            a.risk = if p.mode == CoderMode::Plan { Risk::Low } else { Risk::Medium };
+            a.research = p.mode == CoderMode::Plan;
+        }
         // A profile that skips the tool's permission checks, or one that is not known: the highest bar, never remembered.
         _ => {
             a.always_ask = true;
@@ -108,6 +111,21 @@ impl Tool for CoderRun {
     fn assess(&self, input: &Value) -> CallAssessment {
         let launcher = self.access.agent().ok().and_then(|a| a.coder_launcher());
         assess_call(&self.contract, launcher.as_deref(), input)
+    }
+
+    /// What can be answered before the owner is asked (coders.md section 4): a profile or a project that does not exist is a
+    /// dead end, and its card cost the owner an approval for nothing (2026-12-06, by voice).
+    async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
+        let args = serde_json::from_value::<RunArgs>(input.clone()).ok()?;
+        let agent = self.access.agent().ok()?;
+        let launcher = agent.coder_launcher()?;
+        let profiles = launcher.profiles();
+        let wanted = args.profile.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).unwrap_or_else(|| launcher.default_profile());
+        if !profiles.iter().any(|p| p.name == wanted) {
+            return Some(format!("unknown profile '{wanted}': {}", profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+        let session_folder = agent.project(&ctx.session_id).await.ok().flatten().map(PathBuf::from);
+        launcher.resolve_project(args.project.as_deref().unwrap_or("").trim(), session_folder.as_deref()).err()
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -134,7 +152,7 @@ impl Tool for CoderRun {
             Ok(folder) => folder,
             Err(reason) => return Ok(ToolOutput::error(reason)),
         };
-        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile, project, model: None };
+        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None };
         let started = match agent.start_coder(request).await {
             Ok(view) => view,
             Err(e) => return Ok(ToolOutput::error(format!("the coder run was not started: {e:#}"))),
@@ -147,8 +165,20 @@ impl Tool for CoderRun {
             let note = if ctx.cancel.is_cancelled() { "" } else { "It is still running in the background: its report comes as a message that starts with [Agent], or call agent_wait with its id." };
             return Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile, "note": note})));
         }
-        Ok(ToolOutput::json(&json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile})))
+        let mut out = json!({"agentId": started.id, "status": started.status.label(), "title": started.title, "profile": started.profile});
+        if let Some(next) = next_step(&profile) {
+            out["next"] = Value::String(next);
+        }
+        Ok(ToolOutput::json(&out))
     }
+}
+
+/// What the caller does with the report of a plan run (coders.md section 4): a model that got a plan back started to carry it
+/// out with its own tools, so the result of the call says who does.
+pub fn next_step(profile: &children::CoderProfile) -> Option<String> {
+    (profile.mode == CoderMode::Plan).then(|| {
+        format!("This run reads and plans; it changes nothing. When its report arrives, tell the owner the plan in short. If something has to be built or written and the owner says go, call coder_run again with the profile {}-edit, the same project, and the plan in `known`: the coding agent carries it out, not you.", profile.tool.id())
+    })
 }
 
 #[cfg(test)]
@@ -192,9 +222,9 @@ mod tests {
     fn every_run_asks_first_and_its_risk_follows_the_mode() {
         let plan = assess(json!({"description": "look", "prompt": "read it", "project": "app", "profile": "claude-plan"}));
         assert!((plan.ask_first, plan.needs_approval, plan.read_only, plan.always_ask, plan.destructive) == (true, true, false, false, false));
-        assert_eq!((plan.risk, plan.rule_key.as_str()), (Risk::Low, "coder_run claude-plan app"));
+        assert_eq!((plan.risk, plan.rule_key.as_str(), plan.research), (Risk::Low, "coder_run claude-plan app", true));
         let edit = assess(json!({"description": "add a test", "prompt": ["a", "b"], "project": "app"}));
-        assert_eq!((edit.risk, edit.rule_key.as_str(), edit.always_ask), (Risk::Medium, "coder_run claude-edit app", false), "the default profile");
+        assert_eq!((edit.risk, edit.rule_key.as_str(), edit.always_ask, edit.research), (Risk::Medium, "coder_run claude-edit app", false, false), "the default profile");
         assert!(edit.summary.contains("claude-edit") && edit.summary.contains("add a test") && edit.summary.contains("app"), "{}", edit.summary);
     }
 
@@ -202,7 +232,7 @@ mod tests {
     fn a_profile_that_skips_the_tools_checks_or_is_unknown_always_asks_with_a_high_risk() {
         for profile in ["claude-yolo", "claude-nothing"] {
             let a = assess(json!({"description": "d", "prompt": "p", "project": "app", "profile": profile}));
-            assert!(a.always_ask && a.ask_first && a.risk == Risk::High, "{profile}: {a:?}");
+            assert!(a.always_ask && a.ask_first && a.risk == Risk::High && !a.research, "{profile}: {a:?}");
         }
     }
 
@@ -213,6 +243,20 @@ mod tests {
         assert!(!assess(json!({"description": "d", "prompt": "add a unit test", "project": "app"})).destructive);
         let a = assess(json!({"description": "d", "prompt": "p"}));
         assert!(a.summary.contains("this conversation's folder") && !a.destructive);
+    }
+
+    #[test]
+    fn a_plan_run_says_that_the_edit_profile_of_the_same_tool_carries_the_plan_out() {
+        let profiles = Launcher.profiles();
+        let next = next_step(&profiles[0]).expect("a plan profile");
+        assert!(next.contains("changes nothing") && next.contains("claude-edit") && next.contains("`known`") && next.contains("not you"), "{next}");
+        assert!(next_step(&profiles[1]).is_none(), "an edit run has no next step");
+    }
+
+    #[test]
+    fn the_description_sends_project_research_and_plans_to_a_coder() {
+        assert!(DESCRIPTION.contains("what was built lately") && DESCRIPTION.contains("Plan first, then build") && DESCRIPTION.contains("research outside a project (agent_run)"), "{DESCRIPTION}");
+        assert!(!DESCRIPTION.contains("plain research"), "research about a project is a coder's job");
     }
 
     #[test]
