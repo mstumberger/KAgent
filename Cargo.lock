@@ -1212,6 +1212,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rusqlite",
+ "rustls",
  "secret-service",
  "serde",
  "serde_json",

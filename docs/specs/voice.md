@@ -351,6 +351,24 @@ A shell call that matches one of the owner's allowed commands is not asked out l
 every voice engine, whatever the permission mode allows (the owner's decision: every entry applies from voice).
 A destructive or root command is never matched, and a call that matches nothing is asked as before.
 
+### Amendment 2026-12-05: the network guard (`network-guard.md` section 13; stages N5 and N7)
+
+- **Tools.** The read-only tools of group `network` (`network_now`, `network_device`, `network_threats`, `network_blocks`,
+  `dns_queries`, and the router tools) are declared when the group is in `voice.toolGroups`; N5 adds `network` to the default (D7).
+  Their results are fenced as untrusted network text.
+- **The live context** gets one line while guard alerts are open: `Network guard: N open alerts, M high`. No names, no addresses.
+- **Spoken alerts.** `high` only by default (`netguard.spoken`), only into an open `live` or `auto` session, only when it is quiet
+  (1.5 s of no speech and no model audio, the gate of `announce.rs`), at most 3 per 10 minutes and once per dedupe key per cooldown,
+  folded beyond ("and 4 more network alerts"). Quiet hours hold `review`, never `high`. The sentence is fixed and built by KAgent with
+  the cleaned data in quotes, said as `[SAY]`: `Network alert: device "laptop" at 192.0.2.23 is talking to a mining pool. It is on the
+  Network page.` G6: `watchers.spoken` is wired in N5 for the other alerts with the same gate.
+- **Actions.** `router_block_ip`, `router_unblock_ip`, `network_quarantine`, `network_release` from voice are root-action-like: in
+  `full` KAgent builds the question from the validated target ("I want to do this: block 203.0.113.9 at the router for 1 hour. Say
+  confirm to go ahead, or no."); only "confirm" or "approve" within 30 s answers it, a bare "yes" does not; in every other mode the
+  card appears and only a click answers it. A target that cannot be read back exactly (a prefix, an ambiguous host name, a name with
+  hidden characters) is card only, with the `[SAY]` frame "It is on the screen: click Allow to block, or Deny." Lockdown, remove-all and
+  the lists have no tool and are never voice. `guard_pause` takes a plain yes.
+
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
 Why: the live transcript turns background noise into short sentences in other languages

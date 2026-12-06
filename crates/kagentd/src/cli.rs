@@ -24,7 +24,9 @@ pub fn run(arg: &str) {
         "doctor" if std::env::args().any(|a| a == "--self") => std::process::exit(crate::footprint_api::doctor_self()),
         "mikrotik-setup" => net::print_setup(&std::env::args().nth(2).unwrap_or_else(|| "<this-PC-IP>".into())),
         "router-unblock" => {
-            // Undo path for router_block_ip (recorded in the change journal).
+            // Undo path of blocks made before the network guard's registry (their journal records hold this command). It removes only
+            // what the registry holds: the agent can run this command too, so it never removes an entry KAgent did not make
+            // (network-guard.md section 5.3).
             let addr = std::env::args().nth(2).unwrap_or_default();
             let token = std::fs::read_to_string(paths::Paths::resolve().token()).unwrap_or_default();
             let out = kagent_core::footprint::std_command("curl")

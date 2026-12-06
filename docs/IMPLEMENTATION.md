@@ -908,6 +908,19 @@ Tests: `specs/work-windows.md` (its own list).
 Produces: `GET /api/sessions/:id/background`, the event `backgroundTask`, `WorkPanel.tsx`, `SidePane.tsx`.
 Check: the standard checks with `web/`; the headless pass at 1200x820 and in the widget; the live check by the owner.
 
+### N0 to N11 - The network guard (v0.0.3; security work)
+Spec: `specs/network-guard.md` (the stages and their models are its section 1.2); `specs/scenarios.md` "Network guard". Plan:
+`plans/network-guard.md` and `plans/network-guard-facts.md` (local). One branch and one PR for the feature, a commit per stage.
+- N0 the spec and the amendments (`alerts.md` 5.1, `tools.md` 11, `api.md` 30, `config.md` 2, 10, 28, `priv-ops.md` 9,
+  `allow-list.md` 4 class I, `voice.md` amendment, `ui-settings.md` 23).
+- N1 the guard core in `kagentd/src/net/guard/` (targets, limits, settings, registry, actions, clean) and the hardening of the router
+  tools: never-block set, prefix limit, expiry, caps, kill switch (off by default), write allowlist and encoding in `net/mikrotik.rs`,
+  unblock journaled and audited, the comment built by KAgent, router text fenced and cleaned, `netguard` protected.
+  Check: `cargo test -p kagentd net::`, `cargo clippy -p kagentd -- -D warnings`.
+- N2 detection rules and DNS names; N3 live data, read routes and tools (group `network`); N4 the Network view; N5 voice read-only;
+  N6 owner actions; N7 voice actions with read-back; N8 lockdown; N9 sniffer DNS (D5); N10 capture through the helper (D3); N11 the
+  incident skill and docs. N12 (automatic blocks) is dropped (D2). N13 and N14 (npm scanner, process guard) get their own specs.
+
 ### Session 2026-11-28 (S47: recommended local models, v0.0.2 item 8)
 
 Built: `specs/local-models.md` sections 1 to 6, in five commits on `v0.0.2` (the graphics card probe,
@@ -4080,6 +4093,45 @@ moves), and the API token leaves every command line.
 - **Supported Rust**: `rust-version = "1.95.0"` in the workspace and each crate; section A rule 9. No `rust-toolchain.toml` (it would make cargo download a toolchain by itself). Decision for the owner: pin one with `rust-toolchain.toml` and accept that rustup installs it, or keep two checked versions.
 - **Counts**: `cargo test --workspace` with `-D warnings`: 1.95.0 3028 passed, 0 failed, twice (3024 passed and 2 failed before; 2 tests added); 1.100.1 (own target folder) 3028 passed, 0 failed; `cargo check --workspace --all-targets` clean on both; `cargo check --release -p kagentd` clean on 1.95.0. The flaky test: 50 of 50 alone, 10 of 10 runs of the workflow binary with 64 threads (it failed 1 and 5 runs in 10 before).
 
+### 2026-12-06 - The network guard, N0 and N1 (`specs/network-guard.md`; plan `plans/network-guard.md`, local; security work)
+
+- **N0**: the spec with the owner's answers of 2026-12-05 (D1 router and capture on this PC, D2 never automatic, so N12 is dropped, D5
+  sniffer DNS on demand, D11 later stages N13 and N14, live voice fully integrated) and the coordinator's defaults (D4, D6 to D10, D12,
+  D13); the 21 carried-over safeguards and the 32 rules S-01 to S-32; amendments to `alerts.md`, `tools.md`, `api.md`, `config.md`,
+  `priv-ops.md` (section 9, `net_capture`, not built), `allow-list.md` (class I, not built), `voice.md`, `ui-settings.md`.
+- **N1**: `crates/kagentd/src/net/guard/` (targets, limits, settings, registry, actions, clean, a fake router for tests).
+  `router_block_ip` and `router_unblock_ip`, `POST /api/net/unblock`, the old `kagentd router-unblock` and `undo_change` (handler
+  `netguard`) all go through `actions::block` / `actions::unblock`. Gaps fixed: G1 (never-block set, prefix limit, expiry, caps), G2
+  (unblock journaled and audited, the address validated and encoded), G3 (`router_lists` validates and encodes), G4 (fence and cleaning
+  on the five router tools and on router text inside alerts), G5 (`netguard.blocking.enabled` replaces `mikrotik.containment`), G8
+  (audit kind `containment` used), G9 (the comment built by KAgent). The client has one write path with the allowlist of S-16; `get`
+  takes fixed paths only, values go through `get_where`.
+- **Decisions**: the kill switch is off by default, so on the owner's build `router_block_ip` is refused until he sets
+  `netguard.blocking.enabled` (settings.json or `PUT /api/settings`; no switch on a page until N4/N6); the refusal says so and that the
+  agent cannot change it (the whole `netguard` section is protected). Writes are refused over plain HTTP (S-19), and `mikrotik.https`
+  defaults to false: the owner needs `www-ssl` for blocking. Private and shared ranges are in the built-in never-block set (a LAN device
+  is quarantined, N6). Unblock is not stopped by the kill switch. Entries the registry does not know (blocks made before N1, or by hand)
+  are left by the tool; the owner's route with `alsoUnknown` and the old undo command remove them. G6 (`watchers.spoken` read nowhere)
+  confirmed and left to N5; G7: the password stays in `<config>/router.secret`, the spec now says so. The `blocking` keys are the only
+  `netguard` keys so far: each later key arrives with its consumer.
+- **Not verified**: anything against the real router (paths, fields, that a dynamic entry expires); the setup lines of section 18;
+  `kagentd mikrotik-setup` still prints the S15 lines (the new lines are in the spec, the command follows with N6).
+- **Counts**: `cargo test -p kagentd net::` 8 -> 32; kagentd 2186 passed (3 ignored), kagent-core 1008 passed; `cargo check --release
+  -p kagentd` clean. `cargo clippy -p kagentd -- -D warnings` fails on 74 findings that were there before (none in a changed file).
+- **Review fixes** (read-only security review of N1, same day, commits A to D): the pin is checked inside the TLS handshake by a rustls
+  verifier (`net/pin.rs`; `rustls` 0.23 with ring added as a direct dependency of kagentd, the version reqwest already used: no new
+  crate), writes need a pinned certificate, every request over plain HTTP is refused once blocking is on; one block at a time (a lock
+  from the first check to the registry row, the kill switch checked again before the PUT); odd router answers, a non-JSON 200 and a
+  failed `/proc` read refuse the block; the PPPoE peer and the DoH server are never blocked (a DoH host name the router's DNS cache does
+  not resolve refuses blocks); IPv6 targets refused until `/ipv6` support, `192.0.0.0/24` and `198.18.0.0/15` built in, the
+  documentation ranges stay blockable; a PUT that failed after applying is recorded, failed attempts count toward the rate; a number as
+  `timeout` refused; unblock checks list and address of each entry and the registry's target and expiry; `net.sqlite` protected by
+  the token guard (and `sqlite3` on a protected file counts as a change); `kagentd router-unblock` no longer sends `alsoUnknown` and has
+  no flag for it (the agent can run the command and nothing would stop the flag): blocks made before N1 are removed by the owner on the
+  router; the login source is read after the last " from "; alert text is fenced in the alert session's starting task and in
+  `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
+  (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
+
 ## F. Progress
 
 - [x] S0 compile drafts
@@ -4143,6 +4195,11 @@ Phase 6 (planned 2026-11-27; S40 and S41 done)
 - [x] S41 model picker in the composer (`specs/picker.md`; items 1 to 7 checked, item 8 is the owner's, live; section E)
 - [x] S42 left sidebar and projects (`specs/sidebar.md`, with the amendment: the header is a title bar; items 1 to 9 checked, item 10 is the owner's, live; section E)
 - [x] S43 work windows: agents, plan, progress, and notices as toasts (`specs/work-windows.md`, `specs/notices.md`; items 1 to 7, 9 and 10 checked, items 8 and 11 are the owner's, live; section E)
+
+v0.0.3, the network guard (`specs/network-guard.md`)
+- [x] N0 the spec and the amendments (section E, 2026-12-06)
+- [x] N1 the guard core and the hardened router tools (section E, 2026-12-06; against a fake router only)
+- [ ] N2 to N11 (N12 dropped; N13 and N14 get their own specs)
 
 ## G. Owner actions (things KAgent prints, you run)
 
