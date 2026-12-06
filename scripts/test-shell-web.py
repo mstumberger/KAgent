@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The shell (docs/specs/shell.md) in headless Chrome against a mocked API: the router (each address opens its place, reload, old links,
 the token never in the address or the history, Back and Forward by button, key and mouse button, an open menu closes first, scroll is
-restored), the matrix of every page at every size with zero findings, and the conversation menu (rename, move, drag, archive, delete and undo).
+restored), the matrix of every page at every size with zero findings, the conversation menu (rename, move, drag, archive, delete and undo), the
+window's ready (section 10.8) and the main window's own bar (section 10.9).
 
 Dark and light; screenshots in /tmp/kagent-v003-shell-shots/test/. Run from the repo root with KAGENT_DIST set to a build of web/
 (`npx vite build --outDir <dir>`)."""
@@ -448,10 +449,16 @@ def source_has_no_native_select(results):
     results["no `<select` in web/src outside the dropdown's own files"] = not found
 
 
+MAXIMIZED = {"on": False}
+
+
 def window_calls(method, path, body):
-    """The window routes of the daemon, recorded (the stand-in has none of its own)."""
+    """The window routes of the daemon, recorded (the stand-in has none of its own). A maximize toggles the stand-in's state."""
     if path in ("/api/ui/window", "/api/ui/frame", "/api/ui/ready") and method == "POST":
         lib.CALLS.append(f"POST {path} {json.dumps(body)}")
+        if path == "/api/ui/window" and isinstance(body, dict) and "maximize" in body:
+            MAXIMIZED["on"] = not MAXIMIZED["on"]
+            return 200, {"ok": True, "maximized": MAXIMIZED["on"]}
         return 200, {"ok": True}
     return None
 
@@ -483,6 +490,51 @@ async def window_ready(env, results, theme):
     results[f"{t}: a page in a browser tab posts no ready"] = READY not in calls()
 
 
+async def press(page, x, y, count=1):
+    await page.send("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=count)
+    await page.send("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", clickCount=count)
+
+
+async def main_bar(env, results, theme):
+    """W3 (shell.md section 10.9): the main window has no system frame; the page's bar moves it, a double click and its Maximize button maximize
+    and restore it, Close hides it, and the resize edges resize it (not while maximized). A browser tab and the widget have none of it."""
+    t, page = theme, env.page
+    MAXIMIZED["on"] = False
+    await env.size(1200, 820)
+    await env.open(theme, query="?app", **DATA)
+    await page.until("!!document.querySelector('.winbar')", "the main window's bar")
+    results[f"{t}: the bar runs across the top of the view"] = await page.js("(() => { const b = document.querySelector('.winbar').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(); return b.top < 8 && b.width >= v.width - 2 && b.height >= 24; })()")
+    results[f"{t}: the bar holds Maximize, then Close window"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Maximize,Close window"
+    results[f"{t}: Maximize says what it does"] = await page.js("document.querySelector('.winbar-max').title === 'Maximize the window'")
+    results[f"{t}: the eight resize edges are there (the window has no frame)"] = await page.js("document.querySelectorAll('.rz').length") == 8
+    results[f"{t}: the buttons are reachable (no edge covers them)"] = all([await page.js(f"(() => {{ const b = document.querySelector('{sel}'), r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === b; }})()") for sel in (".winbar-max", ".winbar-close")])
+    # The empty part of the bar: left of the buttons.
+    x, y = await page.js("(() => { const b = document.querySelector('.winbar').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()")
+    lib.CALLS.clear()
+    await press(page, x, y)
+    await asyncio.sleep(0.3)
+    results[f"{t}: pointer down on the bar starts the daemon's move and the release stops it"] = calls()[:2] == ['POST /api/ui/frame {"drag": "move"}', 'POST /api/ui/frame {"drag": "stop"}']
+    # Two presses within 400 ms are a double click: wait longer than that after the drag above.
+    await asyncio.sleep(0.5)
+    lib.CALLS.clear()
+    await press(page, x, y, 1)
+    await press(page, x, y, 2)
+    await asyncio.sleep(0.4)
+    results[f"{t}: a double click on the bar asks to maximize, and starts no second drag"] = calls().count('POST /api/ui/window {"maximize": "toggle"}') == 1 and calls().count('POST /api/ui/frame {"drag": "move"}') == 1
+    results[f"{t}: maximized: the button says Restore and the resize edges are gone"] = await page.js("(() => { const b = document.querySelector('.winbar-max'); return b.getAttribute('aria-label') === 'Restore' && b.title === 'Restore the window' && !document.querySelector('.rz'); })()")
+    lib.CALLS.clear()
+    await page.click(".winbar-max")
+    await asyncio.sleep(0.3)
+    results[f"{t}: Restore asks again and the edges come back"] = calls() == ['POST /api/ui/window {"maximize": "toggle"}'] and await page.js("document.querySelector('.winbar-max').getAttribute('aria-label') === 'Maximize' && document.querySelectorAll('.rz').length === 8")
+    lib.CALLS.clear()
+    await page.click(".winbar-max")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a click on a button of the bar starts no drag"] = not any("/api/ui/frame" in c for c in calls())
+    await page.shot(f"main-bar-{theme}")
+    await env.open(theme, **DATA)
+    results[f"{t}: a browser tab has no bar and no resize edges"] = await page.js("!document.querySelector('.winbar, .rz')")
+
+
 async def main():
     results = {}
     source_has_no_native_select(results)
@@ -491,6 +543,7 @@ async def main():
             await router(env, results, theme)
             await tickets(env, results, theme)
             await window_ready(env, results, theme)
+            await main_bar(env, results, theme)
             await conversations(env, results, theme)
         await matrix(env, results)
         # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for; the 401 the used ticket.

@@ -55,19 +55,6 @@ impl AppWindows {
         self.gate_wake.notify_one();
     }
 
-    /// A mode switch of a running window: invisible first, then the window changes, then the layout command, then the page's ready.
-    pub(super) async fn hold_for_switch(&self) {
-        if !Self::can_hold() {
-            return;
-        }
-        {
-            let mut g = self.gate.lock().unwrap();
-            g.hold();
-            g.seen(Instant::now());
-        }
-        (self.visibility)(false).await;
-    }
-
     /// Nothing is held any more and the window is made visible (a failed launch only opens the gate).
     pub(super) fn open_gate(&self) {
         self.gate.lock().unwrap().open();

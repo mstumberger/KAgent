@@ -1,12 +1,14 @@
-/* The strip with the close button at the top right of the main window's page (WinBar.tsx). */
+/* The main window's own bar at the top of the page (WinBar.tsx): the window has no system frame, the empty part of the strip drags it. */
 .view > .winbar {
   flex: 0 0 auto;
   min-height: 0;
   display: flex;
   justify-content: flex-end;
+  gap: 2px;
   padding: 4px 8px 0;
+  user-select: none;
 }
-.winbar-close {
+.winbar-btn {
   width: 28px;
   height: 24px;
   padding: 0;
@@ -17,11 +19,15 @@
   background: transparent;
   color: var(--dim);
 }
+.winbar-max:hover {
+  color: var(--ink);
+  border-color: var(--rim-strong);
+}
 .winbar-close:hover {
   color: var(--bad);
   border-color: var(--rim-strong);
 }
-.winbar-close:focus-visible {
+.winbar-btn:focus-visible {
   outline: 2px solid var(--ice);
   outline-offset: 1px;
 }

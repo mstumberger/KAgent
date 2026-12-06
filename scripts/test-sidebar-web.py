@@ -342,9 +342,10 @@ async def main():
             await page.click(".mic-btn")
             await page.until("!!document.querySelector('.voice-chip')", "the voice chip")
             await page.shot(f"titlebar-{theme}")
-            results[f"{t}: no title bar, no resize edges, no corner grip, no rounded clip (the system frame)"] = await page.js(NO_TITLE_BAR) and await page.js("getComputedStyle(document.querySelector('.app')).borderTopLeftRadius === '0px' && getComputedStyle(document.body).borderTopLeftRadius === '0px'")
+            # Since shell.md section 10.9 the app window has no system frame: its eight resize edges are the page's (test-shell-web.py checks the bar).
+            results[f"{t}: no title bar, no corner grip, no rounded clip; the eight resize edges of the frameless window"] = await page.js(NO_TITLE_BAR.replace(", .rz", "")) and await page.js("document.querySelectorAll('.rz').length === 8") and await page.js("getComputedStyle(document.querySelector('.app')).borderTopLeftRadius === '0px' && getComputedStyle(document.body).borderTopLeftRadius === '0px'")
             results[f"{t}: the sidebar's top bar holds the toggle, Back and Forward and the window buttons; its status row Stop all and the voice chip"] = await page.js(BAR) == ["toggle", "nav", "window"] and await page.js(STATUS) == ["Stop all", "voice"]
-            results[f"{t}: the window buttons are Shrink to widget and Hide to tray (maximize is the frame's)"] = await page.js("[...document.querySelectorAll('.sb-win button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Hide to tray"
+            results[f"{t}: the window buttons are Shrink to widget and Hide to tray (maximize is in the page's bar)"] = await page.js("[...document.querySelectorAll('.sb-win button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Hide to tray"
             results[f"{t}: the top bar and the status row have no select, no nav, no theme button and no permission picker"] = await page.js("(() => [...document.querySelectorAll('aside#sidebar .sb-bar, aside#sidebar .sb-status')].every(h => !h.querySelector('select, nav, .perm, [aria-label*=theme i], [aria-label*=permission i]')))()")
             results[f"{t}: every control of the top bar and the status row has a name"] = await page.js("[...document.querySelectorAll('.sb-bar button, .sb-status button')].every(b => b.textContent.trim() || b.getAttribute('aria-label'))")
             await page.js("document.querySelector('#sidebar-toggle').focus()")
