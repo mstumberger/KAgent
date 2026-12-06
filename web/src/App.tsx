@@ -27,6 +27,7 @@ import Tasks from "./views/Tasks";
 import Tickets from "./views/Tickets";
 import Time from "./views/Time";
 import Runs from "./views/runs";
+import { postReady } from "./ready";
 
 /** Widget (compact) and full layout live in one page so voice survives the switch. */
 function initialCompact(): boolean {
@@ -57,12 +58,26 @@ export default function App() {
     setCompactInUrl(c);
     if (!c) document.documentElement.classList.remove("overlay-mode");
   };
+  // In the daemon's window the daemon changes the window first (invisible meanwhile) and sends the layout back; this page takes it
+  // when the call is answered, so the layout and the window change in one step (shell.md section 10.8).
   const switchLayout = (mode: "compact" | "full") => {
-    applyLayout(mode);
-    if (isApp) void api.post("/api/ui/window", { mode });
+    if (!isApp) {
+      applyLayout(mode);
+      return;
+    }
+    void api
+      .post("/api/ui/window", { mode })
+      .catch(() => {})
+      .then(() => {
+        applyLayout(mode);
+        postReady();
+      });
   };
   useEffect(() => {
-    const onLayout = (e: Event) => applyLayout(String((e as CustomEvent).detail));
+    const onLayout = (e: Event) => {
+      applyLayout(String((e as CustomEvent).detail));
+      postReady();
+    };
     window.addEventListener("kagent-layout", onLayout);
     // On load only: a widget layout opened in a big window (restart) becomes the full
     // layout. Never while the user resizes (that once flipped layouts mid-drag).
@@ -86,6 +101,8 @@ export default function App() {
       setGate({ ready: true, refused });
       if (!t) return;
       // The address is the place the window opens at (shell.md section 2); before anything is read from the daemon.
+      // The first real paint of the window: the daemon shows it then (shell.md section 10.8).
+      postReady();
       startRouter({ view: initialView, section: initialSection, session: initialSession });
       init();
       installDiagnostics();
