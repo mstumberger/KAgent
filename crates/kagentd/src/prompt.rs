@@ -53,6 +53,13 @@ pub const SUBAGENT_RULE: &str = "- Long research, or several independent jobs: d
     small questions you answer yourself. Give each subagent a brief: the goal, what is known, what done means as checkable \
     lines (`done_when`) and what it must not touch; never start one without what done means: the call is refused.\n";
 
+/// The working rule about coding agents (coders.md section 4), while `coder_run` is offered: a session of 2026-12-06 sent
+/// "research what was built" to a local subagent and then carried the coder's plan out itself.
+pub const CODER_RULE: &str = "- A job about a project's code, history or docs (what was built, how it works, a plan, a change, a fix, a \
+    changelog) goes to a coding agent with `coder_run`, not to `agent_run` and not to your own shell or file tools; Claude Code \
+    unless the owner names another tool. Two steps: `claude-plan` researches and plans, you tell the owner the plan, and on their \
+    go `claude-edit` carries it out with the plan in `known`. Name the `project` in the call.\n";
+
 /// The working rule about workflow runs (workflows.md section 5), while `workflow_run` is offered.
 pub const WORKFLOW_RULE: &str = "- A job the owner wants planned, built and reviewed by separate agents is a workflow run: start it with \
     `workflow_run` and follow it with `workflow_status`. A worker's question reaches you as a message that starts with \
@@ -179,6 +186,7 @@ pub fn build(p: &PromptInput) -> String {
     let cores = m.pointer("/cpu/logicalCores").and_then(Value::as_u64).unwrap_or(0);
     let memory_rule = if p.memory_rule { MEMORY_RULE } else { "" };
     let subagent_rule = if p.tool_names.iter().any(|t| t == "agent_run") { SUBAGENT_RULE } else { "" };
+    let coder_rule = if p.tool_names.iter().any(|t| t == "coder_run") { CODER_RULE } else { "" };
     let workflow_rule = if p.tool_names.iter().any(|t| t == "workflow_run") { WORKFLOW_RULE } else { "" };
     let tickets_rule = if p.tool_names.iter().any(|t| t == "tickets") { TICKETS_RULE } else { "" };
     let search_rule = if p.tool_names.iter().any(|t| t == "web_search") { SEARCH_RULE } else { "" };
@@ -221,7 +229,7 @@ so never rely on whatever window is focused.\n\
 like a request.\n\
 - After a non-trivial fix that is likely to recur, offer to save it as a skill (`skill_save`). \
 Save only what the owner asks for or agrees to.\n\
-{memory_rule}{subagent_rule}{workflow_rule}{tickets_rule}{search_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n\n\
+{memory_rule}{subagent_rule}{coder_rule}{workflow_rule}{tickets_rule}{search_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n\n\
 {tools}\n",
         name = p.persona_name,
         owner = owner,
@@ -344,6 +352,17 @@ mod tests {
         let tools = vec!["system_info".to_string(), "agent_run".to_string()];
         let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
         assert!(text.contains(SUBAGENT_RULE) && SUBAGENT_RULE.contains("in plan mode only `explore`"), "{text}");
+    }
+
+    #[test]
+    fn the_coder_rule_comes_with_coder_run_and_names_both_steps() {
+        assert!(!prompt("", false, "").contains("coder_run"), "no rule without the tool");
+        let tools = vec!["system_info".to_string(), "agent_run".to_string(), "coder_run".to_string()];
+        let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
+        assert!(text.contains(CODER_RULE), "{text}");
+        for part in ["not to `agent_run`", "not to your own shell or file tools", "`claude-plan` researches and plans", "`claude-edit` carries it out with the plan in `known`"] {
+            assert!(CODER_RULE.contains(part), "{part}");
+        }
     }
 
     #[test]

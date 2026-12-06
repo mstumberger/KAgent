@@ -123,6 +123,10 @@ pub struct CallAssessment {
     /// outside agent; a conversation's allowance (`allowSession`) covers the later calls (`coder_run`: the tool sees the folder).
     #[serde(default)]
     pub ask_first: bool,
+    /// A call that needs approval and still only reads (`coder_run` with a plan profile: the tool sees the folder and changes
+    /// nothing). Plan mode lets it through to its card, and by voice the conversation's allowance covers it (coders.md section 4).
+    #[serde(default)]
+    pub research: bool,
     /// Asks whenever the call comes from voice, Telegram or an outside agent, also when it is read-only: a program that
     /// is not KAgent's (an MCP server's tool) is never a free call from those places.
     #[serde(default)]
@@ -160,6 +164,7 @@ impl CallAssessment {
             rule_key,
             destructive: contract.destructive,
             ask_first: false,
+            research: false,
             remote_asks: false,
             ask_reason: None,
             root_action: false,
