@@ -31,6 +31,8 @@ pub struct FakeState {
     pub fail_put: Option<(u16, Value)>,
     /// Apply the PUT, then answer with this status anyway (a timeout or an error after the change).
     pub apply_then_fail: Option<u16>,
+    /// Answer an address-list GET with every entry, ignoring the query.
+    pub ignore_query: bool,
     next_id: u32,
 }
 
@@ -111,7 +113,7 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
     s.requests.push(Req { method: method.to_string(), path: path.clone(), query: q.clone(), body: body.clone() });
     match (method.as_str(), path.as_str()) {
         ("GET", "/ip/firewall/address-list") => {
-            let want = query(&q);
+            let want = if s.ignore_query { vec![] } else { query(&q) };
             let rows: Vec<Value> = s.lists.iter().filter(|e| want.iter().all(|(k, v)| e.get(k).and_then(Value::as_str) == Some(v.as_str()))).cloned().collect();
             Json(Value::Array(rows)).into_response()
         }

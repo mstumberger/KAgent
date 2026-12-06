@@ -64,10 +64,17 @@ impl Registry {
         st.query_map([kind], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
-    /// The registry's row of a router entry that is still active, by the router's `.id`.
-    pub fn active_by_router_id(&self, router_id: &str) -> Option<String> {
+    /// The registry's row of a router entry that is still active: the router's `.id`, the same target, not ended, not expired (S-11).
+    pub fn active_block(&self, router_id: &str, target: &str, now: i64) -> Option<String> {
         let c = self.conn.lock().unwrap();
-        c.query_row("SELECT id FROM guard_blocks WHERE router_id=?1 AND ended IS NULL ORDER BY created DESC LIMIT 1", [router_id], |r| r.get(0)).optional().ok().flatten()
+        c.query_row(
+            "SELECT id FROM guard_blocks WHERE router_id=?1 AND target=?2 AND ended IS NULL AND expires > ?3 ORDER BY created DESC LIMIT 1",
+            params![router_id, target, now],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
     }
 
     pub fn end(&self, id: &str, reason: &str, now: i64) -> anyhow::Result<()> {
@@ -99,9 +106,11 @@ mod tests {
         r.insert(&row("B", now - 600, now + 3600)).unwrap();
         r.insert(&row("C", now - 7200, now - 10)).unwrap();
         assert_eq!(r.counts(now), Counts { active: 2, last_minute: 1, last_hour: 2 });
-        assert_eq!(r.active_by_router_id("*A"), Some("A".into()));
+        assert_eq!(r.active_block("*A", "203.0.113.9", now), Some("A".into()));
+        assert_eq!(r.active_block("*A", "203.0.113.10", now), None, "another target");
+        assert_eq!(r.active_block("*C", "203.0.113.9", now), None, "expired");
         r.end("A", "unblocked", now).unwrap();
-        assert_eq!(r.active_by_router_id("*A"), None);
+        assert_eq!(r.active_block("*A", "203.0.113.9", now), None);
         assert_eq!(r.counts(now).active, 1);
         r.add_list("never_block", "203.0.113.200", now);
         assert_eq!(r.list("never_block"), vec!["203.0.113.200".to_string()]);

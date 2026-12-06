@@ -36,6 +36,23 @@ async fn unblock_is_journaled_and_audited_and_leaves_what_kagent_did_not_make() 
 }
 
 #[tokio::test]
+async fn unblock_deletes_only_kagents_entry_for_that_address_whatever_the_router_returns() {
+    let r = rig(true).await;
+    r.call("router_block_ip", json!({"address": "203.0.113.9"})).await;
+    let other = r.fake.add_entry("kagent-block", "203.0.113.10", "owner");
+    let scanner = r.fake.add_entry("scanners", "203.0.113.9", "router");
+    // A forged registry row naming the owner's entry for another address.
+    let now = chrono::Utc::now().timestamp();
+    r.net.guard.registry.as_ref().unwrap().insert(&super::registry::BlockRow { id: "forged".into(), list: "kagent-block".into(), target: "203.0.113.9".into(), router_id: other.clone(), reason: String::new(), by: "agent".into(), created: now - 7200, expires: now + 3600 }).unwrap();
+    // A router (or a fake) that ignores the query and returns every entry.
+    r.fake.state.lock().unwrap().ignore_query = true;
+    let d = super::actions::unblock(&r.net, "203.0.113.9", false, &super::actions::Who::owner()).await.unwrap();
+    assert_eq!(d.removed, 1, "{}", d.text);
+    let left: Vec<String> = r.fake.state.lock().unwrap().lists.iter().map(|e| e[".id"].as_str().unwrap().to_string()).collect();
+    assert_eq!(left, vec![other, scanner]);
+}
+
+#[tokio::test]
 async fn undo_change_of_a_block_removes_exactly_that_block() {
     let r = rig(true).await;
     r.call("router_block_ip", json!({"address": "203.0.113.9"})).await;
