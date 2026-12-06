@@ -12,11 +12,13 @@ pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
 mod drag_x11;
+mod launch;
 mod layout;
 pub mod lifecycle;
 pub mod profile;
 pub(crate) mod scope;
 pub mod ticket;
+pub(crate) mod watch;
 
 pub use layout::*;
 
@@ -222,20 +224,7 @@ impl AppWindows {
     }
 
     async fn find_window(&self) -> Option<String> {
-        // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
-        if let Some(found) = crate::tracker::x11::client_with_class(class()) {
-            return found;
-        }
-        let c = ctx();
-        let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
-        for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
-            if let Ok(p) = exec(&c, &["xprop", "-id", &id, "WM_CLASS"]).run().await {
-                if p.stdout.contains(&format!("\"{}\"", class())) {
-                    return Some(id);
-                }
-            }
-        }
-        None
+        find_window_by_class().await
     }
 
     /// The process id of the window's browser, when this daemon started it (`footprint.md` reads its scope).
@@ -256,40 +245,6 @@ impl AppWindows {
         ours || self.window_id().await.is_some()
     }
 
-    /// Start the window. `query` e.g. `compact&listen=<marker>`.
-    async fn launch(&self, query: &str, hash: &str) -> Result<(), String> {
-        let Some(bin) = Self::browser() else {
-            return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
-        };
-        let profile = profile::path(&self.data);
-        let _ = std::fs::create_dir_all(&profile);
-        profile::migrate(&self.data);
-        if let Err(e) = grant_mic(&profile, &format!("http://127.0.0.1:{}", self.port)) {
-            tracing::warn!("could not pre-allow the microphone: {e}");
-        }
-        if let Err(e) = prefer_system_frame(&profile) {
-            tracing::warn!("could not ask for the system frame: {e}");
-        }
-        let a = self.command_line(&bin, query, hash, scope::under_systemd(), which("systemd-run").as_deref());
-        let child = kagent_core::footprint::tokio_command(&a[0])
-            .args(&a[1..])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("{bin}: {e}"))?;
-        *self.child.lock().unwrap() = Some(child);
-        // Wait for the window to map (up to ~6 s).
-        for _ in 0..24 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            if self.window_id().await.is_some() {
-                break;
-            }
-        }
-        self.bump();
-        Ok(())
-    }
-
     /// Put the window into a mode, starting it when needed. The caller also tells the
     /// page to switch its layout (`uiCommand layout`).
     pub async fn set_mode(&self, mode: Mode) -> Result<(), String> {
@@ -308,7 +263,7 @@ impl AppWindows {
                 Some(extra) => format!("{q}&{extra}"),
                 None => q.to_string(),
             };
-            self.launch(&q, "").await?;
+            self.launch(mode, &q, "").await?;
         }
         let previous = *self.mode.lock().unwrap();
         // Leaving a visible mode: remember where the widget or the main window was (the main window with its frame).
@@ -392,6 +347,23 @@ impl AppWindows {
         self.forget_id();
         self.bump();
     }
+}
+
+pub(crate) async fn find_window_by_class() -> Option<String> {
+    // An X11 session: the client list and the classes over one kept connection (it was one `xprop` program per window).
+    if let Some(found) = crate::tracker::x11::client_with_class(class()) {
+        return found;
+    }
+    let c = ctx();
+    let list = exec(&c, &["xprop", "-root", "_NET_CLIENT_LIST"]).run().await.ok()?;
+    for id in kagent_core::tools::apps::parse_client_list(&list.stdout) {
+        if let Ok(p) = exec(&c, &["xprop", "-id", &id, "WM_CLASS"]).run().await {
+            if p.stdout.contains(&format!("\"{}\"", class())) {
+                return Some(id);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
