@@ -4129,7 +4129,7 @@ moves), and the API token leaves every command line.
   the token guard (and `sqlite3` on a protected file counts as a change); `kagentd router-unblock` no longer sends `alsoUnknown` and has
   no flag for it (the agent can run the command and nothing would stop the flag): blocks made before N1 are removed by the owner on the
   router; the login source is read after the last " from "; alert text is fenced in the alert session's starting task and in
-  `list_alerts`. Counts: `net::` 32 -> 42 plus the TLS tests (45 in the guard and client), all kagentd test binaries 2222 passed
+  `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
 ## F. Progress
