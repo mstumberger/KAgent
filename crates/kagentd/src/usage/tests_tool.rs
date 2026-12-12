@@ -66,7 +66,7 @@ fn all_providers_in_words() {
     assert!(t.contains("gemini-3.8-flash: today 9 requests"), "{t}");
     assert!(t.contains("Ollama (local) (ollama):\n  No limits: a local provider."), "{t}");
     assert!(t.contains("NVIDIA (nvidia):\n  No limit known: the provider has reported none"), "{t}");
-    assert!(t.contains("live voice is not counted"), "{t}");
+    assert!(t.contains("live voice only as far as its model reports usage"), "{t}");
 }
 
 #[test]

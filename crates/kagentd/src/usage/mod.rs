@@ -6,6 +6,8 @@ pub mod media_spend;
 pub mod http;
 pub mod report;
 pub mod limits;
+pub mod live_meter;
+pub mod live_sessions;
 pub mod quota;
 pub mod schedule;
 pub mod settings;
@@ -17,6 +19,8 @@ mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_live;
 #[cfg(test)]
 mod tests_media_spend;
 #[cfg(test)]
@@ -119,6 +123,19 @@ impl UsageHub {
         if let Some(f) = self.answered.get() {
             f(provider, model);
         }
+    }
+
+    /// What the live voice model reported for a stretch of a session (usage.md section 14): counted as one request of source `voice` at
+    /// the model's price, else unknown. It adds to the day's totals; the spend guard does not see it (spend.md section 7).
+    pub fn count_live(&self, at: DateTime<Local>, provider: &str, model: &str, (input, output): (u64, u64)) {
+        let usage = Usage { input_tokens: input, output_tokens: output, ..Default::default() };
+        let charge = self.charge_of(provider, model, &usage);
+        if let Err(e) = self.counters.record_cached(at, provider, model, CallSource::Voice.as_str(), (input, output), store::Cache::default(), &charge) {
+            tracing::warn!("live voice usage not counted: {e:#}");
+            return;
+        }
+        self.note_used(provider, at.with_timezone(&Utc));
+        self.notify(provider, false, at.with_timezone(&Utc));
     }
 
     /// What a request of `account` (`<provider>` or `<provider>#<credential>`) to `model` cost (spend.md section 2): what the answer

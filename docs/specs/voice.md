@@ -191,6 +191,13 @@ Open alerts: 3, high: 1
      temporary `KAGENT_HOME`, the tray and notifications off) and checks that no
      `kagentd` process and no listener on 7878 are left.
 
+### Usage of the live model (2026-12-12)
+
+The live socket keeps a meter (`usage/live_meter.rs`, `usage.md` section 17): what the live API reports as used is counted at the end of
+each upstream connection and of the session, as source `voice` of the live model's provider and model; a session that reported nothing is
+listed for its day as "not reported" with its duration. A reconnect or a roll starts a new connection whose counters begin again. The
+spend guard does not stop a live session (`spend.md` section 9, a known gap).
+
 ## 11. Owner check (manual, once)
 
 Talk to the widget in `routed` mode: a question that needs a tool ("what is my CPU

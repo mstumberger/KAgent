@@ -108,3 +108,11 @@
 .up-cap { display: flex; flex-direction: column; gap: 4px; }
 .up-cap input { width: 8em; }
 .up-cap-label { font-weight: 600; }
+.up-voice-mark {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--ok);
+  border-radius: 8px;
+  color: var(--ok);
+  font-size: 10px;
+}
