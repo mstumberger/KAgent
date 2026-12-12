@@ -116,7 +116,8 @@ impl LoadSkill {
                 "Load a skill by name: its instructions, with the frontmatter removed. The names \
                  are listed under \"Skills\" in the system prompt; load a skill before using it.",
                 json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}),
-            ),
+            )
+            .whole(),
             library,
             counter,
             guard: None,

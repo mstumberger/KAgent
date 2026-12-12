@@ -326,6 +326,7 @@ CREATE TABLE dns_queries(device TEXT, name TEXT, qtype INTEGER, ts INTEGER);    
 | plans | `<data>/plans/<sessionId>-<n>.md` |
 | widgets | `<data>/widgets/<sessionId>/<n>.html` |
 | background output | `<data>/task-out/<taskId>.log` |
+| saved big results | `<data>/task-out/<session id>/<call id>.txt` (0600, folder 0700): a tool result over 8,000 bytes after redaction (`context.md` section 4.7); removed with the session |
 | Telegram pairing | `<config>/telegram.json` (0600): `{botUsername, chatId, userId, firstName, pairedAt}` (the owner's private chat and user id), `<config>/telegram-strangers.json` (0600, `{count, last}`); token in Secret Service (`app=kagent, kind=telegram, id=bot`), file fallback `<config>/telegram.secret` (0600) when `KAGENT_HOME` is set |
 | Brave Search key | Secret Service (`app=kagent, kind=search, id=brave`), same file fallback `<config>/search.secret` |
 | Google Calendar connection (S45) | Secret Service (`app=kagent, kind=calendar, id=oauth`), file fallback `<config>/calendar.json` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{"clientSecret", "refreshToken", "account"}`. The access token is never stored. `calendar.md` section 1 |
@@ -343,7 +344,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 {
   "skills": {"disabled": [], "indexBudgetChars": 3000},
   "memory": {"enabled": true, "recallCount": 3, "recallChars": 1500, "embeddingModel": ""},
-  "compaction": {"enabled": true, "thresholdPct": 80, "maxContextTokens": 200000},
+  "compaction": {"enabled": true, "thresholdPct": 80, "maxContextTokens": 200000, "bigResultsToFile": true, "unchangedReads": true, "repeatNote": true},
   "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10, "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""},
   "browser": {"port": 9333, "binary": "", "backend": "own", "attachProfile": "", "attachTrust": "strict"},
   "tasks": {"onApproval": "deny", "deliver": ["desktop", "session"], "timeoutMin": 30, "maxConcurrent": 2},
@@ -363,6 +364,9 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 | `memory.recallCount` | 0..8; `memory.recallChars` 0..8000 |
 | `compaction.thresholdPct` | 50..95 |
 | `compaction.maxContextTokens` | 0 (no cap) or 32768..4000000: the soft line works on at most this much of a model's window (`context.md` section 4.2); the default 200000; trimming keeps the real window |
+| `compaction.bigResultsToFile` | default true: a tool result over 8,000 bytes is saved to `<data>/task-out/<session id>/<call id>.txt` (0600, the folder 0700) after redaction and the model gets the first 2,000 bytes, the last 500 and a pointer for `read_file` (`context.md` section 4.7); false: the old head-and-tail cut |
+| `compaction.unchangedReads` | default true: a `read_file` of the same range of a file with the same size and mtime, whose earlier result is still in the request in full, answers "unchanged" (`context.md` section 4.8) |
+| `compaction.repeatNote` | default true: the third identical read-only call of a turn whose two earlier answers were the same is not run and gets a note (`context.md` section 4.9) |
 | `voice.brain` | `live` (the default) \| `auto` \| `routed` (`voice.md`); `voice.toolGroups` = groups declared to the live model in `live` and `auto` (unknown names are refused with 400 and on load; `[]` is no tools); existing keys `voice.hotkey`, `voice.orbTheme` stay untouched |
 | `voice.announceCards` | default true: a card raised by another origin (an outside coding agent, a subagent, a workflow worker, a scheduled task) is said once in an open `live` or `auto` voice session and answered by voice by its id (`voice.md` section 12, amendment 2026-11-29); false: nothing is said and such a card is answered on the screen only. A free key of the `settings` tool |
 | `voice.listenOnStart` | default false: after login the daemon opens its window and a live session starts by itself (`voice.md` section 14); `voice.listenOnStartIdleMinutes` 1..120, default 10: such a session ends after this long without speech (else 400, and refused on load). Both are protected keys of the `settings` tool |

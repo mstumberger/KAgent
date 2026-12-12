@@ -9,7 +9,7 @@ use super::exec::exec;
 use super::parse;
 use crate::tool::{Tool, ToolContext, ToolContract, ToolOutput};
 
-fn expand(path: &str) -> String {
+pub(crate) fn expand(path: &str) -> String {
     // A bare `~` is the home folder too (a model passes it as the default of `search_files`).
     if let Some(rest) = path.strip_prefix("~/").or_else(|| (path == "~").then_some("")) {
         if let Some(home) = std::env::var_os("HOME") {

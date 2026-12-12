@@ -39,6 +39,7 @@ mod picker;
 pub mod project;
 pub mod project_rules;
 mod recording;
+pub mod results;
 mod root_calls;
 pub mod routes;
 mod spawn;
@@ -119,6 +120,8 @@ pub struct Agent {
     pub(crate) checks: Arc<crate::workflow::checks::run::LiveChecks>,
     /// The spend guard: its source, the notes given and a switch card's answer (`spend.rs`).
     pub(crate) spend: spend::SpendState,
+    /// Big results saved to files, the reads that answer "unchanged" and the repeat note (`results.rs`).
+    pub(crate) results: results::ResultsState,
 }
 
 impl Agent {
@@ -156,6 +159,7 @@ impl Agent {
             tap: Default::default(),
             checks: Default::default(),
             spend: Default::default(),
+            results: Default::default(),
         })
     }
 

@@ -49,6 +49,9 @@ pub struct ToolContract {
     pub default_timeout_ms: u64,
     pub max_timeout_ms: u64,
     pub max_output_bytes: usize,
+    /// The result must reach the model whole (a skill's text, the tools `tool_search` found): a big result of this tool is not
+    /// saved to a file with a preview (context.md sections 4.7 to 4.9).
+    pub keep_whole: bool,
 }
 
 impl ToolContract {
@@ -69,6 +72,7 @@ impl ToolContract {
             default_timeout_ms: 15_000,
             max_timeout_ms: 60_000,
             max_output_bytes: 24_000,
+            keep_whole: false,
         }
     }
 
@@ -78,6 +82,12 @@ impl ToolContract {
         self.concurrency_safe = false;
         self.needs_approval = true;
         self.risk = risk;
+        self
+    }
+
+    /// The result is never replaced by a preview and a pointer.
+    pub fn whole(mut self) -> Self {
+        self.keep_whole = true;
         self
     }
 

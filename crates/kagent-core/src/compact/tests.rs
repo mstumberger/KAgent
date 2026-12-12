@@ -232,7 +232,7 @@ fn a_long_summary_is_cut_at_a_sentence() {
 #[test]
 fn the_view_the_api_answers_and_the_capacity_errors() {
     assert_eq!(serde_json::to_value(CompactView { summary: "s".into(), kept_messages: 2 }).unwrap(), json!({"summary": "s", "keptMessages": 2}));
-    assert_eq!(CompactionConfig::default(), CompactionConfig { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: 200_000 });
+    assert_eq!(CompactionConfig::default(), CompactionConfig { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: 200_000, big_results_to_file: true, unchanged_reads: true, repeat_note: true });
     for e in ["HTTP 503 Service Unavailable", "429 Too Many Requests", "API key not valid", "rate limit exceeded", "403 Forbidden"] {
         assert!(is_capacity_error(e), "{e}");
     }

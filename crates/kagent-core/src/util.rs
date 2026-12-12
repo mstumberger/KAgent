@@ -17,7 +17,7 @@ pub fn truncate_str(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-fn tail_str(s: &str, max: usize) -> &str {
+pub fn tail_str(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
