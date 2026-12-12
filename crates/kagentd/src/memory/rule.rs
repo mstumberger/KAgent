@@ -35,6 +35,8 @@ impl ContentGate for ProviderGate {
 pub struct RecallRules {
     content: std::sync::OnceLock<Arc<ContentRules>>,
     withheld: Mutex<HashMap<String, u64>>,
+    /// The memories recalled for the turn that starts in a session, until the loop takes them for its note (`recalled.rs`).
+    pub(super) recalled: Mutex<HashMap<String, Vec<kagent_core::agent::recalled::RecalledMemory>>>,
 }
 
 impl RecallRules {

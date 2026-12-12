@@ -34,11 +34,13 @@ impl TurnConfig {
         // Usable only: enabled, with the chat role, in a provider that is on (models.md section 2).
         let resolved = self.providers.usable(&s.chat_model);
         let context_tokens = resolved.as_ref().map(|r| r.config.context_window as usize).unwrap_or(0);
-        // The memory block (memory.md section 2), recalled by the words of this turn's message, with only the memories the project
-        // rules let into this turn: its scope is every model its text may reach (memory.md section 12.3), kept for its tools.
+        // The memory block (memory.md section 2): the core files in the system text; the memories recalled by the words of this
+        // turn's message, with only those the project rules let into this turn (its scope is every model its text may reach, memory.md
+        // section 12.3, kept for its tools), go to the loop for a stored note after the message, so the system text stays the same.
         let scope = recall_scope(&turn, &s);
         self.memory.set_scope(&turn.session_id, scope.clone());
-        let (memory_block, memory_rule) = self.memory.prompt_parts_in(&s.memory_config(), &turn.user_text, context_tokens, memory_tools, Some(&scope));
+        let (memory_block, memory_rule, recalled) = self.memory.prompt_split_in(&s.memory_config(), &turn.user_text, context_tokens, memory_tools, Some(&scope));
+        self.memory.set_recalled(&turn.session_id, recalled);
         let machine = self.machine.current();
         // The Brain as Settings > Models names it (prompt.rs, identity).
         let brain = match resolved.as_ref() {

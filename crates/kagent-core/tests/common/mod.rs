@@ -40,6 +40,8 @@ pub struct ScriptedModel {
     pub projects: Arc<Mutex<Vec<Option<String>>>>,
     /// The layout of every request (context.md section 6.2), in order.
     pub layouts: Arc<Mutex<Vec<kagent_core::model::RequestLayout>>>,
+    /// The model's provider binds replayed reasoning to the history (context.md section 6.6).
+    pub append_only: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ScriptedModel {
@@ -59,6 +61,7 @@ impl ScriptedModel {
             sources: Arc::new(Mutex::new(Vec::new())),
             projects: Arc::new(Mutex::new(Vec::new())),
             layouts: Arc::new(Mutex::new(Vec::new())),
+            append_only: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 }
@@ -82,6 +85,10 @@ impl ModelClient for ScriptedModel {
         let reply = self.queue.lock().unwrap().remove(0).map_err(anyhow::Error::msg)?;
         let _ = deltas.send(ModelDelta::Text(request.system.clone()));
         Ok(reply)
+    }
+
+    fn history_rules(&self, _model_ref: &str) -> kagent_core::model::HistoryRules {
+        kagent_core::model::HistoryRules { append_only: self.append_only.load(std::sync::atomic::Ordering::Relaxed) }
     }
 }
 

@@ -240,7 +240,9 @@ impl Agent {
     pub(crate) async fn images_for_request(&self, session_id: &str, messages: &mut [Message], brain: &str, cancel: &CancellationToken) {
         let plan = self.vision_plan(brain);
         let mode = self.image_mode();
-        let first_recent = messages.len().saturating_sub(PIXEL_MESSAGES);
+        // A provider that binds replayed reasoning to the history keeps every image as it was sent (context.md section 6.6): an image
+        // turned into its description later would be an edit of an earlier message.
+        let first_recent = if self.model.history_rules(brain).append_only { 0 } else { messages.len().saturating_sub(PIXEL_MESSAGES) };
         for (i, message) in messages.iter_mut().enumerate() {
             if message.images.is_empty() {
                 continue;

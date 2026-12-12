@@ -30,18 +30,43 @@ pub struct CompactionConfig {
     pub unchanged_reads: bool,
     /// `compaction.repeatNote`: the third identical read-only call with the same answer twice is not run (section 4.9).
     pub repeat_note: bool,
+    /// `compaction.maxContextTokensPaid`: the cap used instead of `max_context_tokens` for a model with a price greater than zero
+    /// (compaction.md section 1, spend.md section 1); 0: no cap.
+    pub max_context_tokens_paid: usize,
+    /// `compaction.restoreFiles`: after a summary the files the work still names are read again (compaction.md section 9).
+    pub restore_files: bool,
 }
 
 /// The default of `compaction.maxContextTokens`.
 pub const DEFAULT_MAX_CONTEXT_TOKENS: usize = 200_000;
+/// The default of `compaction.maxContextTokensPaid`: a paid model is summarized at 80,000 with the default threshold.
+pub const DEFAULT_MAX_CONTEXT_TOKENS_PAID: usize = 100_000;
 
 impl Default for CompactionConfig {
     fn default() -> Self {
-        Self { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: DEFAULT_MAX_CONTEXT_TOKENS, big_results_to_file: true, unchanged_reads: true, repeat_note: true }
+        Self {
+            enabled: true,
+            threshold_pct: 80,
+            fast_model_ref: String::new(),
+            max_context_tokens: DEFAULT_MAX_CONTEXT_TOKENS,
+            big_results_to_file: true,
+            unchanged_reads: true,
+            repeat_note: true,
+            max_context_tokens_paid: DEFAULT_MAX_CONTEXT_TOKENS_PAID,
+            restore_files: true,
+        }
     }
 }
 
 impl CompactionConfig {
+    /// The configuration for a request to a model with a price (`paid`): its cap is `max_context_tokens_paid`.
+    pub fn for_model(mut self, paid: bool) -> Self {
+        if paid {
+            self.max_context_tokens = self.max_context_tokens_paid;
+        }
+        self
+    }
+
     /// The window the soft line works on: the model's, capped by `max_context_tokens`.
     pub fn soft_window(&self, window: usize) -> usize {
         if self.max_context_tokens > 0 { window.min(self.max_context_tokens) } else { window }

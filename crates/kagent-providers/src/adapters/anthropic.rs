@@ -1,5 +1,5 @@
 //! anthropic-messages adapter (`POST {base}/v1/messages`). Thinking blocks are kept
-//! in `provider_state` and replayed on the next request, as the API requires.
+//! in `provider_state` and replayed on the next request, as the API requires (context.md section 6.6, `anthropic_thinking.rs`).
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -8,7 +8,7 @@ use kagent_core::model::{ModelDelta, ModelOptions, ModelResponse};
 use kagent_core::protocol::{Message, Role, ToolCall, Usage};
 use kagent_core::tool::ToolSpec;
 
-use super::{anthropic_cache, deep_merge, parse_tool_arguments, reasoning_patch};
+use super::{anthropic_cache, anthropic_thinking, deep_merge, parse_tool_arguments, reasoning_patch};
 use crate::config::Caching;
 use crate::rules::ModelConfig;
 use kagent_core::model::RequestLayout;
@@ -31,10 +31,20 @@ pub struct BodyParams<'a> {
     pub caching: Caching,
     /// Where the static system part and the previous request end (context.md section 6.2).
     pub layout: RequestLayout,
+    /// Anthropic's own API (`ProviderEntry::is_anthropic_api`): its rules for replayed reasoning apply (context.md section 6.6).
+    pub anthropic_api: bool,
 }
 
 pub fn build_body(p: &BodyParams) -> Value {
+    build_body_bound(p).0
+}
+
+/// The body, and on Anthropic's own API for a model that runs the history-editing check the digest of its prefix: stored with the
+/// thinking of the answer (`Reducer::bound`), so the next request can tell whether that prefix is still the same.
+pub fn build_body_bound(p: &BodyParams) -> (Value, Option<String>) {
     let mut msgs: Vec<Value> = Vec::new();
+    // The body messages that carry thinking blocks, with the digest stored with them.
+    let mut thought: Vec<(usize, Option<String>)> = Vec::new();
     // The last body message after each request message (a tool result merges into the user message before it; a message with
     // no block adds none, and the one before it stands in): where the previous request's end is in this body.
     let mut landed: Vec<Option<usize>> = Vec::with_capacity(p.messages.len());
@@ -56,26 +66,13 @@ pub fn build_body(p: &BodyParams) -> Value {
             }
             Role::Assistant => {
                 let mut blocks: Vec<Value> = Vec::new();
-                // Replay provider thinking blocks (with signatures), skipping a block the
-                // API would refuse: one without thinking content or without a signature
-                // (an older daemon stored both empty: the call then failed with
-                // "each thinking block must contain thinking"). A redacted block is kept
-                // as it is.
+                // Replay provider thinking blocks as they came (`anthropic_thinking::replayable`): never one without a signature
+                // (an older daemon stored both empty: the call then failed with "each thinking block must contain thinking"); one
+                // with an empty text only to Anthropic's own API. A redacted block is kept as it is.
                 if let Some(Value::Array(thinking)) = &m.provider_state {
-                    for block in thinking {
-                        let keep = match block.get("type").and_then(Value::as_str) {
-                            Some("redacted_thinking") => true,
-                            Some("thinking") => {
-                                block.get("thinking").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())
-                                    && block.get("signature").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
-                            }
-                            _ => false,
-                        };
-                        if keep {
-                            blocks.push(block.clone());
-                        }
-                    }
+                    blocks.extend(thinking.iter().filter(|b| anthropic_thinking::replayable(b, p.anthropic_api)).cloned());
                 }
+                let has_thinking = !blocks.is_empty();
                 if !m.content.is_empty() {
                     blocks.push(json!({"type": "text", "text": m.content}));
                 }
@@ -89,6 +86,9 @@ pub fn build_body(p: &BodyParams) -> Value {
                 }
                 if !blocks.is_empty() {
                     msgs.push(json!({"role": "assistant", "content": blocks}));
+                    if has_thinking {
+                        thought.push((msgs.len() - 1, anthropic_thinking::stored_digest(m.provider_state.as_ref()).map(str::to_string)));
+                    }
                 }
             }
             Role::Tool => {
@@ -124,6 +124,8 @@ pub fn build_body(p: &BodyParams) -> Value {
         "max_tokens": p.options.max_output_tokens.unwrap_or(p.config.max_output_tokens).max(1024),
         "stream": true,
     });
+    // The history-editing check (context.md section 6.6): before any marker, so the digest is of the content alone.
+    let digest = (p.anthropic_api && anthropic_thinking::checks_history(p.model_id)).then(|| anthropic_thinking::bind(p.system, &tools, &mut msgs, &thought));
     let markers = p.caching == Caching::Anthropic;
     if markers {
         let (fixed, session) = p.layout.split_system(p.system);
@@ -148,7 +150,7 @@ pub fn build_body(p: &BodyParams) -> Value {
         deep_merge(&mut body, &patch);
     }
     deep_merge(&mut body, &p.config.request_patch);
-    body
+    (body, digest)
 }
 
 #[derive(Default)]
@@ -158,10 +160,10 @@ struct PartialCall {
     args: String,
 }
 
-#[derive(Default)]
-struct ThinkingBlock {
-    thinking: String,
-    signature: String,
+/// A block of reasoning as it streamed: a thinking block, or a redacted one (`data`).
+enum ThinkingBlock {
+    Thinking { thinking: String, signature: String },
+    Redacted(String),
 }
 
 /// Accumulates one streaming /v1/messages response.
@@ -177,6 +179,8 @@ pub struct Reducer {
     /// apart (context.md section 4.1), and the last `message_delta` that names one wins over `message_start`.
     prompt: [u64; 3],
     stop_reason: Option<String>,
+    /// The digest of the request's prefix, stored with the thinking of the answer (context.md section 6.6).
+    prefix: Option<String>,
 }
 
 const PROMPT_FIELDS: [&str; 3] = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"];
@@ -190,6 +194,11 @@ struct BTreeMapIndex {
 impl Reducer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A reducer whose answer stores `prefix` with its thinking blocks (`build_body_bound`).
+    pub fn bound(prefix: Option<String>) -> Self {
+        Self { prefix, ..Self::default() }
     }
 
     pub fn feed(&mut self, ev: &SseEvent, deltas: &mpsc::UnboundedSender<ModelDelta>) {
@@ -213,7 +222,12 @@ impl Reducer {
                     entry.id = v.pointer("/content_block/id").and_then(Value::as_str).unwrap_or_default().into();
                     entry.name = v.pointer("/content_block/name").and_then(Value::as_str).unwrap_or_default().into();
                 } else if self.current_block_type.as_deref() == Some("thinking") {
-                    self.thinking.push(ThinkingBlock::default());
+                    let start = |k: &str| v.pointer(&format!("/content_block/{k}")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    self.thinking.push(ThinkingBlock::Thinking { thinking: start("thinking"), signature: start("signature") });
+                } else if self.current_block_type.as_deref() == Some("redacted_thinking") {
+                    // Kept in its place among the reasoning blocks: the API asks for redacted blocks back unchanged.
+                    let data = v.pointer("/content_block/data").and_then(Value::as_str).unwrap_or_default();
+                    self.thinking.push(ThinkingBlock::Redacted(data.to_string()));
                 }
             }
             "content_block_delta" => {
@@ -232,8 +246,8 @@ impl Reducer {
                     }
                     "thinking_delta" => {
                         let text = delta.get("thinking").and_then(Value::as_str).unwrap_or_default();
-                        if let Some(last) = self.thinking.last_mut() {
-                            last.thinking.push_str(text);
+                        if let Some(ThinkingBlock::Thinking { thinking, .. }) = self.thinking.last_mut() {
+                            thinking.push_str(text);
                         }
                         let _ = deltas.send(ModelDelta::Reasoning(text.to_string()));
                     }
@@ -245,8 +259,8 @@ impl Reducer {
                             .or_else(|| delta.get("thinking_signature"))
                             .and_then(Value::as_str)
                             .unwrap_or_default();
-                        if let Some(last) = self.thinking.last_mut() {
-                            last.signature.push_str(sig);
+                        if let Some(ThinkingBlock::Thinking { signature, .. }) = self.thinking.last_mut() {
+                            signature.push_str(sig);
                         }
                     }
                     _ => {}
@@ -285,16 +299,22 @@ impl Reducer {
             .into_values()
             .map(|c| ToolCall { id: c.id, name: c.name, input: parse_tool_arguments(&c.args) })
             .collect();
-        // A block without thinking content or without a signature cannot be replayed (the
-        // API refuses it), so it is never kept: an empty one arrives when the API
-        // redacts a thinking block (tool use) and sends only its signature.
+        // A block without a signature cannot be replayed (the API refuses it), so it is never kept. One with a signature and an
+        // empty text is kept: it is what `display: "omitted"` returns, and Anthropic's API asks for it back unchanged ("including
+        // blocks whose thinking text is empty"); the body sends it only there (`anthropic_thinking::replayable`).
         let provider_state = {
-            let kept: Vec<Value> = self
+            let mut kept: Vec<Value> = self
                 .thinking
                 .iter()
-                .filter(|t| !t.thinking.trim().is_empty() && !t.signature.trim().is_empty())
-                .map(|t| json!({"type": "thinking", "thinking": t.thinking, "signature": t.signature}))
+                .filter_map(|t| match t {
+                    ThinkingBlock::Thinking { thinking, signature } if !signature.trim().is_empty() => Some(json!({"type": "thinking", "thinking": thinking, "signature": signature})),
+                    ThinkingBlock::Redacted(data) if !data.is_empty() => Some(json!({"type": "redacted_thinking", "data": data})),
+                    _ => None,
+                })
                 .collect();
+            if let (false, Some(prefix)) = (kept.is_empty(), self.prefix.as_deref()) {
+                kept.push(anthropic_thinking::prefix_mark(prefix));
+            }
             (!kept.is_empty()).then(|| json!(kept))
         };
         ModelResponse {
@@ -308,194 +328,5 @@ impl Reducer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn one_tool() -> ToolSpec {
-        ToolSpec { name: "sys".into(), description: "d".into(), input_schema: json!({"type": "object"}) }
-    }
-
-    struct Fx {
-        tools: Vec<ToolSpec>,
-        options: ModelOptions,
-        config: ModelConfig,
-    }
-
-    fn fx() -> Fx {
-        Fx { tools: vec![one_tool()], options: ModelOptions::default(), config: ModelConfig::default() }
-    }
-
-    fn params<'a>(f: &'a Fx, messages: &'a [Message]) -> BodyParams<'a> {
-        BodyParams {
-            model_id: "claude-x",
-            system: "be brief",
-            messages,
-            tools: &f.tools,
-            options: &f.options,
-            config: &f.config,
-            caching: Caching::Auto,
-            layout: RequestLayout::default(),
-        }
-    }
-
-    #[test]
-    fn url_normalization() {
-        assert_eq!(messages_url("https://api.anthropic.com/v1"), "https://api.anthropic.com/v1/messages");
-        assert_eq!(messages_url("https://api.anthropic.com"), "https://api.anthropic.com/v1/messages");
-        assert_eq!(messages_url("https://api.z.ai/api/anthropic"), "https://api.z.ai/api/anthropic/v1/messages");
-    }
-
-    #[test]
-    fn body_maps_history() {
-        let call = ToolCall { id: "t1".into(), name: "sys".into(), input: json!({"a": 1}) };
-        let messages = vec![
-            Message::user("hi"),
-            Message::assistant("let me check", vec![call.clone()]),
-            Message::tool_result(&call, "done", false),
-        ];
-        let f = fx();
-        let body = build_body(&params(&f, &messages));
-        assert_eq!(body["system"], "be brief");
-        assert_eq!(body["max_tokens"], 8192);
-        assert_eq!(body["messages"][0]["content"][0]["text"], "hi");
-        assert_eq!(body["messages"][1]["content"][0]["type"], "text");
-        assert_eq!(body["messages"][1]["content"][1]["type"], "tool_use");
-        assert_eq!(body["messages"][1]["content"][1]["input"]["a"], 1);
-        assert_eq!(body["messages"][2]["content"][0]["type"], "tool_result");
-        assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "t1");
-        assert_eq!(body["tools"][0]["name"], "sys");
-    }
-
-    #[test]
-    fn reducer_streams_text_thinking_and_call() {
-        let mut r = Reducer::new();
-        let (tx, _rx) = mpsc::unbounded_channel();
-        for data in [
-            r#"{"type":"message_start","message":{"usage":{"input_tokens":7}}}"#,
-            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text"}}"#,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}"#,
-            r#"{"type":"content_block_stop","index":0}"#,
-            r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"sys"}}"#,
-            r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\":"}}"#,
-            r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"1}"}}"#,
-            r#"{"type":"content_block_stop","index":1}"#,
-            r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":9}}"#,
-        ] {
-            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
-        }
-        let out = r.finish();
-        assert_eq!(out.text, "Hi");
-        assert_eq!(out.usage.input_tokens, 7);
-        assert_eq!(out.usage.output_tokens, 9);
-        assert_eq!(out.stop_reason.as_deref(), Some("tool_use"));
-        assert_eq!(out.tool_calls.len(), 1);
-        assert_eq!(out.tool_calls[0].input, json!({"a": 1}));
-    }
-
-    #[test]
-    fn the_prompt_counts_its_cached_part_and_the_last_delta_wins() {
-        let usage = |events: &[&str]| {
-            let mut r = Reducer::new();
-            let (tx, _rx) = mpsc::unbounded_channel();
-            for data in events {
-                r.feed(&SseEvent { event: None, data: (*data).into() }, &tx);
-            }
-            r.finish().usage
-        };
-        // Anthropic: the cached part is counted apart from `input_tokens` (context.md section 4.1).
-        let u = usage(&[r#"{"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":84000,"cache_creation_input_tokens":800}}}"#, r#"{"type":"message_delta","delta":{},"usage":{"output_tokens":40}}"#]);
-        assert_eq!((u.input_tokens, u.cache_read_tokens, u.cache_write_tokens, u.output_tokens), (84_920, 84_000, 800, 40));
-        // FIXTURE: from documentation, not recorded (DeepSeek's anthropic endpoint: the whole usage in the last message_delta).
-        let u = usage(&[r#"{"type":"message_start","message":{"usage":{"input_tokens":0,"output_tokens":0}}}"#, r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":212,"cache_read_input_tokens":150016,"cache_creation_input_tokens":0,"output_tokens":321}}"#]);
-        assert_eq!((u.input_tokens, u.cache_read_tokens, u.cache_write_tokens, u.output_tokens), (150_228, 150_016, 0, 321));
-    }
-
-    #[test]
-    fn thinking_round_trips_into_provider_state() {
-        let mut r = Reducer::new();
-        let (tx, _rx) = mpsc::unbounded_channel();
-        for data in [
-            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}"#,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}"#,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","thinking_signature":"sig1"}}"#,
-        ] {
-            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
-        }
-        let out = r.finish();
-        let state = out.provider_state.expect("thinking kept");
-        assert_eq!(state[0]["signature"], "sig1");
-        // And the body replays it.
-        let messages = vec![Message { provider_state: Some(state), ..Message::assistant("answer", vec![]) }];
-        let f = fx();
-        let body = build_body(&params(&f, &messages));
-        assert_eq!(body["messages"][0]["content"][0]["type"], "thinking");
-    }
-
-    #[test]
-    fn the_signature_field_of_the_api_and_the_old_name_both_fill_the_block() {
-        let mut r = Reducer::new();
-        let (tx, _rx) = mpsc::unbounded_channel();
-        for data in [
-            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}"#,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}"#,
-            r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-real"}}"#,
-        ] {
-            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
-        }
-        let out = r.finish();
-        assert_eq!(out.provider_state.expect("thinking kept")[0]["signature"], "sig-real");
-    }
-
-    #[test]
-    fn an_empty_thinking_block_is_never_kept() {
-        // A redacted block (tool use): its start arrives, but no thinking and no signature follow.
-        let mut r = Reducer::new();
-        let (tx, _rx) = mpsc::unbounded_channel();
-        for data in [
-            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}"#,
-            r#"{"type":"content_block_start","index":1,"content_block":{"type":"text"}}"#,
-            r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hi"}}"#,
-        ] {
-            r.feed(&SseEvent { event: None, data: data.into() }, &tx);
-        }
-        let out = r.finish();
-        assert_eq!(out.text, "Hi");
-        assert!(out.provider_state.is_none(), "an empty block cannot be replayed: the API refuses it");
-    }
-
-    #[test]
-    fn the_body_skips_thinking_blocks_the_api_would_refuse() {
-        let f = fx();
-        let state = json!([
-            {"type": "thinking", "thinking": "", "signature": "sig"},
-            {"type": "thinking", "thinking": "hm", "signature": ""},
-            {"type": "redacted_thinking", "data": "red"},
-            {"type": "thinking", "thinking": "hm", "signature": "sig"},
-        ]);
-        let messages = vec![Message { provider_state: Some(state), ..Message::assistant("answer", vec![]) }];
-        let body = build_body(&params(&f, &messages));
-        let blocks = body["messages"][0]["content"].as_array().unwrap();
-        assert_eq!(blocks.len(), 3, "{blocks:?}");
-        assert_eq!(blocks[0]["type"], "redacted_thinking");
-        assert_eq!((blocks[1]["type"].as_str(), blocks[1]["signature"].as_str()), (Some("thinking"), Some("sig")));
-        assert_eq!(blocks[2]["type"], "text");
-    }
-
-    #[test]
-    fn an_image_is_a_base64_block_before_the_text() {
-        let f = fx();
-        let messages = vec![super::super::message_with_image("what does it say"), super::super::message_with_image(""), Message::user("")];
-        let body = build_body(&params(&f, &messages));
-        assert_eq!(
-            body["messages"],
-            json!([
-                {"role": "user", "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQIDBA=="}},
-                    {"type": "text", "text": "what does it say"}
-                ]},
-                {"role": "user", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQIDBA=="}}]},
-                {"role": "user", "content": [{"type": "text", "text": ""}]}
-            ]),
-            "no empty text block next to an image"
-        );
-    }
-}
+#[path = "anthropic_tests.rs"]
+mod tests;

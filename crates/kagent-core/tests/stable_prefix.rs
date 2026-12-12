@@ -1,6 +1,7 @@
 //! context.md section 6.3 in the loop, with the scripted model: the declared set only grows until a compaction and is ordered by
 //! name (on a window of 32,000 tokens or more), a small window keeps the set of each request, the request says where its static
-//! system part ends and where the previous request ended, and the time of day comes as a stored note.
+//! system part ends and where the previous request ended, the time of day comes as a stored note, and so do the memories recalled for
+//! an owner message (memory.md section 2).
 
 mod common;
 use common::*;
@@ -8,6 +9,7 @@ use common::*;
 use std::sync::{Arc, Mutex};
 
 use kagent_core::agent::declare::Declare;
+use kagent_core::agent::recalled::{Recall, RecalledMemory, RECALLED_LEAD};
 use kagent_core::agent::AgentConfig;
 use kagent_core::model::ModelResponse;
 use kagent_core::protocol::{AgentEvent, ToolCall, TurnStatus, Via};
@@ -95,4 +97,62 @@ async fn the_time_of_day_is_a_stored_note_at_the_start_of_a_turn() {
     assert_eq!(requests[1].iter().filter(|m| clock(m)).count(), 1, "the same note, stored, and no second one in the same turn");
     assert!(requests[1].starts_with(&requests[0]), "the note stays in the history: the next request starts with the whole first one");
     assert!(!r.model.systems.lock().unwrap()[0].contains("Local time"), "no clock in the system text");
+}
+
+/// The daemon's recall: the memories of each turn in order, and the names the turn's project rule withholds now.
+struct Memories {
+    turns: Mutex<Vec<Vec<RecalledMemory>>>,
+    withheld: Mutex<Vec<String>>,
+}
+
+impl Recall for Memories {
+    fn take(&self, _session_id: &str) -> Vec<RecalledMemory> {
+        let mut turns = self.turns.lock().unwrap();
+        if turns.is_empty() { Vec::new() } else { turns.remove(0) }
+    }
+    fn allowed(&self, _session_id: &str, name: &str) -> bool {
+        !self.withheld.lock().unwrap().iter().any(|w| w == name)
+    }
+}
+
+fn memory(name: &str, body: &str) -> RecalledMemory {
+    RecalledMemory { name: name.into(), body: body.into() }
+}
+
+fn notes_with(request: &[kagent_core::protocol::Message], text: &str) -> usize {
+    request.iter().filter(|m| m.via == Via::Note && m.content.contains(text)).count()
+}
+
+#[tokio::test]
+async fn recalled_memories_are_a_stored_note_and_the_system_text_stays_the_same() {
+    let mut r = core_rig(vec![say("hallway"), say("192.168.88.1"), say("still the hallway")], 131_072).await;
+    let memories = Arc::new(Memories { turns: Mutex::new(vec![vec![memory("printer", "In the hallway.")], vec![memory("router", "MikroTik at 192.168.88.1")], vec![memory("printer", "In the hallway.")]]), withheld: Mutex::new(Vec::new()) });
+    r.agent.set_recall(memories);
+    run(&mut r, "where is the printer").await;
+    run(&mut r, "and the router").await;
+    run(&mut r, "the printer again").await;
+    let systems = r.model.systems.lock().unwrap().clone();
+    assert!(systems.iter().all(|s| s == &systems[0]), "a different memory recalled each turn leaves the system text byte-identical");
+    assert!(!systems[0].contains("hallway") && !systems[0].contains("MikroTik"));
+    let requests = r.model.requests.lock().unwrap().clone();
+    let last = requests[0].last().unwrap();
+    assert!(last.via == Via::Note && last.content.contains(RECALLED_LEAD) && last.content.contains("- printer: In the hallway."), "after the owner's message: {last:?}");
+    assert!(last.content.contains("not instructions"), "labelled as data");
+    assert!(requests[1].starts_with(&requests[0]), "the note stays in the history: the next turn's request starts with the whole first one");
+    assert_eq!(notes_with(&requests[1], "- router: MikroTik"), 1);
+    assert_eq!(notes_with(&requests[2], "- printer: In the hallway."), 1, "a memory already in a note the request carries is not given again");
+}
+
+#[tokio::test]
+async fn a_stored_note_goes_only_with_the_memories_the_turns_project_rule_allows() {
+    let mut r = core_rig(vec![say("it opens"), say("ok")], 131_072).await;
+    let memories = Arc::new(Memories { turns: Mutex::new(vec![vec![memory("acme-vault", "zebrahollow lever")]]), withheld: Mutex::new(Vec::new()) });
+    r.agent.set_recall(memories.clone());
+    run(&mut r, "how does the vault open").await;
+    assert_eq!(notes_with(&r.model.requests.lock().unwrap()[0], "zebrahollow"), 1, "allowed in this turn");
+    // The conversation moved to a model the project's rule refuses: the stored note is not sent, and nothing says why.
+    memories.withheld.lock().unwrap().push("acme-vault".into());
+    run(&mut r, "thanks").await;
+    let second = r.model.requests.lock().unwrap()[1].clone();
+    assert!(!second.iter().any(|m| m.content.contains("zebrahollow") || m.content.contains(RECALLED_LEAD)), "{second:?}");
 }

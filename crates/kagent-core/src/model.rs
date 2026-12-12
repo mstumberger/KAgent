@@ -146,6 +146,14 @@ pub struct ModelResponse {
     pub provider_state: Option<Value>,
 }
 
+/// What a model's provider allows the loop to do with the earlier messages of a conversation (context.md section 6.6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HistoryRules {
+    /// The provider binds replayed reasoning to everything before it (Anthropic's history-editing check): the loop makes no edit of
+    /// an earlier message it can avoid (no shortened old payloads, no image turned into its description).
+    pub append_only: bool,
+}
+
 #[async_trait]
 pub trait ModelClient: Send + Sync {
     async fn complete(
@@ -154,6 +162,11 @@ pub trait ModelClient: Send + Sync {
         deltas: mpsc::UnboundedSender<ModelDelta>,
         cancel: CancellationToken,
     ) -> anyhow::Result<ModelResponse>;
+
+    /// The rules of `model_ref`'s provider for the history. Default: none (every edit of context.md section 4 is made).
+    fn history_rules(&self, _model_ref: &str) -> HistoryRules {
+        HistoryRules::default()
+    }
 }
 
 #[cfg(test)]

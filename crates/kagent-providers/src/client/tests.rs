@@ -372,3 +372,22 @@ async fn an_unlocked_free_model_that_answers_403_is_locked_again_and_another_fai
         assert_eq!(d.free_answered, Some(!locked_after), "{answer}");
     }
 }
+
+#[test]
+fn only_a_checking_model_of_anthropics_own_api_takes_no_edit_of_the_history() {
+    // context.md section 6.6: the history-editing check runs on Anthropic's API for the models the documentation names (from
+    // documentation, not recorded); DeepSeek's anthropic endpoint and a local model keep every edit of context.md section 4.
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_with_ollama(dir.path());
+    store.add_from_template("anthropic", None, None, Some("sk-ant-test-0000".into()), Default::default(), None).unwrap();
+    let deepseek = store.add_from_template("deepseek", None, None, Some("sk-test-0000".into()), Default::default(), None).unwrap().id;
+    let row = |id: &str| crate::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
+    store.update("anthropic", |p| p.models.extend([row("claude-fable-5-2"), row("claude-opus-4-8")])).unwrap();
+    let client = ProvidersClient::new(store.clone());
+    assert!(client.history_rules("anthropic::claude-fable-5-2").append_only);
+    assert!(!client.history_rules("anthropic::claude-opus-4-8").append_only, "a model without the check");
+    assert!(!client.history_rules("ollama::m").append_only);
+    assert!(!client.history_rules("nobody::x").append_only, "a reference that does not resolve");
+    store.update(&deepseek, |p| p.models.push(row("claude-fable-5-2"))).unwrap();
+    assert!(!client.history_rules(&format!("{deepseek}::claude-fable-5-2")).append_only, "the same id on DeepSeek's endpoint keeps today's behaviour");
+}

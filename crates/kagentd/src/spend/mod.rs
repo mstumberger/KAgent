@@ -38,6 +38,12 @@ impl Spend for Guard {
         }
     }
 
+    /// A price greater than zero in any currency (the guard's or not): such a model has the paid compaction line (compaction.md
+    /// section 1). A local model or one with no price: false.
+    fn paid(&self, model_ref: &str) -> bool {
+        matches!(self.providers.token_price(model_ref), ModelPrice::Priced { price, .. } if price.input > 0)
+    }
+
     fn spent(&self, conversation: &str) -> Spent {
         let currency = self.settings.read().unwrap().spend_config().currency;
         let now = self.usage.now_local();

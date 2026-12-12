@@ -42,6 +42,8 @@ pub enum NoteKind {
     Clash,
     /// The time of day (context.md section 6.3): the system prompt holds only the date, so its start stays the same.
     Clock,
+    /// The files the work still names, read again right after a summary (compaction.md section 9).
+    Restore,
 }
 
 impl NoteKind {
@@ -89,7 +91,7 @@ impl Notes {
     pub fn push(&self, session: &str, kind: NoteKind, key: &str, text: String) {
         let mut all = self.sessions.lock().unwrap();
         let s = all.entry(session.to_string()).or_default();
-        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task | NoteKind::Clash | NoteKind::Clock) {
+        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task | NoteKind::Clash | NoteKind::Clock | NoteKind::Restore) {
             s.pending.retain(|n| !(n.kind == kind && n.key == key));
         }
         let queued_at = s.request;

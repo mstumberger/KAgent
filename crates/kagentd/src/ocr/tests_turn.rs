@@ -44,7 +44,7 @@ impl ModelClient for BodyModel {
             };
         }
         let mut seen = self.0.lock().unwrap();
-        let anthropic = anthropic::build_body(&anthropic::BodyParams { model_id: "m", system: &r.system, messages: &r.messages, tools: &r.tools, options: &options, config: &config, caching: kagent_providers::config::Caching::Auto, layout: r.layout }).to_string();
+        let anthropic = anthropic::build_body(&anthropic::BodyParams { model_id: "m", system: &r.system, messages: &r.messages, tools: &r.tools, options: &options, config: &config, caching: kagent_providers::config::Caching::Auto, layout: r.layout, anthropic_api: false }).to_string();
         seen.bodies.extend([body!(openai_chat), body!(openai_responses), anthropic, body!(gemini), body!(ollama)]);
         seen.models.push(r.model_ref.clone());
         Ok(ModelResponse { text: "ok".into(), ..Default::default() })

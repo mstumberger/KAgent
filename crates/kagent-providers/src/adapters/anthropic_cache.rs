@@ -217,7 +217,7 @@ mod tests {
         fn body(caching: Caching, layout: RequestLayout, messages: &[Message]) -> Value {
             let tools = vec![ToolSpec { name: "sys".into(), description: "d".into(), input_schema: json!({"type": "object"}) }];
             let (options, config) = (ModelOptions::default(), ModelConfig::default());
-            build_body(&BodyParams { model_id: "claude-x", system: "STATIC\nSESSION\n", messages, tools: &tools, options: &options, config: &config, caching, layout })
+            build_body(&BodyParams { model_id: "claude-x", system: "STATIC\nSESSION\n", messages, tools: &tools, options: &options, config: &config, caching, layout, anthropic_api: false })
         }
 
         // The shapes below are from documentation, not recorded (plans/facts-anthropic-caching.md).
@@ -279,7 +279,7 @@ mod tests {
             b.insert("type".into(), json!("object"));
             let spec = |schema: serde_json::Map<String, Value>| vec![ToolSpec { name: "read".into(), description: "d".into(), input_schema: Value::Object(schema) }];
             let (options, config, messages) = (ModelOptions::default(), ModelConfig::default(), vec![Message::user("hi")]);
-            let render = |tools: &[ToolSpec]| build_body(&BodyParams { model_id: "m", system: "s", messages: &messages, tools, options: &options, config: &config, caching: Caching::Anthropic, layout: RequestLayout::default() })["tools"].to_string();
+            let render = |tools: &[ToolSpec]| build_body(&BodyParams { model_id: "m", system: "s", messages: &messages, tools, options: &options, config: &config, caching: Caching::Anthropic, layout: RequestLayout::default(), anthropic_api: false })["tools"].to_string();
             assert_eq!(render(&spec(a)), render(&spec(b)));
         }
     }
