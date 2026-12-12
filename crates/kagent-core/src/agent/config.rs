@@ -30,7 +30,12 @@ pub struct TurnOpts {
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
     pub model_ref: String,
+    /// The static part of the system prompt (block 1 of context.md section 6.2): the same for every request while the settings,
+    /// the model and the enabled tools stay. No clock, nothing of one conversation.
     pub system_prompt: String,
+    /// The session's part of the system prompt (block 2): the date, the skills index, the memory block. The loop appends the
+    /// folder's block, a job's block, a skill's block and the plan blocks to it.
+    pub session_prompt: String,
     pub max_iterations: usize,
     pub options: ModelOptions,
     pub privilege: PrivilegeMethod,

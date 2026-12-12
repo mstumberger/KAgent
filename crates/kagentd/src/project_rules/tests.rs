@@ -89,7 +89,7 @@ pub(crate) async fn rig(chat: &str, rule: serde_json::Value) -> Rig {
 /// An agent over the provider client of `providers` (with `http`), chat model `chat`, the rules of `settings` installed.
 pub(crate) fn agent_over(dir: &std::path::Path, chat: &str, providers: &Arc<ProviderStore>, settings: &Arc<RwLock<Settings>>, http: reqwest::Client) -> Arc<Agent> {
     let (events, _) = broadcast::channel(256);
-    let cfg = AgentConfig { model_ref: chat.into(), system_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: chat.into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

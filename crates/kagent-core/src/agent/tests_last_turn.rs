@@ -57,7 +57,7 @@ async fn rig(steps: Vec<Step>) -> Rig {
     let store = SessionStore::new(dir.path()).unwrap();
     let session = store.create("t").await.unwrap().id;
     let (etx, erx) = broadcast::channel(256);
-    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: String::new(), max_iterations: 8, options: Default::default(), privilege: crate::tool::PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 8, options: Default::default(), privilege: crate::tool::PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let model = Arc::new(Fake(std::sync::Mutex::new(steps), Default::default()));
     let agent = Agent::new(AgentDeps {
         services: None,

@@ -83,6 +83,7 @@ pub async fn summarize_counted(model: Arc<dyn ModelClient>, model_ref: &str, tex
         messages: vec![Message::user(format!("Conversation starts with:\n{}", truncate_str(text, 600)))],
         tools: vec![],
         options: ModelOptions { max_output_tokens: Some(24), keep_alive: Some("30s".into()), ..Default::default() },
+        layout: Default::default(),
     };
     let (tx, _rx) = mpsc::unbounded_channel();
     let r = tokio::time::timeout(std::time::Duration::from_secs(20), model.complete(req, tx, CancellationToken::new())).await.ok()?.ok()?;

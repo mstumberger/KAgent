@@ -107,7 +107,7 @@ impl UsageHub {
 
     /// An answer that ended well: counted, and `usageChanged` when it is time.
     pub fn count_at(&self, at: DateTime<Local>, provider: &str, model: &str, source: CallSource, usage: &Usage) {
-        if let Err(e) = self.counters.record(at, provider, model, source.as_str(), usage.input_tokens, usage.output_tokens, usage.cost) {
+        if let Err(e) = self.counters.record_cached(at, provider, model, source.as_str(), (usage.input_tokens, usage.output_tokens), store::Cache { read: usage.cache_read_tokens, write: usage.cache_write_tokens }, usage.cost) {
             tracing::warn!("usage not counted: {e:#}");
             return;
         }

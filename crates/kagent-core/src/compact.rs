@@ -213,6 +213,7 @@ pub fn summary_request(model_ref: &str, old_summary: Option<&str>, messages: &[M
         messages: summary_messages(old_summary, messages),
         tools: vec![],
         options: ModelOptions { max_output_tokens: Some(SUMMARY_OUTPUT_TOKENS), keep_alive: Some("30s".into()), ..Default::default() },
+        layout: Default::default(),
     }
 }
 

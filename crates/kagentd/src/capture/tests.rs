@@ -113,6 +113,7 @@ pub async fn rig_with(local: bool, script: Vec<ModelResponse>) -> Rig {
         config: Arc::new(|_| AgentConfig {
             model_ref: "p::m".into(),
             system_prompt: String::new(),
+            session_prompt: String::new(),
             max_iterations: 6,
             options: Default::default(),
             privilege: Default::default(),

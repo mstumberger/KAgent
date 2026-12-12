@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::capabilities::{CapabilitiesPatch, Medium};
+pub use crate::caching::Caching;
 
 /// The three provider API shapes KAgent speaks (same names as ZCode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -141,6 +142,9 @@ pub struct ProviderEntry {
     pub models_fetched_at: Option<String>,
     #[serde(default)]
     pub last_error: String,
+    /// How the provider's prompt cache is used (context.md section 6.1); absent: by the provider (`ProviderEntry::caching`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caching: Option<Caching>,
 }
 
 fn default_true() -> bool {

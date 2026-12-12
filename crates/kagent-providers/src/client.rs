@@ -120,6 +120,8 @@ impl ProvidersClient {
                     tools: &req.tools,
                     options: &req.options,
                     config: &resolved.config,
+                    caching: resolved.provider.caching(),
+                    layout: req.layout,
                 });
                 (body, Adapter::Anthropic(anthropic::Reducer::new()))
             }

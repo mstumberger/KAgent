@@ -10,7 +10,7 @@ use crate::config::ApiConfig;
 pub(super) const KEY: &str = "sk-or-v1-FAKE-KEY-0123456789";
 
 pub(super) fn provider(base: &str) -> ProviderEntry {
-    ProviderEntry { id: "openrouter".into(), name: "OpenRouter".into(), template_id: "openrouter".into(), enabled: true, api: ApiConfig { base_url: base.into(), ..Default::default() }, api_key: KEY.into(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new() }
+    ProviderEntry { id: "openrouter".into(), name: "OpenRouter".into(), template_id: "openrouter".into(), enabled: true, api: ApiConfig { base_url: base.into(), ..Default::default() }, api_key: KEY.into(), api_key_ref: None, models: vec![], models_fetched_at: None, last_error: String::new(), caching: None }
 }
 
 pub(super) fn answer() -> String {

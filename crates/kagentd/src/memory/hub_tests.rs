@@ -115,6 +115,7 @@ async fn the_config_source_is_asked_with_the_message_of_the_turn() {
         let (block, rule) = memory.prompt_parts(&MemorySection::default(), &turn.user_text, 0, true);
         AgentConfig {
             system_prompt: format!("{block}{}", if rule { MEMORY_RULE } else { "" }),
+            session_prompt: String::new(),
             model_ref: "p::m".into(),
             max_iterations: 4,
             options: Default::default(),

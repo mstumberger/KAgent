@@ -62,6 +62,7 @@ async fn ollama_tool_round_trip() {
                     input_schema: json!({"type": "object", "properties": {}}),
                 }],
                 options: ModelOptions::default(),
+                layout: Default::default(),
             },
             tx,
             CancellationToken::new(),

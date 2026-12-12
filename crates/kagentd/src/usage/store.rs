@@ -61,6 +61,13 @@ pub struct ModelTotals {
     pub month: Totals,
 }
 
+/// The parts of a prompt the provider read from and wrote to its cache, in tokens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cache {
+    pub read: u64,
+    pub write: u64,
+}
+
 /// One day of one account, model and source (`Counters::days`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DayRow {
@@ -72,6 +79,8 @@ pub struct DayRow {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cost_usd: Option<f64>,
+    /// The part of `input_tokens` read from and written to the provider's cache.
+    pub cache: Cache,
 }
 
 pub struct Counters {
@@ -101,6 +110,10 @@ impl Counters {
         if !has("cost_micro")? {
             conn.execute_batch("ALTER TABLE usage ADD COLUMN cost_micro INTEGER NOT NULL DEFAULT 0; ALTER TABLE usage ADD COLUMN costed INTEGER NOT NULL DEFAULT 0;")?;
         }
+        // The parts of the prompt read from and written to the provider's cache (context.md section 6.4): old rows keep 0.
+        if !has("cache_read_tokens")? {
+            conn.execute_batch("ALTER TABLE usage ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0; ALTER TABLE usage ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;")?;
+        }
         super::media_spend::init(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -108,15 +121,21 @@ impl Counters {
     /// One answered request: added to the minute, the day and the month of `at`.
     /// `cost`: what the answer said it cost in US dollars, if it said (kept in millionths of a dollar); `None` adds nothing.
     pub fn record(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, input: u64, output: u64, cost: Option<f64>) -> anyhow::Result<()> {
+        self.record_cached(at, provider, model, source, (input, output), Cache::default(), cost)
+    }
+
+    /// `record` with the parts of `input` the provider read from and wrote to its prompt cache.
+    pub fn record_cached(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, (input, output): (u64, u64), cache: Cache, cost: Option<f64>) -> anyhow::Result<()> {
         let mut c = self.conn.lock().unwrap();
         let tx = c.transaction()?;
         let (micro, costed) = cost.filter(|c| c.is_finite() && *c >= 0.0).map_or((0i64, 0i64), |c| ((c * 1_000_000.0).round() as i64, 1));
         for w in [Window::Minute, Window::Day, Window::Month] {
             tx.execute(
-                "INSERT INTO usage(win,start,provider,model,source,requests,input_tokens,output_tokens,cost_micro,costed) VALUES(?1,?2,?3,?4,?5,1,?6,?7,?8,?9)
+                "INSERT INTO usage(win,start,provider,model,source,requests,input_tokens,output_tokens,cost_micro,costed,cache_read_tokens,cache_write_tokens) VALUES(?1,?2,?3,?4,?5,1,?6,?7,?8,?9,?10,?11)
                  ON CONFLICT(win,start,provider,model,source) DO UPDATE SET requests=requests+1, input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens,
-                   cost_micro=cost_micro+excluded.cost_micro, costed=costed+excluded.costed",
-                params![w.name(), w.key(at), provider, model, source, input as i64, output as i64, micro, costed],
+                   cost_micro=cost_micro+excluded.cost_micro, costed=costed+excluded.costed,
+                   cache_read_tokens=cache_read_tokens+excluded.cache_read_tokens, cache_write_tokens=cache_write_tokens+excluded.cache_write_tokens",
+                params![w.name(), w.key(at), provider, model, source, input as i64, output as i64, micro, costed, cache.read as i64, cache.write as i64],
             )?;
         }
         tx.commit()?;
@@ -167,7 +186,7 @@ impl Counters {
     pub fn days(&self, from: &str, to: &str) -> Vec<DayRow> {
         let c = self.conn.lock().unwrap();
         let Ok(mut st) = c.prepare(
-            "SELECT start, provider, model, source, requests, input_tokens, output_tokens, cost_micro, costed FROM usage
+            "SELECT start, provider, model, source, requests, input_tokens, output_tokens, cost_micro, costed, cache_read_tokens, cache_write_tokens FROM usage
              WHERE win='day' AND start>=?1 AND start<=?2 AND provider NOT LIKE 'voice:%' ORDER BY start, provider, model, source",
         ) else {
             return Vec::new();
@@ -182,6 +201,7 @@ impl Counters {
                 input_tokens: r.get::<_, i64>(5)? as u64,
                 output_tokens: r.get::<_, i64>(6)? as u64,
                 cost_usd: dollars(r.get(7)?, r.get(8)?),
+                cache: Cache { read: r.get::<_, i64>(9)? as u64, write: r.get::<_, i64>(10)? as u64 },
             })
         });
         rows.map(|rows| rows.flatten().collect()).unwrap_or_default()

@@ -38,6 +38,8 @@ pub struct ScriptedModel {
     pub sources: Arc<Mutex<Vec<kagent_core::model::CallSource>>>,
     /// The project each request was made for (`CALL_PROJECT`, routes.md section 12.3).
     pub projects: Arc<Mutex<Vec<Option<String>>>>,
+    /// The layout of every request (context.md section 6.2), in order.
+    pub layouts: Arc<Mutex<Vec<kagent_core::model::RequestLayout>>>,
 }
 
 impl ScriptedModel {
@@ -56,6 +58,7 @@ impl ScriptedModel {
             declared: Arc::new(Mutex::new(Vec::new())),
             sources: Arc::new(Mutex::new(Vec::new())),
             projects: Arc::new(Mutex::new(Vec::new())),
+            layouts: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -75,6 +78,7 @@ impl ModelClient for ScriptedModel {
         self.levels.lock().unwrap().push(request.options.reasoning_level.clone());
         self.sources.lock().unwrap().push(kagent_core::model::current_source());
         self.projects.lock().unwrap().push(kagent_core::model::current_project());
+        self.layouts.lock().unwrap().push(request.layout);
         let reply = self.queue.lock().unwrap().remove(0).map_err(anyhow::Error::msg)?;
         let _ = deltas.send(ModelDelta::Text(request.system.clone()));
         Ok(reply)
@@ -144,6 +148,7 @@ pub fn config() -> AgentConfig {
     AgentConfig {
         model_ref: "fake::test".into(),
         system_prompt: String::new(),
+        session_prompt: String::new(),
         max_iterations: 8,
         options: Default::default(),
         privilege: kagent_core::tool::PrivilegeMethod::None,
@@ -168,7 +173,16 @@ pub async fn rig_search(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: Age
     rig_full(model, spans, cfg, true).await
 }
 
+/// The rig with `tool_search` and read-only probes of these names too (a name of a real tool falls in that tool's group).
+pub async fn rig_search_with(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig, extra: &[&'static str]) -> Rig {
+    rig_tools(model, spans, cfg, true, extra).await
+}
+
 async fn rig_full(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig, search: bool) -> Rig {
+    rig_tools(model, spans, cfg, search, &[]).await
+}
+
+async fn rig_tools(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig, search: bool, extra: &[&'static str]) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path()).unwrap();
     let meta = store.create("t").await.unwrap();
@@ -177,6 +191,9 @@ async fn rig_full(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConf
     tools.register(Arc::new(ProbeTool::ro("probe_a", &spans)));
     tools.register(Arc::new(ProbeTool::ro("probe_b", &spans)));
     tools.register(Arc::new(ProbeTool::mut_("probe_c", &spans)));
+    for name in extra {
+        tools.register(Arc::new(ProbeTool::ro(name, &spans)));
+    }
     let access = kagent_core::tools::discover::SearchAccess::default();
     if search {
         access.register(&mut tools);

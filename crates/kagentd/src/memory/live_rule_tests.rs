@@ -37,7 +37,7 @@ async fn the_live_model_and_an_outside_agent_get_no_ruled_memory_even_after_an_a
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)),
         store: SessionStore::new(r._dir.path().join("sessions")).unwrap(),
         events,
-        config: Arc::new(|_| AgentConfig { model_ref: LOCAL.into(), system_prompt: String::new(), max_iterations: 2, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }),
+        config: Arc::new(|_| AgentConfig { model_ref: LOCAL.into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 2, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }),
         on_rules_changed: None,
     });
     // The session's last pipeline turn used the local model only: its scope lets the memory in.

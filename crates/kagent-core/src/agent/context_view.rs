@@ -29,7 +29,11 @@ pub struct ContextPart {
 #[serde(rename_all = "camelCase")]
 pub struct RequestTokens {
     pub input: u64,
+    /// The part of `input` read from the provider's prompt cache.
     pub cached: u64,
+    /// The part of `input` written to the provider's prompt cache (context.md section 6.4).
+    #[serde(default)]
+    pub written: u64,
     pub output: u64,
     pub reasoning: u64,
 }
@@ -156,7 +160,7 @@ impl ContextUsage {
             self.measured = true;
             split(&mut self.parts, self.used);
         }
-        self.last = Some(RequestTokens { input: usage.input_tokens, cached: usage.cache_read_tokens, output: usage.output_tokens, reasoning: usage.reasoning_tokens });
+        self.last = Some(RequestTokens { input: usage.input_tokens, cached: usage.cache_read_tokens, written: usage.cache_write_tokens, output: usage.output_tokens, reasoning: usage.reasoning_tokens });
         self.at = Utc::now();
     }
 }
@@ -196,6 +200,7 @@ impl Agent {
         self.apply_job(session_id, &mut config);
         self.chosen_model(&state, &mut config).await;
         let mut system = config.system_prompt;
+        system.push_str(&config.session_prompt);
         system.push_str(&self.project_block(&state).await);
         let (planning, approved) = self.current_plan(&state).await;
         if planning {
@@ -207,7 +212,7 @@ impl Agent {
         let hint = super::declare::hint_of(&state.messages.lock().await);
         let tools = self.request_tools(session_id, &hint, config.context_tokens);
         let (messages, head) = self.next_history(&state).await;
-        let request = ModelRequest { model_ref: config.model_ref, system, messages, tools, options: Default::default() };
+        let request = ModelRequest { model_ref: config.model_ref, system, messages, tools, options: Default::default(), layout: Default::default() };
         let mut view = self.context_of(session_id, &request, head, config.context_tokens);
         view.total = total;
         Ok(view)
@@ -276,14 +281,14 @@ mod tests {
 
     #[test]
     fn the_answer_replaces_the_estimate_with_the_providers_count() {
-        let request = ModelRequest { model_ref: "p::m".into(), system: "s".repeat(3_000), messages: vec![Message::user("hi")], tools: vec![], options: Default::default() };
+        let request = ModelRequest { model_ref: "p::m".into(), system: "s".repeat(3_000), messages: vec![Message::user("hi")], tools: vec![], options: Default::default(), layout: Default::default() };
         let mut view = ContextUsage::of_request("s1", &request, 0, 200_000, 160_000);
         assert_eq!((view.measured, view.used, view.window, view.compact_at, view.messages), (false, estimate(&[3_000, 0, 0, 18, 0, 0, 0]), 200_000, 160_000, 1));
         view.answered(&Usage { input_tokens: 820, cache_read_tokens: 800, output_tokens: 12, reasoning_tokens: 5, ..Default::default() });
         assert!(view.measured);
         assert_eq!(view.used, 820);
         assert_eq!(view.parts.iter().map(|p| p.tokens).sum::<u64>(), 820);
-        assert_eq!(view.last, Some(RequestTokens { input: 820, cached: 800, output: 12, reasoning: 5 }));
+        assert_eq!(view.last, Some(RequestTokens { input: 820, cached: 800, written: 0, output: 12, reasoning: 5 }));
         // A provider that counts nothing leaves the estimate.
         let mut quiet = ContextUsage::of_request("s1", &request, 0, 0, 0);
         let before = quiet.used;
