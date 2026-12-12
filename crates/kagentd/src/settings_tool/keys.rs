@@ -62,6 +62,9 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "coders",
     // mcp-client.md section 1: a server is a command that runs with the owner's rights; the agent can never add, change or switch one.
     "mcp",
+    // mcp-client.md section 10.2: the code graph starts a third-party program in every project; the agent can neither switch it on,
+    // point it at another checkout nor allow a project whose links leave it.
+    "codeGraph",
     // routes.md section 1: a route adds places where prompts are sent (and which credential pays); the owner changes it on the screen.
     "routing",
     // routes.md section 12.2: which providers may receive a project's content; the agent can never set, widen or remove a rule.
@@ -158,6 +161,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("vision", section::<crate::ocr::settings::VisionSection>(s, "vision")),
         ("training", section::<crate::training::settings::TrainingSection>(s, "training")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
+        ("codeGraph", section::<crate::code_graph::setup::CodeGraphSection>(s, crate::code_graph::setup::KEY)),
     ];
     for (key, v) in sections {
         m.insert(key.into(), v);

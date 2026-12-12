@@ -160,7 +160,27 @@ export const mcpApi = {
   signOut: (name: string) => api.post<McpView>(`${server(name)}/oauth/logout`),
   /** The master switch lives in the settings (`mcp.enabled`). */
   setMaster: (enabled: boolean) => api.put<unknown>("/api/settings", { mcp: { enabled } }),
+  /** The code graph (mcp-client.md section 10): its state, and its setting (`codeGraph`, the owner's only). */
+  codeGraph: () => api.get<CodeGraphView>("/api/code-graph"),
+  setCodeGraph: (patch: { enabled?: boolean; checkout?: string; allowLinks?: string[] }) => api.put<unknown>("/api/settings", { codeGraph: patch }),
 };
+
+/** One project of the code graph (mcp-client.md section 10.7). */
+export interface CodeGraphProject {
+  folder: string;
+  state: "indexed" | "running" | "not approved" | "declined" | "link outside" | "refused" | "failed";
+  note: string | null;
+}
+
+export interface CodeGraphView {
+  enabled: boolean;
+  checkout: string;
+  allowLinks: string[];
+  /** Where `uv` was found on the daemon's PATH; null: not found. */
+  uv: string | null;
+  checkoutError: string | null;
+  projects: CodeGraphProject[];
+}
 
 /** The lines of the form: `NAME=value`, one per line; a line that is not one is returned as the problem. */
 export function parseEnv(text: string): { env: Record<string, string>; problem: string } {

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import type { SectionProps } from "../registry";
 import { Confirm, EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
-import { mcpApi, type BulkWhich, type McpView, type NewRemote, type NewServer } from "../mcp/api";
+import { mcpApi, type BulkWhich, type CodeGraphView, type McpView, type NewRemote, type NewServer } from "../mcp/api";
+import CodeGraphCard from "../mcp/CodeGraphCard";
 import AddRemote from "../mcp/AddRemote";
 import AddServer from "../mcp/AddServer";
 import Paste from "../mcp/Paste";
@@ -16,6 +17,7 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export default function Mcp({ title, description }: SectionProps) {
   const { report } = useSettingPatch();
   const [view, setView] = useState<McpView | null>(null);
+  const [graph, setGraph] = useState<CodeGraphView | null>(null);
   const [loadError, setLoadError] = useState("");
   const [round, setRound] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -39,8 +41,21 @@ export default function Mcp({ title, description }: SectionProps) {
           if (open) setLoadError(why(e));
         },
       );
+    const readGraph = () =>
+      mcpApi.codeGraph().then(
+        (next) => {
+          if (open) setGraph(next);
+        },
+        () => {
+          // The card says nothing new; the servers' error line covers a daemon that does not answer.
+        },
+      );
     void read();
-    const timer = setInterval(() => void read(), 3000);
+    void readGraph();
+    const timer = setInterval(() => {
+      void read();
+      void readGraph();
+    }, 3000);
     return () => {
       open = false;
       clearInterval(timer);
@@ -179,6 +194,14 @@ export default function Mcp({ title, description }: SectionProps) {
           })}
         />
       ))}
+      <CodeGraphCard
+        view={graph}
+        busy={working}
+        onSave={(patch, done) => void act("Saving the code graph", async () => {
+          await mcpApi.setCodeGraph(patch);
+          return done;
+        })}
+      />
       {loadError && (
         <p className="mcp-error" role="alert">
           {loadError}

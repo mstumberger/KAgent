@@ -116,6 +116,7 @@ impl Agent {
         let meta = self.store.meta(session_id).await?;
         let messages = self.store.load_messages(session_id).await?;
         let planning = meta.planning;
+        self.folders.set(session_id, meta.project.clone());
         let state = Arc::new(SessionState::new(meta, messages));
         let state = self
             .sessions
@@ -146,6 +147,7 @@ impl Agent {
     }
 
     pub fn forget(&self, session_id: &str) {
+        self.folders.forget(session_id);
         if let Some(s) = self.sessions.lock().unwrap().remove(session_id) {
             if let Some(c) = s.running.lock().unwrap().take() {
                 c.cancel();

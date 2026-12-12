@@ -76,6 +76,10 @@ pub const TICKETS_RULE: &str = "- \"Add to the todo: ...\", \"add a ticket\" and
 /// The rule of web.md section 3.1, while `web_search` is offered: the chain refuses a fourth search in 10 seconds.
 pub const SEARCH_RULE: &str = "- Never send several web searches at once: they are not faster. Search once, read the results, search again only if they do not answer.\n";
 
+/// The rule of mcp-client.md section 10.6, in block 2 while the code graph's group is offered to the conversation's project.
+pub const CODE_GRAPH_RULE: &str = "- Ask the code graph (`mcp__code-graph__get_minimal_context`, `mcp__code-graph__query_graph`) who calls, imports or tests \
+something, or which files a task needs, before reading files.\n";
+
 /// What the owner did not ask (agent-loop.md section H): the loop refuses the calls these two sentences say it refuses.
 pub const UNASKED_RULE: &str = "- A bare acknowledgement ('Ok.', 'thanks') of what you said is not a request: a call that follows only it is refused \
 unless it answers your question. A vague question ('what's going on?') right after a failed call is about that failure: explain it; \

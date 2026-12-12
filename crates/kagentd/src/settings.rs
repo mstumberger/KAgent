@@ -309,6 +309,13 @@ impl Settings {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
         }
         next.validate_sections().map_err(|e| e.to_string())?;
+        // The code graph is switched on only with a checkout that holds its server (mcp-client.md section 10.2).
+        if patch.get(crate::code_graph::setup::KEY).is_some() {
+            let cg = next.section::<crate::code_graph::setup::CodeGraphSection>(crate::code_graph::setup::KEY).map_err(|e| e.to_string())?;
+            if cg.enabled {
+                crate::code_graph::setup::check_checkout(&cg.checkout).map_err(|e| format!("invalid settings: codeGraph.checkout: {e}"))?;
+            }
+        }
         // The model settings that name a route name one that exists, of the right job (routes.md section 1): only when this change touches them.
         if ["routing", "chatModel", "fallbackModel", "fastModel", "visionModel", "liveModel"].iter().any(|k| patch.get(k).is_some()) {
             crate::routes::settings::check_refs(&next).map_err(|e| format!("invalid settings: {e}"))?;
@@ -374,6 +381,7 @@ impl Settings {
         self.section::<crate::ocr::settings::VisionSection>("vision")?.validate()?;
         self.section::<crate::training::settings::TrainingSection>("training")?.validate()?;
         self.section::<crate::project_rules::ProjectRulesSection>(crate::project_rules::KEY)?.validate()?;
+        self.section::<crate::code_graph::setup::CodeGraphSection>(crate::code_graph::setup::KEY)?.validate()?;
         self.section::<crate::routes::RoutingSection>("routing")?.validate()
     }
 

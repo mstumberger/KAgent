@@ -410,6 +410,11 @@ pub trait ToolSource: Send + Sync {
     fn tools(&self) -> Vec<Arc<dyn Tool>>;
     /// Whether the tool may be offered and run now. A tool that is not enabled is refused at execution too.
     fn enabled(&self, name: &str) -> bool;
+    /// Whether the tool is offered to (and may run in) a session in folder `project` (`None`: no folder); `unattended`: a task, a
+    /// workflow worker or a subagent. Asked at every request and again when a call runs. Default: everywhere `enabled` says.
+    fn offered_in(&self, _name: &str, _project: Option<&str>, _unattended: bool) -> bool {
+        true
+    }
     /// The kill switch: end whatever the source runs.
     async fn stop_all(&self);
 }
