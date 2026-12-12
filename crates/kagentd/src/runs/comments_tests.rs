@@ -116,7 +116,7 @@ async fn with_no_running_worker_the_note_waits_in_the_mailbox_and_the_routes_ref
 #[tokio::test]
 async fn a_running_subagent_implementer_is_told_with_a_receipt() {
     let (agent, parent, _d) = agent(Arc::new(Hang)).await;
-    let child = agent.start_child(ChildRequest { parent: parent.clone(), description: "implement".into(), prompt: "go".into(), profile: Profile::general(), model: None, worker: false, no_digest: false }).await.unwrap();
+    let child = agent.start_child(ChildRequest { parent: parent.clone(), description: "implement".into(), prompt: "go".into(), profile: Profile::general(), model: None, worker: false, no_digest: false, strong: None }).await.unwrap();
     let mut run = sample("/p", RunState::Working, vec![task("T1", &[], TaskState::Implementing)]);
     // The latest implementer is the one told; a reviewer after it is not.
     run.tasks[0].workers.push(worker("implementer", &child.id));

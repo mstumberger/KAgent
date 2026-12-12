@@ -338,6 +338,7 @@ request the loop drains it and stores what it drained as ONE message: role `user
 | `todo` | the loop counts tool calls since the last `todo_write` of the session | `Your todo list has <n> open items: <first 5>. Update it with todo_write.` after 8 calls with items open | 10 calls |
 | `brain` | the first request after the model of the session changed | `The Brain is now <model id>.` | 0 |
 | `clash` | a call of a parent that names a file a running child of that session touched (`Agent::live_start`, `children::clash`; context.md section 5) | `A running subagent "<title>" (agent <id>) touched <path> too: its version may replace yours, or yours its. Wait for it with agent_wait, or stop it with agent_stop, before you read or change that file again.` | per path, 10 requests |
+| `silent` | `Agent::check_silent_children(now)`, every 30 s in the daemon: a running subagent (not a coder run, not a workflow worker) with no model request and no tool call for `agents.silentMinutes` (`agents.md` section 2a) | `Subagent "<title>" (agent <id>) has done nothing for N minutes: wait for it with agent_wait, tell it something with agent_tell, or stop it with agent_stop.` (to the parent) | one per child per silence; activity of the child ends the silence |
 | `clock` | the loop, at the first request of each turn (not twice in one minute) and again 15 minutes after the last one of the session; on only in the daemon (`Agent::set_clock_notes`), context.md section 6.3 | `Local time now: 14:32 (UTC+01:00).` (the date is in the system prompt's session part) | 15 minutes within a turn |
 
 `file` checks happen at a turn's first request ("when a turn resumes") and at every other
@@ -644,11 +645,18 @@ delivers it at the first request of the next turn.
 | Field | Rendered as | Needed |
 |---|---|---|
 | `goal` | `Goal: <one paragraph>` | yes |
+| `out_of_scope` | `Out of scope (what the neighbouring jobs own):` lines | no (then the section is left out) |
+| `read_first` | `Read first (these files, nothing beyond unless they point you there):` lines | no (then left out) |
 | `known` | `What is already known:` lines `- <fact> (source: <where>)`; no source: `(source: not stated)` | no (then "nothing stated") |
 | `done_when` | `What done means (each line is checkable):` lines | **yes** |
+| `checks` | `Checks (the exact commands, and the counts that must pass):` lines | **yes for a building job** (`needs_checks`), else no (then left out) |
 | `constraints` | `Constraints (what must not be touched, what needs the owner):` lines | no (then "none stated") |
 | `returns` | `What to return:` the fixed shape below, or the role's own format (a plan, a verdict) | yes (set by the caller) |
 | `budget` | `Budget: at most <n> tool calls, about <m> minutes` | no (then the profile's limits) |
+
+The order is the owner's (`~/.claude/ORCHESTRATION.md`, plan T8): Goal, Out of scope, Read first, Done when, Checks, Constraints,
+Return, Budget; "What is already known" (KAgent's own) stands after Read first. The three new sections are left out when empty, so the
+brief of a workflow worker and of a coder run reads as before (they do not fill them).
 
 and ends with "You know nothing else about this project: read what you need." The fixed shape of "What to return":
 
@@ -660,10 +668,27 @@ Not verified: what you did not check
 Open questions: what the owner or the agent that started you must decide, or none
 ```
 
+`agent_run` asks for the subagent shape (`Returns::Subagent`), the four parts above and "Decisions taken" between Not verified and
+Open questions:
+
+```
+End your final answer with these five parts, each starting a line with its label:
+Result: what you found or did
+Verified: what you checked and how (the command and what it printed)
+Not verified: what you did not check
+Decisions taken: what you decided yourself and why, or none
+Open questions: what the owner or the agent that started you must decide, or none
+```
+
+A workflow worker and a coder run keep the four parts (`Returns::Report`).
+
 `Brief::missing()` lists the fields that must be there and are not (`goal`, `done_when`; a `done_when` of only empty
-lines is missing). A brief with something missing is refused **before the worker starts**: `agent_run` and `coder_run`
-answer `not_done`, "the brief lacks: what done means (`done_when`)", with the next step "add one or more checkable lines";
-a workflow step fails its worker with the same words.
+lines is missing; `checks` when the brief `needs_checks`). A brief with something missing is refused **before the worker starts**:
+`agent_run` and `coder_run` answer `not_done`, "the brief lacks: what done means (`done_when`)", with the next step "add one or more
+checkable lines"; a workflow step fails its worker with the same words. A building job of `agent_run` (`agents.md` section 2a) without
+`checks` is refused the same way: "the brief lacks the checks (`checks`)", next step "add the exact commands the subagent runs and the
+counts that must pass (`checks`), or give a read-only job to profile explore, then call again". The profile is resolved before the
+brief is judged.
 
 ### F.2 The callers
 
@@ -682,7 +707,8 @@ a workflow step fails its worker with the same words.
 
 ### F.3 The answer
 
-`Returned::parse(text)` finds the four labels (case-insensitive, at the start of a line, the part runs to the next label)
+`Returned::parse(text)` finds the four labels (`Returned::parse_subagent` five, with "Decisions taken": its field `decisions` is
+`None` for the four-part shape and `not stated` when the five-part answer lacks it) (case-insensitive, at the start of a line, the part runs to the next label)
 and gives `{result, verified, not_verified, open_questions, raw}`. A label that is not there gives the field
 `not stated` (the text itself, not an empty string); when none is there `result` is the whole answer and the other three are
 `not stated`. `End` carries `returned` for a subagent that was briefed with the fixed shape; `render` (what the parent
@@ -700,6 +726,22 @@ The gated check (`KAGENT_IT=1 cargo test -p kagentd agent_run_brief_gated -- --n
 local model, every tool stubbed): the model called `agent_run` in 1 of the 4 asks with the old description and in 1 of 4 with the
 new one (in the other three it answered with `disk_info` and `systemd` itself); in the ask where it did, every call carried
 `done_when`. The brief did not change whether the model delegates, and where it delegates it fills what done means.
+
+### F.4a The paragraph of a building job (plan T8)
+
+The subagent block (`children::subagent_block`) of a building job of `agent_run` (not a workflow worker, not a coder run) holds
+`BUILD_RULES`, the owner's rules in his words where they fit:
+
+"Before you change anything, write the 3 to 8 questions you need answered and answer each from the files (file:line); one you cannot
+answer is taken with a stated default if it is small, and reported if not. Run only the checks of your brief. A failing check is fixed
+at most 3 times, then reported with the exact error and 2 or 3 options. A failing check is never silenced: no skipped or loosened
+test, no added allow or ignore. End with the report of the brief: no questions on the way, no offers at the end."
+
+The sentences carry no keyword of the rules table except the one about silencing, which is a row (guidance: what a subagent writes in
+a test cannot be checked by code; the report's Verified and Not verified make it visible), so `rules_counts` is now 7, 4, 18. `SUBAGENT_RULE` of the chat prompt gains
+"You plan and brief; subagents do the work, on the worker model.", ", and a job that changes files its `checks`" in the brief
+sentence, and "Mark a job `strong` with `why` only for security, a migration or a protocol." (413 to 597 characters, +184; part of
+the static prompt, so it changes once and the caching guards `cache_prefix` and `stable_prefix` still hold).
 
 ### F.5 Tests
 

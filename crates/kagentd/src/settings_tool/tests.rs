@@ -186,6 +186,21 @@ async fn a_microphone_that_turns_itself_on_is_changed_on_the_screen_only() {
     }
 }
 
+#[tokio::test]
+async fn the_worker_model_of_the_subagents_is_changed_on_the_screen_only() {
+    // agents.md section 2a: under `agents`, protected like `agents.allow` (agent-integration.md section 6): the agent can never move
+    // its own children to another model, nor quiet the report of a silent one.
+    let h = host();
+    let t = tool(&h);
+    for (key, value) in [("agents.workerModel", json!("cheap::small")), ("agents.silentMinutes", json!(120))] {
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+        assert!(keys::is_protected(key), "{key}");
+        assert!(keys::path_get(&keys::full_view(&h.settings()), key).is_some(), "{key} is in the view the tool reads");
+    }
+    assert_eq!(h.settings().agents_config().worker_rules(), kagent_core::agent::children::WorkerRules::default(), "nothing changed");
+}
+
 #[test]
 fn every_key_is_protected_or_free() {
     let view = keys::full_view(&Settings::defaults());

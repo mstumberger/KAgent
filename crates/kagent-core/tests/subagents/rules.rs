@@ -56,16 +56,16 @@ async fn a_profiles_model_and_iteration_limit_are_applied_and_its_window_is_read
 
     // A model that is not a ref, or that the providers do not know, is refused before a
     // session is made (the local model passes a profile name as `model` in about half of its calls).
-    let (text, status) = run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "description": "d", "prompt": "p", "model": "general"})).await;
+    let (text, status) = run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "checks": ["cargo test: 1 passed"], "description": "d", "prompt": "p", "model": "general"})).await;
     assert_eq!((status, text.as_str()), (ToolCallStatus::Error, "the subagent was not started: model 'general' is not a model the providers know: pass a model ref (<providerId>::<modelId>), or leave `model` out (the profile's model, else the chat model)"));
-    assert_eq!(run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "description": "d", "prompt": "p", "model": "nope::x"})).await.1, ToolCallStatus::Error, "a ref the providers do not know");
+    assert_eq!(run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "checks": ["cargo test: 1 passed"], "description": "d", "prompt": "p", "model": "nope::x"})).await.1, ToolCallStatus::Error, "a ref the providers do not know");
     assert_eq!(children(&r).len(), 1, "nothing was started for either");
 }
 
 #[tokio::test]
 async fn the_budget_of_the_brief_is_the_limit_of_the_job() {
     // context.md section 5: `budget_calls` 1 is 2 requests, and one more that writes the answer.
-    let job = call("agent_run", json!({"done_when": ["it is done"], "description": "job-b", "prompt": "look around", "budget_calls": 1}));
+    let job = call("agent_run", json!({"done_when": ["it is done"], "checks": ["cargo test: 1 passed"], "description": "job-b", "prompt": "look around", "budget_calls": 1}));
     let r = rig(&[("parent", vec![job, say("started"), say("after")]), ("job-b", vec![call("probe_a", json!({})), call("probe_a", json!({})), say("One probe was allowed."), say("never")])], PermissionMode::Ask).await;
     turn(&r, "a small budget").await;
     wait_turns(&r, &r.session, 2).await;

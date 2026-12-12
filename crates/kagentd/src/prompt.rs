@@ -53,8 +53,10 @@ pub const MEMORY_RULE: &str = "- Save a memory when you learn something durable:
 /// The working rule about subagents (agents.md section 2), while `agent_run` is offered.
 pub const SUBAGENT_RULE: &str = "- Long research, or several independent jobs: delegate them with `agent_run` (profile \
     `explore` for read-only research; in plan mode only `explore` may run) and summarize the answers; \
-    small questions you answer yourself. Give each subagent a brief: the goal, what is known, what done means as checkable \
-    lines (`done_when`) and what it must not touch; never start one without what done means: the call is refused.\n";
+    small questions you answer yourself. You plan and brief; subagents do the work, on the worker model. Give each subagent a \
+    brief: the goal, what is known, what done means as checkable lines (`done_when`) and what it must not touch, and a job that \
+    changes files its `checks`; never start one without what done means: the call is refused. Mark a job `strong` with `why` \
+    only for security, a migration or a protocol.\n";
 
 /// The working rule about coding agents (coders.md section 4), while `coder_run` is offered: a session of 2026-12-06 sent
 /// "research what was built" to a local subagent and then carried the coder's plan out itself.

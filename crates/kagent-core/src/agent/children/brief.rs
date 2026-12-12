@@ -1,7 +1,11 @@
 //! A worker's brief (agent-loop.md section F): one template for what a subagent, a workflow worker or a coding agent is told, as a
-//! typed struct that renders to text, and the shape of what it returns, parsed back into parts the parent can read.
+//! typed struct that renders to text, and the shape of what it returns, parsed back into parts the parent can read (`returned`).
+//! The sections and their order are the owner's (plan T8): Goal, Out of scope, Read first, Done when, Checks, Constraints, Return,
+//! Budget.
 
-use serde::{Deserialize, Serialize};
+mod returned;
+
+pub use returned::Returned;
 
 /// What the parent reads for a part the worker did not say.
 pub const NOT_STATED: &str = "not stated";
@@ -10,8 +14,14 @@ pub const NOT_STATED: &str = "not stated";
 /// (`Returned::parse`).
 pub const SHAPE_MARK: &str = "End your final answer with these four parts, each starting a line with its label:";
 
-/// The fixed shape of "What to return".
+/// The fixed shape of "What to return" (a workflow worker, a coder run).
 pub const RETURN_SHAPE: &str = "End your final answer with these four parts, each starting a line with its label:\nResult: what you found or did\nVerified: what you checked and how (the command and what it printed)\nNot verified: what you did not check\nOpen questions: what the owner or the agent that started you must decide, or none";
+
+/// The first line of a subagent's shape (`Returns::Subagent`): its answer is parsed with "Decisions taken".
+pub const SUBAGENT_SHAPE_MARK: &str = "End your final answer with these five parts, each starting a line with its label:";
+
+/// The shape of what a subagent of `agent_run` returns (plan T8): the four parts and what it decided itself.
+pub const SUBAGENT_RETURN_SHAPE: &str = "End your final answer with these five parts, each starting a line with its label:\nResult: what you found or did\nVerified: what you checked and how (the command and what it printed)\nNot verified: what you did not check\nDecisions taken: what you decided yourself and why, or none\nOpen questions: what the owner or the agent that started you must decide, or none";
 
 /// A fact the worker is told, and where it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,10 +58,11 @@ pub struct Budget {
     pub minutes: Option<u32>,
 }
 
-/// What the worker returns: the fixed four parts, or a format of the role's own (a plan, a verdict).
+/// What the worker returns: the fixed four parts, the five of a subagent, or a format of the role's own (a plan, a verdict).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Returns {
     Report,
+    Subagent,
     Format(String),
 }
 
@@ -59,8 +70,16 @@ pub enum Returns {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Brief {
     pub goal: String,
+    /// What the neighbouring jobs own.
+    pub out_of_scope: Vec<String>,
+    /// The exact files to read first.
+    pub read_first: Vec<String>,
     pub known: Vec<Known>,
     pub done_when: Vec<String>,
+    /// The exact commands, and the counts that must pass.
+    pub checks: Vec<String>,
+    /// A building job (`Profile::builds`): `checks` must be there.
+    pub needs_checks: bool,
     pub constraints: Vec<String>,
     pub returns: Returns,
     pub budget: Budget,
@@ -70,10 +89,33 @@ fn lines(items: &[String]) -> Vec<String> {
     items.iter().map(|l| l.trim().trim_start_matches("- ").trim().to_string()).filter(|l| !l.is_empty()).collect()
 }
 
+/// `Title:` and its lines; nothing when there are none.
+fn section(out: &mut String, title: &str, items: &[String]) {
+    if items.is_empty() {
+        return;
+    }
+    out.push_str(title);
+    out.push('\n');
+    for line in items {
+        out.push_str(&format!("- {line}\n"));
+    }
+    out.push('\n');
+}
+
 impl Brief {
     /// A brief with the fixed shape of what to return and no more than a goal.
     pub fn new(goal: impl Into<String>) -> Self {
-        Self { goal: goal.into(), known: Vec::new(), done_when: Vec::new(), constraints: Vec::new(), returns: Returns::Report, budget: Budget::default() }
+        Self { goal: goal.into(), out_of_scope: Vec::new(), read_first: Vec::new(), known: Vec::new(), done_when: Vec::new(), checks: Vec::new(), needs_checks: false, constraints: Vec::new(), returns: Returns::Report, budget: Budget::default() }
+    }
+
+    pub fn out_of_scope(mut self, items: &[String]) -> Self {
+        self.out_of_scope = lines(items);
+        self
+    }
+
+    pub fn read_first(mut self, items: &[String]) -> Self {
+        self.read_first = lines(items);
+        self
     }
 
     pub fn known(mut self, lines: &[String]) -> Self {
@@ -83,6 +125,17 @@ impl Brief {
 
     pub fn done_when(mut self, items: &[String]) -> Self {
         self.done_when = lines(items);
+        self
+    }
+
+    pub fn checks(mut self, items: &[String]) -> Self {
+        self.checks = lines(items);
+        self
+    }
+
+    /// The job may change files: a brief without `checks` is refused (plan T8).
+    pub fn needs_checks(mut self, yes: bool) -> Self {
+        self.needs_checks = yes;
         self
     }
 
@@ -107,7 +160,7 @@ impl Brief {
         self
     }
 
-    /// The fields that must be there and are not (agent-loop.md F.1): the goal, and what done means.
+    /// The fields that must be there and are not (agent-loop.md F.1): the goal, what done means, and the checks of a building job.
     pub fn missing(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
         if self.goal.trim().is_empty() {
@@ -116,20 +169,32 @@ impl Brief {
         if self.done_when.iter().all(|l| l.trim().is_empty()) {
             out.push("what done means (`done_when`)");
         }
+        if self.needs_checks && self.checks.is_empty() {
+            out.push("the checks (`checks`)");
+        }
         out
     }
 
     /// The refusal of a brief that lacks something, as a result for the model: what is missing and what to do.
     pub fn refusal(&self) -> Option<crate::tool::ToolOutput> {
         let missing = self.missing();
-        (!missing.is_empty()).then(|| {
-            crate::tool::ToolOutput::not_done(&format!("the brief lacks {}", missing.join(" and ")), "add one or more checkable lines for what done means (`done_when`: what the worker must show to be finished), then call again")
-        })
+        let no_done = missing.iter().any(|m| m.contains("`done_when`"));
+        let no_checks = missing.iter().any(|m| m.contains("`checks`"));
+        let next = match (no_done, no_checks) {
+            (true, false) => "add one or more checkable lines for what done means (`done_when`: what the worker must show to be finished), then call again",
+            (true, true) => "add one or more checkable lines for what done means (`done_when`: what the worker must show to be finished) and the exact commands the subagent runs with the counts that must pass (`checks`), or give a read-only job to profile explore, then call again",
+            (false, true) => "add the exact commands the subagent runs and the counts that must pass (`checks`), or give a read-only job to profile explore, then call again",
+            (false, false) => "add the goal of the job (`prompt`), then call again",
+        };
+        (!missing.is_empty()).then(|| crate::tool::ToolOutput::not_done(&format!("the brief lacks {}", missing.join(" and ")), next))
     }
 
-    /// The text the worker gets.
+    /// The text the worker gets, in the owner's order; a section the caller did not fill is left out (a workflow worker's brief
+    /// reads as before T8).
     pub fn render(&self) -> String {
         let mut out = format!("Goal: {}\n\n", self.goal.trim());
+        section(&mut out, "Out of scope (what the neighbouring jobs own):", &self.out_of_scope);
+        section(&mut out, "Read first (these files, nothing beyond unless they point you there):", &self.read_first);
         if self.known.is_empty() {
             out.push_str("What is already known: nothing stated.\n\n");
         } else {
@@ -139,22 +204,19 @@ impl Brief {
             }
             out.push('\n');
         }
-        out.push_str("What done means (each line is checkable):\n");
-        for line in &self.done_when {
-            out.push_str(&format!("- {line}\n"));
+        section(&mut out, "What done means (each line is checkable):", &self.done_when);
+        if self.done_when.is_empty() {
+            out.push_str("What done means (each line is checkable):\n\n");
         }
-        out.push('\n');
+        section(&mut out, "Checks (the exact commands, and the counts that must pass):", &self.checks);
         if self.constraints.is_empty() {
             out.push_str("Constraints (what must not be touched, what needs the owner): none stated.\n\n");
         } else {
-            out.push_str("Constraints (what must not be touched, what needs the owner):\n");
-            for line in &self.constraints {
-                out.push_str(&format!("- {line}\n"));
-            }
-            out.push('\n');
+            section(&mut out, "Constraints (what must not be touched, what needs the owner):", &self.constraints);
         }
         out.push_str(&format!("What to return:\n{}\n\n", match &self.returns {
             Returns::Report => RETURN_SHAPE.to_string(),
+            Returns::Subagent => SUBAGENT_RETURN_SHAPE.to_string(),
             Returns::Format(text) => text.trim().to_string(),
         }));
         out.push_str("Budget: ");
@@ -177,86 +239,14 @@ impl Brief {
     }
 }
 
-/// Whether a job's text asks for the fixed shape (its answer is parsed).
+/// Whether a job's text asks for a fixed shape (its answer is parsed).
 pub fn wants_report(job_text: &str) -> bool {
-    job_text.contains(SHAPE_MARK)
+    job_text.contains(SHAPE_MARK) || wants_decisions(job_text)
 }
 
-/// A worker's answer, in the parts of "What to return".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Returned {
-    pub result: String,
-    pub verified: String,
-    pub not_verified: String,
-    pub open_questions: String,
-    /// The answer as the worker wrote it.
-    pub raw: String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
-    Result,
-    Verified,
-    NotVerified,
-    Open,
-}
-
-/// The label a line starts with, and what follows it: `Result: x`, `**Verified:** x`, `- Not verified: x`.
-fn label_of(line: &str) -> Option<(Part, &str)> {
-    let s = line.trim_start().trim_start_matches(['*', '#', '-', ' ']);
-    let lower = s.to_lowercase();
-    for (label, part) in [("not verified", Part::NotVerified), ("verified", Part::Verified), ("open questions", Part::Open), ("result", Part::Result)] {
-        if lower.starts_with(label) {
-            let rest = s[label.len()..].trim_start_matches('*');
-            if let Some(rest) = rest.strip_prefix(':') {
-                return Some((part, rest.trim_start_matches('*').trim()));
-            }
-        }
-    }
-    None
-}
-
-impl Returned {
-    /// The parts of `text`: a part that is not there reads `not stated`; an answer with none of the labels is the result, whole.
-    pub fn parse(text: &str) -> Self {
-        let raw = text.trim().to_string();
-        let mut parts: [Option<String>; 4] = [None, None, None, None];
-        let mut current: Option<usize> = None;
-        for line in raw.lines() {
-            if let Some((part, rest)) = label_of(line) {
-                let i = part as usize;
-                current = Some(i);
-                parts[i].get_or_insert_with(String::new).push_str(rest);
-            } else if let Some(i) = current {
-                if let Some(buf) = parts[i].as_mut() {
-                    buf.push('\n');
-                    buf.push_str(line);
-                }
-            }
-        }
-        let take = |i: usize| parts[i].as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
-        if parts.iter().all(Option::is_none) {
-            return Self { result: raw.clone(), verified: NOT_STATED.into(), not_verified: NOT_STATED.into(), open_questions: NOT_STATED.into(), raw };
-        }
-        Self {
-            result: take(Part::Result as usize).unwrap_or_else(|| NOT_STATED.into()),
-            verified: take(Part::Verified as usize).unwrap_or_else(|| NOT_STATED.into()),
-            not_verified: take(Part::NotVerified as usize).unwrap_or_else(|| NOT_STATED.into()),
-            open_questions: take(Part::Open as usize).unwrap_or_else(|| NOT_STATED.into()),
-            raw,
-        }
-    }
-
-    /// What the parent reads: the four parts, one label each, `not stated` in plain sight.
-    pub fn render(&self) -> String {
-        format!("Result: {}\nVerified: {}\nNot verified: {}\nOpen questions: {}", self.result, self.verified, self.not_verified, self.open_questions)
-    }
-
-    /// The worker did not say what it verified.
-    pub fn unverified(&self) -> bool {
-        self.verified == NOT_STATED
-    }
+/// Whether a job's text asks for the subagent's shape (its answer has "Decisions taken").
+pub fn wants_decisions(job_text: &str) -> bool {
+    job_text.contains(SUBAGENT_SHAPE_MARK)
 }
 
 #[cfg(test)]
@@ -271,20 +261,49 @@ mod tests {
             .budget(Some(15), Some(5))
     }
 
-    #[test]
-    fn a_brief_renders_every_section_in_its_place() {
-        let text = full().render();
-        let order = ["Goal: find what fills the disk", "What is already known:\n- /var is 80 percent full (source: df -h)\n- the owner thinks it is the journal (source: not stated)", "What done means (each line is checkable):\n- the biggest three directories", "Constraints (what must not be touched, what needs the owner):\n- delete nothing", "What to return:\nEnd your final answer with these four parts", "Budget: at most 15 tool calls, about 5 minutes.", "You know nothing else about this project: read what you need."];
+    /// Every part in `order` is in `text`, in that order.
+    fn in_order(text: &str, order: &[&str]) {
         let mut from = 0;
         for part in order {
             let at = text[from..].find(part).unwrap_or_else(|| panic!("`{part}` is missing or out of order in:\n{text}"));
             from += at + part.len();
         }
-        assert!(wants_report(&text));
+    }
+
+    #[test]
+    fn a_brief_renders_every_section_in_its_place() {
+        let text = full().render();
+        in_order(&text, &["Goal: find what fills the disk", "What is already known:\n- /var is 80 percent full (source: df -h)\n- the owner thinks it is the journal (source: not stated)", "What done means (each line is checkable):\n- the biggest three directories", "Constraints (what must not be touched, what needs the owner):\n- delete nothing", "What to return:\nEnd your final answer with these four parts", "Budget: at most 15 tool calls, about 5 minutes.", "You know nothing else about this project: read what you need."]);
+        assert!(wants_report(&text) && !wants_decisions(&text));
+        assert!(!text.contains("Out of scope") && !text.contains("Read first") && !text.contains("Checks"), "a section nobody filled is left out: a workflow worker's brief reads as before: {text}");
         let bare = Brief::new("g").done_when(&["d".into()]).render();
         assert!(bare.contains("What is already known: nothing stated.") && bare.contains("none stated.") && bare.contains("Budget: the limits of your profile."), "{bare}");
         let plan = Brief::new("g").done_when(&["d".into()]).returns(Returns::Format("ONE json block".into())).render();
         assert!(plan.contains("What to return:\nONE json block\n") && !wants_report(&plan), "a role's own format is not the fixed shape");
+    }
+
+    #[test]
+    fn the_owners_sections_render_in_his_order() {
+        // plan T8: Goal, Out of scope, Read first, Done when, Checks, Constraints, Return, Budget ("What is already known" after Read first).
+        let text = full()
+            .out_of_scope(&["the UI (the other job owns it)".into()])
+            .read_first(&["- crates/x/src/lib.rs".into(), " ".into()])
+            .checks(&["cargo test -p x: 42 passed".into()])
+            .returns(Returns::Subagent)
+            .render();
+        in_order(&text, &[
+            "Goal: find what fills the disk\n\n",
+            "Out of scope (what the neighbouring jobs own):\n- the UI (the other job owns it)\n\n",
+            "Read first (these files, nothing beyond unless they point you there):\n- crates/x/src/lib.rs\n\n",
+            "What is already known:\n",
+            "What done means (each line is checkable):\n- the biggest three directories are named with their sizes\n\n",
+            "Checks (the exact commands, and the counts that must pass):\n- cargo test -p x: 42 passed\n\n",
+            "Constraints (what must not be touched, what needs the owner):\n- delete nothing\n\n",
+            "What to return:\nEnd your final answer with these five parts, each starting a line with its label:\n",
+            "Not verified: what you did not check\nDecisions taken: what you decided yourself and why, or none\nOpen questions:",
+            "Budget: at most 15 tool calls, about 5 minutes.",
+        ]);
+        assert!(wants_report(&text) && wants_decisions(&text), "the subagent's shape is parsed, with its fifth part");
     }
 
     #[test]
@@ -300,25 +319,19 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_is_parsed_into_its_parts() {
-        let r = Returned::parse("I looked.\n\nResult: /var/log is 12 GB, the journal 9 GB\nVerified: du -sh /var/*, it printed 12G for log\nsecond line of it\nNot verified: the docker folder\nOpen questions: none");
-        assert_eq!(r.result, "/var/log is 12 GB, the journal 9 GB");
-        assert_eq!(r.verified, "du -sh /var/*, it printed 12G for log\nsecond line of it");
-        assert_eq!((r.not_verified.as_str(), r.open_questions.as_str()), ("the docker folder", "none"));
-        assert!(r.raw.starts_with("I looked.") && !r.unverified());
-        // Labels in any case, in markdown, and "Not verified" is not "Verified".
-        let r = Returned::parse("**Result:** done\n- verified: ran the tests\n## Not Verified: the UI\n**Open questions**: which port?");
-        assert_eq!((r.result.as_str(), r.verified.as_str(), r.not_verified.as_str(), r.open_questions.as_str()), ("done", "ran the tests", "the UI", "which port?"));
-    }
-
-    #[test]
-    fn a_part_that_is_missing_reads_not_stated_and_a_label_in_a_sentence_is_none() {
-        let r = Returned::parse("Result: the config is fixed");
-        assert_eq!((r.verified.as_str(), r.not_verified.as_str(), r.open_questions.as_str()), (NOT_STATED, NOT_STATED, NOT_STATED));
-        assert!(r.unverified() && r.render().contains("Verified: not stated\nNot verified: not stated"));
-        let r = Returned::parse("The result: unclear. I verified: nothing. Everything is fine.");
-        assert_eq!((r.result.as_str(), r.verified.as_str()), ("The result: unclear. I verified: nothing. Everything is fine.", NOT_STATED), "no label starts a line: the whole answer is the result");
-        assert_eq!(Returned::parse("").result, "");
+    fn a_building_brief_without_checks_is_refused_and_a_read_only_one_needs_none() {
+        // plan T8: the same wording pattern as the refusal of a missing `done_when`.
+        assert!(full().missing().is_empty(), "a read-only job needs no checks");
+        let building = full().needs_checks(true);
+        assert_eq!(building.missing(), vec!["the checks (`checks`)"]);
+        let out = building.refusal().unwrap();
+        assert_eq!(out.kind, crate::tool::ResultKind::NotDone);
+        assert!(out.content.starts_with("not done: the brief lacks the checks (`checks`). Next: add the exact commands the subagent runs and the counts that must pass (`checks`), or give a read-only job to profile explore"), "{}", out.content);
+        assert!(building.clone().checks(&["  ".into()]).refusal().is_some(), "a blank line is no check");
+        assert!(building.checks(&["cargo test -p x: 12 passed".into()]).refusal().is_none());
+        let both = Brief::new("g").needs_checks(true);
+        assert_eq!(both.missing(), vec!["what done means (`done_when`)", "the checks (`checks`)"]);
+        assert!(both.refusal().unwrap().content.starts_with("not done: the brief lacks what done means (`done_when`) and the checks (`checks`). Next: add one or more checkable lines"));
     }
 
     #[test]

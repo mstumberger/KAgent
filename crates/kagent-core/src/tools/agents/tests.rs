@@ -49,9 +49,13 @@ fn the_tools_are_what_the_section_says() {
     let cut = run.assess(&json!({"description": "x".repeat(100)})).summary;
     assert_eq!(cut.chars().count(), "subagent: ".len() + MAX_DESCRIPTION_CHARS, "{cut}");
     assert_eq!(stop.assess(&json!({"id": "c1"})).summary, "stop subagent c1");
+    // A job marked strong says so on its card and its row (agents.md section 2a); without a reason it says nothing it cannot back.
+    assert_eq!(run.assess(&json!({"description": "Audit the token guard", "strong": true, "why": " security work "})).summary, "subagent: Audit the token guard (strong model: security work)");
+    assert_eq!(run.assess(&json!({"description": "d", "strong": true})).summary, "subagent: d");
+    assert_eq!(run.assess(&json!({"description": "d", "strong": false, "why": "x"})).summary, "subagent: d");
     // The schemas name their keys as the tools read them.
     for (contract, keys) in [
-        (run.contract(), vec!["description", "prompt", "done_when", "known", "constraints", "budget_calls", "budget_minutes", "profile", "model", "background"]),
+        (run.contract(), vec!["description", "prompt", "done_when", "out_of_scope", "read_first", "known", "checks", "constraints", "budget_calls", "budget_minutes", "profile", "model", "background", "strong", "why"]),
         (wait.contract(), vec!["ids", "timeout_sec"]),
         (stop.contract(), vec!["id"]),
     ] {
@@ -63,7 +67,7 @@ fn the_tools_are_what_the_section_says() {
     }
     assert_eq!(run.contract().input_schema["properties"]["prompt"]["anyOf"][0]["type"], "string");
     // The description shows the fields of the brief, so that the Brain fills them (agent-loop.md F.2).
-    for field in ["`prompt` is the goal", "`done_when` (needed)", "`known`", "`constraints`", "`budget_calls`", "Result, Verified, Not verified and Open questions"] {
+    for field in ["`prompt` is the goal", "`done_when` (needed)", "`out_of_scope`", "`read_first`", "`known`", "`checks` the exact commands", "`constraints`", "`budget_calls`", "`strong: true` with `why`", "Result, Verified, Not verified, Decisions taken and Open questions"] {
         assert!(run.contract().description.contains(field), "the description of agent_run names {field}");
     }
 }
@@ -86,4 +90,22 @@ fn the_profile_named_is_found_or_the_others_are_listed() {
     assert_eq!(access.profiles()[0].name, "late", "the first source stays");
     // The wait of `agent_run` is 120 s unless a test shortens it.
     assert_eq!((access.run_wait(), access.set_run_wait(Duration::from_secs(2)), access.run_wait()), (children::RUN_WAIT, (), Duration::from_secs(2)));
+}
+
+#[test]
+fn a_job_marked_strong_needs_its_reason() {
+    // plan T8: `strong` without `why` (or with an empty or a too long one) is refused with what is missing.
+    assert_eq!(super::run::strong_why(false, None).unwrap(), None);
+    assert_eq!(super::run::strong_why(false, Some("ignored")).unwrap(), None, "a reason without strong changes nothing");
+    assert_eq!(super::run::strong_why(true, Some(" a migration of the store ")).unwrap().as_deref(), Some("a migration of the store"));
+    assert_eq!(super::run::strong_why(true, Some(&"x".repeat(200))).unwrap().map(|w| w.len()), Some(200));
+    for why in [None, Some(""), Some("   ")] {
+        let out = super::run::strong_why(true, why).unwrap_err();
+        assert_eq!(out.kind, crate::tool::ResultKind::NotDone);
+        assert!(out.content.starts_with("not done: a job marked strong lacks the reason (`why`). Next: say in `why` (1 to 200 characters)"), "{}", out.content);
+    }
+    let long = super::run::strong_why(true, Some(&"x".repeat(201))).unwrap_err();
+    assert!(long.content.starts_with("not done: a job marked strong lacks a reason of at most 200 characters (`why`)."), "{}", long.content);
+    let args = serde_json::from_value::<RunArgs>(json!({"description": "d", "prompt": "p", "strong": true, "why": "w", "checks": "cargo test\nnpx tsc -b", "out_of_scope": ["ui"], "read_first": "a.rs"})).unwrap();
+    assert_eq!((args.strong, args.why.as_deref(), args.checks.len(), args.out_of_scope.len(), args.read_first.len()), (true, Some("w"), 2, 1, 1));
 }
