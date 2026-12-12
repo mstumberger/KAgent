@@ -46,10 +46,23 @@ fn label(found: &str) -> &'static str {
     }
 }
 
-/// A token that is a long key-like run and no web address.
+/// A token that is a long key-like run and no web address. A file path is checked one segment at a time (context.md section 4.5):
+/// `/home/me/Source/Synthesis/KickEngine.cpp` is a run of 32 key-like characters only because `/` is one of them.
 fn key_like(token: &str) -> bool {
     let bare = token.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
-    !url().is_match(bare) && run().is_match(token)
+    if url().is_match(bare) {
+        return false;
+    }
+    if is_path(token) {
+        return token.split('/').any(|segment| run().is_match(segment));
+    }
+    run().is_match(token)
+}
+
+/// A word that starts as a file path does (`/`, `~/`, `./`, `../`), after an opening quote or bracket.
+fn is_path(token: &str) -> bool {
+    let t = token.trim_start_matches(|c: char| matches!(c, '"' | '\'' | '`' | '(' | '[' | '<'));
+    t.starts_with('/') || t.starts_with("~/") || t.starts_with("./") || t.starts_with("../")
 }
 
 /// What in `text` looks like a secret, or `None`.
@@ -87,6 +100,20 @@ mod tests {
             let clean = scrub(line);
             assert!(clean.contains(REMOVED) && find_secret(&clean).is_none(), "removed: {line} -> {clean}");
         }
+    }
+
+    #[test]
+    fn a_path_is_not_a_secret_but_a_key_in_one_is() {
+        for line in ["/home/virus/VST/Schranz/Source/Synthesis/KickEngine.cpp (write_file)", "cat ~/VST/Schranz/Source/PluginProcessor.cpp", "'/home/virus/.local/share/kagent/task-out/bg_6b4334c0.log'", "./build/SchranzKick_artefacts/Release/Standalone/SchranzKick"] {
+            assert_eq!(scrub(line), line, "kept: {line}");
+            assert!(find_secret(line).is_none(), "{line}");
+        }
+        // A segment that is itself a long key-like run is still one.
+        let keyed = "/tmp/a3f9c2e1b4d6f807162534475869a1b3c5d7e9f0a2b4c6d8e0f1/x";
+        assert_eq!(scrub(keyed), REMOVED);
+        assert!(find_secret(keyed).is_some());
+        // Outside a path a run with slashes stays a key (base64).
+        assert_eq!(scrub("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"), REMOVED);
     }
 
     #[test]

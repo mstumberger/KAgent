@@ -19,7 +19,11 @@ pub fn unseen(mode: Mode) -> bool {
 
 /// The desktop notification for a card (pure, tested): the tool's name and what it is, never the command.
 pub fn notification(card: &ApprovalRequest) -> Notification {
-    let what = if card.kind == ApprovalKind::Plan { "a plan to approve".to_string() } else { format!("a request to run {}", card.tool) };
+    let what = match card.kind {
+        ApprovalKind::Plan => "a plan to approve".to_string(),
+        ApprovalKind::Question => "a question to answer".to_string(),
+        _ => format!("a request to run {}", card.tool),
+    };
     Notification {
         title: "KAgent is waiting for you".into(),
         body: format!("There is {what}. Open KAgent from the tray to answer it; nothing happens until you do."),

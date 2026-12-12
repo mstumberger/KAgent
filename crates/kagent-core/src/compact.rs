@@ -22,11 +22,32 @@ pub struct CompactionConfig {
     pub threshold_pct: u8,
     /// `fastModel` when it is set and resolves, else empty: the chat model summarizes.
     pub fast_model_ref: String,
+    /// `compaction.maxContextTokens`: the soft line works on at most this much of a window (context.md section 4.2); 0: no cap.
+    pub max_context_tokens: usize,
 }
+
+/// The default of `compaction.maxContextTokens`.
+pub const DEFAULT_MAX_CONTEXT_TOKENS: usize = 200_000;
 
 impl Default for CompactionConfig {
     fn default() -> Self {
-        Self { enabled: true, threshold_pct: 80, fast_model_ref: String::new() }
+        Self { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: DEFAULT_MAX_CONTEXT_TOKENS }
+    }
+}
+
+impl CompactionConfig {
+    /// The window the soft line works on: the model's, capped by `max_context_tokens`.
+    pub fn soft_window(&self, window: usize) -> usize {
+        if self.max_context_tokens > 0 { window.min(self.max_context_tokens) } else { window }
+    }
+
+    /// The tokens at which the soft line summarizes a request to a `window`-token model (context.md section 2): 0 when it never does.
+    pub fn compact_at(&self, window: usize) -> usize {
+        let summarizer = !self.fast_model_ref.is_empty() || window >= MIN_WINDOW_TOKENS;
+        if !self.enabled || window == 0 || !summarizer {
+            return 0;
+        }
+        self.soft_window(window) * usize::from(self.threshold_pct) / 100
     }
 }
 
@@ -103,12 +124,14 @@ pub fn should_compact(h: &History<'_>, t: &Trigger) -> Plan {
     let sizes: Vec<usize> = h.tail.iter().map(message_chars).collect();
     let estimate = (h.summary.map(message_chars).unwrap_or(0) + sizes.iter().sum::<usize>()).div_ceil(CHARS_PER_TOKEN);
     let used = estimate.max(t.last_input_tokens as usize);
+    // A window of a million tokens is summarized at the cap, not at 800,000 (context.md section 4.2); trimming keeps the real window.
+    let soft = t.compaction.soft_window(window);
     let mut cut = 0;
-    if (used as u64) * 100 > (window as u64) * u64::from(t.compaction.threshold_pct) {
+    if (used as u64) * 100 > (soft as u64) * u64::from(t.compaction.threshold_pct) {
         let reserve = reserve_chars(window).div_ceil(CHARS_PER_TOKEN);
         // What the provider counted beyond the estimate (system prompt, tools) is in every request.
         let overhead = used - estimate;
-        let target = window * (usize::from(t.compaction.threshold_pct) - 20) / 100;
+        let target = soft * (usize::from(t.compaction.threshold_pct) - 20) / 100;
         let mut suffix = vec![0; sizes.len() + 1];
         for i in (0..sizes.len()).rev() {
             suffix[i] = suffix[i + 1] + sizes[i];
@@ -179,14 +202,17 @@ pub fn summary_messages(old_summary: Option<&str>, messages: &[Message]) -> Vec<
     out
 }
 
-/// The summary request: no tools, `max_output_tokens` 1500.
+/// The most a summary answer may hold (tokens): the 1200 words it asks for, and room for a reasoning model's thinking (context.md section 4.2).
+pub const SUMMARY_OUTPUT_TOKENS: u64 = 4_000;
+
+/// The summary request: no tools, `max_output_tokens` `SUMMARY_OUTPUT_TOKENS`.
 pub fn summary_request(model_ref: &str, old_summary: Option<&str>, messages: &[Message]) -> ModelRequest {
     ModelRequest {
         model_ref: model_ref.to_string(),
         system: SUMMARY_SYSTEM.into(),
         messages: summary_messages(old_summary, messages),
         tools: vec![],
-        options: ModelOptions { max_output_tokens: Some(1_500), keep_alive: Some("30s".into()), ..Default::default() },
+        options: ModelOptions { max_output_tokens: Some(SUMMARY_OUTPUT_TOKENS), keep_alive: Some("30s".into()), ..Default::default() },
     }
 }
 

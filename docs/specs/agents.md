@@ -45,6 +45,12 @@ prompt: |
   `parent` = the calling session, title = `description`. It answers an error and makes
   no session when `model` is not a ref (`<providerId>::<modelId>`) or is unknown to
   the providers.
+- The model: the one the call names, else the profile's, else the model the parent conversation chose when it can answer (else the
+  chat model; context.md section 5). The child session still has no choice of its own (`picker.md` section 4.2). A workflow worker
+  keeps its role's model.
+- `budget_calls` of the brief is the job's request limit: `budget_calls + 1`, within 1..=80; without it the profile's
+  `maxIterations`. The subagent block states the limit, and at it the loop makes one more request with no tools that writes the
+  answer (context.md section 5): a child stopped at its limit reports that answer plus the limit's error, not half a sentence.
 - The child's system prompt = the base prompt + "You are a subagent. <description of
   the job>. End with a complete final answer: it is returned to the agent that started
   you." + the profile `prompt`. The job prompt sent to the child is preceded by the
@@ -74,7 +80,9 @@ prompt: |
 
 ## 3. Results
 
-- `agent_wait` (tools.md section 21) blocks the calling turn for up to `timeout_sec`.
+- `agent_wait` (tools.md section 21) blocks the calling turn for up to `timeout_sec`. With no ids it waits only for the children
+  whose end was not reported yet and gives the others one line each ("reported earlier"); with ids it answers the named ones as
+  before (context.md section 4.6: 17 calls of the VST session re-sent a 40 KB report already delivered).
 - Completion notification. When a child ends, the parent session gets a stored message
   with role user and `Via::Agent`:
   `[Agent "<description>" <done|failed|cancelled> in 42 s]` and the output (at most
@@ -126,7 +134,9 @@ tool group, `maxIterations` outside 1..80 or a model the providers do not know),
 - The end of a turn reloads the open chat only (before, the end of any session's turn
   opened that session, which with subagents switched the view to a subagent's
   session).
-- Session list: children are not shown; the parent row shows "3 agents".
+- Session list: children are not shown; the parent row shows "3 agents" only while
+  three of its subagents run or wait for a slot (a finished one is the card of the
+  transcript, not the count).
 - Settings -> Subagents: the list (built-ins marked), an editor (name, description,
   model, tool groups as chips, max iterations, prompt), max concurrent, Delete.
 

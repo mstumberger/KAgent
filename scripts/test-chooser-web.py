@@ -140,7 +140,7 @@ async def keyboard(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".mm-trigger", **CFG)
-    await page.js("document.querySelector('.composer input').focus()")
+    await page.js("document.querySelector('.composer textarea').focus()")
     await page.ctrl_m()
     await page.until("!!document.querySelector('.mc')", "Ctrl+M")
     results[f"{t}: Ctrl+M opens the chooser"] = True

@@ -169,7 +169,7 @@ async fn a_history_that_overflows_a_32k_window_is_summarized_once_and_the_reques
     let seen = r.seen();
     assert_eq!(seen.iter().map(|s| s.summary).collect::<Vec<_>>(), [true, false, false], "one summarize call, then the two requests of the turn");
     let summary = &seen[0];
-    assert_eq!((summary.model_ref.as_str(), summary.max_output), ("fake::test", Some(1_500)), "no fast model: the chat model summarizes, 1500 tokens at most");
+    assert_eq!((summary.model_ref.as_str(), summary.max_output), ("fake::test", Some(4_000)), "no fast model: the chat model summarizes, 4000 tokens at most (context.md section 4.2)");
     assert_eq!(summary.messages.len(), 15, "everything up to the cut point of `fit_to_budget` (room for the summary reserved), then the request for the summary");
     assert!(summary.messages[0].content.starts_with("question 0 ") && summary.messages[13].content.starts_with("answer 6 ") && summary.messages[14].content == kagent_core::compact::SUMMARY_ASK);
     for request in &seen[1..] {

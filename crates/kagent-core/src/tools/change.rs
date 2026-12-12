@@ -335,30 +335,102 @@ impl Tool for WriteFile {
         let path_s = input.get("path").and_then(Value::as_str).unwrap_or_default();
         let content = input.get("content").and_then(Value::as_str).unwrap_or_default();
         let mode = input.get("mode").and_then(Value::as_str).unwrap_or("overwrite");
-        let Some(path) = home_path(path_s) else {
-            return Ok(ToolOutput::error(format!("{path_s} is not inside your home directory (or its folder does not exist). System files: use edit_file on an allowed kagent-* config path.")));
-        };
-        if mode != "create" && super::seen::stale(&ctx.session_id, &path.display().to_string()) {
-            return Ok(changed_on_disk(&path.display().to_string()));
+        write_now(&ctx, path_s, content, mode).await
+    }
+}
+
+/// The shared body of `write_file` and `write`: the path must be under `$HOME`, the
+/// previous content is backed up for the undo, and the change is recorded.
+async fn write_now(ctx: &ToolContext, path_s: &str, content: &str, mode: &str) -> anyhow::Result<ToolOutput> {
+    let Some(path) = home_path(path_s) else {
+        return Ok(ToolOutput::error(format!("{path_s} is not inside your home directory (or its folder does not exist). System files: use edit_file on an allowed kagent-* config path.")));
+    };
+    if mode != "create" && super::seen::stale(&ctx.session_id, &path.display().to_string()) {
+        return Ok(changed_on_disk(&path.display().to_string()));
+    }
+    let prev = tokio::fs::read_to_string(&path).await.ok();
+    if mode == "create" && prev.is_some() {
+        return Ok(ToolOutput::error(format!("{} already exists (mode create)", path.display())));
+    }
+    let backup = match &prev {
+        Some(p) => Some(backup_file(ctx, p)?),
+        None => None,
+    };
+    let new_content = match (mode, &prev) {
+        ("append", Some(p)) => format!("{p}{content}"),
+        _ => content.to_string(),
+    };
+    tokio::fs::write(&path, &new_content).await?;
+    super::seen::remember(&ctx.session_id, &path.display().to_string());
+    let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
+    // The text that was written, for the diff view (diff.md section 3).
+    let after_backup = backup_file(ctx, &new_content)?;
+    record_user(ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
+}
+
+/// `write`: the write of `write_file` under the name coding models know (Claude Code's
+/// Write). `path` or `file_path` name the file; everything else is the same.
+pub struct Write {
+    contract: ToolContract,
+}
+
+impl Write {
+    pub fn new() -> Self {
+        Self {
+            contract: ToolContract::read_only(
+                "write",
+                "Write a text file (overwrite, append or create), the same as write_file under the name Claude Code uses: give `content` and `path` (or `file_path`). The previous content is backed up so the change can be undone.",
+                json!({"type":"object","required":["content"],"properties":{
+                    "content":{"type":"string"},
+                    "path":{"type":"string","description":"~/... or an absolute path inside $HOME"},
+                    "file_path":{"type":"string","description":"the same as path"},
+                    "mode":{"type":"string","enum":["overwrite","append","create"],"description":"default overwrite; create fails if the file exists"}
+                }}),
+            )
+            .mutating(SideEffect::Workspace, Risk::Medium),
         }
-        let prev = tokio::fs::read_to_string(&path).await.ok();
-        if mode == "create" && prev.is_some() {
-            return Ok(ToolOutput::error(format!("{} already exists (mode create)", path.display())));
+    }
+}
+
+#[async_trait]
+impl Tool for Write {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+
+    fn assess(&self, input: &Value) -> CallAssessment {
+        let path = input.get("path").or_else(|| input.get("file_path")).and_then(Value::as_str).unwrap_or("?");
+        let canon = home_path(path).map(|p| p.display().to_string()).unwrap_or_else(|| path.to_string());
+        let mut a = CallAssessment::from_contract(&self.contract, format!("write {canon}"), format!("write {canon}"));
+        // KAgent's own configuration (hooks.md section 5): a card in every mode, never rememberable.
+        if protect::is_protected(path) {
+            a = a.destructive();
         }
-        let backup = match &prev {
-            Some(p) => Some(backup_file(&ctx, p)?),
-            None => None,
-        };
-        let new_content = match (mode, &prev) {
-            ("append", Some(p)) => format!("{p}{content}"),
-            _ => content.to_string(),
-        };
-        tokio::fs::write(&path, &new_content).await?;
-        super::seen::remember(&ctx.session_id, &path.display().to_string());
-        let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
-        // The text that was written, for the diff view (diff.md section 3).
-        let after_backup = backup_file(&ctx, &new_content)?;
-        record_user(&ctx, "write_file", &format!("{mode} {}", path.display()), json!({"kind": "user", "action": "write_file", "path": path, "bytes": new_content.len(), "afterBackup": after_backup}), true, Some(undo), prev.map(|p| format!("{} bytes", p.len())), Some(format!("{} bytes", new_content.len())), "")
+        a
+    }
+
+    async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        let path = home_path(input.get("path").or_else(|| input.get("file_path"))?.as_str()?)?;
+        let content = input.get("content")?.as_str()?;
+        let existing = tokio::fs::metadata(&path).await.ok().map(|m| m.len());
+        let head: String = content.lines().take(15).collect::<Vec<_>>().join("\n");
+        Some(format!(
+            "{} {} ({} bytes{})\n---\n{head}",
+            input.get("mode").and_then(Value::as_str).unwrap_or("overwrite"),
+            path.display(),
+            content.len(),
+            existing.map(|n| format!(", replaces {n} bytes")).unwrap_or_else(|| ", new file".into())
+        ))
+    }
+
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        let path_s = input.get("path").or_else(|| input.get("file_path")).and_then(Value::as_str).unwrap_or_default();
+        if path_s.is_empty() {
+            return Ok(ToolOutput::error("write needs `path` (or `file_path`) and `content`"));
+        }
+        let content = input.get("content").and_then(Value::as_str).unwrap_or_default();
+        let mode = input.get("mode").and_then(Value::as_str).unwrap_or("overwrite");
+        write_now(&ctx, path_s, content, mode).await
     }
 }
 
@@ -476,6 +548,8 @@ fn search_reply(r: &super::exec::ExecResult) -> ToolOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use crate::tool::ToolServices;
 
     fn result(code: i32, stdout: &str, stderr: &str) -> super::super::exec::ExecResult {
         super::super::exec::ExecResult { code: Some(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }
@@ -514,6 +588,28 @@ mod tests {
         assert!(home_path("~/x-kagent-test.txt").is_some());
         assert!(home_path(&format!("{home}/../../etc/passwd")).is_none());
         assert!(home_path("/etc/passwd").is_none());
+    }
+
+    /// tools.md section 4: `write` is `write_file` under the name Claude Code's models use.
+    #[tokio::test]
+    async fn the_write_alias_takes_path_or_file_path_and_writes() {
+        let dir = tempfile::tempdir_in(home()).unwrap();
+        let file = dir.path().join("out.txt");
+        let jdir = tempfile::tempdir().unwrap();
+        let journal = Arc::new(crate::journal::ChangeJournal::new(jdir.path()).unwrap());
+        let services = Arc::new(ToolServices::new(journal, Arc::new(crate::tools::privop::PrivClient::direct("/unused"))));
+        let mut ctx = super::super::root_tests::ctx(services);
+        ctx.session_id = "write-alias-test".into();
+        let write = Write::new();
+        assert_eq!((write.contract().name.as_str(), crate::tools::group_of("write")), ("write", "files"));
+        let out = write.call(json!({"content": "hello", "file_path": file.display().to_string()}), ctx.clone()).await.unwrap();
+        assert!(!out.is_error, "{:?}", out.content);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello", "file_path writes");
+        let out = write.call(json!({"content": "world", "path": file.display().to_string()}), ctx.clone()).await.unwrap();
+        assert!(!out.is_error, "{:?}", out.content);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "world", "path writes");
+        let bad = write.call(json!({"content": "x"}), ctx).await.unwrap();
+        assert!(bad.is_error && bad.content.contains("needs `path`"), "{:?}", bad.content);
     }
 
     /// agent-loop.md C.2: a file that changed on disk since the session read it is not written over.

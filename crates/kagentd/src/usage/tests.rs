@@ -200,7 +200,7 @@ fn an_answer_that_reports_its_cost_and_billing_shows_on_the_view() {
     use kagent_core::protocol::Allowance;
     let (_d, hub, _rx) = hub();
     let t = at(2026, 11, 28, 9, 30);
-    let said = Usage { input_tokens: 10, output_tokens: 2, cost: Some(0.25), billing_source: Some("allowance".into()), allowance: Some(Allowance { total: 10.0, left: 7.5 }) };
+    let said = Usage { input_tokens: 10, output_tokens: 2, cost: Some(0.25), billing_source: Some("allowance".into()), allowance: Some(Allowance { total: 10.0, left: 7.5 }), ..Default::default() };
     hub.count_at(t, "gemini", "flash", CallSource::Chat, &said);
     hub.count_at(t, "gemini", "flash", CallSource::Chat, &usage(5, 1));
     let v = hub.view_at(t);

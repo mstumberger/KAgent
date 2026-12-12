@@ -313,6 +313,12 @@ impl Children {
         Some((child.parent.clone(), child.view.clone(), ended, receiver))
     }
 
+    /// A running child of `parent` whose calls touched `path`: its title and id (context.md section 5).
+    pub(super) fn clash(&self, parent: &str, path: &str) -> Option<(String, String)> {
+        let inner = self.lock();
+        inner.order.iter().filter_map(|id| inner.children.get(id)).find(|c| c.parent == parent && c.view.status == ChildStatus::Running && c.view.files.iter().any(|f| f.path == path)).map(|c| (c.view.title.clone(), c.view.id.clone()))
+    }
+
     pub(super) fn views(&self, parent: &str) -> Vec<ChildView> {
         let inner = self.lock();
         inner
@@ -466,6 +472,38 @@ impl Children {
         child.view.tail.drain(..extra);
         child.last_emit = Some(Instant::now());
         Some((child.parent.clone(), child.view.clone()))
+    }
+}
+
+#[cfg(test)]
+mod clash_tests {
+    use super::*;
+
+    fn child(parent: &str, id: &str, title: &str, status: ChildStatus) -> Child {
+        Child {
+            parent: parent.into(),
+            view: ChildView::new(id.into(), title.into(), "general".into(), status),
+            job: Job { model_ref: String::new(), max_iterations: 3, block: String::new(), text: None, fixed_return: false },
+            started: None,
+            end: watch::channel(None).0,
+            last_emit: None,
+            interrupted: false,
+            coder: None,
+        }
+    }
+
+    #[test]
+    fn a_running_child_that_touched_a_file_is_a_clash_for_its_parent() {
+        let c = Children::default();
+        let mut one = child("p", "c1", "job-a", ChildStatus::Running);
+        one.view.files.push(live::TouchedFile { path: "/w/a.cpp".into(), changed: true });
+        c.insert(one);
+        c.insert(child("p", "c2", "job-b", ChildStatus::Queued));
+        assert_eq!(c.clash("p", "/w/a.cpp"), Some(("job-a".into(), "c1".into())), "context.md section 5: the parent is told before it writes over the child");
+        assert_eq!(c.clash("p", "/w/b.cpp"), None);
+        assert_eq!(c.clash("q", "/w/a.cpp"), None, "only a child of that session");
+        c.finish("c1", ChildStatus::Done, None, "done".into());
+        assert_eq!(c.clash("p", "/w/a.cpp"), None, "a child that ended is no writer anymore");
     }
 }
 

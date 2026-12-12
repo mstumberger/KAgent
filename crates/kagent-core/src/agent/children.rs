@@ -175,6 +175,8 @@ pub struct Profile {
 }
 
 pub const DEFAULT_MAX_ITERATIONS: usize = 25;
+/// The most requests a job may have (a profile's `maxIterations` is checked against the same range, agents.md section 1).
+pub const MAX_JOB_ITERATIONS: usize = 80;
 
 impl Profile {
     pub fn general() -> Self {
@@ -242,6 +244,8 @@ pub const STEER_RULE: &str = "A line that starts with [from the owner] is a corr
 pub fn subagent_block(description: &str, profile: &Profile) -> String {
     let description = description.trim().trim_end_matches('.');
     let mut block = format!("\nYou are a subagent. {description}. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\n");
+    // The limit is real (context.md section 5): the request after it has no tools and must hold the answer.
+    block.push_str(&format!("You can make at most {} model requests for this job: write your final answer before you run out.\n", profile.max_iterations.max(1)));
     if profile.read_only {
         block.push_str("You are read-only: every call that would change something is refused. Research, then answer.\n");
     } else if !profile.tool_groups.is_empty() {

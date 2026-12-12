@@ -1,14 +1,16 @@
-// The todo list of the open chat (plan-todo.md section 1): above the composer while the
-// session has a list. A tick marks an item done and a second tick opens it again; both,
-// and Clear, send the whole changed list to PUT /api/sessions/:id/todo.
+// The todo list of the open chat (plan-todo.md section 1): in the Progress section of
+// the work panel. The ticks are the orchestrator's: `todo_write` sets the status, the
+// owner never checks progress. The owner's click on a task that is not done marks it
+// done; Clear removes the list. Both send the whole changed list to
+// PUT /api/sessions/:id/todo.
 import { useState } from "react";
 import "./todo.css";
 import { type TodoItem } from "../api";
 import { saveTodo, useStore } from "../store";
 
-/** The list after item `index` is ticked: done becomes pending, anything else done. */
-function toggled(items: TodoItem[], index: number): TodoItem[] {
-  return items.map((item, i) => (i === index ? { ...item, status: item.status === "completed" ? "pending" : "completed" } : item));
+/** The list after item `index` is marked done: a done item stays as it is (only the agent reopens it). */
+function markedDone(items: TodoItem[], index: number): TodoItem[] {
+  return items.map((item, i) => (i === index && item.status !== "completed" ? { ...item, status: "completed" } : item));
 }
 
 export default function TodoPanel({ sessionId }: { sessionId: string | null }) {
@@ -42,8 +44,14 @@ export default function TodoPanel({ sessionId }: { sessionId: string | null }) {
       <ul className="todo-items">
         {items.map((item, i) => (
           <li key={i} className={`todo-item ${item.status}`}>
-            <label className="todo-line">
-              <input type="checkbox" checked={item.status === "completed"} disabled={busy} onChange={() => void send(toggled(items, i))} />
+            <button
+              type="button"
+              className="todo-line"
+              disabled={busy || item.status === "completed"}
+              aria-label={`Mark done: ${item.content}`}
+              onClick={() => void send(markedDone(items, i))}
+            >
+              <span className="todo-tick" aria-hidden="true" />
               <span className="todo-text">{item.content}</span>
               {item.status === "in_progress" && <span className="todo-state">in progress</span>}
               {item.priority === "high" && (
@@ -51,7 +59,7 @@ export default function TodoPanel({ sessionId }: { sessionId: string | null }) {
                   !
                 </abbr>
               )}
-            </label>
+            </button>
           </li>
         ))}
       </ul>

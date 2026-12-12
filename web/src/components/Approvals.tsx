@@ -1,9 +1,11 @@
 // Approval cards: summary, risk, why it asks, the dry-run preview (apt simulation,
 // old -> new value, diff) and the decision buttons. Shared by Chat and Voice. A plan to
-// approve (plan mode) has its own card, PlanCard.
+// approve (plan mode) has its own card, PlanCard; a question to the owner (ask_owner,
+// tools.md section 19b) has QuestionCard with its options as buttons.
+import { useState } from "react";
 import PlanCard from "./PlanCard";
 import type { ApprovalRequest } from "../api";
-import { decideApproval, useStore } from "../store";
+import { answerApproval, decideApproval, useStore } from "../store";
 import "./root.css";
 
 export default function Approvals() {
@@ -11,7 +13,7 @@ export default function Approvals() {
   if (s.approvals.length === 0) return null;
   return (
     <div className="approvals">
-      {s.approvals.map((a) => (a.kind === "plan" ? <PlanCard key={a.requestId} request={a} /> : <ToolCard key={a.requestId} a={a} />))}
+      {s.approvals.map((a) => (a.kind === "plan" ? <PlanCard key={a.requestId} request={a} /> : a.kind === "question" ? <QuestionCard key={a.requestId} a={a} /> : <ToolCard key={a.requestId} a={a} />))}
     </div>
   );
 }
@@ -44,8 +46,7 @@ function AgentSays({ agent, input }: { agent: NonNullable<ApprovalRequest["agent
 }
 
 /** The card of one tool call. */
-function ToolCard({ a }: { a: ApprovalRequest }) {
-  return (
+function ToolCard({ a }: { a: ApprovalRequest }) {  return (
     <div className={`approval-card ${a.privileged ? "privileged" : ""} ${a.agent ? "agent" : ""}`} data-agent={a.agent?.name}>
       {a.agent && <AgentSays agent={a.agent} input={a.input} />}
       <div className="approval-title">
@@ -76,5 +77,74 @@ function ToolCard({ a }: { a: ApprovalRequest }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** One question of an ask_owner card (tools.md section 19b). */
+interface AskQuestion {
+  question: string;
+  header: string;
+  options: { label: string; description?: string; preview?: string }[];
+  multiSelect?: boolean;
+}
+
+/** The questions of an ask_owner card, checked: they are `request.input.questions`. */
+function questionsOf(input: unknown): AskQuestion[] {
+  if (typeof input !== "object" || input === null) return [];
+  const questions = (input as { questions?: unknown }).questions;
+  return Array.isArray(questions) ? (questions as AskQuestion[]) : [];
+}
+
+/** The card of ask_owner: every question with its options as buttons, a free "Other" text, and one Send. */
+function QuestionCard({ a }: { a: ApprovalRequest }) {
+  const questions = questionsOf(a.input);
+  const [picks, setPicks] = useState<Record<number, string[]>>({});
+  const [other, setOther] = useState<Record<number, string>>({});
+  if (questions.length === 0) return <ToolCard a={a} />;
+  const send = () => {
+    const answers: Record<string, string | string[]> = {};
+    questions.forEach((q, i) => {
+      const free = (other[i] ?? "").trim();
+      if (free) answers[q.question] = free;
+      else {
+        const picked = picks[i] ?? [];
+        if (picked.length > 0) answers[q.question] = q.multiSelect ? picked : picked[0];
+      }
+    });
+    void answerApproval(a.requestId, answers);
+  };
+  const toggle = (i: number, label: string, multi: boolean) => {
+    const have = picks[i] ?? [];
+    setPicks({ ...picks, [i]: multi ? (have.includes(label) ? have.filter((l) => l !== label) : [...have, label]) : [label] });
+  };
+  return (
+    <section className="approval-card question-card" aria-label="Question">
+      {questions.map((q, i) => (
+        <div className="question" key={q.question}>
+          <div className="question-head">
+            <span className="question-header">{q.header}</span>
+            <span className="question-text">{q.question}</span>
+          </div>
+          <div className="q-options">
+            {q.options.map((o) => (
+              <button key={o.label} className={`q-option ${(picks[i] ?? []).includes(o.label) ? "picked" : ""}`} onClick={() => toggle(i, o.label, q.multiSelect ?? false)}>
+                <span className="q-label">{o.label}</span>
+                {o.description ? <span className="q-description">{o.description}</span> : null}
+                {o.preview ? <span className="q-preview">{o.preview}</span> : null}
+              </button>
+            ))}
+          </div>
+          <input className="q-other" aria-label="Other" placeholder="Other: type an answer" value={other[i] ?? ""} onChange={(e) => setOther({ ...other, [i]: e.target.value })} />
+        </div>
+      ))}
+      <div className="approval-actions">
+        <button className="primary" onClick={send}>
+          Send answers
+        </button>
+        <button className="danger" onClick={() => void decideApproval(a.requestId, "deny")}>
+          Dismiss
+        </button>
+      </div>
+    </section>
   );
 }

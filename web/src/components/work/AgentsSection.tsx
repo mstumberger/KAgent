@@ -1,5 +1,6 @@
-// The Agents section (work-windows.md section 5.2): one line per child of the open session, in the
-// order of the cards of the transcript; a click opens its Subagent tab (the widget has no pane).
+// The Agents section (work-windows.md section 5.2): one line per live child of the open session
+// (queued or running), in the order of the cards of the transcript; a click opens its Subagent tab
+// (the widget has no pane). A finished child stays in the transcript's cards, not here.
 import { useEffect, useMemo, useState } from "react";
 import { stopSubagent, useStore } from "../../store";
 import { agentCards, elapsedOf } from "../agents";
@@ -14,7 +15,8 @@ export default function AgentsSection({ sessionId, pane }: { sessionId: string; 
   const messages = s.messages[sessionId] ?? NO_MESSAGES;
   const events = s.children[sessionId] ?? NO_CHILDREN;
   const cards = useMemo(() => agentCards(events, messages, s.running), [events, messages, s.running]);
-  const running = cards.filter((c) => c.status === "running").length;
+  const live = cards.filter((c) => c.status === "running" || c.status === "queued");
+  const running = live.filter((c) => c.status === "running").length;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (running === 0) return;
@@ -26,10 +28,9 @@ export default function AgentsSection({ sessionId, pane }: { sessionId: string; 
     };
   }, [running]);
   return (
-    <WorkSection id="agents" title="Agents" count={cards.length === 0 ? undefined : running > 0 ? `${running} of ${cards.length} running` : String(cards.length)} hasSomething={cards.length > 0}>
-      {cards.length === 0 && <div className="work-empty">No agents yet</div>}
-      {cards.map((c) => {
-        const live = c.status === "running" || c.status === "queued";
+    <WorkSection id="agents" title="Agents" count={live.length === 0 ? undefined : running > 0 ? `${running} running` : `${live.length} waiting`} hasSomething={live.length > 0}>
+      {live.length === 0 && <div className="work-empty">No agents running</div>}
+      {live.map((c) => {
         return (
           <div className="work-line agent-row" key={c.id} data-status={c.status} data-child={c.id}>
             <button type="button" className="work-line-main" disabled={!pane} title={pane ? "Open the subagent in the side pane" : undefined} onClick={() => openTab(subagentTab(sessionId, c))}>
@@ -39,7 +40,7 @@ export default function AgentsSection({ sessionId, pane }: { sessionId: string; 
               <span className={`agent-status status-${c.status}`}>{c.status}</span>
               <span className="work-line-note work-time">{c.status === "queued" ? "waiting" : elapsedOf(c, now)}</span>
             </button>
-            {c.tool && live && (c.tail?.length ?? 0) > 0 && (
+            {c.tool && (c.tail?.length ?? 0) > 0 && (
               <ul className="coder-tail" aria-label={`What ${c.title} wrote last`}>
                 {c.tail?.map((line, i) => (
                   <li key={i}>{line}</li>
@@ -52,11 +53,9 @@ export default function AgentsSection({ sessionId, pane }: { sessionId: string; 
                 {(c.files?.length ?? 0) > 0 && <span className="agent-files">{c.files?.length} {c.files?.length === 1 ? "file" : "files"}</span>}
               </div>
             )}
-            {live && (
-              <button type="button" className="danger work-stop" aria-label={`Stop ${c.title}`} onClick={() => void stopSubagent(sessionId, c.id)}>
-                Stop
-              </button>
-            )}
+            <button type="button" className="danger work-stop" aria-label={`Stop ${c.title}`} onClick={() => void stopSubagent(sessionId, c.id)}>
+              Stop
+            </button>
           </div>
         );
       })}

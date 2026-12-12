@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use crate::protocol::{Message, Role};
 
+pub mod shorten;
+
 /// Rough chars-per-token used for budgeting. Deliberately low (real text is ~4) so the
 /// estimate errs on the safe side for code, JSON and non-English text.
 pub const CHARS_PER_TOKEN: usize = 3;
@@ -48,11 +50,17 @@ pub(crate) fn message_chars(m: &Message) -> usize {
         + m.tool_calls.iter().map(|c| c.name.len() + c.input.to_string().len() + 16).sum::<usize>()
         + 16
         + m.images.iter().map(image_chars).sum::<usize>()
+        + reasoning_chars(m)
+}
+
+/// What a message replays of the provider's state (thinking blocks): sent with every request that carries it (context.md section 1).
+pub(crate) fn reasoning_chars(m: &Message) -> usize {
+    m.provider_state.as_ref().map_or(0, |s| s.to_string().len())
 }
 
 /// What an image costs in the estimate: about one token per 750 pixels (at most 1600), and a
 /// token is `CHARS_PER_TOKEN` characters. An image already described is counted as its note.
-fn image_chars(image: &crate::protocol::ImageRef) -> usize {
+pub(crate) fn image_chars(image: &crate::protocol::ImageRef) -> usize {
     let tokens = ((u64::from(image.width) * u64::from(image.height)) / 750).min(1_600) as usize;
     tokens * CHARS_PER_TOKEN
 }
@@ -160,7 +168,7 @@ pub fn spec_chars(t: &crate::tool::ToolSpec) -> usize {
 /// Words that make a tool group relevant to the request (English and Slovenian stems).
 const GROUP_HINTS: [(&str, &[&str]); 19] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
-    ("agent", &["todo", "to-do", "checklist", " plan", "subagent", "sub-agent", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
+    ("agent", &["todo", "to-do", "checklist", " plan", " agent", "subagent", "sub-agent", " worker", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
     ("coders", &["claude", "antigravity", "agy ", "opencode", "coding agent", "implement", "refactor", "write a function", "write the code", "add a test", "unit test", "code review", "fix the bug", "codebase", "source code", "repository", "changelog", "napiši", "refaktor", "popravi"]),
     ("tasks", &["remind", "schedule", "every day", "every morning", "every week", "tomorrow", "later", "in an hour", "in 10", "in 20", "in 30", "task", "to-do", "todo", "opomni", "jutri", "vsak dan", "naloga", "kasneje"]),
@@ -355,6 +363,8 @@ mod tests {
         assert_eq!(hinted_groups("make a todo list for this"), vec!["tasks", "agent"]);
         assert_eq!(hinted_groups("plan the cleanup first"), vec!["agent"]);
         assert_eq!(hinted_groups("use a subagent for each disk"), vec!["agent"]);
+        assert_eq!(hinted_groups("ok, isee no agents running"), vec!["agent"]);
+        assert_eq!(hinted_groups("use a worker for each file"), vec!["agent"]);
         // The groups added for `core` mode.
         assert_eq!(hinted_groups("Is the ssh service running on this machine?"), vec!["services"]);
         assert_eq!(hinted_groups("Search the web for the latest kernel version."), vec!["kernel", "web"]);
@@ -364,6 +374,13 @@ mod tests {
         assert_eq!(hinted_groups("Add a ticket to review the backup work."), vec!["agent"]);
         assert_eq!(hinted_groups("Naredi načrt"), vec!["agent"]);
         assert!(hinted_groups("explain this").is_empty(), "no plan in explain");
+    }
+
+    #[test]
+    fn replayed_reasoning_is_counted() {
+        let plain = Message::assistant("answer", vec![]);
+        let thinking = Message { provider_state: Some(json!([{"type": "thinking", "thinking": "t".repeat(3_000), "signature": "s"}])), ..plain.clone() };
+        assert!(message_chars(&thinking) >= message_chars(&plain) + 3_000, "the thinking blocks go with every request that carries them (context.md section 1)");
     }
 
     #[test]

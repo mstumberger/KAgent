@@ -5,11 +5,15 @@ use kagent_core::permission::{ApprovalKind, ApprovalRequest};
 
 use crate::watch::{Alert, Severity};
 
-/// Whether an approval card goes to the paired chat (bots.md sections 4 and 8). A plan
-/// and a destructive call never do; a root action only with `allow_privileged`.
+/// Whether an approval card goes to the paired chat (bots.md sections 4 and 8). A plan,
+/// a question (tools.md section 19b) and a destructive call never do; a root action only
+/// with `allow_privileged`.
 pub fn forward_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<(), &'static str> {
     if card.kind == ApprovalKind::Plan {
         return Err("a plan is approved on the desktop only");
+    }
+    if card.kind == ApprovalKind::Question {
+        return Err("a question is answered on the desktop only");
     }
     if card.destructive {
         return Err("a destructive call never comes from Telegram");
@@ -21,10 +25,13 @@ pub fn forward_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<()
 }
 
 /// Whether the card of a call that the owner's Telegram message caused goes to the chat, at once (bots.md section 4):
-/// a destructive call is asked here, with Confirm; a plan and a root action (while `allowPrivileged` is off) are not.
+/// a destructive call is asked here, with Confirm; a plan, a question and a root action (while `allowPrivileged` is off) are not.
 pub fn ask_here_rule(card: &ApprovalRequest, allow_privileged: bool) -> Result<(), &'static str> {
     if card.kind == ApprovalKind::Plan {
         return Err("a plan is approved on the desktop only");
+    }
+    if card.kind == ApprovalKind::Question {
+        return Err("a question is answered on the desktop only");
     }
     if card.privileged && !allow_privileged {
         return Err("a root action is not forwarded while allowPrivileged is off");
@@ -129,6 +136,9 @@ mod tests {
         let plan = Err("a plan is approved on the desktop only");
         assert_eq!(forward_rule(&card(ApprovalKind::Plan, false, false), true), plan);
         assert_eq!(forward_rule(&card(ApprovalKind::Plan, false, true), true), plan);
+        let question = Err("a question is answered on the desktop only");
+        assert_eq!(forward_rule(&card(ApprovalKind::Question, false, false), true), question, "a question has its own buttons in the window");
+        assert_eq!(ask_here_rule(&card(ApprovalKind::Question, false, false), true), question);
     }
 
     #[test]

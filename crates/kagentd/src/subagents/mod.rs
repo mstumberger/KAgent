@@ -138,25 +138,20 @@ impl ProfileHub {
     }
 }
 
-/// The sessions a listing shows (`GET /api/sessions`), each with how many subagents it
-/// started (agents.md section 6: the row of a parent says "3 agents").
+/// The sessions a listing shows (`GET /api/sessions`). The count of live subagents is
+/// added by the route from the registry (api.rs): `with_agents`.
 /// `project` keeps the sessions of that folder (sidebar.md section 3).
-pub fn listed(all: Vec<SessionMeta>, parent: Option<&str>, project: Option<&str>) -> Vec<(SessionMeta, usize)> {
+pub fn listed(all: Vec<SessionMeta>, parent: Option<&str>, project: Option<&str>) -> Vec<SessionMeta> {
     let visible = SessionStore::visible(all.clone(), parent);
     let visible = match project {
         Some(path) => crate::project_api::in_project(visible, path),
         None => visible,
     };
     visible
-        .into_iter()
-        .map(|meta| {
-            let agents = all.iter().filter(|m| m.parent.as_deref() == Some(meta.id.as_str())).count();
-            (meta, agents)
-        })
-        .collect()
 }
 
-/// A session of a listing as JSON, with `agents`: how many subagents it started.
+/// A session of a listing as JSON, with `agents`: how many of its subagents run or wait
+/// for a slot (api.md section 6).
 pub fn with_agents(meta: &SessionMeta, agents: usize) -> Value {
     let mut value = serde_json::to_value(meta).unwrap_or_default();
     if let Value::Object(fields) = &mut value {
@@ -226,9 +221,9 @@ mod tests {
         }
         let all = store.list().await.unwrap();
         let mut listed = listed(all, None, None);
-        listed.sort_by(|a, b| a.0.title.cmp(&b.0.title));
-        assert_eq!(listed.iter().map(|(m, n)| (m.title.as_str(), *n)).collect::<Vec<_>>(), [("a", 3), ("b", 0)], "children are not listed; their parent counts them");
-        let value = with_agents(&listed[0].0, listed[0].1);
+        listed.sort_by(|a, b| a.title.cmp(&b.title));
+        assert_eq!(listed.iter().map(|m| m.title.as_str()).collect::<Vec<_>>(), ["a", "b"], "children are not listed; only the parents are");
+        let value = with_agents(&listed[0], 3);
         assert_eq!((value["agents"].clone(), value["title"].clone()), (json!(3), json!("a")));
         assert!(value.get("parent").is_some(), "the meta's own fields stay");
     }

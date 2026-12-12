@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use super::super::{Agent, AgentConfig, SendOutcome, TurnHandle, TurnResult};
+use super::super::{notes, Agent, AgentConfig, SendOutcome, TurnHandle, TurnResult};
 use super::registry::{Child, Job};
 use super::*;
 use crate::protocol::{AgentEvent, Message, Role, TurnStatus, Via};
@@ -143,7 +143,11 @@ impl Agent {
         // model. One that is not a ref, or that the providers do not know (where they can be
         // asked), is refused here and not at the first request of the child. The local model
         // passes a profile name here in about half of its calls.
-        let model = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or_else(|| req.profile.model.trim());
+        let named = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or_else(|| req.profile.model.trim());
+        // A job that names no model works with the model the conversation chose, when it can answer (context.md section 5); a
+        // workflow worker keeps its role's.
+        let inherited = (named.is_empty() && !req.worker).then(|| parent.model.clone()).flatten().filter(|m| self.model_usable(m).is_ok());
+        let model = inherited.as_deref().unwrap_or(named);
         if !model.is_empty() && !(model.contains("::") && self.children.model_window().is_none_or(|read| read(model).is_some())) {
             anyhow::bail!("model '{model}' is not a model the providers know: pass a model ref (<providerId>::<modelId>), or leave `model` out (the profile's model, else the chat model)");
         }
@@ -310,9 +314,18 @@ impl Agent {
         Ok(matches!(self.send(session_id, text.to_string(), Via::Agent).await?, SendOutcome::Started { .. }))
     }
 
-    /// A tool call of `session_id` started: a child tells where it is (steering.md section 2).
+    /// A tool call of `session_id` started: a child tells where it is (steering.md section 2), and a call of a parent on a file a
+    /// running child touched too is noted (context.md section 5).
     pub(crate) fn live_start(&self, session_id: &str, name: &str, input: &serde_json::Value, summary: &str) {
-        self.tap_call(session_id, name, &input.to_string(), live::touched(name, input));
+        let touched = live::touched(name, input);
+        self.tap_call(session_id, name, &input.to_string(), touched.clone());
+        if !self.is_child(session_id) {
+            if let Some((path, true)) = &touched {
+                if let Some((title, id)) = self.children.clash(session_id, path) {
+                    self.notes.push(session_id, notes::NoteKind::Clash, path, notes::clash(&title, &id, path));
+                }
+            }
+        }
         if let Some((parent, view)) = self.children.note_call(session_id, name, input, summary) {
             self.child_event(&parent, &view);
         }

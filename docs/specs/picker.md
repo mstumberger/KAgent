@@ -45,6 +45,8 @@ with the roles, `Dropdown` (`settings/Dropdown.tsx`, `settings/dropdown.css`) an
 - Both are `#[serde(default)]`, so a meta file from before S41 loads.
 - The session of a subagent or of a coder run (phase 5) never has one: the route refuses
   it (section 3) and `start_child` (`agent/children/run.rs`) creates the child with none.
+  A job whose call and profile name no model works with the parent conversation's choice when it can answer (context.md section 5,
+  `agents.md` section 2): the choice is not stored in the child, it is read from the parent at `start_child`.
 - `options.reasoningLevel` is no longer read. S40's rule for `options.maxOutputTokens`
   applies to it: the field `ModelOptionsSerde::reasoning_level` (`kagentd/src/settings.rs`)
   stays so that a value in an old file survives a load and a save, and nothing reads it.
@@ -218,13 +220,18 @@ high, the list scrolls from 280 px. From the top:
    without a leading `models/`, the `image` icon (13 px, `title` "Reads images") where
    `config.supportsImage` is true, and a check on the current one.
 4. A separator and the effort row, only when the model that answers offers levels: the
-   word "Effort", a slider whose stops are `default` and then the model's levels in
-   their order (`<input type="range" min="0" max="{n}" step="1">`, a dot per stop, the
-   track filled in the ice colour up to the thumb, a thumb of 14 px), and the name of
-   the current stop at the right ("Provider default", as the Defaults card of S40 names
-   it, or the level as it is written). The value is 0 for a session without a level or
-   with one the model does not offer, else the index of the level plus one. A change
-   sends `{reasoningLevel}`: the level, or `null` for the first stop. One PUT per change.
+   word "Effort", the thought slider as ZCode draws it (`ComposerModelMenu.tsx`): a
+   32 px control with a 24 px rounded track (border, glass ground), the fill in the
+   green `--ok` up to a white 28 px thumb, a 4 px dot per stop that lights white over
+   the fill and grows 1.75x while the pointer is over it, and at the top stop an
+   `--ice` to `--ok` gradient across the fill with white bubbles flowing through it
+   (motion off: no transitions, no bubbles). The slider is an
+   `<input type="range" min="0" max="{n}" step="1">` with a transparent native thumb
+   over the drawn one, and the name of the current stop at the right ("Provider
+   default", as the Defaults card of S40 names it, or the level as it is written).
+   The value is 0 for a session without a level or with one the model does not offer,
+   else the index of the level plus one. A change sends `{reasoningLevel}`: the level,
+   or `null` for the first stop. One PUT per change.
 5. A separator and "Manage models" (the `gear` icon): it closes the menu and opens
   Settings at `models` (`showView("settings", "models")`).
 

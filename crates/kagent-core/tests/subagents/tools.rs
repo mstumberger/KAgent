@@ -33,6 +33,11 @@ async fn agent_wait_and_agent_list_speak_of_the_children_of_their_session() {
     assert_eq!(run_tool(&r, "elsewhere", "agent_list", json!({})).await.0, "this session started no subagents");
     assert_eq!(run_tool(&r, "elsewhere", "agent_wait", json!({})).await.0, "this session started no subagents: start one with agent_run");
     assert!(run_tool(&r, &r.session, "agent_wait", json!({"ids": (0..9).map(|i| i.to_string()).collect::<Vec<_>>()})).await.0.contains("at most 8"), "nine at a time is one too many");
+    // The child ended and reported (context.md section 4.6): with no ids it is one line, its id gives the whole answer again.
+    let (again, _) = run_tool(&r, &r.session, "agent_wait", json!({})).await;
+    assert!(again.starts_with("[Agent \"job-w\" done in ") && again.ends_with(&format!(" s] agent {}: reported earlier (agent_wait with its id repeats it)", child.id)), "{again}");
+    let (named, _) = run_tool(&r, &r.session, "agent_wait", json!({"ids": [child.id.clone()]})).await;
+    assert!(named.contains("Result: waited for"), "{named}");
 }
 
 #[tokio::test]

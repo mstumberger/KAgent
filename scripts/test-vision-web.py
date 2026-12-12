@@ -29,7 +29,7 @@ HISTORY = [
 
 # A synthetic paste, drop and file choice, as the page receives them.
 PASTE = """((name, b64, type) => { const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], name, {type}));
-  const input = document.querySelector('.cmd input'); input.focus(); const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}); input.dispatchEvent(ev); return ev.defaultPrevented; })"""
+  const input = document.querySelector('.cmd textarea'); input.focus(); const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}); input.dispatchEvent(ev); return ev.defaultPrevented; })"""
 DROP = """(async (name, b64, type) => { const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], name, {type}));
   const main = document.querySelector('.chat-main'); main.dispatchEvent(new DragEvent('dragover', {dataTransfer: dt, bubbles: true, cancelable: true}));
   await new Promise(r => setTimeout(r, 60)); const during = main.classList.contains('dropping'); main.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true})); return during; })"""
@@ -116,7 +116,7 @@ async def composer_checks(env, results, theme, label):
     await page.js("[...document.querySelectorAll('.toast-close')].forEach(b => b.click())")
     # --- send: the text and the ids, the composer is empty after
     ids = [u for u in range(len(uploads()))]
-    await page.js("(() => { const i = document.querySelector('.cmd input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'what is this'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js("(() => { const i = document.querySelector('.cmd textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(i, 'what is this'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     await asyncio.sleep(0.1)
     shown = await page.js(THUMBS)
     await page.click(".composer .primary")
@@ -124,7 +124,7 @@ async def composer_checks(env, results, theme, label):
     sent = [c for c in calls() if c.startswith("POST /api/sessions/s1/messages")]
     body = json.loads(sent[-1].split(" ", 2)[2]) if sent else {}
     results[f"{t}: Send posts the text and the ids of the uploaded images, in order"] = body.get("text") == "what is this" and len(body.get("images", [])) == shown and all(i.startswith("im") for i in body.get("images", []))
-    results[f"{t}: the composer is empty after the send (text and thumbnails), the line too"] = await page.js(f"{THUMBS} === 0 && document.querySelector('.cmd input').value === '' && !document.querySelector('.pics')")
+    results[f"{t}: the composer is empty after the send (text and thumbnails), the line too"] = await page.js(f"{THUMBS} === 0 && document.querySelector('.cmd textarea').value === '' && !document.querySelector('.pics')")
     # the daemon's event brings the message in
     refs = [{"id": i, "mime": "image/png", "width": 64, "height": 64, "bytes": 100} for i in body.get("images", [])]
     await page.js(f"window.__emit({json.dumps({'type': 'messageAppended', 'sessionId': 's1', 'message': {'role': 'user', 'content': 'what is this', 'images': refs}})})")
@@ -154,11 +154,11 @@ async def refused_checks(env, results, theme, label):
     t = f"{label} {theme} refused"
     await env.open(theme, vision="", refuse="The Brain cannot read images: pick a vision model in Settings -> Models.", **CFG)
     await paste(page, "shot.png", RED)
-    await page.js("(() => { const i = document.querySelector('.cmd input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'what does it say'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.js("(() => { const i = document.querySelector('.cmd textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(i, 'what does it say'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     await asyncio.sleep(0.1)
     await page.click(".composer .primary")
     await asyncio.sleep(0.5)
-    results[f"{t}: a refused message comes back to the composer with its text and its image"] = await page.js(f"document.querySelector('.cmd input').value === 'what does it say' && {THUMBS} === 1")
+    results[f"{t}: a refused message comes back to the composer with its text and its image"] = await page.js(f"document.querySelector('.cmd textarea').value === 'what does it say' && {THUMBS} === 1")
     results[f"{t}: the refusal is not shown twice by the composer (the daemon's own notice is the toast)"] = await toasts(page) == []
     page.errors[:] = [e for e in page.errors if "409" not in e]  # the browser logs the refused request itself
 
@@ -207,7 +207,7 @@ async def documents_checks(env, results, theme, label):
     results[f"{t}: a document that was not read has no text to open"] = await page.js("document.querySelectorAll('.doc-card')[1].querySelector('pre')") is None
     # --- attach: the file button, a paste and a drop; at most 3; remove; the body
     await env.open(theme, messages={"s1": []}, vision="", **CFG)
-    await page.until("!!document.querySelector('.cmd input')", "the composer")
+    await page.until("!!document.querySelector('.cmd textarea')", "the composer")
     results[f"{t}: Send is off with nothing to send, and no chips"] = await page.js("document.querySelector('.composer .primary').disabled && !document.querySelector('.docs-chip')")
     await choose_pdf(page, "/tmp/kagent-s46-doc.pdf")
     results[f"{t}: a chosen PDF is a chip with its name and size, uploaded to the session once"] = await page.js("[...document.querySelectorAll('.docs-chip')].map(c => [c.dataset.name, c.querySelector('.docs-size').textContent])") == [["kagent-s46-doc.pdf", "1 KB"]] and lib.DOCS == [["s1", "kagent-s46-doc.pdf", len(PDF)]]
@@ -220,7 +220,7 @@ async def documents_checks(env, results, theme, label):
     results[f"{t}: a fourth is refused with a line, and not uploaded"] = await page.js("document.querySelectorAll('.docs-chip').length") == 3 and len(lib.DOCS) == 3 and any("at most 3 PDFs" in x for x in await toasts(page))
     await page.click(".docs-chip .docs-remove")
     results[f"{t}: remove takes the first chip away"] = await page.js("[...document.querySelectorAll('.docs-chip')].map(c => c.dataset.name)") == ["pasted.pdf", "dropped.pdf"]
-    await page.js("document.querySelector('.cmd input').focus()")
+    await page.js("document.querySelector('.cmd textarea').focus()")
     await page.shot(f"documents-{t.replace(' ', '-')}")
     await page.click(".composer .primary")
     await asyncio.sleep(0.5)

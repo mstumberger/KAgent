@@ -24,6 +24,8 @@ export type AgentEvent =
   | { type: "todoUpdated"; sessionId: string; items: import("./api").TodoItem[] }
   /** The task file of a conversation was written (agent-loop.md E.5); empty text: it was removed. */
   | { type: "taskUpdated"; sessionId: string; text: string }
+  /** What the last model request of a session carried, with the answer's count (context.md section 2). */
+  | { type: "contextUsage"; sessionId: string; usage: import("./contextUsage").ContextUsage }
   | { type: "planUpdated"; sessionId: string; active: boolean }
   /** The whole meta of a session whose model or effort changed (picker.md section 3). */
   | { type: "sessionMetaChanged"; sessionId: string; meta: import("./api").SessionMeta }

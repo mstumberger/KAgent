@@ -146,8 +146,9 @@ input[type="range"] { accent-color: var(--ice); padding: 0; border: none; backgr
   background: var(--composer-bg);
   box-shadow: 0 20px 40px -24px rgba(0, 0, 0, 0.8);
 }
-.composer input { border: none; background: transparent; box-shadow: none; font-size: 14.5px; }
-.composer input:focus { box-shadow: none; }
+.composer input, .composer textarea { border: none; background: transparent; box-shadow: none; font-size: 14.5px; }
+.composer input:focus, .composer textarea:focus { box-shadow: none; }
+.composer textarea { resize: none; overflow: hidden; }
 .empty { color: var(--dim); text-align: center; max-width: 420px; line-height: 1.7; }
 
 /* approvals: the only loud thing besides the orb, because it needs you */

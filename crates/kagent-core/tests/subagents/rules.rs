@@ -32,7 +32,7 @@ async fn deleting_a_parent_cancels_and_deletes_its_children() {
 
 #[tokio::test]
 async fn a_profiles_model_and_iteration_limit_are_applied_and_its_window_is_read() {
-    let r = rig(&[("parent", vec![run_as("job-m", "small"), say("started"), say("after")]), ("job-m", vec![call("probe_a", json!({})), call("probe_a", json!({})), call("probe_a", json!({})), call("probe_a", json!({})), say("never")])], PermissionMode::Ask).await;
+    let r = rig(&[("parent", vec![run_as("job-m", "small"), say("started"), say("after")]), ("job-m", vec![call("probe_a", json!({})), call("probe_a", json!({})), call("probe_a", json!({})), say("Three probes ran; the fourth was not reached."), say("never")])], PermissionMode::Ask).await;
     r.access.set_profiles(vec![Profile { name: "small".into(), model: "small::model".into(), max_iterations: 3, prompt: "  Be brief.  ".into(), ..Profile::general() }]);
     // What the daemon reads from its providers: the window of that model.
     r.agent.set_model_window(Arc::new(|model_ref: &str| (model_ref == "small::model").then_some(ModelInfo { context_tokens: 256, max_output_tokens: Some(256), reasoning_levels: vec![] })));
@@ -40,14 +40,17 @@ async fn a_profiles_model_and_iteration_limit_are_applied_and_its_window_is_read
     wait_turns(&r, &r.session, 2).await;
 
     let mine = r.model.of("job-m");
-    assert_eq!(mine.len(), 3, "stopped after 3 model requests (the profile's maxIterations), not 8");
+    assert_eq!(mine.len(), 4, "3 model requests (the profile's maxIterations) and the one that writes the answer (context.md section 5), not 8");
+    assert!(mine[3].tools.is_empty() && mine[3].last_user.contains("You reached the limit of 3 model requests"), "the last request offers no tools, after the note: {:?}", mine[3]);
     assert!(mine.iter().all(|s| s.model_ref == "small::model"), "the profile's model");
     assert_eq!(mine[0].tools, ["probe_a", "probe_b", "probe_c"], "the window of that model decides which groups fit: a 256-token window has no room for the agent group (with the chat model's, every tool is offered)");
     assert!(mine[0].system.ends_with("\nBe brief.\n"), "the profile prompt is the last part: {}", mine[0].system);
+    assert!(mine[0].system.contains("You can make at most 3 model requests for this job"), "the job is told its limit: {}", mine[0].system);
     let note = notes(&r, &r.session).await;
     let child = children(&r).remove(0);
     assert_eq!(note.len(), 1);
     assert!(note[0].starts_with("[Agent \"job-m\" failed in ") && note[0].contains(&format!("agent {}, profile small\nerror: stopped after 3 model requests (max iterations)", child.id)), "{}", note[0]);
+    assert!(note[0].contains("Three probes ran; the fourth was not reached."), "the report is the last answer, not half a sentence: {}", note[0]);
     assert_eq!(statuses(&r, &child.id), [ChildStatus::Running, ChildStatus::Failed]);
     ends_with(&r, "after").await;
 
@@ -57,6 +60,20 @@ async fn a_profiles_model_and_iteration_limit_are_applied_and_its_window_is_read
     assert_eq!((status, text.as_str()), (ToolCallStatus::Error, "the subagent was not started: model 'general' is not a model the providers know: pass a model ref (<providerId>::<modelId>), or leave `model` out (the profile's model, else the chat model)"));
     assert_eq!(run_tool(&r, &r.session, "agent_run", json!({"done_when": ["it is done"], "description": "d", "prompt": "p", "model": "nope::x"})).await.1, ToolCallStatus::Error, "a ref the providers do not know");
     assert_eq!(children(&r).len(), 1, "nothing was started for either");
+}
+
+#[tokio::test]
+async fn the_budget_of_the_brief_is_the_limit_of_the_job() {
+    // context.md section 5: `budget_calls` 1 is 2 requests, and one more that writes the answer.
+    let job = call("agent_run", json!({"done_when": ["it is done"], "description": "job-b", "prompt": "look around", "budget_calls": 1}));
+    let r = rig(&[("parent", vec![job, say("started"), say("after")]), ("job-b", vec![call("probe_a", json!({})), call("probe_a", json!({})), say("One probe was allowed."), say("never")])], PermissionMode::Ask).await;
+    turn(&r, "a small budget").await;
+    wait_turns(&r, &r.session, 2).await;
+    let mine = r.model.of("job-b");
+    assert_eq!(mine.len(), 3, "{:?}", mine.iter().map(|s| &s.tools).collect::<Vec<_>>());
+    assert!(mine[0].system.contains("You can make at most 2 model requests for this job"), "{}", mine[0].system);
+    assert!(mine[2].tools.is_empty(), "the answer is written with no tools");
+    assert!(notes(&r, &r.session).await[0].contains("One probe was allowed."));
 }
 
 #[tokio::test]
@@ -143,7 +160,8 @@ fn running(command: &str) -> usize {
 
 #[tokio::test]
 async fn a_child_of_a_session_with_a_choice_keeps_the_model_of_its_job() {
-    // picker.md section 4.2: the choice of the parent is never the child's.
+    // picker.md section 4.2: the child session has no choice of its own; a job that names no model works with the conversation's
+    // model (context.md section 5), one that names a model keeps it.
     let r = rig(&[("parent", vec![run_as("job-m", "small"), say("started"), run_as("job-d", "plain"), say("started"), say("after")]), ("job-m", vec![say("m done")]), ("job-d", vec![say("d done")])], PermissionMode::Ask).await;
     r.access.set_profiles(vec![Profile { name: "small".into(), model: "small::model".into(), ..Profile::general() }, Profile { name: "plain".into(), model: String::new(), ..Profile::general() }]);
     r.agent.set_model_choice(&r.session, Some("picked::big".into()), Some("high".into())).await.unwrap();
@@ -161,7 +179,7 @@ async fn a_child_of_a_session_with_a_choice_keeps_the_model_of_its_job() {
     let job = r.model.of("job-m");
     assert!(!job.is_empty() && job.iter().all(|s| s.model_ref == "small::model"), "the model of the job");
     let plain = r.model.of("job-d");
-    assert!(!plain.is_empty() && plain.iter().all(|s| s.model_ref != "picked::big"), "a job without a model gets the default, not the parent's choice: {:?}", plain.iter().map(|s| &s.model_ref).collect::<Vec<_>>());
+    assert!(!plain.is_empty() && plain.iter().all(|s| s.model_ref == "picked::big"), "a job without a model works with the conversation's model: {:?}", plain.iter().map(|s| &s.model_ref).collect::<Vec<_>>());
     let kid = children(&r).remove(0);
     assert_eq!(r.store.meta(&kid.id).await.unwrap().model, None, "a child session has no choice");
 }

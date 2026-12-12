@@ -1,6 +1,6 @@
 // The composer's input with the slash picker (skills.md section 6): while the text is one
 // word that starts with `/`, the matching skills and built-in commands open above it.
-import { useId, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { imageFiles } from "../images";
 import { pdfFiles } from "../documents";
 import type { SkillView } from "../skillsApi";
@@ -24,6 +24,7 @@ interface Props {
 
 export default function CommandInput({ value, skills, onChange, onPick, placeholder, suspend, onImages, onDocs }: Props) {
   const listId = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
   // The highlighted item of the word it was moved in: a new word starts at the top.
   const [cursor, setCursor] = useState<{ word: string; index: number }>({ word: "", index: 0 });
   // The word Escape closed the picker for; it stays closed until the word changes.
@@ -34,11 +35,19 @@ export default function CommandInput({ value, skills, onChange, onPick, placehol
   const setActive = (index: number) => setCursor({ word: query ?? "", index });
   const open = !suspend && query !== null && dismissed !== query && items.length > 0;
 
+  // The box grows with its text so a line made with Shift+Enter stays visible.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+
   const pick = (item: SlashItem | undefined) => {
     if (item && !item.comesWith) onPick(`/${item.name} `);
   };
 
-  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const pdfs = pdfFiles(e.clipboardData?.items);
     if (pdfs.length > 0 && onDocs) {
       e.preventDefault();
@@ -52,24 +61,33 @@ export default function CommandInput({ value, skills, onChange, onPick, placehol
     onImages(files);
   };
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!open) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setActive((active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length);
+      } else if (e.key === "Enter" || e.key === "Tab") {
+        // Enter picks instead of sending; a second Enter sends.
+        e.preventDefault();
+        pick(items[active]);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        setDismissed(query);
+      }
+      return;
+    }
+    // Enter sends (the form does it, as with the Send button); Shift+Enter makes a new line.
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      setActive((active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length);
-    } else if (e.key === "Enter" || e.key === "Tab") {
-      // Enter picks instead of sending; a second Enter sends.
-      e.preventDefault();
-      pick(items[active]);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      setDismissed(query);
+      e.currentTarget.form?.requestSubmit();
     }
   };
 
   return (
     <div className="cmd">
-      <input
+      <textarea
+        ref={box}
+        rows={1}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
