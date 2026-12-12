@@ -14,7 +14,9 @@ source of truth for names, input schemas, per-call assessment and output format.
   contract's `max_timeout_ms`. Do not declare it in schemas.
 - **Output**: plain text for the model, compact, sections as `## name`, tables as
   aligned columns, no ANSI colors. JSON only when the data is naturally nested. Max
-  bytes = contract `max_output_bytes` (default 24 000); the agent truncates head+tail.
+  bytes = contract `max_output_bytes` (default 24 000); the agent truncates head+tail. A result over 8 000 bytes
+  (of a tool with that limit or more) is saved to a file instead and the model gets a preview and a pointer (`context.md` section 4.7);
+  a contract with `keep_whole` (`ToolContract::whole()`: `load_skill`, `tool_search`) is exempt.
 - **Errors the model can fix** (bad input, missing unit) -> `ToolOutput::error("...")`
   with a hint. **Infrastructure errors** (spawn failed) -> `Err(anyhow)`; the agent
   formats `error: ...`.
@@ -208,6 +210,12 @@ out rows that come from them.
 Output: `path (N lines total)` then `lineno<TAB>text`. Binary (NUL in first 8 KB) ->
 `binary file, N bytes, type: <file -b>`. Permission denied -> error suggesting
 `read_root` only for paths in the priv read allowlist (`priv-ops.md`).
+
+The saved output of a big result (`<data>/task-out/<session id>/<call id>.txt`, `context.md` section 4.7) is read with `start_line` and
+`max_lines` like any file, by the session that owns it and by its subagents, and by no other session (an error says so). A
+result of `read_file` is never itself saved to a file. A re-read of the same path and range of a file whose size and mtime are
+unchanged, when the earlier result is still in the request in full, answers `Unchanged since your read at message N (same range).
+The content is above.` (`context.md` section 4.8).
 
 ### list_dir (RO)
 `{path (required), hidden: boolean, limit: integer (default 200, max 500)}`. Output rows

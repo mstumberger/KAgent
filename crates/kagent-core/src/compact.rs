@@ -24,6 +24,12 @@ pub struct CompactionConfig {
     pub fast_model_ref: String,
     /// `compaction.maxContextTokens`: the soft line works on at most this much of a window (context.md section 4.2); 0: no cap.
     pub max_context_tokens: usize,
+    /// `compaction.bigResultsToFile`: a result over 8,000 bytes is saved to a file and shown as a preview (context.md section 4.7).
+    pub big_results_to_file: bool,
+    /// `compaction.unchangedReads`: a re-read of an unchanged file range answers "unchanged" (section 4.8).
+    pub unchanged_reads: bool,
+    /// `compaction.repeatNote`: the third identical read-only call with the same answer twice is not run (section 4.9).
+    pub repeat_note: bool,
 }
 
 /// The default of `compaction.maxContextTokens`.
@@ -31,7 +37,7 @@ pub const DEFAULT_MAX_CONTEXT_TOKENS: usize = 200_000;
 
 impl Default for CompactionConfig {
     fn default() -> Self {
-        Self { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: DEFAULT_MAX_CONTEXT_TOKENS }
+        Self { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: DEFAULT_MAX_CONTEXT_TOKENS, big_results_to_file: true, unchanged_reads: true, repeat_note: true }
     }
 }
 

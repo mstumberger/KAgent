@@ -194,6 +194,15 @@ impl Agent {
             return self.finish(session_id, turn_id, &call, status, msg, started, assessment.summary, origin);
         }
 
+        // The saved output of another conversation is not read (context.md section 4.7); the third identical read-only call of a
+        // turn that twice had the same answer is not run (section 4.9).
+        if let Some(why) = self.read_refusal(session_id, &call).await {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
+        }
+        if let Some(note) = self.repeat_answer(session_id, turn_id, &call, assessment.read_only).await {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Ok, note, started, assessment.summary, origin);
+        }
+
         let requested_timeout = call.input.get("timeout_ms").and_then(Value::as_u64);
         // A call that knows its own limit (an upgrade) keeps it: the tool's limit is for the others.
         let timeout_ms = assessment.timeout_ms.unwrap_or_else(|| requested_timeout.unwrap_or(contract.default_timeout_ms).min(contract.max_timeout_ms));
@@ -234,6 +243,15 @@ impl Agent {
             }
         };
 
+        // A read of a file range the session read before, whose result is still in the request in full (section 4.8).
+        let probe = self.read_probe(&call);
+        if let Some(text) = match &probe {
+            Some(p) => self.unchanged_answer(session_id, p).await,
+            None => None,
+        } {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Ok, text, started, assessment.summary, origin);
+        }
+
         // A call of the live voice model or of an outside agent has no turn of a provider model behind it: what a project's rule
         // lets into it is decided without a scope (routes.md section 12.11), never with the session's last turn's.
         let unscoped = turn_id == "live" || origin == Origin::Agent;
@@ -259,13 +277,35 @@ impl Agent {
             None if cancel.is_cancelled() => (ToolCallStatus::Cancelled, "cancelled by user".into()),
             None => (ToolCallStatus::Error, format!("timed out after {timeout_ms} ms")),
         };
-        let content = budget_output(&content, contract.max_output_bytes);
         // Token guard (token-guard.md): the daemon's redactor takes its API token out of the
         // output, whatever a tool read it from (a file, the journal, a browser profile on disk).
-        let content = match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
-            Some(redact) => redact(&content),
-            None => content,
+        let redact = |text: String| match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
+            Some(redact) => redact(&text),
+            None => text,
         };
+        // A big result is saved whole (after the redaction) and the model gets a preview and a pointer (context.md section 4.7).
+        let saved = if self.saves_result(&call, &contract, content.len()) {
+            let whole = redact(content.clone());
+            self.save_result(session_id, &call, &whole)
+        } else {
+            None
+        };
+        let content = match saved {
+            Some(preview) => preview,
+            None => redact(budget_output(&content, contract.max_output_bytes)),
+        };
+        let succeeded = status == ToolCallStatus::Ok;
+        if succeeded {
+            if let Some(probe) = probe {
+                self.note_read(session_id, probe, &call.id, content.len());
+            }
+            if assessment.read_only {
+                self.note_output(session_id, turn_id, &call, &content);
+            }
+        }
+        if !assessment.read_only {
+            self.changed_something(session_id);
+        }
         let (is_error, duration_ms) = (status.is_failure(), started.elapsed().as_millis() as u64);
         let done = self.finish(session_id, turn_id, &call, status, content.clone(), started, assessment.summary, origin);
         // Hooks (hooks.md section 1): `PostToolUse` after the tool returned.

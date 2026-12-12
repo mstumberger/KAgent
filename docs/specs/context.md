@@ -158,6 +158,67 @@ A child's end is **delivered** once its parent got it: the notification was stor
 lists the others in one line each: `[Agent "<title>" done in 12 s] reported earlier (agent_wait with its id repeats it)`. With ids it
 answers as before.
 
+### 4.7 A big result is saved to a file (v0.0.3, 2026-12-12)
+
+A tool result over 8,000 bytes (`BIG_RESULT`; a tool whose own `max_output_bytes` is smaller keeps its limit and the old cut) is not
+kept whole in the history. After the redaction of secrets, exactly as for every result (`token-guard.md`), the whole text is written
+to `<data>/task-out/<session id>/<call id>.txt` (the file 0600, the session's folder 0700; names are cut to letters, digits, `-`, `_`).
+The model gets this, in the stored message too (the history is append-only, so the prefix does not change, section 6):
+
+```
+<the first 2000 bytes>
+[... 31340 bytes left out ...]
+<the last 500 bytes>
+The whole output (33840 bytes) is saved: read_file /home/.../task-out/<session>/<call>.txt (use start_line and max_lines).
+```
+
+The cuts are on character boundaries; the bytes of the gap are the whole minus the head and the tail. A file that cannot be written
+falls back to the old head-and-tail cut. Left whole: a tool whose contract says `keep_whole` (`load_skill`, `tool_search`: the model
+needs their text as it is; no other tool declares it today), and `read_file` itself (a read is already a pointer to its file and takes a
+range; the saved file is read in ranges and a result of it is never saved again).
+
+`read_file` may read this folder for the session that owns it and for its subagents at any depth, and for no other session
+(refused with `... the saved output of another conversation`; dots and links in the path are resolved first). Nothing else of the data
+folder is opened by this: the credential rule of `read_file` (`token-guard.md`) still applies to every path, a file directly in
+`task-out` (a background task's log) is as readable as before, and the other files of the data folder keep the rules they had. The
+files of a session go when it is deleted (`DELETE /api/sessions/:id` removes the folders of its subagents too). The footprint sweep
+(`footprint.md`, `taskOutDays`) looks at the files directly in `task-out` only (depth 0), so the session folders stay until their
+session is deleted: a pointer in a live conversation never goes stale (open: a folder left by a crash is not swept).
+
+Switch: `compaction.bigResultsToFile` (default on). Off: the old head-and-tail cut at the tool's limit.
+
+### 4.8 A re-read of an unchanged range answers "unchanged"
+
+The loop remembers per session, for each `read_file` that succeeded, the canonical path, `start_line` and `max_lines` (with the defaults
+filled in), the size and the modification time of the file before the read, the call and the length of its stored result. A
+`read_file` of the same path and range answers
+
+`Unchanged since your read at message N (same range). The content is above.`
+
+when the file's size and mtime are the same, and the result of that earlier read is still in the request in full: it is in the history
+the next request would carry (after the summary) and the shortening of section 4.3 has not cut it. N is the number (from 1) of that
+result among the stored messages. A file that changed, another range, a result that was shortened, and a read before the last
+compaction are read normally; the new read is the one the next re-read refers to. The record is cleared at a compaction and when the
+session ends. An error is never recorded. Nothing is stored for the "unchanged" answer itself, so the earlier read stays the record.
+
+Switch: `compaction.unchangedReads` (default on).
+
+### 4.9 The third identical read-only call is not run
+
+When a call whose assessment is `read_only` has the same tool and the same arguments as two earlier successful calls of the same turn,
+and those two returned the same output, the third does not run. Its result is
+
+`Not run again: this exact call returned the same answer twice in this turn (messages N and M). Use that answer, or change the arguments.`
+
+Not applied: to a call that is not read-only; to `read_file` (section 4.8 is its rule, and a file may change between two reads); to
+the polling tools `task_output`, `agent_wait`, `agent_list` (the answer is expected to change); to a call whose two earlier outputs
+differed (polling something that changes is legitimate); to a call of another turn; and a call that is not read-only, run in between,
+ends the record (the same question may have another answer after a change). A call that is refused or fails is not counted. The note is
+decided after the hooks and before the permission card, so no card is raised for a call that does not run. Where the two earlier results
+are not yet stored (calls of one parallel batch) the call runs.
+
+Switch: `compaction.repeatNote` (default on).
+
 ## 5. The orchestration
 
 - **The budget is the limit.** `agent_run`'s `budget_calls` sets the child's request limit to `budget_calls + 1` (the last request
@@ -258,7 +319,7 @@ is reset by a compaction; the clock note. kagentd: the prompt has no clock and n
 Rust: `Usage` from each adapter's fixtures (anthropic with `cache_read_input_tokens` in `message_start` and in `message_delta`, OpenAI
 with `cached_tokens` and `reasoning_tokens`, DeepSeek's `prompt_cache_hit_tokens`, Responses, Gemini); `message_chars` counts
 reasoning; the parts of a request and the split of a measured count (the parts add up); the totals; `maxContextTokens` in
-`should_compact` (a million-token window compacts at the cap; 0 does not cap); the shortening (old and recent messages, the step,
+`should_compact` (a million-token window compacts at the cap; 0 does not cap); the saved result (the cut sizes and character boundaries, the pointer line, redaction before saving, the permissions, `read_file` by the owner and its subagents, refusal for another session, removal with the session, three results of 40,000 bytes stored under 10,000 together), the re-read (same range, a changed file, another range, after shortening, after a compaction), the repeat note (the third call, differing outputs, a mutating call, a polling tool); the shortening (old and recent messages, the step,
 an error result left alone, the stored session unchanged); the hint skips a report; the task file's order, the note rendered for its
 size, a path kept and a key removed, a near-duplicate note replaced, no second copy while one is visible; `agent_wait` with no ids
 skips a delivered report; `budget_calls` sets the limit; the last request at the limit has no tools and its answer is the child's
