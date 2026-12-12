@@ -58,6 +58,20 @@ fn soft_line_of_a_wide_window() {
 }
 
 #[test]
+fn a_paid_model_is_summarized_at_its_own_lower_line_and_an_unpaid_one_at_the_usual() {
+    // compaction.md section 1: `maxContextTokensPaid` (100,000) instead of `maxContextTokens` (200,000) for a model with a price.
+    let (tail, million) = (flat(85, 3_000), 1_000_000);
+    let config = CompactionConfig::default();
+    assert_eq!(plan_with(&tail, None, million, usize::MAX, 0, config.clone().for_model(false)), Plan::Keep, "85,000 tokens are under 160,000");
+    let Plan::Summarize { tail_cut } = plan_with(&tail, None, million, usize::MAX, 0, config.clone().for_model(true)) else { panic!("85,000 tokens pass 80,000") };
+    back_to(&tail, tail_cut, 100_000, 8_000, 0);
+    assert_eq!((config.clone().for_model(true).compact_at(million), config.clone().for_model(false).compact_at(million)), (80_000, 160_000));
+    // The paid line is the owner's: 0 is no cap for a paid model, as for the other line.
+    let uncapped = CompactionConfig { max_context_tokens_paid: 0, ..Default::default() }.for_model(true);
+    assert_eq!(uncapped.compact_at(million), 800_000);
+}
+
+#[test]
 fn a_window_of_a_million_tokens_is_summarized_at_the_cap() {
     // context.md section 4.2: 81,000 tokens of history in a million-token window, with a cap of 100,000.
     let (tail, million) = (flat(81, 3_000), 1_000_000);
@@ -232,7 +246,7 @@ fn a_long_summary_is_cut_at_a_sentence() {
 #[test]
 fn the_view_the_api_answers_and_the_capacity_errors() {
     assert_eq!(serde_json::to_value(CompactView { summary: "s".into(), kept_messages: 2 }).unwrap(), json!({"summary": "s", "keptMessages": 2}));
-    assert_eq!(CompactionConfig::default(), CompactionConfig { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: 200_000, big_results_to_file: true, unchanged_reads: true, repeat_note: true });
+    assert_eq!(CompactionConfig::default(), CompactionConfig { enabled: true, threshold_pct: 80, fast_model_ref: String::new(), max_context_tokens: 200_000, big_results_to_file: true, unchanged_reads: true, repeat_note: true, max_context_tokens_paid: 100_000, restore_files: true });
     for e in ["HTTP 503 Service Unavailable", "429 Too Many Requests", "API key not valid", "rate limit exceeded", "403 Forbidden"] {
         assert!(is_capacity_error(e), "{e}");
     }

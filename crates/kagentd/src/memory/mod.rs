@@ -9,6 +9,7 @@ mod file;
 mod guard;
 pub(crate) mod http;
 pub mod recall;
+mod recalled;
 mod semantic;
 mod rule;
 mod session_search;
@@ -18,6 +19,7 @@ mod types;
 pub mod vectors;
 
 pub use embedder::ProviderEmbedder;
+pub use recalled::HubRecall;
 pub use rule::{ProviderGate, RecallScope};
 pub use semantic::Embedder;
 

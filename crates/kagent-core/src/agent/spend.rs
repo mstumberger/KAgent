@@ -44,6 +44,11 @@ pub trait Spend: Send + Sync {
     fn caps(&self) -> Caps;
     /// The price of `model_ref`'s input as the guard sees it.
     fn price(&self, model_ref: &str) -> Priced;
+    /// Whether `model_ref` has a price greater than zero, in any currency (spend.md section 1: the price in use): such a model is
+    /// summarized at `compaction.maxContextTokensPaid` (compaction.md section 1). No price, or a local model: false.
+    fn paid(&self, model_ref: &str) -> bool {
+        matches!(self.price(model_ref), Priced::Input(micro) if micro > 0)
+    }
     /// What `conversation` (a top-level session id) and all model requests spent today, in the caps' currency.
     fn spent(&self, conversation: &str) -> Spent;
     /// A request of `conversation` to `model_ref` was answered: its cost, recorded against the conversation's day.

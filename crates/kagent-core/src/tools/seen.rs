@@ -84,6 +84,16 @@ pub fn changed(session: &str) -> Vec<String> {
     })
 }
 
+/// The files the session read or wrote, the latest first (compaction.md section 9).
+pub fn recent(session: &str) -> Vec<String> {
+    with(|all| {
+        let Some(seen) = all.get(session) else { return Vec::new() };
+        let mut files: Vec<(&String, u64)> = seen.files.iter().map(|(p, (_, order))| (p, *order)).collect();
+        files.sort_by(|a, b| b.1.cmp(&a.1));
+        files.into_iter().map(|(p, _)| p.clone()).collect()
+    })
+}
+
 /// The session ended: forget what it saw.
 pub fn forget(session: &str) {
     with(|all| {

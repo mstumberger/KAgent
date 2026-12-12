@@ -23,12 +23,18 @@ impl ProviderEntry {
         if let Some(c) = self.caching {
             return c;
         }
-        let host = reqwest::Url::parse(&self.api.base_url).ok().and_then(|u| u.host_str().map(str::to_string));
-        if self.template_id == "anthropic" || host.as_deref() == Some("api.anthropic.com") {
+        if self.is_anthropic_api() {
             Caching::Anthropic
         } else {
             Caching::Auto
         }
+    }
+
+    /// Anthropic's own API: the `anthropic` template, or the host `api.anthropic.com`. Its rules for replayed reasoning
+    /// (context.md section 6.6) hold here and nowhere else: DeepSeek's endpoint and gateways speak the same shape with their own rules.
+    pub fn is_anthropic_api(&self) -> bool {
+        let host = reqwest::Url::parse(&self.api.base_url).ok().and_then(|u| u.host_str().map(str::to_string));
+        self.template_id == "anthropic" || host.as_deref() == Some("api.anthropic.com")
     }
 }
 
@@ -50,6 +56,14 @@ mod tests {
         assert_eq!(provider("", "https://api.anthropic.com.evil.example", None).caching(), Caching::Auto, "the host itself, not a prefix");
         assert_eq!(provider("anthropic", "https://api.anthropic.com/v1", Some(Caching::Off)).caching(), Caching::Off, "the owner's value wins");
         assert_eq!(provider("deepseek", "https://api.deepseek.com/anthropic", Some(Caching::Anthropic)).caching(), Caching::Anthropic);
+    }
+
+    #[test]
+    fn anthropics_own_api_is_the_template_or_the_host_and_not_the_owners_caching() {
+        assert!(provider("anthropic", "https://api.anthropic.com/v1", Some(Caching::Off)).is_anthropic_api(), "caching off changes nothing of the reasoning rules");
+        assert!(provider("", "https://api.anthropic.com", None).is_anthropic_api());
+        assert!(!provider("deepseek", "https://api.deepseek.com/anthropic", Some(Caching::Anthropic)).is_anthropic_api());
+        assert!(!provider("", "https://api.anthropic.com.evil.example", None).is_anthropic_api());
     }
 
     #[test]
