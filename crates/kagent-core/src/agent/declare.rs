@@ -84,6 +84,8 @@ impl Agent {
     /// A compaction ends what was found: the summary is shorter, and the tools may be found again.
     pub(crate) fn clear_found(&self, session_id: &str) {
         self.found.lock().unwrap().remove(session_id);
+        // The declared set, the previous request's end and the time note start again too (context.md section 6.3).
+        self.clear_cache_state(session_id);
     }
 
     /// A tool called by its exact name counts as found.
@@ -94,10 +96,16 @@ impl Agent {
     }
 
     /// The tools a model request of `session_id` declares: the enabled ones, narrowed by `tools.declare`, then cut to the window
-    /// (`budget_tools`). `hint` is the latest owner message. The loop and the measurements use this one.
+    /// (`budget_tools`). `hint` is the latest owner message. The loop and the measurements use this one. On a window of 32,000
+    /// tokens or more, the tools declared earlier in the conversation stay and the set is ordered by name (D.1, context.md 6.3).
     pub fn request_tools(&self, session_id: &str, hint: &str, context_tokens: usize) -> Vec<ToolSpec> {
-        let declared = self.declared(session_id, self.tools_for(session_id), hint);
-        crate::context::budget_tools(declared, context_tokens, 0.35, hint)
+        let available = self.tools_for(session_id);
+        let declared = self.declared(session_id, available.clone(), hint);
+        let now = crate::context::budget_tools(declared, context_tokens, 0.35, hint);
+        if !super::cache::grows(context_tokens) {
+            return now;
+        }
+        self.with_kept(session_id, available, &now)
     }
 
     /// The specs a request declares (before the window cut). `hint` is the latest owner message. With `tool_search` missing

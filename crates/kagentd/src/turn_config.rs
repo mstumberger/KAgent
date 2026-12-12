@@ -1,6 +1,6 @@
 //! The configuration of one turn (`AgentConfig`), built for every turn from the
-//! settings: persona, language, enabled tools, clock, memory and the chat model's
-//! context window are always current.
+//! settings: persona, language, enabled tools, the date, memory and the chat model's
+//! context window are always current. The prompt is in two parts (context.md section 6.2).
 
 use std::sync::{Arc, RwLock};
 
@@ -46,26 +46,29 @@ impl TurnConfig {
             Some(r) => format!("{} ({})", r.model.id, r.provider.name),
             None => s.chat_model.clone(),
         };
-        let system_prompt = prompt::build(&prompt::PromptInput {
+        // Only the skills the project rules let into this turn (skills.md section 13).
+        let skills_index = self.skills.index_for(s.skills_config().index_budget_chars, Some(&scope));
+        let input = prompt::PromptInput {
             persona_name: &s.persona.name,
             address: &s.persona.address,
             language: &s.persona.language,
             machine: &machine,
             tool_names: &enabled,
-            // Only the skills the project rules let into this turn (skills.md section 13).
-            skills_index: &self.skills.index_for(s.skills_config().index_budget_chars, Some(&scope)),
+            skills_index: &skills_index,
             memory_block: &memory_block,
             memory_rule,
             permission_mode: &mode,
             now: chrono::Local::now(),
             brain: &brain,
             declare_core: s.declare_mode() == kagent_core::agent::declare::Declare::Core,
-        });
+        };
+        let (system_prompt, session_prompt) = (prompt::build(&input), prompt::session(&input));
         // The model's own output limit is the only source: `options.maxOutputTokens` is no longer read (models.md section 6).
         let fallback = self.providers.usable(&s.fallback_model);
         AgentConfig {
             model_ref: s.chat_model.clone(),
             system_prompt,
+            session_prompt,
             max_iterations: s.max_iterations,
             options: kagent_core::model::ModelOptions {
                 // The effort is the conversation's (picker.md section 4.2); `options.reasoningLevel` is no longer read.
