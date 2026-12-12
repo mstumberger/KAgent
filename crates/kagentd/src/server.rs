@@ -262,6 +262,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/telegram/test", post(crate::bots::http::test_message))
         .route("/usage", get(crate::usage::http::get))
         .route("/usage/report", get(crate::usage::http::report))
+        .route("/usage/spend", get(crate::spend::http::get))
         .route("/usage/refresh", post(crate::usage::http::refresh))
         .route("/routes", get(crate::routes::http::get))
         .route("/routes/log", get(crate::routes::http::log))

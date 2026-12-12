@@ -257,7 +257,7 @@ fn the_cache_parts_of_a_prompt_are_stored_and_a_file_of_before_gets_the_columns(
     let c = Counters::open(&path).unwrap();
     let old = c.days("2026-12-12", "2026-12-12");
     assert_eq!((old[0].input_tokens, old[0].cache), (500, super::store::Cache::default()), "an old row keeps its tokens and has no cache parts");
-    c.record_cached(at(2026, 12, 12, 9, 30), "anthropic", "claude-x", "chat", (84_920, 40), super::store::Cache { read: 84_000, write: 800 }, None).unwrap();
+    c.record_cached(at(2026, 12, 12, 9, 30), "anthropic", "claude-x", "chat", (84_920, 40), super::store::Cache { read: 84_000, write: 800 }, &super::store::reported(None)).unwrap();
     let row = &Counters::open(&path).unwrap().days("2026-12-12", "2026-12-12")[0];
     assert_eq!((row.requests, row.input_tokens, row.cache.read, row.cache.write), (3, 85_420, 84_000, 800), "opened again: added once, the columns stay");
 }

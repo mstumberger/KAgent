@@ -19,8 +19,8 @@ cached part apart, so the adapter adds `cache_read_input_tokens` and `cache_crea
 cached prompt is a prompt). `Usage` also carries `cacheReadTokens` (`cache_read_input_tokens`), `cacheWriteTokens`
 (`cache_creation_input_tokens`, since 2026-12-12) and `reasoningTokens` for the view of a conversation's context
 (`GET /api/sessions/:id/context`, `context.md` section 6.4). The counters store the two cache parts too (`cache_read_tokens`,
-`cache_write_tokens` of `usage.sqlite`, `config.md` section 15; the day rows of the report carry them), so a price per part
-(planned, T3 of `plans/token-costs.md`) can be applied; reasoning is not stored. A failed request is not counted. The count is kept per provider,
+`cache_write_tokens` of `usage.sqlite`, `config.md` section 15; the day rows of the report carry them), so a price per part is applied
+(section 9 and `spend.md` section 2); reasoning is not stored. A failed request is not counted. The count is kept per provider,
 model and **source** in three windows: a minute (`YYYY-MM-DDTHH:MM`), a day (`YYYY-MM-DD`) and a month (`YYYY-MM`), in the
 machine's local time. Rows older than 13 months are deleted at start and once a day.
 
@@ -126,10 +126,13 @@ known" and why (local, or the provider reports none). Counts are marked "through
 The header and error samples in the tests are written from the providers' documentation, not recorded from real answers; each
 fixture is marked so. They must be checked against real responses.
 
-## 9. Cost (v0.0.3, 2026-11-28)
+## 9. Cost (v0.0.3, 2026-11-28; estimates since 2026-12-12)
 
-An answer may say what it cost. KAgent counts only what an answer reports: a provider that reports no cost shows none
-(never an estimate presented as a charge, and never a price from a list multiplied by tokens).
+An answer may say what it cost. **Since 2026-12-12** (`spend.md` sections 1 and 2) a request whose answer reported no cost gets the
+estimate from its model's price (the owner's, the provider's list, the template's: per million tokens, each part of the prompt at its
+own price); a local model costs 0; a model with no price has an **unknown** cost, counted in `unpriced`, never 0. An estimate is never
+presented as a charge: it is marked (`estimated`, "≈" on the pages). What follows was written for reported costs and still holds for
+them; `cost_micro` now holds both, with its `currency`, and `Totals` gains `unpriced` and `estimated`.
 
 - Where it is read: `usage.cost` of an OpenAI-style answer (OpenCode, OpenRouter; USD, a number; OpenRouter sends it when the request
   asks for usage accounting, which is on for its models), and for OpenCode `usage.opencode.billing_source` (for example `allowance` or
@@ -359,4 +362,5 @@ and light (`scripts/test-usage-web.py`). Built (2026-12-04): see `IMPLEMENTATION
 
 The usage of a workflow run's workers is also kept per run, task, worker and attempt, in the run itself (`workflows.md` section 14). It is
 a second count of the same answers: nothing here changes `usage.sqlite`, the counters, the limits or the Usage page. A number a tool does not
-report is "not reported", never 0; a cost is only what an answer reported (section 9), never a price from a list.
+report is "not reported", never 0; a cost is only what an answer reported (section 9), never a price from a list (the estimates of
+`spend.md` are kept in the counters and the ledger, not in a run).

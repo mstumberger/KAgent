@@ -366,6 +366,7 @@ impl Settings {
         self.section::<crate::net::guard::settings::NetguardSection>("netguard")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
+        self.section::<crate::spend::settings::SpendSection>("spend")?.validate()?;
         self.section::<crate::local_models::settings::ModelsSection>("models")?.validate()?;
         self.section::<crate::health_weekly::HealthSection>("health")?.validate()?;
         self.section::<crate::footprint_settings::FootprintSection>("footprint")?.validate()?;

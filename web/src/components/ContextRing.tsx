@@ -3,7 +3,7 @@
 // tokens, the plan's tightest limit, and "Compact conversation". Hover opens the card, a click pins it, Escape closes it.
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
-import { contextLevel, percentText, readContext, tokenText, useContextUsage, type ContextUsage } from "../contextUsage";
+import { chargeText, contextLevel, percentText, readContext, spentText, tokenText, useContextUsage, type ContextUsage } from "../contextUsage";
 import { amount, dollars, percent, providerOfRef, usageOf, useUsage } from "../usage";
 import { showView } from "../store";
 import "./context.css";
@@ -61,6 +61,16 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
           {t.costUsd !== null ? `${dollars(t.costUsd)} reported` : `${t.requests} ${t.requests === 1 ? "request" : "requests"}`}
         </span>
       </div>
+      {(view.cost || spentText(t)) && (
+        <div className="cx-row" data-row="cost">
+          <span className="cx-key">Cost</span>
+          <span className="cx-val" title="≈ is an estimate from the model's price per million tokens; a cost the provider reported is shown as it is">
+            {view.cost && <span data-cost="request">{chargeText(view.cost)} this request</span>}
+            {view.cost && spentText(t) && <span className="cx-dim"> · </span>}
+            {spentText(t) && <span data-cost="conversation">{spentText(t)} this conversation</span>}
+          </span>
+        </div>
+      )}
       <div className="cx-row" data-row="tokens">
         <span className="cx-key">Tokens</span>
         <span className="cx-val cx-tokens">

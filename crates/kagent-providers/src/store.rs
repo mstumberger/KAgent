@@ -3,6 +3,7 @@
 mod credentials;
 mod migrate;
 mod patch;
+pub mod price;
 mod resolve;
 mod view;
 #[cfg(test)]

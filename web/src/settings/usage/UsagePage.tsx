@@ -7,6 +7,7 @@ import { count, dollars, refreshUsage, useUsage } from "../../usage";
 import Select from "../Select";
 import { EmptyState, GroupCard } from "../ui";
 import Chart from "./Chart";
+import Spend from "./Spend";
 import Table from "./Table";
 import { download, isoDay, monthOptions, rangeOf, rangeWords, tableOf, toCsv, toJson, totalsOf, type Metric, type RangeKind, type ReportRow } from "./report";
 import "./usage-page.css";
@@ -109,7 +110,12 @@ export default function UsagePage() {
               <span data-total="requests">{total.requests} requests</span>
               <span data-total="input">{count(total.inputTokens)} tokens in</span>
               <span data-total="output">{count(total.outputTokens)} tokens out</span>
-              {total.costUsd !== null && <span data-total="cost" title="As the providers report it">{dollars(total.costUsd)} spent, as the providers report it</span>}
+              {total.costUsd !== null && (
+                <span data-total="cost" title="As the providers report it, else estimated from the model's price (≈)">
+                  {total.estimated > 0 ? `≈ ${dollars(total.costUsd)} spent, partly estimated from prices` : `${dollars(total.costUsd)} spent, as the providers report it`}
+                </span>
+              )}
+              {total.unpriced > 0 && <span data-total="unpriced">{total.unpriced} requests of unknown cost (no price)</span>}
             </div>
           </GroupCard>
           <GroupCard title="By day" description="Who used it: chat, voice, subagents, tasks and the rest.">
@@ -127,6 +133,7 @@ export default function UsagePage() {
           </GroupCard>
         </>
       )}
+      <Spend from={range.from} to={range.to} moved={moved} />
       <GroupCard title="Limits now" description="What each provider says is left, and the limits you typed (counted by KAgent).">
         {limited.length === 0 ? (
           <p className="hint" data-limits="none">

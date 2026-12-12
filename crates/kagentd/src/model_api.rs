@@ -111,7 +111,10 @@ pub async fn set(agent: &Arc<Agent>, store: &ProviderStore, default_model: &str,
     let choice = choice_of(body).map_err(bad_request)?;
     check(store, Some(&current), default_model, &choice)?;
     let (model, level) = merged(store, Some(&current), default_model, &choice);
-    agent.set_model_choice(id, model, level).await.map_err(internal)
+    let meta = agent.set_model_choice(id, model, level).await.map_err(internal)?;
+    // A long conversation switched to a priced model: the spend guard's card at once (spend.md section 3.2).
+    agent.spend_on_switch(id, (current.model, current.reasoning_level));
+    Ok(meta)
 }
 
 /// Create a session with the title and the choice of `body` (`POST /api/sessions`). A

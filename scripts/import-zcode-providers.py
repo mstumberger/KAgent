@@ -134,6 +134,19 @@ NVIDIA_BASE = r"https://integrate\.api\.nvidia\.com/v1/?"
 # The `nvidia` extra: what ZCode holds for these two models (the catch-all rule gives
 # every other NVIDIA model the 1M window). Output caps are not taken over: ZCode's is
 # the top of a range the owner picks from, KAgent's is what the request sends.
+# Prices per million tokens of the chat models a template names (spend.md section 1). From documentation, not recorded: Anthropic's
+# API reference as bundled with Claude Code 2.1.345, model table cached 2026-11-03 (plans/facts-anthropic-caching.md, "Prices").
+# Cache write is the 5-minute write (1.25 x input). Haiku 5.5: the tier up to 100K prompt tokens; its cache read price is not stated,
+# so it is left out (charged at the input price).
+TOKEN_PRICES = {
+    "anthropic": {
+        "claude-fable-5-2": {"inputPerMTok": "8.00", "outputPerMTok": "40.00", "cacheReadPerMTok": "0.20", "cacheWritePerMTok": "10.00", "currency": "USD"},
+        "claude-opus-5-5": {"inputPerMTok": "4.00", "outputPerMTok": "20.00", "cacheReadPerMTok": "0.20", "cacheWritePerMTok": "5.00", "currency": "USD"},
+        "claude-sonnet-5-5": {"inputPerMTok": "2.00", "outputPerMTok": "10.00", "cacheReadPerMTok": "0.10", "cacheWritePerMTok": "2.50", "currency": "USD"},
+        "claude-haiku-5-5": {"inputPerMTok": "0.10", "outputPerMTok": "0.50", "cacheWritePerMTok": "0.125", "currency": "USD"},
+    },
+}
+
 EXTRA_RULES = [
     {"match": {"model": r"poolside/laguna-xs-2\.1", "apiType": "openai-chat-completions",
                "baseUrl": NVIDIA_BASE},
@@ -219,6 +232,9 @@ def main():
             t["api"]["auth"] = "bearer"
             # The kind of quota endpoint (usage.md section 15.1): a name that is code in kagent-providers, never a URL.
             t["quota"] = "openrouter_key"
+        if t["id"] in TOKEN_PRICES:
+            # What a model's tokens cost (spend.md section 1).
+            t["tokenPrices"] = TOKEN_PRICES[t["id"]]
     templates.extend(EXTRA_TEMPLATES)
 
     mcr = src["config"].get("modelConfigRules", {})
