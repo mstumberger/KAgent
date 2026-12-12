@@ -617,6 +617,11 @@ Specs: `mcp-client.md`, `import.md`.
   credential file (`token-guard.md`). `<data>/mcp-logs/<server>.log`: stderr of a server, 256 KiB at most. Both config files are
   protected files for the file tools and the shell (`hooks/protect.rs`).
 - `settings.mcp.enabled` (default true, PROTECTED for the `settings` tool): the master switch.
+- `settings.codeGraph` (`mcp-client.md` section 10, PROTECTED for the `settings` tool): `{enabled: false, checkout: "" (absolute; it
+  holds `.github/code-graph/server.py` and `requirements.txt`), allowLinks: [] (absolute project folders allowed although a link in them
+  leaves the project)}`; unknown keys fail. Switching it on with a checkout that is not valid is refused with the reason.
+  `<data>/code-graph.json` (0600, atomic): `{projects: {<folder>: {approvedAt}}}`, the projects the owner allowed to be indexed. The
+  index itself is in the project (`<folder>/.code-graph/`, written by the server), excluded through `<folder>/.git/info/exclude`.
 - Session meta `imported` (`config.md` section 12 lists the others): `{source: "claude"|"zcode", sourceId, label, stamp, hash,
   importedAt, messages}`. The id of an imported session is `imp-<source>-<24 hex of sha256(sourceId)>`. Stored messages are plain user
   and assistant text (a tool call and its result are text inside an assistant message); the first `messages` of them are the

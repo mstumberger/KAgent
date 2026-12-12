@@ -143,6 +143,11 @@ impl Agent {
             );
             return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, msg, started, "disabled tool".into(), origin);
         }
+        // A tool offered per project (the code graph, mcp-client.md section 10.6) is refused in a session it is not offered to.
+        if !self.offered_here(session_id, &call.name) {
+            let msg = format!("tool '{}' is not offered in this conversation (it needs a project the owner allowed). Available: {}", call.name, self.tool_names_for(session_id));
+            return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, msg, started, "tool not offered here".into(), origin);
+        }
         let contract = tool.contract().clone();
         let input = normalize_input(&contract.input_schema, call.input.clone());
         let call = ToolCall { input, ..call.clone() };

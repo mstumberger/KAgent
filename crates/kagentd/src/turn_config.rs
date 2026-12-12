@@ -17,6 +17,8 @@ pub struct TurnConfig {
     pub memory: Arc<memory::MemoryHub>,
     /// (name, group) of every registered tool.
     pub tool_index: Vec<(String, &'static str)>,
+    /// The code graph: while its group is offered to the turn's project, its working rule is in block 2 (mcp-client.md section 10.6).
+    pub code_graph: Option<Arc<crate::code_graph::CodeGraph>>,
 }
 
 impl TurnConfig {
@@ -64,7 +66,11 @@ impl TurnConfig {
             brain: &brain,
             declare_core: s.declare_mode() == kagent_core::agent::declare::Declare::Core,
         };
-        let (system_prompt, session_prompt) = (prompt::build(&input), prompt::session(&input));
+        let (system_prompt, mut session_prompt) = (prompt::build(&input), prompt::session(&input));
+        let unattended = matches!(kagent_core::model::current_source(), kagent_core::model::CallSource::Task | kagent_core::model::CallSource::Subagent);
+        if self.code_graph.as_ref().is_some_and(|g| g.offered(turn.project.as_deref(), unattended)) {
+            session_prompt.push_str(prompt::CODE_GRAPH_RULE);
+        }
         // The model's own output limit is the only source: `options.maxOutputTokens` is no longer read (models.md section 6).
         let fallback = self.providers.usable(&s.fallback_model);
         AgentConfig {

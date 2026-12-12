@@ -165,3 +165,14 @@ fn the_brain_and_settings_lines_come_with_the_tool_and_the_name_line_with_no_nam
     assert!(nameless.contains("living on the owner's Linux machine") && !nameless.contains("Address the user as"), "{nameless}");
     assert!(NAME_RULE.contains("Ask once, at the start of the conversation"));
 }
+
+/// mcp-client.md section 10.6: the code graph's line names its two tools and carries no "never" or "always" (no row in the rules table).
+#[test]
+fn the_code_graph_rule_names_its_tools_and_is_guidance() {
+    assert!(CODE_GRAPH_RULE.contains("`mcp__code-graph__get_minimal_context`") && CODE_GRAPH_RULE.contains("`mcp__code-graph__query_graph`"));
+    assert!(CODE_GRAPH_RULE.contains("who calls, imports or tests") && CODE_GRAPH_RULE.ends_with("before reading files.\n"));
+    let lower = CODE_GRAPH_RULE.to_lowercase();
+    assert!(!lower.contains("never") && !lower.contains("always") && !lower.contains("must"));
+    let m = machine();
+    assert!(!build(&input(&m)).contains("code graph"), "not in block 1: it depends on the conversation's project");
+}

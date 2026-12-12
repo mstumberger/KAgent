@@ -33,6 +33,10 @@ prompt: |
   - `general`: every enabled group.
   - `explore`: read-only. Any call whose assessment is not read-only is refused with
     "explore is read-only".
+  - Both have the read tools of the code graph (group `mcp__code-graph`, `mcp-client.md` section 10) in a conversation whose
+    project the owner approved for indexing: a subagent is unattended work and never raises that card itself. A profile with
+    `toolGroups` does not have them (a profile file cannot name an MCP group: `settings::known_groups`). The groups of the MCP
+    servers the owner added stay out of both.
 - An invalid profile file is listed in the UI with its reason.
 
 ## 2. Running a subagent

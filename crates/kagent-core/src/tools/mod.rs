@@ -119,6 +119,14 @@ pub fn is_mcp(name: &str) -> bool {
     name.starts_with(MCP_PREFIX)
 }
 
+/// The group of the code graph (mcp-client.md section 10): the daemon's built-in server, one process per project.
+pub const CODE_GRAPH_GROUP: &str = "mcp__code-graph";
+
+/// Whether the name is a tool of the code graph. Unlike a server the owner added, its group is in a profile without a group list.
+pub fn is_code_graph(name: &str) -> bool {
+    name.strip_prefix(CODE_GRAPH_GROUP).is_some_and(|rest| rest.starts_with("__"))
+}
+
 /// The group of an MCP tool: `mcp__<server>`, one per server. The names are made once for each server and kept (a daemon has a
 /// handful of servers), so the group can be a `&'static str` like every other.
 fn mcp_group(name: &str) -> &'static str {

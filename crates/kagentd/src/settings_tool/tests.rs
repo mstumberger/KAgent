@@ -343,6 +343,17 @@ async fn the_mcp_section_is_changed_on_the_screen_only() {
 }
 
 #[tokio::test]
+async fn the_code_graph_section_is_changed_on_the_screen_only() {
+    let h = host();
+    let t = tool(&h);
+    for changes in [json!({"codeGraph.enabled": true}), json!({"codeGraph.checkout": "/tmp/x"}), json!({"codeGraph.allowLinks": ["/home"]}), json!({"codeGraph": {"enabled": true}})] {
+        let out = run(&t, json!({"action": "set", "changes": changes})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{changes}: {}", out.content);
+    }
+    assert!(keys::is_protected("codeGraph") && keys::is_protected("codeGraph.checkout"));
+}
+
+#[tokio::test]
 async fn the_agent_cannot_switch_the_tracker_on_or_read_it() {
     let h = host();
     let t = tool(&h);
