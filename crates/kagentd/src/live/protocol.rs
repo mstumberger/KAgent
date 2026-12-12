@@ -209,6 +209,8 @@ pub enum ServerEvent {
     ToolCallCancellation(Vec<String>),
     ResumeHandle(String),
     GoAway,
+    /// What the live API reported as used: `(input, output)` tokens (usage.md section 14).
+    Usage(u64, u64),
     Error(String),
 }
 
@@ -261,10 +263,20 @@ pub fn translate(msg: &Value) -> Vec<ServerEvent> {
     if msg.get("goAway").is_some() {
         out.push(ServerEvent::GoAway);
     }
+    if let Some((i, o)) = usage_of(msg) {
+        out.push(ServerEvent::Usage(i, o));
+    }
     if let Some(e) = msg.get("error") {
         out.push(ServerEvent::Error(e.to_string()));
     }
     out
+}
+
+/// The `(input, output)` tokens a live server message reports. BLOCKED (usage.md section 14.2): nothing in this repository (code, fixtures,
+/// specs) shows the field names of the live API's usage, so none is read and no session reports usage yet; every session is listed as
+/// "not reported". When the names are known (from a recorded message), they are read here and nowhere else.
+pub fn usage_of(_msg: &Value) -> Option<(u64, u64)> {
+    None
 }
 
 /// base64 little-endian PCM16 -> samples (sign-correct: ReelGen's screeching bug).

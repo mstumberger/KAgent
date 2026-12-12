@@ -41,7 +41,15 @@ impl UsageHub {
                        "cost": r.cost, "currency": r.currency, "estimated": r.estimated, "unpriced": r.unpriced})
             })
             .collect();
-        json!({"from": from.format("%Y-%m-%d").to_string(), "to": to.format("%Y-%m-%d").to_string(), "rows": rows})
+        // Live voice sessions that reported no usage (usage.md section 14): they ran, their cost is unknown.
+        let (f, t) = (from.format("%Y-%m-%d").to_string(), to.format("%Y-%m-%d").to_string());
+        let not_reported: Vec<Value> = self
+            .counters
+            .live_not_reported(&f, &t)
+            .into_iter()
+            .map(|n| json!({"day": n.day, "session": n.session, "provider": n.provider, "providerName": self.account_name(&n.provider), "model": n.model, "seconds": n.seconds}))
+            .collect();
+        json!({"from": f, "to": t, "rows": rows, "liveNotReported": not_reported})
     }
 }
 

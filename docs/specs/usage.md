@@ -27,8 +27,7 @@ machine's local time. Rows older than 13 months are deleted at start and once a 
 Source is the small enum `chat`, `voice`, `subagent`, `task`, `other`. The loop sets it from the turn's `Via` in a task-local
 (`kagent_core::model::CALL_SOURCE`): text, Telegram, the screen watch and notes are `chat`, voice is `voice`, a subagent is
 `subagent`, a scheduled task is `task`; a call outside a turn (the provider test, a title, a summary made outside a turn) is
-`other`. The live voice socket does not go through the providers client, so a live model is not counted (stated in the UI as
-"live voice is not counted"). Voice providers (`voice-providers.md` section 7) are counted too, apart from the models: every answered speech-to-text or text-to-speech request is one request of the provider `voice:<id>` and the model `stt:<model>` or `tts:<model>`, source `voice`, no tokens; `GET /api/usage` carries them as `speech`, and they have no limits.
+`other`. The live voice socket does not go through the providers client; its usage is kept by its own meter (section 17). Voice providers (`voice-providers.md` section 7) are counted too, apart from the models: every answered speech-to-text or text-to-speech request is one request of the provider `voice:<id>` and the model `stt:<model>` or `tts:<model>`, source `voice`, no tokens; `GET /api/usage` carries them as `speech`, and they have no limits.
 
 `kagent_providers::usage::UsageSink` is the seam: the client calls `counted(provider, model, usage)` after a response and
 `observed(provider, observation)` for every response, success or failure; the daemon's `usage` module implements it.
@@ -364,3 +363,34 @@ The usage of a workflow run's workers is also kept per run, task, worker and att
 a second count of the same answers: nothing here changes `usage.sqlite`, the counters, the limits or the Usage page. A number a tool does not
 report is "not reported", never 0; a cost is only what an answer reported (section 9), never a price from a list (the estimates of
 `spend.md` are kept in the counters and the ledger, not in a run).
+
+## 17. Usage of the live voice model (2026-12-12)
+
+The live socket (`kagentd/src/live/`) does not go through the providers client, so it keeps its own meter, `usage/live_meter.rs`.
+
+1. **What is stored.** What the live API reported as used is counted by `UsageHub::count_live` as one request of the live model's
+   provider and model, source `voice` (the existing source: the voice brain's turns share it), with input and output tokens and the cost
+   of section 9 and `spend.md` section 2: a price on the live model gives an estimated cost, no price is "unknown" (counted in `unpriced`,
+   never 0). It adds to the day and month windows, so it is in `day_spent`. The session id is kept in `live_sessions`
+   (`usage/live_sessions.rs`), not on the usage row. The table has one row per day, session, provider and model with the seconds the
+   session ran and `reported`. The meter flushes at the end of each upstream connection (a roll, a drop, a goAway) and at the end of the
+   session: one request per connection that used something.
+2. **No double counting.** The meter reads each report as the total of its connection so far (`Counting::Cumulative`) and adds only
+   the difference to the last one; a total lower than the last means the counter started over and is new use; a new connection starts
+   at 0. NOT VERIFIED: nothing in this repository (code, fixtures, specs) says whether the live API reports cumulative or per-turn
+   counters, or whether a resumed connection continues them. Cumulative is the assumption that cannot over-count; `Counting::PerUpdate`
+   exists for the day a recorded message shows the other.
+3. **Blocked: the field names.** No file of this repository shows the live API's usage message (the Gemini request API's `usageMetadata`
+   with `promptTokenCount` and `candidatesTokenCount`, `models.md` section on the Gemini adapter, is another API and is not assumed for
+   the live one). `live/protocol.rs::usage_of` therefore reads nothing and returns none; the one place to fill in once a message is
+   recorded. Until then every live session is "not reported", and the audio and text split is not stored.
+4. **Not reported.** A session that connected and reported no usage is a `live_sessions` row with `reported=0`. `GET /api/usage/report`
+   carries these as `liveNotReported: [{day, session, provider, providerName, model, seconds}]`, and the Usage page lists them in the card
+   "Live voice: not reported" with the duration and the words "not reported". A session that never connected is not listed.
+5. **The page.** Rows of source `voice` carry a small "voice" mark next to the model in the table.
+6. **Known gap.** The spend guard does not stop a live session (`spend.md` section 9).
+7. **Tests** (`usage/tests_live.rs`, the meter fed directly, amounts made up, not recorded): a cumulative counter once across updates
+   and a reconnect; per-update counters; a priced and an unpriced model; live usage in the day's spend; a session without usage listed
+   with its duration; a resumed session's seconds. Not tested: a fake live server over the socket (the Python fake `scripts/test-live.py`
+   sends no usage message and the repository has no Rust fake).
+

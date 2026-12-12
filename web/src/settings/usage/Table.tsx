@@ -10,7 +10,14 @@ export default function Table({ table }: { table: TableRow[] }) {
   const row = (t: TableRow, key: string, className?: string) => (
     <tr key={key} className={className} data-provider={t.provider} data-model={t.model}>
       <td>{t.provider}</td>
-      <td>{t.model}</td>
+      <td>
+        {t.model}
+        {t.by.voice > 0 && (
+          <span className="up-voice-mark" data-mark="voice" title="Used by voice: the live voice model or the voice brain">
+            voice
+          </span>
+        )}
+      </td>
       <td className="num" data-col="requests">{t.requests}</td>
       <td className="num" data-col="inputTokens">{count(t.inputTokens)}</td>
       <td className="num" data-col="outputTokens">{count(t.outputTokens)}</td>
