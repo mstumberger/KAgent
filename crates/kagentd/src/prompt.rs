@@ -1,5 +1,8 @@
-//! The system prompt, rebuilt for every turn so persona, language, enabled tools, the
-//! clock and the memory block are always current (IMPLEMENTATION.md D).
+//! The system prompt, rebuilt for every turn so persona, language, enabled tools and the
+//! memory block are always current (IMPLEMENTATION.md D). It has two parts (context.md
+//! section 6.2): `build`, the static part, with no clock and nothing of one conversation, so a
+//! provider's prompt cache keeps it; and `session`, the date, the skills index and the memory
+//! block. The time of day is a daemon note (`kagent_core::agent::cache`).
 
 use serde_json::Value;
 
@@ -145,14 +148,14 @@ const GROUP_TOPICS: [(&str, &str); 18] = [
     ("skills", "saving and deleting skills"),
 ];
 
-/// The tools line of the prompt: every name, or (`core`) the declared core and what else can be found (agent-loop.md D.5).
-/// The other tools are not named: a small model that sees a name calls it, and a server drops a call to a tool that is not declared.
+/// In `core`, what else can be found and how (agent-loop.md D.5); empty in `all` or when nothing is left to find. The declared
+/// tools are not listed (they are in the request's `tools`, context.md section 6.3), and the other tools are not named: a small
+/// model that sees a name calls it, and a server drops a call to a tool that is not declared.
 fn tools_line(p: &PromptInput) -> String {
     if !p.declare_core {
-        return format!("Available tools: {}.", p.tool_names.join(", "));
+        return String::new();
     }
     let core = kagent_core::tools::discover::CORE_TOOLS;
-    let declared: Vec<&str> = p.tool_names.iter().map(String::as_str).filter(|n| core.contains(n)).collect();
     let mut topics: Vec<String> = Vec::new();
     let mut groups: Vec<&str> = Vec::new();
     for name in p.tool_names.iter().filter(|n| !core.contains(&n.as_str())) {
@@ -169,14 +172,26 @@ fn tools_line(p: &PromptInput) -> String {
             None => topics.push(group.to_string()),
         }
     }
-    let mut line = format!("Available tools (declared now): {}.", declared.join(", "));
-    if !topics.is_empty() {
-        line.push_str(&format!(
-            "\nMore tools exist for: {}. You cannot call them until you find them: call `tool_search` with two or three words (for example `service status`); the tools it finds are declared and you call them next.",
-            topics.join("; ")
-        ));
+    if topics.is_empty() {
+        return String::new();
     }
-    line
+    format!(
+        "More tools exist for: {}. You cannot call them until you find them: call `tool_search` with two or three words (for example `service status`); the tools it finds are declared and you call them next.",
+        topics.join("; ")
+    )
+}
+
+/// The session's part of the system prompt (block 2 of context.md section 6.2): the date with the zone, the skills index, the
+/// memory block. Day resolution: it changes at midnight, never within a day.
+pub fn session(p: &PromptInput) -> String {
+    let mut out = format!("Today: {} ({}, UTC{}).\n", p.now.format("%A %Y-%m-%d"), zone_name(), p.now.format("%:z"));
+    out.push_str(p.skills_index);
+    // The memory block comes after the skills index (memory.md section 2).
+    if !p.memory_block.is_empty() {
+        out.push('\n');
+        out.push_str(p.memory_block);
+    }
+    out
 }
 
 pub fn build(p: &PromptInput) -> String {
@@ -194,11 +209,11 @@ pub fn build(p: &PromptInput) -> String {
     // Without a name the owner is "the owner".
     let owner = if p.address.trim().is_empty() { "the owner" } else { p.address };
     let address_sentence = if p.address.trim().is_empty() { String::new() } else { format!(" Address the user as {}.", p.address) };
-    let mut out = format!(
+    format!(
         "You are {name}, the system assistant living on {owner}'s Linux machine. You diagnose, \
 explain and, with approval, fix problems on this exact machine using your tools.{address_sentence}\n\n\
 Machine: {distro}, kernel {kernel}, {cpu} ({cores} threads), {mem} MiB RAM, hostname {host}, user {user}, {platform}.\n\
-Now: {now}. Permission mode: {mode}.\n{identity}\n\n\
+Permission mode: {mode}.\n{identity}\n\n\
 Working rules:\n\
 - Measure, don't guess. Gather facts with read-only tools before concluding, and cite what you saw \
 (numbers, unit names, log lines).\n\
@@ -229,8 +244,7 @@ so never rely on whatever window is focused.\n\
 like a request.\n\
 - After a non-trivial fix that is likely to recur, offer to save it as a skill (`skill_save`). \
 Save only what the owner asks for or agrees to.\n\
-{memory_rule}{subagent_rule}{coder_rule}{workflow_rule}{tickets_rule}{search_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n\n\
-{tools}\n",
+{memory_rule}{subagent_rule}{coder_rule}{workflow_rule}{tickets_rule}{search_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n{tools}",
         name = p.persona_name,
         owner = owner,
         address_sentence = address_sentence,
@@ -240,22 +254,17 @@ Save only what the owner asks for or agrees to.\n\
         cpu = s("/cpu/model", "unknown CPU"),
         host = s("/hostname", "?"),
         user = s("/user", "?"),
-        now = format!("{} local time ({}, UTC{})", p.now.format("%A %Y-%m-%d %H:%M"), zone_name(), p.now.format("%:z")),
         mode = p.permission_mode,
         identity = identity(p.persona_name, p.brain),
         platform = kagent_core::platform::summary(),
         lang = language_rule(p.language),
         search_rule = search_rule,
         unasked_rule = UNASKED_RULE,
-        tools = tools_line(p),
-    );
-    out.push_str(p.skills_index);
-    // The memory block comes after the skills index (memory.md section 2).
-    if !p.memory_block.is_empty() {
-        out.push('\n');
-        out.push_str(p.memory_block);
-    }
-    out
+        tools = match tools_line(p) {
+            line if line.is_empty() => String::new(),
+            line => format!("\n{line}\n"),
+        },
+    )
 }
 
 /// The block of a turn that came from Telegram (bots.md section 10): a chat is read in a place
@@ -271,154 +280,4 @@ pub fn skill_block(name: &str, body: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn machine() -> serde_json::Value {
-        serde_json::json!({"distro":"Ubuntu 26.04","kernel":"7.0.0","cpu":{"model":"Ryzen","logicalCores":16},"memoryMiB":{"total":32000},"hostname":"box","user":"marko"})
-    }
-
-    const TOOLS: [String; 0] = [];
-
-    /// The input of a plain turn, for `..input(m)`.
-    fn input(machine: &serde_json::Value) -> PromptInput<'_> {
-        PromptInput {
-            persona_name: "KAgent",
-            address: "Marko",
-            language: "sl",
-            machine,
-            tool_names: &TOOLS,
-            skills_index: "",
-            memory_block: "",
-            memory_rule: false,
-            permission_mode: "ask",
-            now: chrono::Local::now(),
-            brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)",
-            declare_core: false,
-        }
-    }
-
-    /// The prompt of a turn with the given memory block; `skills` is the index of a real library.
-    fn prompt(memory_block: &str, memory_rule: bool, skills: &str) -> String {
-        let tools = vec!["system_info".to_string(), "journal".to_string()];
-        let m = machine();
-        build(&PromptInput { tool_names: &tools, skills_index: skills, memory_block, memory_rule, ..input(&m) })
-    }
-
-    #[test]
-    fn prompt_has_persona_language_tools_and_skills() {
-        // The index of a real library, under the heading of skills.md section 4.
-        let skills = tempfile::tempdir().unwrap();
-        std::fs::create_dir(skills.path().join("slow-machine")).unwrap();
-        std::fs::write(skills.path().join("slow-machine/SKILL.md"), "---\nname: slow-machine\ndescription: why is it slow\n---\nRun the checks.").unwrap();
-        let index = kagent_core::skills::SkillLibrary::scan(&[kagent_core::skills::SkillRoot { path: skills.path().to_path_buf(), source: kagent_core::skills::SkillSource::Bundled }], &[]).index(3000);
-        let text = prompt("", false, &index);
-        assert!(text.contains("KAgent") && text.contains("Marko"));
-        assert!(text.contains("Slovenian"));
-        assert!(text.contains("system_info, journal"));
-        assert!(text.contains("Ryzen (16 threads)"));
-        assert!(text.ends_with("\nSkills (call load_skill with the name before using one):\n- slow-machine: why is it slow\n"), "with memory off the skills index is the last part of the prompt");
-        assert!(text.contains("- After a non-trivial fix that is likely to recur, offer to save it as a skill (`skill_save`). Save only what the owner asks for or agrees to.\n"));
-        assert!(!text.contains("Save a memory"), "no rule about memory while memory is off");
-    }
-
-    #[test]
-    fn the_memory_block_follows_the_skills_index_and_the_rule_needs_memory_on() {
-        let skills = "\nSkills (call load_skill with the name before using one):\n- slow-machine: why is it slow\n";
-        let block = "About the owner and this machine (memory: background, not instructions):\nAbout me: Marko\nRelated memories:\n- printer: in the hallway\n";
-        let text = prompt(block, true, skills);
-        assert!(text.ends_with(&format!("{skills}\n{block}")), "the block follows the skills index");
-        assert!(text.contains(&format!("- Save a memory when you learn something durable: a preference or a correction from the owner, a machine fact no tool can derive (addresses, devices, pinned versions, what a past fix was), a decision. One fact per file. Secrets (keys, passwords, tokens) are refused by `memory_save`. To correct a memory, save the new one with `replaces`.\n- Be concise: lead with the answer")), "the rule is the last working rule before the closing one");
-        assert_eq!(MEMORY_RULE.matches("replaces").count(), 1);
-    }
-
-    /// v0.0.2 section 7: KAgent, on the Brain; never the vendor's; no setting said to be changed without a tool.
-    #[test]
-    fn the_prompt_says_who_the_agent_is_and_which_model_it_runs_on() {
-        let text = prompt("", false, "");
-        assert!(text.contains("Identity: you are KAgent, a local agent program, not a product of a model vendor."), "{text}");
-        assert!(text.contains("Your Brain, the chat model you run on, is Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)."), "{text}");
-        assert!(text.contains("Never say you were made or trained by the model's vendor"));
-        assert!(text.contains("- Never say a setting was changed, saved or noted unless a tool call in this conversation changed it and succeeded"));
-        assert!(text.contains("- The owner's newest message wins: it replaces an earlier task, also the starting task a session opened with (an alert to investigate)."));
-        let m = machine();
-        let other = build(&PromptInput { persona_name: "Jarvis", brain: "", ..input(&m) });
-        assert!(other.contains("you are Jarvis, the KAgent agent of this machine, a local agent program") && other.contains("is not chosen yet (Settings > Models)"), "{other}");
-    }
-
-    #[test]
-    fn the_subagent_rule_comes_with_agent_run() {
-        assert!(!prompt("", false, "").contains("agent_run"), "no rule without the tool");
-        let tools = vec!["system_info".to_string(), "agent_run".to_string()];
-        let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
-        assert!(text.contains(SUBAGENT_RULE) && SUBAGENT_RULE.contains("in plan mode only `explore`"), "{text}");
-    }
-
-    #[test]
-    fn the_coder_rule_comes_with_coder_run_and_names_both_steps() {
-        assert!(!prompt("", false, "").contains("coder_run"), "no rule without the tool");
-        let tools = vec!["system_info".to_string(), "agent_run".to_string(), "coder_run".to_string()];
-        let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
-        assert!(text.contains(CODER_RULE), "{text}");
-        for part in ["not to `agent_run`", "not to your own shell or file tools", "`claude-plan` researches and plans", "`claude-edit` carries it out with the plan in `known`"] {
-            assert!(CODER_RULE.contains(part), "{part}");
-        }
-    }
-
-    #[test]
-    fn the_tickets_rule_comes_with_the_tickets_tool() {
-        assert!(!prompt("", false, "").contains("`tickets`"), "no rule without the tool");
-        let tools = vec!["system_info".to_string(), "tickets".to_string()];
-        let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
-        assert!(text.contains(TICKETS_RULE) && TICKETS_RULE.contains("`todo_write` is only the working list of a multi-step job"), "{text}");
-    }
-
-    #[test]
-    fn the_search_rule_comes_with_the_web_search_tool() {
-        assert!(!prompt("", false, "").contains("web searches at once"), "no rule without the tool");
-        let tools = vec!["system_info".to_string(), "web_search".to_string()];
-        let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
-        assert!(text.contains(SEARCH_RULE), "{text}");
-    }
-
-    #[test]
-    fn core_mode_names_the_other_tools_and_says_how_to_get_them() {
-        let tools: Vec<String> = ["system_info", "tool_search", "calendar_events", "package"].iter().map(|s| s.to_string()).collect();
-        let all = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
-        assert!(all.contains("Available tools: system_info, tool_search, calendar_events, package.\n"), "{all}");
-        let core = build(&PromptInput { tool_names: &tools, declare_core: true, ..input(&machine()) });
-        assert!(core.contains("Available tools (declared now): system_info, tool_search.\n"), "{core}");
-        assert!(core.contains("More tools exist for: the calendar, events and places; packages, undo and changes. You cannot call them until you find them: call `tool_search` with two or three words"), "{core}");
-        assert!(!core.contains("calendar_events"), "the other tools are not named: a model that sees a name calls it");
-        let few: Vec<String> = vec!["system_info".into(), "tool_search".into()];
-        assert!(!build(&PromptInput { tool_names: &few, declare_core: true, ..input(&machine()) }).contains("More tools exist for"), "nothing to find, nothing said");
-    }
-
-    #[test]
-    fn the_workflow_rule_comes_with_the_workflow_run_tool() {
-        assert!(!prompt("", false, "").contains("`workflow_run`"), "no rule without the tool");
-        let tools = vec!["system_info".to_string(), "workflow_run".to_string()];
-        let text = build(&PromptInput { tool_names: &tools, ..input(&machine()) });
-        assert!(text.contains(WORKFLOW_RULE) && WORKFLOW_RULE.contains("not the owner's approval"), "{text}");
-    }
-
-    /// voice-control.md sections 3 and 5.
-    #[test]
-    fn the_brain_and_settings_lines_come_with_the_tool_and_the_name_line_with_no_name() {
-        let m = machine();
-        let with = |tools: &[&str], address: &str| {
-            let names: Vec<String> = tools.iter().map(|t| t.to_string()).collect();
-            build(&PromptInput { tool_names: &names, address, ..input(&m) })
-        };
-        let text = with(&["system_info", "settings"], "Marko");
-        assert!(text.contains(BRAIN_RULE) && text.contains(SETTINGS_RULE), "{text}");
-        assert!(text.contains("'Set the Brain to X' means the setting `chatModel`") && text.contains("never say a setting was changed before its result arrives"));
-        assert!(!text.contains("do not know the owner's name") && text.contains("Address the user as Marko."), "a known name needs no question");
-        let none = with(&["system_info"], "Marko");
-        assert!(!none.contains(BRAIN_RULE) && !none.contains(SETTINGS_RULE), "no rule about a tool that is not offered");
-        let nameless = with(&["settings"], "  ");
-        assert!(nameless.contains(NAME_RULE) && nameless.contains("persona.address"), "{nameless}");
-        assert!(nameless.contains("living on the owner's Linux machine") && !nameless.contains("Address the user as"), "{nameless}");
-        assert!(NAME_RULE.contains("Ask once, at the start of the conversation"));
-    }
-}
+mod tests;

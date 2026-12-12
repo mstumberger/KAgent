@@ -18,6 +18,7 @@ use crate::permission::{PermissionBroker, PermissionEngine};
 use crate::protocol::{AgentEvent, Message, ToolCall, Usage, Via};
 use crate::session::SessionStore;
 use crate::tool::ToolRegistry;
+pub mod cache;
 mod calls;
 pub mod outside;
 pub mod children;
@@ -93,6 +94,8 @@ pub struct Agent {
     /// `tools.declare` and the tools found with `tool_search`, by session (`declare.rs`).
     declare: Mutex<Option<declare::DeclareSource>>,
     found: Mutex<std::collections::HashMap<String, Vec<String>>>,
+    /// What keeps the start of a conversation's requests the same for a provider's prompt cache (`cache.rs`).
+    pub(crate) cache: cache::CacheState,
     /// Where the conversations that switched on "Record for tests" are written (`recording.rs`).
     recorder: Mutex<Option<Arc<crate::recording::Recorder>>>,
     /// Who reads images for a Brain (`vision.rs`).
@@ -138,6 +141,7 @@ impl Agent {
             notes: Default::default(),
             declare: Mutex::new(None),
             found: Mutex::new(std::collections::HashMap::new()),
+            cache: Default::default(),
             recorder: Mutex::new(None),
             vision: Mutex::new(None),
             local_reader: Mutex::new(None),
@@ -255,7 +259,8 @@ impl Agent {
     }
 
     /// Before a model request: what changed on disk, the model, the todo list; then the notes as one stored message.
-    async fn push_notes(&self, session_id: &str, state: &SessionState, model_ref: &str) -> anyhow::Result<()> {
+    async fn push_notes(&self, session_id: &str, state: &SessionState, model_ref: &str, turn_start: bool) -> anyhow::Result<()> {
+        self.clock_check(session_id, chrono::Local::now(), turn_start);
         for path in crate::tools::seen::changed(session_id) {
             self.notes.push(session_id, notes::NoteKind::File, &path, notes::file_changed(&path));
         }
@@ -299,9 +304,10 @@ impl Agent {
         // A conversation's own model and effort (picker.md section 4.2).
         self.apply_choice(session_id, state, &mut config).await;
         // The folder attached to the conversation, and its AGENTS.md (sidebar.md section 4.3).
-        config.system_prompt.push_str(&self.project_block(state).await);
+        // The session's part of the system text (context.md section 6.2): block 2, after the static prompt.
+        config.session_prompt.push_str(&self.project_block(state).await);
         if let Some(block) = &input.system_suffix {
-            config.system_prompt.push_str(block);
+            config.session_prompt.push_str(block);
         }
         let (mut recompacted, mut asked_again) = (false, false);
         if config.model_ref.trim().is_empty() {
@@ -345,10 +351,10 @@ impl Agent {
                 steering.push(Message::user(queued.text).with_via(queued.via).with_images(images));
             }
             self.push_messages(session_id, state, steering).await?;
-            config.system_prompt.push_str(&late);
+            config.session_prompt.push_str(&late);
             self.push_messages(session_id, state, self.hook_messages(session_id, &mut hook_budget)).await?;
             self.keep_task(session_id, state, turn_calls, false).await;
-            self.push_notes(session_id, state, &config.model_ref).await?;
+            self.push_notes(session_id, state, &config.model_ref, iteration == 0).await?;
 
             iteration += 1;
             let limit = config.max_iterations.max(1);
@@ -370,6 +376,10 @@ impl Agent {
             let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
             let answer_schema = self.restriction(session_id).and_then(|r| r.answer_schema);
             let tools = if answer_schema.is_some() || last { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
+            // A declared tool stays declared until the next compaction (agent-loop.md D.1): kept now, not for the empty set of the last request.
+            if !tools.is_empty() {
+                self.keep_declared(session_id, &tools, config.context_tokens);
+            }
             if tools.len() < n_declared && iteration == 1 {
                 tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
             }
@@ -379,6 +389,8 @@ impl Agent {
             // kept in `config`, so a compaction or a fallback cannot lose them.
             let (planning, approved_plan) = self.current_plan(state).await;
             let mut system = config.system_prompt.clone();
+            let system_static = system.len();
+            system.push_str(&config.session_prompt);
             if planning {
                 system.push_str(crate::plan::PLAN_PROMPT);
             }
@@ -398,12 +410,15 @@ impl Agent {
             // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
             let recording = self.recording_on(state).await.map(|recorder| (recorder, tools.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), messages.clone()));
             config.model_ref.clone_into(&mut state.asked.lock().unwrap());
+            // Where the previous request ended, for the cache markers of a provider (context.md section 6.2).
+            let previous_end = self.previous_end(session_id, &messages);
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
                 system,
                 messages,
                 tools,
                 options: ModelOptions { response_schema: answer_schema, ..config.options.clone() },
+                layout: crate::model::RequestLayout { system_static, previous_end },
             };
             // What the request carries, for the context view (context.md section 2): counted now, completed by the answer.
             let view = self.context_of(session_id, &request, head, config.context_tokens);
@@ -469,6 +484,7 @@ impl Agent {
             usage.input_tokens += response.usage.input_tokens;
             usage.output_tokens += response.usage.output_tokens;
             usage.cache_read_tokens += response.usage.cache_read_tokens;
+            usage.cache_write_tokens += response.usage.cache_write_tokens;
             usage.reasoning_tokens += response.usage.reasoning_tokens;
             self.context_answered(state, view, &response.usage).await;
             // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).

@@ -328,7 +328,7 @@ request the loop drains it and stores what it drained as ONE message: role `user
 - Each kind has a cooldown (in model requests of the session): a second note of the
   same kind inside it waits.
 
-### C.2 The six kinds
+### C.2 The kinds
 
 | Kind | Source | Text | Cooldown |
 |---|---|---|---|
@@ -338,6 +338,7 @@ request the loop drains it and stores what it drained as ONE message: role `user
 | `todo` | the loop counts tool calls since the last `todo_write` of the session | `Your todo list has <n> open items: <first 5>. Update it with todo_write.` after 8 calls with items open | 10 calls |
 | `brain` | the first request after the model of the session changed | `The Brain is now <model id>.` | 0 |
 | `clash` | a call of a parent that names a file a running child of that session touched (`Agent::live_start`, `children::clash`; context.md section 5) | `A running subagent "<title>" (agent <id>) touched <path> too: its version may replace yours, or yours its. Wait for it with agent_wait, or stop it with agent_stop, before you read or change that file again.` | per path, 10 requests |
+| `clock` | the loop, at the first request of each turn (not twice in one minute) and again 15 minutes after the last one of the session; on only in the daemon (`Agent::set_clock_notes`), context.md section 6.3 | `Local time now: 14:32 (UTC+01:00).` (the date is in the system prompt's session part) | 15 minutes within a turn |
 
 `file` checks happen at a turn's first request ("when a turn resumes") and at every other
 request, so an edit that the model plans after a read sees the note before it runs. The
@@ -383,6 +384,13 @@ D declares a small core set and lets the model find the rest.
   section 4.4: "[Task bg_... finished]" and "Open questions:" of child reports declared whole groups in most requests of the
   VST session and broke the provider's prompt cache).
   The system prompt says so (D.5).
+- **The declared set only grows** (context.md section 6.3, since 2026-12-12): a tool declared for a request of a conversation
+  stays declared for its later requests until the next compaction (or until the session is dropped from memory), whatever the
+  later hints say, and the tools of a request are ordered by name. A tool that can no longer be used (its group switched off, a
+  subagent's restriction) is not declared. A provider's prompt cache is a prefix over the tools: a set that shrinks and grows with
+  each hint made every such request a full-price miss. Exception: a model whose window is under 32,000 tokens (or unknown) keeps
+  the behaviour of before (the set of each request, in the registry's order, and the window cut): a small model cannot afford
+  tools that stay. This holds for `all` and `core`; `tool_search` still declares what it found.
 - The live voice model keeps its own fixed set (`voice.md` section 6); `tools.declare` does not touch it, and `tool_search`
   is not offered to it.
 
@@ -466,8 +474,10 @@ So with `all` a 16k window drops 55 of 88 tools by group order. For "What is in 
 
 ### D.5 The prompt
 
-In `core` the line "Available tools" becomes "Available tools (declared now): <the core names>." and, when other tools are
-enabled, "More tools exist for: <topics>. You cannot call them until you find them: call `tool_search` with two or three
+Since 2026-12-12 no mode lists the declared tools in the prompt (they are in the request's `tools`; the list changed the
+start of the system text with every change of the set, context.md section 6.3). Before, `core` said "Available tools (declared
+now): <the core names>." and `all` "Available tools: <every name>.". In `core`, when other tools are enabled, the prompt says
+"More tools exist for: <topics>. You cannot call them until you find them: call `tool_search` with two or three
 words (for example `service status`); the tools it finds are declared and you call them next." The topics are words per
 group (`GROUP_TOPICS` in `prompt.rs`: "services and units, boot and logs", "packages, undo and changes", the tools of an MCP
 server by its name). **The other tools are not named**: the gated run showed that a small model that sees a name calls it

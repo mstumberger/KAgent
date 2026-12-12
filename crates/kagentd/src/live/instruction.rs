@@ -129,12 +129,19 @@ pub fn auto(chat_prompt: &str, address: &str) -> String {
     format!("{}\n{THINK}", live(chat_prompt, address))
 }
 
+/// The chat prompt a live model starts from: both parts (context.md section 6.2) and, read once when it connects and with no
+/// daemon notes to tell it later, the time of day.
+fn chat_prompt(st: &AppState) -> String {
+    let c = st.agent.config();
+    format!("{}{}{}\n", c.system_prompt, c.session_prompt, kagent_core::agent::cache::clock_text(chrono::Local::now()))
+}
+
 /// The instruction of a session in `mode`, read once when it connects.
 pub fn of(st: &AppState, mode: VoiceBrain) -> String {
     match mode {
         VoiceBrain::Routed => routed(&st.settings.read().unwrap().persona),
-        VoiceBrain::Live => live(&st.agent.config().system_prompt, &st.settings.read().unwrap().persona.address),
-        VoiceBrain::Auto => auto(&st.agent.config().system_prompt, &st.settings.read().unwrap().persona.address),
+        VoiceBrain::Live => live(&chat_prompt(st), &st.settings.read().unwrap().persona.address),
+        VoiceBrain::Auto => auto(&chat_prompt(st), &st.settings.read().unwrap().persona.address),
     }
 }
 
