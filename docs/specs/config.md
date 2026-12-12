@@ -215,6 +215,10 @@ provider (`routes.md` section 4). It is left out when empty and the version does
 `session.rs`). `<id>.jsonl`: one `Message` per line (protocol.rs, camelCase,
 `role: user|assistant|tool`, `toolCalls[]`, `toolCallId`, `toolName`, `isError`,
 `via`, `providerState`, and since S46 `images`). Title = first user line, 60 chars.
+`providerState` of an anthropic-messages answer holds its thinking blocks
+(`{"type": "thinking", "thinking", "signature"}`); a block without thinking content or
+without a signature is never stored, and the adapter skips such a block when it builds
+the next request (the API refuses an empty thinking block).
 
 `images` (S46, `vision.md`): the images of a user message, at most 4, left out when empty:
 `{id, mime: "image/png"|"image/jpeg", width, height, bytes, description?, readBy?}`. The
@@ -331,7 +335,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 {
   "skills": {"disabled": [], "indexBudgetChars": 3000},
   "memory": {"enabled": true, "recallCount": 3, "recallChars": 1500, "embeddingModel": ""},
-  "compaction": {"enabled": true, "thresholdPct": 80},
+  "compaction": {"enabled": true, "thresholdPct": 80, "maxContextTokens": 200000},
   "voice": {"brain": "live", "toolGroups": ["desktop", "tasks", "system"], "context": true, "vocabulary": true, "pauseMedia": true, "announceCards": true, "volume": 100, "listenOnStart": false, "listenOnStartIdleMinutes": 10, "engine": "live", "sttProvider": "", "sttModel": "", "sttUrl": "", "ttsProvider": "", "ttsModel": "", "ttsVoice": "", "ttsUrl": ""},
   "browser": {"port": 9333, "binary": "", "backend": "own", "attachProfile": "", "attachTrust": "strict"},
   "tasks": {"onApproval": "deny", "deliver": ["desktop", "session"], "timeoutMin": 30, "maxConcurrent": 2},
@@ -350,6 +354,7 @@ section 3): defaults for missing fields, unknown keys preserved, typos rejected.
 | `skills.indexBudgetChars` | 500..20000 |
 | `memory.recallCount` | 0..8; `memory.recallChars` 0..8000 |
 | `compaction.thresholdPct` | 50..95 |
+| `compaction.maxContextTokens` | 0 (no cap) or 32768..4000000: the soft line works on at most this much of a model's window (`context.md` section 4.2); the default 200000; trimming keeps the real window |
 | `voice.brain` | `live` (the default) \| `auto` \| `routed` (`voice.md`); `voice.toolGroups` = groups declared to the live model in `live` and `auto` (unknown names are refused with 400 and on load; `[]` is no tools); existing keys `voice.hotkey`, `voice.orbTheme` stay untouched |
 | `voice.announceCards` | default true: a card raised by another origin (an outside coding agent, a subagent, a workflow worker, a scheduled task) is said once in an open `live` or `auto` voice session and answered by voice by its id (`voice.md` section 12, amendment 2026-11-29); false: nothing is said and such a card is answered on the screen only. A free key of the `settings` tool |
 | `voice.listenOnStart` | default false: after login the daemon opens its window and a live session starts by itself (`voice.md` section 14); `voice.listenOnStartIdleMinutes` 1..120, default 10: such a session ends after this long without speech (else 400, and refused on load). Both are protected keys of the `settings` tool |

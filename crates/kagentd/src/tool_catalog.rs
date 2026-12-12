@@ -45,6 +45,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     let plan = kagent_core::plan::PlanAccess::default();
     registry.register(Arc::new(kagent_core::plan::PlanEnter::new(plan.clone())));
     registry.register(Arc::new(kagent_core::plan::PlanExit::new(plan, data.join("plans"))));
+    registry.register(Arc::new(kagent_core::ask::AskOwner::new(kagent_core::ask::AskAccess::default())));
     kagent_core::tools::agents::AgentAccess::default().register(&mut registry);
     kagent_core::tools::workflow::WorkflowAccess::default().register(&mut registry);
     search.register(&mut registry);

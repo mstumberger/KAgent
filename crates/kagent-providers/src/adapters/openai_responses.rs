@@ -154,8 +154,11 @@ impl Reducer {
             }
             Some("response.completed") | Some("response.failed") => {
                 if let Some(u) = v.pointer("/response/usage") {
-                    self.usage.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-                    self.usage.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+                    let n = |path: &str| u.pointer(path).and_then(Value::as_u64).unwrap_or(0);
+                    self.usage.input_tokens = n("/input_tokens");
+                    self.usage.output_tokens = n("/output_tokens");
+                    self.usage.cache_read_tokens = n("/input_tokens_details/cached_tokens");
+                    self.usage.reasoning_tokens = n("/output_tokens_details/reasoning_tokens");
                     super::read_cost(u, &mut self.usage);
                 }
             }
@@ -248,6 +251,17 @@ mod tests {
         assert_eq!(out.tool_calls.len(), 1);
         assert_eq!(out.tool_calls[0].id, "c1");
         assert_eq!(out.tool_calls[0].input, json!({"a": 1}));
+    }
+
+    #[test]
+    fn the_cached_prompt_and_the_reasoning_are_read() {
+        let mut r = Reducer::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        // FIXTURE: from documentation, not recorded (the Responses API's usage details).
+        let data = r#"{"type":"response.completed","response":{"usage":{"input_tokens":5000,"input_tokens_details":{"cached_tokens":4864},"output_tokens":900,"output_tokens_details":{"reasoning_tokens":640}}}}"#;
+        r.feed(&SseEvent { event: None, data: data.into() }, &tx);
+        let u = r.finish().usage;
+        assert_eq!((u.input_tokens, u.cache_read_tokens, u.output_tokens, u.reasoning_tokens), (5000, 4864, 900, 640));
     }
 
     #[test]

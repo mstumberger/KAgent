@@ -101,12 +101,13 @@ impl Shell {
         Self {
             contract: ToolContract::read_only(
                 "shell",
-                "Run a bash command line. Read-only commands (ls, cat, grep, ip, journalctl -k, systemctl status, ...) and the commands the owner put on his allow list run without approval; anything else asks. Prefer the typed tools (sysctl, systemd, files) when one fits. background: true starts it and answers at once with a task id (read its output with task_output, stop it with task_stop).",
+                "Run a bash command line. Read-only commands (ls, cat, grep, ip, journalctl -k, systemctl status, ...) and the commands the owner put on his allow list run without approval; anything else asks. Prefer the typed tools (sysctl, systemd, files) when one fits. A command runs at most timeout_ms (default 30 s, at most 120 s). background: true starts it and answers at once with a task id (read its output with task_output, stop it with task_stop); to wait for it call task_output with wait_sec, not sleep.",
                 json!({"type":"object","required":["command"],"properties":{
                     "command":{"type":"string","description":"bash command line"},
                     "cwd":{"type":"string"},
                     "sudo":{"type":"boolean","description":"run as root through the root helper, when the owner switched the root shell on (asks every time, never remembered)"},
-                    "background":{"type":"boolean","description":"true: run it in the background; the answer is {taskId, outputFile} at once"}
+                    "background":{"type":"boolean","description":"true: run it in the background; the answer is {taskId, outputFile} at once"},
+                    "timeout_ms":{"type":"integer","description":"how long the command may run, in milliseconds: default 30000, at most 120000; longer work goes in the background"}
                 }}),
             )
             .mutating(SideEffect::System, Risk::Medium)

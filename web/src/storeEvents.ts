@@ -9,6 +9,7 @@ import { setWaitingStatus, startWaiting, stopWaiting } from "./waiting";
 import { refreshWatch } from "./screenWatch";
 import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
+import { setContext } from "./contextUsage";
 import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
@@ -18,6 +19,16 @@ const set = patch;
 
 export function handleEvent(ev: AgentEvent) {
   switch (ev.type) {
+    case "hello": {
+      // The daemon just started (or restarted): its subagent registry begins empty and
+      // every pending card died with it. Clear the window's copies and re-read both
+      // (agents.md section 6): a card the window still shows is a zombie, answering it
+      // would answer "already resolved or expired".
+      set({ children: {}, approvals: [] });
+      void refreshSessions();
+      void refreshState();
+      break;
+    }
     case "messageAppended": {
       const list = getStore().messages[ev.sessionId] ?? [];
       clearText(ev.sessionId);
@@ -100,6 +111,10 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "taskUpdated":
       set({ taskText: { ...getStore().taskText, [ev.sessionId]: ev.text } });
+      break;
+    case "contextUsage":
+      // The ring of the composer and its card (context.md section 3): kept outside the store, per session.
+      setContext(ev.usage);
       break;
     case "planUpdated":
       // The session entered or left plan mode (the agent, an approval, "Cancel plan").

@@ -18,7 +18,7 @@ fn widest() -> Policy {
 const REACHABLE: &[&str] = &[
     "audio", "bluetooth", "boot_analysis", "crashes", "disk_health", "disk_info", "doctor", "drivers", "edit_file", "hardware", "health", "journal",
     "kernel_info", "kernel_module", "list_changes", "list_dir", "measure", "network_info", "package", "power_profile", "process_list", "read_file",
-    "search_files", "sysctl", "system_info", "systemd", "undo_change", "what_changed", "write_file",
+    "search_files", "sysctl", "system_info", "systemd", "undo_change", "what_changed", "write", "write_file",
 ];
 
 #[test]

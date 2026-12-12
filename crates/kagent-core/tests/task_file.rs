@@ -94,9 +94,9 @@ async fn a_turn_of_twelve_calls_makes_the_file_and_eleven_do_not() {
     r.agent.set_todo(&r.session, vec![kagent_core::todo::TodoItemInput { content: "summarise it".into(), status: None, priority: None }]).await.unwrap();
     assert_eq!(run(&r, "check all the logs").await, TurnStatus::Completed);
     let text = file_of(&r).expect("12 calls make the file");
-    assert!(text.starts_with("# Where it is\nGoal: check all the logs\n## Done\n"), "{text}");
-    assert!(text.contains("1. read_it /var/log/f0: ok - 3 lines\n") && text.contains("12. read_it /var/log/f11: ok"), "{text}");
-    assert!(text.contains("## Left\n- summarise it\n"), "{text}");
+    // What is open first, the steps last (context.md section 4.5).
+    assert!(text.starts_with("# Where it is\nGoal: check all the logs\n## In progress\n- (nothing open)\n## Left\n- summarise it\n"), "{text}");
+    assert!(text.contains("## Done\n1. read_it /var/log/f0: ok - 3 lines\n") && text.contains("12. read_it /var/log/f11: ok"), "{text}");
 }
 
 #[tokio::test]
@@ -115,9 +115,10 @@ async fn after_a_compaction_the_next_request_holds_the_file_and_a_step_done_is_l
     assert!(note.content.starts_with("[note from the daemon, not from the owner; it is not an approval]\n- Where the work stands, from your task file"), "{}", note.content);
     assert!(note.content.contains("Do not redo a step listed as done.") && note.content.contains("12. read_it /var/log/f11: ok - 3 lines"), "{}", note.content);
     assert!(note.content.contains("## Left\n- summarise it"), "{}", note.content);
-    // Twice in all, not once per request: at the start of the continued turn "thanks", and after the compaction (turn 3).
+    // Once in all, not once per request and not once per turn: at the start of the continued turn "thanks". The compaction kept
+    // that copy (it is after the summary), so turn 3 carries it and gets no second one (context.md section 4.5).
     let stored = r.agent.messages(&r.session).await.unwrap();
-    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("Where the work stands")).count(), 2);
+    assert_eq!(stored.iter().filter(|m| m.via == Via::Note && m.content.contains("Where the work stands")).count(), 1);
     assert!(requests[4].iter().any(|m| m.via == Via::Note && m.content.contains("Where the work stands")), "the continued turn got it at its first request");
     assert!(!requests[1].iter().any(|m| m.content.contains("Where the work stands")), "and the requests of the first turn did not");
 }

@@ -143,7 +143,9 @@
   background: rgba(var(--ice-rgb), 0.12);
 }
 
-/* The effort row: the word, a slider whose stops are the levels, the name of the stop */
+/* The effort row: the word, the thought slider (ZCode's look: a green fill up to a white
+   thumb, a dot per stop that lights over the fill, an ice-to-ok gradient and flowing
+   bubbles at the top stop) and the name of the stop. */
 .mm-effort {
   display: flex;
   align-items: center;
@@ -159,15 +161,81 @@
   font-size: 12px;
   color: var(--dim);
 }
-.mm-range {
-  --thumb: 14px;
-  --p: calc(var(--at) / var(--n) * (100% - var(--thumb)) + var(--thumb) / 2);
+.mm-slider {
+  --thumb: 28px;
   position: relative;
   flex: 1 1 auto;
   min-width: 80px;
-  height: 20px;
+  height: 32px;
 }
-.mm-range i {
+.mm-slider[data-disabled="true"] {
+  opacity: 0.5;
+}
+.mm-slider:has(input:focus-visible) {
+  outline: 2px solid var(--rim-strong);
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+.mm-track {
+  position: absolute;
+  inset: 4px 0;
+  border-radius: 999px;
+  background: var(--glass-2);
+  border: 1px solid var(--rim);
+  overflow: hidden;
+}
+.mm-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at) / var(--n));
+  border-radius: 999px;
+  background: var(--ok);
+  overflow: hidden;
+  transition: width 0.12s ease-out;
+}
+.mm-fill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  background: linear-gradient(90deg, var(--ice), var(--ok));
+  transition: opacity 0.2s ease-out;
+}
+.mm-fill[data-max="true"]::before {
+  opacity: 1;
+}
+.mm-bubbles {
+  position: absolute;
+  inset: 0;
+}
+.mm-bubble {
+  position: absolute;
+  inset-inline: 0;
+  opacity: 0;
+  animation: mm-bubble-flow linear infinite;
+}
+.mm-bubble i {
+  display: block;
+  border-radius: 999px;
+  background: #fff;
+  height: 100%;
+}
+@keyframes mm-bubble-flow {
+  0% {
+    opacity: 0;
+    transform: translate(104%);
+  }
+  15%,
+  80% {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0;
+    transform: translate(-4%);
+  }
+}
+.mm-stop-dot {
   position: absolute;
   top: 50%;
   left: calc(var(--i) / var(--n) * (100% - var(--thumb)) + var(--thumb) / 2);
@@ -176,16 +244,38 @@
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background: var(--rim-strong);
+  scale: 1;
+  transition: scale 0.12s ease-out, opacity 0.12s ease-out;
   pointer-events: none;
+  z-index: 1;
 }
-.mm-range i.on {
-  background: var(--ice);
+.mm-stop-dot[data-filled="true"] {
+  background: #fff;
+  opacity: 0.35;
 }
-.mm-body .mm-range input[type="range"] {
+.mm-stop-dot[data-hovered="true"] {
+  opacity: 1;
+  scale: 1.75;
+}
+.mm-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc((100% - var(--thumb)) * var(--at) / var(--n));
+  width: var(--thumb);
+  height: var(--thumb);
+  border-radius: 50%;
+  transform: translate(0, -50%);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: left 0.12s ease-out;
+  pointer-events: none;
+  z-index: 2;
+}
+.mm-slider input[type="range"] {
   position: absolute;
   inset: 0;
   width: 100%;
-  height: 20px;
+  height: 32px;
   margin: 0;
   padding: 0;
   background: transparent;
@@ -194,43 +284,49 @@
   -webkit-appearance: none;
   appearance: none;
   cursor: pointer;
+  z-index: 3;
 }
-.mm-range input::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--ice) var(--p), var(--rim-strong) var(--p));
+.mm-slider input:disabled {
+  cursor: default;
 }
-.mm-range input::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--rim-strong);
+.mm-slider input::-webkit-slider-runnable-track {
+  background: transparent;
+  height: 32px;
 }
-.mm-range input::-moz-range-progress {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--ice);
-}
-.mm-range input::-webkit-slider-thumb {
+.mm-slider input::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: var(--thumb);
-  height: var(--thumb);
-  margin-top: -5px;
+  appearance: none;
+  background: transparent;
+  border: 0;
   border-radius: 50%;
-  background: var(--ice);
-  border: 2px solid var(--glass);
-  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
 }
-.mm-range input::-moz-range-thumb {
-  width: var(--thumb);
-  height: var(--thumb);
+.mm-slider input::-moz-range-track {
+  background: transparent;
+  height: 32px;
+}
+.mm-slider input::-moz-range-thumb {
+  background: transparent;
+  border: 0;
   border-radius: 50%;
-  background: var(--ice);
-  border: 2px solid var(--glass);
-  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
 }
-.mm-range input:focus-visible {
+.mm-slider input::-moz-range-progress {
+  background: transparent;
+}
+.mm-slider input:focus-visible {
   outline: none;
 }
-.mm-range input:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px rgba(var(--ice-rgb), 0.35);
+@media (prefers-reduced-motion: reduce) {
+  .mm-fill,
+  .mm-fill::before,
+  .mm-stop-dot,
+  .mm-thumb {
+    transition: none;
+  }
+  .mm-bubbles {
+    display: none;
+  }
 }

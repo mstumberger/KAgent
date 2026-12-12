@@ -3,6 +3,7 @@ import Approvals from "../components/Approvals";
 import RootProgress from "../components/RootProgress";
 import CommandInput from "../components/CommandInput";
 import ModelMenu from "../components/ModelMenu";
+import ContextRing from "../components/ContextRing";
 import { useChoice } from "../components/useChoice";
 import { Bubble } from "../components/transcript";
 import WorkPanel from "../components/WorkPanel";
@@ -302,6 +303,7 @@ export default function Chat() {
           <div className="composer-bar">
             <ModelMenu sessionId={s.activeSession} onOpenChange={setMenuOpen} />
             <div className="composer-tools">
+              <ContextRing sessionId={s.activeSession} running={running} />
               <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden aria-label="Attach images" onChange={(e) => { pics.add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <input ref={audioInput} type="file" accept={AUDIO_TYPES.join(",")} multiple hidden aria-label="Attach audio files" onChange={(e) => { attachAudio(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
               <button type="button" className="pics-btn" title="Attach an image" aria-label="Attach an image" disabled={!s.activeSession} onClick={() => fileInput.current?.click()}>

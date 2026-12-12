@@ -8,25 +8,36 @@
 .todo-clear { padding: 1px 9px; font-size: 12px; line-height: 1.5; }
 
 .todo-items { list-style: none; margin: 0; padding: 0 6px 6px; }
-.todo-line { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--radius-s); cursor: pointer; }
-.todo-line:hover { background: rgba(var(--ice-rgb), 0.07); }
-.todo-line:has(input:disabled) { cursor: default; }
-/* The general input rule of index.css is for text fields: a checkbox keeps its own look. */
-.todo-line input[type="checkbox"] {
-  flex: 0 0 auto;
-  appearance: auto;
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  padding: 0;
+.todo-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 8px;
   border: none;
+  border-radius: var(--radius-s);
   background: transparent;
-  box-shadow: none;
-  accent-color: var(--ice);
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.todo-line input[type="checkbox"]:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
-.todo-line input[type="checkbox"]:disabled { cursor: default; }
+.todo-line:not(:disabled):hover { background: rgba(var(--ice-rgb), 0.07); }
+.todo-line:disabled { cursor: default; }
+.todo-line:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+/* The tick shows the status the orchestrator set; the owner never checks it, only clicks the task to mark it done. */
+.todo-tick {
+  flex: 0 0 auto;
+  position: relative;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--dim);
+  border-radius: 4px;
+}
+.todo-item.in_progress .todo-tick { border-color: var(--ice); }
+.todo-item.in_progress .todo-tick::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ice); }
+.todo-item.completed .todo-tick { background: var(--ice); border-color: var(--ice); }
+.todo-item.completed .todo-tick::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--panel); }
 .todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .todo-item.completed .todo-text { color: var(--dim); text-decoration: line-through; }
 .todo-state { flex: 0 0 auto; color: var(--ice); font-size: 10.5px; letter-spacing: 0.02em; }

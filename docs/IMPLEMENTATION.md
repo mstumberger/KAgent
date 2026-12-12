@@ -5513,3 +5513,31 @@ Three items, one commit each (the first two with their spec first).
 - **Not a KAgent defect:** the helper on his machine is older than this KAgent; the update needs the reinstall of section 6.8 (his step).
 - **Decision for the owner (not taken):** whether a plain "yes" / "go ahead" / "da" may confirm an update or upgrade by voice (a fixed
   operation whose card KAgent raised). Today it does not; the question now says so at once.
+
+### The VST session: context, task note, orchestration (2026-12-07)
+
+- **Found:** session `ee98b489` ("I want a vst plugin for windows", 1,090 messages, plugin at `~/VST/Schranz`) sent 236-272k-token
+  requests before its only compaction, which a 429 started; after the summary 720 KB went with every request (replayed reasoning
+  38 %, heredoc file writes in `shell` calls 26 %, 20 copies of the task note, 17 `agent_wait` answers that repeated a 40 KB
+  report). Every path in the task file read `[removed]` (the secret scrubber took a path for a key). Subagents: 5 of 7 stopped at
+  25 requests with half a sentence as their report, though their briefs said 30 to 150; all ran on the global chat model, not the
+  conversation's; `agent_wait` with no ids re-sent an already delivered report 17 times; the shell's `timeout_ms` was read by the
+  loop but not in the schema, so every `sleep 30` timed out.
+- **Spec:** `docs/specs/context.md` (new, sections 1-6); amendments in `compaction.md`, `agent-loop.md` (D.1, E, F.2), `agents.md`
+  (2, 3), `tools.md` (5, 21), `api.md` (15), `config.md` (11), `usage.md` (2), `picker.md` (2).
+- **Built:** `Usage` gains `cacheReadTokens` and `reasoningTokens`; anthropic `input_tokens` adds the cached part back (DeepSeek's
+  endpoint counts it apart, so `last_input_tokens` was the uncached remainder and the soft line never fired); `compaction.maxContextTokens`
+  caps the soft line (default 200,000; a million-token window compacts at 160,000); the summary answer may hold 4,000 tokens;
+  `message_chars` counts `provider_state`; old tool payloads of a request are shortened (last 30 messages kept whole, the line
+  moves in steps of 10); the tool hint is the latest owner message; `secrets` checks a path segment by segment; the task file's
+  sections are ordered open items, notes, files, steps, its note is rendered for 3,000 characters and not repeated while a copy is
+  visible; a near-duplicate note replaces the kept one; `agent_wait` without ids skips delivered reports; `budget_calls` is the
+  job's limit; at any turn's limit one last request with no tools writes the answer; a child without a named model takes the
+  conversation's; `shell` advertises `timeout_ms`; `GET /api/sessions/:id/context` and the event `contextUsage`; the web ring and
+  card (`ContextRing.tsx`, `contextUsage.ts`, `context.css`).
+- **Counts:** `kagent-core` 664 unit + all integration binaries pass (`tests/context_view.rs` new); `kagent-providers` 189 + 4;
+  `kagentd` 2230 pass, `coders::tests::the_environment_is_the_short_list...` fails on this machine because the shell's
+  `INVOCATION_ID` is not in the coders' env allow list (pre-existing; passes with it unset). Web: `tsc -b` and oxlint clean;
+  `scripts/test-context-web.py` 37/37 (dark and light, mocked API).
+- **Not verified:** a real provider's cached counts (the fixtures are from documentation), the real look in the owner's window,
+  the behaviour of `core` declaring over a long coding session with the new hint.

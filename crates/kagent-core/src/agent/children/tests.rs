@@ -28,7 +28,11 @@ fn the_block_names_the_job_the_limits_and_the_profile_prompt() {
     assert!(block.contains("Your tool groups are only: files, system. Tools outside them are refused.\n"), "{block}");
     let block = subagent_block("Look around", &Profile::explore());
     assert!(block.contains("You are read-only: every call that would change something is refused."), "{block}");
-    assert_eq!(subagent_block("one-line job", &Profile::general()), format!("\nYou are a subagent. one-line job. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\n"), "the line about the owner's corrections is in every block (steering.md section 3)");
+    assert_eq!(
+        subagent_block("one-line job", &Profile::general()),
+        format!("\nYou are a subagent. one-line job. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\nYou can make at most 25 model requests for this job: write your final answer before you run out.\n"),
+        "the line about the owner's corrections is in every block (steering.md section 3), and the job's real limit (context.md section 5)"
+    );
 }
 
 #[test]
@@ -108,7 +112,7 @@ fn the_turns_a_parent_ran_on_its_own_are_counted_from_the_end() {
     assert_eq!(auto_turns(&with_owner), 0);
     assert_eq!(auto_turns(&[]), 0);
     // A task's result is delivered by the runner: its session is not woken.
-    let mut task = SessionMeta { id: "t".into(), title: String::new(), created_at: Utc::now(), updated_at: Utc::now(), message_count: 0, origin: SessionOrigin::Task, parent: None, summary: None, summary_upto: None, todo: Vec::new(), planning: false, approved_plan: None, model: None, reasoning_level: None, project: None, pinned: false, images_notice_shown: false, archived: false, renamed: false, coder: None, imported: None, task: None, record_for_tests: false, last_turn: None };
+    let mut task = SessionMeta { id: "t".into(), title: String::new(), created_at: Utc::now(), updated_at: Utc::now(), message_count: 0, origin: SessionOrigin::Task, parent: None, summary: None, summary_upto: None, todo: Vec::new(), planning: false, approved_plan: None, model: None, reasoning_level: None, project: None, pinned: false, images_notice_shown: false, archived: false, renamed: false, coder: None, imported: None, task: None, record_for_tests: false, last_turn: None, tokens: None };
     assert!(!interactive(&task));
     task.origin = SessionOrigin::Chat;
     assert!(interactive(&task));

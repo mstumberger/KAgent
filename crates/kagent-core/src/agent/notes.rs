@@ -38,6 +38,8 @@ pub enum NoteKind {
     /// The owner's message to a subagent (steering.md section 3): delivered at its next model request as
     /// `[from the owner] ...`, never expires, is not counted in `MAX_PER_REQUEST` and is not an approval.
     Steer,
+    /// A call of this session (the parent's) names a file a running subagent touched too (context.md section 5).
+    Clash,
 }
 
 impl NoteKind {
@@ -45,6 +47,7 @@ impl NoteKind {
     fn cooldown(self) -> u64 {
         match self {
             Self::File => FILE_COOLDOWN,
+            Self::Clash => TODO_EVERY_CALLS.into(),
             _ => 0,
         }
     }
@@ -84,7 +87,7 @@ impl Notes {
     pub fn push(&self, session: &str, kind: NoteKind, key: &str, text: String) {
         let mut all = self.sessions.lock().unwrap();
         let s = all.entry(session.to_string()).or_default();
-        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task) {
+        if matches!(kind, NoteKind::File | NoteKind::Todo | NoteKind::Brain | NoteKind::Task | NoteKind::Clash) {
             s.pending.retain(|n| !(n.kind == kind && n.key == key));
         }
         let queued_at = s.request;
@@ -225,6 +228,12 @@ pub fn file_changed(path: &str) -> String {
     format!("{path} changed on disk since you read it. Read it again before you edit it.")
 }
 
+/// The note of a file a running subagent touched too (context.md section 5): the VST session's `PluginProcessor.cpp` was written
+/// five times by three writers, and the earlier versions were lost.
+pub fn clash(title: &str, id: &str, path: &str) -> String {
+    format!("A running subagent \"{title}\" (agent {id}) touched {path} too: its version may replace yours, or yours its. Wait for it with agent_wait, or stop it with agent_stop, before you read or change that file again.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +311,30 @@ mod tests {
         step(&["todo_write"]);
         n.todo_check("s", &open);
         assert!(n.drain("s").is_none());
+    }
+
+    #[test]
+    fn a_clash_is_one_note_per_path_and_waits_before_saying_it_again() {
+        let n = Notes::default();
+        n.push("s", NoteKind::Clash, "/w/a.cpp", clash("job-a", "c1", "/w/a.cpp"));
+        n.push("s", NoteKind::Clash, "/w/a.cpp", clash("job-a", "c1", "/w/a.cpp"));
+        let m = text(&n.drain("s").unwrap());
+        assert_eq!(m.matches("/w/a.cpp").count(), 1, "the second push replaced the first (same kind and path): {m}");
+        n.push("s", NoteKind::Clash, "/w/a.cpp", clash("job-a", "c1", "/w/a.cpp"));
+        assert!(n.drain("s").is_none(), "the same path waits 10 requests");
+        let said = "A running subagent \"job-a\" (agent c1) touched /w/a.cpp too: its version may replace yours, or yours its. Wait for it with agent_wait, or stop it with agent_stop, before you read or change that file again.";
+        assert!(said.starts_with("A running subagent"));
+        let mut again = String::new();
+        for _ in 0..TODO_EVERY_CALLS + 2 {
+            match n.drain("s") {
+                Some(m) => {
+                    again = text(&m);
+                    break;
+                }
+                None => continue,
+            }
+        }
+        assert!(again.contains("/w/a.cpp"), "after the cooldown it comes again, once: {again}");
     }
 
     #[test]

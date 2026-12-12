@@ -166,6 +166,9 @@ export async function openSession(id: string) {
   // The session's todo list comes with its meta (plan-todo.md section 1), as does what
   // tells the session of a subagent (agents.md section 6).
   patch({ messages: { ...store.messages, [id]: reuseMessages(store.messages[id], s.messages) }, todos: { ...store.todos, [id]: s.meta.todo ?? [] }, planning: { ...store.planning, [id]: s.meta.planning ?? false }, metas: { ...store.metas, [id]: s.meta } });
+  // The children the daemon knows (a reload must not lose the running ones): its
+  // registry, not the events of before.
+  void agentsApi.children(id).then((r) => patch({ children: { ...store.children, [id]: r.children } }), () => {});
   void loadTaskText(id);
 }
 
@@ -352,6 +355,12 @@ export async function stopSubagent(sessionId: string, childId: string) {
 /** Answer a card. `reason` is the text of the reason field of a plan card (plan-todo.md section 2). */
 export async function decideApproval(requestId: string, decision: "allowOnce" | "allowSession" | "allowAlways" | "deny", reason?: string) {
   await api.post(`/api/approvals/${requestId}`, reason ? { decision, reason } : { decision });
+  patch({ approvals: store.approvals.filter((a) => a.requestId !== requestId) });
+}
+
+/** Answer a question card (tools.md section 19b): `answer` is `{"<question>": label | [labels]}`. */
+export async function answerApproval(requestId: string, answer: Record<string, string | string[]>) {
+  await api.post(`/api/approvals/${requestId}`, { decision: "answer", answer });
   patch({ approvals: store.approvals.filter((a) => a.requestId !== requestId) });
 }
 

@@ -295,11 +295,11 @@ async fn the_list_of_a_folder_has_its_top_level_sessions_only() {
     child.project = Some(folder.clone());
     store.save_meta(&child).await.unwrap();
     let all = store.list().await.unwrap();
-    let titles = |v: Vec<(SessionMeta, usize)>| v.into_iter().map(|(m, n)| (m.title, n)).collect::<Vec<_>>();
-    assert_eq!(titles(crate::subagents::listed(all.clone(), None, Some(&folder))), [("a".to_string(), 1)], "the child is not listed, its parent counts it");
-    assert_eq!(titles(crate::subagents::listed(all.clone(), None, Some("/nowhere"))), []);
+    let titles = |v: Vec<SessionMeta>| v.into_iter().map(|m| m.title).collect::<Vec<_>>();
+    assert_eq!(titles(crate::subagents::listed(all.clone(), None, Some(&folder))), ["a".to_string()], "the child is not listed, only the parent");
+    assert!(titles(crate::subagents::listed(all.clone(), None, Some("/nowhere"))).is_empty());
     let plain = titles(crate::subagents::listed(all.clone(), None, None));
-    assert!(plain.iter().any(|(t, _)| *t == other.title) && plain.len() == 3, "{plain:?}");
+    assert!(plain.iter().any(|t| *t == other.title) && plain.len() == 3, "{plain:?}");
     // The folder is canonicalized when it is a directory: a link to it finds the same sessions.
     let link = r.folder.path().join("..").join(r.folder.path().file_name().unwrap());
     assert_eq!(in_project(all, &link.to_string_lossy()).len(), 2, "the parent and the child, before the visible filter");

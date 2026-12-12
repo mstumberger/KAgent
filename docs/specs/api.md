@@ -67,7 +67,7 @@ type AuditRecord = /* config.md section 6 */;
 | GET `/api/sessions/:id/images/:imageId` | | the stored image (`Cache-Control: private`, bearer token); 404 |
 | POST `/api/sessions/:id/cancel` | | `{cancelled: boolean}` |
 | POST `/api/stop-all` | | `{cancelledTurns: number, killedProcesses: number}` |
-| POST `/api/approvals/:requestId` | `{decision: "allowOnce"\|"allowSession"\|"allowAlways"\|"deny", reason?}` | 204, or 404 if already resolved |
+| POST `/api/approvals/:requestId` | `{decision: "allowOnce"\|"allowSession"\|"allowAlways"\|"deny"\|"answer", reason?, answer?}` | 204, or 404 if already resolved. `answer` (tools.md section 19b) answers a question card: `answer` is `{"<question>": "<label>" \| ["<label>", ...]}` |
 | GET `/api/system` | | `system_info` JSON |
 | GET `/api/voice/levels?since=<seq>` | | `{seq, state: "speaking"\|"listening"\|"thinking"\|"tool"\|"approval"\|"idle", detail, bands: 16, frames: [{seq, tMs, who: "user"\|"assistant", rms, bands: number[16]}]}` (max 96 frames, newest; 0..1 loudness envelope) |
 | GET `/api/doctor` | | `{score, checks: [{name, status: ok\|warn\|bad, detail, penalty}], at}` |
@@ -182,7 +182,7 @@ messages. A typed `text` there is a turn without speech to text.
 
 Same transport, auth and error shape as section 3. `GET /api/sessions` without
 `parent` hides sessions with origin `subagent`. Each listed session has `agents`, how
-many subagents it started. `GET /api/sessions/:id` returns the
+many of its subagents run or wait for a slot (a finished one is not counted). `GET /api/sessions/:id` returns the
 phase 4 meta fields of config.md section 11 (`origin`, `parent`, `summary`,
 `todo`, `planning`, `approvedPlan`). `ApprovalRequest` gains `kind: "tool"|"plan"`;
 for a plan, `preview` holds the plan text.
@@ -743,6 +743,12 @@ No answer carries a key, not even masked. Changes to earlier answers (additions 
 
 - `GET /api/sessions/:id/task`: `{text, goal, updatedAt}`; the text is empty without a file; 404 for an unknown session.
 - Event `taskUpdated {sessionId, text}` (empty text: the file was removed).
+- `GET /api/sessions/:id/context` (`context.md` section 2): `ContextUsage {sessionId, model, window, compactAt, used, measured,
+  parts: [{id, label, chars, tokens}], tools, messages, last: {input, cached, output, reasoning} | null, total: {requests, input,
+  cached, output, reasoning, costUsd}, at}`. The last answered request of a turn, or (after a restart, a compaction, or a session
+  that never ran) an estimate of the next one (`measured: false`, `last: null`); 404 for an unknown session.
+- Event `contextUsage {sessionId, usage}`: the same view, completed with the answer, sent after every answered model request of a
+  turn. A summary, a title and the live voice model never send one.
 - `PUT /api/sessions/:id/recording {on}`: the meta; `GET /api/sessions/:id/recording[?confirm=owner-text]`: the redacted recording
   (`kagent-recording`, version 1); without `confirm` the owner's own words read `[owner text withheld]`; 404 while nothing was recorded.
 - `kagentd replay <file>` prints what the loop does with a recording.

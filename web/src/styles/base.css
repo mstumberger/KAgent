@@ -331,6 +331,6 @@ select {
   border-top: 1px solid var(--border);
   background: var(--panel);
 }
-.composer input {
+.composer input, .composer textarea {
   flex: 1;
 }

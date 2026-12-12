@@ -1,0 +1,193 @@
+/* The context ring of the composer and its card (ContextRing.tsx, context.md section 3). Colours of the parts per theme. */
+:root {
+  --cx-system: #4c8dff;
+  --cx-tools: #a274ff;
+  --cx-summary: #2ec4c4;
+  --cx-messages: var(--ok);
+  --cx-toolIo: #ff9b54;
+  --cx-reasoning: #ff6fb0;
+  --cx-notes: var(--dim);
+}
+:root[data-theme="light"] {
+  --cx-system: #2563d9;
+  --cx-tools: #7a46d8;
+  --cx-summary: #0f8a8a;
+  --cx-toolIo: #c8601f;
+  --cx-reasoning: #c93f84;
+}
+
+.cx-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.cx-track {
+  stroke: color-mix(in srgb, var(--dim) 35%, transparent);
+}
+.cx-ring-fine .cx-fill {
+  stroke: var(--accent);
+}
+.cx-ring-close .cx-fill {
+  stroke: var(--signal);
+}
+.cx-ring-bad .cx-fill {
+  stroke: var(--bad);
+}
+
+.cx-card {
+  position: absolute;
+  z-index: 40;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  text-align: left;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--glass);
+  border: 1px solid var(--rim-strong);
+  border-radius: var(--radius-m);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+}
+.cx {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.cx-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.cx-key {
+  flex: 0 0 64px;
+  color: var(--dim);
+}
+.cx-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.cx-tokens {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.cx-dim {
+  color: var(--dim);
+}
+.cx-sep {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--rim);
+}
+.cx-title {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cx-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--dim) 25%, transparent);
+}
+.cx-seg {
+  display: block;
+  height: 100%;
+}
+.cx-seg + .cx-seg {
+  box-shadow: inset 1px 0 0 var(--glass);
+}
+.cx-total {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.cx-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cx-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cx-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cx-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cx-pct {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.cx-num {
+  flex: 0 0 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cx-system {
+  background: var(--cx-system);
+}
+.cx-tools {
+  background: var(--cx-tools);
+}
+.cx-summary {
+  background: var(--cx-summary);
+}
+.cx-messages {
+  background: var(--cx-messages);
+}
+.cx-toolIo {
+  background: var(--cx-toolIo);
+}
+.cx-reasoning {
+  background: var(--cx-reasoning);
+}
+.cx-notes {
+  background: var(--cx-notes);
+}
+.cx-meta {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.cx-error {
+  font-size: 11.5px;
+  color: var(--bad);
+}
+.cx .cx-action {
+  height: auto;
+  padding: 4px 2px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cx .cx-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dim) 15%, transparent);
+}
+.cx .cx-action:disabled {
+  color: var(--dim);
+  cursor: default;
+}

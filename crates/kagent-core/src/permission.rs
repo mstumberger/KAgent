@@ -263,13 +263,19 @@ impl PermissionEngine {
 mod origin;
 pub use origin::{Origin, AGENT_SUMMARY_PREFIX};
 
-/// What a card is about: a tool call, or a plan to approve (plan mode, `plan_exit`).
+/// The confinement of a destructive call to its conversation's project folder, the extra
+/// allowance of full control (full-control.md section 2.1).
+pub mod full;
+
+/// What a card is about: a tool call, a plan to approve (plan mode, `plan_exit`), or a
+/// question to the owner (`ask_owner`, tools.md section 19b).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ApprovalKind {
     #[default]
     Tool,
     Plan,
+    Question,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -330,6 +336,12 @@ pub enum ApprovalDecision {
         #[serde(default)]
         reason: Option<String>,
     },
+    /// The answer of a question card (`ask_owner`, tools.md section 19b): what the owner
+    /// picked, `{"<question>": "<label>" | ["<label>", ...]}`. The tool renders it as its
+    /// result, so the model goes on with the answer.
+    Answer {
+        answer: Value,
+    },
 }
 
 impl ApprovalDecision {
@@ -339,6 +351,7 @@ impl ApprovalDecision {
             Self::AllowSession => "allowSession",
             Self::AllowAlways => "allowAlways",
             Self::Deny { .. } => "deny",
+            Self::Answer { .. } => "answer",
         }
     }
 }

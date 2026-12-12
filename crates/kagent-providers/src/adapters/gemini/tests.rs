@@ -118,6 +118,7 @@ fn a_streamed_answer_with_text_thoughts_two_calls_and_usage() {
     assert_eq!(r.tool_calls[1].name, "uptime");
     assert_ne!(r.tool_calls[0].id, r.tool_calls[1].id);
     assert_eq!((r.usage.input_tokens, r.usage.output_tokens), (120, 45), "thoughts count as output");
+    assert_eq!((r.usage.reasoning_tokens, r.usage.cache_read_tokens), (30, 0), "and are the reasoning part; nothing cached was said");
     assert_eq!(r.stop_reason.as_deref(), Some("STOP"));
     assert_eq!(r.provider_state.unwrap()["thoughtSignatures"][&r.tool_calls[0].id], "SIG0");
     assert!(matches!(&deltas[0], ModelDelta::Reasoning(t) if t == "Let me look"));

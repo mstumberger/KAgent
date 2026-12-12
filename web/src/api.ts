@@ -409,8 +409,8 @@ export interface ToolView {
 }
 
 export interface ApprovalRequest {
-  /** `plan` for a plan to approve (its text is `preview`); left out by a daemon before S24, and then a tool call. */
-  kind?: "tool" | "plan";
+  /** `plan` for a plan to approve (its text is `preview`), `question` for an ask_owner card (tools.md section 19b; its questions are in `input`); left out by a daemon before S24, and then a tool call. */
+  kind?: "tool" | "plan" | "question";
   preview?: string;
   requestId: string;
   sessionId: string;

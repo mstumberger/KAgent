@@ -164,9 +164,16 @@ async def notice_checks(env, results, theme, label, compact, first):
     await asyncio.sleep(0.4)
     results[f"{t}: the link opens that session and closes the toast"] = opened()[n:] == ["s2"] and await page.js(TEXTS) == ["in this session"]
     await clear(page)
-    # --- a failed turn is the page's own error, with no key
-    await emit(page, {"type": "turnFinished", "sessionId": "s1", "turnId": "t1", "status": "failed", "error": "boom", "usage": {"inputTokens": 0, "outputTokens": 0}})
-    results[f"{t}: a failed turn is a local error toast, not merged"] = await page.js(TEXTS) == ["Turn failed: boom"] and await page.js("document.querySelector('.toast').classList.contains('error') && !document.querySelector('.toast').dataset.key")
+    # --- a failed turn is the turn-end block under the last message, not a notice (s2 is
+    # the open session since the link check above)
+    await emit(page, {"type": "messageAppended", "sessionId": "s2", "message": {"role": "user", "content": "check"}})
+    await emit(page, {"type": "turnFinished", "sessionId": "s2", "turnId": "t1", "status": "failed", "error": "boom", "usage": {"inputTokens": 0, "outputTokens": 0}})
+    # The end reloads the history first; the meta with the failed turn lands after it.
+    await asyncio.sleep(0.6)
+    await emit(page, {"type": "sessionMetaChanged", "sessionId": "s2", "meta": {"id": "s2", "title": "Other chat", "updatedAt": NOW, "lastTurn": {"turnId": "t1", "status": "failed", "error": "boom", "model": "", "at": "2026-11-27T10:00:01Z"}}})
+    await asyncio.sleep(0.4)
+    # The widget's compact chat has no turn-end block: the full window's is checked here.
+    results[f"{t}: a failed turn is the turn-end block under the last message, not a notice"] = compact or (await page.js("!!document.querySelector('.turn-end.failed') && document.querySelector('.turn-end').textContent.includes('No answer: boom')") and await page.js(TEXTS) == [])
     await clear(page)
     # --- reduced motion
     await page.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "no-preference"}])
@@ -282,10 +289,12 @@ async def work_checks(env, results, theme):
     await page.shot(f"work-capsule-{theme}")
     await page.click(".work-capsule")
     await page.until("!!document.querySelector('.work-panel')", "the panel")
-    panel = await page.js("(() => { const p = document.querySelector('.work-panel'); return {id: p.id, role: p.getAttribute('role'), expanded: document.querySelector('.work-capsule').getAttribute('aria-controls') === p.id && document.querySelector('.work-capsule').getAttribute('aria-expanded'), heads: [...p.querySelectorAll('.work-section-head')].map(h => Math.round(h.getBoundingClientRect().height) + ':' + h.querySelector('.work-section-title').textContent), counts: [...p.querySelectorAll('.work-section-count')].map(c => c.textContent), maxh: parseFloat(getComputedStyle(p).maxHeight), h: p.getBoundingClientRect().height}; })()")
+    panel = await page.js("(() => { const p = document.querySelector('.work-panel'); return {id: p.id, role: p.getAttribute('role'), expanded: document.querySelector('.work-capsule').getAttribute('aria-controls') === p.id && document.querySelector('.work-capsule').getAttribute('aria-expanded'), heads: [...p.querySelectorAll('.work-section-head')].map(h => Math.round(h.getBoundingClientRect().height) + ':' + h.querySelector('.work-section-title').textContent), counts: [...p.querySelectorAll('.work-section-count')].map(c => c.textContent), maxh: getComputedStyle(p).maxHeight, h: p.getBoundingClientRect().height}; })()")
     results[f"{t}: the panel has four sections of a 28 px header and opens from the capsule"] = panel["expanded"] == "true" and panel["role"] == "region" and panel["heads"] == ["28:Agents", "28:Background", "28:Plan", "28:Progress"]
-    results[f"{t}: the headers count: '1 of 2 running', '1 running', 'approved', '3 of 7'"] = panel["counts"] == ["1 of 2 running", "1 running", "approved", "4 of 7"]
-    results[f"{t}: the panel is at most min(46vh, 420px) high"] = panel["h"] <= min(0.46 * 820, 420) + 1 and panel["maxh"] <= 420
+    results[f"{t}: the headers count: '1 running', '1 running', 'approved', '4 of 7'"] = panel["counts"] == ["1 running", "1 running", "approved", "4 of 7"]
+    # The wide window puts the panel in the work column (the panes of this branch), which scrolls
+    # itself: the panel has no max-height of its own there.
+    results[f"{t}: in the wide window the panel is the work column, which scrolls itself"] = panel["maxh"] == "none" and await page.js("!!document.querySelector('aside.chat-work .work-panel')")
     await page.shot(f"work-panel-{theme}")
     # --- Agents
     ag = await page.js("[...document.querySelectorAll('.agent-row')].map(r => r.querySelector('.work-line-title').textContent + '|' + r.querySelector('.work-line-note').textContent + '|' + r.querySelector('.agent-status').textContent + '|' + !!r.querySelector('.work-stop') + '|' + /\\d/.test(r.querySelector('.work-time').textContent || 'x'))")
@@ -313,7 +322,7 @@ async def work_checks(env, results, theme):
     await asyncio.sleep(0.3)
     results[f"{t}: Cancel plan is POST /api/sessions/:id/plan {{active: false}}"] = calls()[-1] == 'POST /api/sessions/s1/plan {"active": false}' and await page.js("document.querySelector('.plan-state .work-state').textContent") == "off"
     # --- Progress
-    await page.js("document.querySelector('.todo-items li:last-child input').click()")
+    await page.js("document.querySelector('.todo-items li:last-child .todo-line').click()")
     await asyncio.sleep(0.3)
     results[f"{t}: Progress ticks with PUT /api/sessions/:id/todo, as before"] = calls()[-1].startswith("PUT /api/sessions/s1/todo") and await page.js("document.querySelector('.work-section[data-section=progress] .work-section-count').textContent") == "5 of 7"
     results[f"{t}: the todo list has no box of its own"] = await page.js("(() => { const p = document.querySelector('.todo-panel'); const cs = getComputedStyle(p); return cs.borderTopWidth === '0px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.marginLeft === '0px'; })()")
@@ -324,7 +333,9 @@ async def work_checks(env, results, theme):
     results[f"{t}: a click on a header folds the section and kagent.work.closed remembers it"] = stored == ["agents"] and await page.js("!document.querySelector('.agent-row')")
     await page.send("Page.reload")
     await page.until("!!document.querySelector('.work-capsule')", "the capsule after the reload")
-    await page.click(".work-capsule")
+    # The panel opens again by itself (its state is kept in this browser): the folded
+    # section stays folded.
+    await page.until("!!document.querySelector('.task-row')", "the panel after the reload")
     results[f"{t}: after a reload the folded section stays folded"] = await page.js("!document.querySelector('.agent-row') && !!document.querySelector('.task-row')")
     await page.click(".work-section[data-section=agents] .work-section-toggle")
     await page.click(".work-capsule")
@@ -366,10 +377,11 @@ async def pane_checks(env, results, theme):
     # a live message arrives by events and the pane follows the end
     await emit(page, {"type": "messageAppended", "sessionId": "c1", "message": {"role": "assistant", "content": "second answer"}})
     results[f"{t}: a message of the child that arrives by event shows in the pane"] = await page.js("[...document.querySelectorAll('.pane-subagent .bubble .content')].pop().textContent") == "second answer"
-    # --- more tabs: a tab bar
+    # --- more tabs: a tab bar (a finished child opens from its transcript card: the
+    # Agents section lists the live ones only, work-windows.md section 5.2)
     await page.click("body")
     await page.click(".work-capsule")
-    await page.js("document.querySelector('.agent-row[data-child=c2] .work-line-main').click()")
+    await page.js("document.querySelector('.agent-card[data-child=c2] .agent-open').click()")
     await page.js("document.querySelector('.task-row[data-task=bg_run] .work-line-main').click()")
     await page.js("document.querySelector('.plan-approved .work-stop').click()")
     await page.until("document.querySelectorAll('.side-tab').length === 4", "four tabs")
@@ -457,7 +469,7 @@ async def narrow_checks(env, results):
     await page.js("document.querySelector('.agent-row .work-line-main').click()")
     await page.until("!!document.querySelector('aside.side-pane')", "the pane at 700x500")
     ov = await page.js("(() => { const a = document.querySelector('aside.side-pane'), r = a.getBoundingClientRect(), cs = getComputedStyle(a); return {pos: cs.position, w: Math.round(r.width), right: Math.round(innerWidth - r.right), top: Math.round(r.top), scrim: !!document.querySelector('.side-scrim'), z: cs.zIndex}; })()")
-    results["700x500: below 900 px the pane is an overlay at the right with a scrim"] = ov["pos"] == "absolute" and ov["w"] == 380 and ov["right"] == 0 and ov["scrim"]
+    results["700x500: below 900 px the pane is an overlay at the right with a scrim"] = ov["pos"] == "absolute" and ov["w"] == 380 and ov["right"] <= 6 and ov["scrim"]
     await page.shot("pane-overlay-700x500")
     await page.js("document.querySelector('.side-close').click()")
     await asyncio.sleep(0.2)

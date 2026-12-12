@@ -32,6 +32,8 @@ pub(crate) struct SessionState {
     pub task_note_due: std::sync::atomic::AtomicBool,
     /// The model the running turn asked last (what `lastTurn.model` says).
     pub asked: Mutex<String>,
+    /// What the last answered model request carried (context.md section 2); a compaction drops it.
+    pub context: Mutex<Option<super::context_view::ContextUsage>>,
 }
 
 /// What starts a turn, and what waits in the queue behind a running one.
@@ -67,6 +69,7 @@ impl SessionState {
             last_input_tokens: std::sync::atomic::AtomicU64::new(0),
             task_note_due: std::sync::atomic::AtomicBool::new(false),
             asked: Mutex::new(String::new()),
+            context: Mutex::new(None),
         }
     }
 
@@ -373,6 +376,7 @@ mod tests {
                 task: None,
                 record_for_tests: false,
                 last_turn: None,
+                tokens: None,
             },
             vec![],
         )

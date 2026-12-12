@@ -47,7 +47,8 @@ fn call_summary(name: &str, input: &serde_json::Value) -> String {
     }
 }
 
-/// One line per call of `messages` that is a step of the work, oldest first, with the paths of the files its writes touched.
+/// One line per call of `messages` that is a step of the work, oldest first, with the paths of the files its writes touched,
+/// the newest first (context.md section 4.5).
 fn steps(messages: &[Message]) -> (Vec<String>, Vec<String>) {
     let (mut lines, mut files) = (Vec::new(), Vec::new());
     for (i, m) in messages.iter().enumerate() {
@@ -62,19 +63,25 @@ fn steps(messages: &[Message]) -> (Vec<String>, Vec<String>) {
             };
             if verdict == "ok" && matches!(call.name.as_str(), "write_file" | "edit_file") {
                 if let Some(path) = call.input.get("path").and_then(|p| p.as_str()) {
-                    if !files.iter().any(|(p, _): &(String, String)| p == path) {
-                        files.push((path.to_string(), call.name.clone()));
-                    }
+                    // A path written again moves to the end: the list is read newest first.
+                    files.retain(|(p, _): &(String, String)| p != path);
+                    files.push((path.to_string(), call.name.clone()));
                 }
             }
             lines.push(if text.is_empty() { format!("{}: {verdict}", call_summary(&call.name, &call.input)) } else { format!("{}: {verdict} - {text}", call_summary(&call.name, &call.input)) });
         }
     }
-    (lines, files.into_iter().take(MAX_FILES).map(|(p, tool)| format!("{p} ({tool})")).collect())
+    (lines, files.into_iter().rev().take(MAX_FILES).map(|(p, tool)| format!("{p} ({tool})")).collect())
 }
 
 /// The file's text (agent-loop.md E.1) for a conversation: its task state, its stored messages and its todo list. Not redacted.
 pub fn render(task: &TaskMeta, messages: &[Message], todo: &[TodoItem]) -> String {
+    render_within(task, messages, todo, MAX_CHARS)
+}
+
+/// `render` for at most `max_chars`: the oldest steps give way first, then the oldest notes; the goal, the open items and the
+/// files stay (context.md section 4.5). The note of the daemon is rendered for its own size, never cut from the file's end.
+pub fn render_within(task: &TaskMeta, messages: &[Message], todo: &[TodoItem], max_chars: usize) -> String {
     let work = &messages[task.since.min(messages.len())..];
     let (lines, files) = steps(work);
     let latest = work.iter().rev().find(|m| is_owner(m)).map(|m| m.content.trim()).filter(|t| !t.is_empty() && *t != task.goal.trim());
@@ -87,6 +94,11 @@ pub fn render(task: &TaskMeta, messages: &[Message], todo: &[TodoItem]) -> Strin
         if let Some(latest) = latest {
             let _ = writeln!(out, "Latest request: {}", truncate_str(latest, GOAL_CHARS).replace('\n', " "));
         }
+        // What is open and decided comes before the steps, so a cut never takes it (context.md section 4.5).
+        let _ = write!(out, "## In progress\n{}\n## Left\n{}\n", section(list(TodoStatus::InProgress)), section(list(TodoStatus::Pending)));
+        let notes = &task.notes[task.notes.len() - keep_notes..];
+        let _ = write!(out, "## Decisions and notes\n{}\n", if notes.is_empty() { "- (none)".to_string() } else { notes.iter().map(|n| format!("- {n}")).collect::<Vec<_>>().join("\n") });
+        let _ = write!(out, "## Files touched\n{}\n", if files.is_empty() { "- (none)".to_string() } else { files.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n") });
         out.push_str("## Done\n");
         let skipped = lines.len() - keep;
         if skipped > 0 {
@@ -98,12 +110,8 @@ pub fn render(task: &TaskMeta, messages: &[Message], todo: &[TodoItem]) -> Strin
         for (i, line) in lines.iter().enumerate().skip(skipped) {
             let _ = writeln!(out, "{}. {line}", i + 1);
         }
-        let _ = write!(out, "## In progress\n{}\n## Left\n{}\n", section(list(TodoStatus::InProgress)), section(list(TodoStatus::Pending)));
-        let notes = &task.notes[task.notes.len() - keep_notes..];
-        let _ = write!(out, "## Decisions and notes\n{}\n", if notes.is_empty() { "- (none)".to_string() } else { notes.iter().map(|n| format!("- {n}")).collect::<Vec<_>>().join("\n") });
-        let _ = write!(out, "## Files touched\n{}\n", if files.is_empty() { "- (none)".to_string() } else { files.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n") });
         // Over the size: the oldest steps give way first, then the oldest notes (the goal and the open items stay).
-        if out.len() <= MAX_CHARS || (keep == 0 && keep_notes <= 1) {
+        if out.len() <= max_chars || (keep == 0 && keep_notes <= 1) {
             return out;
         }
         if keep > 0 {
@@ -119,10 +127,31 @@ pub fn note_text(file: &str) -> String {
     format!("{NOTE_LEAD}\n{}", truncate_str(file.trim(), NOTE_FILE_CHARS))
 }
 
+/// What makes two notes the same one: their first 40 letters and digits, case ignored.
+fn note_key(note: &str) -> String {
+    note.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).take(40).collect()
+}
+
 impl Agent {
     /// The task file of a session, when it has one.
     pub async fn task_text(&self, session_id: &str) -> Option<String> {
         tokio::fs::read_to_string(self.store.task_path(session_id)).await.ok().filter(|t| !t.trim().is_empty())
+    }
+
+    /// The note that gives the file back (E.3), rendered for its own size (context.md section 4.5); `None` without a task.
+    pub(super) async fn task_note(&self, state: &SessionState) -> Option<String> {
+        let messages = state.messages.lock().await.clone();
+        let meta = state.meta.lock().await;
+        let task = meta.task.clone()?;
+        let text = render_within(&task, &messages, &meta.todo, NOTE_FILE_CHARS.saturating_sub(NOTE_LEAD.len() + 1));
+        drop(meta);
+        Some(note_text(&self.redacted(&text)))
+    }
+
+    /// A copy of the note is in what the next request carries: the stored messages after the summary (context.md section 4.5).
+    pub(super) async fn task_note_visible(&self, state: &SessionState) -> bool {
+        let from = state.meta.lock().await.summary_upto.unwrap_or(0);
+        state.messages.lock().await.iter().skip(from).any(|m| m.via == Via::Note && m.content.contains(NOTE_LEAD))
     }
 
     pub(super) fn redacted(&self, text: &str) -> String {
@@ -174,6 +203,9 @@ impl Agent {
         {
             let mut meta = state.meta.lock().await;
             let Some(task) = meta.task.as_mut() else { return Ok(()) };
+            // A note that starts as one already kept says it again, newer: it replaces it (context.md section 4.5).
+            let key = note_key(&note);
+            task.notes.retain(|n| note_key(n) != key);
             task.notes.push(note);
             let over = task.notes.len().saturating_sub(MAX_NOTES);
             task.notes.drain(..over);
@@ -227,13 +259,43 @@ mod tests {
         let task = TaskMeta { goal: "fix the nginx config".into(), since: 0, notes: vec!["kept the old listen port because the firewall allows it".into()] };
         let todo = vec![item("test the config", TodoStatus::InProgress), item("reload nginx", TodoStatus::Pending), item("read it", TodoStatus::Completed)];
         let text = render(&task, &messages, &todo);
-        assert!(text.starts_with("# Where it is\nGoal: fix the nginx config\n## Done\n"), "{text}");
+        // What is open and decided first, the steps last (context.md section 4.5).
+        assert!(
+            text.starts_with("# Where it is\nGoal: fix the nginx config\n## In progress\n- test the config\n## Left\n- reload nginx\n## Decisions and notes\n- kept the old listen port because the firewall allows it\n## Files touched\n- /etc/nginx/nginx.conf (edit_file)\n## Done\n"),
+            "{text}"
+        );
         assert!(text.contains("1. read_file /etc/nginx/nginx.conf: ok - worker_processes 1; events {}\n"), "{text}");
-        assert!(text.contains("2. package search nginx: error - boom\n") && text.contains("3. edit_file /etc/nginx/nginx.conf: ok - edited\n"), "{text}");
+        assert!(text.contains("2. package search nginx: error - boom\n") && text.ends_with("3. edit_file /etc/nginx/nginx.conf: ok - edited\n"), "{text}");
         assert!(!text.contains("todo_write"), "the list is bookkeeping, not a step");
-        assert!(text.contains("## In progress\n- test the config\n## Left\n- reload nginx\n"), "{text}");
-        assert!(text.contains("## Decisions and notes\n- kept the old listen port because the firewall allows it\n"), "{text}");
-        assert!(text.ends_with("## Files touched\n- /etc/nginx/nginx.conf (edit_file)\n"), "{text}");
+    }
+
+    #[test]
+    fn files_are_listed_newest_first_and_the_note_keeps_what_is_open() {
+        let mut messages = vec![Message::user("a long job")];
+        messages.extend(exchange("a", "write_file", json!({"path": "/w/a.cpp"}), "written", false));
+        messages.extend(exchange("b", "write_file", json!({"path": "/w/b.cpp"}), "written", false));
+        messages.extend(exchange("c", "edit_file", json!({"path": "/w/a.cpp"}), "edited", false));
+        for i in 0..60 {
+            messages.extend(exchange(&format!("r{i}"), "read_file", json!({"path": format!("/var/log/file-{i:03}.log")}), &"x".repeat(200), false));
+        }
+        let task = TaskMeta { goal: "a long job".into(), since: 0, notes: vec!["the build runs in the background".into()] };
+        let todo = vec![item("M4b: launch the standalone and look at it", TodoStatus::Pending)];
+        let file = render(&task, &messages, &todo);
+        assert!(file.contains("## Files touched\n- /w/a.cpp (edit_file)\n- /w/b.cpp (write_file)\n## Done\n"), "a file written again is the newest: {file}");
+        // The note is rendered for its own size: the steps give way, what is left and decided stays.
+        let note = render_within(&task, &messages, &todo, 1_500);
+        assert!(note.len() <= 1_500, "{} characters", note.len());
+        assert!(note.contains("## Left\n- M4b: launch the standalone and look at it\n") && note.contains("- the build runs in the background\n"), "{note}");
+        assert!(note.contains("earlier steps not listed") && note.contains("63. read_file /var/log/file-059.log"), "the newest step stays: {note}");
+    }
+
+    #[test]
+    fn a_note_that_starts_like_a_kept_one_is_the_same_note() {
+        let older = "Subagents stop at 25 model requests regardless of budget: give them narrow jobs (one file group, one build).";
+        let newer = "Subagents stop at 25 model requests regardless of budget. Builds are slow: run them in the background.";
+        assert_eq!(note_key(older), note_key(newer), "the session's notes 4 and 5");
+        assert_ne!(note_key(older), note_key("Configure failure root cause: the project has LANGUAGES CXX only."));
+        assert_eq!(note_key("  The  BUILD passed!"), note_key("the build passed"));
     }
 
     #[test]

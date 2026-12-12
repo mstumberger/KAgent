@@ -99,6 +99,9 @@ pub struct Message {
 fn is_false(v: &bool) -> bool {
     !*v
 }
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
 fn is_text(v: &Via) -> bool {
     *v == Via::Text
 }
@@ -181,8 +184,15 @@ impl ToolCallStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
+    /// The whole prompt, its cached part included (context.md section 4.1).
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The part of `input_tokens` the provider read from its prompt cache; 0 when it does not say.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cache_read_tokens: u64,
+    /// The part of `output_tokens` spent on reasoning; 0 when it does not say.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reasoning_tokens: u64,
     /// What the answer says it cost, in US dollars (`usage.cost` of OpenCode and OpenRouter); never an estimate (usage.md section 9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
@@ -269,6 +279,9 @@ pub enum AgentEvent {
     /// The task file of a session was written (agent-loop.md E.5): its text, empty when the file was removed.
     #[serde(rename_all = "camelCase")]
     TaskUpdated { session_id: String, text: String },
+    /// What the last model request of a session carried, with the answer's count (context.md section 2).
+    #[serde(rename_all = "camelCase")]
+    ContextUsage { session_id: String, usage: Box<crate::agent::context_view::ContextUsage> },
     /// The session entered (`active`) or left plan mode (plan-todo.md section 2).
     #[serde(rename_all = "camelCase")]
     PlanUpdated { session_id: String, active: bool },
