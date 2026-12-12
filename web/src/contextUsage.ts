@@ -12,7 +12,10 @@ export interface ContextPart {
 
 export interface RequestTokens {
   input: number;
+  /** The part of `input` read from the provider's prompt cache. */
   cached: number;
+  /** The part of `input` written to the provider's prompt cache (context.md section 6.4); absent from a daemon of before. */
+  written?: number;
   output: number;
   reasoning: number;
 }
@@ -21,6 +24,8 @@ export interface TokenTotals {
   requests: number;
   input: number;
   cached: number;
+  /** Written to the provider's prompt cache; absent from a daemon of before. */
+  written?: number;
   output: number;
   reasoning: number;
   /** What the answers said they cost (USD); null when none did (never an estimate). */

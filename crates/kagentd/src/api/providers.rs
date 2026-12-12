@@ -350,6 +350,7 @@ pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<Strin
         messages: vec![kagent_core::protocol::Message::user("Reply with exactly: OK")],
         tools: vec![],
         options: Default::default(),
+        layout: Default::default(),
     };
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let result = tokio::time::timeout(std::time::Duration::from_secs(30), client.complete(request, tx, cancel)).await;

@@ -203,7 +203,7 @@ pub async fn replay(rec: &Recording, opts: ReplayOptions) -> ReplayReport {
     let session = store.create("replay").await.expect("a session").id;
     let (events, _) = broadcast::channel(4096);
     let model = Arc::new(ReplayModel { answers: rec.steps.iter().map(|s| s.response.clone()).collect(), next: AtomicUsize::new(0), exhausted: AtomicBool::new(false), declared: Mutex::new(Vec::new()) });
-    let cfg = AgentConfig { model_ref: "replay::recording".into(), system_prompt: String::new(), max_iterations: rec.steps.len().max(4) + 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "replay::recording".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: rec.steps.len().max(4) + 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

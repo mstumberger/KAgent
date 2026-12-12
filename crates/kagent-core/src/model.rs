@@ -104,6 +104,28 @@ pub struct ModelRequest {
     pub messages: Vec<Message>,
     pub tools: Vec<ToolSpec>,
     pub options: ModelOptions,
+    /// Where the request's stable parts end, for a provider's prompt cache (context.md section 6.2). Default: nothing known.
+    pub layout: RequestLayout,
+}
+
+/// What a provider that caches by markers needs to know about a request (context.md section 6.2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RequestLayout {
+    /// The byte length of the static part of `system` (block 1); the rest is the session's part (block 2). 0: one block.
+    pub system_static: usize,
+    /// The index in `messages` of the previous request's last message, when the history before it is the same as then.
+    pub previous_end: Option<usize>,
+}
+
+impl RequestLayout {
+    /// `system` split into its static part and the session's part (either may be empty).
+    pub fn split_system<'a>(&self, system: &'a str) -> (&'a str, &'a str) {
+        let at = self.system_static.min(system.len());
+        if at == 0 || !system.is_char_boundary(at) {
+            return (system, "");
+        }
+        system.split_at(at)
+    }
 }
 
 #[derive(Debug, Clone)]

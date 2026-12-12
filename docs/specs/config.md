@@ -203,6 +203,10 @@ provider (`routes.md` section 4). It is left out when empty and the version does
   set: `apiType` (its own API, section 11) and `details` (what the provider's list said about it, section 14: `kind`, `recommendedApi`,
   `contextWindow`, `maxOutputTokens`, `image`, `tools`, `reasoning`, `inputPrice`, `outputPrice` in USD per million tokens, `free`, `gated`,
   `freeAnswered`). A file without them loads unchanged and is written without them.
+- A provider also holds, when set, `caching`: `anthropic`, `auto` or `off` (`context.md` section 6.1). Absent: `anthropic` for a
+  provider made from the `anthropic` template or whose base URL's host is `api.anthropic.com`, else `auto`. Any other value fails
+  the load of the file (the value is an enum). `anthropic` sends `cache_control` markers to an anthropic-messages model; `auto` and
+  `off` send nothing.
 - Provider id: template id, or `<templateId>-2`... when added twice; `^[a-z0-9-]{1,40}$`.
 - After S9 `apiKey` is `""` and the key is in Secret Service (attributes
   `app=kagent, kind=provider, id=<providerId>`); `"apiKeyRef": "secret-service"` marks it.
@@ -525,6 +529,10 @@ usage(win TEXT, start TEXT, provider TEXT, model TEXT, source TEXT, requests INT
 
 `cost_micro` is the cost the answers reported, in millionths of a dollar, and `costed` how many of the requests reported one (a file of before
 gets the two columns at open); both stay 0 for a provider that reports no cost (`usage.md` section 9).
+
+`cache_read_tokens` and `cache_write_tokens` (INTEGER DEFAULT 0, since 2026-12-12; a file of before gets the two columns at open and its old
+rows keep 0): the part of `input_tokens` the provider read from its prompt cache and the part it wrote to it (`context.md` section 6.4).
+`input_tokens` stays the whole prompt; the uncached part is `input_tokens - cache_read_tokens - cache_write_tokens`.
 
 `win` is `minute`, `day` or `month`; `start` is the window in the machine's local time (`YYYY-MM-DDTHH:MM`, `YYYY-MM-DD`,
 `YYYY-MM`); `source` is `chat`, `voice`, `subagent`, `task` or `other`. Each answer that ended well adds one request and its

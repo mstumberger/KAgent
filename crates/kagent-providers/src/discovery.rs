@@ -174,6 +174,7 @@ mod tests {
             models,
             models_fetched_at: None,
             last_error: String::new(),
+            caching: None,
         }
     }
 

@@ -3,7 +3,7 @@
 
 `GET /api/sessions/s1/context` and `POST /api/sessions/s1/compact` are this suite's routes; `contextUsage` events come through the
 fake event socket. Checks: the ring's fill and level (under where compaction runs, from there, from 95 % of the window), the card's
-rows (plan, session, tokens with the cached and reasoning parts), the bar's segments and the legend (percentages of the window, "<1 %",
+rows (plan, session, tokens with the cache parts and reasoning), the bar's segments and the legend (percentages of the window, "<1 %",
 the number format), the compaction line and the estimate line, an event that updates the open card, "Compact conversation" (its
 POST and the read after it), Escape. Dark and light, 1200x820. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere; KAGENT_TEST_STUB=1 answers the daemon routes with the stand-in)."""
@@ -74,7 +74,7 @@ async def checks(env, results, theme):
     await page.shot(f"{t}-card")
     results[f"{t}: plan row is the provider's tightest limit"] = c["plan"] == "Requests per day 47 / 50"
     results[f"{t}: session row counts requests when no cost was reported"] = c["session"] == "3 requests"
-    results[f"{t}: tokens row with cached and reasoning"] = c["tokens"] == "↑ 84.9K (84.9K cached) ↓ 1.0K (581 reasoning)"
+    results[f"{t}: tokens row with cached and reasoning"] = c["tokens"] == "↑ 84.9K (84.9K read from cache) ↓ 1.0K (581 reasoning)"
     results[f"{t}: total and window"] = (c["total"], c["window"]) == ("41 %", "200K")
     results[f"{t}: legend: labels, percentages of the window, <1 %"] = c["legend"] == [["system", "System prompt", "13 %", "25.6K"], ["tools", "Tools (17)", "28 %", "55.3K"], ["messages", "Messages", "<1 %", "1.6K"]]
     widths = {s[0]: float(s[1]) for s in c["segments"]}

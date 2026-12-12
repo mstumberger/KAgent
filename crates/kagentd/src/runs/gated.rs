@@ -65,7 +65,7 @@ async fn plan_only_against_the_real_local_model() {
     tools.register(Arc::new(kagent_core::tools::files::ReadFile::new()));
     tools.register(Arc::new(kagent_core::tools::files::ListDir::new()));
     access.register(&mut tools);
-    let cfg = AgentConfig { model_ref: "ollama::qwen2.5:7b-instruct".into(), system_prompt: "You are a coding assistant.".into(), max_iterations: 12, options: Default::default(), privilege: Default::default(), context_tokens: 8192, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "ollama::qwen2.5:7b-instruct".into(), system_prompt: "You are a coding assistant.".into(), session_prompt: String::new(), max_iterations: 12, options: Default::default(), privilege: Default::default(), context_tokens: 8192, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

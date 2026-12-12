@@ -190,6 +190,10 @@ pub struct Usage {
     /// The part of `input_tokens` the provider read from its prompt cache; 0 when it does not say.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cache_read_tokens: u64,
+    /// The part of `input_tokens` the provider wrote to its prompt cache (`cache_creation_input_tokens`); 0 when it does not say
+    /// (context.md section 6.4).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cache_write_tokens: u64,
     /// The part of `output_tokens` spent on reasoning; 0 when it does not say.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reasoning_tokens: u64,

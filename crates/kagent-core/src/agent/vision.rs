@@ -221,6 +221,7 @@ impl Agent {
             messages: vec![Message::user(DESCRIBE_PROMPT).with_images(vec![shown])],
             tools: vec![],
             options: ModelOptions { max_output_tokens: Some(1_200), keep_alive: Some("30s".into()), ..Default::default() },
+            layout: Default::default(),
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         // The image goes where the conversation goes (vision.md section 2), under its project's rule (routes.md section 12.5).

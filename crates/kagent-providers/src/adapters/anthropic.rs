@@ -8,8 +8,10 @@ use kagent_core::model::{ModelDelta, ModelOptions, ModelResponse};
 use kagent_core::protocol::{Message, Role, ToolCall, Usage};
 use kagent_core::tool::ToolSpec;
 
-use super::{deep_merge, parse_tool_arguments, reasoning_patch};
+use super::{anthropic_cache, deep_merge, parse_tool_arguments, reasoning_patch};
+use crate::config::Caching;
 use crate::rules::ModelConfig;
+use kagent_core::model::RequestLayout;
 use crate::sse::SseEvent;
 
 /// ZCode stores anthropic bases with or without a trailing `/v1`; the endpoint is
@@ -25,11 +27,21 @@ pub struct BodyParams<'a> {
     pub tools: &'a [ToolSpec],
     pub options: &'a ModelOptions,
     pub config: &'a ModelConfig,
+    /// The provider's `caching` (context.md section 6.1): markers only with `anthropic`.
+    pub caching: Caching,
+    /// Where the static system part and the previous request end (context.md section 6.2).
+    pub layout: RequestLayout,
 }
 
 pub fn build_body(p: &BodyParams) -> Value {
     let mut msgs: Vec<Value> = Vec::new();
-    for m in p.messages {
+    // The last body message after each request message (a tool result merges into the user message before it; a message with
+    // no block adds none, and the one before it stands in): where the previous request's end is in this body.
+    let mut landed: Vec<Option<usize>> = Vec::with_capacity(p.messages.len());
+    for (i, m) in p.messages.iter().enumerate() {
+        if i > 0 {
+            landed.push(msgs.len().checked_sub(1));
+        }
         match m.role {
             Role::User => {
                 // Images before the text, as Anthropic advises; no empty text block (it is refused).
@@ -99,6 +111,9 @@ pub fn build_body(p: &BodyParams) -> Value {
             }
         }
     }
+    if !p.messages.is_empty() {
+        landed.push(msgs.len().checked_sub(1));
+    }
     let tools: Vec<Value> = p
         .tools
         .iter()
@@ -109,7 +124,15 @@ pub fn build_body(p: &BodyParams) -> Value {
         "max_tokens": p.options.max_output_tokens.unwrap_or(p.config.max_output_tokens).max(1024),
         "stream": true,
     });
-    if !p.system.is_empty() {
+    let markers = p.caching == Caching::Anthropic;
+    if markers {
+        let (fixed, session) = p.layout.split_system(p.system);
+        if let Some(system) = anthropic_cache::system_blocks(fixed, session) {
+            body["system"] = system;
+        }
+        let previous = p.layout.previous_end.and_then(|i| landed.get(i).copied().flatten());
+        anthropic_cache::mark_messages(&mut msgs, previous);
+    } else if !p.system.is_empty() {
         body["system"] = json!(p.system);
     }
     if !msgs.is_empty() {
@@ -255,6 +278,7 @@ impl Reducer {
     pub fn finish(mut self) -> ModelResponse {
         self.usage.input_tokens = self.prompt.iter().sum();
         self.usage.cache_read_tokens = self.prompt[1];
+        self.usage.cache_write_tokens = self.prompt[2];
         let tool_calls: Vec<ToolCall> = self
             .calls
             .calls
@@ -308,6 +332,8 @@ mod tests {
             tools: &f.tools,
             options: &f.options,
             config: &f.config,
+            caching: Caching::Auto,
+            layout: RequestLayout::default(),
         }
     }
 
@@ -377,10 +403,10 @@ mod tests {
         };
         // Anthropic: the cached part is counted apart from `input_tokens` (context.md section 4.1).
         let u = usage(&[r#"{"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":84000,"cache_creation_input_tokens":800}}}"#, r#"{"type":"message_delta","delta":{},"usage":{"output_tokens":40}}"#]);
-        assert_eq!((u.input_tokens, u.cache_read_tokens, u.output_tokens), (84_920, 84_000, 40));
+        assert_eq!((u.input_tokens, u.cache_read_tokens, u.cache_write_tokens, u.output_tokens), (84_920, 84_000, 800, 40));
         // FIXTURE: from documentation, not recorded (DeepSeek's anthropic endpoint: the whole usage in the last message_delta).
         let u = usage(&[r#"{"type":"message_start","message":{"usage":{"input_tokens":0,"output_tokens":0}}}"#, r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":212,"cache_read_input_tokens":150016,"cache_creation_input_tokens":0,"output_tokens":321}}"#]);
-        assert_eq!((u.input_tokens, u.cache_read_tokens, u.output_tokens), (150_228, 150_016, 321));
+        assert_eq!((u.input_tokens, u.cache_read_tokens, u.cache_write_tokens, u.output_tokens), (150_228, 150_016, 0, 321));
     }
 
     #[test]
