@@ -13,6 +13,7 @@ import { draftOf, emptyDraft } from "../subagents/draft";
 import type { PickerModel } from "../../picker";
 import { withRoutes, type RouteListed } from "../../routes";
 import ProfileEditor from "../subagents/ProfileEditor";
+import WorkerCard, { type AgentsSettings } from "../subagents/WorkerCard";
 import "../subagents/subagents.css";
 
 /** One row of the list: a profile, or a file that is not one. */
@@ -39,7 +40,7 @@ function BuiltIn({ profile }: { profile: AgentProfileView }) {
         <dt>Description</dt>
         <dd>{profile.description}</dd>
         <dt>Model</dt>
-        <dd>The chat model</dd>
+        <dd>The worker model, else the conversation's model</dd>
         <dt>Tool groups</dt>
         <dd>{def?.groups ?? "Every enabled group"}</dd>
         <dt>Max iterations</dt>
@@ -234,6 +235,7 @@ export default function Subagents({ title, description }: SectionProps) {
 
   return (
     <SectionPage title={title} description={description}>
+      <WorkerCard section={settings?.agents as AgentsSettings | undefined} models={models} busy={busy} disabled={!settings} save={(patch) => save("agents", patch)} />
       <GroupCard title="Running at once" description="How many subagents work at the same time. More wait for a free slot and are shown as queued.">
         <form className="ui-form sb-max" onSubmit={saveMax}>
           <Field label="At most" hint="1 to 8. The default is 4.">

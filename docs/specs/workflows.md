@@ -315,7 +315,9 @@ parallel limit, the mailbox, the tools' refusals outside a worker, the ticket sy
 The planner, the implementer and the reviewer are briefed with the same template as `agent_run` (`prompts.rs` through `Brief`):
 the task's `done_when` lines are "what done means"; a task with none fails its worker with the refusal text. The implementer (a
 subagent or a coder step) returns the four parts; the reviewer is told them, `Verified: not stated` included. The planner and the
-reviewer keep their JSON as "what to return". See `agent-loop.md` F.
+reviewer keep their JSON as "what to return". See `agent-loop.md` F. The owner's rules of plan T8 (`agents.md` section 2a: the
+worker model, `strong`, `checks`, the building paragraph, "Decisions taken", the silent note) are for the subagents of `agent_run`
+only: a worker keeps its role's model, its four parts and its brief as it was (the new sections are left out when empty).
 
 ## 12. Settings -> Workflows and schedules (W6, v0.0.3)
 

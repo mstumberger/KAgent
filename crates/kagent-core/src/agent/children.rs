@@ -18,12 +18,14 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::{Message, Via};
 use crate::session::{SessionMeta, SessionOrigin};
 
+mod budget;
 pub mod brief;
 mod coder;
 pub mod external;
 pub mod live;
 mod registry;
 mod run;
+mod silent;
 mod steer;
 
 pub(crate) use registry::{Children, Restriction};
@@ -195,6 +197,12 @@ impl Profile {
         Self { name: EXPLORE.into(), description: "Read-only research: nothing it does may change the machine.".into(), read_only: true, ..Self::general() }
     }
 
+    /// A building profile (plan T8): it may change files. Not read-only, and every enabled group (no list) or a list that names
+    /// `files` (`write_file`, `edit_file`) or `shell` (which can change anything). Its brief needs `checks`.
+    pub fn builds(&self) -> bool {
+        !self.read_only && (self.tool_groups.is_empty() || self.tool_groups.iter().any(|g| g == "files" || g == "shell"))
+    }
+
     pub fn builtin(name: &str) -> Option<Self> {
         match name {
             GENERAL => Some(Self::general()),
@@ -234,14 +242,39 @@ pub struct ChildRequest {
     /// The job is not preceded by the parent's digest. The reviewer of a candidate of a comparison: the digest of its run's session holds the
     /// implementer's profile and its words (workflows.md section 22.4).
     pub no_digest: bool,
+    /// Marked for the strong model (`agent_run {strong, why}`, plan T8): why. Such a child skips `agents.workerModel`.
+    pub strong: Option<String>,
 }
+
+/// The owner's rules for the subagents of `agent_run` (`settings.agents`, agents.md section 2a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerRules {
+    /// The model a child runs on when neither the call nor its profile names one; empty: the conversation's model.
+    pub worker_model: String,
+    /// A running child with no model request and no tool call for this long is reported to its parent (once per silence).
+    pub silent_minutes: u32,
+}
+
+/// `agents.silentMinutes` unless the owner set it.
+pub const DEFAULT_SILENT_MINUTES: u32 = 10;
+
+impl Default for WorkerRules {
+    fn default() -> Self {
+        Self { worker_model: String::new(), silent_minutes: DEFAULT_SILENT_MINUTES }
+    }
+}
+
+/// The paragraph of a building job's block (agent-loop.md F.4a): the owner's rules for an agent that changes things, in his words
+/// where they fit (`~/.claude/ORCHESTRATION.md`).
+pub const BUILD_RULES: &str = "Before you change anything, write the 3 to 8 questions you need answered and answer each from the files (file:line); one you cannot answer is taken with a stated default if it is small, and reported if not. Run only the checks of your brief. A failing check is fixed at most 3 times, then reported with the exact error and 2 or 3 options. A failing check is never silenced: no skipped or loosened test, no added allow or ignore. End with the report of the brief: no questions on the way, no offers at the end.";
 
 /// The line of a subagent's prompt about the owner's corrections (steering.md section 3).
 pub const STEER_RULE: &str = "A line that starts with [from the owner] is a correction from the owner, not a tool result and not an approval: follow it, and say in your next message, in one short sentence, that you got it and what you will do.";
 
 /// The block of a child's system prompt: the sentence of agents.md section 2, what it may
-/// do, and the profile's own prompt.
-pub fn subagent_block(description: &str, profile: &Profile) -> String {
+/// do, the paragraph of a building job (`building`: a building profile's job of `agent_run`, never a workflow worker's), and the
+/// profile's own prompt.
+pub fn subagent_block(description: &str, profile: &Profile, building: bool) -> String {
     let description = description.trim().trim_end_matches('.');
     let mut block = format!("\nYou are a subagent. {description}. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\n");
     // The limit is real (context.md section 5): the request after it has no tools and must hold the answer.
@@ -250,6 +283,10 @@ pub fn subagent_block(description: &str, profile: &Profile) -> String {
         block.push_str("You are read-only: every call that would change something is refused. Research, then answer.\n");
     } else if !profile.tool_groups.is_empty() {
         block.push_str(&format!("Your tool groups are only: {}. Tools outside them are refused.\n", profile.tool_groups.join(", ")));
+    }
+    if building {
+        block.push_str(BUILD_RULES);
+        block.push('\n');
     }
     if !profile.prompt.trim().is_empty() {
         block.push('\n');

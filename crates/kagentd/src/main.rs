@@ -629,6 +629,8 @@ async fn run() -> anyhow::Result<()> {
         events.clone(),
     )
     .await;
+    // The worker model and the minutes of silence of the subagents (agents.md section 2a).
+    agent.set_worker_rules(settings_arc.read().unwrap().agents_config().worker_rules());
     // Coding agents (coders.md): the launcher the agent starts runs through; runs that a daemon before this one left are settled.
     let coders = {
         let services = services.clone();

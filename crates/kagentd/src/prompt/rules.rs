@@ -62,6 +62,7 @@ pub const RULES: &[Rule] = &[
     r("a call that follows only it is refused", "a tool call started by a bare acknowledgement", NewCheck("unasked::Unasked::Acknowledgement, Agent::execute_asked_calls, live::tool_call")),
     r("is about that failure", "a status summary given as the answer to a vague question after a failure", NewCheck("unasked::Unasked::VagueAfterFailure and VagueRepeat, Agent::execute_asked_calls, live::tool_call")),
     r("never say that something was done, looked up or sent", "the routed model's claims", Guidance("speech")),
+    r("a failing check is never silenced", "a subagent that skips or loosens a test to pass its checks", Guidance("what a subagent writes in a test cannot be checked by code; the report's Verified and Not verified parts make it visible to the parent (plan T8)")),
 ];
 
 /// (enforced, new checks, guidance) of `RULES`.
@@ -137,7 +138,7 @@ mod tests {
         // The block of a subagent's prompt (steering.md section 3).
         // The block of a turn that came from Telegram.
         out.push(super::super::telegram_block().to_string());
-        out.push(kagent_core::agent::children::subagent_block("a job", &kagent_core::agent::children::Profile::general()));
+        out.push(kagent_core::agent::children::subagent_block("a job", &kagent_core::agent::children::Profile::general(), true));
         out
     }
 
@@ -167,7 +168,8 @@ mod tests {
 
     #[test]
     fn rules_counts() {
-        assert_eq!(counts(), (7, 4, 17), "the table of agent-loop.md section A.1: enforced, new checks, guidance");
+        // 18 guidance rows: the building paragraph of a subagent (plan T8, agent-loop.md F.4a) says a failing check is never silenced.
+        assert_eq!(counts(), (7, 4, 18), "the table of agent-loop.md section A.1: enforced, new checks, guidance");
         assert!(RULES.iter().all(|r| match r.status {
             Enforced(f) | NewCheck(f) | Guidance(f) => !f.is_empty(),
         }), "every row names its function or its reason");

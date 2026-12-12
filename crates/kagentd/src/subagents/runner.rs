@@ -16,6 +16,9 @@ use tokio::sync::broadcast;
 
 use crate::subagents::ProfileHub;
 
+/// How often the daemon looks for a silent subagent.
+const SILENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub struct Subagents {
     pub profiles: Arc<ProfileHub>,
     pub access: AgentAccess,
@@ -62,6 +65,16 @@ impl Subagents {
             let _ = events.send(AgentEvent::BackgroundTask { task_id: id.to_string(), session_id: session.to_string(), status: status.label().to_string() });
         }));
         agent.set_max_concurrent_children(max_concurrent as usize).await;
+        // A silent subagent is told to its parent (agents.md section 2a): checked every 30 s against `agents.silentMinutes`.
+        let watcher = agent.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(SILENT_CHECK_EVERY);
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                every.tick().await;
+                watcher.check_silent_children(chrono::Utc::now());
+            }
+        });
         Arc::new(Self { profiles, access })
     }
 }

@@ -31,6 +31,8 @@ pub fn patch_and_save(
     crate::api::check_model_roles(providers, &patch)?;
     // Routes (routes.md section 1): every entry's model exists and can do the job.
     crate::routes::settings::check_models(providers, &patch).map_err(bad_request)?;
+    // The worker model of the subagents (agents.md section 2a): a chat model the providers know.
+    crate::agent_api::settings::check_worker_model(providers, &patch).map_err(bad_request)?;
     let wants_autostart = patch.get("startup").and_then(|v| v.get("autostart")).and_then(Value::as_bool);
     let mut s = settings.write().unwrap();
     let before = s.clone();
@@ -85,6 +87,8 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     // At most `subagents.maxConcurrent` subagents run at once (agents.md section 2).
     let max_children = st.settings.read().unwrap().subagents_config().max_concurrent;
     st.agent.set_max_concurrent_children(max_children as usize).await;
+    // The worker model and the minutes of silence of the subagents (agents.md section 2a).
+    st.agent.set_worker_rules(st.settings.read().unwrap().agents_config().worker_rules());
     // At most `workflows.maxRuns` runs are active at once (workflows.md section 3.4).
     // A change of the memory's embedding model makes every vector stale: they are made again (memory.md section 9).
     st.memory.sync_in_background();

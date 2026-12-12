@@ -139,15 +139,20 @@ impl Agent {
         if parent.planning && !req.profile.read_only {
             anyhow::bail!(crate::plan::PLAN_SUBAGENT_DENIED);
         }
-        // The model of the child: the one the call named, else the profile's; empty = the chat
-        // model. One that is not a ref, or that the providers do not know (where they can be
-        // asked), is refused here and not at the first request of the child. The local model
-        // passes a profile name here in about half of its calls.
+        // The model of the child (agents.md section 2a): the one the call named, else the profile's, else the worker model, else
+        // the conversation's; empty = the chat model. One that is not a ref, or that the providers do not know (where they can be
+        // asked), is refused here and not at the first request of the child. The local model passes a profile name here in about
+        // half of its calls.
         let named = req.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).unwrap_or_else(|| req.profile.model.trim());
-        // A job that names no model works with the model the conversation chose, when it can answer (context.md section 5); a
-        // workflow worker keeps its role's.
-        let inherited = (named.is_empty() && !req.worker).then(|| parent.model.clone()).flatten().filter(|m| self.model_usable(m).is_ok());
-        let model = inherited.as_deref().unwrap_or(named);
+        // A workflow worker keeps its role's model; a job marked strong skips the worker model.
+        let worker_model = self.children.rules().worker_model.trim().to_string();
+        let use_worker = named.is_empty() && !req.worker && req.strong.is_none() && !worker_model.is_empty();
+        if use_worker && !(worker_model.contains("::") && self.children.model_window().is_none_or(|read| read(&worker_model).is_some())) {
+            anyhow::bail!("the worker model '{worker_model}' (Settings -> Subagents) is not a model the providers know: the owner picks another there, or name a model ref in `model`");
+        }
+        // Else the model the conversation chose, when it can answer (context.md section 5).
+        let inherited = (named.is_empty() && !req.worker && !use_worker).then(|| parent.model.clone()).flatten().filter(|m| self.model_usable(m).is_ok());
+        let model = if use_worker { worker_model.as_str() } else { inherited.as_deref().unwrap_or(named) };
         if !model.is_empty() && !(model.contains("::") && self.children.model_window().is_none_or(|read| read(model).is_some())) {
             anyhow::bail!("model '{model}' is not a model the providers know: pass a model ref (<providerId>::<modelId>), or leave `model` out (the profile's model, else the chat model)");
         }
@@ -177,11 +182,14 @@ impl Agent {
         let job = Job {
             model_ref: model.to_string(),
             max_iterations: req.profile.max_iterations,
-            block: subagent_block(description, &req.profile),
+            // The owner's paragraph for a job that changes things (agent-loop.md F.4a): a subagent's, not a workflow worker's.
+            block: subagent_block(description, &req.profile, !req.worker && req.profile.builds()),
             text: Some(job_text(&digest, prompt)),
             fixed_return: super::brief::wants_report(prompt),
+            decisions: super::brief::wants_decisions(prompt),
+            watched: !req.worker,
         };
-        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None });
+        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None, watch: Default::default() });
         if run_now {
             self.launch_child(&id).await;
         } else {
@@ -279,7 +287,10 @@ impl Agent {
         let Some((parent, view, end)) = self.children.finish(id, status, result.error, output) else { return };
         self.pump_children().await;
         if status != ChildStatus::Cancelled {
-            let _ = self.notify(&parent, &render(&view, Some(&end), MAX_OUTPUT_CHARS)).await;
+            // What is left of today's budget, when the child's model has a price (agents.md section 2a).
+            let budget = self.budget_line(&parent, self.children.ran_on(id).as_deref()).await;
+            let text = render(&view, Some(&end), MAX_OUTPUT_CHARS) + &budget.map(|l| format!("{l}\n")).unwrap_or_default();
+            let _ = self.notify(&parent, &text).await;
         }
         self.child_event(&parent, &view);
     }

@@ -50,9 +50,9 @@ pub fn call(name: &str, input: Value) -> Step {
     Step::Say(ModelResponse { tool_calls: vec![ToolCall { id: format!("call_{name}"), name: name.into(), input }], ..Default::default() })
 }
 
-/// `agent_run` for a job with this description (`background: true`, the `general` profile).
+/// `agent_run` for a job with this description (`background: true`, the `general` profile, which builds: it has its checks).
 pub fn run(description: &str) -> Step {
-    call("agent_run", json!({ "done_when": ["it is done"], "description": description, "prompt": "look around" }))
+    call("agent_run", json!({ "done_when": ["it is done"], "checks": ["cargo test: 1 passed"], "description": description, "prompt": "look around" }))
 }
 
 /// Two calls in one answer, as a model that starts two subagents at once.
@@ -63,7 +63,7 @@ pub fn pair(a: (&str, Value), b: (&str, Value)) -> Step {
 
 /// `agent_run` with a profile.
 pub fn run_as(description: &str, profile: &str) -> Step {
-    call("agent_run", json!({ "done_when": ["it is done"], "description": description, "prompt": "look around", "profile": profile }))
+    call("agent_run", json!({ "done_when": ["it is done"], "checks": ["cargo test: 1 passed"], "description": description, "prompt": "look around", "profile": profile }))
 }
 
 /// Hold the request until `release`, then answer `text`.

@@ -70,8 +70,8 @@ export default function ProfileEditor({ initial, editing = false, taken, models,
       <div className="ui-field">
         <span className="ui-field-label">Model</span>
         {/* A model set in the file that the providers no longer list is the current row, so it is seen. */}
-        <ChooserField ariaLabel="Profile model" models={models} value={draft.model} none={{ label: "The chat model" }} keptHint={() => "the providers no longer list it"} onChange={(model) => setDraft((d) => ({ ...d, model }))} />
-        <span className="hint">A small local model fits research; the chat model is the default.</span>
+        <ChooserField ariaLabel="Profile model" models={models} value={draft.model} none={{ label: "The worker model" }} keptHint={() => "the providers no longer list it"} onChange={(model) => setDraft((d) => ({ ...d, model }))} />
+        <span className="hint">A small local model fits research. Empty: the worker model, else the conversation's model.</span>
       </div>
       <div className="ui-field">
         <span className="ui-field-label">Tool groups</span>
