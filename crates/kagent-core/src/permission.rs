@@ -267,8 +267,9 @@ pub use origin::{Origin, AGENT_SUMMARY_PREFIX};
 /// allowance of full control (full-control.md section 2.1).
 pub mod full;
 
-/// What a card is about: a tool call, a plan to approve (plan mode, `plan_exit`), or a
-/// question to the owner (`ask_owner`, tools.md section 19b).
+/// What a card is about: a tool call, a plan to approve (plan mode, `plan_exit`), a
+/// question to the owner (`ask_owner`, tools.md section 19b), or a model request over the
+/// spend guard's ask line (spend.md section 3.1: Send, Summarize first, Cancel).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ApprovalKind {
@@ -276,6 +277,7 @@ pub enum ApprovalKind {
     Tool,
     Plan,
     Question,
+    Spend,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

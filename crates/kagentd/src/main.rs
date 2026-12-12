@@ -86,6 +86,7 @@ mod settings_tool;
 mod skills;
 mod skills_api;
 mod skills_import;
+mod spend;
 mod skills_sources;
 mod skills_sources_api;
 mod startup;
@@ -564,6 +565,8 @@ async fn run() -> anyhow::Result<()> {
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
     agent.set_routes(route_book.clone());
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
+    // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.
+    agent.set_spend(Arc::new(spend::Guard { settings: settings_arc.clone(), providers: providers.clone(), usage: usage.clone() }));
     // A turn that was running when the daemon stopped is over: its conversation says so (api.md section 21).
     let cut = agent.mark_interrupted_turns().await;
     if cut > 0 {

@@ -22,6 +22,7 @@ pub fn notification(card: &ApprovalRequest) -> Notification {
     let what = match card.kind {
         ApprovalKind::Plan => "a plan to approve".to_string(),
         ApprovalKind::Question => "a question to answer".to_string(),
+        ApprovalKind::Spend => "an expensive model request to send, summarize first or cancel".to_string(),
         _ => format!("a request to run {}", card.tool),
     };
     Notification {

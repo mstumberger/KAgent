@@ -31,6 +31,8 @@ impl ProviderStore {
                     "config": m.config,
                     "inherited": inherited,
                     "effective": effective,
+                    // The price of the model's tokens in use (spend.md section 1): `{price, source}`, `{local: true}` or null.
+                    "tokenPrice": self.price_view(p, m),
                 })
             })
             .collect();

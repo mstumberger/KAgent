@@ -266,7 +266,36 @@
     "claude-haiku-4-5-20251001"
    ],
    "liveModels": [],
-   "voices": []
+   "voices": [],
+   "tokenPrices": {
+    "claude-fable-5-2": {
+     "inputPerMTok": "8.00",
+     "outputPerMTok": "40.00",
+     "cacheReadPerMTok": "0.20",
+     "cacheWritePerMTok": "10.00",
+     "currency": "USD"
+    },
+    "claude-opus-5-5": {
+     "inputPerMTok": "4.00",
+     "outputPerMTok": "20.00",
+     "cacheReadPerMTok": "0.20",
+     "cacheWritePerMTok": "5.00",
+     "currency": "USD"
+    },
+    "claude-sonnet-5-5": {
+     "inputPerMTok": "2.00",
+     "outputPerMTok": "10.00",
+     "cacheReadPerMTok": "0.10",
+     "cacheWritePerMTok": "2.50",
+     "currency": "USD"
+    },
+    "claude-haiku-5-5": {
+     "inputPerMTok": "0.10",
+     "outputPerMTok": "0.50",
+     "cacheWritePerMTok": "0.125",
+     "currency": "USD"
+    }
+   }
   },
   {
    "id": "xai",

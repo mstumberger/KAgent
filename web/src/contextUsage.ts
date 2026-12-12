@@ -30,6 +30,17 @@ export interface TokenTotals {
   reasoning: number;
   /** What the answers said they cost (USD); null when none did (never an estimate). */
   costUsd: number | null;
+  /** What the requests cost by currency, in micro-units: reported, else estimated from the model's price (spend.md section 2.4). */
+  spent?: Record<string, number>;
+  /** Requests whose cost is unknown: the model has no price. */
+  unpriced?: number;
+}
+
+/** What one request cost: `micro` null is unknown (no price), never 0; no currency is a local model's (free). */
+export interface Charge {
+  micro: number | null;
+  currency: string;
+  estimated: boolean;
 }
 
 export interface ContextUsage {
@@ -46,6 +57,8 @@ export interface ContextUsage {
   tools: number;
   messages: number;
   last: RequestTokens | null;
+  /** What the request cost; null before its answer or without a guard. */
+  cost?: Charge | null;
   total: TokenTotals;
   at: string;
 }
@@ -103,4 +116,24 @@ export function contextLevel(v: ContextUsage): "fine" | "close" | "bad" {
   if (v.window > 0 && v.used >= v.window * 0.95) return "bad";
   if (v.compactAt > 0 && v.used >= v.compactAt) return "close";
   return "fine";
+}
+
+/** Micro-units of a currency with two decimals (under a cent and not nothing: "< 0.01"); "≈ " before an estimate. */
+export function moneyText(micro: number, currency: string, estimated: boolean): string {
+  const amount = micro > 0 && micro < 10_000 ? "< 0.01" : (micro / 1_000_000).toFixed(2);
+  return `${estimated ? "≈ " : ""}${amount} ${currency}`;
+}
+
+/** What one request cost, as the card says it (spend.md section 6): unknown, free, or the amount. */
+export function chargeText(c: Charge): string {
+  if (c.micro === null) return "unknown: no price";
+  if (!c.currency) return "free";
+  return moneyText(c.micro, c.currency, c.estimated);
+}
+
+/** What a conversation cost, by currency, with its unknown requests; null when nothing is known either way. */
+export function spentText(t: TokenTotals): string | null {
+  const parts = Object.entries(t.spent ?? {}).map(([currency, micro]) => moneyText(micro, currency, true));
+  if (t.unpriced) parts.push(`${t.unpriced} ${t.unpriced === 1 ? "request" : "requests"} unknown`);
+  return parts.length > 0 ? parts.join(", ") : null;
 }

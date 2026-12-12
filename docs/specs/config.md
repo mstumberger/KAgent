@@ -203,6 +203,10 @@ provider (`routes.md` section 4). It is left out when empty and the version does
   set: `apiType` (its own API, section 11) and `details` (what the provider's list said about it, section 14: `kind`, `recommendedApi`,
   `contextWindow`, `maxOutputTokens`, `image`, `tools`, `reasoning`, `inputPrice`, `outputPrice` in USD per million tokens, `free`, `gated`,
   `freeAnswered`). A file without them loads unchanged and is written without them.
+- A model entry's `capabilities` also holds, when the owner set it, `tokenPrice`: what the model's tokens cost (`spend.md` section 1),
+  `{"inputPerMTok": "8.00", "outputPerMTok": "40.00", "cacheReadPerMTok": "0.20", "cacheWritePerMTok": "10.00", "currency": "USD"}`:
+  decimal text per million tokens, the two cache fields optional, unknown fields refused. A template (`providers.builtin.json`) may hold
+  `tokenPrices`, model id to the same form (only `anthropic` has them, from documentation). No price is no price, never 0.
 - A provider also holds, when set, `caching`: `anthropic`, `auto` or `off` (`context.md` section 6.1). Absent: `anthropic` for a
   provider made from the `anthropic` template or whose base URL's host is `api.anthropic.com`, else `auto`. Any other value fails
   the load of the file (the value is an enum). `anthropic` sends `cache_control` markers to an anthropic-messages model; `auto` and
@@ -534,6 +538,13 @@ gets the two columns at open); both stay 0 for a provider that reports no cost (
 rows keep 0): the part of `input_tokens` the provider read from its prompt cache and the part it wrote to it (`context.md` section 6.4).
 `input_tokens` stays the whole prompt; the uncached part is `input_tokens - cache_read_tokens - cache_write_tokens`.
 
+`currency` (TEXT DEFAULT '', since 2026-12-12), `estimated` and `unpriced` (INTEGER DEFAULT 0): the currency of `cost_micro`, which now
+holds what an answer reported or else the estimate from the model's price; the requests whose cost is an estimate; the requests whose
+cost is unknown (no price). A file of before gets the three columns at open, and its rows with a reported cost get `USD` (`spend.md`
+section 2.2). The table `model_spend(day, conversation, currency, micro, requests, estimated, unpriced)`, primary key `(day,
+conversation, currency)`: what each top-level conversation spent per local day (`spend.md` section 2.3); rows older than 13 months go
+with the counters'. `usage.sqlite` and its `-wal` and `-shm` are protected files of the file tools (`hooks.md` section 5).
+
 `win` is `minute`, `day` or `month`; `start` is the window in the machine's local time (`YYYY-MM-DDTHH:MM`, `YYYY-MM-DD`,
 `YYYY-MM`); `source` is `chat`, `voice`, `subagent`, `task` or `other`. Each answer that ended well adds one request and its
 tokens to the three windows it falls in. Rows older than 13 months are deleted at start. When the file cannot be opened the
@@ -800,3 +811,18 @@ are refused. Keys arrive with the stage that reads them.
 | `netguard.dns.enabled` | false | bool | N9 |
 | `netguard.dns.retentionHours` | 24 | 1 to 168 | N9 |
 | `netguard.dns.sessionMinutes` | 10 | 1 to 60 | N9 |
+
+## 29. settings.spend (v0.0.3, `spend.md` section 5)
+
+A typed section (`deny_unknown_fields`, `rename_all = "camelCase"`), PROTECTED for the `settings` tool: the agent can never raise the caps
+of what model requests spend, their ask line or their currency.
+
+```json
+{"spend": {"currency": "USD", "askPerRequest": "0.20", "perConversationPerDay": "2.00", "perDay": "5.00"}}
+```
+
+Amounts are decimal text above 0 with at most 6 decimals, in `currency` (three capital letters); a key left out has the default shown; an
+unknown key, `null`, 0 or a malformed amount is refused. `askPerRequest`: a request whose estimated input cost is over it asks (or, unattended,
+stops); `perConversationPerDay`: what one conversation (its subagents included) may spend in a local day; `perDay`: what all model requests may
+spend in a local day. A model priced in another currency is not converted (the guard cannot see it).
+

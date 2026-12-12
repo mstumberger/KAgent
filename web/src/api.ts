@@ -198,6 +198,8 @@ export interface ModelRow {
   inheritedCapabilities?: Capabilities;
   /** Where the kinds came from: `owner`, `list` or `rules`. */
   capabilitiesFrom?: { input: string; output: string };
+  /** The price of its tokens in use (spend.md section 1); absent from a daemon of before. */
+  tokenPrice?: PriceInUse;
 }
 
 /** A kind of content (media.md section 1). */
@@ -215,7 +217,17 @@ export interface MediaPrice {
   amount: string;
   currency: string;
 }
-export type CapabilitiesPatch = Partial<Capabilities> & { price?: MediaPrice };
+/** What a chat model's tokens cost (spend.md section 1): decimal text per million tokens; the cache parts may be left out. */
+export interface TokenPrice {
+  inputPerMTok: string;
+  outputPerMTok: string;
+  cacheReadPerMTok?: string;
+  cacheWritePerMTok?: string;
+  currency: string;
+}
+/** The price in use on a model row: the owner's, the provider's list or the template's; a local model; or null: no price. */
+export type PriceInUse = { price: TokenPrice; source: "owner" | "list" | "template" } | { local: true } | null;
+export type CapabilitiesPatch = Partial<Capabilities> & { price?: MediaPrice; tokenPrice?: TokenPrice };
 
 /** What `POST /api/providers` sends: a template with its key, or `custom` with a name, an address and a format. */
 export interface NewProvider {
@@ -410,7 +422,7 @@ export interface ToolView {
 
 export interface ApprovalRequest {
   /** `plan` for a plan to approve (its text is `preview`), `question` for an ask_owner card (tools.md section 19b; its questions are in `input`); left out by a daemon before S24, and then a tool call. */
-  kind?: "tool" | "plan" | "question";
+  kind?: "tool" | "plan" | "question" | "spend";
   preview?: string;
   requestId: string;
   sessionId: string;

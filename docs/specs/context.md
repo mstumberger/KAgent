@@ -32,8 +32,8 @@ compaction trigger missed about a third of the session above).
 
 ```
 ContextUsage {sessionId, model, window, compactAt, used, measured, parts: [{id, label, chars, tokens}],
-              tools, messages, last: {input, cached, output, reasoning} | null,
-              total: {requests, input, cached, output, reasoning, costUsd}, at}
+              tools, messages, last: {input, cached, output, reasoning} | null, cost: {micro, currency, estimated} | null,
+              total: {requests, input, cached, output, reasoning, costUsd, spent?, unpriced?}, at}
 ```
 
 - `window`: the context window of the model the request went to (`AgentConfig::context_tokens`); 0 is unknown.
@@ -48,6 +48,9 @@ ContextUsage {sessionId, model, window, compactAt, used, measured, parts: [{id, 
 - `total`: the conversation's sums over every model request of its turns (`SessionMeta.tokens`, saved with the meta at the end of
   each turn, so a restart keeps them); `costUsd` is the sum of the costs the answers reported, `null` when none did (`usage.md`
   section 9: never an estimate). A subagent's requests are in its own session.
+- `cost` (since 2026-12-12, `spend.md` section 2.4): what the request cost, reported or estimated from the model's price; `micro` null is
+  unknown (no price), never 0. `total.spent` is the conversation's costs by currency in micro-units and `total.unpriced` the requests
+  with an unknown cost. The spend guard holds each request against the owner's caps before it is sent (`spend.md` section 3).
 
 When: built for every model request of a turn from the request itself, completed with the answer's usage and sent as the event
 `contextUsage {sessionId, usage}` (`api.md` section 7). The daemon keeps the last one per session in memory; a compaction drops it
@@ -68,6 +71,7 @@ Escape or a click outside closes it), as the limits ring does (`usage.md` sectio
 ```
 Plan       Requests per day 47 / 50          (the tightest limit of the answering provider; "No limit known")
 Session    $0.42 reported                    ("12 requests" when no answer reported a cost)
+Cost       ≈ 0.56 USD this request · ≈ 3.10 USD conversation   ("unknown: no price"; "free" for a local model; spend.md section 6)
 Tokens     ↑ 84.9K (84.9K cached)  ↓ 1.0K (581 reasoning)      (the conversation's totals; a bracket only when not 0)
 Context
 [ segmented bar: one segment per part, its width the part's share of the window ]

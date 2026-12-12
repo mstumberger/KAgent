@@ -56,6 +56,10 @@ pub struct ContextUsage {
     pub tools: usize,
     pub messages: usize,
     pub last: Option<RequestTokens>,
+    /// What the answered request cost (spend.md section 2): `micro` null is unknown (the model has no price); none before the answer
+    /// or without a guard.
+    #[serde(default)]
+    pub cost: Option<super::spend::Charge>,
     pub total: TokenTotals,
     pub at: DateTime<Utc>,
 }
@@ -148,6 +152,7 @@ impl ContextUsage {
             tools: request.tools.len(),
             messages: request.messages.len(),
             last: None,
+            cost: None,
             total: TokenTotals::default(),
             at: Utc::now(),
         }
@@ -173,14 +178,18 @@ impl Agent {
 
     /// The answer came: the view is completed, the conversation's totals grow (saved with the meta at the end of the turn), the
     /// view is kept and sent.
-    pub(super) async fn context_answered(&self, state: &SessionState, mut view: ContextUsage, usage: &Usage) {
+    pub(super) async fn context_answered(&self, state: &SessionState, mut view: ContextUsage, usage: &Usage, charge: Option<super::spend::Charge>) {
         view.answered(usage);
         view.total = {
             let mut meta = state.meta.lock().await;
             let totals = meta.tokens.get_or_insert_with(TokenTotals::default);
             totals.add(usage);
+            if let Some(charge) = &charge {
+                totals.add_charge(charge.micro, &charge.currency);
+            }
             totals.clone()
         };
+        view.cost = charge;
         *state.context.lock().unwrap() = Some(view.clone());
         let _ = self.events.send(AgentEvent::ContextUsage { session_id: view.session_id.clone(), usage: Box::new(view) });
     }

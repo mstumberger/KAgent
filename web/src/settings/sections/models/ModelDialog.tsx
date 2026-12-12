@@ -8,6 +8,7 @@ import { api, type ModelRow, type ProviderView, type Template } from "../../../a
 import Dialog from "../../dialog";
 import { Toggle } from "../../ui";
 import LevelsEditor from "./LevelsEditor";
+import TokenPriceBlock from "./TokenPriceBlock";
 import { draftOf, emptyDraft, kindOf, levelsOf, planSave, setSmart, toggleOf, type DraftError, type Field, type ModelDraft } from "./modelDraft";
 import { MEDIA, type Medium } from "../../../api";
 import Dropdown from "../../Dropdown";
@@ -199,6 +200,8 @@ export default function ModelDialog({
             {message("price")}
           </div>
         )}
+
+        <TokenPriceBlock draft={draft} model={model} update={update} described={described("tokenPrice")} message={message("tokenPrice")} />
 
         <div className="md-advanced">
           <button type="button" className="md-advanced-toggle" aria-expanded={advanced} aria-controls={advancedId} onClick={() => setAdvanced(!advanced)}>

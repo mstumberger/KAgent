@@ -42,6 +42,7 @@ mod recording;
 mod root_calls;
 pub mod routes;
 mod spawn;
+pub mod spend;
 mod tap;
 pub mod task_file;
 mod turn;
@@ -116,6 +117,8 @@ pub struct Agent {
     pub(crate) tap: tap::TapSlot,
     /// The project checks a workflow run of this agent is running: its Stop all cancels them (workflows.md section 16.4).
     pub(crate) checks: Arc<crate::workflow::checks::run::LiveChecks>,
+    /// The spend guard: its source, the notes given and a switch card's answer (`spend.rs`).
+    pub(crate) spend: spend::SpendState,
 }
 
 impl Agent {
@@ -152,6 +155,7 @@ impl Agent {
             callers: Default::default(),
             tap: Default::default(),
             checks: Default::default(),
+            spend: Default::default(),
         })
     }
 
@@ -336,6 +340,9 @@ impl Agent {
         let mut turn_calls = 0usize;
         // The request after the limit has no tools and writes the answer (context.md section 5); its note is stored once.
         let mut wrapping = false;
+        // The spend guard (spend.md): who the turn spends for, and what this turn's answers to its card cover.
+        let spend_ctx = self.spend_context(session_id, input.via).await;
+        let mut turn_spend = spend::TurnSpend::default();
         loop {
             if cancel.is_cancelled() {
                 return Ok(());
@@ -358,13 +365,16 @@ impl Agent {
 
             iteration += 1;
             let limit = config.max_iterations.max(1);
-            let last = iteration > limit;
+            // A turn the spend guard wraps (spend.md section 3.3) makes its last request now; the guard stored its note.
+            let last = iteration > limit || turn_spend.ending.is_some();
             if iteration > limit + 1 {
                 return Err(limit::error(config.max_iterations));
             }
             if last && !wrapping {
                 wrapping = true;
-                self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
+                if turn_spend.ending.is_none() {
+                    self.push_messages(session_id, state, vec![limit::note(limit)]).await?;
+                }
             }
             // A budget of a workflow run (workflows.md section 17.3): asked before the request is built, outside the model. A refusal ends the
             // turn and the provider is never called; the permit stays until the answer is counted.
@@ -422,6 +432,19 @@ impl Agent {
             };
             // What the request carries, for the context view (context.md section 2): counted now, completed by the answer.
             let view = self.context_of(session_id, &request, head, config.context_tokens);
+            // The spend guard, enforced here before anything is sent (spend.md section 3): the estimate is the daemon's own count.
+            let built = spend::card::Built { session_id, state, config: &config, tokens: view.used, last, cancel };
+            match self.spend_gate(built, spend_ctx.as_ref(), &mut turn_spend).await {
+                spend::Gate::Send => {}
+                spend::Gate::Again => {
+                    iteration -= 1;
+                    continue;
+                }
+                spend::Gate::End(said) => {
+                    self.spend_end(session_id, turn_id, state, input.via, &said, &text).await;
+                    return Err(anyhow::anyhow!(said));
+                }
+            }
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();
             let events = self.events.clone();
             let (sid, tid) = (session_id.to_string(), turn_id.to_string());
@@ -486,7 +509,8 @@ impl Agent {
             usage.cache_read_tokens += response.usage.cache_read_tokens;
             usage.cache_write_tokens += response.usage.cache_write_tokens;
             usage.reasoning_tokens += response.usage.reasoning_tokens;
-            self.context_answered(state, view, &response.usage).await;
+            let charge = self.spend_answered(spend_ctx.as_ref(), &config.model_ref, &response.usage);
+            self.context_answered(state, view, &response.usage, charge).await;
             // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).
             self.tap_usage(session_id, crate::workflow::usage::Reported::answer(&config.model_ref, response.usage.input_tokens, response.usage.output_tokens, response.usage.cost));
             drop(permit);
@@ -522,7 +546,7 @@ impl Agent {
 
             if calls.is_empty() {
                 if last {
-                    return Err(limit::error(config.max_iterations));
+                    return Err(turn_spend.ending.take().map(anyhow::Error::msg).unwrap_or_else(|| limit::error(config.max_iterations)));
                 }
                 if state.pending.lock().unwrap().is_empty() || cancel.is_cancelled() {
                     return Ok(());

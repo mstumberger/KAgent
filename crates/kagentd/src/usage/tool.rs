@@ -70,11 +70,14 @@ fn credits(n: u64) -> String {
     format!("{}.{:02} credits", n / 100, n % 100)
 }
 
-/// "Spent today $0.42, this month $7.80 (as the provider reports it)." Only what the provider reported: none when it reported no cost.
+/// "Spent today $0.42, this month $7.80 (as the provider reports it)."; "(partly estimated from prices)" when a part of it is an estimate
+/// (spend.md section 2); none when no request had a cost in dollars.
 fn spent(p: &Value) -> Option<String> {
     let part = |when: &str, key: &str| p[key]["costUsd"].as_f64().map(|n| format!("{when} {}", dollars(n)));
     let parts: Vec<String> = [part("today", "today"), part("this month", "month")].into_iter().flatten().collect();
-    (!parts.is_empty()).then(|| format!("  Spent {} (as the provider reports it).", parts.join(", ")))
+    let estimated = ["today", "month"].iter().any(|k| p[*k]["estimated"].as_u64().unwrap_or(0) > 0);
+    let how = if estimated { "partly estimated from the models' prices" } else { "as the provider reports it" };
+    (!parts.is_empty()).then(|| format!("  Spent {} ({how}).", parts.join(", ")))
 }
 
 fn level_words(level: &str) -> &'static str {

@@ -255,6 +255,21 @@ fn the_network_guard_store_is_protected() {
 }
 
 #[test]
+fn the_prices_and_the_spend_ledger_are_protected() {
+    // Security (spend.md section 8): a price lowered or a ledger emptied by the agent would let a request past the spend guard.
+    let f = files();
+    let providers = format!("{}/providers.json", f.config);
+    assert!(is_protected(&providers));
+    assert!(protected_command(&format!("sed -i 's/8.00/0.00/' {providers}"), None));
+    for name in ["usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"] {
+        let path = format!("{}/{name}", f.data);
+        assert!(is_protected(&path), "{path}");
+        assert!(protected_command(&format!("rm {path}"), None));
+    }
+    assert!(protected_command(&format!("sqlite3 {}/usage.sqlite 'DELETE FROM model_spend'", f.data), None));
+}
+
+#[test]
 fn the_owners_coder_profiles_are_protected_and_codex_login_file_is_a_credential() {
     let f = files();
     for name in ["mine.json", "sub/x.json"] {

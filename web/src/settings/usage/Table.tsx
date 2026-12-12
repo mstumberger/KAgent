@@ -2,7 +2,8 @@
 import { count, dollars } from "../../usage";
 import { SOURCES, SOURCE_LABEL, totalsOf, type TableRow } from "./report";
 
-const cost = (t: TableRow) => (t.costUsd === null ? "" : dollars(t.costUsd));
+/** The cost in dollars ("≈" when a part is an estimate from a price) and "unknown" for the requests that had no price (spend.md section 6). */
+const cost = (t: TableRow) => [t.costUsd === null ? "" : `${t.estimated > 0 ? "≈ " : ""}${dollars(t.costUsd)}`, t.unpriced > 0 ? `unknown (${t.unpriced})` : ""].filter(Boolean).join(", ");
 
 export default function Table({ table }: { table: TableRow[] }) {
   const total = totalsOf(table);
@@ -31,7 +32,7 @@ export default function Table({ table }: { table: TableRow[] }) {
             <th className="num">Requests</th>
             <th className="num">Input</th>
             <th className="num">Output</th>
-            <th className="num" title="As the providers report it">
+            <th className="num" title="As the providers report it; ≈ is an estimate from the model's price; unknown: requests to a model with no price">
               Cost
             </th>
             {SOURCES.map((s) => (
