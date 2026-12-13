@@ -197,9 +197,39 @@ async fn the_patch_route_hides_and_shows_an_entry_and_changes_nothing_else() {
     assert_eq!((&now[0].path, &now[0].name, &now[0].added_at), (&before[0].path, &before[0].name, &before[0].added_at));
     assert_eq!(now[1], before[1]);
     assert!(!super::http::patch(&r, "ALPHA", &json!({"hidden": false})).unwrap().hidden, "names match ignoring case, and it can be shown again");
-    for body in [json!({}), json!({"hidden": "yes"}), json!({"hidden": true, "name": "x"}), json!(null)] {
+    for body in [json!({}), json!({"hidden": "yes"}), json!({"hidden": true, "extra": 1}), json!({"name": 3}), json!({"note": null}), json!(null)] {
         assert_eq!(super::http::patch(&r, "Alpha", &body).unwrap_err().0, axum::http::StatusCode::BAD_REQUEST, "{body}");
     }
     assert_eq!(super::http::patch(&r, "nobody", &json!({"hidden": true})).unwrap_err().0, axum::http::StatusCode::NOT_FOUND);
     assert!(std::path::Path::new(&a).is_dir(), "the folder stays");
+}
+
+#[test]
+fn the_patch_route_sets_name_profile_and_note_and_refuses_a_taken_name() {
+    let (r, work, _) = registry();
+    let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
+    r.add(&a, Some("Alpha")).unwrap();
+    r.add(&b, Some("Beta")).unwrap();
+    let e = super::http::patch(&r, "alpha", &json!({"name": "  Renamed ", "coderProfile": "claude-edit", "note": "line one\nline two", "hidden": true})).unwrap();
+    assert_eq!((e.name.as_str(), e.coder_profile.as_str(), e.note.as_str(), e.hidden), ("Renamed", "claude-edit", "line one\nline two", true));
+    assert_eq!((e.path.as_str(), e.added_at.as_str()), (a.as_str(), r.list().unwrap()[0].added_at.as_str()), "path and addedAt never change");
+    assert_eq!(r.list().unwrap()[1].name, "Beta", "the other entry is untouched");
+    // Found by the new name now, not the old.
+    assert_eq!(super::http::patch(&r, "Alpha", &json!({"note": "x"})).unwrap_err().0, axum::http::StatusCode::NOT_FOUND);
+    // A name another entry has, in any case, is a 409 and nothing at all is written (the note too).
+    let before = std::fs::read(r.path.clone()).unwrap();
+    let err = super::http::patch(&r, "renamed", &json!({"name": "BETA", "note": "must not stick"})).unwrap_err();
+    assert_eq!(err.0, axum::http::StatusCode::CONFLICT);
+    assert_eq!(std::fs::read(r.path.clone()).unwrap(), before);
+    // The entry's own name in other letters is a rename of its case.
+    assert_eq!(super::http::patch(&r, "renamed", &json!({"name": "RENAMED"})).unwrap().name, "RENAMED");
+    // Empty profile and note clear them.
+    let e = super::http::patch(&r, "renamed", &json!({"coderProfile": "", "note": ""})).unwrap();
+    assert_eq!((e.coder_profile.as_str(), e.note.as_str()), ("", ""));
+    // Bad values are 400 and write nothing.
+    let before = std::fs::read(r.path.clone()).unwrap();
+    for body in [json!({"name": ""}), json!({"name": "x".repeat(61)}), json!({"name": "a\u{7}b"}), json!({"coderProfile": "x".repeat(81)}), json!({"coderProfile": "a\nb"}), json!({"note": "n".repeat(2001)}), json!({"note": "a\u{7}"}), json!({"note": "ok", "name": ""})] {
+        assert_eq!(super::http::patch(&r, "renamed", &body).unwrap_err().0, axum::http::StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(std::fs::read(r.path.clone()).unwrap(), before);
 }
