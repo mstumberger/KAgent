@@ -1150,7 +1150,18 @@ class Mock(BaseHTTPRequestHandler):
                                   "tightestLimit": next((u.get("tightest") for u in (CFG.get("usage") or {}).get("providers", []) if u["id"] == pid), None)})
             return self.send(200, {"providers": providers})
         if path == "/api/projects" and method == "GET":
-            return self.send(200, {"roots": ["/home/me/code"], "projects": PROJECTS})
+            added = CFG.get("added")
+            return self.send(200, {"roots": ["/home/me/code"], "projects": PROJECTS, **({"added": added} if added is not None else {})})
+        mh = re.fullmatch(r"/api/projects/([^/]+)", path)
+        if mh and method == "PATCH":
+            # The registry's hide route (sidebar.md section 12.1): `reset(added=[...])` holds the entries.
+            CALLS.append(f"PATCH {path} {json.dumps(body)}")
+            name = urllib.parse.unquote(mh.group(1))
+            entry = next((p for p in CFG.get("added") or [] if p["name"].lower() == name.lower()), None)
+            if not entry:
+                return self.send(404, {"error": {"code": "not_found", "message": f"no project called {name}"}})
+            entry["hidden"] = bool((body or {}).get("hidden"))
+            return self.send(200, entry)
         if path == "/api/sessions" and method == "GET":
             return self.send(200, {"sessions": list(SESSIONS.values())})
         if path == "/api/sessions" and method == "POST":
@@ -1244,6 +1255,7 @@ class Mock(BaseHTTPRequestHandler):
     do_POST = lambda self: self.handle_any("POST")
     do_PUT = lambda self: self.handle_any("PUT")
     do_DELETE = lambda self: self.handle_any("DELETE")
+    do_PATCH = lambda self: self.handle_any("PATCH")
 
 
 class Page:

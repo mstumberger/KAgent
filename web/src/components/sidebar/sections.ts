@@ -1,14 +1,22 @@
 // The pure grouping of the sidebar's list (sidebar.md section 5.3), over the sessions of the
 // store. No React here: the order of the sections is what the tests read.
+import type { AddedProject } from "../../api";
 import type { SessionRow } from "../../settings/subagents/api";
+
+/** How many sessions a project row shows before "Show n more" (sidebar.md section 12.1). */
+export const PROJECT_ROWS = 5;
 
 export interface Section {
   /** A key that is stable across renders: "pinned", "machine", the folder, or the date bucket. */
   key: string;
-  kind: "pinned" | "folder" | "machine" | "date";
+  kind: "pinned" | "project" | "folder" | "machine" | "date";
   title: string;
-  /** The folder of a "folder" section. */
+  /** The folder of a "project" or "folder" section. */
   path?: string;
+  /** The registry name of a "project" section (what the Hide route takes). */
+  name?: string;
+  /** Set on the first folder section that is not an added project: the list draws the label "Other folders" above it. */
+  firstOther?: boolean;
   /** Every session of the section, newest first, also when it is closed. */
   sessions: SessionRow[];
   closed: boolean;
@@ -64,8 +72,12 @@ const nest = (list: SessionRow[]) => {
   return { sessions: rows, nested };
 };
 
-/** Pinned, then a section per folder (in the order of the newest session of each), then this machine. Archived sessions are not in them. */
-export function projectSections(sessions: SessionRow[], closed: string[]): Section[] {
+/**
+ * Pinned, then (with `added`, the registry) a section per added project that is not hidden, also one with no session, by the newest
+ * activity; then a section per other folder (the first has `firstOther`); then this machine. Without `added` (a daemon before
+ * the registry) every folder is a section as before. Archived sessions are not in them (sidebar.md section 12.1).
+ */
+export function projectSections(sessions: SessionRow[], closed: string[], added?: AddedProject[] | null): Section[] {
   const all = newestFirst(sessions.filter((s) => !s.archived));
   const out: Section[] = [];
   const pinned = all.filter((s) => s.pinned);
@@ -75,7 +87,23 @@ export function projectSections(sessions: SessionRow[], closed: string[]): Secti
     if (s.pinned || !s.project) continue;
     folders.set(s.project, [...(folders.get(s.project) ?? []), s]);
   }
-  for (const [path, list] of folders) out.push({ key: path, kind: "folder", title: folderName(path), path, ...nest(list), closed: closed.includes(path) });
+  const mine = (added ?? []).filter((p) => !p.hidden);
+  const known = new Set(mine.map((p) => p.path));
+  if (added) {
+    const rows = mine.map((p) => {
+      const list = folders.get(p.path) ?? [];
+      const activity = list.length ? stamp(list[0]) : Date.parse(p.addedAt) || 0;
+      return { p, list, activity };
+    });
+    rows.sort((a, b) => b.activity - a.activity);
+    for (const { p, list } of rows) out.push({ key: p.path, kind: "project", title: p.name, path: p.path, name: p.name, ...nest(list), closed: closed.includes(p.path) });
+  }
+  let first = true;
+  for (const [path, list] of folders) {
+    if (known.has(path)) continue;
+    out.push({ key: path, kind: "folder", title: folderName(path), path, ...nest(list), closed: closed.includes(path), ...(added && first ? { firstOther: true } : {}) });
+    first = false;
+  }
   const machine = all.filter((s) => !s.pinned && !s.project);
   if (machine.length) out.push({ key: "machine", kind: "machine", title: "This machine", ...nest(machine), closed: false });
   return out;
@@ -114,9 +142,14 @@ export function searchSessions(sessions: SessionRow[], query: string, archived =
 }
 
 /** The ids of the rows a list draws, top to bottom: the search's result, or the rows of the open sections and then the Archived group when it is open. */
-export function visibleOrder(searching: boolean, found: SessionRow[], sections: Section[], away: SessionRow[], archiveOpen: boolean): string[] {
+export function visibleOrder(searching: boolean, found: SessionRow[], sections: Section[], away: SessionRow[], archiveOpen: boolean, expanded: string[] = []): string[] {
   if (searching) return found.map((s) => s.id);
-  return [...sections.filter((x) => !x.closed).flatMap((x) => x.sessions), ...(archiveOpen ? away : [])].map((s) => s.id);
+  return [...sections.filter((x) => !x.closed).flatMap((x) => shown(x, expanded)), ...(archiveOpen ? away : [])].map((s) => s.id);
+}
+
+/** The sessions of a section as drawn: a project row shows its first `PROJECT_ROWS` unless its key is in `expanded`; the others show all. */
+export function shown(section: Section, expanded: string[]): SessionRow[] {
+  return section.kind === "project" && !expanded.includes(section.key) ? section.sessions.slice(0, PROJECT_ROWS) : section.sessions;
 }
 
 /** The folders a conversation can be moved to: the projects the daemon knows and the folders conversations already use, by name. */
