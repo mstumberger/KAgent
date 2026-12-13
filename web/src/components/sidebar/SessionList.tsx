@@ -131,7 +131,7 @@ export default function SessionList({ query, archived: inSearch = false }: { que
   useEffect(() => {
     clear();
   }, [query, inSearch, s.sidebarView]);
-  const row = (x: (typeof sessions)[number], showFolder: boolean) => <SessionRow key={x.id} session={x} active={x.id === s.activeSession} running={s.running.has(x.id)} showFolder={showFolder} />;
+  const row = (x: (typeof sessions)[number], showFolder: boolean, nested = false) => <SessionRow key={x.id} session={x} active={x.id === s.activeSession} running={s.running.has(x.id)} showFolder={showFolder} nested={nested} />;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = document.activeElement as HTMLElement | null;
@@ -168,7 +168,7 @@ export default function SessionList({ query, archived: inSearch = false }: { que
             {sections.map((section) => (
               <div className={`sb-group${over === section.key ? " drop" : ""}`} key={section.key} {...(s.sidebarView === "projects" ? dropProps(section, over, setOver) : {})}>
                 <Heading section={section} />
-                {!section.closed && section.sessions.map((x) => row(x, s.sidebarView === "recent"))}
+                {!section.closed && section.sessions.map((x) => row(x, s.sidebarView === "recent", s.sidebarView === "projects" && !!section.nested?.has(x.id)))}
               </div>
             ))}
             <ArchivedGroup rows={away} open={archiveOpen} onToggle={() => setArchiveOpen(!archiveOpen)} row={(x) => row(x, true)} />

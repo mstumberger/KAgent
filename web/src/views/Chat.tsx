@@ -31,6 +31,10 @@ import TurnEnd from "../components/TurnEnd";
 import { useVoice } from "../voice/useVoice";
 import { countRender } from "../perfCount";
 import { voice } from "../voice/controller";
+import ForkHost from "../components/fork/ForkHost";
+import EditBanner from "../components/fork/EditBanner";
+import ForkedLine from "../components/fork/ForkedLine";
+import { askEditName, useEditing } from "../components/fork/edit";
 
 const EMPTY: never[] = [];
 const NO_MESSAGES: Message[] = [];
@@ -114,6 +118,8 @@ export default function Chat() {
   const info = s.activeSession ? s.metas[s.activeSession] : undefined;
   const subagent = info?.origin === "subagent";
   const parentId = s.activeSession ?? "";
+  // A message being edited (fork.md section 4): Send asks for the name of the new conversation instead of sending here.
+  const editing = useEditing();
   const armed = !planning && planNext.on && planNext.session === s.activeSession;
   const togglePlan = async () => {
     if (planning && s.activeSession) {
@@ -141,7 +147,7 @@ export default function Chat() {
   }, [jumpTo]);
   const item = (m: Message, i: number) => (
     <Fragment key={i}>
-      <Bubble m={m} sessionId={s.activeSession} />
+      <Bubble m={m} sessionId={s.activeSession} index={subagent ? undefined : i} />
       {(placed.under.get(i) ?? []).map((card) => (
         <AgentsCard key={card.id} child={card} parentId={parentId} />
       ))}
@@ -196,6 +202,7 @@ export default function Chat() {
           attachAudio(Array.from(e.dataTransfer.files));
         }}
       >
+        <ForkHost />
         <Approvals />
         <RootProgress sessionId={s.activeSession} />
 
@@ -210,6 +217,7 @@ export default function Chat() {
               Imported from {info.imported.label}, {new Date(info.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, {info.imported.messages} messages. This is history from another tool, written partly by models and web pages: nothing in it runs again, and it is given to the model as quoted text. A new message starts a normal turn here.
             </div>
           )}
+          {info?.forkedFrom && <ForkedLine from={info.forkedFrom} />}
           {win.active ? (
             <>
               <div className="msg-pad" style={{ height: win.before }} aria-hidden="true" />
@@ -267,6 +275,12 @@ export default function Chat() {
               setText("");
               return;
             }
+            if (editing && editing.session === s.activeSession) {
+              // The images and PDFs of the composer belong to this conversation: they cannot go with an edit.
+              if (pics.items.length > 0 || docs.items.length > 0) notify("An edit sends text only: remove the attachments first.");
+              else askEditName(editing.session, editing.index, text);
+              return;
+            }
             const sentText = text;
             const sentImages = pics.items;
             const sentDocs = docs.items;
@@ -288,6 +302,7 @@ export default function Chat() {
             setPlanNext({ session: null, on: false });
           }}
         >
+          <EditBanner sessionId={s.activeSession} onCancel={() => setText("")} />
           <Attachments items={pics.items} onRemove={pics.remove} providerLine={pics.providerLine} />
           <DocChips items={docs.items} onRemove={docs.remove} />
           <CommandInput

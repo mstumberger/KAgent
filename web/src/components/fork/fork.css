@@ -1,0 +1,63 @@
+/* Fork and edit (fork.md): the buttons on a message, the name dialog, the banner, the line "forked from". */
+.bubble { position: relative; }
+.msg-actions {
+  position: absolute;
+  top: -13px;
+  right: 8px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-s);
+  background: var(--glass-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  z-index: 1;
+}
+.bubble:hover > .msg-actions,
+.bubble:focus-within > .msg-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.msg-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+}
+.msg-action:hover:not(:disabled) { color: var(--ink); background: rgba(127, 127, 127, 0.14); }
+.msg-action:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.fork-name { display: flex; flex-direction: column; gap: 8px; min-width: 340px; font-size: 13px; }
+.fork-name label { color: var(--dim); }
+.fork-error { color: var(--bad); overflow-wrap: anywhere; }
+
+.edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border: 1px solid rgba(var(--ice-rgb), 0.3);
+  border-radius: var(--radius-s);
+  background: rgba(var(--ice-rgb), 0.08);
+  font-size: 12.5px;
+}
+
+.forked-line { font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.forked-line button { padding: 0; border: none; background: transparent; color: var(--ice); text-decoration: underline; font-size: inherit; }
+
+/* In the side menu (sidebar.md "Forks"): a fork stands 16 px in under its original, with a second line. */
+.sb-item.nested { margin-left: 16px; }
+.sb-item.forked { height: 44px; }
+.sb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sb-text .sb-title { flex: 0 0 auto; }
+.sb-fork-line { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
