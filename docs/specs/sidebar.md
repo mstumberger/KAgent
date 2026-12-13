@@ -646,3 +646,39 @@ The data the side menu (later part) and Settings -> Projects will list. File: `c
 
 Part 1 builds the file, its routes (`api.md`, `/api/projects`) and the first-start adoption. The side menu and the Settings page do
 not change in this part.
+
+### 12.1 The Projects view lists the added projects (Part 2)
+
+`GET /api/projects` is read when the list mounts (and after Hide); its `added` entries are the projects. The grouping is
+`projectSections(sessions, closed, added)`; with `added` absent (a daemon before Part 1) the old grouping stays (a section per folder).
+
+Order, top to bottom:
+
+1. **Pinned**, as before.
+2. **One row per added project that is not hidden**, also one with no session, ordered by the newest activity: the newest
+   `updatedAt` among its open (not archived, not pinned) sessions, else its `addedAt`. A project's sessions are those whose folder
+   is its `path`.
+3. **Other folders**: a small label, then a section per folder that has sessions and is not an added project (a removed one, a
+   hidden one, a folder attached by hand), in the order of the newest session. Computed from the sessions already loaded; nothing
+   guesses a folder. A hidden project's sessions are listed here, so hiding never makes a conversation vanish.
+4. **This machine**: sessions with no folder, as before.
+5. **Archived (n)**, collapsed, as before.
+
+**A project row** is the heading of its section: the `folder` icon, the name (`title` is the path), the count of open sessions in
+`--dim`, a chevron. A mark after the count: a pulsing dot (`.sb-run`, `aria-label="running"`) when a session of the project has a
+turn running or an agent, and a `?` mark (`.sb-ask`, `aria-label="waiting for you"`) when a session of it has an approval or a
+question waiting (`store.approvals`). On hover and on focus two buttons show: `+` **New session here** (`createSession(path)`, the
+session's `project` is the folder) and `...` **Project menu** (`components/Menu.tsx`):
+
+- **Tickets**: opens the Tickets view with that project selected (`store.ticketsProject`, read once by the view).
+- **Open in editor**: the `open_in_editor` tool with the folder as `path` (`POST /api/ui/tools/open_in_editor/call`, as the Changes view does).
+- **Hide** (a separator before it): `PATCH /api/projects/{name} {hidden: true}`, then the list is read again; the row goes.
+
+Memory and Project settings are not in the menu: their pages come in later parts.
+
+**Under a row**: its sessions, newest first, the first 5; a button "Show n more" (`.sb-more-rows`) shows the rest, "Show fewer"
+folds them. Forks stay indented under their original, and the cut is made on the drawn order. The cut is only for a project row;
+Other folders and This machine show every session as before. A closed row shows no sessions. A project row takes a dragged
+session like a folder section does (`PUT .../project`).
+
+**Hide** sets `hidden: true` in `projects.json`. Unhide comes with Settings -> Projects (Part 3).
