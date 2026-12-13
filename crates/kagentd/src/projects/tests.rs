@@ -1,0 +1,127 @@
+use super::*;
+use kagent_core::session::SessionStore;
+use serde_json::json;
+use tokio::sync::broadcast;
+
+use crate::tickets::{By, Create, Filter, Tickets};
+
+fn folder(work: &tempfile::TempDir, name: &str) -> String {
+    let p = work.path().join(name);
+    std::fs::create_dir_all(&p).unwrap();
+    std::fs::canonicalize(p).unwrap().to_string_lossy().to_string()
+}
+
+/// A registry in a folder of its own, and a folder to make projects in; both are removed with their guards.
+fn registry() -> (Registry, tempfile::TempDir, tempfile::TempDir) {
+    let config = tempfile::tempdir().unwrap();
+    (Registry::open(config.path()), tempfile::tempdir().unwrap(), config)
+}
+
+#[test]
+fn the_file_round_trips_is_0600_and_refuses_unknown_fields() {
+    use std::os::unix::fs::PermissionsExt;
+    let config = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let r = Registry::open(config.path());
+    let a = folder(&work, "alpha");
+    let entry = r.add(&a, None).unwrap();
+    assert_eq!((entry.name.as_str(), entry.path.as_str(), entry.hidden), ("alpha", a.as_str(), false));
+    assert_eq!((entry.coder_profile.as_str(), entry.note.as_str()), ("", ""));
+    let file = config.path().join(FILE);
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(raw["projects"][0]["addedAt"], json!(entry.added_at), "camelCase keys");
+    assert_eq!(Registry::open(config.path()).list().unwrap(), vec![entry]);
+    // An unknown key makes the file unreadable, and an unreadable file is never overwritten.
+    let bad = r#"{"projects":[{"path":"/x","name":"x","addedAt":"t","hidden":false,"coderProfile":"","note":"","extra":1}]}"#;
+    std::fs::write(&file, bad).unwrap();
+    assert!(matches!(r.list(), Err(Refused::Failed(_))));
+    assert!(matches!(r.add(&a, None), Err(Refused::Failed(_))));
+    assert!(matches!(r.remove("x"), Err(Refused::Failed(_))));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
+    assert!(serde_json::from_str::<ProjectsFile>(r#"{"projects":[],"more":1}"#).is_err());
+}
+
+#[test]
+fn a_duplicate_name_or_path_is_refused_and_a_bad_name_too() {
+    let (r, work, _) = registry();
+    let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
+    r.add(&a, Some("KAgent")).unwrap();
+    assert!(matches!(r.add(&b, Some("kagent")), Err(Refused::Taken(_))), "names are unique ignoring case");
+    assert!(matches!(r.add(&a, Some("Other")), Err(Refused::Taken(_))), "so are paths");
+    for bad in ["x".repeat(61), "a\nb".to_string()] {
+        assert!(matches!(r.add(&b, Some(&bad)), Err(Refused::Invalid(_))), "{bad:?}");
+    }
+    assert_eq!(r.list().unwrap().len(), 1);
+    assert_eq!(r.add(&b, Some("  Beta  ")).unwrap().name, "Beta");
+    assert!(matches!(r.remove("nobody"), Err(Refused::Unknown(_))));
+}
+
+#[test]
+fn removing_takes_the_entry_only() {
+    let (r, work, _) = registry();
+    let a = folder(&work, "alpha");
+    r.add(&a, None).unwrap();
+    assert_eq!(r.remove("ALPHA").unwrap().path, a);
+    assert!(r.list().unwrap().is_empty());
+    assert!(std::path::Path::new(&a).is_dir(), "the folder stays");
+    r.add(&a, None).unwrap();
+}
+
+#[tokio::test]
+async fn a_removed_project_keeps_its_sessions_and_tickets() {
+    let (r, work, _) = registry();
+    let a = folder(&work, "alpha");
+    let store_dir = tempfile::tempdir().unwrap();
+    let sessions = SessionStore::new(store_dir.path()).unwrap();
+    let mut meta = sessions.create("in alpha").await.unwrap();
+    meta.project = Some(a.clone());
+    sessions.save_meta(&meta).await.unwrap();
+    let (tx, _rx) = broadcast::channel(16);
+    let tickets_dir = tempfile::tempdir().unwrap();
+    let tickets = Tickets::new(tickets_dir.path(), tx);
+    let t = tickets.create(Create { project: Some(a.clone()), title: "A ticket".into(), ..Default::default() }, By::Owner).unwrap();
+    r.add(&a, None).unwrap();
+    r.remove("alpha").unwrap();
+    let found = crate::project_api::in_project(sessions.list().await.unwrap(), &a);
+    assert_eq!(found.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), [meta.id.as_str()], "the session still resolves by its folder");
+    let listing = tickets.list(&Filter { project: Some(a.clone()), ..Default::default() });
+    assert_eq!(listing.tickets.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(), [t.key.as_str()], "so does the ticket");
+}
+
+#[test]
+fn the_list_answers_added_and_available() {
+    let (r, work, _) = registry();
+    let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
+    r.add(&a, None).unwrap();
+    let base = json!({"roots": [], "projects": [{"path": a, "name": "alpha", "agentsMd": false}, {"path": b, "name": "beta", "agentsMd": true}]});
+    let out = crate::project_api::with_registry(base, &r);
+    assert_eq!(out["added"][0]["name"], "alpha");
+    assert_eq!(out["available"].as_array().unwrap().len(), 1);
+    assert_eq!(out["available"][0]["path"], json!(b));
+    assert_eq!(out["projects"].as_array().unwrap().len(), 2, "projects is unchanged");
+    assert!(out.get("registryError").is_none());
+}
+
+#[tokio::test]
+async fn the_add_route_checks_the_folder_and_the_body() {
+    let (r, work, _) = registry();
+    let a = folder(&work, "alpha");
+    let e = super::http::add(&r, &json!({"path": a, "name": "Mine"})).await.unwrap();
+    assert_eq!(e.name, "Mine");
+    for body in [json!({"path": "/nonexistent/folder"}), json!({"path": "relative/dir"}), json!({"name": "x"}), json!({"path": a, "extra": 1}), json!({"path": 3})] {
+        let err = super::http::add(&r, &body).await.unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST, "{body}");
+    }
+    let dup = super::http::add(&r, &json!({"path": a})).await.unwrap_err();
+    assert_eq!(dup.0, axum::http::StatusCode::CONFLICT);
+    assert_eq!(r.list().unwrap().len(), 1);
+}
+
+#[test]
+fn the_settings_tool_has_no_key_for_the_registry() {
+    let view = crate::settings_tool::keys::full_view(&crate::settings::Settings::defaults());
+    for key in crate::settings_tool::keys::leaves(&view) {
+        assert!(!key.to_lowercase().contains("projects.json") && !key.starts_with("projects"), "{key}");
+    }
+}
