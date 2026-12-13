@@ -380,6 +380,7 @@ mod tests {
                 record_for_tests: false,
                 last_turn: None,
                 tokens: None,
+                forked_from: None,
             },
             vec![],
         )

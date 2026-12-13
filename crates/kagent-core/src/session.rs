@@ -11,6 +11,7 @@ use crate::protocol::{Message, Role};
 use crate::util::truncate_str;
 
 pub mod artifacts;
+pub mod fork;
 pub mod images;
 pub mod imported;
 pub mod last_turn;
@@ -115,6 +116,9 @@ pub struct SessionMeta {
     /// What the conversation's model requests used, summed (context.md section 2); `None` until one was answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<tokens::TokenTotals>,
+    /// The conversation this one was forked from (fork.md section 2); every other session has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<fork::ForkedFrom>,
 }
 
 /// The state of a task file that is not in the messages: the goal in the owner's words, where the work began, and the notes the
@@ -158,6 +162,7 @@ impl SessionMeta {
             record_for_tests: false,
             last_turn: None,
             tokens: None,
+            forked_from: None,
         }
     }
 }
