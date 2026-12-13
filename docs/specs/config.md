@@ -855,7 +855,8 @@ spend in a local day. A model priced in another currency is not converted (the g
 
 - `path`: the canonical folder; unique. `name`: 1 to 60 characters, no control characters, unique ignoring case (it is what `coder_run`,
   `tickets` and the voice interview say). `addedAt`: UTC, RFC 3339. `hidden`, `coderProfile` (empty: the global default profile) and `note`
-  are kept for the side menu, the Settings page and the coder (later parts); this part only stores them.
+  are kept for the side menu, the Settings page and the coder: Settings -> Projects edits `name`, `coderProfile`, `note` and `hidden` through
+  `PATCH /api/projects/{name}` (`ui-settings.md` section 24); the coder reads `coderProfile` in a later part.
 - PROTECTED like `providers.json`: only the owner's routes (`api.md`, `/api/projects`) write it. The `settings` tool has no key for it (it is
   not in `settings.json`), the file tools and the shell refuse to write it (`protect.rs`, the `files` list) and the file tools refuse to read
   it (the `credentials` list), in every mode.

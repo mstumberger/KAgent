@@ -53,6 +53,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Basics | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
 | Basics | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
 | Basics | `desktop` | Desktop and apps | Editor, project folders, the Screen watch card, the Footprint and window card (section 14b) | S19 |
+| Basics | `projects` | Projects | The projects the owner added and the folders found under the roots; a project's name, default coder profile, note, provider rule, sessions and tickets (section 24) | v0.0.3 |
 | Basics | `watchers` | Watchers | Quiet hours | S19 |
 | Basics | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
 | Agent capabilities | `skills` | Skills | `skills.md` section 9 | S20 |
@@ -480,3 +481,44 @@ The owner's four requests of 2026-12-05.
 - Remove-all, lockdown and list changes open a confirm sheet; no tool reaches them.
 - Until N4 and N6 are built, the owner switches blocking on in `settings.json` (or `PUT /api/settings`); the refusal of
   `router_block_ip` says so.
+
+## 24. Settings -> Projects (v0.0.3, Part 3 of projects-and-memory)
+
+A section `projects` ("Projects", group Basics, after `desktop`; `ui.rs` SECTIONS and `registry.ts`; icon `folder`). One wide page of two
+columns (`wide`; below 900 px one column, the list first), as Models and Skills. It writes only the registry routes (`api.md`, `/api/projects`),
+the session routes that exist (`PUT .../archive`, `DELETE /api/sessions/{id}`) and `PUT /api/settings` for `desktop.projectRoots`. No new
+route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects`, `GET /api/sessions?project=`, `GET /api/tickets`
+(the `count` of the project's entry) and `GET /api/coders` (the profiles). The page is read again after each change.
+
+**Left column**
+
+- **Added**: one row per entry of `added` in file order: the name (a hidden one has the badge "hidden"), the path in `--dim`, and "n sessions,
+  n tickets" (sessions of the folder not archived; tickets from `GET /api/tickets`; memories are not counted until the memory tree: no memory
+  count is shown). A click picks the project (`aria-pressed`); the first is picked at the start.
+- **Available**: one row per entry of `available` (the folders under the roots that are not added), name and path, and **Add**
+  (`POST /api/projects {path}`); the row moves to Added. A refusal shows under the list.
+- **Project folders**: the field of `desktop.projectRoots` (one per line) with **Save folders** (`PUT /api/settings {desktop: {projectRoots}}`,
+  as Desktop and apps); the lists are read again after it.
+- **Add a folder**: a path field and **Add**; the daemon's check of `sidebar.md` section 3 decides (absolute or `~/`, a directory, not
+  KAgent's own folder), and its refusal shows under the field. On success the folder is Added and picked.
+
+**Right column, for the picked project** (a short line "Pick a project" while none)
+
+- **Name** (a field, saved with **Save** with the other three): a name another project has (any case) is refused by the route (409) and the
+  message shows under the field; nothing is changed.
+- **Default coding agent profile**: a select of the profiles of `GET /api/coders` (their names) with "Global default" first, which sends `""`.
+  A saved profile that is not listed (removed since) stays as a last option marked "(missing)".
+- **Note**: free text (a textarea, at most 2000 characters).
+- **Unhide**: a button, only while the project is hidden (`PATCH {hidden: false}`); a **Hide** button while it is not. **Remove from the list**
+  (`DELETE /api/projects/{name}`, with a confirm that says sessions, tickets and memories stay) is on the page too.
+- **Provider rule**: one line with the rule's mode of the project from `settings.projectRules` ("No rule", "Local providers only", "Only the
+  providers: ...") and a link **Open the provider rule** to Settings -> Project rules (`setSection("project-rules")`). That page is not rebuilt
+  here. It picks its project from a list; the link carries the folder in `store.ruleFolder`, which that page reads once to start on it.
+- **Sessions**: the sessions of the folder, open ones then archived ones (a label "Archived"), newest first, with a search field (title,
+  case-insensitive, over both). A row: title, date, and **Open** (the chat view with that session, `openSession`), **Archive** or
+  **Unarchive** (`PUT /api/sessions/{id}/archive`), **Delete** (`DELETE /api/sessions/{id}` after a confirm). A refusal (409, a running
+  conversation) shows on the page. Sessions of subagents are not listed (as the sidebar).
+- **Tickets**: "n tickets" and the link **Open tickets**, which opens the Tickets view with the project selected (`openTicketsFor`).
+- **Memory**: DEFERRED. The page shows one line, "Memory arrives with the memory tree", until Parts 4 to 7 (`memory.md`); nothing is read or written.
+
+Checked by `scripts/test-projects-settings-web.py` (headless Chrome against the mock API, dark and light at 1200x820).

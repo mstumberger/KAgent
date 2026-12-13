@@ -388,9 +388,15 @@ The folder and the pin (S42, `sidebar.md` section 3):
   path or name; 409 "already added" for a path that is in the file, 409 "the name is taken" for a name used (ignoring case).
 - `DELETE /api/projects/{name}`: removes the entry, by its name (URL-encoded); 204; 404 for an unknown name. Nothing else changes:
   sessions, tickets and memories of that folder stay and resolve by the folder's path.
-- `PATCH /api/projects/{name}` `{hidden: true|false}`: sets `hidden` of the entry (by name, ignoring case); the answer is the entry (200).
-  400 for a body that is not `{hidden: boolean}`; 404 for an unknown name. Nothing else changes: a hidden project keeps its sessions,
-  tickets and memories, and is only not listed in the side menu (`sidebar.md` section 12.1).
+- `PATCH /api/projects/{name}` `{hidden?, name?, coderProfile?, note?}`: changes the named fields of the entry (by name, ignoring case) and nothing
+  else; at least one field. The answer is the entry (200). `hidden`: boolean. `name`: the rules of a name on add (1 to 60 characters, no control
+  characters, trimmed); the same name with other letters of the same entry is allowed (a rename of its case); a name another entry has
+  (ignoring case) is 409 "the name is taken". `coderProfile`: a string of at most 80 characters without control characters; empty is the global
+  default profile (the name of a profile is not looked up here: a profile removed later falls back to the default at the run). `note`: a string
+  of at most 2000 characters (newlines allowed, other control characters not). 400 for a body that is not an object of these fields, an unknown
+  key, an empty object or a wrong type or length; 404 for an unknown name. Every field is checked before one is written. A hidden project keeps its
+  sessions, tickets and memories and is only not listed in the side menu (`sidebar.md` section 12.1). Renaming does not touch sessions, tickets or
+  memories: they resolve by the folder's path.
 - Owner routes only: an agent token gets 403 like on the rest of `/api` (the walk of `agent-integration.md` section 11).
 
 ### Events
