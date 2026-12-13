@@ -222,7 +222,25 @@ pub async fn put_images_notice(State(st): State<Arc<AppState>>, Path(id): Path<S
 
 pub async fn get_projects(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     let settings = st.settings.read().unwrap().clone();
-    Ok(Json(projects(&settings).await).into_response())
+    Ok(Json(with_registry(projects(&settings).await, &st.projects)).into_response())
+}
+
+/// `projects` plus the registry (config.md section 30): `added` in file order, and `available`, the found projects that are not added.
+/// A registry that cannot be read answers no `added`, every project as available and the reason in `registryError`.
+pub fn with_registry(mut base: Value, registry: &crate::projects::Registry) -> Value {
+    let (added, error) = match registry.list() {
+        Ok(list) => (list, None),
+        Err(e) => (Vec::new(), Some(format!("{e:?}"))),
+    };
+    let key = |p: &str| std::fs::canonicalize(p).map_or_else(|_| p.to_string(), |c| c.to_string_lossy().to_string());
+    let taken: Vec<String> = added.iter().map(|e| key(&e.path)).collect();
+    let available: Vec<Value> = base["projects"].as_array().into_iter().flatten().filter(|p| !taken.contains(&key(p["path"].as_str().unwrap_or_default()))).cloned().collect();
+    base["added"] = json!(added);
+    base["available"] = json!(available);
+    if let Some(e) = error {
+        base["registryError"] = json!(e);
+    }
+    base
 }
 
 #[cfg(test)]
