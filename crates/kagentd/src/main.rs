@@ -63,6 +63,7 @@ mod ocr;
 mod paths;
 mod model_api;
 mod plan_api;
+mod fork_api;
 mod project_api;
 mod project_rules;
 mod prompt;
