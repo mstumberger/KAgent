@@ -2,7 +2,7 @@
 // wholesale by the reducer; views subscribe via useStore().
 
 import { useTracked } from "./storeTracked";
-import { api, ApiError, postPlan, putImagesNotice, putProject, putTodo, requestCompaction, type ProjectView, type SessionMeta, type Message, type ApprovalRequest, type StateView, type TodoItem } from "./api";
+import { api, ApiError, postPlan, putImagesNotice, putProject, putTodo, requestCompaction, type AddedProject, type ProjectView, type SessionMeta, type Message, type ApprovalRequest, type StateView, type TodoItem } from "./api";
 import { skillsApi, type SkillView } from "./skillsApi";
 import { builtinOf, projectArg } from "./commands";
 import { readPrefs, type SidebarView } from "./components/sidebar/prefs";
@@ -62,6 +62,10 @@ export interface Store {
   /** The projects of `GET /api/projects` (read when "Attach folder" opens), with the roots they come from. */
   projects: ProjectView[] | null;
   projectRoots: string[];
+  /** The projects the owner added (`added` of `GET /api/projects`, sidebar.md section 12.1); null until the first read or on a daemon without them. */
+  addedProjects: AddedProject[] | null;
+  /** A project folder the Tickets view should select, set by the side menu and read once by the view. */
+  ticketsProject: string | null;
   /** Sessions the owner deleted whose 10 s of undo run (shell.md section 5): the sidebar does not list them. */
   hiddenSessions: string[];
   /** The running screen watch, as the daemon says (screen-watch.md section 4): the chip in the title bar reads only this. */
@@ -102,6 +106,8 @@ let store: Store = {
   sidebarClosed: prefs.closed,
   projects: null,
   projectRoots: [],
+  addedProjects: null,
+  ticketsProject: null,
   hiddenSessions: [],
   watch: null,
 };

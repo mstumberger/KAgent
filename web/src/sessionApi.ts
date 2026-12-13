@@ -124,8 +124,23 @@ export interface ProjectView {
   agentsMd: boolean;
 }
 
-export function getProjects(): Promise<{ roots: string[]; projects: ProjectView[] }> {
+/** A project the owner added: an entry of `projects.json` (sidebar.md section 12). */
+export interface AddedProject {
+  path: string;
+  name: string;
+  addedAt: string;
+  hidden: boolean;
+  coderProfile: string;
+  note: string;
+}
+
+export function getProjects(): Promise<{ roots: string[]; projects: ProjectView[]; added?: AddedProject[] }> {
   return api.get("/api/projects");
+}
+
+/** Hide or show an added project (`PATCH /api/projects/{name}`); the answer is the entry. */
+export function patchProjectHidden(name: string, hidden: boolean): Promise<AddedProject> {
+  return api.patch(`/api/projects/${encodeURIComponent(name)}`, { hidden });
 }
 
 /** Fork a conversation at a message, or fork it for an edit (fork.md section 3). A refusal is an `ApiError` with the daemon's message. */

@@ -92,6 +92,7 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   /** `DELETE`, with a body where a route reads one (`{removeSkills}` of a source). */
   del: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
   wsUrl(): string {

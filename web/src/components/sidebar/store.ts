@@ -1,7 +1,8 @@
 // The actions of the sidebar (sidebar.md section 5.6): the folder and the pin of a session,
 // the projects it offers, and its own state. It writes through the store's `patch` and is
 // read through `useStore`; what the browser remembers goes to `prefs.ts`.
-import { getProjects, putPin, putProject, putRecording, type SessionMeta } from "../../sessionApi";
+import { api } from "../../api";
+import { getProjects, patchProjectHidden, putPin, putProject, putRecording, type SessionMeta } from "../../sessionApi";
 import { applyMeta, deleteSession, getStore, newSession, openSession, patch, setView } from "../../store";
 import type { View } from "../../nav";
 import { notify } from "../toasts";
@@ -90,9 +91,35 @@ export async function setRecording(id: string, on: boolean) {
 export async function refreshProjects() {
   try {
     const r = await getProjects();
-    patch({ projects: r.projects, projectRoots: r.roots });
+    patch({ projects: r.projects, projectRoots: r.roots, addedProjects: r.added ?? null });
   } catch {
     // keep the last list
+  }
+}
+
+/** Hide an added project from the side menu (`hidden` in the registry); the list is read again. A refusal is a notice. */
+export async function hideProject(name: string) {
+  try {
+    await patchProjectHidden(name, true);
+    await refreshProjects();
+  } catch (e) {
+    notify(`Project not hidden: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Open the Tickets view with the project of `path` selected. */
+export function openTicketsFor(path: string) {
+  patch({ ticketsProject: path });
+  showFromSidebar("tickets");
+}
+
+/** Open the project's folder in the editor (the `open_in_editor` tool, as the Changes view does). A refusal is a notice. */
+export async function openInEditor(path: string) {
+  try {
+    const out = await api.post<{ status?: string; output?: string }>("/api/ui/tools/open_in_editor/call", { input: { path } });
+    if (out?.status && out.status !== "ok") notify(`Not opened: ${out.output || "the editor refused"}`);
+  } catch (e) {
+    notify(`Not opened: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 

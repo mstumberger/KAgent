@@ -9,8 +9,9 @@ import { moveSelected } from "./bulk";
 import { moveSession } from "./convo";
 import SelectionBar from "./SelectionBar";
 import { clear, extend, listOrder, prune, selectedIds, setOrder } from "./selection";
-import { archivedOf, projectSections, recentSections, searchSessions, visibleOrder, type Section } from "./sections";
-import { createSession, toggleFolder } from "./store";
+import ProjectHead from "./ProjectHead";
+import { PROJECT_ROWS, archivedOf, projectSections, recentSections, searchSessions, shown, visibleOrder, type Section } from "./sections";
+import { createSession, refreshProjects, toggleFolder } from "./store";
 import "./convo.css";
 
 function Heading({ section }: { section: Section }) {
@@ -77,7 +78,7 @@ function ArchivedGroup({ rows, open, onToggle, row }: { rows: Row[]; open: boole
 
 /** A group that takes a dragged row: the folder's section moves it there, "This machine" takes it out of its project. */
 function dropProps(section: Section, over: string | null, setOver: (key: string | null) => void) {
-  if (section.kind !== "folder" && section.kind !== "machine") return {};
+  if (section.kind !== "folder" && section.kind !== "machine" && section.kind !== "project") return {};
   const takes = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes(DRAG_TYPE);
   return {
     onDragOver: (e: DragEvent<HTMLElement>) => {
@@ -94,7 +95,7 @@ function dropProps(section: Section, over: string | null, setOver: (key: string 
       e.preventDefault();
       setOver(null);
       const id = e.dataTransfer.getData(DRAG_TYPE);
-      const target = section.kind === "folder" ? (section.path ?? null) : null;
+      const target = section.kind === "folder" || section.kind === "project" ? (section.path ?? null) : null;
       // A selected row carries the whole selection (shell.md section 5.1); any other row goes alone.
       if (selectedIds().length > 1 && selectedIds().includes(id)) void moveSelected(target);
       else void moveSession(id, target);
@@ -106,23 +107,29 @@ export default function SessionList({ query, archived: inSearch = false }: { que
   const s = useStore();
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [over, setOver] = useState<string | null>(null);
+  // The project rows that show every session ("Show n more"), by key.
+  const [expanded, setExpanded] = useState<string[]>([]);
   // The date headings follow the clock: read again each minute.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+  // The added projects are read when the list mounts (sidebar.md section 12.1).
+  useEffect(() => {
+    void refreshProjects();
+  }, []);
   const searching = query.trim() !== "";
   // A conversation whose delete waits for its undo is not listed (shell.md section 5).
   const sessions = useMemo(() => s.sessions.filter((x) => !s.hiddenSessions.includes(x.id)), [s.sessions, s.hiddenSessions]);
   const sections = useMemo(
-    () => (s.sidebarView === "projects" ? projectSections(sessions, s.sidebarClosed) : recentSections(sessions, now)),
-    [sessions, s.sidebarView, s.sidebarClosed, now],
+    () => (s.sidebarView === "projects" ? projectSections(sessions, s.sidebarClosed, s.addedProjects) : recentSections(sessions, now)),
+    [sessions, s.sidebarView, s.sidebarClosed, s.addedProjects, now],
   );
   const found = useMemo(() => (searching ? searchSessions(sessions, query, inSearch) : []), [sessions, query, searching, inSearch]);
   const away = useMemo(() => archivedOf(sessions), [sessions]);
   // The rows as drawn, for a Shift range (made from this list, not from the DOM); the selection ends when the list changes shape.
-  const order = useMemo(() => visibleOrder(searching, found, sections, away, archiveOpen), [searching, found, sections, away, archiveOpen]);
+  const order = useMemo(() => visibleOrder(searching, found, sections, away, archiveOpen, expanded), [searching, found, sections, away, archiveOpen, expanded]);
   useEffect(() => {
     setOrder(order);
     // A row that is not drawn any more (deleted, in a folder that was closed) is not selected: what the owner cannot see is not acted on.
@@ -161,14 +168,20 @@ export default function SessionList({ query, archived: inSearch = false }: { que
           ) : (
             <div className="sb-empty">No session matches</div>
           )
-        ) : sessions.length === 0 ? (
+        ) : sessions.length === 0 && !sections.some((x) => x.kind === "project") ? (
           <div className="sb-empty">No sessions yet</div>
         ) : (
           <>
             {sections.map((section) => (
               <div className={`sb-group${over === section.key ? " drop" : ""}`} key={section.key} {...(s.sidebarView === "projects" ? dropProps(section, over, setOver) : {})}>
-                <Heading section={section} />
-                {!section.closed && section.sessions.map((x) => row(x, s.sidebarView === "recent", s.sidebarView === "projects" && !!section.nested?.has(x.id)))}
+                {section.firstOther && <div className="sb-other">Other folders</div>}
+                {section.kind === "project" ? <ProjectHead section={section} /> : <Heading section={section} />}
+                {!section.closed && shown(section, expanded).map((x) => row(x, s.sidebarView === "recent", s.sidebarView === "projects" && !!section.nested?.has(x.id)))}
+                {!section.closed && section.kind === "project" && section.sessions.length > PROJECT_ROWS && (
+                  <button type="button" className="sb-more-rows" data-sb-nav onClick={() => setExpanded(expanded.includes(section.key) ? expanded.filter((k) => k !== section.key) : [...expanded, section.key])}>
+                    {expanded.includes(section.key) ? "Show fewer" : `Show ${section.sessions.length - PROJECT_ROWS} more`}
+                  </button>
+                )}
               </div>
             ))}
             <ArchivedGroup rows={away} open={archiveOpen} onToggle={() => setArchiveOpen(!archiveOpen)} row={(x) => row(x, true)} />
