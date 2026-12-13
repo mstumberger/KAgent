@@ -131,6 +131,60 @@ impl Registry {
         self.write(&file)?;
         Ok(entry)
     }
+
+    /// The first start with this build (no file yet): every folder in `folders` (the folders of the sessions and of the tickets)
+    /// that is a directory is added, with a name no other entry has, and the file is written (empty when there is none). With the file
+    /// present nothing changes, so a project the owner removed stays removed. Returns the entries added.
+    pub fn adopt(&self, folders: &[String]) -> Result<Vec<Entry>, Refused> {
+        let _guard = self.lock.lock().unwrap();
+        if self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let mut file = ProjectsFile::default();
+        let mut added = Vec::new();
+        let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        for folder in folders {
+            if !Path::new(folder).is_dir() || file.projects.iter().any(|p| &p.path == folder) {
+                continue;
+            }
+            let base = clean_name(&folder_name(folder)).unwrap_or_else(|_| "project".into());
+            let mut name = base.clone();
+            let mut n = 2;
+            while file.projects.iter().any(|p| same_name(&p.name, &name)) {
+                name = format!("{base}-{n}");
+                n += 1;
+            }
+            let entry = Entry { path: folder.clone(), name, added_at: at.clone(), hidden: false, coder_profile: String::new(), note: String::new() };
+            file.projects.push(entry.clone());
+            added.push(entry);
+        }
+        self.write(&file)?;
+        Ok(added)
+    }
+}
+
+/// The folders of every session (archived and subagent ones too) and of every project of the tickets, once each, in the order found.
+pub async fn existing_folders(sessions: &kagent_core::session::SessionStore, tickets: &crate::tickets::Tickets) -> Vec<String> {
+    let mut folders: Vec<String> = Vec::new();
+    for meta in sessions.list().await.unwrap_or_default() {
+        folders.extend(meta.project);
+    }
+    folders.extend(tickets.list(&Default::default()).projects.into_iter().filter_map(|p| p.path));
+    let mut seen = std::collections::HashSet::new();
+    folders.retain(|f| seen.insert(f.clone()));
+    folders
+}
+
+/// The adoption of the first start; a failure is logged and the daemon starts anyway (the next start tries again, the file being absent).
+pub async fn adopt_existing(registry: &Registry, agent: &std::sync::Arc<kagent_core::agent::Agent>, tickets: &crate::tickets::Tickets) {
+    if registry.exists() {
+        return;
+    }
+    let folders = existing_folders(agent.store(), tickets).await;
+    match registry.adopt(&folders) {
+        Ok(added) => tracing::info!("projects.json created with {} projects from the folders of sessions and tickets", added.len()),
+        Err(e) => tracing::warn!("projects.json not created: {e:?}"),
+    }
 }
 
 #[cfg(test)]

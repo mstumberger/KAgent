@@ -607,7 +607,9 @@ async fn run() -> anyhow::Result<()> {
     todo_access.attach(&agent);
     sessions_access.attach(&agent);
     tickets.attach(&agent);
+    // The first start with the registry (no projects.json): the folders that already have a session or tickets are added.
     let project_registry = Arc::new(projects::Registry::open(&paths.config));
+    projects::adopt_existing(&project_registry, &agent, &tickets).await;
     let capture = capture::Capture::new(
         paths.config.join("capture-keys.json"),
         paths.data.join("capture-items.json"),

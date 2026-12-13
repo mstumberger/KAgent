@@ -87,6 +87,63 @@ async fn a_removed_project_keeps_its_sessions_and_tickets() {
     assert_eq!(found.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), [meta.id.as_str()], "the session still resolves by its folder");
     let listing = tickets.list(&Filter { project: Some(a.clone()), ..Default::default() });
     assert_eq!(listing.tickets.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(), [t.key.as_str()], "so does the ticket");
+    assert_eq!(existing_folders(&sessions, &tickets).await, vec![a], "and the folder is still one of 'Other folders'");
+}
+
+#[tokio::test]
+async fn the_first_start_adopts_every_folder_with_a_session_or_tickets_and_a_second_changes_nothing() {
+    let work = tempfile::tempdir().unwrap();
+    let (with_session, with_tickets, both) = (folder(&work, "s"), folder(&work, "t"), folder(&work, "b"));
+    let same_name = {
+        let p = work.path().join("other").join("s");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::canonicalize(p).unwrap().to_string_lossy().to_string()
+    };
+    let gone = work.path().join("deleted").to_string_lossy().to_string();
+    let store_dir = tempfile::tempdir().unwrap();
+    let sessions = SessionStore::new(store_dir.path()).unwrap();
+    for project in [Some(&with_session), Some(&both), Some(&same_name), Some(&gone), None] {
+        let mut meta = sessions.create("x").await.unwrap();
+        meta.project = project.cloned();
+        sessions.save_meta(&meta).await.unwrap();
+    }
+    let (tx, _rx) = broadcast::channel(16);
+    let tickets_dir = tempfile::tempdir().unwrap();
+    let tickets = Tickets::new(tickets_dir.path(), tx);
+    for p in [&with_tickets, &both] {
+        tickets.create(Create { project: Some(p.clone()), title: "t".into(), ..Default::default() }, By::Owner).unwrap();
+    }
+    tickets.create(Create { project: None, title: "inbox".into(), ..Default::default() }, By::Owner).unwrap();
+    let config = tempfile::tempdir().unwrap();
+    let r = Registry::open(config.path());
+    assert!(!r.exists());
+    let folders = existing_folders(&sessions, &tickets).await;
+    let added = r.adopt(&folders).unwrap();
+    let mut paths: Vec<String> = added.iter().map(|e| e.path.clone()).collect();
+    paths.sort();
+    let mut want = vec![with_session.clone(), with_tickets, both, same_name];
+    want.sort();
+    assert_eq!(paths, want, "every folder that exists, once; the deleted one and the folderless session are not added");
+    let mut unique: Vec<String> = r.list().unwrap().into_iter().map(|e| e.name.to_lowercase()).collect();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 4, "names are unique: the second `s` got a suffix");
+    // A second start changes nothing, even after the owner removed one.
+    let before = std::fs::read(config.path().join(FILE)).unwrap();
+    assert!(r.adopt(&folders).unwrap().is_empty());
+    assert_eq!(std::fs::read(config.path().join(FILE)).unwrap(), before);
+    r.remove("b").unwrap();
+    assert!(r.adopt(&folders).unwrap().is_empty());
+    assert_eq!(r.list().unwrap().len(), 3, "a removed project stays removed although its sessions remain");
+}
+
+#[test]
+fn with_nothing_to_adopt_the_file_is_still_written() {
+    let config = tempfile::tempdir().unwrap();
+    let r = Registry::open(config.path());
+    assert!(r.adopt(&[]).unwrap().is_empty());
+    assert!(r.exists(), "the marker of the first start");
+    assert_eq!(std::fs::read_to_string(config.path().join(FILE)).unwrap().replace([' ', '\n'], ""), r#"{"projects":[]}"#);
 }
 
 #[test]
