@@ -380,7 +380,15 @@ The folder and the pin (S42, `sidebar.md` section 3):
 - `GET /api/sessions?project=` with `parent` too: 400 "give parent or project, not both".
 - `GET /api/projects`: the projects of `coders.md` section 3 (the roots of
   `settings.desktop.projectRoots`, empty: the built-in ones); `agentsMd` is true when
-  `<path>/AGENTS.md` is a regular file.
+  `<path>/AGENTS.md` is a regular file. It also answers `added` (the registry of `config.md` section 30, in file order:
+  `{path, name, addedAt, hidden, coderProfile, note}`) and `available` (the `projects` entries that are not added, same shape as
+  `projects`). `projects` is unchanged.
+- `POST /api/projects` `{path, name?}`: adds the folder; the answer is the entry (201). `path` goes through the same check as a
+  session's folder (absolute or `~/`, a directory, not KAgent's own folders); `name` defaults to the folder's name. 400 for a bad
+  path or name; 409 "already added" for a path that is in the file, 409 "the name is taken" for a name used (ignoring case).
+- `DELETE /api/projects/{name}`: removes the entry, by its name (URL-encoded); 204; 404 for an unknown name. Nothing else changes:
+  sessions, tickets and memories of that folder stay and resolve by the folder's path.
+- Owner routes only: an agent token gets 403 like on the rest of `/api` (the walk of `agent-integration.md` section 11).
 
 ### Events
 
