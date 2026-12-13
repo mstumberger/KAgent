@@ -634,3 +634,15 @@ A conversation made by "Fork from here" or by an edit has `forkedFrom: {session,
   delete its forks, which become ordinary rows (the line stays).
 - `sections.ts`: `nestForks(list)` puts each fork right after its root original and returns the ids drawn one level in;
   `projectSections` uses it for every section and keeps them in `Section.nested` (so the order the Shift range uses is the order drawn).
+
+## 12. The projects registry (v0.0.3, Part 1 of projects-and-memory)
+
+The data the side menu (later part) and Settings -> Projects will list. File: `config.md` section 30. Vocabulary:
+
+- **Added**: a project in `<config>/projects.json`.
+- **Available**: a folder `xdg::projects` finds under the roots (`desktop.projectRoots`) that is not added.
+- **Other folders**: folders that have a session or tickets and are not added. Not a route in this part: the list computes it from the
+  sessions it already loads.
+
+Part 1 builds the file, its routes (`api.md`, `/api/projects`) and the first-start adoption. The side menu and the Settings page do
+not change in this part.
