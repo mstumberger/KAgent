@@ -13,6 +13,9 @@ pub mod http;
 pub const FILE: &str = "projects.json";
 /// The longest name of a project.
 pub const NAME_CHARS: usize = 60;
+/// The longest coder profile name and the longest note.
+pub const PROFILE_CHARS: usize = 80;
+pub const NOTE_CHARS: usize = 2000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -62,6 +65,32 @@ pub fn clean_name(name: &str) -> Result<String, Refused> {
         return Err(Refused::Invalid(format!("the name must be 1 to {NAME_CHARS} characters without control characters")));
     }
     Ok(name.to_string())
+}
+
+/// A coder profile name: empty (the global default) or 1 to `PROFILE_CHARS` characters without control characters.
+pub fn clean_profile(profile: &str) -> Result<String, Refused> {
+    let profile = profile.trim();
+    if profile.chars().count() > PROFILE_CHARS || profile.chars().any(char::is_control) {
+        return Err(Refused::Invalid(format!("the coder profile must be at most {PROFILE_CHARS} characters without control characters")));
+    }
+    Ok(profile.to_string())
+}
+
+/// A note: at most `NOTE_CHARS` characters; newlines and tabs are allowed, other control characters are not.
+pub fn clean_note(note: &str) -> Result<String, Refused> {
+    if note.chars().count() > NOTE_CHARS || note.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(Refused::Invalid(format!("the note must be at most {NOTE_CHARS} characters without control characters")));
+    }
+    Ok(note.trim().to_string())
+}
+
+/// The fields `PATCH /api/projects/{name}` may change; `None` leaves a field as it is.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub hidden: Option<bool>,
+    pub name: Option<String>,
+    pub coder_profile: Option<String>,
+    pub note: Option<String>,
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -122,12 +151,33 @@ impl Registry {
         Ok(entry)
     }
 
-    /// Set `hidden` of the entry called `name`; nothing else changes.
-    pub fn set_hidden(&self, name: &str, hidden: bool) -> Result<Entry, Refused> {
+    /// Change the fields of `change` on the entry called `name`. Every field is checked before one is written; a new name another entry has
+    /// (ignoring case) is `Taken`, the same entry's own name in other letters is fine.
+    pub fn update(&self, name: &str, change: &Change) -> Result<Entry, Refused> {
+        let new_name = change.name.as_deref().map(clean_name).transpose()?;
+        let profile = change.coder_profile.as_deref().map(clean_profile).transpose()?;
+        let note = change.note.as_deref().map(clean_note).transpose()?;
         let _guard = self.lock.lock().unwrap();
         let mut file = self.read()?;
-        let entry = file.projects.iter_mut().find(|p| same_name(&p.name, name)).ok_or_else(|| Refused::Unknown(format!("no project called {name}")))?;
-        entry.hidden = hidden;
+        let i = file.projects.iter().position(|p| same_name(&p.name, name)).ok_or_else(|| Refused::Unknown(format!("no project called {name}")))?;
+        if let Some(n) = &new_name {
+            if file.projects.iter().enumerate().any(|(j, p)| j != i && same_name(&p.name, n)) {
+                return Err(Refused::Taken(format!("the name {n} is taken")));
+            }
+        }
+        let entry = &mut file.projects[i];
+        if let Some(h) = change.hidden {
+            entry.hidden = h;
+        }
+        if let Some(n) = new_name {
+            entry.name = n;
+        }
+        if let Some(p) = profile {
+            entry.coder_profile = p;
+        }
+        if let Some(n) = note {
+            entry.note = n;
+        }
         let entry = entry.clone();
         self.write(&file)?;
         Ok(entry)
