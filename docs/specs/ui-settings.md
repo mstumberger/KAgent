@@ -487,7 +487,7 @@ The owner's four requests of 2026-12-05.
 A section `projects` ("Projects", group Basics, after `desktop`; `ui.rs` SECTIONS and `registry.ts`; icon `folder`). One wide page of two
 columns (`wide`; below 900 px one column, the list first), as Models and Skills. It writes only the registry routes (`api.md`, `/api/projects`),
 the session routes that exist (`PUT .../archive`, `DELETE /api/sessions/{id}`) and `PUT /api/settings` for `desktop.projectRoots`. No new
-route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects`, `GET /api/sessions?project=`, `GET /api/tickets`
+route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects`, the sessions the window already holds (`GET /api/sessions`, filtered by the folder: they stay in step with Open, Archive and Delete), `GET /api/tickets`
 (the `count` of the project's entry) and `GET /api/coders` (the profiles). The page is read again after each change.
 
 **Left column**

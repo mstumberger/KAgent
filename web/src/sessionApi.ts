@@ -134,7 +134,7 @@ export interface AddedProject {
   note: string;
 }
 
-export function getProjects(): Promise<{ roots: string[]; projects: ProjectView[]; added?: AddedProject[] }> {
+export function getProjects(): Promise<{ roots: string[]; projects: ProjectView[]; added?: AddedProject[]; available?: ProjectView[] }> {
   return api.get("/api/projects");
 }
 
