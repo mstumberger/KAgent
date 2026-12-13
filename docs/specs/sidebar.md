@@ -632,4 +632,5 @@ A conversation made by "Fork from here" or by an edit has `forkedFrom: {session,
   stored one); the row is then 44 px high. The line is also under the title of the transcript (`fork.md` section 4).
 - **The row menu** is unchanged. A fork is deleted, archived and renamed like any conversation; deleting the original does not
   delete its forks, which become ordinary rows (the line stays).
-- `sections.ts`: `projectSections` returns each row with `depth` 0 or 1 and its `forkedFrom` title.
+- `sections.ts`: `nestForks(list)` puts each fork right after its root original and returns the ids drawn one level in;
+  `projectSections` uses it for every section and keeps them in `Section.nested` (so the order the Shift range uses is the order drawn).

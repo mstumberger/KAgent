@@ -12,6 +12,7 @@ import ArtifactCard from "./ArtifactCard";
 import "./artifact.css";
 import { splitMarkers } from "../artifacts";
 import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
+import MessageActions from "./fork/MessageActions";
 
 export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | null }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +60,8 @@ function DaemonNote({ m }: { m: Message }) {
 }
 
 /** Memoised by its props: a stored message is drawn once and again only when its object changes (ui-performance.md section 3.1). */
-export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }: { m: Message; streaming?: string; thinking?: string; sessionId?: string | null }) {
+/** `index` is the place of a stored message: with it the bubble offers "Fork from here" and, on the owner's own, "Edit" (fork.md). */
+export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId, index }: { m: Message; streaming?: string; thinking?: string; sessionId?: string | null; index?: number }) {
   countRender("Bubble");
   if (m.role === "tool") return <ToolCard m={m} sessionId={sessionId} />;
   const isUser = m.role === "user";
@@ -77,8 +79,10 @@ export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId }
   // A PDF on the message: the daemon stored its text after what the owner typed (ocr.md section 12.8); it is drawn folded.
   const docs = isUser ? splitDocuments(text) : null;
   const shown = docs && docs.blocks.length > 0 ? docs.typed : text;
+  const actions = index !== undefined && sessionId && streaming === undefined && (shown || text);
   return (
     <div className={`bubble ${isUser ? "user" : "assistant"}`}>
+      {actions && <MessageActions sessionId={sessionId} index={index} mine={isUser && (via === undefined || via === "text" || via === "voice")} text={shown} />}
       {via === "voice" && <span className="via">voice</span>}
       {via === "telegram" && <span className="via">telegram</span>}
       {thinking && (
