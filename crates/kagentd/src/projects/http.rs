@@ -1,4 +1,4 @@
-//! The owner's routes of the registry (api.md): `POST /api/projects` and `DELETE /api/projects/{name}`; the list is
+//! The owner's routes of the registry (api.md): `POST /api/projects`, `PATCH /api/projects/{name}` (hide) and `DELETE /api/projects/{name}`; the list is
 //! `GET /api/projects` of `project_api`, which answers `added` and `available` from here. They sit in the table of `server.rs`
 //! under `guard_api`: an agent token gets 403 there.
 
@@ -41,6 +41,22 @@ pub async fn add(registry: &Registry, body: &Value) -> Result<super::Entry, Http
 pub async fn post_project(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let entry = add(&st.projects, &body).await?;
     Ok((StatusCode::CREATED, Json(json!(entry))).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HiddenBody {
+    hidden: bool,
+}
+
+/// `PATCH /api/projects/{name}` `{hidden}`: hide or show an entry.
+pub fn patch(registry: &Registry, name: &str, body: &Value) -> Result<super::Entry, HttpError> {
+    let body: HiddenBody = serde_json::from_value(body.clone()).map_err(|_| bad_request("expected {hidden: true or false}"))?;
+    registry.set_hidden(name, body.hidden).map_err(refusal)
+}
+
+pub async fn patch_project(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(patch(&st.projects, &name, &body)?)))
 }
 
 pub async fn delete_project(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
