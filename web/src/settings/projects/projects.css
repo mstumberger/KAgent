@@ -1,0 +1,18 @@
+/* Settings -> Projects (ui-settings.md section 24). */
+.pj-row { display: grid; gap: 2px; min-width: 0; text-align: left; }
+.pj-name { font-weight: 600; overflow-wrap: anywhere; }
+.pj-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pj-left { display: grid; gap: 10px; margin-top: 12px; min-width: 0; }
+.pj-h { margin: 6px 0 0; font-size: 13px; }
+.pj-available, .pj-sessions { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.pj-available li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; min-width: 0; }
+.pj-available li .pj-path { grid-column: 1; }
+.pj-available li button { grid-column: 2; grid-row: 1 / span 2; }
+.pj-sessions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; min-width: 0; }
+.pj-sessions li[data-archived="true"] .pj-title { opacity: 0.7; }
+.pj-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-when { grid-column: 1; }
+.pj-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pj-label { margin: 8px 0 0; }
+.pj-detail { display: grid; gap: 14px; min-width: 0; }
+@media (max-width: 760px) { .pj-sessions li { grid-template-columns: 1fr; } .pj-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; } }
