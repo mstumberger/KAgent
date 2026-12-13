@@ -333,6 +333,7 @@ their rows. Spec of S41: `picker.md`.
 | PUT `/api/sessions/:id/pin` | `{pinned: boolean}` (S42) | `SessionMeta` |
 | PUT `/api/sessions/:id/title` | `{title: string}` (v0.0.3, `shell.md` section 5): the words on one line, 1 to 120 characters | `SessionMeta` with the title and `renamed: true` (the automatic titles never replace it); 400 `invalid_input` for an empty or a long title or another body, 404, 409 for the session of a subagent; `sessionMetaChanged` on a change only |
 | PUT `/api/sessions/:id/archive` | `{archived: boolean}` (v0.0.3) | `SessionMeta` with `archived`; 400, 404, 409 for the session of a subagent and, when archiving, for a conversation that runs (as the delete); `sessionMetaChanged` on a change only. `GET /api/sessions` lists archived sessions too, with `archived: true` |
+| POST `/api/sessions/:id/fork` | `{messageIndex, name, edit?}` (v0.0.3, `fork.md`) | 201 `{session, original}`; 400, 404, 409 while the conversation or a subagent runs, an approval waits, or the session is a subagent's, a run's or a coder's; the audit log gets one `change` line |
 | PUT `/api/sessions/:id/images-notice` | (no body; v0.0.3, `vision.md` section 2) | `SessionMeta` with `imagesNoticeShown: true`; 404 for an unknown session; `sessionMetaChanged` on the first call only |
 | GET `/api/sessions?project=<path>` | (S42) | the top-level sessions of that folder, newest first, as the plain list |
 | GET `/api/projects` | (S42) | `{roots: string[], projects: [{path, name, agentsMd: boolean}]}` |
