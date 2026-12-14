@@ -65,10 +65,20 @@ pub const USER: &str = "user";
 pub const MACHINE: &str = "machine";
 /// The first line of a new `machine.md`: a comment that says what belongs there.
 const MACHINE_SEED: &str = "<!-- What belongs here: what no tool can derive. Devices, addresses, services you run, pinned versions and why, past fixes and decisions. -->";
-/// The generated index, and the name a topic memory must not take (it would be that
-/// file on a case-insensitive disk).
+/// The generated flat index at the root, and the name a topic memory must not take (it
+/// would be that file on a case-insensitive disk).
 const INDEX: &str = "MEMORY.md";
 const INDEX_NAME: &str = "memory";
+/// The generated per-folder map (memory.md section 13.2), written by the store, never by
+/// a model; and the name a topic memory must not take, for the same reason.
+pub(crate) const INDEX_MAP: &str = "INDEX.md";
+const INDEX_MAP_NAME: &str = "index";
+
+/// Whether `name` would collide with a generated index file (memory.md section 13.2): a
+/// model may not write it, and the loader skips it.
+pub(crate) fn is_reserved_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(INDEX_NAME) || name.eq_ignore_ascii_case(INDEX_MAP_NAME)
+}
 /// The five types of a topic memory, as a message lists them.
 pub const TYPE_NAMES: &str = "user, feedback, machine, project or reference";
 /// What every memory tool answers while `memory.enabled` is false.
