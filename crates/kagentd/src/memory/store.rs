@@ -1,6 +1,7 @@
 //! The memory store (memory.md section 1): the folder `<config>/memory/`, its files, the
 //! two core files, the limits and the generated index `MEMORY.md`.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -89,7 +90,6 @@ impl MemoryStore {
     /// The folder and every folder under it are 0700, and every file is 0600 (memory.md
     /// section 8). The tree (section 13) is walked; a symlink is left untouched.
     pub fn secure(&self) -> std::io::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(&self.dir)?;
         std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700))?;
         let mut stack = vec![self.dir.clone()];
@@ -105,6 +105,79 @@ impl MemoryStore {
             }
         }
         Ok(())
+    }
+
+    /// Move a flat store into the folder tree (memory.md section 13.3), once. If any
+    /// memory file sits directly under `memory/` the store is still flat: FIRST the whole
+    /// folder is copied to `memory.bak-<YYYYMMDD>` beside it (never overwriting or deleting
+    /// an existing backup), THEN each file is moved into the folder its type (and project)
+    /// imply; a file whose frontmatter `type` is unknown goes to `reference/` and is marked
+    /// `reviewed: false`. A store that is already a tree is left unchanged and no backup is
+    /// made. Returns whether it migrated.
+    pub fn migrate(&self) -> std::io::Result<bool> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let flat = self.flat_files();
+        if flat.is_empty() {
+            return Ok(false);
+        }
+        self.backup()?;
+        let today = today();
+        for (name, path) in flat {
+            let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+            let Some(mut m) = file::parse(&name, &raw, today) else { continue };
+            let unknown_type = file::raw_type(&raw).is_some_and(|t| MemoryType::parse(&t).is_none());
+            if unknown_type {
+                m.r#type = MemoryType::Reference;
+                m.reviewed = false;
+            }
+            let target = self.target_path(&m);
+            if target == path {
+                continue;
+            }
+            if let Some(parent) = target.parent() {
+                if !parent.exists() {
+                    std::fs::create_dir_all(parent)?;
+                    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+            if unknown_type {
+                // The type and the review flag changed, so the file is rewritten, not moved.
+                file::write_private(&target, &file::render(&m))?;
+                std::fs::remove_file(&path)?;
+            } else {
+                std::fs::rename(&path, &target)?;
+            }
+        }
+        let all = self.load();
+        self.write_index(&all)?;
+        self.write_tree_index(&all)?;
+        Ok(true)
+    }
+
+    /// The memory files directly under `memory/` (not in a folder): what a flat store has.
+    fn flat_files(&self) -> Vec<(String, PathBuf)> {
+        let Ok(rd) = std::fs::read_dir(&self.dir) else { return Vec::new() };
+        rd.flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.path())
+            .filter_map(|path| {
+                let name = path.file_name()?.to_str()?.strip_suffix(".md")?.to_string();
+                (!is_reserved_name(&name) && frontmatter::valid_name(&name)).then_some((name, path))
+            })
+            .collect()
+    }
+
+    /// Copy `memory/` to `memory.bak-<YYYYMMDD>` beside it before the migration (the owner's
+    /// rule: back up before a migrating build). An existing backup of the day is kept, never
+    /// overwritten and never deleted.
+    fn backup(&self) -> std::io::Result<()> {
+        let Some(parent) = self.dir.parent() else { return Ok(()) };
+        let stem = self.dir.file_name().and_then(|s| s.to_str()).unwrap_or("memory");
+        let dest = parent.join(format!("{stem}.bak-{}", today().format("%Y%m%d")));
+        if dest.exists() {
+            return Ok(());
+        }
+        copy_dir_all(&self.dir, &dest)
     }
 
     /// The two core files, where one is missing: `user.md` with what the persona says
@@ -330,6 +403,23 @@ fn unknown(name: &str) -> String {
 /// A regular file (not a directory, not a symlink): what a memory file is.
 fn is_regular_file(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+}
+
+/// Copy a folder and its files for the migration backup (memory.md section 13.3). The copy
+/// is private (0700 folders); a symlink is left out.
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    std::fs::set_permissions(dst, std::fs::Permissions::from_mode(0o700))?;
+    for entry in std::fs::read_dir(src)?.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        let to = dst.join(entry.file_name());
+        if ft.is_dir() {
+            copy_dir_all(&entry.path(), &to)?;
+        } else if ft.is_file() {
+            std::fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
 }
 
 /// The head of a generated map (memory.md section 13.2).

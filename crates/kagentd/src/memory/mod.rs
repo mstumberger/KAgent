@@ -43,6 +43,8 @@ mod hub_tests;
 #[cfg(test)]
 mod live_rule_tests;
 #[cfg(test)]
+mod migration_tests;
+#[cfg(test)]
 mod recall_rule_tests;
 #[cfg(test)]
 mod rule_tests;
@@ -271,6 +273,13 @@ pub struct MemoryHub {
 impl MemoryHub {
     /// Makes the folder, readable by the owner only. `sessions` is `<data>/sessions`.
     pub fn new(store: MemoryStore, sessions: impl Into<PathBuf>, settings: Arc<OnceLock<Arc<RwLock<Settings>>>>, events: broadcast::Sender<AgentEvent>) -> Self {
+        // On the first start of this build the flat store is moved into the tree, backed up
+        // first (memory.md section 13.3); a store that is already a tree is left unchanged.
+        match store.migrate() {
+            Ok(true) => tracing::info!("memory: migrated the flat store into the tree in {}", store.dir().display()),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("memory migration {}: {e}", store.dir().display()),
+        }
         if let Err(e) = store.secure() {
             tracing::warn!("memory folder {}: {e}", store.dir().display());
         }

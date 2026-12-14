@@ -118,6 +118,13 @@ fn has_frontmatter(raw: &str) -> bool {
     raw.strip_prefix('\u{feff}').unwrap_or(raw).lines().next().is_some_and(|first| first.trim_end() == "---")
 }
 
+/// The `type:` value as written in the frontmatter, if any. The migration tells an
+/// unknown type apart from a missing one (memory.md section 13.3): `parse` would load
+/// both as the default `user`.
+pub(super) fn raw_type(raw: &str) -> Option<String> {
+    scalars(raw).into_iter().find(|(key, _)| *key == "type").map(|(_, value)| unquote(value).to_string())
+}
+
 /// The `key: value` lines of the frontmatter, in the order of the file.
 fn scalars(raw: &str) -> Vec<(&str, &str)> {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
