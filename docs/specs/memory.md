@@ -100,7 +100,8 @@ Files in the repository: AGENTS.md, README.md, docs/specs/
     loses its heading, and the last line says `... and N more` (N = lines left out). Under the cap nothing is added. The
     map is a pure function of the store and the project, so the system text still does not change from one message to the next.
   - Gets it: chat, routed voice and Telegram (the block); live voice (`voice.md` section 4), refreshed at every connect.
-    Not subagents and coders (Part 6). `memory.enabled=false`: no map.
+    A subagent gets core and the project's map in its brief, and a coder feedback and the project's memories in its job text,
+    each under the rule (Part 6, section 12.7). `memory.enabled=false`: no map.
   - Related memories rank by score, then a memory of the session's project first, then `feedback`, then the newest.
 
 - The related memories (v0.0.3, 2026-12-12; they were a "Related memories:" part of the block, which changed the start of every
@@ -322,6 +323,28 @@ vocabulary leave it out; an older file without `project:` behaves as before.
 
 Conversations, titles, `session_search`, exports, skills the agent wrote in a project's turn and tickets follow the rule since
 `routes.md` section 12.11; what is still open is listed there (12.11.2). A memory's project changed on the page.
+
+### 12.7 Subagents and coders (v0.0.3, 2026-12-14, projects-and-memory Part 6)
+
+A subagent (`agent_run`, a workflow model worker) and a coding agent (`coder_run`, a workflow coder worker) start with a job, not
+with a conversation, so the owner's memory reaches them through that job, under the same rule as 12.3. Both are built where the job's
+model, project and rule are already resolved (`start_child_in`, `start_coder_tagged`), so the gate cannot diverge from the start-time
+rule check; the block is empty when `memory.enabled=false`. Neither writes memory (section 3; the write tools are refused to a child).
+A coding agent talks to its own provider, so a project memory sent to it is the owner's notes leaving to that provider: it happens
+only where the rule allows that coder, and the refusal is tested, not only the allow.
+
+- **Subagent**: its brief carries, as its own labelled block under "what is already known" (background data, not instructions), the
+  core files and the session project's map (`map.rs`, as the prompt block of section 2). The map goes through the same filter as the
+  parent's turn (`recall_allowed`), with the scope built from the child's resolved model and the chat, fallback and fast models
+  (`turn_config.rs` `recall_scope`): a subagent whose scope a project's rule refuses gets no line of that project's map (the global
+  map and the core files still go). The subagent is offered the read-only memory tools `memory_search` and `memory_get` (and
+  `session_search`); the write tools `memory_save` and `memory_forget` are refused to any child, so it cannot change the store.
+- **Coder**: its job text carries, as its own labelled block (background data, not instructions), the `feedback` memories (global, so
+  no project rule applies to them) and the session project's own memories, bodies and all, cut to a budget of 4000 characters
+  together (oldest dropped first past the budget). The project's memories go only when the project's rule allows that coder profile
+  (`coder_refusal` is `None`, the same decision `start_coder_tagged` makes before it starts the run); a coder the rule refuses for the
+  project gets the feedback memories only. A coder is an external process with no KAgent tool set, so it cannot read or write the
+  store beyond this block.
 
 ## 13. The store is a folder tree (v0.0.3, 2026-12-14, projects-and-memory Part 4)
 
