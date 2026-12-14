@@ -15,6 +15,7 @@ mod rule;
 mod session_search;
 mod store;
 mod tools;
+mod tree;
 mod types;
 pub mod vectors;
 
