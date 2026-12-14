@@ -9,7 +9,7 @@ use kagent_core::skills::frontmatter;
 
 use super::file;
 use super::guard::{self, REFUSED};
-use super::{is_core, today, Memory, MemoryError, MemorySource, SaveMode, INDEX, INDEX_NAME, MACHINE, MACHINE_SEED, MAX_BODY_CHARS, MAX_DESCRIPTION_CHARS, MAX_FILES, USER};
+use super::{is_core, today, Memory, MemoryError, MemorySource, MemoryType, SaveMode, INDEX, INDEX_NAME, MACHINE, MACHINE_SEED, MAX_BODY_CHARS, MAX_DESCRIPTION_CHARS, MAX_FILES, USER};
 
 /// What a save was checked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,9 +44,41 @@ impl MemoryStore {
         &self.dir
     }
 
-    /// The file of the memory `name`.
+    /// The file of the memory `name`: wherever it sits in the tree (memory.md section 13.1),
+    /// or, when there is none, the place a flat lookup would use (an existence check or a
+    /// test that writes a new file directly).
     pub fn path(&self, name: &str) -> PathBuf {
-        self.dir.join(format!("{name}.md"))
+        self.find(name).unwrap_or_else(|| self.dir.join(format!("{name}.md")))
+    }
+
+    /// The existing file of `name`, looked up by name across the tree (memory.md section
+    /// 13.1): the fixed folders and the root first, then every `projects/<project>/`. A
+    /// name is one file, so the first hit is the file.
+    fn find(&self, name: &str) -> Option<PathBuf> {
+        let file = format!("{name}.md");
+        for sub in ["core", "people", "feedback", "machine", "reference", ""] {
+            let path = if sub.is_empty() { self.dir.join(&file) } else { self.dir.join(sub).join(&file) };
+            if is_regular_file(&path) {
+                return Some(path);
+            }
+        }
+        if let Ok(rd) = std::fs::read_dir(self.dir.join("projects")) {
+            for entry in rd.flatten() {
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    let path = entry.path().join(&file);
+                    if is_regular_file(&path) {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Where a memory's file belongs, derived from its type and project (memory.md section
+    /// 13.1): the folder the model never gives.
+    fn target_path(&self, m: &Memory) -> PathBuf {
+        self.dir.join(subfolder(m.is_core(), m.r#type, m.project.as_deref())).join(format!("{}.md", m.name))
     }
 
     /// What a new `user.md` says (the persona).
@@ -54,15 +86,22 @@ impl MemoryStore {
         *self.seed.lock().unwrap_or_else(|e| e.into_inner()) = text.into();
     }
 
-    /// The folder exists and is 0700, and every file in it is 0600 (memory.md section 8).
+    /// The folder and every folder under it are 0700, and every file is 0600 (memory.md
+    /// section 8). The tree (section 13) is walked; a symlink is left untouched.
     pub fn secure(&self) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(&self.dir)?;
         std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700))?;
-        for entry in std::fs::read_dir(&self.dir)? {
-            let entry = entry?;
-            if entry.file_type()?.is_file() {
-                std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600))?;
+        let mut stack = vec![self.dir.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir)?.flatten() {
+                let Ok(ft) = entry.file_type() else { continue };
+                if ft.is_dir() {
+                    std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o700))?;
+                    stack.push(entry.path());
+                } else if ft.is_file() {
+                    std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600))?;
+                }
             }
         }
         Ok(())
@@ -74,8 +113,11 @@ impl MemoryStore {
     pub fn ensure_core(&self) -> std::io::Result<()> {
         let seed = self.seed.lock().unwrap_or_else(|e| e.into_inner()).clone();
         for (name, text) in [(USER, seed), (MACHINE, MACHINE_SEED.to_string())] {
-            if !self.path(name).exists() {
-                file::write_private(&self.path(name), &format!("{text}\n"))?;
+            // The core files live in `core/` (memory.md section 13.1); write there, not at
+            // the flat fallback the lookup returns for a name with no file yet.
+            let path = self.dir.join("core").join(format!("{name}.md"));
+            if !path.exists() {
+                file::write_private(&path, &format!("{text}\n"))?;
             }
         }
         Ok(())
@@ -86,17 +128,11 @@ impl MemoryStore {
     /// that cannot be read or parsed.
     pub fn load(&self) -> Vec<Memory> {
         let today = today();
-        let Ok(rd) = std::fs::read_dir(&self.dir) else { return Vec::new() };
-        let mut files: Vec<(String, PathBuf)> = rd
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .map(|e| e.path())
-            .filter_map(|path| {
-                let name = path.file_name()?.to_str()?.strip_suffix(".md")?.to_string();
-                (name != INDEX_NAME && frontmatter::valid_name(&name)).then(|| (name, path))
-            })
-            .collect();
-        files.sort();
+        let mut files = walk_memory_files(&self.dir);
+        // By name (as a flat store listed), and a name is one file: if the same name is in
+        // two folders (not produced by a write) the first by path wins.
+        files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        files.dedup_by(|a, b| a.0 == b.0);
         files.into_iter().filter_map(|(name, path)| self.read(&name, &path, today)).collect()
     }
 
@@ -210,8 +246,16 @@ impl MemoryStore {
     fn write(&self, all: &mut Vec<Memory>, mut m: Memory) -> Result<Memory, MemoryError> {
         m.description = file::one_line(&m.description);
         let text = file::render(&m);
-        let path = self.path(&m.name);
+        let path = self.target_path(&m);
+        // Where the file is now (if any): a changed type or project moves it to another
+        // folder (memory.md section 13.1); the old file is removed so a name is one file.
+        let existing = self.find(&m.name);
         file::write_private(&path, &text).map_err(|e| MemoryError::Io(format!("cannot write {}: {e}", path.display())))?;
+        if let Some(old) = existing {
+            if old != path {
+                let _ = std::fs::remove_file(&old);
+            }
+        }
         m.bytes = text.len() as u64;
         m.modified = Some(Utc::now());
         match all.iter_mut().find(|x| x.name == m.name) {
@@ -237,6 +281,56 @@ impl MemoryStore {
 
 fn unknown(name: &str) -> String {
     format!("there is no memory named '{name}'")
+}
+
+/// A regular file (not a directory, not a symlink): what a memory file is.
+fn is_regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+}
+
+/// The folder a memory's file belongs in, derived from whether it is a core file, its
+/// type and its project (memory.md section 13.1).
+fn subfolder(is_core: bool, r#type: MemoryType, project: Option<&str>) -> PathBuf {
+    if is_core {
+        return PathBuf::from("core");
+    }
+    if let Some(p) = project.map(str::trim).filter(|p| !p.is_empty()) {
+        let leaf = Path::new(p).file_name().and_then(|s| s.to_str()).unwrap_or(p);
+        return Path::new("projects").join(leaf);
+    }
+    PathBuf::from(match r#type {
+        MemoryType::User => "people",
+        MemoryType::Feedback => "feedback",
+        MemoryType::Machine => "machine",
+        // A type-project memory with no project key is not produced by a save (every
+        // project memory carries its project); a legacy one is kept with the references.
+        MemoryType::Reference | MemoryType::Project => "reference",
+    })
+}
+
+/// Every memory file under `root`, at any depth (memory.md section 13.1): regular
+/// `<name>.md` files whose name is valid and not a reserved index. A symlink (file or
+/// folder) and anything that is not a regular file are left out. `(name, path)`.
+fn walk_memory_files(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(entry.path());
+            } else if ft.is_file() {
+                let path = entry.path();
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".md")) {
+                    if name != INDEX_NAME && frontmatter::valid_name(name) {
+                        out.push((name.to_string(), path.clone()));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Check a new memory against what the store holds.
