@@ -30,7 +30,8 @@ fn first_use_creates_the_core_files_and_the_folder_is_private() {
     assert!(block.ends_with("\nAbout me: The owner writes Slovenian or English: answer in that language.\n"), "{block}");
     assert!(rule, "the rule belongs in the prompt while memory is on and the model has the tools");
     assert_eq!(read(&hub, MACHINE), format!("{MACHINE_SEED}\n"));
-    assert_eq!((mode(&folder.join("user.md")), mode(&folder.join("machine.md"))), (0o600, 0o600));
+    // The core files live in `core/` (memory.md section 13.1).
+    assert_eq!((mode(&folder.join("core/user.md")), mode(&folder.join("core/machine.md"))), (0o600, 0o600));
     assert_eq!(hub.core_text(2000), "The owner writes Slovenian or English: answer in that language.", "the comment of machine.md is not sent");
 
     // The persona decides what a new `user.md` says.
