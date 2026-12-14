@@ -114,10 +114,10 @@ Todo: 2 of 5 done
 Open alerts: 3, high: 1
 ```
 
-  At most 2500 chars on a first connection, 1200 after a roll (summary, memory core and
+  At most 3000 chars on a first connection, 1500 after a roll (2500 and 1200 before the map, projects-and-memory Part 5) (summary, memory core and
   the map only). The map (`memory.md` section 2) is built again at every connect and roll,
   with caps of 400 characters global and 400 for the session's project (only memories free of a
-  project rule, as the related ones), and takes at most a third of the room the head and the last
+  project rule, as the related ones), and takes at most a quarter of the room the head and the last
   lines leave, before the summary and the core share the rest; whole lines only (the "... and N more" line goes first). The message is not sent when there is nothing to say; a line is left out when
   it does not apply.
 - `routed` sends neither: the text turn already has the context.
