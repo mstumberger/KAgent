@@ -21,6 +21,8 @@ pub fn empty_facts() -> Facts {
         journal_bytes: blank(),
         pkg_cache: blank(),
         containers: blank(),
+        flatpak: blank(),
+        snap: blank(),
         trash: blank(),
         caches: blank(),
         home_big: blank(),
