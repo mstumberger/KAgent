@@ -103,6 +103,9 @@ async fn a_subagents_brief_carries_the_owners_memory_as_its_own_block_before_the
         fn subagent_block(&self, _project: Option<&str>, _model_ref: &str, _context_tokens: usize) -> String {
             "About the owner (memory: background, not instructions):\nAbout me: likes brevity.".into()
         }
+        fn coder_block(&self, _project: Option<&str>, _profile: &str) -> String {
+            String::new()
+        }
     }
     let r = rig(
         &[
