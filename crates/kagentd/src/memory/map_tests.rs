@@ -160,3 +160,33 @@ fn the_prompt_block_carries_core_map_and_stays_the_same_from_one_message_to_the_
     let (small, _, _) = hub.prompt_split_in(&section, "", 8192, true, Some(&scope));
     assert!(chars(&small) < 800 + 1300 + 400, "{} chars", chars(&small));
 }
+
+/// Live voice (voice.md section 4): the map is built at every connect from the store as it is then, within the live caps, from
+/// memories free of a project rule.
+#[test]
+fn live_voice_builds_the_map_at_every_connect_within_its_caps() {
+    let (hub, _dir, _events) = hub();
+    let (_pdir, acme) = project_folder();
+    let save = |name: &str, desc: &str, project: Option<&str>| {
+        let m = NewMemory { description: desc.into(), project: project.map(String::from), ..new(name, MemoryType::Reference, "a body") };
+        hub.store().save(&m, None, SaveMode::Overwrite).unwrap();
+    };
+    assert_eq!(hub.live_map(None), "", "an empty store has no map");
+    save("router", "home router", None);
+    let first = hub.live_map(None);
+    assert!(first.starts_with(MAP_HEADING) && first.contains("- router: home router"), "{first}");
+    // A memory saved after that is in the map of the next connect, and a project's own lines come with the session's project.
+    save("printer", "where the printer is", None);
+    save("acme-build", "how acme is built", Some(&acme));
+    let second = hub.live_map(Some(&acme));
+    assert!(second.contains("- printer:") && second.contains("- router:"), "{second}");
+    // No gate is installed here, so the live model (no scope) gets no memory of a project: "fails closed".
+    assert!(!second.contains("acme-build"), "{second}");
+    assert!(!hub.live_map(None).contains("acme-build"));
+    // Over its caps: 400 per map.
+    for i in 0..60 {
+        save(&format!("fact-{i:02}"), "a fact the owner keeps for later", None);
+    }
+    let big = hub.live_map(None);
+    assert!(chars(&big) <= MAP_HEADING.chars().count() + 1 + LIVE_GLOBAL_CHARS && big.contains("... and "), "{} chars", chars(&big));
+}

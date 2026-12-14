@@ -43,6 +43,8 @@ use crate::settings::Settings;
 #[cfg(test)]
 mod hub_tests;
 #[cfg(test)]
+mod map_gated;
+#[cfg(test)]
 mod live_rule_tests;
 #[cfg(test)]
 mod migration_tests;

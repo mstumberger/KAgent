@@ -18,6 +18,9 @@ pub const PROJECT_CHARS: usize = 1500;
 /// For a window under 32,000 tokens (the small local model).
 pub const SMALL_GLOBAL_CHARS: usize = 600;
 pub const SMALL_PROJECT_CHARS: usize = 600;
+/// The live voice context is capped as a whole (voice.md section 4).
+pub const LIVE_GLOBAL_CHARS: usize = 400;
+pub const LIVE_PROJECT_CHARS: usize = 400;
 /// A description in the map is cut here, so one long one does not take the cap.
 const DESCRIPTION_CHARS: usize = 160;
 
@@ -35,6 +38,10 @@ impl MapCaps {
         } else {
             Self { global: GLOBAL_CHARS, project: PROJECT_CHARS }
         }
+    }
+
+    pub fn live() -> Self {
+        Self { global: LIVE_GLOBAL_CHARS, project: LIVE_PROJECT_CHARS }
     }
 }
 
@@ -139,6 +146,17 @@ pub fn memory_map(all: &[Memory], session_project: Option<&str>, caps: MapCaps, 
         return String::new();
     }
     format!("{MAP_HEADING}\n{}", parts.join("\n"))
+}
+
+impl super::MemoryHub {
+    /// The map of the live voice context (voice.md section 4), built now from the store: the live model is checked by no project's
+    /// rule, so only memories free of one go in (memory.md section 12.3). Empty while memory is off.
+    pub fn live_map(&self, session_project: Option<&str>) -> String {
+        if !self.enabled() {
+            return String::new();
+        }
+        memory_map(&self.all(), session_project, MapCaps::live(), &|m| self.unruled(m))
+    }
 }
 
 #[cfg(test)]
