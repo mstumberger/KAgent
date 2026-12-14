@@ -21,6 +21,9 @@ pub(super) use watch_state::Watch;
 
 /// Tools a subagent does not have: it cannot start or manage subagents (the depth limit).
 const ORCHESTRATION: [&str; 10] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer"];
+/// Memory tools a child does not have: it reads memory but does not write it (memory.md section 12.7, `B.3`). What it learned comes
+/// back in its answer and the parent decides. The read-only memory tools (`memory_search`, `memory_get`, `session_search`) stay.
+const MEMORY_WRITE: [&str; 2] = ["memory_save", "memory_forget"];
 
 /// What a session may do beyond the enabled groups: a subagent's profile.
 #[derive(Debug, Clone, Default)]
@@ -43,6 +46,7 @@ pub(crate) struct Restriction {
 impl Restriction {
     pub(crate) fn allows(&self, tool: &str) -> bool {
         !(self.child && ORCHESTRATION.contains(&tool))
+            && !(self.child && MEMORY_WRITE.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
             && !(self.planner && tool == "report_progress")
             && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool) || crate::tools::is_code_graph(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
@@ -207,6 +211,9 @@ impl Children {
         }
         if r.child && ORCHESTRATION.contains(&tool) {
             return Some("a subagent cannot start or manage subagents: do the work with your own tools and end with a complete answer".into());
+        }
+        if r.child && MEMORY_WRITE.contains(&tool) {
+            return Some("a subagent does not write memory: put what you learned in your final answer, and the agent that started you decides what to save".into());
         }
         if r.groups.is_none() && crate::tools::is_mcp(tool) {
             return Some(format!("tool '{tool}' belongs to an MCP server: a subagent has it only when its tool groups name the server's group"));

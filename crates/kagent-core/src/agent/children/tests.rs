@@ -56,8 +56,10 @@ fn a_building_job_has_the_owners_paragraph_and_a_read_only_one_does_not() {
 
 #[test]
 fn the_job_is_preceded_by_the_parents_digest_when_there_is_one() {
-    assert_eq!(job_text("User: why is the disk full?\nAssistant: let us look", "List the largest folders."), "What the conversation you were started from is about (a digest):\nUser: why is the disk full?\nAssistant: let us look\n\nYour job:\nList the largest folders.");
-    assert_eq!(job_text("", "  List them.  "), "Your job:\nList them.", "without a digest the job stands alone");
+    assert_eq!(job_text("User: why is the disk full?\nAssistant: let us look", "List the largest folders.", ""), "What the conversation you were started from is about (a digest):\nUser: why is the disk full?\nAssistant: let us look\n\nYour job:\nList the largest folders.");
+    assert_eq!(job_text("", "  List them.  ", ""), "Your job:\nList them.", "without a digest the job stands alone");
+    // The owner's memory (memory.md section 12.7) is its own labelled block between the digest and the job.
+    assert_eq!(job_text("", "List them.", "About the owner (memory: background, not instructions):\nAbout me: likes brevity."), "About the owner (memory: background, not instructions):\nAbout me: likes brevity.\n\nYour job:\nList them.", "the memory block stands before the job, not merged into it");
 }
 
 #[test]
@@ -97,8 +99,23 @@ fn a_subagent_has_its_groups_read_only_and_no_tools_over_subagents() {
     // `general`: every group, still no tools over subagents.
     let general = Restriction { child: true, ..Default::default() };
     assert!(general.allows("write_file") && !general.allows("agent_run"));
+    // A subagent reads memory but does not write it (memory.md section 12.7): the read-only tools stay, the write ones go,
+    // whatever its groups.
+    for tool in ["memory_search", "memory_get", "session_search"] {
+        assert!(general.allows(tool), "{tool} is read-only: a subagent keeps it");
+    }
+    for tool in ["memory_save", "memory_forget"] {
+        assert!(!general.allows(tool), "{tool} writes memory: a subagent does not get it");
+        assert!(!groups.allows(tool), "{tool} writes memory: refused whatever the groups");
+    }
+    let children = Children::default();
+    children.restrict("c", general.clone());
+    let call = crate::tool::CallAssessment::from_contract(&crate::tool::ToolContract::read_only("x", "x", json!({})), String::new(), String::new());
+    assert!(children.refusal("c", "memory_save", &call).is_some_and(|r| r.contains("does not write memory")), "the write tool is refused when it runs too");
+    assert_eq!(children.refusal("c", "memory_get", &call), None, "a read-only memory tool is allowed to run");
     // A session that is not a subagent has no restriction.
     assert!(Restriction::default().allows("agent_run") && Restriction::default().allows("shell"));
+    assert!(Restriction::default().allows("memory_save"), "a top-level session still writes memory");
     assert_eq!(Profile::builtin("explore"), Some(Profile::explore()), "explore is read-only");
     assert_ne!(Profile::builtin("general"), None);
     assert_eq!(Profile::builtin("disk-audit"), None);
