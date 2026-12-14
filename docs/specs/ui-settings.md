@@ -493,8 +493,7 @@ route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects
 **Left column**
 
 - **Added**: one row per entry of `added` in file order: the name (a hidden one has the badge "hidden"), the path in `--dim`, and "n sessions,
-  n tickets" (sessions of the folder not archived; tickets from `GET /api/tickets`; memories are not counted until the memory tree: no memory
-  count is shown). A click picks the project (`aria-pressed`); the first is picked at the start.
+  n tickets" (sessions of the folder not archived; tickets from `GET /api/tickets`; no memory count is shown in the row). A click picks the project (`aria-pressed`); the first is picked at the start.
 - **Available**: one row per entry of `available` (the folders under the roots that are not added), name and path, and **Add**
   (`POST /api/projects {path}`); the row moves to Added. A refusal shows under the list.
 - **Project folders**: the field of `desktop.projectRoots` (one per line) with **Save folders** (`PUT /api/settings {desktop: {projectRoots}}`,
@@ -519,6 +518,33 @@ route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects
   **Unarchive** (`PUT /api/sessions/{id}/archive`), **Delete** (`DELETE /api/sessions/{id}` after a confirm). A refusal (409, a running
   conversation) shows on the page. Sessions of subagents are not listed (as the sidebar).
 - **Tickets**: "n tickets" and the link **Open tickets**, which opens the Tickets view with the project selected (`openTicketsFor`).
-- **Memory**: DEFERRED. The page shows one line, "Memory arrives with the memory tree", until Parts 4 to 7 (`memory.md`); nothing is read or written.
+- **Memory** (Part 7): the project's memory folder, the SAME tree component as Settings -> Memory (section 25), holding only the memories
+  that carry this project's folder (`project` equal to the entry's path), with the same detail under it. Nothing is read or written but the
+  memory routes (`GET /api/memory`, and what the detail does). No memory of the project: one line says so.
 
 Checked by `scripts/test-projects-settings-web.py` (headless Chrome against the mock API, dark and light at 1200x820).
+
+## 25. Settings -> Memory as a tree (v0.0.3, Part 7 of projects-and-memory, `memory.md` section 13)
+
+The page keeps its top (the switch, "Search by meaning", the stats line, the two core editors) and the two columns below it. UI only: the tree is
+grouped client-side from `GET /api/memory`; no route is added or changed.
+
+**Left: the tree** (`MemoryTree`, `web/src/settings/memory/MemoryTree.tsx`), under the search box and the type filter (both stay, and
+narrow the tree: the counts are of what they leave).
+- Pinned on top: **Needs review (n)** (the memories written by the agent or captured and not reviewed), then **All memories (n)**.
+- Then the folders the store derives (`memory.md` 13.1): `core` (the two core files; a click on one goes to its editor above), `people` (type
+  user), `feedback`, `machine`, `reference`, and `projects/<leaf>` for a memory that carries a project, whatever its type (a `project` type
+  without a project is a `reference`). A folder with nothing in it is not shown; each shows its count.
+- A click on a folder picks it (`aria-pressed`) and lists its memories under it; Needs review lists the ones that wait; All shows every
+  folder with its memories. A click on a memory opens it on the right; the rows are the old ones (name, badges, description, updated).
+  A picked folder the list no longer holds falls back to All.
+
+**Right: the editor**, unchanged (`MemoryDetail`, `MemoryEditor`: view, edit, accept, mark reviewed by opening an agent's memory, forget,
+delete). A `[[name]]` in a body that names a memory there is shown as a link; a click shows that memory (search, filter and folder are reset
+so it is in the tree) and opens it. A `[[name]]` of no memory stays text. The body is text, never markup.
+
+**On Settings -> Projects** the same `MemoryTree` shows the picked project's memories (`ProjectMemory`): its one folder `projects/<leaf>` and
+Needs review, with `MemoryDetail` beside or under it. Both pages read the list again on `memoryChanged`.
+
+Checked by `scripts/test-memory-web.py` (the tree, counts, folders, search and filter, links, reviewed, forget, delete) and
+`scripts/test-projects-settings-web.py` (the project's folder), dark and light at 1200x820.
