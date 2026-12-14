@@ -16,3 +16,6 @@
 .pj-label { margin: 8px 0 0; }
 .pj-detail { display: grid; gap: 14px; min-width: 0; }
 @media (max-width: 760px) { .pj-sessions li { grid-template-columns: 1fr; } .pj-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; } }
+.pj-memory-cols { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(0, 3fr); gap: 12px; min-width: 0; }
+.pj-memory-detail { min-width: 0; }
+@media (max-width: 760px) { .pj-memory-cols { grid-template-columns: 1fr; } }

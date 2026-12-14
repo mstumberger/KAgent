@@ -1,5 +1,5 @@
 // The right column of Settings -> Projects for the picked project (ui-settings.md section 24): name, default coder profile, note,
-// Hide/Unhide, Remove, the line of the provider rule with its link, the tickets link and the deferred Memory line.
+// Hide/Unhide, Remove, the line of the provider rule with its link, the tickets link and the project's memory folder (the memory tree).
 import { useState } from "react";
 import type { AddedProject } from "../../api";
 import { patch, setSection } from "../../store";
@@ -8,6 +8,7 @@ import { errorMessage } from "../../views/runs/api";
 import { Confirm, Field, GroupCard } from "../ui";
 import Select from "../Select";
 import { projectsApi } from "./api";
+import ProjectMemory from "./ProjectMemory";
 
 const NOTE_CHARS = 2000;
 
@@ -99,8 +100,8 @@ export default function Detail({ entry, profiles, rule, tickets, onChanged, onRe
         </div>
       </GroupCard>
 
-      <GroupCard title="Memory">
-        <p className="hint" data-testid="pj-memory">Memory arrives with the memory tree.</p>
+      <GroupCard title="Memory" description="The memories written in this project's conversations: the same tree as Settings -> Memory.">
+        <ProjectMemory key={entry.path} path={entry.path} />
       </GroupCard>
       {asking && (
         <Confirm
