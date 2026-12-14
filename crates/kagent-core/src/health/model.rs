@@ -143,6 +143,16 @@ pub struct PkgCache {
     pub bytes: u64,
 }
 
+/// A flatpak runtime nobody uses or a disabled (old) snap revision: what it is, where it lives and its size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Leftover {
+    /// `org.gnome.Platform//45` or `core22`.
+    pub name: String,
+    /// `system` or `user` (flatpak), the revision number (snap).
+    pub detail: String,
+    pub bytes: u64,
+}
+
 /// KAgent's own old change journals: how many and how big.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OldJournals {
@@ -159,6 +169,10 @@ pub struct Facts {
     pub journal_bytes: Probe<u64>,
     pub pkg_cache: Probe<PkgCache>,
     pub containers: Probe<Vec<ContainerUsage>>,
+    /// Unused flatpak runtimes (candidates: `flatpak uninstall --unused` decides).
+    pub flatpak: Probe<Vec<Leftover>>,
+    /// Disabled (old) snap revisions.
+    pub snap: Probe<Vec<Leftover>>,
     pub trash: Probe<u64>,
     pub caches: Probe<Vec<SizedPath>>,
     /// The largest folders under the home; the second value says the time limit cut the walk.
