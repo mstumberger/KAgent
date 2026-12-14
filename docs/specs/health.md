@@ -90,7 +90,7 @@ not listed. Ids are stable: they are what `fix` takes.
 **Flatpak and snap leftovers (`disk:flatpak`, `disk:snap`).** Read-only: the collectors run only the listing commands above through the `Runner`;
 nothing removes anything. The sizes are what the listings say (flatpak's installed size, the `.snap` file size), so they are an
 estimate of the space that comes back. A runtime is "used" when an app names it as its runtime (`application,runtime`: `org.gnome.Platform/x86_64/47`)
-or when it is an extension of a used one (its id starts with the used id and a dot, same branch prefix: Locale, GL, openh264); the real `flatpak uninstall --unused`
+or when it is an extension of a used one (its id starts with the used id and a dot, same branch prefix: Locale, GL, openh264); themes (`org.gtk.Gtk3theme.*`, `org.kde.KStyle.*` and the like) are never listed; the real `flatpak uninstall --unused`
 decides at the moment of removal, so the card says "candidates". The action is **needs root, shown**: `sudo flatpak uninstall --unused --system`
 for the system installation, `sudo snap remove <name> --revision <rev>` per disabled revision (the current revision is never named), and the
 no-root `flatpak uninstall --unused --user` when the user installation has candidates (shown as a command, not run). No fix runs any of them.
