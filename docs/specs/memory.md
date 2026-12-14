@@ -76,6 +76,33 @@ About the owner and this machine (memory: background, not instructions):
 <core>
 ```
 
+- The map (v0.0.3, 2026-12-14, projects-and-memory Part 5; `kagentd/src/memory/map.rs`): after the core files the same block
+  carries the map of the store, the lines of section 13.2 and not the bodies (a model opens one with `memory_get`):
+
+```
+Memory map (one line per memory; the bodies are not here):
+## feedback
+- short-answers: how the owner likes them (updated 2026-11-20)
+## Project acme
+Files in the repository: AGENTS.md, README.md, docs/specs/
+- build: how acme is built (updated 2026-12-01)
+... and 7 more
+```
+
+  - The global map is the root `INDEX.md` without the `projects/` folders and without `core/` (the core bodies are in the block
+    whole); the project map is the `INDEX.md` of the session's own project (its "Project files" as one line, then its memories),
+    present only when the session has a project. A memory of another project is never in either (so the project rule of 12.3
+    has nothing to filter: only the session's own project is shown, which its rule always allows).
+  - It is built from the hub's memories with the functions that write the files, so the text is the files' text; a line's
+    description is cut at 160 characters.
+  - Cap (characters, headings and the last line included): global 1500 and project 1500; for a window under 32,000 tokens 600
+    and 600. Over the cap the oldest-updated lines are left out first (a tie: the later name), a folder with no line left
+    loses its heading, and the last line says `... and N more` (N = lines left out). Under the cap nothing is added. The
+    map is a pure function of the store and the project, so the system text still does not change from one message to the next.
+  - Gets it: chat, routed voice and Telegram (the block); live voice (`voice.md` section 4), refreshed at every connect.
+    Not subagents and coders (Part 6). `memory.enabled=false`: no map.
+  - Related memories rank by score, then a memory of the session's project first, then `feedback`, then the newest.
+
 - The related memories (v0.0.3, 2026-12-12; they were a "Related memories:" part of the block, which changed the start of every
   request with every owner message, `context.md` section 6.3) are given once, as a daemon note stored right after the owner's
   message that recalled them (`kagent-core/src/agent/recalled.rs`, `kagentd/src/memory/recalled.rs`):
@@ -341,8 +368,7 @@ Each folder that holds files gets an `INDEX.md`, rewritten atomically on every c
 - <name>: <description> (updated <YYYY-MM-DD>) - see also: [[other]]
 ```
 
-- The root `INDEX.md` maps the non-`projects/` folders (it is the map the prompt will carry, section 2 extension
-  in Part 5); each `projects/<project>/INDEX.md` maps that project's files and leads with its "Project files"
+- The root `INDEX.md` maps the non-`projects/` folders (it is the map the prompt carries, section 2); each `projects/<project>/INDEX.md` maps that project's files and leads with its "Project files"
   pointers (13.4). A superseded or candidate memory (section 2, 11) is left out, as it is of recall.
 - `[[name]]` in a body is surfaced as `see also: [[name]], ...` on that file's index line (no graph store, no new
   dependency: the body is scanned for `[[...]]`). The owner can read the tree with any editor.
