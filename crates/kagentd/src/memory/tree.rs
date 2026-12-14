@@ -69,7 +69,12 @@ pub(super) fn index_header(title: &str) -> String {
 /// One line of a map: `- name: description (updated date)`, with the `[[links]]` of the
 /// body surfaced as "see also" (memory.md section 13.2).
 pub(super) fn index_line(m: &Memory) -> String {
-    let mut line = format!("- {}: {} (updated {})", m.name, file::one_line(&m.description), m.updated);
+    index_line_capped(m, usize::MAX)
+}
+
+/// `index_line` with the description cut at `max_description` characters (the prompt's map, memory.md section 2).
+pub(super) fn index_line_capped(m: &Memory, max_description: usize) -> String {
+    let mut line = format!("- {}: {} (updated {})", m.name, file::one_line(&m.description).chars().take(max_description).collect::<String>(), m.updated);
     let links = body_links(&m.body);
     if !links.is_empty() {
         let see = links.iter().map(|l| format!("[[{l}]]")).collect::<Vec<_>>().join(", ");
@@ -112,19 +117,27 @@ const PROJECT_FILES: [(&str, bool, &str); 11] = [
     (".github/copilot-instructions.md", false, "instructions for Copilot"),
 ];
 
+/// The files of `PROJECT_FILES` that exist in the project folder: `(path, what it is)`.
+pub(super) fn existing_project_files(project: &str) -> Vec<(&'static str, &'static str)> {
+    let root = Path::new(project);
+    PROJECT_FILES
+        .iter()
+        .filter(|(rel, is_dir, _)| {
+            let path = root.join(rel);
+            if *is_dir { path.is_dir() } else { is_regular_file(&path) }
+        })
+        .map(|(rel, _, what)| (*rel, *what))
+        .collect()
+}
+
 /// The "Project files" section of a `projects/<project>/INDEX.md`, or `None` when the
 /// project folder holds none of the known files (memory.md section 13.4). The repository
 /// is the memory's canonical project folder.
 pub(super) fn project_files_section(mems: &[&Memory]) -> Option<String> {
     let project = mems.iter().find_map(|m| m.project.as_deref())?;
-    let root = Path::new(project);
     let mut lines = String::new();
-    for (rel, is_dir, what) in PROJECT_FILES {
-        let path = root.join(rel);
-        let there = if is_dir { path.is_dir() } else { is_regular_file(&path) };
-        if there {
-            lines.push_str(&format!("- {rel}: {what}\n"));
-        }
+    for (rel, what) in existing_project_files(project) {
+        lines.push_str(&format!("- {rel}: {what}\n"));
     }
     (!lines.is_empty()).then(|| format!("\n## Project files\n\nPointers to the repository, not copies; open one with the file tools (memory.md 13.4).\n{lines}"))
 }

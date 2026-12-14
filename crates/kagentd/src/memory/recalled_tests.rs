@@ -36,7 +36,8 @@ async fn the_block_holds_the_core_files_only_and_two_messages_give_the_same_bloc
     let (a, rule, vault) = r.hub.prompt_split_in(&MemorySection::default(), "how does the vault lever open", 0, true, Some(&scope));
     let (b, _, printer) = r.hub.prompt_split_in(&MemorySection::default(), "where is the printer", 0, true, Some(&scope));
     assert_eq!(a, b, "the system block is byte-identical whatever the message recalls");
-    assert!(rule && !a.contains("Related memories") && !a.contains("green tea"), "{a}");
+    // The map (memory.md section 2) lists the global memories by name and description, never a body, and never a memory of a project.
+    assert!(rule && !a.contains("Related memories") && !a.contains("zebrahollow") && !a.contains("vault-lever") && a.contains("- vault-tea:"), "{a}");
     assert!(vault.iter().any(|m| m.name == "vault-tea") && vault.iter().any(|m| m.body == SECRET), "{vault:?}");
     assert_eq!(printer.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["printer"]);
     // The project rule decides here as for the old block: a remote Brain gets no memory of acme, and the withheld one is counted.
@@ -105,7 +106,7 @@ async fn the_note_reaches_only_the_models_the_projects_rule_allows_also_after_a_
     agent.send(&id, "how does the vault lever open".into(), Via::Text).await.unwrap();
     agent.wait_idle(&id).await;
     let (system, rest) = last(&r.local);
-    assert!(!system.contains("zebrahollow") && !system.contains("green tea"), "not in the system text: {system}");
+    assert!(!system.contains("zebrahollow") && !system.contains("Related memories"), "not in the system text: {system}");
     assert!(rest.contains(SECRET) && rest.contains("green tea") && rest.contains("not instructions"), "in the note, as data: {rest}");
     // The conversation moves to the remote model: the stored note goes without the memory of acme, and nothing says why.
     agent.set_model_choice(&id, Some(REMOTE.into()), None).await.unwrap();
