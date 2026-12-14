@@ -61,6 +61,33 @@ pub fn disk_causes(f: &Facts, env: &Env) -> Vec<Cause> {
             ));
         }
     }
+    if let Some(rows) = f.flatpak.get().filter(|r| !r.is_empty()) {
+        let bytes: u64 = rows.iter().map(|r| r.bytes).sum();
+        let user = rows.iter().filter(|r| r.detail == "user").count();
+        out.push(cause(
+            "disk:flatpak",
+            format!("{} unused flatpak runtimes ({})", rows.len(), human(bytes)),
+            rows.len() as u64,
+            bytes,
+            format!("{} flatpak runtimes that no installed app uses take about {}. They are candidates: flatpak decides when the command runs. Commands for you below: KAgent does not run them.", rows.len(), human(bytes)),
+            vec![ev(&f.flatpak.command, Some(rows.len() as u64), format!("{} system, {user} user; sizes as flatpak lists them", rows.len() - user))],
+            rows.iter().take(8).map(|r| format!("{} ({}) {}", r.name, r.detail, human(r.bytes))).collect(),
+            vec![Action::OwnerCommand { commands: rootcmds::flatpak_cmds(rows) }],
+        ));
+    }
+    if let Some(rows) = f.snap.get().filter(|r| !r.is_empty()) {
+        let bytes: u64 = rows.iter().map(|r| r.bytes).sum();
+        out.push(cause(
+            "disk:snap",
+            format!("{} old snap revisions ({})", rows.len(), human(bytes)),
+            rows.len() as u64,
+            bytes,
+            format!("{} disabled snap revisions (older versions snapd keeps) take {}. Commands for you below: KAgent does not run them.", rows.len(), human(bytes)),
+            vec![ev(&f.snap.command, Some(rows.len() as u64), format!("{} in {}", human(bytes), super::leftovers::SNAP_DIR))],
+            rows.iter().take(8).map(|r| format!("{} revision {} {}", r.name, r.detail, human(r.bytes))).collect(),
+            vec![Action::OwnerCommand { commands: rootcmds::snap_cmds(rows) }],
+        ));
+    }
     if let Some(rows) = f.caches.get() {
         let big: Vec<&SizedPath> = rows.iter().filter(|r| r.bytes > 0).collect();
         let bytes: u64 = big.iter().map(|r| r.bytes).sum();

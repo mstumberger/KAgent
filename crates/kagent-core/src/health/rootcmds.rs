@@ -1,7 +1,7 @@
 //! The commands shown for the owner to copy. They are text: nothing here is ever run, and nothing
 //! here mentions a container volume.
 
-use super::model::OwnerCmd;
+use super::model::{Leftover, OwnerCmd};
 use crate::platform::PackageManager;
 
 fn cmd(text: &str, root: bool, why: &str) -> OwnerCmd {
@@ -45,6 +45,28 @@ pub fn container_cmds(tool: &str) -> Vec<OwnerCmd> {
     }
 }
 
+/// Unused flatpak runtimes: the system installation needs root, the user one does not. Shown, never run.
+pub fn flatpak_cmds(rows: &[Leftover]) -> Vec<OwnerCmd> {
+    let mut v = vec![];
+    if rows.iter().any(|r| r.detail == "system") {
+        v.push(cmd("sudo flatpak uninstall --unused --system", true, "asks first, then removes the runtimes of the system installation that no app uses"));
+    }
+    if rows.iter().any(|r| r.detail == "user") {
+        v.push(cmd("flatpak uninstall --unused --user", false, "asks first, then removes the runtimes of your own installation that no app uses"));
+    }
+    v
+}
+
+/// One removal per disabled snap revision; a name or revision with an odd character is not named in a command.
+pub fn snap_cmds(rows: &[Leftover]) -> Vec<OwnerCmd> {
+    let ok = |s: &str, extra: bool| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || (extra && (c == '-' || c == '_')));
+    rows.iter()
+        .filter(|r| ok(&r.name, true) && ok(&r.detail, false))
+        .take(20)
+        .map(|r| cmd(&format!("sudo snap remove {} --revision {}", r.name, r.detail), true, "removes this disabled revision; the current revision stays"))
+        .collect()
+}
+
 pub fn trash_cmd() -> Vec<OwnerCmd> {
     vec![cmd("gio trash --empty", false, "empties the trash for good")]
 }
@@ -63,6 +85,19 @@ mod tests {
             }
             assert!(!c.root, "the container commands need no root");
         }
+    }
+
+    #[test]
+    fn leftover_commands_name_only_what_the_listing_found() {
+        let l = |n: &str, d: &str| Leftover { name: n.into(), detail: d.into(), bytes: 1 };
+        let f = flatpak_cmds(&[l("a.B//1", "system"), l("c.D//2", "user")]);
+        assert_eq!((f[0].text.as_str(), f[0].root), ("sudo flatpak uninstall --unused --system", true));
+        assert_eq!((f[1].text.as_str(), f[1].root), ("flatpak uninstall --unused --user", false));
+        assert_eq!(flatpak_cmds(&[l("a.B//1", "user")]).len(), 1);
+        let s = snap_cmds(&[l("core22", "1122"), l("evil; rm -rf ~", "1"), l("x", "1 2")]);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].text, "sudo snap remove core22 --revision 1122");
+        assert!(s[0].root);
     }
 
     #[test]
