@@ -7,6 +7,7 @@
 mod embedder;
 mod file;
 mod guard;
+pub mod map;
 pub(crate) mod http;
 pub mod recall;
 mod recalled;

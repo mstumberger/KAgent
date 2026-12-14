@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use kagent_core::agent::recalled::{Recall, RecalledMemory};
 
-use super::{core_parts, recall, today, Memory, MemoryHub, MemorySection, RecallScope};
+use super::{core_parts, map, recall, today, Memory, MemoryHub, MemorySection, RecallScope};
 
 impl MemoryHub {
     /// What a turn's prompt and note need (memory.md section 2): the block of the core files (block 2 of the system text), whether the
@@ -24,9 +24,12 @@ impl MemoryHub {
         if section.recall_count > 0 {
             self.count_withheld(held, user_text);
         }
-        let ranked = recall::rank(topics, user_text, usize::from(section.recall_count), today());
+        let project = scope.and_then(|s| s.project.as_deref());
+        let ranked = recall::rank_for(topics, user_text, usize::from(section.recall_count), today(), project);
         let related = recall::fit_related(ranked, caps.related).into_iter().map(|(m, body)| RecalledMemory { name: m.name.clone(), body }).collect();
-        (recall::prompt_block(&user, &machine, &[]), memory_tools, related)
+        // The map (memory.md section 2) depends on the store and the session's project only, so the block stays the same from one message to the next.
+        let map = map::memory_map(&all, project, map::MapCaps::new(context_tokens), &|m| self.recall_allowed(m, scope));
+        (recall::prompt_block_with_map(&user, &machine, &map, &[]), memory_tools, related)
     }
 
     /// The memories recalled for the turn that starts now in `session_id`, kept until the loop takes them.

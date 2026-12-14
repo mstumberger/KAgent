@@ -92,23 +92,34 @@ pub fn rank<'a, I>(memories: I, query: &str, limit: usize, today: NaiveDate) -> 
 where
     I: IntoIterator<Item = &'a Memory>,
 {
+    rank_for(memories, query, limit, today, None)
+}
+
+/// `rank` for a session of `project` (memory.md section 2): for the same score a memory of that project comes first, before
+/// the `feedback` tie-break.
+pub fn rank_for<'a, I>(memories: I, query: &str, limit: usize, today: NaiveDate, project: Option<&str>) -> Vec<Hit<'a>>
+where
+    I: IntoIterator<Item = &'a Memory>,
+{
     let mut query: Vec<String> = words(query);
     query.dedup();
     if limit == 0 || query.is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<Hit> = memories
+    let own = project.map(str::trim).filter(|p| !p.is_empty()).map(kagent_core::content_rule::canonical);
+    let mut hits: Vec<(Hit, bool)> = memories
         .into_iter()
         .filter(|m| m.recalled(today))
         .filter_map(|m| {
             let s = score(m, &query);
-            (s >= MIN_SCORE).then_some(Hit { memory: m, score: s })
+            let is_own = own.as_ref().is_some_and(|p| m.project.as_deref().is_some_and(|mp| &kagent_core::content_rule::canonical(mp) == p));
+            (s >= MIN_SCORE).then_some((Hit { memory: m, score: s }, is_own))
         })
         .collect();
     let newer = |a: &Memory, b: &Memory| usize::from(b.r#type == super::MemoryType::Feedback).cmp(&usize::from(a.r#type == super::MemoryType::Feedback)).then_with(|| b.updated.cmp(&a.updated)).then_with(|| b.modified.cmp(&a.modified)).then_with(|| a.name.cmp(&b.name));
-    hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| newer(a.memory, b.memory)));
+    hits.sort_by(|(a, a_own), (b, b_own)| b.score.cmp(&a.score).then_with(|| b_own.cmp(a_own)).then_with(|| newer(a.memory, b.memory)));
     hits.truncate(limit);
-    hits
+    hits.into_iter().map(|(hit, _)| hit).collect()
 }
 
 /// The size caps of one request (memory.md section 2): smaller for a window under 32k
@@ -186,6 +197,11 @@ fn indent(text: &str) -> String {
 
 /// The prompt block of memory.md section 2. Empty when there is nothing to say.
 pub fn prompt_block(user: &str, machine: &str, related: &[(&Memory, String)]) -> String {
+    prompt_block_with_map(user, machine, "", related)
+}
+
+/// `prompt_block` with the memory map (`map.rs`) between the core files and the related memories; `map` empty adds nothing.
+pub fn prompt_block_with_map(user: &str, machine: &str, map: &str, related: &[(&Memory, String)]) -> String {
     let mut out = String::new();
     for (label, text) in [("About me: ", user), ("This machine: ", machine)] {
         if !text.trim().is_empty() {
@@ -196,6 +212,13 @@ pub fn prompt_block(user: &str, machine: &str, related: &[(&Memory, String)]) ->
             out.push_str(label);
             out.push_str(&indent(text.trim()));
         }
+    }
+    if !map.trim().is_empty() {
+        if out.is_empty() {
+            out.push_str(HEADING);
+        }
+        out.push('\n');
+        out.push_str(map.trim_end());
     }
     if !related.is_empty() {
         if out.is_empty() {
