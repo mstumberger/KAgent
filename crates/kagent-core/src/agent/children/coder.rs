@@ -75,7 +75,11 @@ impl Agent {
         self.state(&id).await?;
         let mut view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         view.tool = Some(req.profile.tool.id().to_string());
-        let text = coder_job_text(&digest, prompt);
+        // The owner's memory for the job (memory.md section 12.7): the feedback memories and, where this profile's rule allows them,
+        // the project's own memories. The daemon gates it by the coder rule, the same decision made just above (`rule_refuses_coder`).
+        let project = req.project.to_string_lossy();
+        let memory = self.child_memory().map(|m| m.coder_block(Some(project.as_ref()), &req.profile.name)).unwrap_or_default();
+        let text = coder_job_text(&digest, prompt, &memory);
         let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: req.project, text, model: req.model.filter(|m| !m.trim().is_empty()) };
         let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default() };
         let (run_now, view) = self.children.insert(child);

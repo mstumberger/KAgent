@@ -323,6 +323,9 @@ pub trait ChildMemory: Send + Sync {
     /// `context_tokens`, 0 when unknown): the core files and the project's map, under the rule. Empty when there is nothing or memory
     /// is off.
     fn subagent_block(&self, project: Option<&str>, model_ref: &str, context_tokens: usize) -> String;
+    /// The labelled memory block for a coder run of `profile` in `project` (none: no project): the `feedback` memories, and the
+    /// project's own memories only when that profile's rule allows them, cut to a budget. Empty when there is nothing or memory is off.
+    fn coder_block(&self, project: Option<&str>, profile: &str) -> String;
 }
 
 /// The first `limit` characters.
