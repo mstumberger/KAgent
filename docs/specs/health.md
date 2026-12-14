@@ -47,6 +47,7 @@ in `PATH` first; absent means "not available here". Package managers come from `
 | Disk: journals | `journalctl --disk-usage` | `parse_journal_usage` |
 | Disk: package cache | apt `/var/cache/apt/archives`, dnf `/var/cache/libdnf5` or `/var/cache/dnf`, pacman `/var/cache/pacman/pkg` | folder walk |
 | Disk: containers | `docker system df --format '{{json .}}'` or `podman system df --format json`, only when installed | `parse_docker_df`, `parse_podman_df` |
+| Disk: flatpak and snap leftovers | `flatpak list --app --columns=application,runtime,installation` and `flatpak list --runtime --columns=application,branch,size,installation` (a runtime no app uses, nor an extension of one, is unused: `flatpak uninstall --unused` has no dry run, so it is never run); `snap list --all` (rows with `disabled` in Notes) with the size of `/var/lib/snapd/snaps/<name>_<rev>.snap` (only the file's metadata is read). Not installed: not available here | `parse_flatpak_apps`, `parse_flatpak_runtimes`, `parse_snap_disabled` |
 | Disk: trash, known caches | `~/.local/share/Trash`, the allow-list of section 6 | folder walk |
 | Disk: largest folders | the children of the home, depth 2, a 12 s limit; a cut result says "partial: time limit" | folder walk with a deadline |
 | Core dumps | the `size` and `corefile` of the `coredumpctl` rows (the dump folder is root-only, so it is not read) | `parse_coredumps` |
@@ -75,6 +76,8 @@ not listed. Ids are stable: they are what `fix` takes.
 | `disk:journal` | journals over 500 MB | high |
 | `disk:pkgcache` | package cache over 500 MB | high |
 | `disk:containers` | reclaimable image and build cache sizes | high |
+| `disk:flatpak` | unused flatpak runtimes (count, total size, per installation), when there is one | high |
+| `disk:snap` | disabled (old) snap revisions (count, total size) | high |
 | `disk:caches` | known caches (the allow-list) over 200 MB | high |
 | `disk:trash` | the trash over 500 MB | high |
 | `disk:home` | the largest folders under the home, when none of the above explains them | low |
@@ -83,6 +86,14 @@ not listed. Ids are stable: they are what `fix` takes.
 | `swap:idle` | swap used 1 GiB or more and over 25 percent of the swap space while at least half of the RAM is available (section 4.1): the programs that hold it | medium; low when the sum over processes is far from `SwapTotal - SwapFree` |
 | `kagent:temp` | KAgent's own temp folders (`kagent-*`) in a RAM-backed folder; test-browser profiles (`puppeteer_dev_*`, `playwright_*`, `.org.chromium.*`) are in `ram:leftovers` | high |
 | `kagent:journals` | change-journal entries older than 180 days | high |
+
+**Flatpak and snap leftovers (`disk:flatpak`, `disk:snap`).** Read-only: the collectors run only the listing commands above through the `Runner`;
+nothing removes anything. The sizes are what the listings say (flatpak's installed size, the `.snap` file size), so they are an
+estimate of the space that comes back. A runtime is "used" when an app names it as its runtime (`application,runtime`: `org.gnome.Platform/x86_64/47`)
+or when it is an extension of a used one (its id starts with the used id and a dot, same branch prefix: Locale, GL, openh264); the real `flatpak uninstall --unused`
+decides at the moment of removal, so the card says "candidates". The action is **needs root, shown**: `sudo flatpak uninstall --unused --system`
+for the system installation, `sudo snap remove <name> --revision <rev>` per disabled revision (the current revision is never named), and the
+no-root `flatpak uninstall --unused --user` when the user installation has candidates (shown as a command, not run). No fix runs any of them.
 
 ### 4.1 Swap per process (D1 of the review of the export folder, 2026-12-04)
 
