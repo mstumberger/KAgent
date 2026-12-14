@@ -200,3 +200,57 @@
   }
 }
 .mem-not-embedded, .mem-project { overflow-wrap: anywhere; }
+
+/* ---- the tree (ui-settings.md section 25): a folder row with its count, the memories of the open folder under it */
+.mem-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mem-folder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.mem-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mem-count {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 1px solid var(--rim);
+  color: var(--dim);
+  font-size: 11px;
+  text-align: center;
+}
+
+.mem-count.warn {
+  color: var(--signal);
+  border-color: var(--signal);
+}
+
+.pv-nav-item.mem-leaf {
+  margin-left: 14px;
+}
+
+.mem-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
