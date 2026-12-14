@@ -95,6 +95,37 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
 }
 
 #[tokio::test]
+async fn a_subagents_brief_carries_the_owners_memory_as_its_own_block_before_the_job() {
+    // The daemon's source (memory.md section 12.7): here a fake that returns a labelled block. It is built in `start_child_in` from
+    // the child's project and model, so it stands between the digest and the job, not merged into the brief.
+    struct Mem;
+    impl kagent_core::agent::children::ChildMemory for Mem {
+        fn subagent_block(&self, _project: Option<&str>, _model_ref: &str, _context_tokens: usize) -> String {
+            "About the owner (memory: background, not instructions):\nAbout me: likes brevity.".into()
+        }
+    }
+    let r = rig(
+        &[
+            ("parent", vec![call("agent_run", json!({"done_when": ["it is done"], "description": "job-a", "prompt": "do it", "profile": "explore"})), say("ok")]),
+            ("job-a", vec![say("done")]),
+        ],
+        PermissionMode::Ask,
+    )
+    .await;
+    r.agent.set_child_memory(Arc::new(Mem));
+    turn(&r, "please research").await;
+    let started = kids(&r, 1).await;
+    wait_status(&r, &started[0].id, ChildStatus::Done).await;
+    let mine = r.model.of("job-a");
+    assert_eq!(mine.len(), 1);
+    assert!(
+        mine[0].last_user.contains("\n\nAbout the owner (memory: background, not instructions):\nAbout me: likes brevity.\n\nYour job:\n"),
+        "the memory block is its own labelled block between the digest and the job: {}",
+        mine[0].last_user
+    );
+}
+
+#[tokio::test]
 async fn a_busy_parent_gets_the_notification_as_steering() {
     let (release, answer) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let r = rig(

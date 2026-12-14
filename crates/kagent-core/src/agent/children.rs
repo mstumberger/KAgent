@@ -297,17 +297,32 @@ pub fn subagent_block(description: &str, profile: &Profile, building: bool) -> S
 }
 
 /// The message that starts the child: the parent's digest (so it knows what the
-/// conversation is about) and the job.
-pub fn job_text(digest: &str, prompt: &str) -> String {
+/// conversation is about), the owner's memory for the job as its own labelled block (memory.md section 12.7, empty when there is
+/// none), and the job.
+pub fn job_text(digest: &str, prompt: &str, memory: &str) -> String {
     let mut text = String::new();
     if !digest.trim().is_empty() {
         text.push_str("What the conversation you were started from is about (a digest):\n");
         text.push_str(digest.trim());
         text.push_str("\n\n");
     }
+    if !memory.trim().is_empty() {
+        text.push_str(memory.trim());
+        text.push_str("\n\n");
+    }
     text.push_str("Your job:\n");
     text.push_str(prompt.trim());
     text
+}
+
+/// The owner's memory a child starts with (memory.md section 12.7), from the daemon: the core never reads the store. The daemon
+/// gates every block by the project rule, so a model or coder a project's rule refuses gets no memory of that project. Unset on the
+/// agent: no memory in a brief.
+pub trait ChildMemory: Send + Sync {
+    /// The labelled memory block for a subagent of `project` (none: no project) whose turns run on `model_ref` (its window is
+    /// `context_tokens`, 0 when unknown): the core files and the project's map, under the rule. Empty when there is nothing or memory
+    /// is off.
+    fn subagent_block(&self, project: Option<&str>, model_ref: &str, context_tokens: usize) -> String;
 }
 
 /// The first `limit` characters.

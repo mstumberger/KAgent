@@ -167,7 +167,7 @@ pub const JOB_RULES: &str = "You were started by KAgent, the owner's agent. Neve
 
 /// The text a coder gets: the digest of the parent, `Your job:` and the prompt, then `JOB_RULES`.
 pub fn coder_job_text(digest: &str, prompt: &str) -> String {
-    let mut text = super::job_text(cut(digest, DIGEST_CHARS), prompt);
+    let mut text = super::job_text(cut(digest, DIGEST_CHARS), prompt, "");
     text.push_str("\n\n");
     text.push_str(JOB_RULES);
     text

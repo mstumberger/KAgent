@@ -4,6 +4,7 @@
 //! `file.rs`, the secret guard `guard.rs`, recall `recall.rs`, the tools `tools.rs` and
 //! `session_search.rs`, the routes `http.rs`.
 
+mod children;
 mod embedder;
 mod file;
 mod guard;
@@ -20,6 +21,7 @@ mod tree;
 mod types;
 pub mod vectors;
 
+pub use children::ChildMemorySource;
 pub use embedder::ProviderEmbedder;
 pub use recalled::HubRecall;
 pub use rule::{ProviderGate, RecallScope};

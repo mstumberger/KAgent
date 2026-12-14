@@ -127,6 +127,8 @@ pub struct Agent {
     pub(crate) results: results::ResultsState,
     /// The memories recalled for a turn and their project rule, from the daemon (`recalled.rs`).
     recall: Mutex<Option<Arc<dyn recalled::Recall>>>,
+    /// The owner's memory a child starts with, under the project rule (memory.md section 12.7), from the daemon. Unset: no memory in a brief.
+    child_memory: Mutex<Option<Arc<dyn children::ChildMemory>>>,
     /// The folder of each loaded session, read without waiting (`folders.rs`).
     pub(crate) folders: folders::Folders,
 }
@@ -168,6 +170,7 @@ impl Agent {
             spend: Default::default(),
             results: Default::default(),
             recall: Mutex::new(None),
+            child_memory: Mutex::new(None),
             folders: Default::default(),
         })
     }
