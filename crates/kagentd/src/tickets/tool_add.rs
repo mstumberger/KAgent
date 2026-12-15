@@ -2,6 +2,7 @@
 
 use kagent_core::tool::{ToolContext, ToolOutput};
 
+use super::interview;
 use super::kind::{Kind, Missing, SELF_PROJECT};
 use super::resolve::{self, Resolved};
 use super::store::project_name;
@@ -45,6 +46,9 @@ impl TicketsTool {
         if unresolved && kind == Kind::Note {
             return ToolOutput::not_done("the note was not added: its project is not known", &resolve::question(hub, asked, resolved.as_ref()));
         }
+        if hub.conversation().is_some() && self.owner_chose_later(hub, ctx).await {
+            return ToolOutput::not_done("the owner chose Later: nothing was added", "say once that you did not add it; add it only when he asks again");
+        }
         let g = match self.gather(hub, ctx, session_project.as_deref(), project.as_deref(), i.answers.as_deref().unwrap_or(&[]), true).await {
             Ok(g) => g,
             Err(o) => return o,
@@ -70,14 +74,14 @@ impl TicketsTool {
                 let held = if g.withheld { " The conversation was not copied: its project has a rule for what leaves it." } else { "" };
                 ToolOutput::ok(format!("Added {} \"{}\" ({}, {}{kind_word}) to {}.{held}", t.key, t.title, t.state.word(), t.priority.word(), named.unwrap_or_else(|| project_name(project.as_deref()))))
             }
-            Err(TicketError::NotReady { missing, .. }) => not_ready(hub, &missing, asked, resolved.as_ref()),
+            Err(TicketError::NotReady { missing, .. }) => not_ready(hub, kind, &missing, asked, resolved.as_ref()),
             Err(e) => refusal(e, "the ticket was not added"),
         }
     }
 }
 
-/// One question per missing item, in the order of the list.
-fn not_ready(hub: &Tickets, missing: &[Missing], asked: Option<&str>, resolved: Option<&Resolved>) -> ToolOutput {
+/// One question per missing item, in the order of the list, and the card for the first (factory.md section 8.1).
+fn not_ready(hub: &Tickets, kind: Kind, missing: &[Missing], asked: Option<&str>, resolved: Option<&Resolved>) -> ToolOutput {
     let lines: Vec<String> = missing
         .iter()
         .map(|m| match m {
@@ -85,8 +89,18 @@ fn not_ready(hub: &Tickets, missing: &[Missing], asked: Option<&str>, resolved: 
             Missing::DoneWhen => format!("- {}", m.question()),
         })
         .collect();
+    let Some(first) = missing.first().copied() else { return ToolOutput::not_done("the ticket was not added", "nothing is missing: call add again") };
+    let card = interview::card(hub, kind, first, asked, resolved);
     ToolOutput::not_done(
         "the ticket was not added: it is not ready, and nothing was stored",
-        &format!("ask the owner these questions, one at a time, then call add again with his answers:\n{}", lines.join("\n")),
+        &format!("still missing:\n{}\nAsk the owner one at a time, the first now: {}", lines.join("\n"), interview::next_step(&card, first)),
     )
+}
+
+impl TicketsTool {
+    /// The last thing in the conversation is a card he answered with `Later` (factory.md section 8.3).
+    async fn owner_chose_later(&self, hub: &Tickets, ctx: &ToolContext) -> bool {
+        let Some(c) = hub.conversation().filter(|_| !ctx.session_id.is_empty()) else { return false };
+        c.messages(&ctx.session_id).await.is_some_and(|m| super::context::chose_later(&m))
+    }
 }
