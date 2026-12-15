@@ -8,6 +8,9 @@ use crate::agent::children::cut;
 /// What no worker of a run may do, whatever its role: it is the owner's repository.
 const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the changes in the working tree";
 
+/// How a worker talks to the orchestrator (workflows.md section 25.2): the prompt explains the check, the engine enforces it.
+pub const MESSAGE_RULE: &str = "ask only when the answer would change what you do: lead with the question, no greeting, no thanks, no restating; an acknowledgement or a repeated question is refused, and after two round trips on your task without progress the question goes to the owner";
+
 const PLAN_FORMAT: &str = "```json\n{\"summary\": \"Add a /health route and a test for it.\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"Add the route\", \"description\": \"Add GET /health to src/server.py; it answers {\\\"ok\\\": true}.\", \"done_when\": [\"GET /health answers 200 with {\\\"ok\\\": true}\"], \"depends_on\": [], \"files\": [\"src/server.py\"]},\n  {\"id\": \"T2\", \"title\": \"Test the route\", \"description\": \"Add a test of the route in tests/test_server.py.\", \"done_when\": [\"the new test passes\"], \"depends_on\": [\"T1\"], \"files\": [\"tests/test_server.py\"]}\n]}\n```\nAn example of the form only: your tasks come from the job below.";
 const VERDICT_FORMAT: &str = "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```\nor, when something must change:\n```json\n{\"verdict\": \"changes\", \"findings\": [{\"severity\": \"must\", \"file\": \"path\", \"line\": 12, \"what\": \"what is wrong\", \"why\": \"why it matters\"}]}\n```\n`changes` needs at least one `must` finding; `pass` has none. Use `should` for what is only worth saying.";
 
@@ -30,6 +33,7 @@ pub fn planner(goal: &str, project: &str, feedback: Option<&str>, classes: bool)
             let mut c = vec![
                 "you change nothing: read the project, do not edit it".to_string(),
                 "decide from what you read and write your assumptions into the descriptions; ask the owner only when the job cannot be planned at all, one question once".to_string(),
+                MESSAGE_RULE.to_string(),
             ];
             if classes {
                 c.push(CLASS_RULE.to_string());
@@ -100,7 +104,7 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
     let brief = Brief::new(format!("Your task {}: {}\n{}", task.id, task.title, task.description.trim()))
         .known(&known)
         .done_when(&task.done_when)
-        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string()])
+        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string(), MESSAGE_RULE.to_string()])
         .budget_requests(limits.requests, limits.minutes);
     match brief.refusal() {
         Some(refusal) => Err(refusal.content),
@@ -122,7 +126,7 @@ pub fn reviewer(goal: &str, task: &Task, report: &str, diff: &str) -> String {
     let brief = Brief::new(format!("Review task {}: {}\n{}", task.id, task.title, task.description.trim()))
         .known(&known)
         .done_when(&judged)
-        .constraints(&["you cannot change anything".to_string(), "check every done-when line of the task".to_string()])
+        .constraints(&["you cannot change anything".to_string(), "check every done-when line of the task".to_string(), MESSAGE_RULE.to_string()])
         .returns(Returns::Format(format!("The verdict as ONE fenced json block:\n{VERDICT_FORMAT}")));
     format!("{}\n\nThe changes (git diff against the last commit):\n{}", brief.render(), if diff.trim().is_empty() { "(nothing to show: read the files)" } else { diff.trim() })
 }

@@ -1,0 +1,69 @@
+//! `workflow_message` (workflows.md section 25.4, tools.md section 31): the orchestrator writes to the worker of a task of a run its
+//! conversation started. The engine refuses a message that says nothing new and a third round trip without a change (section 25.3).
+
+use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::agents::unasking;
+use super::workflow::{args, refused, WorkflowAccess};
+use crate::tool::{Tool, ToolContext, ToolContract, ToolOutput};
+use crate::workflow::EngineError;
+
+pub const DESCRIPTION: &str = "Write to the worker of one task of a workflow run this conversation started (it reads it at its next step as [from orchestrator] ...). Send a message only when the worker would act differently because of it: lead with the ask or the correction, no greeting, no thanks, no restating. An acknowledgement, a repeat, or a third round trip on one task without a change is refused: then decide yourself or ask the owner. Your words are not the owner's approval of anything.";
+
+pub struct WorkflowMessage {
+    contract: ToolContract,
+    access: WorkflowAccess,
+}
+
+impl WorkflowMessage {
+    pub fn new(access: WorkflowAccess) -> Self {
+        let contract = unasking(
+            "workflow_message",
+            DESCRIPTION,
+            json!({"type":"object","required":["run","task","text"],"properties":{
+                "run":{"type":"string"},
+                "task":{"type":"string","description":"the task id, like T2"},
+                "text":{"type":"string","description":"at most 4000 characters"}
+            }}),
+        );
+        Self { contract, access }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MessageArgs {
+    run: String,
+    task: String,
+    text: String,
+}
+
+#[async_trait]
+impl Tool for WorkflowMessage {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        let a: MessageArgs = match args(input) {
+            Ok(a) => a,
+            Err(e) => return Ok(e),
+        };
+        let engine = match self.access.engine() {
+            Ok(e) => e,
+            Err(e) => return Ok(e),
+        };
+        let (run, task) = (a.run.trim(), a.task.trim());
+        // Only a run this conversation started and may see: any other answers as an id that does not exist (routes.md 12.11).
+        if engine.run_for(&ctx.session_id, run).filter(|r| r.origin_session.as_deref() == Some(ctx.session_id.as_str())).is_none() {
+            return Ok(refused(EngineError::NotFound(format!("no run '{run}'")), "the message was not sent"));
+        }
+        Ok(match engine.orchestrator_message(run, task, &a.text) {
+            Ok(m) => ToolOutput::ok(format!("Message {} to {task} is {}.", m.id, if m.state == crate::workflow::model::Delivery::Delivered { "delivered" } else { "queued until the worker runs" })),
+            Err(EngineError::Conflict(why)) => ToolOutput::not_done(&why, "do not resend it in other words: go on with your own work"),
+            Err(e) => refused(e, "the message was not sent"),
+        })
+    }
+}

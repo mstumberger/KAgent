@@ -20,7 +20,7 @@ mod watch_state;
 pub(super) use watch_state::Watch;
 
 /// Tools a subagent does not have: it cannot start or manage subagents (the depth limit).
-const ORCHESTRATION: [&str; 10] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer"];
+const ORCHESTRATION: [&str; 11] = ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message"];
 /// Memory tools a child does not have: it reads memory but does not write it (memory.md section 12.7, `B.3`). What it learned comes
 /// back in its answer and the parent decides. The read-only memory tools (`memory_search`, `memory_get`, `session_search`) stay.
 const MEMORY_WRITE: [&str; 2] = ["memory_save", "memory_forget"];
