@@ -1,0 +1,129 @@
+use std::path::Path;
+use std::time::Duration;
+
+use super::*;
+
+#[test]
+fn the_browser_hosts_the_window_unless_the_setting_says_tauri_and_the_host_is_installed() {
+    let bin = PathBuf::from("/opt/kagent/kagent-window");
+    assert_eq!(WindowHost::default(), WindowHost::Browser, "the browser until T4");
+    assert_eq!(choose(WindowHost::Browser, Some(bin.clone())), Chosen::Browser, "an installed host is not used by itself");
+    assert_eq!(choose(WindowHost::Tauri, Some(bin.clone())), Chosen::Tauri(bin));
+    assert_eq!(choose(WindowHost::Tauri, None), Chosen::BrowserInstead);
+    assert_eq!(serde_json::to_value(WindowHost::Tauri).unwrap(), "tauri");
+    assert!(serde_json::from_value::<WindowHost>(serde_json::json!("electron")).is_err());
+}
+
+#[test]
+fn the_host_is_found_next_to_the_daemon_first() {
+    let d = tempfile::tempdir().unwrap();
+    let path_one = PathBuf::from("/usr/bin/kagent-window");
+    assert_eq!(find(Some(d.path()), |_| Some(path_one.clone())), Some(path_one.clone()), "none beside the daemon: the PATH");
+    std::fs::write(d.path().join(BINARY), "").unwrap();
+    assert_eq!(find(Some(d.path()), |_| Some(path_one.clone())), Some(d.path().join(BINARY)));
+    assert_eq!(find(None, |_| None), None);
+}
+
+#[test]
+fn the_lines_to_the_host() {
+    let first = open_line("http://127.0.0.1:7878/?app&compact#ticket=t", Mode::Compact, Place::At(Geom { x: 1, y: 2, w: 340, h: 460 }), Path::new("/d/window-profile"));
+    assert!(first.ends_with('\n') && first.matches('\n').count() == 1);
+    let v: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(v, serde_json::json!({"cmd": "open", "url": "http://127.0.0.1:7878/?app&compact#ticket=t", "mode": "compact", "place": {"x": 1, "y": 2, "w": 340, "h": 460}, "dataDir": "/d/window-profile"}));
+    let v: serde_json::Value = serde_json::from_str(&open_line("u", Mode::Full, Place::Default, Path::new("/p"))).unwrap();
+    assert!(v.get("place").is_none() && v["mode"] == "full");
+    assert_eq!(change_lines(Mode::Hidden, Place::Keep, false), vec![line("hide")]);
+    assert_eq!(change_lines(Mode::Full, Place::Keep, true), vec![line("show")], "the same mode and place: only shown");
+    assert_eq!(change_lines(Mode::Full, Place::Default, false), vec!["{\"cmd\":\"mode\",\"mode\":\"full\"}\n".to_string()], "held: not shown before the page is ready");
+    let c = change_lines(Mode::Compact, Place::At(Geom { x: 5, y: 6, w: 300, h: 400 }), true);
+    assert_eq!(c.len(), 2);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&c[0]).unwrap()["place"]["w"], 300);
+    assert_eq!(c[1], line("show"));
+    assert_eq!(line("quit"), "{\"cmd\":\"quit\"}\n");
+}
+
+fn hex64(s: &str) -> bool {
+    s.as_bytes().windows(64).any(|w| w.iter().all(u8::is_ascii_hexdigit))
+}
+
+/// Security (token-guard.md section 4.1): the host is started with its path alone, and the ticket reaches it on standard
+/// input only. A stand-in host records its own command line, environment and first input line from `/proc`.
+#[tokio::test]
+async fn the_ticket_reaches_the_host_on_standard_input_only() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("seen");
+    std::fs::create_dir_all(&out).unwrap();
+    let host = d.path().join(BINARY);
+    let o = out.display();
+    std::fs::write(&host, format!("#!/bin/sh\ncat /proc/$$/cmdline > {o}/cmdline\ncat /proc/$$/environ > {o}/environ\nhead -n 1 > {o}/stdin.part && mv {o}/stdin.part {o}/stdin\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    w.launch_tauri(&host, Mode::Compact, "compact&resume", "", false, None).await.unwrap();
+    let mut first = String::new();
+    for _ in 0..100 {
+        if let Ok(s) = std::fs::read_to_string(out.join("stdin")) {
+            first = s;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let v: serde_json::Value = serde_json::from_str(&first).expect("the open line on standard input");
+    let url = v["url"].as_str().unwrap();
+    assert!(url.starts_with("http://127.0.0.1:7878/?app&compact&resume#ticket="), "{url}");
+    let ticket = url.split("#ticket=").nth(1).unwrap();
+    assert_eq!(ticket.len(), 64);
+    assert_eq!(v["dataDir"], profile(d.path()).display().to_string());
+    let cmdline = std::fs::read(out.join("cmdline")).unwrap();
+    let environ = std::fs::read(out.join("environ")).unwrap();
+    for (what, bytes) in [("command line", &cmdline), ("environment", &environ)] {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains(ticket), "the ticket is in the host's {what}");
+        assert!(!hex64(&text), "a 64 hex secret (a ticket or the API token) is in the host's {what}");
+        assert!(!text.to_lowercase().contains("ticket=") && !text.contains("token="), "{what}: {text}");
+    }
+    let args: Vec<&[u8]> = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
+    assert_eq!(args.last().copied(), Some(host.display().to_string().as_bytes()), "the host's path is its only argument (after the shell)");
+    assert!(w.tickets().redeem(ticket, std::time::Instant::now()), "the ticket on standard input opens the window, once");
+    assert!(w.gate.lock().unwrap().is_held(), "the window stays invisible until the page is ready");
+    w.close();
+}
+
+#[test]
+fn the_host_runs_alone_in_its_scope_under_systemd() {
+    let a = command_line(Path::new("/usr/bin/kagent-window"), true, Some(Path::new("/usr/bin/systemd-run")));
+    assert_eq!(a, ["/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--description=KAgent window", "--", "/usr/bin/kagent-window"]);
+    assert_eq!(command_line(Path::new("/x/kagent-window"), false, None), ["/x/kagent-window"]);
+}
+
+/// A running host is told the mode, is shown only when the page is ready, is hidden, and ends on `quit` (a stand-in host
+/// records every line it is sent).
+#[tokio::test]
+async fn a_running_host_is_told_the_mode_shown_when_ready_and_quit_on_close() {
+    let d = tempfile::tempdir().unwrap();
+    let lines = d.path().join("lines");
+    let host = d.path().join(BINARY);
+    std::fs::write(&host, format!("#!/bin/sh\ncat > {}\n", lines.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
+    assert!(!w.tauri_running(), "no host yet: the browser's path");
+    w.launch_tauri(&host, Mode::Compact, "compact", "", false, None).await.unwrap();
+    assert!(w.tauri_running());
+    w.apply(Mode::Full, Place::Default).await;
+    assert!(w.page_ready(), "the window was held for the page");
+    w.spawn_show();
+    for _ in 0..100 {
+        if !w.gate.lock().unwrap().is_held() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    w.apply(Mode::Hidden, Place::Keep).await;
+    w.close_browser().await;
+    assert!(w.child_ended() && !w.tauri_running(), "the host ended with its input");
+    let got: Vec<serde_json::Value> = std::fs::read_to_string(&lines).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let cmds: Vec<&str> = got.iter().map(|v| v["cmd"].as_str().unwrap()).collect();
+    assert_eq!(cmds, ["open", "mode", "show", "hide", "quit"], "{got:?}");
+    assert_eq!(got[1]["mode"], "full");
+}

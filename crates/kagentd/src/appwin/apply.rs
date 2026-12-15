@@ -22,6 +22,11 @@ impl AppWindows {
         if mode == Mode::Compact {
             self.set_maximized(false);
         }
+        // The Tauri host is told the mode on its standard input (shell.md section 10.11); no KWin script, no X request.
+        if self.tauri_running() {
+            self.apply_tauri(mode, place).await;
+            return;
+        }
         // A test never changes the desktop it runs on.
         if cfg!(test) {
             return;

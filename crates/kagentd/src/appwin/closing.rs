@@ -64,12 +64,21 @@ impl AppWindows {
     }
 
     async fn close_browser_inner(&self) {
+        // The Tauri host ends when told to (and when its input ends); the window manager is not asked (shell.md section 10.11).
+        let tauri = self.quit_host().await;
         let c = ctx();
         let id = match self.known_id() {
             Some(id) => Some(id),
+            None if tauri => None,
             None => self.window_id().await,
         };
-        if cfg!(test) {
+        if tauri {
+            let mut waited = Duration::ZERO;
+            while !self.child_ended() && waited < GRACE {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                waited += Duration::from_millis(100);
+            }
+        } else if cfg!(test) {
             // A test never closes a window of the desktop it runs on.
         } else if desktop() == Desktop::Kde {
             let _ = kagent_core::tools::apps::run_kwin_script(&c, &layout::kwin_close_script()).await;
@@ -97,7 +106,7 @@ impl AppWindows {
     }
 
     /// Whether the browser this daemon started has ended (or none was started by it).
-    fn child_ended(&self) -> bool {
+    pub(super) fn child_ended(&self) -> bool {
         let mut ch = self.child.lock().unwrap();
         match ch.as_mut() {
             Some(c) => !matches!(c.try_wait(), Ok(None)),

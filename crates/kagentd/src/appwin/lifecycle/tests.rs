@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
 fn policy(secs: u64) -> Policy {
-    Policy { keep_warm: false, close_after: Duration::from_secs(secs), flags: true }
+    Policy { close_after: Duration::from_secs(secs), ..Policy::default() }
 }
 
 #[tokio::test(start_paused = true)]

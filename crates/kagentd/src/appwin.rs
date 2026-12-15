@@ -5,7 +5,8 @@
 //!   out of the taskbar, where the user last put it (default: bottom-right);
 //! - `full`: the main window, frameless too: the page draws its bar (drag, maximize, close; shell.md section 10.9);
 //! - `hidden`: minimized to the tray (voice keeps listening).
-//! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
+//! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool. With `footprint.windowHost` `tauri` the window is the Tauri host's
+//! (`tauri_host.rs`, shell.md section 10.11) and the daemon tells it the mode over its standard input instead.
 
 pub mod drag;
 pub(crate) mod card_notice;
@@ -21,6 +22,7 @@ mod layout;
 pub mod lifecycle;
 pub mod profile;
 pub(crate) mod scope;
+pub mod tauri_host;
 pub mod ticket;
 pub(crate) mod watch;
 
@@ -119,6 +121,8 @@ pub struct AppWindows {
     closing: tokio::sync::watch::Sender<bool>,
     /// The KWin script that keeps the window's border off, loaded for the life of the window (`watch.rs`).
     keeper: Mutex<Option<kagent_core::tools::apps::LoadedScript>>,
+    /// The standard input of the Tauri host while it runs (`tauri_host.rs`); `None` for the browser's window.
+    host_in: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
 }
 
 fn ctx() -> ToolContext {
@@ -148,6 +152,7 @@ impl AppWindows {
             visibility: show::kwin_visibility(),
             closing: tokio::sync::watch::channel(false).0,
             keeper: Mutex::new(None),
+            host_in: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -369,6 +374,10 @@ impl AppWindows {
     }
 
     pub fn close(&self) {
+        // The Tauri host's input ends with it: a host whose input ends ends too.
+        if let Ok(mut host) = self.host_in.try_lock() {
+            *host = None;
+        }
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
         }
