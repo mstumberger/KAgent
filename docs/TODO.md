@@ -489,7 +489,8 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] 1 Tickets that are ready: `kind` (note, project, machine, self), `project` by name, a computed `ready`, an unready ticket refused with one question per missing item and nothing stored, `context` attached by the daemon (redacted, untrusted), the owner's answers kept verbatim.
   Built: on `v0.0.3` (`tickets.md` section 13). Not verified: with a real model and a real voice session (the interview that asks the questions is part 2); a real `projects.json`.
 - [ ] 2 The interview in chat and in the Tickets view ("needs N answers").
-- [ ] 3 `hand_off` and the voice tool set without the orchestration tools (hide and enforce; the recorded session `cf7e90a7` replayed).
+- [x] 3 `hand_off` and the voice tool set without the orchestration tools (hide and enforce; the recorded session `cf7e90a7` replayed).
+  Built: on `v003/266-factory-handoff` (`factory.md` section 4; `permission/voice_work.rs`, `live/hand_off/`, `tickets/{voice,desk}.rs`). Not verified: a real Gemini live model (its use of `hand_off`, the questions spoken, a subject change heard in real speech); the desk seam starts nothing yet (part 4).
 - [ ] 4 The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow; 4b the team (roster, assignee per task, the reviewer is another worker).
 - [ ] 5 The outcome message and the return to voice, toast and "while you were away" (needs part 0, the facts file on injecting context into a live session).
 - [ ] 6 `scripts/gate.sh` and the engine running it (fails on a planted `#[allow]`).

@@ -5581,3 +5581,27 @@ Three items, one commit each (the first two with their spec first).
 - Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3505 passed, 0 failed (18 new: 9 in `tests_kind.rs`, 5 in `tests_conv.rs`, 4 in `context.rs`).
 - **Not verified:** a real model asking the questions (part 2), a real voice session, the owner's real `projects.json`.
 
+
+### The factory flow, part 3: the live model hands work off (2026-12-15; `specs/factory.md` section 4, `voice.md` section 3, `tools.md` section 24a)
+
+- In `live` and `auto` the live model is never declared `agent_run`, `coder_run`, `workflow_run`, `workflow_message`, `plan_enter` or `plan_exit`
+  (whatever `voice.toolGroups` holds), and its `tickets add` / `update` of a kind other than `note` is refused. Refused at execution in two places: the
+  live path (`live/tool_call.rs`, before the declared check, a result that names `hand_off`) and the engine (`permission/voice_work.rs`, in
+  `execute_call_from`, every call of `Origin::Voice`). It gets one function, `hand_off {words}` (`live/hand_off/`): the daemon finds the owner's own
+  words, asks one question per call (the project, then how we will know it worked; at most four) and makes the ready ticket; `tickets::desk::ticket_ready`
+  is the seam part 4 fills.
+- Decisions: (1) brain turns from voice (`think`, `routed`, pipeline) lose the six tools too, and keep `tickets` (its ready check is their interview); the
+  brain's declared set is not changed per turn (prompt cache). (2) The words kept are the owner's transcript the call matched (all its words at once, or half
+  of them after a wait of up to 3 s for speech that lags), never the call's own words. (3) No model fills a field: the title and description are the wish
+  verbatim, the project is a registry name he said, done-when is his answer. (4) The draft is in memory per conversation (30 minutes), never in the store.
+  (5) "Later", "cancel" and their Slovenian words drop it with one sentence; another subject ends it at the end of the next turn with one `[SAY]`; a long
+  answer that names no project on the project question is a new wish. (6) `hand_off` raises no card; the `tickets` tool from voice still asks.
+  (7) A legacy ticket may be updated by the live model. (8) The tickets hub got the project rules (`attach_rules`) so the interview withholds a
+  conversation under a rule as the tool does.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3557 passed, 0 failed, 3 ignored (20 new: 3 in kagent-core `voice_work`, 17 in
+  kagentd `live/hand_off/`, `live/brain.rs`, `tickets/voice.rs`).
+- `scripts/test-live.py`: the new scenario `handoff` passes (4 checks). The run had 52/56: the 4 others ("the fake receives the history turns", "the
+  context frame follows the history", "roles user and model ...", "routed: the transcript is not stored twice") fail on the daemon's time note in the
+  session (`[note from the daemon ...] Local time now`, commit 59b6e00), not on this part.
+- **Not verified:** a real Gemini live model (whether it calls `hand_off` with the owner's words, asks the questions and stops trying the old tools), a
+  subject change in real speech, the desk (part 4 starts nothing yet).
