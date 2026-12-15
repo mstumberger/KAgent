@@ -1823,6 +1823,29 @@ Automated (`tickets/tests_kind.rs`, `tests_conv.rs`, `context.rs`):
 The owner's (nothing of it was run by the builder): with a real model, ask in chat "add a ticket to fix the overlay" and see the refusal turn into
 the questions (the asking itself is part 2).
 
+## S-factory-2 The interview in chat and in the Tickets view (factory.md section 8)
+
+Automated (`tickets/tests_interview.rs`, `tests_check.rs`, `context.rs`, `kagent-core` `ask.rs` and `tests/ask_owner.rs`; `scripts/test-tickets-interview-web.py`
+against the mock, whose rule of "ready" is a stand-in):
+1. **[auto]** "Add this to the list" in a typed chat, through the real loop and the real `ask_owner` card with a scripted model that copies the card from the
+   refusal: the project card lists the registry, `This computer` and `Later`; the done-when card has `Later` and a free answer; nothing is stored until the
+   last answer; the end is exactly one ready ticket whose answers are notes `by: owner`, verbatim.
+2. **[auto]** `Later` on a card ends it with no ticket, and an `add` after it (before the owner writes again) is refused by the daemon.
+3. **[auto]** An answer the owner never gave (a project the card did not return) is refused: a card answer counts as his word, the model's text does not.
+4. **[auto]** `POST /api/tickets/check` and `missing` on a ticket are the store's rule for every kind; `ready` is never input.
+5. **[auto]** The card takes 1 to 12 options; 0 and 13 are errors the model can fix.
+6. **[auto, UI]** New ticket asks for the kind first; the daemon's questions show while he types; Create is off with its reason (`role=status`, `aria-describedby`)
+   until ready; the payload has the kind and done-when; a note needs a title only; KAgent itself presets the KAgent project; Enter does not create while off.
+7. **[auto, UI]** A ticket that is not ready says "Needs N answers" in the list, on the board and in its pane; answering done-when in the pane is one PUT; a
+   missing project is explained, not asked; a move into To do before ready opens the pane with "To move it to To do, answer:" and no error text, and the
+   answer sends the lines and the state together; a ticket with no kind has no pill, works as before, and gets a kind from the pane (a note at once; another
+   kind shows what it needs and sends kind and lines together).
+8. **[auto, UI]** The chat card with twelve options does not overflow at 360 px and an option is picked with the keyboard.
+   All of 6 to 8 in dark and light at 1200x820 and 360x740, with no console error.
+
+The owner's (nothing of it was run by the builder): in the window, with a real model, type "add a ticket to clean the cache" and answer the two cards; make a
+ticket with New ticket against the real daemon and read the daemon's own questions while typing.
+
 ## S-factory-3 The live model hands work off (factory.md section 4)
 
 Automated (`kagent-core` `permission/voice_work.rs`, `agent/tests_voice_work.rs`; `kagentd` `live/brain.rs`, `tickets/voice.rs`,
