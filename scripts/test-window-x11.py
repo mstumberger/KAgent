@@ -2,10 +2,13 @@
 """The real Tauri host on a virtual display with a real window manager (docs/specs/shell.md section 10.12): drag, resize, maximize with a double click,
 minimize, restore, measured on the X11 window (position and size from xwininfo, `_NET_WM_STATE` and `WM_STATE` from xprop) while real mouse events
 (xdotool) hit the page's bar and edges. The page is the real build of web/ served by the mock of the web suites (no daemon, no network beyond
-loopback); the host is `window/target/debug/kagent-window` (cargo build --manifest-path window/Cargo.toml).
+loopback); the host is `target/debug/kagent-window` (CARGO_TARGET_DIR=target cargo build --manifest-path window/Cargo.toml) and the daemon `target/debug/kagentd`.
 
 Nothing is drawn on a real display: it re-runs itself under `xvfb-run` and a private D-Bus session that activates no service, with `kwin_x11` as the window
 manager, every XDG folder temporary, no sound server. Run from the repo root with KAGENT_DIST set to a build of web/.
+After the host alone (drag, resize, maximize, the probe) a second half drives the same host by a real daemon (`window_switch_lib.py`, shell.md
+section 10.13): the switch with a frame check, hide and show, the places, a killed host, a hide during a voice session against a fake Gemini
+Live. The window manager runs with its compositor (KWIN_COMPOSE=O2, software GL): the host's see-through window needs one.
 Screenshots (xwd of the virtual display) in /tmp/kagent-v003-window-shots/x11/."""
 import json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
 
@@ -23,7 +26,7 @@ def outer():
         env = dict(os.environ, KAGENT_WINDOW_X11_INNER=tmp)
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
-        return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 2200x1400x24 +extension RENDER", "dbus-run-session", f"--config-file={conf}", "--", sys.executable, "-I", os.path.abspath(__file__)], env=env, cwd=ROOT)
+        return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 2200x1400x24 +extension RENDER", "dbus-run-session", f"--config-file={conf}", "--", sys.executable, os.path.abspath(__file__)], env=env, cwd=ROOT)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -117,9 +120,9 @@ def main():
     os.makedirs(shots, exist_ok=True)
     for f in os.listdir(shots):
         os.remove(f"{shots}/{f}")
-    host_bin = f"{ROOT}/window/target/debug/kagent-window"
+    host_bin = host_bin_path()
     if not os.path.exists(host_bin):
-        print("build the host first: cargo build --manifest-path window/Cargo.toml")
+        print("build the host first: CARGO_TARGET_DIR=target cargo build --manifest-path window/Cargo.toml")
         return 2
     xdg = {k: f"{tmp}/{k}" for k in ("config", "data", "cache", "state", "run")}
     for p in xdg.values():
@@ -129,7 +132,8 @@ def main():
     lib.reset()
     server = lib.Quiet(("127.0.0.1", lib.PORT), lib.Mock)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    wm = subprocess.Popen(["kwin_x11", "--replace"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{tmp}/kwin.log", "wb"))
+    # A compositor: the host keeps its window see-through while it switches (opacity), which needs one (the owner's KDE has it).
+    wm = subprocess.Popen(["kwin_x11", "--replace"], env=dict(env, KWIN_COMPOSE="O2", LIBGL_ALWAYS_SOFTWARE="1"), stdout=subprocess.DEVNULL, stderr=open(f"{tmp}/kwin.log", "wb"))
     host = None
     try:
         time.sleep(4)
@@ -221,6 +225,13 @@ def main():
         time.sleep(1)
         results["the host is still running"] = host.poll() is None
         results.update(probe(env, send, host, lib))
+        # the first host's window goes before the daemon starts its own (the daemon-driven half, window_switch_lib.py)
+        host.stdin.close()
+        host.wait(timeout=10)
+        os.environ.update(env)
+        import window_switch_lib
+        for line in window_switch_lib.run(ROOT, tmp, results, shots, xwd_png):
+            print("MEASURED", line)
     finally:
         if host:
             try:
@@ -265,7 +276,11 @@ def probe(env, send, host, lib):
 
 
 def host_bin_path():
-    return f"{ROOT}/window/target/debug/kagent-window"
+    # built into the worktree's target folder with the daemon (CARGO_TARGET_DIR), else the host's own
+    for p in (f"{ROOT}/target/debug/kagent-window", f"{ROOT}/window/target/debug/kagent-window"):
+        if os.path.exists(p):
+            return p
+    return f"{ROOT}/target/debug/kagent-window"
 
 
 def finish(results):

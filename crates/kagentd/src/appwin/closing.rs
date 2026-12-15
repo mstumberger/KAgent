@@ -119,6 +119,8 @@ impl AppWindows {
 pub struct Live {
     pub windows: Arc<AppWindows>,
     pub ui: Arc<crate::ui::UiHub>,
+    /// How many approval cards wait for the owner (the broker's).
+    pub cards: Arc<dyn Fn() -> usize + Send + Sync>,
 }
 
 impl Host for Live {
@@ -126,7 +128,7 @@ impl Host for Live {
         self.windows.hidden_since()
     }
     fn voice_active(&self) -> bool {
-        voice_is_active(&self.ui.voice())
+        page_needed(&self.ui.voice(), self.windows.tauri_running(), (self.cards)())
     }
     fn policy(&self) -> Policy {
         self.windows.policy()
@@ -149,7 +151,35 @@ pub fn voice_is_active(voice: &serde_json::Value) -> bool {
     voice.get("status").and_then(serde_json::Value::as_str).is_some_and(|s| s != "idle" && s != "error")
 }
 
+/// Whether a hidden window must be left alone because the page is needed (pure, tested): a voice session lives in it (its microphone
+/// and its playback are the page's), or, with the Tauri host, an approval card waits and its page is where the owner answers it
+/// (shell.md section 10.13). The browser's window is closed with a card waiting, as before (`card_notice.rs`).
+pub fn page_needed(voice: &serde_json::Value, tauri_host: bool, cards_waiting: usize) -> bool {
+    voice_is_active(voice) || (tauri_host && cards_waiting > 0)
+}
+
 /// Start the loop: the window is closed when it has been hidden.
-pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>) {
-    tokio::spawn(async move { lifecycle::run(&Live { windows, ui }).await });
+pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>, cards: Arc<dyn Fn() -> usize + Send + Sync>) {
+    tokio::spawn(async move { lifecycle::run(&Live { windows, ui, cards }).await });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_page_is_needed_for_a_voice_session_and_for_a_waiting_card_of_the_tauri_host_only() {
+        let idle = json!({"status": "idle"});
+        let live = json!({"status": "live"});
+        assert!(!page_needed(&idle, true, 0));
+        assert!(!page_needed(&serde_json::Value::Null, true, 0), "no report: no session");
+        assert!(!page_needed(&json!({"status": "error"}), true, 0));
+        for status in ["live", "connecting", "listening"] {
+            assert!(page_needed(&json!({"status": status}), false, 0), "{status}");
+        }
+        assert!(page_needed(&live, true, 3));
+        assert!(page_needed(&idle, true, 1), "a card waits: the owner answers it in the page");
+        assert!(!page_needed(&idle, false, 1), "the browser's window is closed as before: the card is the daemon's");
+    }
 }
