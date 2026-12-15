@@ -350,8 +350,12 @@ the router's remembered place.
 | `windowKeepWarm` | false | | true: a hidden window's browser lives on (the behaviour before R4; the plan's `window.keepWarm`) |
 | `windowCloseAfterSecs` | 0 | 0..3600 | seconds a window stays hidden before its browser is closed; 0 is the owner's decision (the plan's 3.1 said 5 minutes; decision 1 of section 6 of the plan replaced it) |
 | `windowFlags` | true | | the memory flags of section 8.4 on the browser's command line; off if one breaks the microphone or the orb |
+| `windowHost` | `browser` | `browser`, `tauri` | which program shows the window: the browser, or KAgent's own Tauri host `kagent-window` when it is installed (`shell.md` section 10.11; the browser when it is not) |
 
-Consumers: `AppWindows::set_policy` (at the start and after every change of the settings) feeds `lifecycle::decide` and `command_line`.
+Consumers: `AppWindows::set_policy` (at the start and after every change of the settings) feeds `lifecycle::decide`, `command_line`
+and, for `windowHost`, `AppWindows::launch` (the host is chosen at each start of the window). The lifecycle is the same for the Tauri
+host: "closed" sends it `quit` and ends its process (`kagent-window`, `WebKitWebProcess`, `WebKitNetworkProcess`), and the budget
+row "App window" counts those three. T0 measured them on software rendering only (`shell.md` section 10.11).
 
 ### 8.3 One profile
 

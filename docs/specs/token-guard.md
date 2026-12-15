@@ -78,6 +78,12 @@ window opens with a one-time ticket (30 s, one use, loopback only) that the page
 (`shell.md` section 10.4); shell launchers send the bearer header on standard input. A `#token=` address is refused by
 the page. Tests: `appwin/ticket.rs`, `appwin/tests.rs` (the command lines), `scripts/test-launchers.sh`.
 
+The Tauri host (`kagent-window`, `shell.md` section 10.11, 2026-12-15) gets the address with the ticket as the first line of its
+standard input: its command line is its path alone (in the window's scope), its environment is the daemon's, which holds neither the
+token nor a ticket, and its error lines never quote a line it was sent. Test: `appwin/tauri_host_tests.rs` (a stand-in host reads its
+own `/proc/<pid>/cmdline` and `environ` and finds neither the ticket nor any 64-hex secret; the ticket on its standard input opens the
+window once).
+
 ## 5. Known limits
 
 - A copy of the token that a command transforms before the output (`journalctl ... | sed
@@ -86,7 +92,7 @@ the page. Tests: `appwin/ticket.rs`, `appwin/tests.rs` (the command lines), `scr
   its command line (a computed port, a path built from parts) is not caught by the shell
   rules.
 - The token is also in the local storage of the app's browser profiles on disk
-  (`<data>/app-profile`, `<data>/widget-profile`). Reading it there brings it into the
+  (`<data>/app-profile`, `<data>/widget-profile`, and the Tauri host's `<data>/window-profile`). Reading it there brings it into the
   output, where the redactor takes it out; an encoded copy is not covered.
 - A ticket is a credential for 30 seconds: a process of the owner that reads the browser's command line in that time
   (before the page used it) can exchange it first. The page then shows the refusal, and the owner sees it.
