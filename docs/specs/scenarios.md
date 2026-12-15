@@ -1835,6 +1835,17 @@ when the group is off; this PC's connection names its program from a fake `/proc
 The owner's: switch the `network` group on in Settings, then ask "what is on my network now" and "who is the laptop talking to": the
 answers start with the untrusted-data line; `GET /api/netguard/connections?device=<this PC>` names the programs of your own processes.
 
+### N4 The Network view
+
+Automated (`scripts/test-network-web.py`, headless Chrome against a mock, dark and light at 1200x820 and 360 px): a router not set up and one that
+does not answer each say so on every card and never read "no devices" or "no threats"; a host name, alert title and block reason with markdown,
+HTML and a link are plain text; 5000 connection rows draw about 22 nodes and a cut table says it was cut; no connection is read until the
+button; nothing is requested while the view is not shown or the page is hidden; the router form saves from Settings -> Network, the password is
+never in the page or an answer, and `/security/router`, `/security/network` and the legacy `#view=security&section=network` open it.
+
+The owner's: open Network with the router unreachable (the state you will see first), then with it reachable: press "Read connections" for this
+PC and check the programs are named; `ui show network` opens the view.
+
 ## The window appears in its mode, and only when ready (W1, W2; shell.md section 10.8)
 
 Automated: the script text per mode, the load and unload order with a fake KWin (also a window that maps after 20 s), the gate with an injected clock, the route with and
