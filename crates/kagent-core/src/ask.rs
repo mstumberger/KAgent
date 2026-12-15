@@ -20,14 +20,14 @@ pub const ASK_REASON: &str = "The agent asks you a question and waits for your a
 /// At most this many questions in one card.
 pub const MAX_QUESTIONS: usize = 4;
 /// At most this many options in one question.
-pub const MAX_OPTIONS: usize = 4;
+pub const MAX_OPTIONS: usize = 12;
 /// At most this long a header.
 pub const MAX_HEADER_CHARS: usize = 12;
 
 const DESCRIPTION: &str = "Ask the owner a question with options, and wait for the answer. Use it only when you \
     are blocked on a decision that is genuinely the owner's to make: what to build, which approach to take, or anything \
     else where guessing would waste work. Never ask for something you can decide yourself. questions: 1 to 4, each with \
-    the whole question, a short header of at most 12 characters, and 2 to 4 options; multiSelect (default false) lets \
+    the whole question, a short header of at most 12 characters, and 1 to 12 options (the owner can always type another answer); multiSelect (default false) lets \
     the owner pick several options. The owner answers on the screen (every option is a button, and a free answer can be \
     typed); the answer comes back as the result of this call: {\"answers\": {<question>: <label> or [<labels>]}}. \
     If the owner dismisses the question or does not answer, go on without it.";
@@ -94,22 +94,22 @@ pub fn questions_of(input: &Value) -> Result<Vec<Question>, String> {
     let raw = input
         .get("questions")
         .and_then(Value::as_array)
-        .ok_or("questions is required: 1 to 4, each with `question`, `header` and 2 to 4 options")?;
+        .ok_or("questions is required: 1 to 4, each with `question`, `header` and 1 to 12 options")?;
     if raw.is_empty() || raw.len() > MAX_QUESTIONS {
         return Err(format!("questions: 1 to {MAX_QUESTIONS}, not {}", raw.len()));
     }
     let mut out = Vec::with_capacity(raw.len());
     for item in raw {
         let question: Question = serde_json::from_value(item.clone())
-            .map_err(|e| format!("a question needs `question`, `header` and 2 to 4 options: {e}"))?;
+            .map_err(|e| format!("a question needs `question`, `header` and 1 to 12 options: {e}"))?;
         if question.question.trim().is_empty() {
             return Err("every question needs a text".into());
         }
         if question.header.chars().count() > MAX_HEADER_CHARS {
             return Err(format!("header '{}' is longer than {MAX_HEADER_CHARS} characters", question.header));
         }
-        if !(2..=MAX_OPTIONS).contains(&question.options.len()) {
-            return Err(format!("question '{}' needs 2 to {MAX_OPTIONS} options, not {}", question.header, question.options.len()));
+        if !(1..=MAX_OPTIONS).contains(&question.options.len()) {
+            return Err(format!("question '{}' needs 1 to {MAX_OPTIONS} options, not {}", question.header, question.options.len()));
         }
         if question.options.iter().any(|o| o.label.trim().is_empty()) {
             return Err("every option needs a label".into());
@@ -220,7 +220,11 @@ mod tests {
         assert!(questions_of(&json!({})).unwrap_err().contains("questions is required"));
         assert!(questions_of(&json!({"questions": []})).unwrap_err().contains("1 to 4"));
         assert!(questions_of(&json!({"questions": [q("Hybrid"), q("A"), q("B"), q("C"), q("D")]})).unwrap_err().contains("1 to 4"));
-        assert!(questions_of(&json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "one"}]}]})).unwrap_err().contains("2 to 4"));
+        assert!(questions_of(&json!({"questions": [{"question": "q", "header": "h", "options": []}]})).unwrap_err().contains("1 to 12"));
+        let many: Vec<Value> = (0..13).map(|i| json!({"label": format!("o{i}")})).collect();
+        assert!(questions_of(&json!({"questions": [{"question": "q", "header": "h", "options": many}]})).unwrap_err().contains("1 to 12"), "13 options are too many");
+        let few = questions_of(&json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "Later"}]}]})).unwrap();
+        assert_eq!(few[0].options.len(), 1, "one option is enough: the card always has the free answer");
         assert!(questions_of(&json!({"questions": [{"question": "q", "header": "a very long header", "options": [{"label": "a"}, {"label": "b"}]}]})).unwrap_err().contains("longer than 12"));
         let one = questions_of(&q("Hybrid")).unwrap();
         assert_eq!((one.len(), one[0].header.as_str(), one[0].options.len(), one[0].multi_select), (1, "Engine type", 2, false));
