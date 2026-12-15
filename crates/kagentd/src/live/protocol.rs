@@ -149,12 +149,14 @@ pub fn say_frame(reply: &str) -> Value {
 /// roles `user` and `model`, oldest first, each cut to `HISTORY_MESSAGE_CHARS`
 /// characters and `HISTORY_TOTAL_CHARS` together (the newest keep their room), the
 /// last frame with `turnComplete: true`. The server does not answer these.
+/// A note of the daemon (the time, recalled memories) is left out: it is not the owner's words, and what it holds was chosen for the
+/// chat model, under that model's project rules; the context message brings the live model its own.
 pub fn history_frames(messages: &[Message]) -> Vec<Value> {
     // Newest first: the newest messages keep their room.
     let picked: Vec<(bool, &str)> = messages
         .iter()
         .rev()
-        .filter(|m| matches!(m.role, Role::User | Role::Assistant) && !m.content.trim().is_empty())
+        .filter(|m| (m.is_user_turn() || m.role == Role::Assistant) && !m.content.trim().is_empty())
         .take(HISTORY_MESSAGES)
         .map(|m| (m.role == Role::Assistant, m.content.trim()))
         .collect();
@@ -345,6 +347,18 @@ mod tests {
         assert_eq!(vocabulary(&many).len(), VOCABULARY_MAX);
         let setup = setup_message(&SetupParams { model: "m", voice: "Kore", instruction: "", tools: &[], resume_handle: None, history: false, vocabulary: &terms });
         assert_eq!(setup["setup"]["inputAudioTranscription"], json!({"customVocabulary": ["Marko", "KAgent", "slow-machine"]}));
+    }
+
+    #[test]
+    fn a_note_of_the_daemon_is_not_sent_as_the_owners_words() {
+        let messages = vec![
+            Message::user("what is one plus one"),
+            Message::user("[note from the daemon, not from the owner]\n- Memory: the alarm code is 1234").with_via(kagent_core::protocol::Via::Note),
+            Message::assistant("two", vec![]),
+        ];
+        let frames = history_frames(&messages);
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert!(!json!(frames).to_string().contains("1234"), "a recalled memory of the chat model stays with it");
     }
 
     #[test]
