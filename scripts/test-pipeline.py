@@ -42,7 +42,8 @@ class Chat(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        last = (body.get("messages") or [{}])[-1]
+        # The last message that is no note of the daemon: the time note stands after the owner's words (agent-loop.md C).
+        last = ([m for m in body.get("messages") or [] if not str(m.get("content", "")).startswith("[note from the daemon")] or [{}])[-1]
         text = last.get("content") if isinstance(last.get("content"), str) else ""
         S["chat"].append({"role": last.get("role"), "text": text})
         self.send_response(200)
