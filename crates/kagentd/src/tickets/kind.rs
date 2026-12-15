@@ -46,6 +46,14 @@ pub enum Missing {
 }
 
 impl Missing {
+    /// The name the API gives the item.
+    pub fn item(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::DoneWhen => "doneWhen",
+        }
+    }
+
     /// The question for the owner when the caller knows no more than this.
     pub fn question(self) -> &'static str {
         match self {
@@ -77,6 +85,11 @@ impl Ticket {
     pub(super) fn refresh_ready(&mut self) {
         self.ready = self.missing().is_empty();
     }
+}
+
+/// `[{item, question}]` for the API (`missing` of a ticket and the answer of the check, factory.md section 8.3).
+pub fn missing_json(missing: &[Missing]) -> serde_json::Value {
+    missing.iter().map(|m| serde_json::json!({"item": m.item(), "question": m.question()})).collect()
 }
 
 /// The refusal for these missing items: one line each, and nothing stored.

@@ -520,17 +520,49 @@ def cleanup_route(method, path, body):
     return None
 
 
+def mock_missing(kind, project, done_when):
+    """A STAND-IN of the daemon's check (factory.md section 3.1; the real one is crates/kagentd/src/tickets/kind.rs): the suite tests what
+    the page does with the answer, not the rule. No kind and a note are ready."""
+    if kind in (None, "note"):
+        return []
+    out = []
+    if kind in ("project", "self") and not project:
+        out.append({"item": "project", "question": "which project is it for?"})
+    if not [l for l in (done_when or []) if l.strip()]:
+        out.append({"item": "doneWhen", "question": "how will we know it worked? Give at least one line (done_when)."})
+    return out
+
+
+def ticket_out(t):
+    """A ticket as the daemon sends it: `ready` and, while something is missing, `missing` (tickets.md section 4)."""
+    out = dict(t)
+    missing = mock_missing(t.get("kind"), t.get("project"), t.get("doneWhen"))
+    out["ready"] = not missing
+    out.pop("missing", None)
+    if missing:
+        out["missing"] = missing
+    return out
+
+
 def tickets_route(method, path, body):
     """The tickets routes of the mock: None when the path is not one, else (status, body). Every change is in CALLS."""
     err = lambda status, message: (status, {"error": {"code": "invalid_input" if status == 400 else "not_found", "message": message}})
+    not_ready = lambda missing: (400, {"error": {"code": "not_ready", "message": "the ticket is not ready:\n" + "\n".join("- " + m["question"] for m in missing)}})
     if path == "/api/tickets" and method == "GET":
-        return 200, TICKETS
+        return 200, {"projects": TICKETS["projects"], "tickets": [ticket_out(t) for t in TICKETS["tickets"]]}
+    if path == "/api/tickets/check" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        missing = mock_missing(body.get("kind"), body.get("project"), body.get("doneWhen"))
+        return 200, {"ready": not missing, "missing": missing}
     if path == "/api/tickets" and method == "POST":
         CALLS.append(f"POST {path} {json.dumps(body)}")
         title = (body.get("title") or "").strip()
         if not title or len(title) > 200:
             return err(400, f"title: 1 to 200 characters (it has {len(title)})")
         project = body.get("project")
+        missing = mock_missing(body.get("kind"), project, body.get("doneWhen"))
+        if missing:
+            return not_ready(missing)
         info = next((p for p in TICKETS["projects"] if p["path"] == project), None)
         if project and not info and project not in DIRS and not any(x["path"] == project for x in PROJECTS):
             return err(400, f"not a directory: {project}")
@@ -539,9 +571,9 @@ def tickets_route(method, path, body):
             TICKETS["projects"].append(info)
         n = max([int(t["key"].rsplit("-", 1)[1]) for t in TICKETS["tickets"] if t["key"].startswith(info["prefix"] + "-")] + [0]) + 1
         info["count"] += 1
-        t = ticket(f"{info['prefix']}-{n}", title, body.get("state", "todo"), project, **{k: v for k, v in body.items() if k in ("description", "priority", "labels", "doneWhen")})
+        t = ticket(f"{info['prefix']}-{n}", title, body.get("state", "todo"), project, **{k: v for k, v in body.items() if k in ("description", "priority", "labels", "doneWhen", "kind")})
         TICKETS["tickets"].append(t)
-        return 201, t
+        return 201, ticket_out(t)
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/align", path)
     if m and method == "POST":
         CALLS.append(f"POST {path} {json.dumps(body)}")
@@ -593,6 +625,15 @@ def tickets_route(method, path, body):
             if "title" in body and not (1 <= len(body["title"].strip()) <= 200):
                 return err(400, f"title: 1 to 200 characters (it has {len(body['title'].strip())})")
             said = []
+            # the daemon's rule: a ticket that is not ready may rest, it may not be put to work (factory.md section 3.3)
+            kind, state = body.get("kind", t.get("kind")), body.get("state", t["state"])
+            lacks = mock_missing(kind, t.get("project"), body.get("doneWhen", t.get("doneWhen")))
+            was = mock_missing(t.get("kind"), t.get("project"), t.get("doneWhen"))
+            if lacks and state in ("todo", "in_progress", "in_review") and (state != t["state"] or kind != t.get("kind") or not was):
+                return not_ready(lacks)
+            if body.get("kind") and body["kind"] != t.get("kind"):
+                t["kind"] = body["kind"]
+                said.append(f"kind: {body['kind']}")
             for field in ("title", "description", "state", "priority", "labels", "parent", "links", "assignee", "doneWhen"):
                 if field in body and body[field] != t[field]:
                     t[field] = body[field]
@@ -601,7 +642,7 @@ def tickets_route(method, path, body):
                 t["notes"].append({"at": "2026-11-28T10:00:00Z", "by": "owner", "text": body["note"]})
                 said.append("note added")
             t["history"] += [{"at": "2026-11-28T10:00:00Z", "by": "owner", "what": w} for w in said]
-            return 200, t
+            return 200, ticket_out(t)
     return None
 
 
