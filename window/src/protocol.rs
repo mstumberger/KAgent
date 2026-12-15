@@ -42,6 +42,10 @@ pub enum Command {
         mode: Mode,
         #[serde(default)]
         place: Option<Geom>,
+        /// A switch of a shown window (shell.md section 10.13): the window is made see-through while it is resized and shown
+        /// again by `show`, so the old layout is never seen in the new size.
+        #[serde(default)]
+        veil: bool,
     },
     /// Make the window visible (the page has painted, or the daemon's timeout ran out).
     Show,
@@ -57,6 +61,21 @@ pub fn parse_line(line: &str) -> Result<Command, String> {
         return Err(format!("a line of {} bytes is longer than {MAX_LINE}", line.len()));
     }
     serde_json::from_str(line.trim()).map_err(|e| format!("not a command (column {})", e.column()))
+}
+
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Compact => "compact",
+            Mode::Full => "full",
+        }
+    }
+}
+
+/// The line the host writes after the window was moved or resized (shell.md section 10.13). Physical pixels, the window's own
+/// size (it has no frame).
+pub fn place_event(mode: Mode, g: Geom, maximized: bool) -> serde_json::Value {
+    serde_json::json!({"ev": "place", "mode": mode.name(), "x": g.x, "y": g.y, "w": g.w, "h": g.h, "maximized": maximized})
 }
 
 /// What a mode asks of the window (pure, tested).
@@ -87,7 +106,8 @@ mod tests {
             c,
             Command::Open { url: "http://127.0.0.1:7878/?app&compact#ticket=ab".into(), mode: Mode::Compact, place: Some(Geom { x: 1, y: 2, w: 340, h: 460 }), data_dir: "/d/window-profile".into() }
         );
-        assert_eq!(parse_line(r#"{"cmd":"mode","mode":"full"}"#).unwrap(), Command::Mode { mode: Mode::Full, place: None });
+        assert_eq!(parse_line(r#"{"cmd":"mode","mode":"full"}"#).unwrap(), Command::Mode { mode: Mode::Full, place: None, veil: false });
+        assert_eq!(parse_line(r#"{"cmd":"mode","mode":"compact","veil":true}"#).unwrap(), Command::Mode { mode: Mode::Compact, place: None, veil: true });
         assert_eq!(parse_line(r#"{"cmd":"show"}"#).unwrap(), Command::Show);
         assert_eq!(parse_line(r#"{"cmd":"hide"}"#).unwrap(), Command::Hide);
         assert_eq!(parse_line("{\"cmd\":\"quit\"}\n").unwrap(), Command::Quit);
@@ -111,5 +131,12 @@ mod tests {
         assert_eq!((w.size, w.on_top, w.skip_taskbar, w.all_workspaces), ((340, 460), true, true, true));
         let f = traits(Mode::Full);
         assert_eq!((f.size, f.min, f.on_top, f.skip_taskbar, f.all_workspaces), ((1200, 820), (560, 400), false, false, false));
+    }
+
+    #[test]
+    fn the_place_event_is_one_line_of_numbers_and_the_mode() {
+        let v = place_event(Mode::Compact, Geom { x: -5, y: 7, w: 340, h: 460 }, false);
+        assert_eq!(v, serde_json::json!({"ev": "place", "mode": "compact", "x": -5, "y": 7, "w": 340, "h": 460, "maximized": false}));
+        assert!(!v.to_string().contains('\n'));
     }
 }

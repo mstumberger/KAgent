@@ -32,10 +32,12 @@ fn the_lines_to_the_host() {
     assert_eq!(v, serde_json::json!({"cmd": "open", "url": "http://127.0.0.1:7878/?app&compact#ticket=t", "mode": "compact", "place": {"x": 1, "y": 2, "w": 340, "h": 460}, "dataDir": "/d/window-profile"}));
     let v: serde_json::Value = serde_json::from_str(&open_line("u", Mode::Full, Place::Default, Path::new("/p"))).unwrap();
     assert!(v.get("place").is_none() && v["mode"] == "full");
-    assert_eq!(change_lines(Mode::Hidden, Place::Keep, false), vec![line("hide")]);
-    assert_eq!(change_lines(Mode::Full, Place::Keep, true), vec![line("show")], "the same mode and place: only shown");
-    assert_eq!(change_lines(Mode::Full, Place::Default, false), vec!["{\"cmd\":\"mode\",\"mode\":\"full\"}\n".to_string()], "held: not shown before the page is ready");
-    let c = change_lines(Mode::Compact, Place::At(Geom { x: 5, y: 6, w: 300, h: 400 }), true);
+    assert_eq!(change_lines(Mode::Hidden, Place::Keep, false, false), vec![line("hide")]);
+    assert_eq!(change_lines(Mode::Full, Place::Keep, false, true), vec![line("show")], "the same mode and place: only shown");
+    assert_eq!(change_lines(Mode::Full, Place::Default, false, false), vec!["{\"cmd\":\"mode\",\"mode\":\"full\"}\n".to_string()], "held: not shown before the page is ready");
+    assert_eq!(change_lines(Mode::Full, Place::Keep, true, false), vec!["{\"cmd\":\"mode\",\"mode\":\"full\",\"veil\":true}\n".to_string()], "a switch: see-through, and no show before the page painted");
+    assert_eq!(change_lines(Mode::Hidden, Place::Default, true, false), vec![line("hide")], "a hide is never a veil");
+    let c = change_lines(Mode::Compact, Place::At(Geom { x: 5, y: 6, w: 300, h: 400 }), false, true);
     assert_eq!(c.len(), 2);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&c[0]).unwrap()["place"]["w"], 300);
     assert_eq!(c[1], line("show"));
@@ -110,22 +112,36 @@ async fn a_running_host_is_told_the_mode_shown_when_ready_and_quit_on_close() {
     assert!(!w.tauri_running(), "no host yet: the browser's path");
     w.launch_tauri(&host, Mode::Compact, "compact", "", false, None).await.unwrap();
     assert!(w.tauri_running());
-    w.apply(Mode::Full, Place::Default).await;
+    // A host just started has its mode and place in its first line: nothing more is sent, and it is held for the page.
+    w.apply(Mode::Compact, Place::At(Geom { x: 1, y: 2, w: 340, h: 460 })).await;
+    assert!(w.gate.lock().unwrap().is_held());
     assert!(w.page_ready(), "the window was held for the page");
     w.spawn_show();
-    for _ in 0..100 {
-        if !w.gate.lock().unwrap().is_held() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    wait_open(&w).await;
+    // The main window: the page's layout changes, so the host is told to keep the window see-through until the page painted it.
+    w.apply(Mode::Full, Place::Default).await;
+    assert!(w.gate.lock().unwrap().is_held(), "a switch holds the window");
+    assert!(w.page_ready());
+    w.spawn_show();
+    wait_open(&w).await;
     w.apply(Mode::Hidden, Place::Keep).await;
     w.close_browser().await;
     assert!(w.child_ended() && !w.tauri_running(), "the host ended with its input");
     let got: Vec<serde_json::Value> = std::fs::read_to_string(&lines).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let cmds: Vec<&str> = got.iter().map(|v| v["cmd"].as_str().unwrap()).collect();
-    assert_eq!(cmds, ["open", "mode", "show", "hide", "quit"], "{got:?}");
-    assert_eq!(got[1]["mode"], "full");
+    assert_eq!(cmds, ["open", "show", "mode", "show", "hide", "quit"], "{got:?}");
+    assert_eq!((got[2]["mode"].as_str(), got[2]["veil"].as_bool()), (Some("full"), Some(true)));
+}
+
+async fn wait_open(w: &AppWindows) {
+    for _ in 0..100 {
+        if !w.gate.lock().unwrap().is_held() {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the window was not shown");
 }
 
 #[test]
@@ -139,4 +155,78 @@ fn the_profile_folder_is_private_to_the_owner_new_or_old() {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     ensure_profile(&p).unwrap();
     assert_eq!(mode(&p), 0o700, "an old one made with the default mode is tightened");
+}
+
+/// A host that writes what a real one writes and what it must not (junk, a line without an end, a place of the other mode): the
+/// daemon keeps the place of its mode and nothing else; a killed host is let go and a new one can be started.
+#[tokio::test]
+async fn the_hosts_places_are_kept_its_junk_is_ignored_and_a_killed_host_is_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let host = d.path().join(BINARY);
+    let script = concat!(
+        "#!/bin/sh\nhead -n 1 > /dev/null\n",
+        "echo '{\"ev\":\"opened\"}'\n",
+        "echo '{\"ev\":\"place\",\"mode\":\"compact\",\"x\":7,\"y\":8,\"w\":340,\"h\":460,\"maximized\":false}'\n",
+        "echo 'garbage'\necho '{\"ev\":\"place\",\"mode\":\"full\",\"x\":1,\"y\":2,\"w\":1200,\"h\":820}'\n",
+        "echo '{\"ev\":\"permission\",\"asked\":\"Microphone\",\"allowed\":true}'\n",
+        "head -c 20000 /dev/zero | tr '\\0' x; echo\n",
+        "echo '{\"ev\":\"place\",\"mode\":\"compact\",\"x\":9,\"y\":10,\"w\":345,\"h\":465,\"maximized\":false}'\n",
+        "cat > /dev/null\n"
+    );
+    std::fs::write(&host, script).unwrap();
+    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
+    w.watch_host();
+    *w.mode.lock().unwrap() = Mode::Compact;
+    w.launch_tauri(&host, Mode::Compact, "compact", "", false, None).await.unwrap();
+    let want = Some(Geom { x: 9, y: 10, w: 345, h: 465 });
+    for _ in 0..200 {
+        if w.saved().compact == want {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(w.saved().compact, want, "the last good place of the mode in use");
+    assert_eq!(w.saved().full, None, "a place of the other mode is not kept");
+    assert!(w.tauri_running());
+    // Killed: the daemon lets go of it, shows nothing as open, and starts a new one in the same way.
+    let pid = w.pid().expect("the host's process");
+    let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+    for _ in 0..200 {
+        if !w.tauri_running() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!w.tauri_running() && w.child_ended(), "the daemon noticed the host is gone");
+    assert_eq!(w.current_mode(), Mode::Hidden);
+    assert!(!w.gate.lock().unwrap().is_held());
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    assert!(w.tauri_running(), "a new host after a killed one");
+    assert_ne!(w.pid(), Some(pid));
+    w.close();
+}
+
+#[tokio::test]
+async fn the_close_of_the_window_manager_is_a_hide_in_the_daemon() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let host = d.path().join(BINARY);
+    std::fs::write(&host, "#!/bin/sh\nhead -n 1 > /dev/null\necho '{\"ev\":\"closeRequested\"}'\ncat > /dev/null\n").unwrap();
+    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
+    w.watch_host();
+    *w.mode.lock().unwrap() = Mode::Full;
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    for _ in 0..200 {
+        if w.current_mode() == Mode::Hidden {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(w.current_mode(), Mode::Hidden, "Alt+F4 hid the window: the daemon knows");
+    assert!(w.hidden_since().is_some(), "the count to the end of the host starts");
+    assert!(w.tauri_running(), "the host and its page live on until the delay is over");
+    w.close();
 }

@@ -86,16 +86,21 @@ pub fn open_line(url: &str, mode: Mode, place: Place, data_dir: &Path) -> String
     format!("{v}\n")
 }
 
-/// The lines for a mode change of a running window (none when nothing changes; pure, tested).
-pub fn change_lines(mode: Mode, place: Place, shown_now: bool) -> Vec<String> {
+/// The lines for a mode change of a running window (none when nothing changes; pure, tested). `veil`: the page's layout changes
+/// with the mode, so the host keeps the window see-through until the page says it painted the new layout and `show` comes
+/// (shell.md section 10.13).
+pub fn change_lines(mode: Mode, place: Place, veil: bool, shown_now: bool) -> Vec<String> {
     if mode == Mode::Hidden {
         return vec![line("hide")];
     }
     let mut out = Vec::new();
-    if place != Place::Keep {
+    if place != Place::Keep || veil {
         let mut v = json!({"cmd": "mode", "mode": mode_name(mode)});
         if let Some(g) = place_of(place) {
             v["place"] = json!(g);
+        }
+        if veil {
+            v["veil"] = json!(true);
         }
         out.push(format!("{v}\n"));
     }
@@ -135,7 +140,8 @@ impl AppWindows {
         let mut child = kagent_core::footprint::tokio_command(&a[0])
             .args(&a[1..])
             .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
+            // The host's output is read when the daemon registered itself for it (`watch_host`), else it goes nowhere.
+            .stdout(if self.me.get().is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
             .stderr(std::process::Stdio::null())
             .kill_on_drop(false)
             .spawn()
@@ -144,8 +150,13 @@ impl AppWindows {
         // Never quote the line in an error: it holds the ticket.
         stdin.write_all(first.as_bytes()).await.map_err(|e| format!("the window host did not take its address: {}", e.kind()))?;
         let _ = stdin.flush().await;
+        let gen = self.host_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        if let (Some(out), Some(me)) = (child.stdout.take(), self.me.get().and_then(std::sync::Weak::upgrade)) {
+            me.pump(gen, out);
+        }
         *self.child.lock().unwrap() = Some(child);
         *self.host_in.lock().await = Some(stdin);
+        self.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
         self.gate.lock().unwrap().hold();
         self.window_seen();
         self.bump();
@@ -164,10 +175,41 @@ impl AppWindows {
 
     /// The mode change of a running host window (instead of the KWin scripts of the browser's window).
     pub(super) async fn apply_tauri(&self, mode: Mode, place: Place) {
+        // A host just started was given its mode and place in its first line.
+        if self.fresh.swap(false, std::sync::atomic::Ordering::SeqCst) && mode != Mode::Hidden {
+            return;
+        }
+        // The page's layout changes when the mode does (`last_visible` is the layout it has now): the window is kept see-through
+        // until the page painted the new one. The caller sends the page its `layout` command and starts the wait for its `ready`
+        // (`spawn_show`); the gate's timeout shows the window anyway.
+        let veil = mode != Mode::Hidden && mode != *self.last_visible.lock().unwrap();
+        if veil {
+            let mut g = self.gate.lock().unwrap();
+            g.hold();
+            g.seen(std::time::Instant::now());
+        }
         let shown_now = mode != Mode::Hidden && !self.gate.lock().unwrap().is_held();
-        for l in change_lines(mode, place, shown_now) {
+        for l in change_lines(mode, place, veil, shown_now) {
             self.tell_host(&l).await;
         }
+    }
+
+    /// The host ended (killed, crashed, or quit): its pipe, process and gate are let go and the window is hidden, so the next show
+    /// starts a new host where the old one was (`window.json` has its place). A reader of an older host does nothing.
+    pub(super) async fn host_ended(&self, gen: u64) {
+        if self.host_gen.load(std::sync::atomic::Ordering::SeqCst) != gen {
+            return;
+        }
+        *self.host_in.lock().await = None;
+        if let Some(mut c) = self.child.lock().unwrap().take() {
+            let _ = c.start_kill();
+        }
+        *self.mode.lock().unwrap() = Mode::Hidden;
+        *self.hidden_since.lock().unwrap() = None;
+        self.open_gate();
+        self.forget_id();
+        self.bump();
+        tracing::info!("window: the host ended");
     }
 
     /// The gate opened (the page is ready, or the timeout ended): `show` to the host, else the KWin opacity script.
