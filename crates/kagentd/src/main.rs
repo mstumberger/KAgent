@@ -936,6 +936,7 @@ async fn run() -> anyhow::Result<()> {
     footprint_growth::start(&state);
     state.windows.set_policy(state.settings.read().unwrap().footprint_config().window_policy());
     state.windows.watch_host();
+    state.windows.set_notices(state.events.clone());
     let broker = state.agent.clone();
     appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()));
     appwin::card_notice::start(state.clone());

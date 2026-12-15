@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
-use super::{launch::launch_place, scope, window_url, AppWindows, Geom, Mode, Place};
+use super::{fallback, launch::launch_place, scope, window_url, AppWindows, Geom, Mode, Place};
 
 /// The host's program name (next to `kagentd`, else on the PATH).
 pub const BINARY: &str = "kagent-window";
@@ -41,9 +41,13 @@ pub fn choose(setting: WindowHost, found: Option<PathBuf>) -> Chosen {
     }
 }
 
-/// `kagent-window` next to this program, else on the PATH.
-pub fn find(exe_dir: Option<&Path>, on_path: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
-    exe_dir.map(|d| d.join(BINARY)).filter(|p| p.is_file()).or_else(|| on_path(BINARY))
+/// `kagent-window` next to this program, else on the PATH, else in `~/.local/bin` (where `desktop-integrate.sh` links it).
+pub fn find(exe_dir: Option<&Path>, on_path: impl Fn(&str) -> Option<PathBuf>, home: Option<&Path>) -> Option<PathBuf> {
+    exe_dir
+        .map(|d| d.join(BINARY))
+        .filter(|p| p.is_file())
+        .or_else(|| on_path(BINARY))
+        .or_else(|| home.map(|h| h.join(".local/bin").join(BINARY)).filter(|p| p.is_file()))
 }
 
 /// The host's WebKit profile (its local storage holds the token, as the browser's profile does).
@@ -117,8 +121,16 @@ pub fn line(cmd: &str) -> String {
 impl AppWindows {
     /// Which program hosts the window now (the setting, and whether `kagent-window` is installed).
     pub(super) fn chosen_host(&self) -> Chosen {
+        if self.health.lock().unwrap().fell_back() {
+            return Chosen::Browser;
+        }
+        choose(self.policy().host, self.find_host())
+    }
+
+    /// The installed host, if any (the settings screen asks too).
+    pub fn find_host(&self) -> Option<PathBuf> {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-        choose(self.policy().host, find(exe_dir.as_deref(), kagent_core::tools::xdg::which))
+        find(exe_dir.as_deref(), kagent_core::tools::xdg::which, dirs::home_dir().as_deref())
     }
 
     /// Whether the running window is the Tauri host's.
@@ -155,6 +167,7 @@ impl AppWindows {
             me.pump(gen, out);
         }
         *self.child.lock().unwrap() = Some(child);
+        self.health.lock().unwrap().started(std::time::Instant::now());
         *self.host_in.lock().await = Some(stdin);
         self.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
         self.gate.lock().unwrap().hold();
@@ -200,6 +213,9 @@ impl AppWindows {
         if self.host_gen.load(std::sync::atomic::Ordering::SeqCst) != gen {
             return;
         }
+        let wanted = self.current_mode();
+        let asked = self.quit_gen.load(std::sync::atomic::Ordering::SeqCst) == gen;
+        let verdict = self.health.lock().unwrap().ended(std::time::Instant::now(), asked);
         *self.host_in.lock().await = None;
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
@@ -210,6 +226,10 @@ impl AppWindows {
         self.forget_id();
         self.bump();
         tracing::info!("window: the host ended");
+        if verdict == fallback::Verdict::FallBack {
+            self.announce_fallback();
+            self.reopen_in_browser(wanted).await;
+        }
     }
 
     /// The gate opened (the page is ready, or the timeout ended): `show` to the host, else the KWin opacity script.
@@ -225,6 +245,7 @@ impl AppWindows {
     pub(super) async fn quit_host(&self) -> bool {
         let had = self.host_in.lock().await.is_some();
         if had {
+            self.quit_gen.store(self.host_gen.load(std::sync::atomic::Ordering::SeqCst), std::sync::atomic::Ordering::SeqCst);
             self.tell_host(&line("quit")).await;
             *self.host_in.lock().await = None;
         }

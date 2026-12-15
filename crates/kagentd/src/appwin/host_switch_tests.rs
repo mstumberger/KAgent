@@ -1,0 +1,151 @@
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kagent_core::protocol::AgentEvent;
+
+use super::*;
+use crate::appwin::lifecycle::Policy;
+use crate::appwin::tauri_host::{Chosen, BINARY};
+
+/// A stand-in host: it exits at once (`quick`) or runs until its input ends.
+fn stand_in(dir: &Path, quick: bool) -> std::path::PathBuf {
+    let host = dir.join(BINARY);
+    std::fs::write(&host, if quick { "#!/bin/sh\nexit 3\n" } else { "#!/bin/sh\ncat > /dev/null\n" }).unwrap();
+    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    host
+}
+
+fn window(dir: &Path) -> (Arc<AppWindows>, tokio::sync::broadcast::Receiver<AgentEvent>) {
+    let w = Arc::new(AppWindows::new(dir, 7878));
+    let (tx, rx) = tokio::sync::broadcast::channel(16);
+    w.watch_host();
+    w.set_notices(tx);
+    w.set_policy(Policy { host: WindowHost::Tauri, ..Policy::default() });
+    (w, rx)
+}
+
+async fn gone(w: &AppWindows) {
+    for _ in 0..200 {
+        if !w.tauri_running() && w.current_mode() == Mode::Hidden {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the host did not end");
+}
+
+fn toasts(rx: &mut tokio::sync::broadcast::Receiver<AgentEvent>) -> Vec<String> {
+    let mut out = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let AgentEvent::Notice { text, .. } = ev {
+            out.push(text);
+        }
+    }
+    out
+}
+
+/// The way back: a host that exits at once, twice. The second end opens the browser, says so ONCE and leaves the setting alone.
+#[tokio::test]
+async fn a_host_that_ends_twice_at_its_start_gives_the_window_to_the_browser_once() {
+    let d = tempfile::tempdir().unwrap();
+    let host = stand_in(d.path(), true);
+    let (w, mut rx) = window(d.path());
+    *w.mode.lock().unwrap() = Mode::Full;
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    gone(&w).await;
+    assert!(toasts(&mut rx).is_empty(), "one quick end says nothing");
+    assert!(!w.host_status().await.fell_back);
+    assert_eq!(w.browser_launches.load(Ordering::SeqCst), 0);
+    *w.mode.lock().unwrap() = Mode::Full;
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    for _ in 0..200 {
+        if w.browser_launches.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(w.browser_launches.load(Ordering::SeqCst), 1, "the second end opened the browser window in the mode that was wanted");
+    assert_eq!(toasts(&mut rx), [FALLBACK_TOAST], "one toast");
+    let st = w.host_status().await;
+    assert!(st.fell_back);
+    assert_eq!(st.setting, WindowHost::Tauri, "the setting is left as it is");
+    assert_eq!(w.policy().host, WindowHost::Tauri);
+    assert_eq!(w.chosen_host(), Chosen::Browser, "every window opens in the browser while it is in force");
+    // A third end of a host started by hand does not say it again.
+    *w.mode.lock().unwrap() = Mode::Hidden;
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    gone(&w).await;
+    assert!(toasts(&mut rx).is_empty(), "said once");
+    // The owner's button ends it; so does a new choice of the setting.
+    assert_eq!(w.prepare_switch().await, None, "no window was open: it applies at the next opening");
+    assert!(!w.host_status().await.fell_back);
+}
+
+#[tokio::test]
+async fn a_new_choice_of_the_setting_ends_the_way_back() {
+    let d = tempfile::tempdir().unwrap();
+    let host = stand_in(d.path(), true);
+    let (w, _rx) = window(d.path());
+    for _ in 0..2 {
+        *w.mode.lock().unwrap() = Mode::Hidden;
+        w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+        gone(&w).await;
+    }
+    assert!(w.host_status().await.fell_back);
+    w.set_policy(Policy { host: WindowHost::Tauri, keep_warm: true, ..Policy::default() });
+    assert!(w.host_status().await.fell_back, "another key of the section is not a new choice");
+    w.set_policy(Policy { host: WindowHost::Browser, ..Policy::default() });
+    w.set_policy(Policy { host: WindowHost::Tauri, ..Policy::default() });
+    assert!(!w.host_status().await.fell_back, "a new choice is a new try");
+}
+
+/// A host the daemon asked to quit is not a failed start, however soon it ends.
+#[tokio::test]
+async fn a_quit_the_daemon_asked_for_is_no_failure() {
+    let d = tempfile::tempdir().unwrap();
+    let good = stand_in(d.path(), false);
+    let (w, mut rx) = window(d.path());
+    for _ in 0..3 {
+        *w.mode.lock().unwrap() = Mode::Full;
+        w.launch_tauri(&good, Mode::Full, "resume", "", false, None).await.unwrap();
+        w.close_browser().await;
+        gone(&w).await;
+    }
+    assert!(!w.host_status().await.fell_back);
+    assert!(toasts(&mut rx).is_empty());
+    assert_eq!(w.browser_launches.load(Ordering::SeqCst), 0);
+}
+
+/// What the screen reads: the setting, whether the program is installed, what hosts the window, the way back, the command.
+#[tokio::test]
+async fn the_status_names_the_setting_the_install_and_the_command() {
+    let d = tempfile::tempdir().unwrap();
+    let (w, _rx) = window(d.path());
+    let v = serde_json::to_value(w.host_status().await).unwrap();
+    assert_eq!(v["setting"], "tauri");
+    assert_eq!(v["using"], "none");
+    assert_eq!(v["fellBack"], false);
+    assert_eq!(v["build"], BUILD);
+    assert!(v["build"].as_str().unwrap().contains("cargo build --release --manifest-path window/Cargo.toml"));
+    assert!(v["notKnown"].as_str().unwrap().starts_with("Not known yet"));
+    assert!(v["installed"].is_boolean());
+    let browser = AppWindows::new(d.path(), 7878);
+    assert_eq!(serde_json::to_value(browser.host_status().await).unwrap()["setting"], "browser", "the browser is the default");
+    let host = stand_in(d.path(), false);
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    assert_eq!(w.host_status().await.using, "tauri");
+    w.close();
+}
+
+/// The installer links the host into `~/.local/bin`: the daemon finds it there when it is neither beside it nor on its PATH.
+#[test]
+fn the_host_is_found_in_the_local_bin_of_the_owner() {
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(super::super::tauri_host::find(None, |_| None, Some(home.path())), None);
+    std::fs::create_dir_all(home.path().join(".local/bin")).unwrap();
+    std::fs::write(home.path().join(".local/bin").join(BINARY), "").unwrap();
+    assert_eq!(super::super::tauri_host::find(None, |_| None, Some(home.path())), Some(home.path().join(".local/bin").join(BINARY)));
+}

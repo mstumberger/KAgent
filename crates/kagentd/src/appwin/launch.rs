@@ -22,10 +22,22 @@ impl AppWindows {
         match self.chosen_host() {
             super::tauri_host::Chosen::Tauri(bin) => {
                 let run = which("systemd-run");
-                return self.launch_tauri(&bin, mode, query, hash, scope::under_systemd(), run.as_deref()).await;
+                match self.launch_tauri(&bin, mode, query, hash, scope::under_systemd(), run.as_deref()).await {
+                    Ok(()) => return Ok(()),
+                    // A host that cannot even be started is an end too: the second one opens the browser (shell.md section 10.14).
+                    Err(e) => {
+                        if self.health.lock().unwrap().ended(std::time::Instant::now(), false) != super::fallback::Verdict::FallBack {
+                            return Err(e);
+                        }
+                        self.announce_fallback();
+                    }
+                }
             }
             super::tauri_host::Chosen::BrowserInstead => tracing::warn!("window: footprint.windowHost is tauri but kagent-window is not installed; the browser opens the window"),
             super::tauri_host::Chosen::Browser => {}
+        }
+        if self.test_browser_launch() {
+            return Err("a test starts no browser".into());
         }
         let Some(bin) = Self::browser() else {
             return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());

@@ -242,6 +242,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/memory/{name}/forget", post(crate::memory::http::forget))
         .route("/ui/report", post(crate::ui::http::report))
         .route("/ui/window", post(crate::ui::http::window))
+        .route("/ui/window-host", get(crate::appwin::host_switch::http::status))
+        .route("/ui/window-host/apply", post(crate::appwin::host_switch::http::apply))
         .route("/ui/frame", post(crate::ui::http::frame))
         .route("/ui/ready", post(crate::ui::http::ready))
         .route("/ui/ticket", post(crate::appwin::ticket::issue_route))

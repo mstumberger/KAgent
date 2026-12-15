@@ -18,10 +18,10 @@ fn the_browser_hosts_the_window_unless_the_setting_says_tauri_and_the_host_is_in
 fn the_host_is_found_next_to_the_daemon_first() {
     let d = tempfile::tempdir().unwrap();
     let path_one = PathBuf::from("/usr/bin/kagent-window");
-    assert_eq!(find(Some(d.path()), |_| Some(path_one.clone())), Some(path_one.clone()), "none beside the daemon: the PATH");
+    assert_eq!(find(Some(d.path()), |_| Some(path_one.clone()), None), Some(path_one.clone()), "none beside the daemon: the PATH");
     std::fs::write(d.path().join(BINARY), "").unwrap();
-    assert_eq!(find(Some(d.path()), |_| Some(path_one.clone())), Some(d.path().join(BINARY)));
-    assert_eq!(find(None, |_| None), None);
+    assert_eq!(find(Some(d.path()), |_| Some(path_one.clone()), None), Some(d.path().join(BINARY)));
+    assert_eq!(find(None, |_| None, None), None);
 }
 
 #[test]

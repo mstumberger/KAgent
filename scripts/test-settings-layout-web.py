@@ -11,7 +11,7 @@
 Screenshots go to /tmp/kagent-settings-layout-shots/ (removed at the end of a clean run). Run from the repo root with KAGENT_DIST set to a build of web/."""
 import asyncio, json, os, re, shutil, sys
 import picker_web_lib as lib
-from picker_web_lib import Env, calls, report
+from picker_web_lib import Env, calls, dd_open, dd_set, report
 
 SHOTS = "/tmp/kagent-settings-layout-shots"
 SIZES = [(2560, 1440), (1920, 1080), (1200, 820), (800, 600), (360, 640)]
@@ -248,6 +248,56 @@ async def footprint_card(env, results, theme):
     results[f"{theme}: footprint card: a switch saves at once"] = f'PUT footprint {{"windowKeepWarm": {want}}}' in lib.CALLS
 
 
+HOST = {"setting": "browser", "installed": False, "using": "browser", "fellBack": False, "notKnown": "Not known yet: how it looks on your screen.",
+        "build": "cargo build --release --manifest-path window/Cargo.toml && scripts/desktop-integrate.sh"}
+
+
+def host_calls(method, path, body):
+    if path == "/api/ui/window-host" and method == "GET":
+        return 200, dict(HOST)
+    if path == "/api/ui/window-host/apply" and method == "POST":
+        lib.CALLS.append("POST /api/ui/window-host/apply")
+        return 200, {"ok": True, "reopened": True, "status": dict(HOST)}
+    return None
+
+
+lib.ROUTES.append(host_calls)
+
+
+async def window_card(env, results, theme):
+    """shell.md 10.14: the choice, the sentence and the exact command when the program is not installed, what is not known, Switch now."""
+    page = env.page
+    await env.size(900, 700)
+    await open_(env, theme, hash="&view=settings&section=desktop")
+    await page.until("!!document.querySelector('[data-testid=window-not-installed]')", "the window card")
+    card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Window')"
+    trigger = f"{card}.querySelector('button.dd-trigger')"
+    # The mock keeps what the first theme saved (KAgent's own window), so the default is read in the first theme only.
+    shown = "Brave (as today)" if theme == "dark" else "KAgent's own window"
+    results[f"{theme}: window card: the choice shown is " + ("the default, Brave" if theme == "dark" else "the saved one")] = await page.js(f"{trigger}.textContent.trim() === {json.dumps(shown)}")
+    await dd_open(page, 'button[aria-label="Window host"]')
+    await page.until("document.querySelectorAll('.dd-list [role=option]').length === 2", "the two choices")
+    results[f"{theme}: window card: the choices are Brave (as today) and KAgent's own window"] = await page.js("[...document.querySelectorAll('.dd-list [role=option]')].map(o => o.textContent.trim()).join('|') === \"Brave (as today)|KAgent's own window\"")
+    await page.js("[...document.querySelectorAll('.dd-list [role=option]')].find(o => o.dataset.value === 'browser').click()")
+    await page.until("!document.querySelector('.dd-list')", "the list closed")
+    results[f"{theme}: window card: not installed says so with the exact command"] = await page.js(f"(t => t.includes('is not installed') && t.includes('{HOST['build']}'))({card}.querySelector('[data-testid=window-not-installed]').textContent)")
+    results[f"{theme}: window card: says what is not known yet"] = await page.js(f"{card}.textContent.includes('Not known yet')")
+    results[f"{theme}: window card: no way-back warning while it is not in force"] = await page.js("!document.querySelector('[data-testid=window-fell-back]')")
+    lib.CALLS.clear()
+    await dd_set(page, 'button[aria-label="Window host"]', "tauri")
+    await asyncio.sleep(0.5)
+    results[f"{theme}: window card: choosing KAgent's own window saves windowHost"] = 'PUT footprint {"windowHost": "tauri"}' in lib.CALLS
+    lib.CALLS.clear()
+    await page.js(f"[...{card}.querySelectorAll('button')].find(b => b.textContent === 'Switch now').click()")
+    await asyncio.sleep(0.5)
+    results[f"{theme}: window card: Switch now asks the daemon and says what happened"] = "POST /api/ui/window-host/apply" in lib.CALLS and await page.js(f"{card}.textContent.includes('opened again')")
+    HOST["fellBack"] = True
+    await open_(env, theme, hash="&view=settings&section=desktop")
+    await page.until("!!document.querySelector('[data-testid=window-fell-back]')", "the way-back warning")
+    results[f"{theme}: window card: the way back is said, and the choice is kept"] = await page.js("document.querySelector('[data-testid=window-fell-back]').textContent.includes('stopped twice')")
+    HOST["fellBack"] = False
+
+
 async def crash_stays(env, results, theme):
     """A settings page that crashes (an answer with a field missing) leaves the others working: the error goes when another page is opened."""
     page = env.page
@@ -279,7 +329,7 @@ async def main():
     only = [p for p in os.environ.get("KAGENT_LAYOUT_PARTS", "").split(",") if p]
     async with Env("kagent-slayout", SHOTS) as env:
         for theme in ("dark", "light"):
-            for part in (swap, warnings, bars, close_button, footprint_card, crash_stays, aligned, sweep):
+            for part in (swap, warnings, bars, close_button, footprint_card, window_card, crash_stays, aligned, sweep):
                 # KAGENT_LAYOUT_PARTS=warnings,bars runs some parts only (to show a check fails on an older build).
                 if only and part.__name__ not in only:
                     continue

@@ -22,7 +22,10 @@ impl AppWindows {
 
     /// The settings changed: a switch turned off or a shorter delay counts from the hide that already happened.
     pub fn set_policy(&self, policy: Policy) {
-        *self.policy.lock().unwrap() = policy;
+        // A new choice of host is a new try: the way back of shell.md section 10.14 ends.
+        if std::mem::replace(&mut *self.policy.lock().unwrap(), policy).host != policy.host {
+            self.health.lock().unwrap().reset();
+        }
         self.bump();
     }
 

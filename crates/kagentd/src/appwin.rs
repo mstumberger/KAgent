@@ -12,8 +12,10 @@ pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
+mod fallback;
 mod frameless;
 mod host_events;
+pub mod host_switch;
 pub(crate) mod maximize;
 pub(crate) mod ready;
 mod show;
@@ -130,6 +132,15 @@ pub struct AppWindows {
     fresh: std::sync::atomic::AtomicBool,
     /// This window as an `Arc`, for the reader of the host's output (set by `watch_host`).
     me: std::sync::OnceLock<std::sync::Weak<AppWindows>>,
+    /// How the Tauri host's starts went: two quick ends in a row put the way back in force (`fallback.rs`, shell.md section 10.14).
+    health: Mutex<fallback::Health>,
+    /// The host the daemon asked to quit last (its end is not a failure).
+    quit_gen: std::sync::atomic::AtomicU64,
+    /// Where the toast of the way back goes (`set_notices`).
+    notices: std::sync::OnceLock<tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>>,
+    /// Tests never start a browser: the launches that would have been made.
+    #[cfg(test)]
+    browser_launches: std::sync::atomic::AtomicU32,
 }
 
 fn ctx() -> ToolContext {
@@ -163,6 +174,11 @@ impl AppWindows {
             host_gen: std::sync::atomic::AtomicU64::new(0),
             fresh: std::sync::atomic::AtomicBool::new(false),
             me: std::sync::OnceLock::new(),
+            health: Mutex::new(fallback::Health::default()),
+            quit_gen: std::sync::atomic::AtomicU64::new(0),
+            notices: std::sync::OnceLock::new(),
+            #[cfg(test)]
+            browser_launches: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -384,7 +400,8 @@ impl AppWindows {
     }
 
     pub fn close(&self) {
-        // The Tauri host's input ends with it: a host whose input ends ends too.
+        // The Tauri host's input ends with it: a host whose input ends ends too. The daemon asked: not a failed start.
+        self.quit_gen.store(self.host_gen.load(std::sync::atomic::Ordering::SeqCst), std::sync::atomic::Ordering::SeqCst);
         if let Ok(mut host) = self.host_in.try_lock() {
             *host = None;
         }
