@@ -1779,3 +1779,27 @@ The owner's (KWin and Brave; nothing of it was run by the builder):
 3. Hide, then show at once while the old browser is still closing (a fast double click on the tray icon): one clean window opens, in its mode.
 4. Open a link with `target=_blank` from the window: the extra browser window (tabs, toolbar) keeps its own frame and is not moved.
 5. Stop the daemon while the window is held (kill it right after a show) and start it again: the adopted window is visible.
+
+## OH-1 to OH-3 Message discipline, relayed owner text, a write-set per task (workflows.md section 25)
+
+Automated (scripted model, no network): `tests/workflow/talk.rs` (the orchestrator's short "ok" to a question is an answer; the worker's
+"Ok, thanks!" and the orchestrator's thanks are refused and nothing grows; a repeat is refused; a third round trip on one task goes to
+the owner as a card and the orchestrator's message is refused with "decide yourself or ask the owner"; the owner's answer and a
+completed progress step start the count again; another conversation cannot write to the run's workers), `tests/workflow/relay.rs` (the
+worker reads `[owner said, verbatim]` with the owner's whole message, then `[from orchestrator]`; an edited, unknown, assistant's or
+other conversation's excerpt refuses the send; an answer relays the owner's words to a waiting worker; a relayed "yes, I approve" still
+raises the card of the worker's call and nothing runs before the click; a ruled project's text goes only to a worker whose models the rule
+allows), `tests/workflow/writeset.rs` (the file tool refuses a path outside `may_change`, a `..` out of the folder, a path that differs
+only in case and `.git`, each recorded; `[edit, test]` refuses `git commit` and `git push` in the shell and a commit made another way sends
+the task to the owner; a change outside the set on the diff sends the round back with a finding and the fixed round passes; an
+overlapping plan of a `parallel: 2` workflow is repaired before approval and a dependency removes the overlap; a plan without write-sets
+or with `commit` is refused; `implement-review` and a stored task without the fields behave as before), unit tests of `talk.rs`,
+`relay.rs`, `writeset.rs` (globs, `**`, case, symlinks inside, outside and dangling, `..`, the shell's git words) and `writeset_check.rs`;
+`scripts/test-runs-web.py` (the write-set line under a task, with its refused writes).
+
+The owner's (not run by the builder; a real model):
+1. Start `plan-implement-review` from a conversation with a small job. In the approval card each task has its `may_change`.
+2. While a worker runs, tell the chat "tell the worker: use tabs, not spaces". The worker's transcript shows `[owner said, verbatim]` with
+   your exact sentence.
+3. Ask the chat to thank the worker: the answer says the message was not sent.
+4. Ask a worker (through its brief) to edit a file outside its set: the refusal shows in its transcript and the Plan tab counts it.

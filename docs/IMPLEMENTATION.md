@@ -5541,3 +5541,29 @@ Three items, one commit each (the first two with their spec first).
   `scripts/test-context-web.py` 37/37 (dark and light, mocked API).
 - **Not verified:** a real provider's cached counts (the fixtures are from documentation), the real look in the owner's window,
   the behaviour of `core` declaring over a long coding session with the new hint.
+
+### Orchestration hardening OH-1 to OH-3 (2026-12-15)
+
+- **Built** (`workflows.md` section 25, branch `v003/263-orchestration-hardening`): OH-1 message discipline (`workflow/talk.rs`: an
+  acknowledgement or a repeat in `ask` and the new Brain tool `workflow_message` is refused and stored nowhere; 2 round trips per task
+  without a change, then a worker's question goes to the owner and the orchestrator's message is refused); OH-2 relayed owner text
+  (`workflow/relay.rs`: `owner_ref` on `workflow_message` and `workflow_answer`, the worker reads `[owner said, verbatim]` with the whole
+  owner message); OH-3 a write-set per task (`workflow/writeset.rs`, `writeset_check.rs`, `agent/children/write_guard.rs`: `may_change`
+  and `actions` in the plan, `write_set: required` and `commit: true` on the implementer step, the guard of `write_file`/`write`/
+  `edit_file`/`shell`, the diff check before a round is accepted, the overlap check at plan time, the line on the Plan tab).
+- **Decisions**: the round-trip cap is 2 and `commit` stays a definition switch (owner). Session messages have no id a model sees, so
+  `owner_ref` is an exact excerpt (12 to 2000 characters, white space folded) of one owner message of the calling conversation, and the
+  whole message is relayed; edited, unknown, ambiguous, another conversation's, an import's, a captured page's or a quoted history's text
+  refuses the send. The relay follows the content rule of routes.md 12.11 with the worker's recorded scope (none: project only). A repeat
+  is the same word sequence in order without politeness words, so a correction never is one; "no", "do it", "fine" are decisions, not
+  acknowledgements (review). Every question of a task counts as the worker's segment, also one that went to the owner; the owner's answer
+  or comment, a new state, round or completed step resets the count. Write-set patterns are relative, case-sensitive, `*`/`?` in one
+  component, `**` any depth, a plain path covers what is under it; `..`, absolute paths, `[...]`, `.git` and `.kagent` are refused; symlinks
+  are resolved component by component, dangling ones included. Two wildcard components at one place count as overlapping. A commit the
+  task may not make sends it to the owner at once. The shipped `plan-implement-review` has `write_set: required`; older definitions and
+  stored runs behave as before.
+- **Counts**: `kagent-core` lib 715 -> 726, workflow suite 189 -> 205 (talk 4, relay 6, writeset 6), all binaries of `kagent-core` and
+  `kagentd` 3516 passed, 0 failed (kagentd 2324, 3 ignored); `tsc -b` clean; `scripts/test-runs-web.py` 311/311 on a fresh `web/dist`.
+- **Not verified**: a real model (quoting `owner_ref` exactly, planning write-sets, obeying the message rule), the real `write_file` and
+  `shell` (the tests use stand-ins with those names), a coding agent as implementer (only the diff check covers it), the report line for a
+  project without git (not built).
