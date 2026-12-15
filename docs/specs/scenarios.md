@@ -1344,6 +1344,19 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 17. **[auto]** T3 (`shell.md` section 10.13): `cargo test -p kagentd appwin::` and `cargo test --manifest-path window/Cargo.toml`: the host's lines (a switch with a veil, a host just started gets none), `places::fit` (a place seen is kept, a monitor gone, a size too large), the host's output read by the daemon (ranges, a line of 20 KB and 10 MB without a newline, the rate, a place of the other mode dropped, a maximized one not kept), a killed host replaced, the window manager's close as a hide, `closing::page_needed` (voice, a waiting card).
 18. **[real, a virtual display only]** T3: `KAGENT_DIST=web/dist python3 scripts/test-window-x11.py` (after `cargo build -p kagentd` and `CARGO_TARGET_DIR=target cargo build --manifest-path window/Cargo.toml`): the real host started by a real daemon (`windowHost` tauri) under `xvfb-run` and a compositing `kwin_x11`: ten switches with a frame check and times, the same host process, no title bar, the traits of each mode, a move and a resize kept in `window.json` per mode, the host ending after a hide and a new one at the stored place, a place on a monitor that is gone and a size over the screen made visible, a killed host and a new one, and a hide during a voice session against a fake Gemini (same host, same connection, frames still going up, the host ending only after the session). Done 2026-12-15 by the agent: 37/37.
 19. The owner, on his screen, with `windowHost` set to `tauri`: switch the widget and the main window from the page and from the tray 20 times (no frame of the old layout in the new size, no flash, no title bar); hide during a voice session and show again (the session went on); close with Alt+F4 (the window hides); move the window to another monitor, unplug it, show (it is visible); kill the host (`kill -9`) and open again from the tray.
+20. **[auto]** T4 (`shell.md` section 10.14): `appwin/host_switch_tests.rs` (the way back: a stand-in host that exits at once, twice, opens the browser
+    in the wanted mode with ONE toast and the setting unchanged; a quit the daemon asked for is no failure; a new choice or "Switch now" ends it; the status
+    for the screen; the host found in `~/.local/bin`; two switches never run at once), `appwin/fallback.rs` (the count with an injected clock),
+    `appwin/ready_tests.rs` (a stale ready of the other layout does not open the gate), `crates/kagentd/tests/no_token_address.rs` (no file outside tests and
+    specs opens an address with `#token=`; the Plasma widget's Open posts to `/api/ui/window`), `scripts/test-launchers.sh` (the installer links the program, writes the
+    entry and the icon; `--uninstall` removes them and nothing else; with no program nothing is installed; a temporary `HOME` only), `scripts/test-settings-layout-web.py`
+    (the Window card: the two choices, the sentence and the exact command when not installed, what is not known, "Switch now", the way back said).
+21. **[real, a virtual display only]** T4, the switch race: `python3 scripts/test-window-x11.py` (39 checks) now also does 48 switches, 36 of them 100 to 200 ms after
+    each other (`scripts/window_rapid_lib.py`): the host of T3 gave 7 bad frames in 276 (and 2 in 285 in the calm switches); the fix gave 0 in five of six runs.
+22. The owner, with the program built (`docs/WINDOW.md`): `scripts/desktop-integrate.sh` (the menu entry "KAgent window" appears), choose "KAgent's own window" in
+    Settings -> Desktop and apps -> Window, press Switch now; then the checklist of `docs/WINDOW.md` section 4. Kill the program twice at once
+    (`pkill kagent-window` right after each start): the Brave window opens, one toast, the choice stays. The Plasma widget's Open (needs a Plasma session: not run
+    by the builder) shows the window.
 
 ## R5 Growth limits, model keep-alive and battery (footprint.md section 7)
 
