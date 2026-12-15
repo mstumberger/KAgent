@@ -76,7 +76,8 @@ aside.sidebar.drawer {
 .sb-search svg {
   position: absolute;
   left: 20px;
-  top: 50%;
+  /* The middle of the field (36 px), not of the block: the Archived filter stands under the field. */
+  top: 18px;
   transform: translateY(-50%);
   color: var(--dim);
   pointer-events: none;

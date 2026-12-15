@@ -768,6 +768,9 @@ def routes_route(method, path, body):
             creds[:] = [c for c in creds if c["name"] != urllib.parse.unquote(m.group(2))]
             return 200, {"credentials": creds}
         return 200, {"credentials": creds}
+    if path.split("?")[0] == "/api/usage/spend" and method == "GET":
+        # Nothing was spent (spend.md): the card of Settings -> Usage.
+        return 200, {"currency": "EUR", "caps": {"askPerRequest": "", "perConversationPerDay": "", "perDay": ""}, "today": 0, "days": [], "conversations": []}
     if path == "/api/usage/report" and method == "GET":
         q = urllib.parse.parse_qs(urllib.parse.urlparse(PATHQ["v"]).query)
         lo, hi = q.get("from", [""])[0], q.get("to", [""])[0]
@@ -1173,7 +1176,7 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"providers": providers})
         if path == "/api/projects" and method == "GET":
             added = CFG.get("added")
-            return self.send(200, {"roots": ["/home/me/code"], "projects": PROJECTS, **({"added": added} if added is not None else {})})
+            return self.send(200, {"roots": ["/home/me/code"], "projects": PROJECTS, "available": [p for p in PROJECTS if not any(a["path"] == p["path"] for a in added or [])], **({"added": added} if added is not None else {})})
         mh = re.fullmatch(r"/api/projects/([^/]+)", path)
         if mh and method == "PATCH":
             # The registry's hide route (sidebar.md section 12.1): `reset(added=[...])` holds the entries.
@@ -1186,6 +1189,11 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, entry)
         if path == "/api/sessions" and method == "GET":
             return self.send(200, {"sessions": list(SESSIONS.values())})
+        mctx = re.fullmatch(r"/api/sessions/([^/]+)/context", path)
+        if mctx and method == "GET":
+            # What the last request of a conversation carried (context.md section 2): none was made yet.
+            return self.send(200, {"sessionId": mctx.group(1), "model": "", "window": 0, "compactAt": 0, "used": 0, "measured": False, "parts": [], "tools": 0, "messages": 0,
+                                   "last": None, "total": {"requests": 0, "input": 0, "cached": 0, "written": 0, "output": 0, "reasoning": 0, "costUsd": None}, "at": "2026-12-15T17:00:00Z"})
         if path == "/api/sessions" and method == "POST":
             CALLS.append(f"POST {path} {json.dumps(body)}")
             extra = {k: v for k, v in (body or {}).items() if k in ("model", "reasoningLevel")}

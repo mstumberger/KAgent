@@ -5,6 +5,8 @@ import { logUi } from "../diag";
 
 interface Props {
   name: string;
+  /** What the view shows inside (a settings page, a ticket): a crash is forgotten when it changes, so one broken page does not stop the others. */
+  resetKey?: string | null;
   children: ReactNode;
 }
 
@@ -13,6 +15,10 @@ export default class ErrorBoundary extends Component<Props, { error: Error | nul
 
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+
+  componentDidUpdate(prev: Props) {
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null });
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
