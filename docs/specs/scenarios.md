@@ -1803,3 +1803,23 @@ The owner's (not run by the builder; a real model):
    your exact sentence.
 3. Ask the chat to thank the worker: the answer says the message was not sent.
 4. Ask a worker (through its brief) to edit a file outside its set: the refusal shows in its transcript and the Plan tab counts it.
+
+## S-factory-1 A ticket that is ready (factory.md section 3)
+
+Automated (`tickets/tests_kind.rs`, `tests_conv.rs`, `context.rs`):
+1. **[auto]** `tickets add` with kind `project` and no project or no done-when is refused with one question per missing item (the project question lists
+   the registry's names) and nothing is stored: no file, no event, no key used.
+2. **[auto]** A ready one (project by name, ignoring case, and done-when) is made `todo` in that project; a `note` needs only a title; a call with a project
+   or done-when and no kind is a `project` ticket, not a note.
+3. **[auto]** An unknown project name is a question; a name two folders share is a question that lists both; a `self` ticket for any project but `KAgent` is refused.
+4. **[auto]** A call with `ready` or `context` is refused and nothing changes; a body of `POST` or `PUT` with them is 400; the tool cannot change a kind.
+5. **[auto]** A file written before kinds loads, its tickets are `ready` and can be changed and moved, and a save writes no `kind` for them; the window,
+   the capture, the bots' desk and the run sync make tickets with no kind and are never refused.
+6. **[auto]** The context is the owner's last words (at most 12 lines and 2000 characters), verbatim, marked speech or typed, redacted, `untrusted: true`;
+   a note of the daemon, tool output and a trailing assistant line are not copied; a one-word fragment is kept.
+7. **[auto]** An answer that is not part of an owner's message is refused (a paraphrase, the assistant's line, a note of the daemon); a good one is a note `by: owner`.
+8. **[auto]** A conversation of a project with a rule is not copied into a ticket of another project; the result says so.
+
+The owner's (nothing of it was run by the builder): with a real model, ask in chat "add a ticket to fix the overlay" and see the refusal turn into
+the questions (the asking itself is part 2).
+
