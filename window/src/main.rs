@@ -5,11 +5,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod capability;
+mod places;
 mod policy;
 mod protocol;
 mod webkit;
 
 use std::io::{BufRead, Read, Write};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::SeqCst};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use gtk::prelude::WidgetExt;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -17,6 +23,71 @@ use policy::{NewWindow, Origin};
 use protocol::{Command, Geom, Mode};
 
 const LABEL: &str = "main";
+
+/// The mode the window is in now (0 widget, 1 main window), and whether it is see-through for a switch (shell.md section 10.13).
+static MODE: AtomicU8 = AtomicU8::new(0);
+static VEIL: AtomicBool = AtomicBool::new(false);
+/// No place is reported before this moment: the moves and resizes a mode change causes are not the owner's.
+static QUIET_UNTIL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+/// After the last move or resize this long without another, the place is reported (so a drag is one line, not hundreds).
+const SETTLE: Duration = Duration::from_millis(300);
+const QUIET: Duration = Duration::from_millis(700);
+
+fn set_mode(m: Mode) {
+    MODE.store(if m == Mode::Full { 1 } else { 0 }, SeqCst);
+}
+
+fn current_mode() -> Mode {
+    if MODE.load(SeqCst) == 1 { Mode::Full } else { Mode::Compact }
+}
+
+/// See-through or not, and deaf to the pointer while it is: a window that is kept mapped (so its page paints and says it is ready)
+/// but must not be seen yet. Hiding it would stop the page's frames.
+fn veil(w: &tauri::WebviewWindow, on: bool) {
+    VEIL.store(on, SeqCst);
+    if let Ok(g) = w.gtk_window() {
+        g.set_opacity(if on { 0.0 } else { 1.0 });
+        // The pointer shape can be set only once the window has a GDK window (it has not before its first `show`).
+        if g.window().is_none() {
+            return;
+        }
+    }
+    let _ = w.set_ignore_cursor_events(on);
+}
+
+/// The monitors' usable areas, the primary one first.
+fn monitors(w: &tauri::WebviewWindow) -> Vec<places::Rect> {
+    let rect = |m: &tauri::window::Monitor| {
+        let a = m.work_area();
+        Geom { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height }
+    };
+    let mut all: Vec<places::Rect> = w.available_monitors().unwrap_or_default().iter().map(rect).collect();
+    if let Some(p) = w.primary_monitor().ok().flatten().map(|m| rect(&m)) {
+        all.retain(|r| *r != p);
+        all.insert(0, p);
+    }
+    all
+}
+
+/// Put the window where `place` says (made visible by `places::fit`), or at the mode's default spot.
+fn place_window(w: &tauri::WebviewWindow, mode: Mode, place: Option<Geom>) {
+    let t = protocol::traits(mode);
+    let _ = w.set_min_size(Some(tauri::LogicalSize::new(t.min.0 as f64, t.min.1 as f64)));
+    let mons = monitors(w);
+    let g = match place {
+        Some(g) => Some(places::fit(g, &mons, t.min)),
+        None => mons.first().map(|a| places::default_place(mode, *a)),
+    };
+    match g {
+        Some(g) => {
+            let _ = w.set_size(tauri::PhysicalSize::new(g.w, g.h));
+            let _ = w.set_position(tauri::PhysicalPosition::new(g.x, g.y));
+        }
+        None => {
+            let _ = w.set_size(tauri::LogicalSize::new(t.size.0 as f64, t.size.1 as f64));
+        }
+    }
+}
 
 /// One line to the daemon (standard output). Never an address: it may hold the ticket.
 pub(crate) fn event(v: &serde_json::Value) {
@@ -58,7 +129,7 @@ fn main() {
             app.add_capability(capability.as_str())?;
             let t = protocol::traits(mode);
             // The first page is empty: the media settings and the permission handler are in place before the daemon's page loads.
-            let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External("about:blank".parse()?))
+            let b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External("about:blank".parse()?))
                 .title("KAgent")
                 .inner_size(t.size.0 as f64, t.size.1 as f64)
                 .min_inner_size(t.min.0 as f64, t.min.1 as f64)
@@ -78,10 +149,14 @@ fn main() {
                     }
                     tauri::webview::NewWindowResponse::Deny
                 });
-            if let Some(g) = place {
-                b = b.position(g.x as f64, g.y as f64).inner_size(g.w as f64, g.h as f64);
-            }
             let win = b.build()?;
+            set_mode(mode);
+            place_window(&win, mode, place);
+            // Mapped, but see-through until the page says it painted (the daemon then sends `show`): an unmapped WebKit window
+            // draws nothing and runs no frames, so its page could never say it (shell.md section 10.13).
+            veil(&win, true);
+            win.show()?;
+            veil(&win, true);
             let page = url.clone();
             win.with_webview(move |pw| {
                 let wv = pw.inner();
@@ -89,20 +164,57 @@ fn main() {
                 webkit2gtk::WebViewExt::load_uri(&wv, &page);
             })?;
             let handle = app.handle().clone();
+            let (tx, rx) = mpsc::channel::<()>();
+            let reporter = handle.clone();
+            std::thread::spawn(move || report_places(reporter, rx));
+            *CHANGED.lock().unwrap() = Some(tx);
             std::thread::spawn(move || read_commands(handle));
             event(&serde_json::json!({"ev": "opened"}));
             Ok(())
         })
-        .on_window_event(|window, ev| {
+        .on_window_event(|window, ev| match ev {
             // The window manager's close (Alt+F4) hides the window: the daemon owns its life.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
                 event(&serde_json::json!({"ev": "closeRequested"}));
             }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                if let Some(tx) = CHANGED.lock().unwrap().as_ref() {
+                    let _ = tx.send(());
+                }
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| fail(&format!("tauri: {e}")));
+}
+
+/// Told by every move and resize of the window.
+static CHANGED: std::sync::Mutex<Option<mpsc::Sender<()>>> = std::sync::Mutex::new(None);
+
+/// Report where the window is once it has been still for `SETTLE`, never while it is see-through, hidden or just switched.
+fn report_places(app: tauri::AppHandle, rx: mpsc::Receiver<()>) {
+    loop {
+        if rx.recv().is_err() {
+            return;
+        }
+        loop {
+            match rx.recv_timeout(SETTLE) {
+                Ok(()) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        let Some(w) = app.get_webview_window(LABEL) else { continue };
+        let quiet = QUIET_UNTIL.lock().unwrap().is_some_and(|t| Instant::now() < t);
+        if VEIL.load(SeqCst) || quiet || !w.is_visible().unwrap_or(false) {
+            continue;
+        }
+        if let (Ok(p), Ok(s), Ok(max)) = (w.outer_position(), w.outer_size(), w.is_maximized()) {
+            event(&protocol::place_event(current_mode(), Geom { x: p.x, y: p.y, w: s.width, h: s.height }, max));
+        }
+    }
 }
 
 /// The rest of standard input. The end of it (the daemon is gone) ends the host.
@@ -133,26 +245,29 @@ fn apply(app: &tauri::AppHandle, c: Command) {
     match c {
         Command::Show => {
             let _ = w.show();
+            veil(&w, false);
             let _ = w.set_focus();
         }
         Command::Hide => {
             let _ = w.hide();
         }
-        Command::Mode { mode, place } => {
+        Command::Mode { mode, place, veil: switch } => {
+            // A switch of a shown window: see-through first, so no frame of the old layout is seen in the new size. A window that was
+            // hidden is mapped (see-through) so its page can paint the new layout and say so.
+            if switch {
+                veil(&w, true);
+                let _ = w.show();
+            }
+            *QUIET_UNTIL.lock().unwrap() = Some(Instant::now() + QUIET);
             let t = protocol::traits(mode);
             let _ = w.set_always_on_top(t.on_top);
             let _ = w.set_skip_taskbar(t.skip_taskbar);
             let _ = w.set_visible_on_all_workspaces(t.all_workspaces);
-            let _ = w.set_min_size(Some(tauri::LogicalSize::new(t.min.0 as f64, t.min.1 as f64)));
-            match place {
-                Some(g) => {
-                    let _ = w.set_size(tauri::LogicalSize::new(g.w as f64, g.h as f64));
-                    let _ = w.set_position(tauri::LogicalPosition::new(g.x as f64, g.y as f64));
-                }
-                None => {
-                    let _ = w.set_size(tauri::LogicalSize::new(t.size.0 as f64, t.size.1 as f64));
-                }
+            if mode != current_mode() {
+                let _ = w.unmaximize();
             }
+            set_mode(mode);
+            place_window(&w, mode, place);
         }
         Command::Open { .. } | Command::Quit => {}
     }

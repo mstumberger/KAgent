@@ -1493,6 +1493,7 @@ name = "kagent-window"
 version = "0.1.0"
 dependencies = [
  "glib",
+ "gtk",
  "serde",
  "serde_json",
  "tauri",

@@ -13,6 +13,7 @@ pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
 mod frameless;
+mod host_events;
 pub(crate) mod maximize;
 pub(crate) mod ready;
 mod show;
@@ -123,6 +124,12 @@ pub struct AppWindows {
     keeper: Mutex<Option<kagent_core::tools::apps::LoadedScript>>,
     /// The standard input of the Tauri host while it runs (`tauri_host.rs`); `None` for the browser's window.
     host_in: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    /// Which host the reader of the host's output belongs to (it counts up at every start; `host_events.rs`).
+    host_gen: std::sync::atomic::AtomicU64,
+    /// The host was just started with its mode and place in the first line: the first `apply` has nothing to add.
+    fresh: std::sync::atomic::AtomicBool,
+    /// This window as an `Arc`, for the reader of the host's output (set by `watch_host`).
+    me: std::sync::OnceLock<std::sync::Weak<AppWindows>>,
 }
 
 fn ctx() -> ToolContext {
@@ -153,6 +160,9 @@ impl AppWindows {
             closing: tokio::sync::watch::channel(false).0,
             keeper: Mutex::new(None),
             host_in: tokio::sync::Mutex::new(None),
+            host_gen: std::sync::atomic::AtomicU64::new(0),
+            fresh: std::sync::atomic::AtomicBool::new(false),
+            me: std::sync::OnceLock::new(),
         }
     }
 
