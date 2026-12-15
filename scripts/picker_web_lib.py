@@ -553,6 +553,28 @@ def tickets_route(method, path, body):
         if body.get("action") == "accept":
             t["notes"].append({"at": "2026-11-28T10:00:00Z", "by": "owner", "text": f"Aligned with {mark['source']}: {mark['what']}."})
         return 200, t
+    # The desk of a ticket (factory.md section 5): CFG["ticket_desk"] maps a key to its view; Plan, Go, Ask for changes and Drop change it.
+    m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/desk(?:/(plan|go|changes|drop))?", path)
+    if m:
+        view = CFG.setdefault("ticket_desk", {}).get(m.group(1))
+        if view is None:
+            return err(404, f"no ticket {m.group(1)}")
+        if method == "GET" and not m.group(2):
+            CALLS.append(f"GET {path}")
+            return 200, view
+        if method != "POST" or not m.group(2):
+            return err(400, "no such route")
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        act = m.group(2)
+        if act == "go":
+            if body.get("planHash") != view.get("planHash") or view.get("stale"):
+                return 409, {"error": {"code": "stale", "message": "the ticket or the plan changed after you read it: read it again"}}
+            view.update(phase="building", buildRun="run_b1", canGo=False, canPlan=False, reason="")
+        elif act in ("plan", "changes"):
+            view.update(phase="planning", round=view["round"] + 1, canGo=False, canPlan=False, reason="", stale=False)
+        elif act == "drop":
+            view.update(phase="dropped", canGo=False, canPlan=False, reason="Dropped at the desk.")
+        return 200, view
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/related", path)
     if m and method == "GET":
         CALLS.append(f"GET {path}")

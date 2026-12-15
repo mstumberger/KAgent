@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tickets (tickets.md section 6): the sidebar entry, the list, the board, Mine now, the filters, quick add, the detail pane.
+"""Tickets (tickets.md section 6): the sidebar entry, the list, the board, Mine now, the filters, quick add, the detail pane, and the
+desk's plan with Plan, Go, Ask for changes and Drop (factory.md section 5.9) in dark and light at 1200x820 and 360x740.
 
 The mock and the page driver are picker_web_lib.py (its tickets routes). Dark and light at 1200x820, and 700x500 for the narrow
 layout; screenshots go to /tmp/kagent-v003-tickets-shots/. Run from the repo root with KAGENT_DIST set to a build of web/
@@ -252,6 +253,103 @@ async def narrow(env, results, theme):
     await page.shot(f"board-narrow-{theme}")
 
 
+PLAN = "## Plan\n1. Add `tests/parser.rs` with **three** cases.\n2. Run `cargo test parser`.\n\n<img src=x onerror=\"window.__owned=1\"><script>window.__owned=2</script>\n\n- risk: none"
+
+
+def desk_views():
+    """Fresh views each time: the mock changes them on Plan, Go, Ask for changes and Drop."""
+    base = {"round": 1, "reason": "", "planRun": "s1", "buildRun": None, "security": False, "securityPaths": [], "plan": None, "planHash": None, "stale": False, "autoPlan": True, "canPlan": False, "canGo": False, "planBlocked": None}
+    return {
+        "KA-7": dict(base, key="KA-7", kind="project", phase="planned", plan=PLAN, planHash="h7", canGo=True, canPlan=True),
+        "KA-8": dict(base, key="KA-8", kind="machine", phase="waiting", round=0, planRun=None, reason="A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started.", planBlocked="A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started."),
+        "KA-9": dict(base, key="KA-9", kind="self", phase="planned", plan="Change `crates/kagentd/src/agent_api/door.rs`.", planHash="h9", stale=True, canPlan=True, security=True, securityPaths=["crates/kagentd/src/agent_api/door.rs"]),
+        "KA-10": dict(base, key="KA-10", kind="project", phase="failed", reason="The plan run stopped: Claude Code's usage limit is reached (usage limit reached: resets at 5pm).", canPlan=True),
+    }
+
+
+DESK_TICKETS = [
+    ticket("KA-7", "Add a parser test", "in_review", kind="project", ready=True, doneWhen=["cargo test parser passes"]),
+    ticket("KA-8", "Clean the journal", "todo", project=None, kind="machine", ready=True, doneWhen=["the journal is under 1 GB"]),
+    ticket("KA-9", "Tighten the agent door", "in_review", kind="self", ready=True, labels=["self", "security"], doneWhen=["the walk passes"]),
+    ticket("KA-10", "Speed up the list", "todo", kind="project", ready=True, doneWhen=["the list draws in 16 ms"]),
+    ticket("KA-11", "Buy milk", "todo", kind="note", ready=True),
+]
+
+
+async def desk(env, results, theme, w, h):
+    """The desk's block in the pane: the plan as safe markdown, Go with the hash, Ask for changes, Drop, Plan, and what waits."""
+    page = env.page
+    t = f"{theme} {w}x{h} desk"
+    await env.size(w, h)
+    cfg = dict(CFG, tickets=DESK_TICKETS, ticket_desk=desk_views())
+    await env.open(theme, hash=HASH, **cfg)
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-7]')", "the rows")
+    await page.js("document.querySelector('.tk-item[data-key=KA-7]').click()")
+    await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan")
+    block = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {phase: d.querySelector('.tk-phase').textContent, h2: d.querySelector('.tk-plan h4')?.textContent ?? '', items: d.querySelectorAll('.tk-plan li').length, code: [...d.querySelectorAll('.tk-plan code')].map(c => c.textContent), buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent)}; })()")
+    results[f"{t}: the plan is shown as markdown (a heading, a list, code) with the phase"] = block["phase"] == "Plan ready" and block["h2"] == "Plan" and block["items"] >= 3 and "tests/parser.rs" in block["code"]
+    results[f"{t}: a planned ticket offers Go, Ask for changes and Drop, not Plan"] = block["buttons"] == ["Go", "Ask for changes", "Drop"]
+    safe = await page.js("(() => { const p = document.querySelector('.tk-plan'); return {img: !!p.querySelector('img'), script: !!p.querySelector('script'), owned: window.__owned ?? 0, text: p.textContent.includes('onerror')}; })()")
+    results[f"{t}: raw HTML in the plan is text, never an element, and nothing of it ran"] = safe == {"img": False, "script": False, "owned": 0, "text": True}
+    box = await page.js("(() => { const d = document.querySelector('.tk-desk').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.left >= a.left - 1 && d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    results[f"{t}: the block fits the pane and the page does not scroll sideways"] = box
+    await page.shot(f"desk-planned-{theme}-{w}")
+    # Ask for changes: a text and Send.
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Ask for changes').click()")
+    await page.until("!!document.querySelector('.tk-desk-ask textarea')", "the changes field")
+    await page.js("""(() => { const a = document.querySelector('.tk-desk-ask textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(a, 'use the parser module'); a.dispatchEvent(new Event('input', {bubbles: true})); })()""")
+    await page.shot(f"desk-ask-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-desk-ask button')].find(b => b.textContent === 'Send').click()")
+    await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Planning'", "a new round")
+    results[f"{t}: Ask for changes posts his words and the block says Planning"] = 'POST /api/tickets/KA-7/desk/changes {"text": "use the parser module"}' in calls() and await page.js("document.querySelector('.tk-desk .tk-by').textContent") == "round 2"
+    # Go on a fresh plan: the hash the page shows is sent.
+    await env.open(theme, hash=HASH, **dict(cfg, ticket_desk=desk_views()))
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-7]')", "the rows again")
+    await page.js("document.querySelector('.tk-item[data-key=KA-7]').click()")
+    await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan again")
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go').click()")
+    await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Building'", "the build")
+    results[f"{t}: Go posts the hash of the plan it shows and the block links the build run"] = 'POST /api/tickets/KA-7/desk/go {"planHash": "h7"}' in calls() and await page.js("document.querySelector('.tk-desk a.tk-desk-link').getAttribute('href')") == "/runs/run_b1"
+    results[f"{t}: while it builds there is no Go and no Drop"] = await page.js("[...document.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent).join()") == ""
+    await page.shot(f"desk-building-{theme}-{w}")
+    # A stale plan of a security ticket: no Go, Plan again, the security mark and why.
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-9]')", "the list")
+    await page.js("document.querySelector('.tk-item[data-key=KA-9]').click()")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-9' && !!document.querySelector('.tk-desk .tk-plan')", "the stale plan")
+    st = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {sec: d.querySelector('.tk-sec')?.textContent, stale: d.textContent.includes('The ticket changed after this plan was made'), go: [...d.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go')?.disabled, plan: [...d.querySelectorAll('.tk-desk-actions button')].some(b => b.textContent === 'Plan')}; })()")
+    results[f"{t}: a stale plan has Go disabled, offers Plan, and a security ticket is marked"] = st == {"sec": "security", "stale": True, "go": True, "plan": True}
+    await page.shot(f"desk-stale-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Plan').click()")
+    await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Planning'", "planning again")
+    results[f"{t}: Plan posts the plan route"] = "POST /api/tickets/KA-9/desk/plan {}" in calls()
+    # A failed run says why and offers Plan; Drop asks first.
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-10]')", "the list")
+    await page.js("document.querySelector('.tk-item[data-key=KA-10]').click()")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-10' && document.querySelector('.tk-desk .tk-phase')?.textContent === 'No plan'", "the failed plan")
+    f = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {reason: d.querySelector('.tk-desk-reason').textContent, buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent)}; })()")
+    results[f"{t}: a limited run says why and offers Plan and Drop"] = "usage limit is reached" in f["reason"] and f["buttons"] == ["Plan", "Drop"]
+    await page.shot(f"desk-failed-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Drop').click()")
+    await page.until("[...document.querySelectorAll('.tk-desk-actions button')].some(b => b.textContent === 'Cancel')", "the confirm")
+    results[f"{t}: Drop asks first and sends nothing yet"] = not any("KA-10/desk/drop" in c for c in calls())
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button.danger')].find(b => b.textContent === 'Drop').click()")
+    await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Dropped'", "dropped")
+    results[f"{t}: Drop posts the drop route"] = "POST /api/tickets/KA-10/desk/drop {}" in calls()
+    # A machine ticket waits and says so; a note has no block.
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-8]')", "the list")
+    await page.js("document.querySelector('.tk-item[data-key=KA-8]').click()")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-8' && document.querySelector('.tk-desk .tk-phase')?.textContent === 'Waiting'", "the waiting block")
+    m = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {reason: d.querySelector('.tk-desk-reason').textContent, buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent)}; })()")
+    results[f"{t}: a machine ticket says it waits, with no Plan or Go"] = m["reason"].startswith("A ticket for this computer is planned by a later feature") and "Plan" not in m["buttons"] and "Go" not in m["buttons"]
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.js("[...document.querySelectorAll('.tk-section[data-state=todo] .tk-item')].find(r => r.dataset.key === 'KA-11')?.click()")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-11'", "the note")
+    results[f"{t}: a note has no plan block"] = not await page.js("!!document.querySelector('.tk-desk')")
+
+
 async def main():
     results = {}
     async with Env("kagent-tickets", "/tmp/kagent-v003-tickets-shots") as env:
@@ -259,8 +357,10 @@ async def main():
             await checks(env, results, theme)
             await aligning(env, results, theme)
             await narrow(env, results, theme)
+            for w, h in ((1200, 820), (360, 740)):
+                await desk(env, results, theme, w, h)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
-        errors = [e for e in env.page.errors if not ("/api/tickets" in e and "status of 400" in e)]
+        errors = [e for e in env.page.errors if not ("/api/tickets" in e and ("status of 400" in e or "status of 409" in e))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])
