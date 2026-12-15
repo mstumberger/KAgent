@@ -323,6 +323,7 @@ async fn run() -> anyhow::Result<()> {
         .unwrap_or_default();
     let net = net::Net::new(router_cfg, &paths.config, &paths.data, alerts.clone());
     net.set_blocking(net::guard::settings::blocking(&settings));
+    net.set_detect(net::guard::settings::detect(&settings));
     for t in net::tools::all(net.clone()) {
         registry.register(t);
     }

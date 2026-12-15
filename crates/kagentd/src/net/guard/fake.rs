@@ -64,6 +64,8 @@ fn fixtures() -> HashMap<String, Value> {
         ("/ip/route".to_string(), json!([{".id": "*3", "dst-address": "0.0.0.0/0", "gateway": "198.51.100.1", "immediate-gw": "198.51.100.1%ether1"}, {".id": "*4", "dst-address": "192.0.2.0/24", "gateway": "bridge"}])),
         ("/ip/dns".to_string(), json!({"servers": "203.0.113.53", "dynamic-servers": "203.0.113.54", "allow-remote-requests": "true"})),
         ("/ip/dns/cache".to_string(), json!([])),
+        ("/ip/firewall/raw".to_string(), json!([])),
+        ("/ip/firewall/filter".to_string(), json!([])),
         ("/ip/arp".to_string(), json!([])),
         ("/ip/dhcp-server/lease".to_string(), json!([])),
         ("/log".to_string(), json!([])),
