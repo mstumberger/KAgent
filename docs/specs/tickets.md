@@ -269,3 +269,11 @@ per missing item (section 5 above is amended: `project` in the input is now a na
 From voice (factory flow part 3, `factory.md` section 4.1): the live model's `tickets add` of a kind other than `note` and `update` of a
 ticket whose kind is not `note` are refused with a result that names `hand_off`; the daemon's interview makes those tickets. A brain turn
 from voice keeps `tickets` (the check of this section is its interview).
+
+## 14. The desk: a plan on the ticket and the owner's go (factory flow part 4, `factory.md` section 5)
+
+A ready ticket of kind `project` or `self` is planned by Claude Code (`claude-plan`) with the ticket as its brief; the plan comes back to the
+ticket (a note `by: agent`, the plan's file, a `conversation` link to the plan run, state `in_review`) and never as a turn of a chat model.
+The owner reads it in the detail pane and clicks Go, asks for changes or drops it (`/api/tickets/:key/desk/*`, `api.md` section 12). Go
+starts the workflow `implement-review-ticket` with the ticket's key; when that run is done the ticket is `in_review`, not `done`. The tool
+`tickets` has no go: a call with `action: go` is `not_done` ("only the owner says go, in the window"). A ticket of kind `machine` waits.
