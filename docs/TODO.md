@@ -481,3 +481,19 @@ Spec: `specs/fork.md`. The description and the decisions for the owner are in
   Built: on `v003/253-fork` (`session/fork.rs`, `kagentd/src/fork_api.rs`, `web/src/components/fork/`, `scripts/test-fork-web.py`). Not verified: a fork of a conversation with a live voice session.
 - [x] FK-2 Edit a sent message and continue from it (an edit forks, the old conversation is kept).
   Built: on `v003/253-fork`, the same files; the old conversation is renamed "(before edit)". Not verified: a real model's answer after the edit.
+
+## Factory flow (`specs/factory.md`; plan `plans/factory-flow.md`, local)
+
+From a spoken wish to finished work, as a line: intake, desk, build, return, learn. One branch and one PR per part.
+
+- [x] 1 Tickets that are ready: `kind` (note, project, machine, self), `project` by name, a computed `ready`, an unready ticket refused with one question per missing item and nothing stored, `context` attached by the daemon (redacted, untrusted), the owner's answers kept verbatim.
+  Built: on `v0.0.3` (`tickets.md` section 13). Not verified: with a real model and a real voice session (the interview that asks the questions is part 2); a real `projects.json`.
+- [ ] 2 The interview in chat and in the Tickets view ("needs N answers").
+- [ ] 3 `hand_off` and the voice tool set without the orchestration tools (hide and enforce; the recorded session `cf7e90a7` replayed).
+- [ ] 4 The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow; 4b the team (roster, assignee per task, the reviewer is another worker).
+- [ ] 5 The outcome message and the return to voice, toast and "while you were away" (needs part 0, the facts file on injecting context into a live session).
+- [ ] 6 `scripts/gate.sh` and the engine running it (fails on a planted `#[allow]`).
+- [ ] 7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).
+- [ ] 8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word).
+- [ ] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
+

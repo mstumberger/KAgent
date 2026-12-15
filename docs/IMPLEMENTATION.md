@@ -5567,3 +5567,17 @@ Three items, one commit each (the first two with their spec first).
 - **Not verified**: a real model (quoting `owner_ref` exactly, planning write-sets, obeying the message rule), the real `write_file` and
   `shell` (the tests use stand-ins with those names), a coding agent as implementer (only the diff check covers it), the report line for a
   project without git (not built).
+
+### The factory flow, part 1: a ticket that is ready (2026-12-15; `specs/factory.md`, `tickets.md` section 13; plan `plans/factory-flow.md`, local)
+
+- Tickets got `kind` (note, project, machine, self; absent means a legacy ticket), a computed `ready` and a `context` the daemon attaches. The tool `tickets add`
+  takes `kind`, `project` (a registry name) and `answers`; a call that is not ready is refused with one question per missing item and nothing is stored
+  (`TicketError::NotReady`, API 400 `not_ready`). Code: `tickets/{kind,resolve,conversation,context,tool_add,tool_conv}.rs`.
+- Decisions: (1) a ticket with no kind is never judged: old files, the window, the API without a kind, the capture, the bots' desk and the run sync keep working,
+  and no file is rewritten by a start. (2) The tool's missing kind is `note`, or `project` when it names a project or done-when lines. (3) `self` only for the registry name `KAgent`,
+  the kind of an existing ticket only changes by the owner. (4) `machine` needs no project. (5) `ready` does not need `context`. (6) An unready ticket may rest in
+  backlog, done or dropped, and is refused only on its way to todo, in progress or in review. (7) Answers are checked against the owner's stored messages, so a model cannot
+  put words in his mouth; a conversation that cannot be read refuses them. (8) A conversation under a project rule is not copied into a ticket of another project.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3505 passed, 0 failed (18 new: 9 in `tests_kind.rs`, 5 in `tests_conv.rs`, 4 in `context.rs`).
+- **Not verified:** a real model asking the questions (part 2), a real voice session, the owner's real `projects.json`.
+
