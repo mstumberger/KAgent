@@ -49,7 +49,7 @@ def window_calls(method, path, body):
 
 lib.ROUTES.append(window_calls)
 
-VIEWS = ["Voice", "Tasks", "Tickets", "Time", "Runs", "Alerts", "Changes", "Security", "System", "Settings"]
+VIEWS = ["Voice", "Tasks", "Tickets", "Time", "Runs", "Alerts", "Changes", "Security", "Network", "System", "Settings"]
 HEADINGS = "[...document.querySelectorAll('.sb-list .sb-section .sb-section-name')].map(e => e.textContent)"
 LABELS = "[...document.querySelectorAll('.sb-list .sb-head')].map(h => h.querySelector('.sb-section-name').textContent)"
 ROWS = "[...document.querySelectorAll('.sb-list .sb-item .sb-title')].map(e => e.textContent)"
@@ -113,7 +113,7 @@ async def main():
             results[f"{t}: it never gets narrower than 240 px or wider than half the window"] = await page.js(PANE % "for (let i = 0; i < 6; i++) key('ArrowLeft'); const low = w(); for (let i = 0; i < 40; i++) key('ArrowRight'); const high = w(); return low === 240 && high === 600;")
             results[f"{t}: a double click puts the usual width back and forgets the kept one"] = await page.js(PANE % "h.dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); return w() === 240 && !('sidebar' in JSON.parse(localStorage.getItem('kagent.panes')));")
             names = await page.js("[...document.querySelectorAll('.sb-nav .sb-nav-item')].map(b => b.textContent.replace(/\\d+$/, '').trim())")
-            results[f"{t}: the ten views are listed (Tickets, Time and Runs joined in v0.0.3) in order"] = names == VIEWS
+            results[f"{t}: the eleven views are listed (Tickets, Time and Runs joined in v0.0.3, Network in N4) in order"] = names == VIEWS
             results[f"{t}: the badge of Alerts says 3"] = await page.js("document.querySelector('.sb-nav .sb-badge').textContent === '3' && document.querySelector('.sb-nav .sb-badge').closest('button').textContent.startsWith('Alerts')")
             results[f"{t}: the sessions are in sections: Pinned, a folder each, This machine"] = await page.js(LABELS) == ["Pinned", "KAgent", "other", "This machine"]
             results[f"{t}: a pinned session is not repeated under its folder"] = await page.js(section_of("Fix the Wi-Fi driver")) == "Pinned" and await page.js(f"{ROWS}.filter(x => x === 'Fix the Wi-Fi driver').length") == 1
@@ -138,7 +138,7 @@ async def main():
             await page.click(".sb-switch button:nth-child(2)")
             await page.click("#sidebar-toggle")
             results[f"{t}: the toggle gives the rail (48 px, icons alone)"] = await page.js("(() => { const a = document.querySelector('aside.sidebar'); return a.classList.contains('rail') && Math.round(a.getBoundingClientRect().width) === 48 && !document.querySelector('.sb-list') && !document.querySelector('.sb-search') && document.querySelector('#sidebar-toggle').getAttribute('aria-expanded') === 'false'; })()")
-            results[f"{t}: in the rail every control has a label, the views by title"] = await page.js("[...document.querySelectorAll('aside.sidebar button')].every(b => b.getAttribute('aria-label') || b.title)") and await page.js("[...document.querySelectorAll('.sb-nav-item')].map(b => b.title).join() === 'Voice,Tasks,Tickets,Time,Runs,Alerts,Changes,Security,System,Settings'")
+            results[f"{t}: in the rail every control has a label, the views by title"] = await page.js("[...document.querySelectorAll('aside.sidebar button')].every(b => b.getAttribute('aria-label') || b.title)") and await page.js("[...document.querySelectorAll('.sb-nav-item')].map(b => b.title).join() === 'Voice,Tasks,Tickets,Time,Runs,Alerts,Changes,Security,Network,System,Settings'")
             await page.shot(f"rail-{theme}")
             stored = json.loads(await page.js("localStorage.getItem('kagent.sidebar')"))
             results[f"{t}: the state is stored under kagent.sidebar"] = stored == {"view": "recent", "collapsed": True, "closed": [KA]}
@@ -458,7 +458,7 @@ async def main():
             await page.shot(f"widget-{theme}")
             await page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
             await page.until("!!document.querySelector('.sheet')", "the sessions sheet")
-            results[f"{t}: the sheet Sessions has New session, the search, the switch, the list and the ten views"] = await page.js("(() => { const d = document.querySelector('.sheet'); return d.getAttribute('aria-label') === 'Sessions' && !!d.querySelector('.sb-new') && !!d.querySelector('input[type=search]') && d.querySelectorAll('.sb-switch button').length === 2 && d.querySelectorAll('.sb-item').length >= 6 && d.querySelectorAll('.sb-nav-item').length === 10; })()")
+            results[f"{t}: the sheet Sessions has New session, the search, the switch, the list and the eleven views"] = await page.js("(() => { const d = document.querySelector('.sheet'); return d.getAttribute('aria-label') === 'Sessions' && !!d.querySelector('.sb-new') && !!d.querySelector('input[type=search]') && d.querySelectorAll('.sb-switch button').length === 2 && d.querySelectorAll('.sb-item').length >= 6 && d.querySelectorAll('.sb-nav-item').length === 10; })()")
             await asyncio.sleep(0.3)
             await page.shot(f"widget-sheet-{theme}")
             await open_menu("Why is the fan loud")
