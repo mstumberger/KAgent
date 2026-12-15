@@ -4,6 +4,7 @@
 //! invisible, and goes nowhere but the daemon's origin (`policy.rs`). The page gets no Tauri command.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod capability;
 mod policy;
 mod protocol;
 mod webkit;
@@ -48,10 +49,13 @@ fn main() {
     };
     // A debug build may use WebKit's fake microphone (the checks without hardware); a release build never does.
     let mock_capture = cfg!(debug_assertions) && std::env::var_os("KAGENT_WINDOW_MOCK_CAPTURE").is_some();
+    let capability = capability::page(&origin);
     let nav_origin = origin.clone();
     let new_origin = origin.clone();
     tauri::Builder::default()
         .setup(move |app| {
+            // The page's five window commands, for the daemon's origin only (capability.rs).
+            app.add_capability(capability.as_str())?;
             let t = protocol::traits(mode);
             // The first page is empty: the media settings and the permission handler are in place before the daemon's page loads.
             let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External("about:blank".parse()?))

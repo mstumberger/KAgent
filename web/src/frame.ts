@@ -3,6 +3,7 @@
 // daemon follows the real pointer (browser screen coordinates do not match X11 on multi-monitor setups).
 import type React from "react";
 import { api } from "./api";
+import { hostDrag, hostResize, isTauriHost } from "./host";
 
 export const isAppWindow = () => new URLSearchParams(location.search).has("app");
 
@@ -31,11 +32,17 @@ function daemonDrag(e: React.PointerEvent<HTMLElement>, kind: string) {
 const DOUBLE_MS = 400;
 let lastDown = -Infinity;
 
-/** onPointerDown for the widget's top and the main window's bar. */
-export function startDrag(e: React.PointerEvent<HTMLElement>) {
+/** onPointerDown for the widget's top and the main window's bar. With the Tauri host the window manager moves the window (the host's
+ *  start_dragging) and the second press of a double click calls `onDouble` (the bar maximizes), as the drag would swallow the dblclick. */
+export function startDrag(e: React.PointerEvent<HTMLElement>, onDouble?: () => void) {
   if (!isAppWindow() || e.button !== 0 || interactive(e.target)) return;
   const second = e.timeStamp - lastDown < DOUBLE_MS;
   lastDown = e.timeStamp;
+  if (isTauriHost()) {
+    if (second || e.detail > 1) onDouble?.();
+    else hostDrag();
+    return;
+  }
   if (second || e.detail > 1) return;
   daemonDrag(e, "move");
 }
@@ -45,6 +52,7 @@ export function startResize(e: React.PointerEvent<HTMLElement>, edge = "se") {
   if (!isAppWindow() || e.button !== 0) return;
   e.preventDefault();
   e.stopPropagation();
-  daemonDrag(e, `resize:${edge}` as "resize");
+  if (isTauriHost()) hostResize(edge);
+  else daemonDrag(e, `resize:${edge}` as "resize");
 }
 

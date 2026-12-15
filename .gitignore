@@ -8,3 +8,4 @@ plans/
 /extension/dist
 /extension/tests/dist
 /window/gen
+/window/target
