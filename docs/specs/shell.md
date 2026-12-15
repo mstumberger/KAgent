@@ -618,9 +618,10 @@ devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the 
   T3 reads the geometry and the close.
 
 **Security (named as such).** Every decision is a pure function of `window/src/policy.rs`, tested:
-- The window shows only the daemon's origin `http://127.0.0.1:<port>`, taken from the address of the `open` line. A navigation to
-  any other origin (another port, `localhost`, `https`, `file:`, `data:`, `javascript:`, `blob:`) is refused; `about:blank`, the
-  empty first page, is allowed.
+- The window shows only the daemon's origin `http://127.0.0.1:<port>`, taken from the address of the `open` line. A navigation of
+  the window or of a frame to any other origin (another port, `localhost`, `https`, `file:`, `data:`, `javascript:`, a `blob:` of
+  another origin) is refused. Allowed besides the origin: `about:blank` (the empty first page) and `about:srcdoc` (the frames of the
+  inline widgets, `widgets.md`); a `blob:` address of the daemon's origin is that origin (the page's downloads).
 - No second window: `window.open` and `target=_blank` are refused. An `http` or `https` link that is not the daemon's (and has no
   user or password in it) is handed to the system browser with `xdg-open <link>` (the link as one argument).
 - Permissions: the microphone (`getUserMedia` with audio and no video) is allowed while the page is on the daemon's origin; every
