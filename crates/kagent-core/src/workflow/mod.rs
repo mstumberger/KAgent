@@ -39,6 +39,8 @@ mod store;
 mod task;
 pub mod talk;
 pub mod relay;
+pub mod writeset;
+pub mod writeset_check;
 pub mod usage;
 mod worker;
 pub mod worktree;

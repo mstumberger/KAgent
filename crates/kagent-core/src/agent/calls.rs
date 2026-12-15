@@ -165,6 +165,10 @@ impl Agent {
         if let Some(reason) = self.child_refusal(session_id, &call.name, &assessment) {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, format!("not executed: {reason}"), started, assessment.summary, origin);
         }
+        // A workflow worker writes only inside its task's write-set and actions (workflows.md section 25.6).
+        if let Some(reason) = self.write_refusal(session_id, &call.name, &call.input, assessment.read_only) {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, format!("not executed: {reason}"), started, assessment.summary, origin);
+        }
         let _ = self.events.send(AgentEvent::ToolCallStarted {
             session_id: session_id.into(),
             turn_id: turn_id.into(),

@@ -401,6 +401,18 @@ pub struct Task {
     /// The round trips of the orchestrator and this task's worker since its last change (workflows.md section 25.3).
     #[serde(default, skip_serializing_if = "super::talk::Talk::is_empty")]
     pub talk: super::talk::Talk,
+    /// The paths the task may change, relative to its folder (workflows.md section 25.6); `None`: not limited (as before OH-3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_change: Option<Vec<String>>,
+    /// What its worker may do; `None` with a write-set: `[edit, test]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<super::writeset::Action>>,
+    /// Writes outside the write-set or the actions that were refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub write_refusals: Vec<super::writeset::WriteRefusal>,
+    /// The shared folder when the task's first round started, for the diff check (section 25.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<super::writeset_check::Baseline>,
 }
 
 impl Task {
@@ -440,7 +452,16 @@ impl Task {
             class_fixed: false,
             parked: Default::default(),
             talk: Default::default(),
+            may_change: None,
+            actions: None,
+            write_refusals: Vec::new(),
+            baseline: None,
         }
+    }
+
+    /// The write-set and the actions of a task that has one (workflows.md section 25.6).
+    pub fn write_set(&self) -> Option<(&[String], Vec<super::writeset::Action>)> {
+        self.may_change.as_deref().map(|p| (p, self.actions.clone().unwrap_or_else(super::writeset::default_actions)))
     }
 
     /// The `should` findings of every round: they are listed in the run's report.

@@ -77,20 +77,23 @@ impl Engine {
     /// The planner makes the plan; a malformed one is sent back once (workflows.md section 3.2).
     async fn plan_phase(self: &Arc<Self>, id: &str, cancel: &CancellationToken) -> Result<(), Stop> {
         let run = self.get(id).ok_or_else(|| Stop::Failed("the run is gone".into()))?;
-        let fresh = prompts::planner(&run.goal, &run.project, run.feedback.as_deref(), run.definition.has_classes());
+        let sets = run.definition.write_sets();
+        let fresh = prompts::planner(&run.goal, &run.project, run.feedback.as_deref(), run.definition.has_classes(), sets);
+        // The plan's own rules, then the write-sets against the definition (workflows.md section 25.6): one list of problems.
+        let checked = |text: &str| super::plan::parse(text).and_then(|mut p| super::writeset_check::plan_problems(&run.definition, &mut p).map(|_| p));
         let resume = run.planner_session.clone().zip(run.feedback.as_deref().map(prompts::rejected));
         let what = format!("Plan: {}", run.title);
         let out = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: fresh.clone(), resume }, 0, cancel).await?;
-        let plan = match super::plan::parse(&out.text) {
+        let plan = match checked(&out.text) {
             Ok(p) => p,
             Err(problems) => {
-                let retry = prompts::plan_retry(&problems);
+                let retry = prompts::plan_retry(&problems, sets);
                 // The repair pass is one request held to the plan's schema (no tools) where the provider can, and quotes the parser's error.
-                self.agent.constrain_child(&out.session, Some(super::plan::schema()));
+                self.agent.constrain_child(&out.session, Some(super::plan::schema_for(sets)));
                 let again = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)) }, 0, cancel).await;
                 self.agent.constrain_child(&out.session, None);
                 let again = again?;
-                super::plan::parse(&again.text).map_err(|p| Stop::Failed(format!("the planner did not return a valid plan: {}", p.lines().next().unwrap_or_default())))?
+                checked(&again.text).map_err(|p| Stop::Failed(format!("the planner did not return a valid plan: {}", p.lines().next().unwrap_or_default())))?
             }
         };
         if let Err(e) = self.store.save_plan(id, &plan) {

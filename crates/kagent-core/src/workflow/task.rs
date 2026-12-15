@@ -144,8 +144,15 @@ impl Engine {
             last.filter(|_| task.state == TaskState::Changes).map(|s| (s, prompts::findings_back(task.round, &findings)))
         };
         let what = format!("Implement {}: {}", task.id, task.title);
+        // HEAD and, in a shared folder, the baseline of a task with a write-set (workflows.md section 25.6).
+        let head = self.round_start(run, task).await;
         let out = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh, resume }, task.round, cancel).await?;
         let round = task.round;
+        // The diff check before the round is accepted: a shell command can write too. Nothing is committed or checked then.
+        let outside = self.outside(run, &task.id, head.as_deref()).await;
+        if !outside.is_empty() {
+            return self.refuse_round(run, task, round, out.text, outside, cancel);
+        }
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
         self.commit_round(run, task, round).await?;
         // Which branches its work would not merge cleanly with: facts for the reviewer and the owner (workflows.md section 20).
@@ -168,6 +175,43 @@ impl Engine {
         }
         if self.get(&run.id).and_then(|r| r.task(&task.id).map(|t| t.state)) == Some(TaskState::NeedsOwner) {
             self.needs_owner(&run.id, &format!("task {}: a required check still fails after {limit} rounds: keep going, accept it or drop it", task.id));
+        }
+        Ok(())
+    }
+
+    /// A round that changed what its write-set does not cover: recorded, and sent back as a failing check would be; a commit the task
+    /// may not make goes to the owner at once (the worker cannot undo it within its actions).
+    fn refuse_round(&self, run: &Run, task: &Task, round: u32, report: String, outside: super::writeset_check::Outside, cancel: &CancellationToken) -> Result<(), Stop> {
+        let findings: Vec<Finding> = outside
+            .paths
+            .iter()
+            .map(|p| Finding { severity: super::model::Severity::Must, file: p.clone(), line: 0, what: format!("{p} is outside may_change"), why: "undo the change, or keep it out and report it as a proposal".into() })
+            .collect();
+        for p in &outside.paths {
+            self.record_refusal(&run.id, &task.id, "diff", "", p, &format!("{p} is outside may_change: the round was not accepted"));
+        }
+        if let Some((from, to)) = &outside.committed {
+            self.record_refusal(&run.id, &task.id, "diff", "", "", &format!("the worker committed ({} to {}): this task's actions do not include commit", &from[..from.len().min(12)], &to[..to.len().min(12)]));
+        }
+        let limit = run.definition.max_rounds() + task.extra_rounds;
+        let committed = outside.committed.is_some();
+        let applied = self.set_task(&run.id, &task.id, cancel, |t| {
+            t.rounds.push(Round { round, report, verdict: Some(Verdict::Changes), findings, checks: Vec::new() });
+            t.after_limit = false;
+            t.resume_line = None;
+            if committed || t.round >= limit {
+                t.state = TaskState::NeedsOwner;
+            } else {
+                t.round += 1;
+                t.state = TaskState::Changes;
+            }
+        });
+        if !applied {
+            return Err(Stop::Interrupted);
+        }
+        if self.get(&run.id).and_then(|r| r.task(&task.id).map(|t| t.state)) == Some(TaskState::NeedsOwner) {
+            let why = if committed { "its worker committed, which the task's actions do not allow" } else { "it still changes files outside its write-set" };
+            self.needs_owner(&run.id, &format!("task {}: {why}: keep going, accept it or drop it", task.id));
         }
         Ok(())
     }
