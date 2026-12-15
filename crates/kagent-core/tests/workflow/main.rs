@@ -29,6 +29,7 @@ mod worktree;
 mod tools;
 mod talk;
 mod team;
+mod team_join;
 mod team_rig;
 mod relay;
 mod writeset;

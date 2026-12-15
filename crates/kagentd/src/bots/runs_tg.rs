@@ -50,7 +50,7 @@ pub enum RunAction {
 fn mark(state: TaskState) -> &'static str {
     match state {
         TaskState::Done => "[x]",
-        TaskState::Implementing | TaskState::InReview | TaskState::Changes => "[~]",
+        TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::Joining => "[~]",
         TaskState::NeedsOwner => "[?]",
         TaskState::Parked => "[z]",
         TaskState::Failed | TaskState::Blocked => "[!]",
@@ -66,6 +66,7 @@ fn task_note(t: &TaskView) -> String {
         TaskState::Changes => format!("  -  changes, round {}", t.round.max(1)),
         TaskState::NeedsOwner => "  -  needs you".to_string(),
         TaskState::Parked => "  -  parked for a usage limit".to_string(),
+        TaskState::Joining => "  -  joining the run's branch".to_string(),
         TaskState::Failed => format!("  -  failed{}", if t.error.is_empty() { String::new() } else { format!(": {}", truncate_str(&t.error, 80)) }),
         TaskState::Blocked => "  -  blocked".to_string(),
         TaskState::Dropped => "  -  dropped".to_string(),

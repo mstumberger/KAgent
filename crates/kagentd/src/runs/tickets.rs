@@ -17,7 +17,7 @@ pub fn task_state(state: TaskState) -> State {
     match state {
         TaskState::Waiting | TaskState::Blocked => State::Todo,
         TaskState::Implementing | TaskState::Changes | TaskState::Parked => State::InProgress,
-        TaskState::InReview | TaskState::NeedsOwner => State::InReview,
+        TaskState::InReview | TaskState::Joining | TaskState::NeedsOwner => State::InReview,
         TaskState::Done => State::Done,
         TaskState::Dropped => State::Dropped,
         TaskState::Failed | TaskState::Stopped => State::Backlog,

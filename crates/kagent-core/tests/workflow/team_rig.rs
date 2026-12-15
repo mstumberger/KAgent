@@ -1,8 +1,6 @@
 //! The rig of the team's tests (workflows.md section 26): a fake launcher with two programs (`claude`, `codex`) that write files in the
 //! folder each job is given and answer what the test scripted, per profile; a temporary repository. No real coding tool is started.
 
-#![allow(dead_code)]
-
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
