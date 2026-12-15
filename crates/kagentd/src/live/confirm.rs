@@ -231,6 +231,11 @@ impl VoiceConfirm {
         }
     }
 
+    /// A question waits for the owner's answer (an outcome is held back meanwhile, factory.md section 6.4).
+    pub fn asking(&self) -> bool {
+        self.pending.lock().unwrap().as_ref().is_some_and(|p| p.answer.is_none())
+    }
+
     /// The summary of the open question, while it waits for an answer.
     #[cfg(test)]
     pub fn waiting(&self) -> Option<String> {

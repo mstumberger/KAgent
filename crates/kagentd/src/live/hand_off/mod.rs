@@ -3,12 +3,15 @@
 
 pub mod fields;
 pub mod interview;
+pub mod subject;
 pub mod words;
 
 #[cfg(test)]
 mod session_cf7e90a7;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_subject;
 
 use std::sync::Arc;
 
@@ -44,7 +47,12 @@ pub(super) fn spawn(st: Arc<AppState>, session: String, c: FunctionCall, id: Str
         let words = c.args.get("words").and_then(Value::as_str).unwrap_or("").to_string();
         let redact = st.agent.services().and_then(|s| s.redact.read().unwrap().clone());
         let redact = move |t: &str| redact.as_ref().map_or_else(|| t.to_string(), |f| f(t));
-        let reply = global().hand_off(&st.tickets, &session, &words, &move || heard.text(), &redact, interview::WAIT).await;
+        // The outcome told last comes first: his "go", "later" or question is about that ticket (factory.md section 6.6).
+        let said = heard.clone();
+        let reply = match subject::global().resolve(&st.desk, &st.tickets, &session, &words, &move || said.text(), interview::WAIT).await {
+            Some(r) => r,
+            None => global().hand_off(&st.tickets, &session, &words, &move || heard.text(), &redact, interview::WAIT).await,
+        };
         calls.finish(&id);
         let result = reply.json();
         // The call stays in the conversation, as every call of the live model.
@@ -57,4 +65,27 @@ pub(super) fn spawn(st: Arc<AppState>, session: String, c: FunctionCall, id: Str
         let _ = out.send(json!({"type": "tool", "callId": id, "name": HAND_OFF, "state": if failed { "denied" } else { "ok" }}));
         let _ = tool_tx.send(protocol::tool_response(&[(&c.id, HAND_OFF, result)]));
     });
+}
+
+/// The owner said something in the live session: an interview question and an outcome may be answered now.
+pub fn heard(session: &str) {
+    global().heard(session);
+    subject::global().heard(session);
+}
+
+/// The live model called `hand_off` in this turn.
+pub fn called(session: &str) {
+    global().called(session);
+    subject::global().called(session);
+}
+
+/// A live turn ended: the interview's sentence to say once when the owner changed the subject (section 4.6).
+pub fn turn_end(session: &str) -> Option<String> {
+    subject::global().turn_end(session);
+    global().turn_end(session)
+}
+
+/// A question of the interview or an outcome waits for the owner's answer.
+pub fn waits(session: &str) -> bool {
+    global().open(session) || subject::global().waits(session)
 }
