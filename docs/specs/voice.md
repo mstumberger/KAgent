@@ -109,6 +109,8 @@ replies.
   answer these (it takes `clientContent` until `turnComplete` is true, and this
   initial history does not trigger a model call); the live model gets real
   conversation turns instead of 8 cut lines.
+  A note of the daemon (the time, recalled memories) is never one of them: it is not the
+  owner's words, and its memories were chosen for the chat model under that model's rules.
 - Context message (`turnComplete: false`), with `voice.context` on: after the history
   on a first connection, and again after every roll (a reconnect with a handle):
 

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use kagent_core::protocol::{Message, Role};
+use kagent_core::protocol::Message;
 use kagent_core::todo::TodoStatus;
 
 use super::protocol;
@@ -176,7 +176,7 @@ pub async fn opening(st: &AppState, session: &str, first: bool, context: bool) -
 
 /// The words of the last user messages: what the conversation is about.
 fn about(messages: &[Message]) -> String {
-    messages.iter().rev().filter(|m| m.role == Role::User && !m.content.trim().is_empty()).take(QUERY_MESSAGES).map(|m| cut(m.content.trim(), QUERY_CHARS)).collect::<Vec<_>>().join(" ")
+    messages.iter().rev().filter(|m| m.is_user_turn() && !m.content.trim().is_empty()).take(QUERY_MESSAGES).map(|m| cut(m.content.trim(), QUERY_CHARS)).collect::<Vec<_>>().join(" ")
 }
 
 /// The custom vocabulary (voice.md section 5), most important first: the persona

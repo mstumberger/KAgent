@@ -687,7 +687,7 @@ async def main():
             "routed: a call the server cancelled gets its reply as [SAY]": [t for m in state["recv"] if is_say(m) for t in client_content([m])] == [f"[SAY] {SPOKEN}"]
                 and "k6" not in answers and state["recv"][-1]["clientContent"]["turnComplete"] is True,
             # check 6: the brain turn wrote every turn: the words once, the answer once, nothing of what was read aloud.
-            "routed: the transcript is not stored twice": len(stored) == 13
+            "routed: the transcript is not stored twice": len([m for m in stored if m[2] != "note"]) == 13  # without the notes of the daemon
                 and sum(1 for role, c, _, _ in stored if role == "user" and c == "what is my cpu temperature") == 1
                 and sum(1 for role, c, _, _ in stored if role == "assistant" and c == FIXED) == 4  # k1, k4, k7, k6
                 and not any(c == SPOKEN for _, c, _, _ in stored),
