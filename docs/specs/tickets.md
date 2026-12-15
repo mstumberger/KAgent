@@ -266,3 +266,6 @@ kind other than `note` that is not ready is refused with 400 `not_ready` and not
 (the owner's own words, checked against the conversation and kept as notes `by: owner`); `update` takes `answers`; a refusal lists one question
 per missing item (section 5 above is amended: `project` in the input is now a name, and it is still not accepted on `update`).
 
+From voice (factory flow part 3, `factory.md` section 4.1): the live model's `tickets add` of a kind other than `note` and `update` of a
+ticket whose kind is not `note` are refused with a result that names `hand_off`; the daemon's interview makes those tickets. A brain turn
+from voice keeps `tickets` (the check of this section is its interview).
