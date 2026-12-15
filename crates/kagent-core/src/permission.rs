@@ -262,6 +262,7 @@ impl PermissionEngine {
 
 mod origin;
 pub use origin::{Origin, AGENT_SUMMARY_PREFIX};
+pub mod voice_work;
 
 /// The confinement of a destructive call to its conversation's project folder, the extra
 /// allowance of full control (full-control.md section 2.1).

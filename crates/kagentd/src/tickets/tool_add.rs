@@ -10,7 +10,7 @@ use super::{By, Create, Tickets, TicketError};
 
 /// The kind a call means: the one it names, else `project` when it names a project or done-when lines (work cannot hide as a note by
 /// leaving the kind out), else `note`.
-fn kind_of(i: &Input) -> Kind {
+pub(super) fn kind_of(i: &Input) -> Kind {
     i.kind.unwrap_or(if i.project.as_deref().is_some_and(|p| !p.trim().is_empty()) || i.done_when.as_ref().is_some_and(|d| d.iter().any(|l| !l.trim().is_empty())) { Kind::Project } else { Kind::Note })
 }
 
