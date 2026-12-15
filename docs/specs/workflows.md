@@ -1859,15 +1859,18 @@ the worker's questions (`questions` of that task), in time order. A refused mess
 
 Checked in `ask` (the worker) and `workflow_message` (the orchestrator), before anything is stored or sent:
 
-- **Acknowledgement only**: after lower case and without punctuation, every word is one of a fixed list (`ok`, `okay`, `thanks`, `thank`,
-  `you`, `got`, `it`, `noted`, `understood`, `will`, `do`, `sure`, `great`, `perfect`, `fine`, `cool`, `roger`, `ack`, `received`, `sounds`,
-  `good`, `alright`, `cheers`, `np`, `no`, `problem`, `welcome`). Refused: "not sent: an acknowledgement carries nothing the other side
-  would act on; send a message only when it changes what the recipient does".
-- **A repeat**: the same words as one of the last 5 messages of the pair (lower case, words only), or a word-set overlap of 90 % or more
-  with at least 4 words. Refused: "not sent: this repeats a message already delivered on task T".
+- **Acknowledgement only**: after lower case and without punctuation, every word is one of a fixed list (`ok`, `okay`, `k`, `thanks`,
+  `thank`, `thx`, `ty`, `you`, `noted`, `understood`, `great`, `perfect`, `cool`, `roger`, `ack`, `acknowledged`, `received`, `alright`,
+  `cheers`, `np`) or one of the pairs `got it`, `will do`, `sounds good`, `no problem` (no words at all, an emoji, counts too). "no",
+  "do it" and "fine, do it" are decisions and are sent. Refused: "not sent: an acknowledgement carries nothing the other side would act
+  on; send a message only when it changes what the recipient does".
+- **A repeat**: the same word sequence, in order, as one of the last 5 messages of the pair, after lower case and once politeness and
+  acknowledgement words (`ok`, `okay`, `thanks`, `thank`, `you`, `please`, `great`, `perfect`, `cool`, `alright`, `cheers`, `again`) are
+  taken out. A correction is never one: another order ("sqlite not postgres" after "postgres not sqlite"), another number, a name or a
+  path, or an added negation changes the sequence. Refused: "not sent: this repeats a message already delivered on task T".
 - An **answer** to a question (`workflow_answer`, the owner's answer) is never refused for being short: "ok" can be the answer to a yes
   or no question. It is checked for the cap below only as the second half of a round trip it belongs to.
-- No model is asked: length, a word list and the last 5 messages.
+- No model is asked: a word list and the last 5 messages.
 
 ### 25.3 Round trips per task (OH-1)
 
@@ -1875,7 +1878,7 @@ A **segment** is one or more messages in the same direction. Two segments are on
 decision; 4 segments) on one task with no state change in between:
 
 - a worker's `ask` that would start a new segment is **not sent to the orchestrator**: it goes to the owner as an escalated question
-  (the card and the notice of 4.2) and the worker's result says so ("this goes to the owner: you and the orchestrator went back and
+  (the card and the notice of 4.2; it still counts as the worker's segment) and the worker's result says so ("this goes to the owner: you and the orchestrator went back and
   forth twice on T without a change"). A question is sent to the orchestrator only when there is room for its answer too (the 3rd
   segment at most); the answer to a question that was sent is never refused by the cap.
 - a `workflow_message` that would start a 5th segment is refused: "not sent: two round trips on task T without a change: decide
@@ -1906,7 +1909,9 @@ When the owner decided something in the orchestrator's conversation and the orch
   conversation and relays the **whole** message it is in (never only the excerpt: "do not delete the cache" must not become "delete the
   cache").
 - **The owner's messages** are the stored messages of role user that came typed, spoken or by Telegram (`via` text, voice, telegram). A
-  daemon note, a subagent's or a worker's report, a question of a worker and a tool result are never the owner's.
+  daemon note, a subagent's or a worker's report, a question of a worker and a tool result are never the owner's; nor is text he did not
+  write that is stored that way: a page captured by the browser extension (its `[untrusted: ...]` block, `capture/act.rs`), the quoted
+  history of an imported session and the first `imported.messages` stored messages of one (`import.md`).
 - **Refused, never replaced by a paraphrase**:
   - not found (the model changed words, the message was compacted away, it was never said): "not sent: owner_ref is not the exact
     text of a message of the owner in this conversation (edited or unknown): quote his words exactly, or send your own words without
@@ -1917,7 +1922,7 @@ When the owner decided something in the orchestrator's conversation and the orch
   - an owner message longer than 4000 characters: "... too long to relay: say the decision in your words without owner_ref".
 - **What the worker reads**: `[owner said, verbatim] <the exact text>` on its own, then `[from orchestrator] <text>` (the orchestrator's
   words; `text` may be empty with `owner_ref`). The marker is added by the engine only; the stored message keeps the owner's text apart
-  (`ownerText`) from the orchestrator's (`text`), and the board shows both.
+  (`ownerText`) from the orchestrator's (`text`); `GET /api/runs/:id` carries both (the board does not list mailbox messages).
 - **Project rules** (routes.md 12.11): the owner's text is content of the orchestrator conversation's project. It is relayed only when
   `ContentRules::may_receive` allows it for the worker's turn (the worker's recorded scope, its project the run's; a worker with no
   recorded turn is decided by the project alone, so only a conversation with no project, the run's own project or one without a rule
@@ -1959,7 +1964,7 @@ The definition decides whether tasks have them; the plan gives them; the engine 
 implementer whose task has a write-set:
 
 - `write_file`, `write`, `edit_file`: the path is resolved (a `~`, a relative path joined to the task's folder, `.` and `..` taken out,
-  then symlinks resolved: the deepest existing part of the path is made canonical, the file itself included when it exists). Refused when
+  then symlinks resolved one component at a time, a dangling link included: its target is where the write would land). Refused when
   it is outside the task's folder, under `.git` or `.kagent`, or matches no pattern: "not executed: <path> is outside this task's
   may_change (<patterns>): report the change as a proposal in your answer instead". Without `edit` in `actions` every one of them is refused
   ("this task's actions do not include edit").
@@ -1982,8 +1987,10 @@ can write too:
   failing required check (16.5), a `must` finding per path ("<path> is outside may_change: undo the change, or keep it out and report it
   as a proposal") goes back to the same implementer within the round limit, and after the last round the owner decides (3.3, 5). KAgent
   undoes nothing itself.
-- No git: only the file tools are checked; the run's report says "the write-set was checked in the file tools only (the project has no
-  git)".
+- No git: only the file tools are checked (nothing is said in the report in this version).
+- A coding agent as the implementer (`kind: coder`) uses its own tools, which KAgent does not see: for it only the diff check applies.
+- A path that matches the write-set of another task of the run that has started (a shared folder) is that task's and left out; tasks
+  that can run at the same time cannot overlap (plan check), so this hides nothing of a task running beside it.
 
 **Prompts**: the planner of such a definition is asked for `may_change` and `actions` with the example; the implementer's brief lists its
 write-set and actions as constraints and says that anything outside them goes in its answer as a proposal ("Proposals: ..."), not done.
@@ -1993,7 +2000,8 @@ carries `mayChange`, `actions` and `writeRefusals` on the task.
 
 ### 25.7 Files and tests
 
-`workflow/{talk, relay, writeset, writeset_check}.rs`, the tool in `tools/workflow_message.rs`, `agent/children/write_guard.rs`;
+`workflow/{talk, relay, writeset, writeset_check}.rs`, the tool in `tools/workflow_message.rs`, `agent/children/write_guard.rs`, the
+round's check in `workflow/task.rs` (`refuse_round`), the line under a task in `web/src/views/runs/PlanTab.tsx` (`WriteSet`);
 tests: `tests/workflow/{talk, relay, writeset}.rs` (scripted model: two acknowledgements, a third round trip stopped with the owner question,
 the reset by a state change; the exact owner text with the marker, a stale and a foreign reference refused, the quoted text raising no
 approval; a write outside the set refused and recorded, an overlapping plan refused before approval, a task with `[edit, test]` that cannot

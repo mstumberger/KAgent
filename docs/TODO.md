@@ -439,20 +439,23 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 
 Eight small rules for workers and workflow runs, found by comparing `specs/workflows.md`,
 `agents.md` and `agent-loop.md` with how another multi-session coding-agent app
-coordinates work. Nothing here is started and no spec is written; the plan with the
-how, "Done when" and a decision for the owner per item is `plans/orchestration-hardening.md`
-(local, git-ignored). The owner decides what goes into the next milestone. OH-1 to OH-3
+coordinates work. OH-1 to OH-3 are built (spec: `specs/workflows.md` section 25); the plan
+with the how, "Done when" and a decision for the owner per item is
+`plans/orchestration-hardening.md` (local, git-ignored). The owner decides what goes into the next milestone. OH-1 to OH-3
 first, OH-6 and OH-7 only if the owner decides on the GitHub access they need.
 
-- [ ] OH-1 Message discipline in the mailbox: an acknowledgement-only or repeated message
+- [x] OH-1 Message discipline in the mailbox: an acknowledgement-only or repeated message
   is refused; after 2 round-trips on a task with no state change the next message is
   refused and the orchestrator decides or asks the owner.
-- [ ] OH-2 Relayed owner text is verbatim and marked: the orchestrator passes the id of an
+  Built: on `v003/263-orchestration-hardening` (`workflow/talk.rs`, the new tool `workflow_message`, cap 2 by the owner's decision). Not verified: a real model's messages.
+- [x] OH-2 Relayed owner text is verbatim and marked: the orchestrator passes the id of an
   owner message, the worker sees `[owner said, verbatim]` with the exact text; an unknown
   or edited id is refused, never replaced by a paraphrase.
-- [ ] OH-3 A closed action list and a write-set per task (`may_change`, `actions`),
+  Built: the same branch (`workflow/relay.rs`); messages have no id a model sees, so `owner_ref` is an exact excerpt of one owner message of the conversation and the whole message is relayed. Not verified: a real model quoting exactly.
+- [x] OH-3 A closed action list and a write-set per task (`may_change`, `actions`),
   enforced by the engine; parallel tasks with overlapping write-sets are refused at plan
   time.
+  Built: the same branch (`workflow/writeset.rs`, `writeset_check.rs`, `agent/children/write_guard.rs`, the Plan tab line); `write_set: required` on the shipped plan-implement-review, `commit: true` a definition switch. Not verified: a real model planning write-sets, the real `write_file` and `shell` (tests use stand-ins), a coding agent as implementer.
 - [ ] OH-4 A reviewer's findings are answered one by one (`fixed`, `partly`, `declined`
   with a reason); a declined finding is resolved and not reopened without new evidence;
   the reviewer gives risk, impact and attention with a concrete why and never a pass.
