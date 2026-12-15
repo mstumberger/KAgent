@@ -196,11 +196,12 @@ pub fn lookup_profile(name: &str) -> Option<Profile> {
     roles::profile(name).or_else(|| Profile::builtin(name))
 }
 
-/// A subagent profile the engine knows, or a coder profile of the fake launcher (`coder.rs`: `claude-plan` and `claude-edit`).
+/// A subagent profile the engine knows, or a coder profile of the fake launchers (`coder.rs`: `claude-plan` and `claude-edit`; the team's
+/// `team_rig.rs` adds `codex-plan` and `codex-edit`).
 pub fn known_profile(kind: kagent_core::workflow::Kind, name: &str) -> bool {
     match kind {
         kagent_core::workflow::Kind::Subagent => lookup_profile(name).is_some(),
-        kagent_core::workflow::Kind::Coder => matches!(name, "claude-plan" | "claude-edit"),
+        kagent_core::workflow::Kind::Coder => matches!(name, "claude-plan" | "claude-edit" | "codex-plan" | "codex-edit"),
     }
 }
 

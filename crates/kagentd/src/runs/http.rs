@@ -154,7 +154,7 @@ pub(super) fn run_json(run: &Run) -> Value {
     if let Some(tasks) = v.get_mut("tasks").and_then(Value::as_array_mut) {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {
             if let Some(o) = json.as_object_mut() {
-                o.insert("assigned".into(), serde_json::to_value(run.definition.assigned(task.class)).unwrap_or(Value::Null));
+                o.insert("assigned".into(), serde_json::to_value(run.definition.assigned_to(task)).unwrap_or(Value::Null));
             }
         }
     }
@@ -167,6 +167,8 @@ pub(super) fn run_view(st: &AppState, run: &Run) -> Value {
     let mut v = run_json(run);
     if let Some(o) = v.as_object_mut() {
         o.insert("providerRule".into(), st.runs.engine.rule_view(run));
+        // The team at the gate: who can run now and what holds the approval (workflows.md section 26.3); null without a team.
+        o.insert("teamView".into(), serde_json::to_value(st.runs.engine.team_view(run)).unwrap_or(Value::Null));
     }
     v
 }

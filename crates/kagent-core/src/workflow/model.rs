@@ -413,6 +413,9 @@ pub struct Task {
     /// The shared folder when the task's first round started, for the diff check (section 25.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<super::writeset_check::Baseline>,
+    /// The member a task of a team belongs to and its team history (workflows.md section 26.2); none without a team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<super::team::TaskTeam>,
 }
 
 impl Task {
@@ -456,6 +459,7 @@ impl Task {
             actions: None,
             write_refusals: Vec::new(),
             baseline: None,
+            team: None,
         }
     }
 

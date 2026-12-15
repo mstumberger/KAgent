@@ -20,7 +20,7 @@ pub struct Refused {
 
 impl Engine {
     /// Why `worker` with `model` (the task's or the step's; none: the profile's, else the chat model) may not work in `project`.
-    fn worker_refusal(&self, project: &str, worker: &WorkerRef, model: Option<&str>) -> Option<String> {
+    pub(super) fn worker_refusal(&self, project: &str, worker: &WorkerRef, model: Option<&str>) -> Option<String> {
         match worker.kind {
             Kind::Coder => self.agent.rule_refuses_coder(project, &worker.profile),
             Kind::Subagent => {
@@ -62,7 +62,7 @@ impl Engine {
         for t in &run.tasks {
             for role in [Role::Implementer, Role::Reviewer] {
                 let picked = match role {
-                    Role::Implementer => run.definition.implementer_for(t.class).map(|(w, m)| (w.clone(), m.map(str::to_string))),
+                    Role::Implementer => run.definition.worker_for(t).map(|(w, m)| (w.clone(), m.map(str::to_string))),
                     _ => run.definition.step(role).and_then(|s| s.worker.clone().map(|w| (w, s.model.clone()))),
                 };
                 let Some((worker, step_model)) = picked else { continue };

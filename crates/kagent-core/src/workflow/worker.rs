@@ -44,10 +44,10 @@ impl Engine {
     pub(super) async fn run_worker(self: &Arc<Self>, run_id: &str, task: &str, role: Role, what: &str, prompt: Prompt, round: u32, cancel: &CancellationToken) -> Result<Outcome, Stop> {
         let run = self.get(run_id).ok_or_else(|| Stop::Failed("the run is gone".into()))?;
         let step = run.definition.step(role).ok_or_else(|| Stop::Failed(format!("the workflow has no {} step", role.word())))?;
-        // The implementer's worker is the one the task's class picks (workflows.md section 19.3); every other role has one worker.
-        let class = run.task(task).map(|t| t.class).unwrap_or_default();
+        // The implementer's worker is the task's member of a team, else the one its class picks (workflows.md sections 26.4, 19.3);
+        // every other role has one worker.
         let (worker, step_model) = match role {
-            Role::Implementer => run.definition.implementer_for(class).map(|(w, m)| (Some(w), m.map(str::to_string))),
+            Role::Implementer => run.task(task).and_then(|t| run.definition.worker_for(t)).map(|(w, m)| (Some(w), m.map(str::to_string))),
             _ => Some((step.worker.as_ref(), step.model.clone())),
         }
         .unwrap_or((None, None));

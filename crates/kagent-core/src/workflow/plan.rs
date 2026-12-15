@@ -42,6 +42,9 @@ struct RawTask {
     may_change: Option<Vec<String>>,
     #[serde(default)]
     actions: Option<Vec<String>>,
+    /// The member of the team (workflows.md section 26.2): read as a value, checked against the roster by `team::plan_problems`.
+    #[serde(default)]
+    assignee: Option<Value>,
 }
 
 /// The text of the JSON the message holds, read tolerantly (workflows.md section 3.2): the last fenced block marked `json` (any case), else the last
@@ -230,6 +233,7 @@ pub fn parse(text: &str) -> Result<PlanDoc, String> {
             (task.class, task.class_note) = super::class::read_class(t.class.as_ref());
             task.may_change = t.may_change.map(|p| p.iter().map(|x| x.trim().trim_end_matches('/').to_string()).collect());
             task.actions = t.actions.as_deref().and_then(|a| super::writeset::parse_actions(a).ok());
+            task.team = super::team::read_assignee(t.assignee.as_ref()).map(|assignee| super::team::TaskTeam { assignee, ..Default::default() });
             task
         })
         .collect();

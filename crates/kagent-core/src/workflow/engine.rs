@@ -334,8 +334,12 @@ impl Engine {
             Some(c) => c.definition.clone(),
             None => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
+        let team = def.has_team();
         for (role, model) in &req.models {
             let step = def.steps.iter_mut().find(|s| s.role.word() == role).ok_or_else(|| EngineError::Invalid(format!("models.{role}: the workflow has no {role} step")))?;
+            if team && matches!(step.role, Role::Implementer | Role::Reviewer) {
+                return Err(EngineError::Invalid(format!("models.{role}: the team decides who is the {role} (workflows.md section 26.1)")));
+            }
             if step.worker.is_none() {
                 return Err(EngineError::Invalid(format!("models.{role}: the {role} step has no worker")));
             }
@@ -447,6 +451,9 @@ pub struct TaskEdit {
     /// The owner's class for the task: exactly `routine` or `hard` (workflows.md section 19.4).
     #[serde(default)]
     pub class: Option<String>,
+    /// The owner's member of the team for the task: exactly a name of the roster (workflows.md section 26.3).
+    #[serde(default)]
+    pub assignee: Option<String>,
 }
 
 pub fn state_word(state: RunState) -> String {
