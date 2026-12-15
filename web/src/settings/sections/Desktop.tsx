@@ -6,6 +6,7 @@ import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import ScreenWatchCard from "../screen-watch/Card";
 import FootprintCard from "../footprint/Card";
+import WindowCard from "../window/Card";
 import Select from "../Select";
 
 const EDITORS: [string, string][] = [
@@ -57,6 +58,8 @@ export default function Desktop({ title, description }: SectionProps) {
           </button>
         </div>
       </GroupCard>
+
+      <WindowCard />
 
       <ScreenWatchCard />
 

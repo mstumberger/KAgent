@@ -346,6 +346,8 @@ export interface Settings {
     windowKeepWarm?: boolean;
     windowCloseAfterSecs?: number;
     windowFlags?: boolean;
+    /** Which program shows the window (shell.md section 10.14). */
+    windowHost?: "browser" | "tauri";
   };
   /** settings.screenWatch (screen-watch.md): a missing field is the default. */
   screenWatch?: { enabled?: boolean; cloudConfirm?: boolean; telegram?: boolean; defaultMinutes?: number; everySec?: number };
