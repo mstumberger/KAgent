@@ -358,8 +358,8 @@ before and written after each start, so a restart does not reset it. A day that 
   fence. The answers are the notes `by: owner` of the ticket; the desk's own notes (`by: agent`) are not in the brief.
 - **The plan comes back to the TICKET**: the run's final message (redacted by the feed, `coders.md` section 2) is written to
   `<data>/desk/KA-14/plan-<round>.md` (0600); the ticket gets a note `by: agent` "Plan 1 by Claude Code is ready: read it, then Go, Ask
-  for changes or Drop." with the first 300 characters of the plan, a `conversation` link to the run's session (label `plan run`), and
-  state `in_review`. A run that ended `done` with an empty message is a failure ("the plan run ended without a plan").
+  for changes or Drop." with the first 300 characters of the plan, and state `in_review`. The `conversation` link to the run's session
+  (label `plan run N`) is added when the run starts, with the note "Planning (round N): ...", so the owner can watch it. A run that ended `done` with an empty message is a failure ("the plan run ended without a plan").
 - **Security** (the plan's D.3, security work): when the plan names a path whose text holds `permission`, `agent_api/`, `priv-ops`
   or `priv_ops`, `protect.rs`, `token-guard` or `token_guard`, or `coders/env.rs` (a path is a word of the plan with a `/` or a file
   ending), the ticket gets the label `security` and the note says first "This plan touches the safety of the system (<the paths>): it
@@ -367,7 +367,7 @@ before and written after each start, so a restart does not reset it. A day that 
 
 ### 5.4 The desk's state
 
-One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `^[A-Z0-9]{1,8}[0-9]*-[0-9]{1,9}$` is refused):
+One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `^[A-Z0-9]{1,12}-[0-9]{1,9}$` is refused, so a key never makes a path):
 
 | Field | Meaning |
 |---|---|
@@ -429,7 +429,10 @@ was made from; `canPlan` is false for `machine`, a refused rule, and while plann
 - `POST /api/tickets/:key/desk/plan`: the Plan button (the first plan with `autoPlan` off, or a plan again after `failed`, a cap or a
   `stale` plan). The same checks as 5.1 except the switch.
 - `POST /api/tickets/:key/desk/drop`: the ticket becomes `dropped` (note `by: owner` "Dropped at the desk."); the phase `dropped`. A
-  plan run going on is stopped first. The plan files stay.
+  plan run going on is stopped first. While a build runs Drop is refused (409, "stop run X on its board first"): the run is the board's.
+  The plan files stay.
+- Ask for changes checks the day's cap before it writes the owner's note: the note changes the brief, so a round that cannot start
+  must not leave the plan stale.
 
 ### 5.8 A go by voice
 
@@ -443,7 +446,7 @@ ticket marked `security` ("this ticket needs your click in the window"). No live
 The ticket's detail pane (`web/src/views/Tickets/Desk.tsx`) shows, for a ticket of kind `project`, `self` or `machine`, a block "Plan":
 the phase in words, the reason, the plan as markdown (`Markdown` of the chat: raw HTML is not rendered, links are not followed by
 themselves), "security" when marked, and the buttons by phase: Plan (`waiting` that may plan, `failed`, `stale`), Go (`planned`, not
-`stale`), Ask for changes (a text field and Send, `planned`), Drop (every phase but `dropped`), and a link to the plan run's session and
+`stale`), Ask for changes (a text field and Send, `planned`), Drop (every phase but `dropped` and `building`), and a link to the plan run's session and
 to the build run's board. Go sends the hash the page shows; a 409 `stale` reloads the block and says so.
 
 ### 5.10 Decisions

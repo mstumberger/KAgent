@@ -491,7 +491,9 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [ ] 2 The interview in chat and in the Tickets view ("needs N answers").
 - [x] 3 `hand_off` and the voice tool set without the orchestration tools (hide and enforce; the recorded session `cf7e90a7` replayed).
   Built: on `v003/266-factory-handoff` (`factory.md` section 4; `permission/voice_work.rs`, `live/hand_off/`, `tickets/{voice,desk}.rs`). Not verified: a real Gemini live model (its use of `hand_off`, the questions spoken, a subject change heard in real speech); the desk seam starts nothing yet (part 4).
-- [ ] 4 The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow; 4b the team (roster, assignee per task, the reviewer is another worker).
+- [x] 4 The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow.
+  Built: on `v003/267-factory-desk` (`factory.md` section 5; `tickets/desk/`, `workflows/implement-review-ticket.yaml`, the Plan block of the ticket's pane, Settings -> Coding agents -> Ticket plans). Not verified: the real `claude` writing a plan in plan mode and building it (only a fake script ran), a real reviewer model, the spoken go (part 5 wires it).
+- [ ] 4b The team: roster, assignee per task, the reviewer is another worker.
 - [ ] 5 The outcome message and the return to voice, toast and "while you were away" (needs part 0, the facts file on injecting context into a live session).
 - [ ] 6 `scripts/gate.sh` and the engine running it (fails on a planted `#[allow]`).
 - [ ] 7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).
