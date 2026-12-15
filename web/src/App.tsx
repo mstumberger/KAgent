@@ -29,6 +29,7 @@ import Tickets from "./views/Tickets";
 import Time from "./views/Time";
 import Runs from "./views/runs";
 import { postReady } from "./ready";
+import { hostIsMaximized, hostMinimize, hostToggleMax, isTauriHost, markHost } from "./host";
 
 /** Widget (compact) and full layout live in one page so voice survives the switch. */
 function initialCompact(): boolean {
@@ -91,7 +92,26 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const tauri = isApp && isTauriHost();
+  // With the Tauri host the page asks the host (five commands, host.ts); the window manager may also maximize it (a key, a snap), so the
+  // state is read again whenever the window changes size. The corners are round only while it is not maximized.
+  useEffect(() => {
+    markHost(maximized);
+  }, [maximized]);
+  useEffect(() => {
+    if (!tauri) return;
+    const sync = () => void hostIsMaximized().then(setMaximized);
+    sync();
+    window.addEventListener("resize", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+    };
+  }, [tauri]);
   const toggleMax = () => {
+    if (tauri) {
+      void hostToggleMax().then(setMaximized);
+      return;
+    }
     void api
       .post<{ ok?: boolean; maximized?: boolean }>("/api/ui/window", { maximize: "toggle" })
       .then((r) => {
@@ -177,7 +197,7 @@ export default function App() {
       <Sidebar win={win} />
       <main className={pane ? "with-pane" : ""}>
         <div className="view">
-        {isApp && <WinBar close={win?.hide} maximized={maximized} toggleMax={toggleMax} />}
+        {isApp && <WinBar close={win?.hide} maximized={maximized} toggleMax={toggleMax} minimize={tauri ? hostMinimize : undefined} />}
         <ErrorBoundary key={s.view} name={s.view} resetKey={s.view === "settings" ? s.settingsSection : s.placeId}>
         {s.view === "chat" && <Chat />}
         {s.view === "voice" && <Voice />}

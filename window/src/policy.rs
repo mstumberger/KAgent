@@ -26,6 +26,11 @@ impl Origin {
         Ok(Origin(u.origin().ascii_serialization()))
     }
 
+    /// `http://127.0.0.1:<port>`, no trailing slash.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     /// Whether `address` is on this origin.
     pub fn holds(&self, address: &str) -> bool {
         Url::parse(address).is_ok_and(|u| u.origin().ascii_serialization() == self.0)

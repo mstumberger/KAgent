@@ -1,0 +1,34 @@
+/* KAgent's own window on the Tauri host (shell.md section 10.12): the window is transparent and has no frame, so the page draws the corners.
+   `data-host="tauri"` is set by index.html before the first paint and kept by host.ts; `data-maximized` while the window is maximized.
+   With the browser's window or a tab none of this applies. The look is the System Interface skin's (brand.md), not a new design. */
+:root[data-host="tauri"],
+:root[data-host="tauri"] body,
+:root[data-host="tauri"] #root { background: transparent !important; }
+
+/* the main window: a 12 px rounded panel on the transparent window, square when maximized; an opaque ground under the skin's glass */
+:root[data-host="tauri"] .app {
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(var(--shell-bg, var(--panel)), var(--shell-bg, var(--panel))), var(--night);
+}
+:root[data-host="tauri"] .app::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--shell-line, var(--rim-strong));
+  pointer-events: none;
+  z-index: 30;
+}
+:root[data-host="tauri"][data-maximized] .app { border-radius: 0; }
+:root[data-host="tauri"][data-maximized] .app::after { box-shadow: none; }
+
+/* the widget: the window's corners are the page's too (the browser's window shapes the X11 window instead). #root is the rounded panel, not
+   body: a body background would be taken over by the canvas and fill the corners. */
+:root[data-host="tauri"].overlay-mode body { box-shadow: none; border-radius: 0; }
+:root[data-host="tauri"].overlay-mode #root { background: var(--widget-night) !important; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--rim-strong); }
+:root[data-host="tauri"].overlay-mode .widget { border-radius: 12px; }
+
+/* the resize edges: 6 px wide, corners 12 px (the radius) */
+:root[data-host="tauri"] .rz-n, :root[data-host="tauri"] .rz-s { left: 12px; right: 12px; height: 6px; }
+:root[data-host="tauri"] .rz-e, :root[data-host="tauri"] .rz-w { top: 12px; bottom: 12px; width: 6px; }
