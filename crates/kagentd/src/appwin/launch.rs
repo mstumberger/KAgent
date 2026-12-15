@@ -18,6 +18,15 @@ pub(super) fn launch_place(mode: Mode, compact: Option<Geom>, full: Option<Geom>
 impl AppWindows {
     /// Start the window. `query` e.g. `compact&listen=<marker>`; `mode` and the stored place are what the watching script applies.
     pub(super) async fn launch(&self, mode: Mode, query: &str, hash: &str) -> Result<(), String> {
+        // `footprint.windowHost` (shell.md section 10.11): the Tauri host when asked for and installed, else the browser.
+        match self.chosen_host() {
+            super::tauri_host::Chosen::Tauri(bin) => {
+                let run = which("systemd-run");
+                return self.launch_tauri(&bin, mode, query, hash, scope::under_systemd(), run.as_deref()).await;
+            }
+            super::tauri_host::Chosen::BrowserInstead => tracing::warn!("window: footprint.windowHost is tauri but kagent-window is not installed; the browser opens the window"),
+            super::tauri_host::Chosen::Browser => {}
+        }
         let Some(bin) = Self::browser() else {
             return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
         };

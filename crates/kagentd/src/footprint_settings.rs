@@ -36,11 +36,13 @@ pub struct FootprintSection {
     pub window_close_after_secs: u32,
     /// Start the window's browser with the memory flags of the plan (footprint.md section 8.4); off if one breaks the microphone or the orb.
     pub window_flags: bool,
+    /// Which program shows the window: `browser` (default) or `tauri`, the host `kagent-window` when installed (shell.md section 10.11).
+    pub window_host: crate::appwin::tauri_host::WindowHost,
 }
 
 impl Default for FootprintSection {
     fn default() -> Self {
-        Self { sweep_hours: 24, screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, audit_rotate_mb: 50, keep_alive_minutes: 10, unload_idle: true, battery_saver: true, window_keep_warm: false, window_close_after_secs: 0, window_flags: true }
+        Self { sweep_hours: 24, screenshot_days: 7, image_days: 90, task_out_days: 14, logs_max_mb: 50, cache_max_mb: 200, audit_rotate_mb: 50, keep_alive_minutes: 10, unload_idle: true, battery_saver: true, window_keep_warm: false, window_close_after_secs: 0, window_flags: true, window_host: crate::appwin::tauri_host::WindowHost::Browser }
     }
 }
 
@@ -61,7 +63,7 @@ impl FootprintSection {
 
     /// What the window's lifecycle reads.
     pub fn window_policy(&self) -> crate::appwin::lifecycle::Policy {
-        crate::appwin::lifecycle::Policy { keep_warm: self.window_keep_warm, close_after: std::time::Duration::from_secs(u64::from(self.window_close_after_secs)), flags: self.window_flags }
+        crate::appwin::lifecycle::Policy { keep_warm: self.window_keep_warm, close_after: std::time::Duration::from_secs(u64::from(self.window_close_after_secs)), flags: self.window_flags, host: self.window_host }
     }
 
     /// The caps the sweep keeps to.
@@ -94,6 +96,10 @@ mod tests {
             assert!(s.validate().is_err(), "{key}={v}");
         }
         assert!(serde_json::from_value::<FootprintSection>(json!({"screenshotDay": 1})).is_err(), "a typo fails loudly");
+        assert_eq!(c.window_host, crate::appwin::tauri_host::WindowHost::Browser, "the browser hosts the window until T4 (shell.md section 10.11)");
+        let t: FootprintSection = serde_json::from_value(json!({"windowHost": "tauri"})).unwrap();
+        assert_eq!(t.window_policy().host, crate::appwin::tauri_host::WindowHost::Tauri, "the setting reaches the window");
+        assert!(serde_json::from_value::<FootprintSection>(json!({"windowHost": "electron"})).is_err());
     }
 
     #[test]

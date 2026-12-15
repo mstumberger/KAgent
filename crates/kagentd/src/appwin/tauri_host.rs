@@ -1,0 +1,186 @@
+//! The Tauri host (shell.md section 10.11): `kagent-window`, KAgent's own window, used instead of the browser when
+//! `footprint.windowHost` is `tauri` and the program is installed. The daemon starts it in its own scope with NO argument
+//! but its path, writes the address to open (with the one-time ticket) as the first line of its standard input, and then
+//! one line per change: the mode, show, hide, quit (token-guard.md section 4.1: the ticket is on no command line and in no
+//! environment). The pure parts are here; `launch_tauri` and the `AppWindows` glue follow.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::io::AsyncWriteExt;
+
+use super::{launch::launch_place, scope, window_url, AppWindows, Geom, Mode, Place};
+
+/// The host's program name (next to `kagentd`, else on the PATH).
+pub const BINARY: &str = "kagent-window";
+
+/// `footprint.windowHost`: which program shows the window. The browser until T4 of the plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowHost {
+    #[default]
+    Browser,
+    Tauri,
+}
+
+/// What hosts the window this time (pure, tested).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chosen {
+    Browser,
+    Tauri(PathBuf),
+    /// `tauri` was asked for and no `kagent-window` is installed: the browser, and one log line.
+    BrowserInstead,
+}
+
+pub fn choose(setting: WindowHost, found: Option<PathBuf>) -> Chosen {
+    match (setting, found) {
+        (WindowHost::Browser, _) => Chosen::Browser,
+        (WindowHost::Tauri, Some(bin)) => Chosen::Tauri(bin),
+        (WindowHost::Tauri, None) => Chosen::BrowserInstead,
+    }
+}
+
+/// `kagent-window` next to this program, else on the PATH.
+pub fn find(exe_dir: Option<&Path>, on_path: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    exe_dir.map(|d| d.join(BINARY)).filter(|p| p.is_file()).or_else(|| on_path(BINARY))
+}
+
+/// The host's WebKit profile (its local storage holds the token, as the browser's profile does).
+pub fn profile(data: &Path) -> PathBuf {
+    data.join("window-profile")
+}
+
+/// The command line: the program and nothing else, in a scope of its own under systemd.
+pub fn command_line(bin: &Path, under_systemd: bool, systemd_run: Option<&Path>) -> Vec<String> {
+    scope::in_own_scope(vec![bin.display().to_string()], under_systemd, systemd_run)
+}
+
+fn place_of(place: Place) -> Option<Geom> {
+    match place {
+        Place::At(g) => Some(g),
+        Place::Keep | Place::Default => None,
+    }
+}
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Full => "full",
+        Mode::Compact | Mode::Hidden => "compact",
+    }
+}
+
+/// The first line: what to open (pure, tested). It holds the ticket: it goes to the host's standard input and nowhere else.
+pub fn open_line(url: &str, mode: Mode, place: Place, data_dir: &Path) -> String {
+    let mut v = json!({"cmd": "open", "url": url, "mode": mode_name(mode), "dataDir": data_dir.display().to_string()});
+    if let Some(g) = place_of(place) {
+        v["place"] = json!(g);
+    }
+    format!("{v}\n")
+}
+
+/// The lines for a mode change of a running window (none when nothing changes; pure, tested).
+pub fn change_lines(mode: Mode, place: Place, shown_now: bool) -> Vec<String> {
+    if mode == Mode::Hidden {
+        return vec![line("hide")];
+    }
+    let mut out = Vec::new();
+    if place != Place::Keep {
+        let mut v = json!({"cmd": "mode", "mode": mode_name(mode)});
+        if let Some(g) = place_of(place) {
+            v["place"] = json!(g);
+        }
+        out.push(format!("{v}\n"));
+    }
+    if shown_now {
+        out.push(line("show"));
+    }
+    out
+}
+
+pub fn line(cmd: &str) -> String {
+    format!("{}\n", json!({"cmd": cmd}))
+}
+
+impl AppWindows {
+    /// Which program hosts the window now (the setting, and whether `kagent-window` is installed).
+    pub(super) fn chosen_host(&self) -> Chosen {
+        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+        choose(self.policy().host, find(exe_dir.as_deref(), kagent_core::tools::xdg::which))
+    }
+
+    /// Whether the running window is the Tauri host's.
+    pub(super) fn tauri_running(&self) -> bool {
+        self.host_in.try_lock().map(|g| g.is_some()).unwrap_or(true)
+    }
+
+    /// Start the Tauri host: no argument but its path, the address on its standard input. The window is created invisible
+    /// and shown when the page is ready (the gate of `ready.rs`, its timeout counting from now).
+    pub(super) async fn launch_tauri(&self, bin: &Path, mode: Mode, query: &str, hash: &str, under_systemd: bool, systemd_run: Option<&Path>) -> Result<(), String> {
+        let data_dir = profile(&self.data);
+        let _ = std::fs::create_dir_all(&data_dir);
+        let saved = self.saved();
+        let url = window_url(self.port, query, &self.tickets.issue(std::time::Instant::now()), hash);
+        let first = open_line(&url, mode, launch_place(mode, saved.compact, saved.full), &data_dir);
+        let a = command_line(bin, under_systemd, systemd_run);
+        let mut child = kagent_core::footprint::tokio_command(&a[0])
+            .args(&a[1..])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(false)
+            .spawn()
+            .map_err(|e| format!("{}: {e}", bin.display()))?;
+        let mut stdin = child.stdin.take().ok_or("the window host has no standard input")?;
+        // Never quote the line in an error: it holds the ticket.
+        stdin.write_all(first.as_bytes()).await.map_err(|e| format!("the window host did not take its address: {}", e.kind()))?;
+        let _ = stdin.flush().await;
+        *self.child.lock().unwrap() = Some(child);
+        *self.host_in.lock().await = Some(stdin);
+        self.gate.lock().unwrap().hold();
+        self.window_seen();
+        self.bump();
+        Ok(())
+    }
+
+    /// One line to the running host; a host that is gone drops its pipe.
+    pub(super) async fn tell_host(&self, text: &str) {
+        let mut g = self.host_in.lock().await;
+        if let Some(stdin) = g.as_mut() {
+            if stdin.write_all(text.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                *g = None;
+            }
+        }
+    }
+
+    /// The mode change of a running host window (instead of the KWin scripts of the browser's window).
+    pub(super) async fn apply_tauri(&self, mode: Mode, place: Place) {
+        let shown_now = mode != Mode::Hidden && !self.gate.lock().unwrap().is_held();
+        for l in change_lines(mode, place, shown_now) {
+            self.tell_host(&l).await;
+        }
+    }
+
+    /// The gate opened (the page is ready, or the timeout ended): `show` to the host, else the KWin opacity script.
+    pub(super) async fn make_visible(&self) {
+        if self.tauri_running() {
+            self.tell_host(&line("show")).await;
+        } else {
+            (self.visibility)(true).await;
+        }
+    }
+
+    /// The end of the host: `quit`, and its pipe closed (a host whose input ends ends too).
+    pub(super) async fn quit_host(&self) -> bool {
+        let had = self.host_in.lock().await.is_some();
+        if had {
+            self.tell_host(&line("quit")).await;
+            *self.host_in.lock().await = None;
+        }
+        had
+    }
+}
+
+#[cfg(test)]
+#[path = "tauri_host_tests.rs"]
+mod tests;

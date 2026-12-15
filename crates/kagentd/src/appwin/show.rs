@@ -75,7 +75,7 @@ impl AppWindows {
         }
         let this = self.clone();
         tokio::spawn(async move {
-            run_gate(&this.gate, &this.gate_wake, Instant::now, || (this.visibility)(true)).await;
+            run_gate(&this.gate, &this.gate_wake, Instant::now, || this.make_visible()).await;
         });
     }
 
