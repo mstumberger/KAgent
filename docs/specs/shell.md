@@ -627,13 +627,13 @@ devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the 
 - Permissions: the microphone (`getUserMedia` with audio and no video) is allowed while the page is on the daemon's origin; every
   other request (camera, screen, location, notifications, device lists, pointer lock, media keys, storage access, anything new) is
   denied. The handler answers every request itself, so WebKit asks nobody else.
-- The page gets no Tauri command: the host has no capability file, so a remote page's calls into Tauri are refused. (T2 adds
-  `win_minimize`, `win_maximize`, `win_hide`, `win_ready` with a capability scoped to the daemon's origin.)
+- The page gets no Tauri command, except the five of section 10.12 (T2): a capability limited to the main window and to the
+  daemon's origin. Every other call of a remote page into Tauri is refused.
 - The media settings are fixed: media streams and Web Audio on, audio without a click (Listen from the tray), WebRTC off. WebKit's
   fake microphone is used only by a debug build with `KAGENT_WINDOW_MOCK_CAPTURE` set (the checks without hardware).
 - The WebKit profile holds the token in its local storage, as the browser's profile does (`token-guard.md` section 5).
 
-**Not in T1** (the plan's next stages): the page's own bar, drag and resize edges for the Tauri window (T2); the host's geometry
+**Not in T1** (the plan's next stages): the page's own bar, drag and resize edges for the Tauri window (T2, section 10.12); the host's geometry
 reports into `window.json`, the close to the tray without ending the process, the one-step switch (T3); the Tauri host as the default
 and the removal of `app/` (T4).
 
@@ -659,6 +659,70 @@ origin, navigation, new windows, permissions). Daemon: `appwin/tauri_host_tests.
 only when installed; the lines; the command line under systemd; a stand-in host records its command line and environment from
 `/proc` and its first input line: the ticket is on standard input only, and neither the ticket nor any 64-hex secret is in the
 command line or the environment; the window is held until the page is ready. The browser's tests are unchanged.
+
+### 10.12 The frame the page draws in KAgent's own window (T2; plan `plans/window-shell.md` section 6)
+
+With the browser's window nothing here applies (sections 10.2 to 10.10). With the Tauri host the window has no frame and is transparent
+(section 10.11), so the page draws the frame. The look is today's bar (`WinBar`, section 10.9) and the System Interface skin
+(`brand.md`), not a new design.
+
+**How the page knows the host.** `window.__TAURI_INTERNALS__.invoke` exists (the host puts it in every page; a browser has none) AND
+the address has `?app`. `web/src/host.ts` (`isTauriHost`). `index.html` sets `data-host="tauri"` on `<html>` in its first script, before
+the first paint, so there is no opaque frame at start. A tab, the browser's window, or an object with no `invoke`: no host, no change.
+
+**What the page draws.**
+- The bar (`.winbar`, top of the view): **Minimize** (new, `aria-label` "Minimize", title "Minimize the window"), **Maximize** or
+  **Restore** and **Close window**, in that order. Close is what it is today: "Hide to tray" through the daemon (`POST /api/ui/window
+  {mode: "hidden"}`; the window goes away and KAgent runs in the tray). The empty part of the bar drags the window: pointer down calls the
+  host's `start_dragging` and the window manager moves it. A native drag swallows the second click of a double click, so the second press
+  within 400 ms on the bar is the double click: it calls `toggle_maximize` and starts no second drag. The widget's top (`.widget-top`)
+  drags the window the same way; the widget has no bar.
+- The eight resize edges (`.rz`, the daemon-drag's own elements): 6 px wide, corners 12 px; a press calls `start_resize_dragging` with
+  the direction (North, South, East, West, NorthEast, NorthWest, SouthEast, SouthWest). Not drawn while the window is maximized.
+- Corners: `<html>`, `<body>` and `#root` are transparent; `.app` is a 12 px rounded panel (`overflow: hidden`, an opaque ground under the
+  skin's glass, a 1 px line of the skin's `--shell-line`). The widget is a 12 px rounded `#root` (not `body`: a `body` background would
+  be taken over by the canvas and fill the corners). Maximized: `<html data-maximized>` and the corners are square (radius 0, no line).
+  Styles: `web/src/styles/host.css`, all under `:root[data-host="tauri"]`.
+- The maximized state: the page calls `toggle_maximize` and then `is_maximized`, and reads `is_maximized` on every `resize` of the page
+  (a key or a snap of the window manager may maximize too). The daemon's `maximize` route and `/api/ui/frame` are not used with this host.
+
+**What the page may call (security, named as such).** Five commands of the main window and nothing else: `start_dragging`,
+`start_resize_dragging`, `minimize`, `toggle_maximize`, `is_maximized` (Tauri's `plugin:window|<name>`; the permissions
+`core:window:allow-start-dragging`, `-start-resize-dragging`, `-minimize`, `-toggle-maximize`, `-is-maximized`).
+- The capability is `window/capability/page.json`: `windows: ["main"]`, `remote.urls: ["<origin>/*"]`, those five permissions, no
+  default set. It is a template, kept OUT of `window/capabilities/` (which the build loads), so a build alone grants the page nothing.
+  The host fills in the daemon's origin `http://127.0.0.1:<port>` from the address of its `open` line and adds the capability at start
+  (`app.add_capability`, `window/src/capability.rs`). Tauri can limit a command to the runtime origin this way, so the fallback (the
+  action through the daemon to the host's standard input) is not needed and not built. The capability is not widened to a port wildcard.
+- `internal_toggle_maximize` (what Tauri's own `data-tauri-drag-region` script calls) is NOT granted: the page does not use that
+  attribute; it has its own handlers.
+- Tests: `window/` unit tests parse the filled template and assert the exact five permissions, `["main"]`, the exact origin (each
+  daemon its own port), no `local` or `webviews` key, and that no capability file is in `capabilities/` nor named in `tauri.conf.json`.
+  `scripts/test-window-x11.py` runs the real host and a probe page on the daemon's origin that calls 31 commands (the five and 26 of the
+  window, webview, app, path, event, resources, menu, tray and image plugins, and one that does not exist): exactly the five answer.
+  `scripts/test-window-web.py` records every call the page makes in a run of the whole frame and asserts it is one of the five.
+
+**Fixes made in the same stage.**
+- `<data>/window-profile` (the host's WebKit data; its local storage holds the token) is known to the growth sweep: not in any cache
+  trim (WebKit's folder names are not known with certainty, so nothing is trimmed in it, `footprint.md` section 7.2) and not entered by
+  the `.tmp` rule; the daemon makes it with mode 0700 and tightens an older one.
+- The microphone is sent at 16 kHz whatever the device runs at (`web/src/voice/resample.ts`, `voice.md` section 15).
+
+**Tests.**
+- `scripts/test-window-web.py` (headless Chrome, the host faked by `window.__TAURI_INTERNALS__.invoke`, dark and light): the bar and its
+  three buttons; the drag, the double click, the eight edges and their directions, with no call to the daemon's frame routes; Maximize
+  and Restore, the state read after a resize; the corners read from a screenshot with a transparent background (four corner pixels
+  alpha 0, the middle and the edge midpoints opaque; square and opaque when maximized); the widget's top, edges and corners; the page's
+  calls are only the five; with no host: the browser window's bar is as before (Maximize, Close, 5 px edges, the daemon's drag, no host
+  mark), a tab with such an object draws nothing, an object with no `invoke` is no host.
+- `scripts/test-window-x11.py`: the real `kagent-window` on a virtual display (`xvfb-run`, `kwin_x11`, a private D-Bus, temporary XDG
+  folders, no sound server, the page served by the web suites' mock) with real mouse events (`xdotool`): the bar drags the window by the
+  pointer's way, the south east corner and the west and north edges resize, a double click and the Maximize button maximize
+  (`_NET_WM_STATE`, the screen's size) and restore, Minimize minimizes (`_NET_WM_STATE_HIDDEN`), the window has no frame, and the probe.
+
+**Not verified.** The look of the corners on the owner's compositor and GPU (the transparent corners were read from Chrome's screenshot
+and seen on a virtual display under `kwin_x11`); the feel of drag, snap and double click on real hardware and across monitors; Wayland
+(section 10.11); the flicker on a resize with NVIDIA.
 
 ### 10.5 The look
 
