@@ -138,7 +138,9 @@ impl Desk {
         if let Some(reason) = failed {
             e.phase = Phase::Failed;
             e.reason = reason.clone();
-            let _ = self.save(&mut e, Some(format!("{reason} {PLAN_AGAIN}")));
+            if self.save(&mut e, Some(format!("{reason} {PLAN_AGAIN}"))).is_ok() {
+                self.ended(&e);
+            }
             return;
         }
         let path = match self.files.save_plan(key, e.round, &plan) {
@@ -180,6 +182,8 @@ impl Desk {
         if let Err(err) = self.tickets.update(key, update, By::Agent) {
             tracing::warn!(key, "the plan's note was not written: {}", err.message());
         }
+        // After the plan's note and the security label: the outcome reads the ticket as it is now.
+        self.ended(&e);
     }
 
     /// Daemon start (factory.md section 5.5): a plan run that a daemon before this one left cannot bring its plan any more.
@@ -199,7 +203,9 @@ impl Desk {
             }
             e.phase = Phase::Failed;
             e.reason = RESTARTED.into();
-            let _ = self.save(&mut e, Some(format!("{RESTARTED} {PLAN_AGAIN}")));
+            if self.save(&mut e, Some(format!("{RESTARTED} {PLAN_AGAIN}"))).is_ok() {
+                self.ended(&e);
+            }
             n += 1;
         }
         n
