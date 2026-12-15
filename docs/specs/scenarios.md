@@ -1893,3 +1893,39 @@ script, never the real program; `scripts/test-live.py` scenario `return` with th
 The owner's (nothing of it was run by the builder): with a real Gemini live session open, make a ticket by voice, keep talking, and hear the
 plan told at a pause in the model's own words; say "go", hear the read-back, say "go" again and see the build on the board. Close the session,
 let a build end, and hear "while you were away" in the next one.
+
+## S-factory-4b The team: a roster, an assignee per task, a reviewer of another tool, the joined branch (workflows.md section 26, factory.md section 7)
+
+Automated (`kagent-core` `tests/workflow/team.rs` and `team_join.rs` with a fake launcher of two programs, `claude` and `codex`, that writes
+files in the worktree each job is given, and the scripted model; temporary git repositories; `gitrun.rs` for the guard; `kagentd`
+`tickets/desk/tests_team.rs` with a fake `claude` script; `scripts/test-runs-web.py` and `scripts/test-tickets-web.py` for the pages):
+1. **[auto]** A roster is read with each rule naming its field (unique names, a subagent member names its model, a coder member has none,
+   `limit` 1..8, `good_for` one line); a team needs `gate: owner`, `isolation: worktree` and `write_set: required`, and no `worker` on the
+   implementer and reviewer steps; the emitter round-trips it.
+2. **[auto]** An assignee that is not on the roster ('gpt', an object) is sent back in the planner's one repair request with every problem;
+   a second bad plan ('Codex') fails the run and nothing is built.
+3. **[auto]** At the gate: the members with ready or why not; a member whose program is not installed is said there (and told to the
+   planner); a roster of one says that no member can review a task, and the approval is refused (409) until the owner fixes it; the owner's
+   assignee is exactly a member's name and is `by: owner`.
+4. **[auto]** Two fake coders and one scripted model build three tasks in three worktrees: each reviewed by a member of another tool, the
+   dependent task started from its parent's branch after the parent was joined, all three joined into `kagent/<run>/joined` (a merge commit
+   "KAgent: run <id> joins t<N>"); the owner's refs, HEAD, index, status and files are the same before and after.
+5. **[auto]** A join that conflicts goes back to its writer once with the paths and the run branch's diff; the writer's second try is joined
+   (a merge); a second conflict goes to the owner, who accepts it unjoined (the run's branch is not moved).
+6. **[auto]** A member at its usage limit parks its task; another member's task is written, reviewed (by a member that is not parked) and
+   joined meanwhile; the run parks; the owner reassigns the parked task, which keeps its worktree, rounds and attempts (the first ends
+   `reassigned`) and is reviewed by the member whose limit no longer holds a task.
+7. **[auto]** A restart in the middle of a join (after the ref moved, and before it moved) comes back paused; Continue joins it again with
+   no second commit.
+8. **[auto]** A repository that configures a merge driver is not joined (the driver never runs, no branch is made) and the task waits for the
+   owner.
+9. **[auto]** The git guard allows `commit-tree` and `update-ref` in one exact form each with full ids on `refs/heads/kagent/<run>/joined`
+   only, and refuses every other ref, message, flag and short id.
+10. **[auto]** The desk: Go with "the team" starts `desk.teamWorkflow` (the note says so); without a choice, and by voice, `desk.build`
+    decides; a team workflow without a team, or none, starts nothing.
+11. **[auto]** Web: the gate's members, problems and assignee selectors (Approve held while a problem stands and posts the owner's member),
+    the Who column, the tree's who chips, Reassign of a parked task, the run's branch on the Overview; the choice beside Go; dark and light,
+    1200 and 360 px.
+
+The owner's (nothing of it was run by the builder): with Claude Code and Codex installed, set Build to "the team" beside Go on a planned
+ticket of a real project, read who does what at the run's plan gate, approve, and read `kagent/<run>/joined` with `git log`.
