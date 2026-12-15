@@ -494,7 +494,8 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] 4 The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow.
   Built: on `v003/267-factory-desk` (`factory.md` section 5; `tickets/desk/`, `workflows/implement-review-ticket.yaml`, the Plan block of the ticket's pane, Settings -> Coding agents -> Ticket plans). Not verified: the real `claude` writing a plan in plan mode and building it (only a fake script ran), a real reviewer model, the spoken go (part 5 wires it).
 - [ ] 4b The team: roster, assignee per task, the reviewer is another worker.
-- [ ] 5 The outcome message and the return to voice, toast and "while you were away" (needs part 0, the facts file on injecting context into a live session).
+- [x] 5 The outcome message and the return to voice, toast and "while you were away" (needs part 0, the facts file on injecting context into a live session).
+  Built: on `v003/268-factory-return` (`factory.md` section 6; `tickets/outcome/`, `live/returns.rs`, `live/hand_off/subject.rs`, test-live scenario `return` in `scripts/live_return.py`). Not verified: a real Gemini live model (whether it says the outcome in its own words at the pause or stays silent, whether a resumed connection keeps a frame sent before a roll, `interactionStatus` of the thinking models), real speech for the spoken go, the toast seen in the window.
 - [ ] 6 `scripts/gate.sh` and the engine running it (fails on a planted `#[allow]`).
 - [ ] 7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).
 - [ ] 8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word).

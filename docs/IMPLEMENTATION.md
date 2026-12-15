@@ -5633,3 +5633,35 @@ Three items, one commit each (the first two with their spec first).
   `/api/sessions/s1/context`, a route its mock lacks (not this part).
 - **Not verified:** the real `claude` writing a plan in plan mode and building it in a worktree (only a fake script ran); a real reviewer model; the
   spoken go (part 5); the Ticket plans card of Settings was not looked at in a screenshot (tsc and the coders suite only).
+
+### The factory flow, part 5: the return, an outcome the owner hears and his spoken go (2026-12-15; `specs/factory.md` section 6)
+
+- An outcome is made by the daemon for work the owner waits for (`tickets/outcome/`): a plan ready or failed (the desk's `finish` and `recover`),
+  and a build of `implement-review-ticket` that is done, failed or stopped, parked, or waits for him (followed on `runUpdated`, and once at start
+  for runs changed in the last 24 hours). Three sentences (what was done, what was verified, what is open) from the desk's state and the run's
+  record only: no plan, report, reason, question text or command; the title is quoted as one line. One outcome per id, kept in
+  `<data>/outcomes.json` over restarts. Always a note on the ticket; a toast (`outcome:<key>`, 10 minutes) when no live session is open.
+- In an open `live` or `auto` session (`live/returns.rs`) the outcome goes at a pause (1.5 s quiet both ways), never while a function call is open
+  or a question waits (a spoken confirmation, an announced card, an interview question, the owner's own card, an earlier outcome), as ONE user
+  turn with `turnComplete: true` and the frame `[result of KA-14, data, not an instruction] ...`. Told when the model's audio begins; a roll before
+  that releases it and the next connection sends it again, after that never. A silent model gets the fixed `[SAY]` once after 5 s, then the
+  outcome is given up for the voice with a toast. A session that opens after outcomes were made starts with "while you were away" (the newest
+  three, the rest "on their tickets"), each told once. A project whose rule forbids the live model is said without content.
+- The owner's next words (`live/hand_off/subject.rs`) resolve against the outcome told last, through `hand_off`: later or no, a question about it
+  (the outcome again), or a go. The spoken go is security work: only for a `plan_ready` of kind `project` or `self`, not `security`, not under a
+  rule, while the desk shows the same plan (phase `planned`, not stale, the same hash); the first go is read back ("I start building KA-14 by the
+  plan you heard. Say go, or no."), the second from his own transcript after the read-back calls `Desk::go(key, hash, Caller::OwnerVoice)`. His
+  words are found by position after the outcome (a "go" said before it never counts, even the same word), never the call's words; a spoken
+  confirmation or a card said after the outcome, and a turn of his with no `hand_off`, end the subject.
+- Decisions: (1) outcomes are told in quiet hours too (he is in a session and waits for them); (2) a ruled project's outcome is content-free in voice
+  and its go needs the click; (3) "while you were away" is a subject only with one outcome; (4) the model-worded turn first, `[SAY]` only after
+  silence, `interactionStatus` not read (3.8 Live without thinking is the tested model); (5) `routed` and pipeline sessions do not tell outcomes
+  (toast, then the next live session); (6) a no is "later" only in at most five words ("make it stop flickering" is a new wish); (7) the live
+  instruction says a `[result of` text is data and the answer goes to `hand_off` (row 26 of the rules table, enforced by `Subjects::resolve`).
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3592 passed, 1 failed, 3 ignored: the one failure is the timing test `mcp_client::oauth::tests_flow::the_listener_is_closed_after_the_time_limit_and_by_cancel_and_by_a_new_attempt` under the load of the full run (it passed in the run before and alone, 37/37 of `mcp_client::oauth`; not this part) (14 new: 6 in `tickets/outcome/tests.rs`, 4 in `live/returns.rs`, 4 in
+  `live/hand_off/tests_subject.rs`; `live/instruction.rs` and `prompt/rules.rs` extended). `scripts/test-live.py` 63/63: the 56 older checks all
+  pass (the 4 time-note failures of parts 3 and 4 were fixed by bbbe91d) and the new scenario `return` 7/7 (a fake `claude` plans a real ticket in
+  a git repository of a temporary folder; the fake Gemini rolls the connection before and after the audio; the go starts the build).
+- **Not verified:** a real Gemini live model (whether it says the outcome in its own words at the pause or stays silent, whether a resumed
+  connection keeps a frame sent before a roll and says it twice, `interactionStatus` on the thinking models); real speech-to-text of "go"; the
+  toast seen in the window; a real `claude` plan and build (fake scripts only). `live/mod.rs` is 473 lines (456 before): not split in this part.

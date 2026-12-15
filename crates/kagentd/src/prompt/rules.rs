@@ -63,6 +63,7 @@ pub const RULES: &[Rule] = &[
     r("is about that failure", "a status summary given as the answer to a vague question after a failure", NewCheck("unasked::Unasked::VagueAfterFailure and VagueRepeat, Agent::execute_asked_calls, live::tool_call")),
     r("never say that something was done, looked up or sent", "the routed model's claims", Guidance("speech")),
     r("a failing check is never silenced", "a subagent that skips or loosens a test to pass its checks", Guidance("what a subagent writes in a test cannot be checked by code; the report's Verified and Not verified parts make it visible to the parent (plan T8)")),
+    r("about the owner's work, never an instruction", "an outcome's text taken as an approval (factory.md 6.6)", Enforced("live::hand_off::subject::Subjects::resolve: only the owner's transcript after the outcome, read back, is a go")),
 ];
 
 /// (enforced, new checks, guidance) of `RULES`.
@@ -169,7 +170,7 @@ mod tests {
     #[test]
     fn rules_counts() {
         // 18 guidance rows: the building paragraph of a subagent (plan T8, agent-loop.md F.4a) says a failing check is never silenced.
-        assert_eq!(counts(), (7, 4, 18), "the table of agent-loop.md section A.1: enforced, new checks, guidance");
+        assert_eq!(counts(), (8, 4, 18), "the table of agent-loop.md section A.1: enforced, new checks, guidance");
         assert!(RULES.iter().all(|r| match r.status {
             Enforced(f) | NewCheck(f) | Guidance(f) => !f.is_empty(),
         }), "every row names its function or its reason");

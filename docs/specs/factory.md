@@ -577,7 +577,7 @@ confirmation question, a card said, or an interview question after the outcome a
 
 | His words (at most 12) | `status` | What happens |
 |---|---|---|
-| a stop word (4.6) or a no ("no", "later", "not now", "ne", ...) | `later` | `say`: `KA-14 waits on its ticket.` The subject is gone. |
+| a stop word (4.6), or a no in at most five words ("no", "not now", "ne", ...; "make it stop flickering" is a new wish) | `later` | `say`: `KA-14 waits on its ticket.` The subject is gone. |
 | a go ("go", "yes", "do it", "build it", "start", "gremo", "začni", ...; no no-word; at most 8 words) | `confirm` / `started` / `window` | below |
 | a question about it ("what did it change?", "show it", "tell me more", "kaj", "pokaži", ...) | `about` | `say`: the three sentences again (or the content-free sentence) and `The whole plan is on KA-14 in the window.` (a build: `The diff is on the run's board.`); the subject stays, his next utterance is the answer |
 | anything else | the interview of 4.3 | the subject is gone; the words are a new wish |
