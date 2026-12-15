@@ -3,10 +3,11 @@
 
 use super::definition::{Definition, Kind};
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 6] = [
     ("plan-implement-review", include_str!("../../../../workflows/plan-implement-review.yaml")),
     ("implement-review", include_str!("../../../../workflows/implement-review.yaml")),
     ("implement-review-coder", include_str!("../../../../workflows/implement-review-coder.yaml")),
+    ("implement-review-ticket", include_str!("../../../../workflows/implement-review-ticket.yaml")),
     ("plan-only", include_str!("../../../../workflows/plan-only.yaml")),
     ("review-only", include_str!("../../../../workflows/review-only.yaml")),
 ];
@@ -35,6 +36,6 @@ mod tests {
             let d = Definition::parse(text, name, &known).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(d.name, name);
         }
-        assert_eq!(all(&known).len(), 5);
+        assert_eq!(all(&known).len(), 6);
     }
 }

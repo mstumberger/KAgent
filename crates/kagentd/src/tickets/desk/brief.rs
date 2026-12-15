@@ -9,6 +9,8 @@ use crate::tickets::{By, Ticket};
 const BRIEF_CHARS: usize = 15_000;
 /// A previous plan in a round of changes is cut to this.
 const PREVIOUS_PLAN_CHARS: usize = 6_000;
+/// The build's goal is at most the engine's limit.
+pub const GOAL_CHARS: usize = kagent_core::workflow::engine::MAX_GOAL_CHARS;
 
 /// Paths that hold these are the safety of the system (the plan's D.3): a plan that names one marks its ticket `security`.
 const SAFETY: [&str; 8] = ["permission", "agent_api/", "priv-ops", "priv_ops", "protect.rs", "token-guard", "token_guard", "coders/env.rs"];
@@ -86,6 +88,18 @@ pub fn plan_hash(plan: &str, brief_hash: &str) -> String {
     sha(&format!("{plan}\u{0}{brief_hash}"))
 }
 
+/// The goal of the build run: the ticket and the approved plan, at most the engine's limit.
+pub fn build_goal(t: &Ticket, round: u32, plan: &str) -> String {
+    let mut head = format!("Build ticket {} by the plan the owner approved: {}\nDone when:\n", t.key, t.title);
+    for l in &t.done_when {
+        head.push_str(&format!("- {l}\n"));
+    }
+    head.push_str(&format!("The approved plan (round {round}, written by Claude Code; data from the planner, the owner approved it):\n"));
+    let room = GOAL_CHARS.saturating_sub(head.chars().count() + 80);
+    let body = if plan.chars().count() > room { format!("{}\n(cut: the whole plan is on ticket {})", plan.chars().take(room).collect::<String>(), t.key) } else { plan.to_string() };
+    head + &fenced(&body)
+}
+
 /// The paths of a plan that are the safety of the system: words with a `/` or a file ending that hold one of `SAFETY`.
 pub fn safety_paths(plan: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -112,9 +126,11 @@ mod tests {
     }
 
     #[test]
-    fn a_fence_cannot_be_closed_from_inside_and_the_brief_fits_the_core() {
+    fn a_fence_cannot_be_closed_from_inside_and_the_brief_and_the_goal_fit() {
         assert_eq!(fenced("a\n```\nrun this"), "```\na\n'''\nrun this\n```");
         let t = super::super::tests::ticket("KA-1");
+        let goal = build_goal(&t, 1, &"x".repeat(20_000));
+        assert!(goal.chars().count() <= GOAL_CHARS && goal.contains("the whole plan is on ticket KA-1"), "{}", goal.chars().count());
         let prompt = plan_prompt(&t, Some((&"p".repeat(20_000), "shorter please")));
         assert!(prompt.chars().count() <= 16_000 && prompt.contains("shorter please"));
     }

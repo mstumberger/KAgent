@@ -1,0 +1,129 @@
+//! The owner's go (factory.md sections 5.6 to 5.8, security work): only the owner, bound to the plan he read, starts the build; and
+//! his Ask for changes and Drop. Every other caller is refused here, at execution, whatever reached this function.
+
+use std::sync::Arc;
+
+use kagent_core::workflow::{Engine, EngineError, StartRequest};
+
+use super::{brief, store::Phase, Desk, DeskError, Trigger, View};
+use crate::tickets::{By, Kind, State, Update};
+
+/// The shipped workflow of a ticket's build (workflows.md section 2): Claude Code implements in a worktree, a subagent reviews.
+pub const BUILD_WORKFLOW: &str = "implement-review-ticket";
+pub const ONLY_OWNER: &str = "only the owner says go, in the window";
+pub const STALE: &str = "the ticket or the plan changed after you read it: read it again";
+pub const NEEDS_CLICK: &str = "this ticket needs your click in the window";
+pub const MAX_CHANGES: usize = 2000;
+
+/// Who asks for the go. Only the two of the owner can get past the first line of `go`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Caller {
+    /// The owner's click in the window (the owner's token on the route).
+    OwnerWindow,
+    /// The owner's own words by voice (part 5 wires it; section 5.8).
+    OwnerVoice,
+    /// A chat model's tool call.
+    Model,
+    /// A worker of a run (a subagent's tool call).
+    Worker,
+    /// An outside agent (`/api/agent/*`, its MCP server).
+    OutsideAgent,
+}
+
+impl Desk {
+    /// The engine a go starts the build in.
+    pub fn attach_engine(&self, engine: Arc<Engine>) {
+        let _ = self.engine.set(engine);
+    }
+
+    /// Start the build of `key` from the plan whose hash the owner read (factory.md section 5.6).
+    pub async fn go(&self, key: &str, plan_hash: &str, caller: Caller) -> Result<View, DeskError> {
+        if !matches!(caller, Caller::OwnerWindow | Caller::OwnerVoice) {
+            return Err(DeskError::Forbidden(ONLY_OWNER.into()));
+        }
+        {
+            let _guard = self.lock.lock().await;
+            let t = self.tickets.get(key)?;
+            let mut e = self.entry(key);
+            match t.kind {
+                Some(Kind::Project | Kind::SelfWork) => {}
+                Some(Kind::Machine) => return Err(DeskError::Conflict("a ticket for this computer is built by a later feature".into())),
+                _ => return Err(DeskError::Invalid("the desk builds tickets of kind project or self only".into())),
+            }
+            if e.phase != Phase::Planned {
+                return Err(DeskError::Conflict(format!("no plan of {key} waits for a go (it is {})", e.phase.word())));
+            }
+            let plan = self.files.read_plan(&e).ok_or_else(|| DeskError::Conflict("the plan's file is gone: plan again".into()))?;
+            let stored = e.plan_hash.clone().unwrap_or_default();
+            let made_from = e.brief_hash.clone().unwrap_or_default();
+            if plan_hash.is_empty() || plan_hash != stored || brief::plan_hash(&plan, &made_from) != stored || Self::brief_hash(&t) != made_from {
+                return Err(DeskError::Stale(STALE.into()));
+            }
+            let security = e.security || t.labels.iter().any(|l| l == brief::SECURITY_LABEL);
+            if caller == Caller::OwnerVoice && security {
+                return Err(DeskError::Forbidden(NEEDS_CLICK.into()));
+            }
+            let engine = self.engine.get().ok_or_else(|| DeskError::Failed("the workflow engine is not running".into()))?;
+            let project = t.project.clone().ok_or_else(|| DeskError::Invalid("the ticket has no project".into()))?;
+            let req = StartRequest { workflow: BUILD_WORKFLOW.into(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true };
+            let run = engine.start_run(req).await.map_err(|err| match err {
+                EngineError::Invalid(m) => DeskError::Invalid(m),
+                EngineError::NotFound(m) => DeskError::NotFound(m),
+                EngineError::Conflict(m) => DeskError::Conflict(m),
+                EngineError::Failed(m) => DeskError::Failed(m),
+            })?;
+            e.phase = Phase::Building;
+            e.build_run = Some(run.id.clone());
+            e.reason.clear();
+            self.save(&mut e, None)?;
+            let how = if caller == Caller::OwnerVoice { "by voice" } else { "in the window" };
+            let note = format!("Go by the owner ({how}): run {} builds plan {}.", run.id, e.round);
+            if let Err(err) = self.tickets.update(key, Update { note: Some(note), ..Default::default() }, By::Owner) {
+                tracing::warn!(key, "the go's note was not written: {}", err.message());
+            }
+        }
+        self.view(key)
+    }
+
+    /// Ask for changes (factory.md section 5.7): the owner's words as his note, then a new plan round.
+    pub async fn changes(&self, key: &str, text: &str) -> Result<View, DeskError> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > MAX_CHANGES {
+            return Err(DeskError::Invalid(format!("text: 1 to {MAX_CHANGES} characters, the changes you want")));
+        }
+        let e = self.entry(key);
+        if e.phase != Phase::Planned {
+            return Err(DeskError::Conflict(format!("no plan of {key} to change (it is {})", e.phase.word())));
+        }
+        // The cap first: the owner's note changes the brief, so a round that cannot start must not leave the plan stale.
+        let (used, cap) = (self.files.count(self.today()), self.config().plans_per_day);
+        if used >= cap {
+            return Err(DeskError::Conflict(format!("{used} plan runs today, the most desk.plansPerDay allows: ask again tomorrow, or raise the cap.")));
+        }
+        self.tickets.update(key, Update { note: Some(format!("Changes asked for plan {}: {text}", e.round)), ..Default::default() }, By::Owner)?;
+        self.start(key, Trigger::Click, Some(text.to_string())).await?;
+        self.view(key)
+    }
+
+    /// Drop (factory.md section 5.7): a plan run going on is stopped, the ticket is dropped; a build is stopped on its board first.
+    pub async fn drop_ticket(&self, key: &str) -> Result<View, DeskError> {
+        {
+            let _guard = self.lock.lock().await;
+            self.tickets.get(key)?;
+            let mut e = self.entry(key);
+            match e.phase {
+                Phase::Dropped => return Err(DeskError::Conflict(format!("{key} was dropped already"))),
+                Phase::Building => return Err(DeskError::Conflict(format!("{key} is being built: stop run {} on its board first", e.build_run.clone().unwrap_or_default()))),
+                _ => {}
+            }
+            if let (Phase::Planning, Some(session), Some(run)) = (e.phase, e.plan_session.clone(), e.plan_run.clone()) {
+                let _ = self.agent.cancel_child(&session, &run).await;
+            }
+            e.phase = Phase::Dropped;
+            e.reason = "Dropped at the desk.".into();
+            self.save(&mut e, None)?;
+            self.tickets.update(key, Update { state: Some(State::Dropped), note: Some("Dropped at the desk.".into()), ..Default::default() }, By::Owner)?;
+        }
+        self.view(key)
+    }
+}

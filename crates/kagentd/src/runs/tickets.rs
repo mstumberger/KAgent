@@ -110,7 +110,13 @@ impl TicketSync {
                 }
             }
         };
-        self.follow(&run_key, run.state.word(), run_state(run.state), matches!(run.state, RunState::Failed | RunState::Stopped).then(|| format!("the run {} {}{}", run.id, run.state.word(), if run.reason.is_empty() { String::new() } else { format!(": {}", run.reason) })), run.state == RunState::Stopped);
+        // The build of a ticket the owner said go to ends in review, not done: he reads the diff and merges (factory.md section 5.6).
+        let desk_build = run.workflow == crate::tickets::desk::go::BUILD_WORKFLOW && run.ticket.is_some();
+        if desk_build && run.state == RunState::Done {
+            self.follow(&run_key, run.state.word(), State::InReview, Some("The build is done: read the diff and merge it yourself.".into()), false);
+        } else {
+            self.follow(&run_key, run.state.word(), run_state(run.state), matches!(run.state, RunState::Failed | RunState::Stopped).then(|| format!("the run {} {}{}", run.id, run.state.word(), if run.reason.is_empty() { String::new() } else { format!(": {}", run.reason) })), run.state == RunState::Stopped);
+        }
         // The tasks become tickets once the plan stands (approved, or not gated).
         if matches!(run.state, RunState::Planning | RunState::AwaitingApproval) {
             return (made, keys);

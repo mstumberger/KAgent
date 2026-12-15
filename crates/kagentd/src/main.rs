@@ -671,6 +671,7 @@ async fn run() -> anyhow::Result<()> {
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());
     // The desk (factory.md section 5): after the coders' recovery, so a plan run a daemon before this one left is seen as gone.
     let desk = tickets::desk::Desk::new(tickets.clone(), agent.clone(), settings_arc.clone(), paths.data.join("desk"));
+    desk.attach_engine(runs.engine.clone());
     let left = desk.recover().await;
     if left > 0 {
         tracing::info!("{left} plan run(s) of the desk were cut off by the restart");
