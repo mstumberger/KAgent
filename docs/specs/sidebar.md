@@ -598,7 +598,8 @@ ZCode's (`ui/src/app-shell/WorkspaceShellLayout.tsx`): the width is a CSS variab
 and no render; it is kept in this browser; a pane takes at most half the window.
 
 - **The handle** (`components/panes/PaneHandle.tsx`, `panes.css`): a separator 4 px wide on the pane's edge, `ew-resize`,
-  a thin line on hover, on focus and while dragged. Pointer capture for the drag; the left and right arrow keys move it 16
+  with a knob in its middle: a pill of 8 by 64 px that is always visible and turns green on hover, on focus and while dragged. It is the
+  grip of ReelGen's status bar (`.statusbar__grip`), stood upright: the owner asked for that knob on 2026-12-06. Pointer capture for the drag; the left and right arrow keys move it 16
   px; a double click puts the usual width back and forgets the kept one. The widths are kept under `localStorage`
   `kagent.panes` (`{sidebar, side, work}`), clamped when read and when the window changes size.
 
@@ -617,7 +618,6 @@ and no render; it is kept in this browser; a pane takes at most half the window.
 - Tests: `scripts/test-sidebar-web.py` (the handle is a focusable separator; the arrows widen by 16 px, main follows, the
   width is kept; never under 240 px or over half the window; the double click). Not tested: a drag with the pointer, the
   side pane's and the work column's handles, the column itself (seen in `docs/images/chat.png`).
-- Not built: "a knob like in the status bar in ReelGen" (the owner's words; what it switches is not known yet).
 
 ## Forks (v0.0.3, 2026-12-13; `fork.md`)
 
