@@ -1315,6 +1315,18 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    (`/api/ui/window {maximize: "toggle"}`), main to widget: 0 at every step. Done 2026-12-06 by the agent (IMPLEMENTATION.md, the W3 entry).
 9. The owner, on his window: click the widget, drag it, resize it: no title bar; expand: no blink; drag the main window by its top strip, double click it,
    Maximize and Restore, resize from an edge: no title bar at any time.
+10. **[auto]** The Tauri host (`shell.md` section 10.11): `cargo test --manifest-path window/Cargo.toml` (7: the lines of the protocol, a bad line refused
+    without quoting it, the traits of each mode, the daemon's origin only, navigation, new windows to the system browser, the microphone only).
+    `appwin/tauri_host_tests.rs` (6): the host only when the setting says `tauri` and it is installed; the lines; the scope; a stand-in host finds
+    neither the ticket nor a 64-hex secret in its own command line and environment and gets the ticket on standard input; a running host gets
+    `mode`, `show` only after the page is ready, `hide`, `quit`. The browser's tests unchanged.
+11. **[real, a virtual display only]** T1: a throwaway debug daemon (`KAGENT_HOME` temporary, its own port, `footprint.windowHost: "tauri"`) under
+    `xvfb-run` with `kwin_x11` and a private D-Bus: `{mode: "full"}` starts `kagent-window` with its path alone, the ticket is accepted, the window
+    is 1200x820 and mapped; compact 340x460; hidden unmaps it and the host ends; compact again starts a new one. Done 2026-12-15 by the agent.
+12. The owner, on his screen, with `windowHost` set to `tauri`: the window has no title bar and no outline; move it with Alt+drag and resize it
+    with Alt+right-drag 20 times (no flicker, no black or white frames; again with `WEBKIT_DISABLE_DMABUF_RENDERER=1`); Listen from the tray
+    starts voice with no click and Gemini understands him with the speakers on (no echo); the widget shown and idle for a minute uses under
+    300 MB and 2 % of a core (`kagent-window`, `WebKitWebProcess`, `WebKitNetworkProcess`); a long conversation scrolls without stalls.
 
 ## R5 Growth limits, model keep-alive and battery (footprint.md section 7)
 

@@ -5754,3 +5754,32 @@ Three items, one commit each (the first two with their spec first).
   on a fresh `web/dist`.
 - Not verified: the real `claude` reading an excerpt and answering the JSON (only the fake script ran); a review of the owner's real sessions;
   how often a real model's quotes match the excerpt closely enough to pass the check.
+
+### The Tauri window host: T0 and T1 (2026-12-15)
+
+- **Plan:** `plans/window-shell.md` sections 5 and 6 (local). The owner chose ZCode's look on the Copilot app's stack (Tauri 2, WebKitGTK).
+- **T0 (not committed):** a throwaway host on Tauri 2.13.1, wry 0.58.2, webkit2gtk-rs 3.1 over the system WebKitGTK 2.52.6, loading the
+  real page from a throwaway daemon with a fake Gemini Live, under `xvfb-run` with `kwin_x11`, a private D-Bus that activates no service,
+  temporary XDG folders and no sound server. Results in `shell.md` section 10.11: show/hide median 39 ms (max 49) with the page kept; the
+  microphone (WebKit's fake device) with `echoCancellation: true`; camera, screen, location and notifications denied; voice started by a
+  listen marker with no click; the `blob:` worklet under the CSP. Nothing measurable ruled Tauri out.
+- **Found in T0, a page bug (not fixed here):** WebKit opened the AudioContext at 44.1 kHz and the worklet in `web/src/voice/live.ts`
+  decimates by `round(rate / 16000)`: 14.7 kHz goes up labelled 16 kHz. `docs/TODO.md` has the item.
+- **Decisions:** the host lives in `window/` (its own cargo workspace, like `app/`, which stays until T4); the switch is
+  `footprint.windowHost` (`browser` default, `tauri`), protected like the whole section; the host is looked for next to `kagentd`, then on
+  the `PATH`, else the browser opens the window with one log line; the first page is `about:blank` so the media settings and the
+  permission handler are in place before the daemon's page loads; `about:srcdoc` (inline widgets) and same-origin `blob:` (downloads) are
+  allowed navigations; the page gets no Tauri command in T1 (no capability file), T2 adds four; the WebKit profile is
+  `<data>/window-profile`; the host ends at the end of its standard input (a restarted daemon starts a new host, it does not adopt one);
+  the window manager's close hides the window; WebKit's fake microphone only in a debug build with `KAGENT_WINDOW_MOCK_CAPTURE`.
+- **New crates (host workspace only, the daemon's build is unchanged):** `tauri` 2.13 and `tauri-build` 2.5 (the host, chosen by the owner),
+  `webkit2gtk` 3.1 (the same binding wry uses: media settings and the permission handler that Tauri does not expose), `glib` 0.22 (its
+  `Cast` for the permission types), `url` 2 (origins), `serde`, `serde_json`; their dependencies come with Tauri.
+- **Counts:** `window/` 7 tests (new). `kagent-core` + `kagentd` 3492 passed, 3 ignored, 0 failed (3486 before: 6 new tests in
+  `appwin/tauri_host_tests.rs`; `footprint_settings` and `settings_tool` tests gained the new key).
+- **Checked on a virtual display:** the daemon starts the real host (path alone, no ticket or token in its command line or environment),
+  the page redeems the ticket, full 1200x820 and compact 340x460 are mapped, hidden unmaps and ends the host, a new show starts a new one;
+  the host refuses an address that is not `http://127.0.0.1:<port>` without quoting it, hands a clicked `target=_blank` link to `xdg-open`
+  as one argument, refuses `window.open` and a navigation to another origin, and refuses the page's call into Tauri.
+- **Not verified:** everything on the owner's screen (look, drag, flicker on NVIDIA, echo, memory and CPU on a real GPU, 60 Hz scrolling),
+  a real microphone, the host in the systemd scope of the real service, downloads, Wayland's hide and show.
