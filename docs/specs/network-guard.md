@@ -485,6 +485,9 @@ Interfaces (rates); Blocks (active, expiring, ended today; undo; "not made by KA
 edited with a confirm sheet from N6); DNS of a device (N9); Lockdown (N8: red, confirm sheet with the minutes, countdown, "End now"). The
 router form moves from Security to Settings -> Network. Every network string is plain text.
 
+What N4 builds of this, the three router states (not set up, unreachable, reachable), the windowing and the refresh rules are in
+`ui-settings.md` section 23. N4 shows no button that changes anything.
+
 ## 15. Quarantine, lists, lockdown
 
 ### 15.1 Quarantine (N6)
