@@ -121,7 +121,17 @@ impl Coders {
     }
 
     pub(crate) fn settings(&self) -> CodersSection {
-        self.settings.read().unwrap().coders_config()
+        let mut cfg = self.settings.read().unwrap().coders_config();
+        // A test daemon (`scripts/daemon_lib.py`) never finds the owner's real coding agents on PATH: a ready ticket's plan run
+        // (factory.md section 5) would start the real program on his subscription. Debug builds only (`seams.rs`).
+        if let Some(fake) = crate::seams::seam("KAGENT_FAKE_CODER_BIN").filter(|p| p.starts_with('/')) {
+            for binary in [&mut cfg.claude_binary, &mut cfg.agy_binary, &mut cfg.opencode_binary, &mut cfg.codex_binary] {
+                if binary.is_empty() {
+                    *binary = fake.clone();
+                }
+            }
+        }
+        cfg
     }
 
     /// How long a run may go on (`coders.timeoutMin`).

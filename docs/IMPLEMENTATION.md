@@ -5605,3 +5605,31 @@ Three items, one commit each (the first two with their spec first).
   session (`[note from the daemon ...] Local time now`, commit 59b6e00), not on this part.
 - **Not verified:** a real Gemini live model (whether it calls `hand_off` with the owner's words, asks the questions and stops trying the old tools), a
   subject change in real speech, the desk (part 4 starts nothing yet).
+
+### The factory flow, part 4: the desk, a plan on the ticket and the owner's go (2026-12-15; `specs/factory.md` section 5, `tickets.md` section 14)
+
+- A ready ticket of kind `project` or `self` is planned by Claude Code as a `claude-plan` coder run (`tickets/desk/`), whoever made it: the store's
+  `create` calls the seam `ticket_ready` (part 3's call in `hand_off` moved there). The run's parent is a new session of origin `run` per round, so its
+  report is stored and never starts a turn of a chat model. The brief is the ticket: the owner's words, done-when, his answers, the constraints and the
+  context fenced as untrusted data. The plan comes back to the ticket (its file under `<data>/desk/`, a note, the link to the run, state `in_review`).
+  Kind `machine` waits and says so. A failed, limited or stopped run, and a restart in the middle of one, leave the reason and the Plan button.
+- `desk.autoPlan` (default true) and `desk.plansPerDay` (default 10, counted in `<data>/desk/count.json` over restarts) are protected settings; Settings ->
+  Coding agents -> Ticket plans shows them. A project whose rule refuses `claude-plan` is not planned and the ticket says why. Two starts are one run.
+- Go (`POST /api/tickets/:key/desk/go {planHash}`, the owner's token only) is bound to the sha-256 of the plan and of the ticket's brief it was made from:
+  a wrong hash, an edited plan file or an edited ticket is 409 `stale`. `Desk::go` refuses every caller but the owner (model, worker, outside agent); the
+  `tickets` tool's `go` is `not_done`. Go starts the new shipped workflow `implement-review-ticket` (Claude Code `claude-edit` in a worktree of the run,
+  the `reviewer` subagent) with the ticket's key and the approved plan in the goal; when the run is done the ticket is `in_review`, not `done`.
+- Decisions: (1) a new shipped workflow for the build, since the shipped ones keep `isolation: none`; the D.3 branch name `self/<key>-<slug>` is part 8.
+  (2) Voice tickets are planned at once by default (B.2 step 3 of the plan; the cap of 10 is its decision 2). (3) The spoken go is NOT wired: `Desk::go`
+  takes `Caller::OwnerVoice` and refuses `machine` and `security` tickets there, but no live function calls it; part 5 (the owner hears the plan) wires
+  his words to it. (4) A plan that names a safety path of D.3 labels the ticket `security`. (5) Drop is refused while a build runs (the board stops it).
+  (6) Ask for changes checks the cap before it writes the owner's note (the note would make the plan stale). (7) A test daemon gets
+  `KAGENT_FAKE_CODER_BIN` (`scripts/daemon_lib.py`, debug builds only): every coding agent without a binary of its own is a missing program, so a
+  suite that makes a ready ticket (test-live's `handoff`) can never start the owner's real `claude`.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3578 passed, 0 failed, 3 ignored (21 new: 14 in `tickets/desk/` (`tests.rs`, `brief.rs`,
+  `store.rs`, `settings.rs`), 5 in `tickets/desk/tests_go.rs`, 1 in `settings_tool/tests.rs`, 1 in `coders/tests_scope.rs`). `scripts/test-tickets-web.py`
+  165/165 on a fresh `web/dist` (the desk block in dark and light at 1200 and 360 px). `scripts/test-live.py` 52/56: `handoff` 4/4; the same 4 as in
+  part 3 fail on the daemon's time note, not on this part. `scripts/test-coders-web.py` 86/87: its one failure is a console 404 of
+  `/api/sessions/s1/context`, a route its mock lacks (not this part).
+- **Not verified:** the real `claude` writing a plan in plan mode and building it in a worktree (only a fake script ran); a real reviewer model; the
+  spoken go (part 5); the Ticket plans card of Settings was not looked at in a screenshot (tsc and the coders suite only).
