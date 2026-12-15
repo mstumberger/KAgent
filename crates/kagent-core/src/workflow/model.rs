@@ -486,6 +486,9 @@ pub struct Message {
     /// The file of a long text, relative to the run's folder.
     #[serde(default)]
     pub file: Option<String>,
+    /// The owner's exact words the orchestrator relayed with this message (workflows.md section 25.5), kept apart from its own `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,6 +517,9 @@ pub struct Question {
     /// `brain` or `owner`.
     #[serde(default)]
     pub answered_by: Option<String>,
+    /// The owner's exact words the orchestrator relayed with its answer (workflows.md section 25.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

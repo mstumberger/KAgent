@@ -38,6 +38,7 @@ pub mod report;
 mod store;
 mod task;
 pub mod talk;
+pub mod relay;
 pub mod usage;
 mod worker;
 pub mod worktree;

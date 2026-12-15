@@ -126,23 +126,24 @@ pub fn capped(task: &str) -> String {
 
 impl Engine {
     /// `workflow_message` (section 25.4): a message of the orchestrator to the worker of `task`, after the checks of 25.2 and 25.3.
-    pub fn orchestrator_message(&self, run_id: &str, task: &str, text: &str) -> Result<Message, EngineError> {
+    /// With `owner` (the owner's exact words, `Engine::owner_text`) the text may be empty and is not checked for news: the owner's words are.
+    pub fn orchestrator_message(&self, run_id: &str, task: &str, text: &str, owner: Option<String>) -> Result<Message, EngineError> {
         let text = text.trim();
-        if text.is_empty() || text.chars().count() > MAX_MESSAGE_CHARS {
+        if (text.is_empty() && owner.is_none()) || text.chars().count() > MAX_MESSAGE_CHARS {
             return Err(EngineError::Invalid(format!("text: 1 to {MAX_MESSAGE_CHARS} characters")));
         }
         let run = self.get(run_id).ok_or_else(|| EngineError::NotFound(format!("no run '{run_id}'")))?;
         let t = run.task(task).ok_or_else(|| EngineError::NotFound(format!("no task '{task}' in this run")))?;
-        if super::mailbox::forged(text) {
+        if super::mailbox::forged(text) || super::relay::holds_marker(text) {
             return Err(EngineError::Invalid("the text starts like a message of the owner or of another worker; the engine adds the prefix itself".into()));
         }
-        if let Some(why) = says_nothing(&run, task, text) {
+        if let Some(why) = says_nothing(&run, task, text).filter(|_| owner.is_none()) {
             return Err(EngineError::Conflict(why));
         }
         if segments_after(t, Side::Orchestrator) > 2 * ROUND_TRIPS {
             return Err(EngineError::Conflict(capped(task)));
         }
-        let m = self.post_message(run_id, task, None, text)?;
+        let m = self.post_relay(run_id, task, None, text, owner)?;
         self.modify(run_id, |r| {
             if let Some(t) = r.task_mut(task) {
                 bump(t, Side::Orchestrator);

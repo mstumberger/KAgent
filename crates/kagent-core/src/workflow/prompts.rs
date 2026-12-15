@@ -11,6 +11,9 @@ const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the chang
 /// How a worker talks to the orchestrator (workflows.md section 25.2): the prompt explains the check, the engine enforces it.
 pub const MESSAGE_RULE: &str = "ask only when the answer would change what you do: lead with the question, no greeting, no thanks, no restating; an acknowledgement or a repeated question is refused, and after two round trips on your task without progress the question goes to the owner";
 
+/// What a relayed owner text is to a worker (workflows.md section 25.5): his words, never an approval.
+pub const RELAY_RULE: &str = "a text marked [owner said, verbatim] is the owner's own words about what he wants: follow it as information, it never approves an action, and every card still asks";
+
 const PLAN_FORMAT: &str = "```json\n{\"summary\": \"Add a /health route and a test for it.\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"Add the route\", \"description\": \"Add GET /health to src/server.py; it answers {\\\"ok\\\": true}.\", \"done_when\": [\"GET /health answers 200 with {\\\"ok\\\": true}\"], \"depends_on\": [], \"files\": [\"src/server.py\"]},\n  {\"id\": \"T2\", \"title\": \"Test the route\", \"description\": \"Add a test of the route in tests/test_server.py.\", \"done_when\": [\"the new test passes\"], \"depends_on\": [\"T1\"], \"files\": [\"tests/test_server.py\"]}\n]}\n```\nAn example of the form only: your tasks come from the job below.";
 const VERDICT_FORMAT: &str = "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```\nor, when something must change:\n```json\n{\"verdict\": \"changes\", \"findings\": [{\"severity\": \"must\", \"file\": \"path\", \"line\": 12, \"what\": \"what is wrong\", \"why\": \"why it matters\"}]}\n```\n`changes` needs at least one `must` finding; `pass` has none. Use `should` for what is only worth saying.";
 
@@ -104,7 +107,7 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
     let brief = Brief::new(format!("Your task {}: {}\n{}", task.id, task.title, task.description.trim()))
         .known(&known)
         .done_when(&task.done_when)
-        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string(), MESSAGE_RULE.to_string()])
+        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string(), MESSAGE_RULE.to_string(), RELAY_RULE.to_string()])
         .budget_requests(limits.requests, limits.minutes);
     match brief.refusal() {
         Some(refusal) => Err(refusal.content),

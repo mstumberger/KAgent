@@ -90,7 +90,7 @@ fn ended_runs_since_the_last_report_and_the_runs_that_wait_for_the_owner() {
     let old = since - Duration::hours(1);
     let fresh = since + Duration::hours(1);
     let mut asked = run("asked", RunState::Working, vec![task("1", TaskState::Implementing)], old);
-    asked.questions.push(Question { id: "q".into(), task: "1".into(), text: "which secret?".into(), options: vec![], blocking: true, state: QuestionState::Escalated, asked_at: old, answer: None, answered_by: None });
+    asked.questions.push(Question { id: "q".into(), task: "1".into(), text: "which secret?".into(), options: vec![], blocking: true, state: QuestionState::Escalated, asked_at: old, answer: None, answered_by: None, owner_text: None });
     let runs = vec![
         run("done one", RunState::Done, vec![task("1", TaskState::Done), task("2", TaskState::Done)], fresh),
         run("old done", RunState::Done, vec![task("1", TaskState::Done)], old),

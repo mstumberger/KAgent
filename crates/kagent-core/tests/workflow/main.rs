@@ -28,6 +28,7 @@ mod scorecard;
 mod worktree;
 mod tools;
 mod talk;
+mod relay;
 mod usage;
 
 use std::sync::Arc;

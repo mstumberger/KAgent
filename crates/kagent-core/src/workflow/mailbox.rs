@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use super::engine::{Engine, EngineError};
 use super::model::{Delivery, Message, ProgressStep, Question, QuestionState, StepStatus};
 use super::prompts;
-use super::talk;
+use super::{relay, talk};
 use crate::protocol::{AgentEvent, Via};
 
 /// At most this many messages wait for one worker, and this many bytes of text in all.
@@ -117,7 +117,7 @@ impl Engine {
         let capped = hears && run.task(&task).is_some_and(|t| talk::segments_after(t, talk::Side::Worker) >= 2 * talk::ROUND_TRIPS);
         let hears = hears && !capped;
         let state = if hears { QuestionState::Open } else { QuestionState::Escalated };
-        let q = Question { id: qid.clone(), task: task.clone(), text: text.to_string(), options: options.clone(), blocking, state, asked_at: self.now(), answer: None, answered_by: None };
+        let q = Question { id: qid.clone(), task: task.clone(), text: text.to_string(), options: options.clone(), blocking, state, asked_at: self.now(), answer: None, answered_by: None, owner_text: None };
         self.modify(&run_id, |r| {
             r.questions.push(q);
             // Every question of a task is a message of the worker on it, also one that went to the owner.
@@ -150,6 +150,10 @@ impl Engine {
         loop {
             if let Some(q) = self.get(&run_id).and_then(|r| r.questions.into_iter().find(|q| q.id == qid)) {
                 if let Some(answer) = q.answer {
+                    // A relayed owner text comes first, marked by the engine (workflows.md section 25.5).
+                    if let Some(owner) = &q.owner_text {
+                        return Ok(format!("{}{to_owner}", relay::render(owner, &answer)));
+                    }
                     let who = if q.answered_by.as_deref() == Some("owner") { "the owner" } else { "orchestrator" };
                     return Ok(format!("[from {who}] {answer}{to_owner}"));
                 }
@@ -187,11 +191,17 @@ impl Engine {
     /// The answer to a question (by the Brain or by the owner). A worker that waits gets it as its result, one that went on
     /// gets a message of the mailbox.
     pub fn answer_question(&self, run_id: &str, qid: &str, text: &str, by: Answerer) -> Result<(), EngineError> {
+        self.answer_with(run_id, qid, text, by, None)
+    }
+
+    /// `answer_question`, with the owner's exact words the orchestrator relays (`Engine::owner_text`, workflows.md section 25.5): then
+    /// its own text may be empty.
+    pub fn answer_with(&self, run_id: &str, qid: &str, text: &str, by: Answerer, owner: Option<String>) -> Result<(), EngineError> {
         let text = text.trim();
-        if text.is_empty() || text.chars().count() > 4000 {
+        if (text.is_empty() && owner.is_none()) || text.chars().count() > 4000 {
             return Err(EngineError::Invalid("text: 1 to 4000 characters".into()));
         }
-        if by == Answerer::Brain && forged(text) {
+        if by == Answerer::Brain && (forged(text) || relay::holds_marker(text)) {
             return Err(EngineError::Invalid("the answer starts like a message of the owner or of another worker, which it is not".into()));
         }
         let run = self.get(run_id).ok_or_else(|| EngineError::NotFound(format!("no run '{run_id}'")))?;
@@ -204,6 +214,7 @@ impl Engine {
                 q.state = QuestionState::Answered;
                 q.answer = Some(text.to_string());
                 q.answered_by = Some(by.word().to_string());
+                q.owner_text = owner.clone();
             }
             // The orchestrator's answer is the second half of a round trip; the owner's is a change (workflows.md section 25.3).
             if let Some(t) = r.task_mut(&q.task) {
@@ -215,7 +226,7 @@ impl Engine {
         })?;
         if !q.blocking && !q.task.is_empty() {
             let who = if by == Answerer::Owner { "the owner" } else { "the orchestrator" };
-            self.post_message(run_id, &q.task, Some(&format!("answer-{qid}")), &format!("Answer from {who} to your question \"{}\": {text}", crate::agent::children::cut(&q.text, 120)))?;
+            self.post_relay(run_id, &q.task, Some(&format!("answer-{qid}")), &format!("Answer from {who} to your question \"{}\": {text}", crate::agent::children::cut(&q.text, 120)), owner)?;
         }
         Ok(())
     }
@@ -234,8 +245,13 @@ impl Engine {
 
     /// Put a message in the mailbox of `task` (section 4.3). A repeat of an id is the same message.
     pub(super) fn post_message(&self, run_id: &str, task: &str, id: Option<&str>, text: &str) -> Result<Message, EngineError> {
+        self.post_relay(run_id, task, id, text, None)
+    }
+
+    /// `post_message`, with the owner's exact words before the text (section 25.5): then the text may be empty.
+    pub(super) fn post_relay(&self, run_id: &str, task: &str, id: Option<&str>, text: &str, owner: Option<String>) -> Result<Message, EngineError> {
         let text = text.trim();
-        if text.is_empty() {
+        if text.is_empty() && owner.is_none() {
             return Err(EngineError::Invalid("text: the message is empty".into()));
         }
         if forged(text) {
@@ -253,7 +269,8 @@ impl Engine {
         self.flush_messages(run_id, task);
         let run = self.get(run_id).ok_or_else(|| EngineError::NotFound(format!("no run '{run_id}'")))?;
         let waiting: Vec<&Message> = run.messages.iter().filter(|m| m.task == task && m.state == Delivery::Queued).collect();
-        if waiting.len() >= MAX_WAITING || waiting.iter().map(|m| m.text.len()).sum::<usize>() + text.len() > MAX_WAITING_BYTES {
+        let size = |m: &Message| m.text.len() + m.owner_text.as_ref().map_or(0, String::len);
+        if waiting.len() >= MAX_WAITING || waiting.iter().map(|m| size(m)).sum::<usize>() + text.len() + owner.as_ref().map_or(0, String::len) > MAX_WAITING_BYTES {
             return Err(EngineError::Conflict(format!("the worker has {} messages waiting (at most {MAX_WAITING}, {} KB): they are delivered when it is running", waiting.len(), MAX_WAITING_BYTES / 1024)));
         }
         let (body, file) = if text.chars().count() > MAX_INLINE_CHARS {
@@ -262,7 +279,7 @@ impl Engine {
         } else {
             (text.to_string(), None)
         };
-        let message = Message { id, task: task.to_string(), text: body, state: Delivery::Queued, at: self.now(), delivered_at: None, file };
+        let message = Message { id, task: task.to_string(), text: body, state: Delivery::Queued, at: self.now(), delivered_at: None, file, owner_text: owner };
         let out = message.clone();
         self.modify(run_id, |r| {
             r.messages.push(message);
@@ -286,7 +303,12 @@ impl Engine {
             if let Some(session) = &running {
                 // Queued into the running turn, read at its next model request, as steering is.
                 let agent = self.agent.clone();
-                let (s, text) = (session.clone(), format!("[from orchestrator] {}", m.text.replace('\n', " ")));
+                let own = m.text.replace('\n', " ");
+                let text = match &m.owner_text {
+                    Some(owner) => relay::render(owner, &own),
+                    None => format!("[from orchestrator] {own}"),
+                };
+                let s = session.clone();
                 tokio::spawn(async move {
                     let _ = agent.send(&s, text, Via::Agent).await;
                 });
