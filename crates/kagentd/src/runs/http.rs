@@ -240,6 +240,19 @@ pub async fn task_retry(State(st): State<Arc<AppState>>, Path((id, task)): Path<
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssignBody {
+    member: String,
+}
+
+/// The owner gives a task of a team to another member (workflows.md section 26.6). No tool of the Brain and no route of `/api/agent/*`.
+pub async fn task_assign(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: AssignBody = serde_json::from_value(body).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("expected {{member}}: {e}")))?;
+    let run = st.runs.engine.reassign(&id, &task, &b.member).await?;
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
+}
+
 pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &qid, &body)?;
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))

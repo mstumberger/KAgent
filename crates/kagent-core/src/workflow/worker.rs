@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
-use super::definition::{Kind, Role};
+use super::definition::{Kind, Role, WorkerRef};
 use super::engine::Engine;
 use super::model::WorkerRecord;
 use crate::agent::children::{cut, ChildRequest, ChildStatus, MAX_DESCRIPTION_CHARS};
@@ -46,12 +46,18 @@ impl Engine {
         let step = run.definition.step(role).ok_or_else(|| Stop::Failed(format!("the workflow has no {} step", role.word())))?;
         // The implementer's worker is the task's member of a team, else the one its class picks (workflows.md sections 26.4, 19.3);
         // every other role has one worker.
-        let (worker, step_model) = match role {
-            Role::Implementer => run.task(task).and_then(|t| run.definition.worker_for(t)).map(|(w, m)| (Some(w), m.map(str::to_string))),
-            _ => Some((step.worker.as_ref(), step.model.clone())),
-        }
-        .unwrap_or((None, None));
+        // The reviewer of a team's round is the member the engine chose for it, with its review worker (workflows.md section 26.4).
+        let (worker, step_model): (Option<WorkerRef>, Option<String>) = match role {
+            _ if super::team_run::team_role(&run, role) => {
+                let member = run.task(task).and_then(|t| super::team_run::review_member(&run, t)).ok_or_else(|| Stop::Failed("no member was chosen to review this round".into()))?;
+                let (w, m) = self.review_worker(member).map_err(|why| Stop::Failed(format!("{} cannot review now: {why}", member.name)))?;
+                (Some(w), m)
+            }
+            Role::Implementer => run.task(task).and_then(|t| run.definition.worker_for(t)).map_or((None, None), |(w, m)| (Some(w.clone()), m.map(str::to_string))),
+            _ => (step.worker.clone(), step.model.clone()),
+        };
         let worker = worker.ok_or_else(|| Stop::Failed(format!("the {} step has no worker", role.word())))?;
+        let worker = &worker;
         let coder = worker.kind == Kind::Coder;
         // A limit that is reached already: a coder is not started (a subagent is refused at its first request, 17.3).
         if coder {

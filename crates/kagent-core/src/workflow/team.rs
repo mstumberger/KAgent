@@ -44,6 +44,40 @@ pub struct TaskTeam {
     pub assignee: String,
     #[serde(default)]
     pub by: ClassBy,
+    /// The owner's reassignments, oldest first (workflows.md section 26.6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reassigned: Vec<Reassign>,
+    /// The member that reviewed each round (section 26.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<Review>,
+    /// The task in the run's branch (section 26.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join: Option<super::join::JoinRecord>,
+    /// How often its join conflicted (section 26.6): once goes back to the writer, twice to the owner.
+    #[serde(default)]
+    pub join_conflicts: u32,
+    /// The run's branch moved under a join once already (section 26.5).
+    #[serde(default)]
+    pub join_moved: u32,
+}
+
+/// The owner gave a task to another member.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reassign {
+    pub from: String,
+    pub to: String,
+    pub at: chrono::DateTime<chrono::Utc>,
+    /// The task's state when it was reassigned.
+    pub state: String,
+}
+
+/// The member that reviewed a round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Review {
+    pub round: u32,
+    pub member: String,
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,31}$`

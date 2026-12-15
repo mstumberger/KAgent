@@ -1,7 +1,8 @@
 //! The one place the workflow engine runs git (workflows.md section 13.8, security work): a fixed list of subcommands, arguments
 //! as separate argv entries (never a shell), the project's hooks switched off, and refusals before anything starts for every call
 //! that could lose work or leave the project: no push, merge, rebase, reset, clean, checkout, branch, stash or tag, no `--force`,
-//! no `-D`, no `--hard`, `worktree remove` never forced. One read-only `merge-tree` form computes a merge in memory (section 20.1).
+//! no `-D`, no `--hard`, `worktree remove` never forced. One read-only `merge-tree` form computes a merge in memory (section 20.1); the
+//! join of a team adds one `commit-tree` and one `update-ref` form on the run's own branch, with full ids (section 26.8).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Every subcommand the engine may run. Nothing else is started.
-pub const ALLOWED: [&str; 12] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore", "merge-tree"];
+pub const ALLOWED: [&str; 14] = ["rev-parse", "status", "worktree", "add", "commit", "diff", "log", "rev-list", "merge-base", "config", "check-ignore", "merge-tree", "commit-tree", "update-ref"];
 /// The one pattern `config --get-regexp` may read: a configured merge driver is a program (workflows.md section 20.2).
 pub const DRIVER_PATTERN: &str = r"^merge\..*\.driver$";
 /// The fixed flags of the one `merge-tree` form, in this order (section 20.1).
@@ -57,6 +58,11 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
         ("config", _) => Some("git config is only read (--get, or --get-regexp of the merge drivers)".into()),
         ("merge-tree", _) if merge_tree_ok(args) => None,
         ("merge-tree", _) => Some("git merge-tree is run only as `--write-tree --name-only -z --no-messages [--merge-base=<id>] <id> <id>` with full commit ids".into()),
+        // The join of a team (workflows.md section 26.8): one form each, full ids, the run's own branch and KAgent's own message.
+        ("commit-tree", _) if commit_tree_ok(args) => None,
+        ("commit-tree", _) => Some("git commit-tree is run only as `<tree id> -p <id> -p <id> -m \"KAgent: run <run> joins t<N>\"`".into()),
+        ("update-ref", _) if update_ref_ok(args) => None,
+        ("update-ref", _) => Some("git update-ref is run only as `--no-deref refs/heads/kagent/<run>/joined <new id> <old id>`".into()),
         _ => None,
     }
 }
@@ -64,6 +70,26 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
 /// A full commit id: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters. A name, `HEAD` or an abbreviation is not one.
 pub fn is_commit_id(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `run_` and 8 lowercase hex characters: a run id as the engine makes it.
+fn is_run_id(s: &str) -> bool {
+    s.strip_prefix("run_").is_some_and(|h| h.len() == 8 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// `commit-tree <tree> -p <id> -p <id> -m "KAgent: run <run> joins t<N>"`, exactly (workflows.md section 26.8).
+fn commit_tree_ok(args: &[&str]) -> bool {
+    let [tree, "-p", a, "-p", b, "-m", msg] = args else { return false };
+    let joins = msg.strip_prefix("KAgent: run ").and_then(|r| r.split_once(" joins t")).is_some_and(|(run, n)| is_run_id(run) && (1..=2).contains(&n.len()) && n.bytes().all(|c| c.is_ascii_digit()));
+    is_commit_id(tree) && is_commit_id(a) && is_commit_id(b) && joins
+}
+
+/// `update-ref --no-deref refs/heads/kagent/<run>/joined <new id> <old id or zeros>`, exactly (workflows.md section 26.8).
+fn update_ref_ok(args: &[&str]) -> bool {
+    let ["--no-deref", name, new, old] = args else { return false };
+    let ours = name.strip_prefix("refs/heads/kagent/").and_then(|r| r.strip_suffix("/joined")).is_some_and(is_run_id);
+    let zero = matches!(old.len(), 40 | 64) && old.bytes().all(|b| b == b'0');
+    ours && is_commit_id(new) && !new.bytes().all(|b| b == b'0') && (is_commit_id(old) || zero) && (old.len() == new.len())
 }
 
 /// The one `merge-tree` form of section 20.1, exactly: the fixed flags in order, an optional `--merge-base=<id>`, two ids.
@@ -254,6 +280,55 @@ mod tests {
         for args in refused {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             assert!(refusal("merge-tree", &args).is_some(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn the_join_writes_in_one_form_each_with_full_ids_on_the_runs_own_branch() {
+        let msg = "KAgent: run run_0a1b2c3d joins t2";
+        let r = "refs/heads/kagent/run_0a1b2c3d/joined";
+        let zero = "0".repeat(40);
+        assert!(refusal("commit-tree", &[A, "-p", A, "-p", B, "-m", msg]).is_none());
+        assert!(refusal("update-ref", &["--no-deref", r, A, B]).is_none());
+        assert!(refusal("update-ref", &["--no-deref", r, A, &zero]).is_none(), "create only when it does not exist");
+        let refused_tree: Vec<Vec<&str>> = vec![
+            vec![A, "-p", A, "-m", msg],
+            vec![A, "-p", A, "-p", B, "-p", A, "-m", msg],
+            vec![A, "-p", A, "-p", B, "-m", "KAgent: run run_0a1b2c3d joins t2; rm -rf /"],
+            vec![A, "-p", A, "-p", B, "-m", "anything"],
+            vec![A, "-p", A, "-p", B, "-m", "KAgent: run run_zzzzzzzz joins t2"],
+            vec![A, "-p", A, "-p", B, "-m", "KAgent: run run_0a1b2c3d joins t123"],
+            vec![A, "-p", "HEAD", "-p", B, "-m", msg],
+            vec![&A[..12], "-p", A, "-p", B, "-m", msg],
+            vec![A, "-p", A, "-p", B, "-F", "file"],
+            vec![A, "-p", A, "-p", B, "-m", msg, "-S"],
+            vec![A, "-p", A, "-p", B, "--gpg-sign", "-m", msg],
+            vec![A, "-p", A, "-p", B],
+        ];
+        for args in refused_tree {
+            assert!(refusal("commit-tree", &args).is_some(), "{args:?}");
+        }
+        let refused_ref: Vec<Vec<&str>> = vec![
+            vec!["--no-deref", "refs/heads/master", A, B],
+            vec!["--no-deref", "HEAD", A, B],
+            vec!["--no-deref", "refs/heads/kagent/run_0a1b2c3d/t1", A, B],
+            vec!["--no-deref", "refs/tags/kagent/run_0a1b2c3d/joined", A, B],
+            vec!["--no-deref", "refs/heads/kagent/run_0a1b2c3d/../joined", A, B],
+            vec!["--no-deref", "refs/heads/kagent/../master/joined", A, B],
+            vec!["--no-deref", r, A],
+            vec![r, A, B],
+            vec!["-d", r, A],
+            vec!["--no-deref", "-d", r, A],
+            vec!["--stdin"],
+            vec!["--no-deref", "-z", "--stdin"],
+            vec!["--no-deref", r, "main", B],
+            vec!["--no-deref", r, &A[..12], B],
+            vec!["--no-deref", r, &zero, B],
+            vec!["--no-deref", r, A, B, "extra"],
+            vec!["-m", "x", "--no-deref", r, A, B],
+        ];
+        for args in refused_ref {
+            assert!(refusal("update-ref", &args).is_some(), "{args:?}");
         }
     }
 
