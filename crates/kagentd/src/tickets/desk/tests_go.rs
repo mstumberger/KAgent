@@ -24,7 +24,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 }
 
 /// A rig whose project is a git repository with one commit, with the workflow engine and the sync of a run's ticket.
-async fn build_rig() -> Rig {
+pub(crate) async fn build_rig() -> Rig {
     let r = rig_with(PASS).await;
     git(&r.project, &["init", "-q", "-b", "main"]);
     std::fs::write(r.project.join("README.md"), "the project\n").unwrap();

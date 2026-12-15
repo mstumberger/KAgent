@@ -12,7 +12,7 @@ pub mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
-mod tests_go;
+pub(crate) mod tests_go;
 
 use std::sync::{Arc, RwLock, Weak};
 

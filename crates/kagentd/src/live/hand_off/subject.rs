@@ -1,4 +1,5 @@
-//! The outcome the owner was told last, and his next words about it (factory.md section 6.6): later, or a question. Only his
+//! The outcome the owner was told last, and his next words about it (factory.md section 6.6): later, a question, or the spoken go,
+//! which is read back first and needs his own second go. Security work: a spoken word starts Claude Code in his project, so only his
 //! transcript after the outcome counts, never the call's words or any text of a plan, a ticket or a tool result.
 
 use std::collections::HashMap;
@@ -8,9 +9,10 @@ use std::time::{Duration, Instant};
 use super::interview::{read, Reply, Said as Read, NOT_SAID, POLL};
 use super::words::{self, Match};
 use crate::live::approve::{classify_for, Answer};
-use crate::tickets::desk::Desk;
+use crate::tickets::desk::go::Caller;
+use crate::tickets::desk::{Desk, Phase as DeskPhase};
 use crate::tickets::outcome::{Event, Outcome};
-use crate::tickets::Tickets;
+use crate::tickets::{Kind, Tickets};
 
 /// An outcome that waits for his answer holds the next one back this long at most.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
@@ -172,7 +174,7 @@ impl Subjects {
     }
 
     /// A `hand_off` call: `Some` when it is about the outcome (or a go with none), `None` when the interview takes the words.
-    pub async fn resolve(&self, _desk: &Desk, hub: &Tickets, session: &str, call: &str, heard: &(dyn Fn() -> String + Send + Sync), wait: Duration) -> Option<Reply> {
+    pub async fn resolve(&self, desk: &Desk, hub: &Tickets, session: &str, call: &str, heard: &(dyn Fn() -> String + Send + Sync), wait: Duration) -> Option<Reply> {
         let class = classify(call);
         let Some(s) = self.map.lock().unwrap().get(session).cloned() else {
             return (class == Said::Go && words::norm(call).len() <= 3).then(|| Reply::NotDone { output: NO_SUBJECT.into() });
@@ -209,10 +211,7 @@ impl Subjects {
                 };
                 Some(Reply::About { say: format!("{}{more}", s.o.spoken()) })
             }
-            Said::Go => {
-                self.end(session);
-                Some(Reply::Window { say: format!("{key} waits for your go: click Go on the ticket in the window.") })
-            }
+            Said::Go => Some(self.go(desk, session, &s, known).await),
             Said::Other => {
                 self.end(session);
                 None
@@ -229,4 +228,43 @@ impl Subjects {
             s.at = Instant::now();
         }
     }
+
+    async fn go(&self, desk: &Desk, session: &str, s: &Subject, known: Mark) -> Reply {
+        let key = s.o.key.clone();
+        if let Err(why) = may_go(desk, &s.o) {
+            self.end(session);
+            return Reply::Window { say: format!("{key} needs your click in the window: {why}.") };
+        }
+        if !s.read_back {
+            self.again(session, &s.o.id, known, true);
+            return Reply::Confirm { say: format!("I start building {key} by the plan you heard. Say go, or no.") };
+        }
+        self.end(session);
+        let hash = s.o.plan_hash.clone().unwrap_or_default();
+        match desk.go(&key, &hash, Caller::OwnerVoice).await {
+            Ok(view) => Reply::Started { key: key.clone(), say: format!("I started building {key}: run {}. I will tell you when it is done.", view.build_run.unwrap_or_default()) },
+            Err(e) => Reply::Window { say: format!("I did not start {key}: {}. Click Go on the ticket in the window.", e.message()) },
+        }
+    }
+}
+
+/// Whether the plan the owner was told about may be started by his voice (factory.md section 6.6, step 1). `Err`: why not.
+fn may_go(desk: &Desk, o: &Outcome) -> Result<(), &'static str> {
+    if o.event != Event::PlanReady || o.plan_hash.is_none() {
+        return Err("nothing of it waits for a go");
+    }
+    if o.ruled {
+        return Err("its project's rule keeps its content out of the voice");
+    }
+    let view = desk.view(&o.key).map_err(|_| "the ticket is gone")?;
+    if !matches!(view.kind, Some(Kind::Project | Kind::SelfWork)) {
+        return Err("a spoken go is only for project and self tickets");
+    }
+    if view.security || o.security {
+        return Err("it touches the safety of the system");
+    }
+    if view.phase != DeskPhase::Planned || view.stale || view.plan_hash != o.plan_hash {
+        return Err("the plan changed after you heard it");
+    }
+    Ok(())
 }

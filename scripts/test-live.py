@@ -24,6 +24,10 @@ Checks (voice.md section 10):
   auto mode    the tools declared to the live model.
   handoff      (factory.md section 4) the live model has hand_off and none of the orchestration tools; its agent_run is refused
                naming hand_off; hand_off asks the first missing item at once and the answer makes one ready ticket.
+  return       (factory.md section 6, scripts/live_return.py) an outcome the desk made with a fake `claude` is not said while the
+               owner speaks or a call is open, is said once as one completed turn with the data frame, again after a roll before any
+               audio and never after it; the owner's go after the read-back starts the build; with no session the next one starts
+               with "while you were away", once.
   announce     (voice.md section 12, 2026-11-29) a card an outside coding agent raised is said once as a [SAY] turn, answered by
                voice by its id only (a yes approves the card said last, never the others), a no denies, two cards are said in
                order, a card answered on the screen is never said, the setting off says nothing and answers nothing, and a
@@ -38,8 +42,11 @@ daemon it started, by its pid, at the end.
 import asyncio, base64, datetime, json, os, shutil, struct, subprocess, sys, tempfile, threading, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from types import SimpleNamespace
+
 import websockets
 import daemon_lib
+import live_return
 
 # The daemon never runs on the owner's 7878 (daemon_lib.guard): KAGENT_TEST_PORT names its port, the fake Gemini and the fake chat
 # server follow it (+100, +101); without it all three are free ports.
@@ -577,7 +584,9 @@ async def main():
     fake_shot = f"{home}/fake-screen.png"
     make_png(fake_shot)
     lock_file = f"{home}/locked"
-    env = daemon_lib.test_env(home, port=DAEMON_PORT, KAGENT_GEMINI_WS=f"ws://127.0.0.1:{FAKE_PORT}/ws", KAGENT_FAKE_SCREENSHOT=fake_shot, KAGENT_FAKE_LOCKED=lock_file)
+    # The desk plans a ready ticket with Claude Code: here a fake that prints a plan (factory.md section 6), never the real program.
+    env = daemon_lib.test_env(home, port=DAEMON_PORT, KAGENT_GEMINI_WS=f"ws://127.0.0.1:{FAKE_PORT}/ws", KAGENT_FAKE_SCREENSHOT=fake_shot, KAGENT_FAKE_LOCKED=lock_file,
+                              KAGENT_FAKE_CODER_BIN=live_return.fake_claude(home))
     daemon = None
     # A morning report that waits for a voice session (calendar.md section 6), made "today" before the daemon starts.
     os.makedirs(f"{home}/data", exist_ok=True)
@@ -589,6 +598,7 @@ async def main():
     threading.Thread(target=chat.serve_forever, daemon=True).start()
     checks = {}
     try:
+        repo = live_return.git_project(files + "-repo")
         daemon = subprocess.Popen([os.path.join(ROOT, "target/debug/kagentd"), "serve"], env=env, stdout=subprocess.DEVNULL, stderr=log)
         state["base"] = f"http://127.0.0.1:{DAEMON_PORT}"
         await until(lambda: os.path.exists(f"{home}/config/token"), "the token of the test daemon", 20)
@@ -787,6 +797,13 @@ async def main():
         state["agent_token"] = api("POST", "/api/agent-tokens", {"name": "claude-code", "allow": {"propose": ["files", "change", "services"]}})["token"]
         checks.update(await announce_scenario(files))
 
+        # ---------------------------------------------------------------- the return of an outcome (factory.md section 6)
+        toolbox = SimpleNamespace(api=api, state=state, live_session=live_session, wait_state=wait_state, client_content=client_content,
+                                        hear=hear, speak=speak, call=call, send=send, received=received)
+        SCRIPTS["return"] = live_return.make_script(toolbox)
+        state["tool_responses"].clear()
+        checks.update(await live_return.scenario(toolbox, repo))
+
         # ---------------------------------------------------------------- auto mode: the tool set
         # The look test above narrowed the groups to `tasks`; the auto checks are about the default ones.
         api("PUT", "/api/settings", {"voice": {"brain": "auto", "toolGroups": ["desktop", "tasks", "system"]}})
@@ -846,6 +863,7 @@ async def main():
         log.close()
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(files, ignore_errors=True)
+        shutil.rmtree(files + "-repo", ignore_errors=True)
     # Nothing of this test is left running.
     left = "" if daemon is None or daemon.poll() is not None else str(daemon.pid)
     listening = f":{DAEMON_PORT} " in subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
