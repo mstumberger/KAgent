@@ -43,6 +43,11 @@ impl Net {
         Arc::new(Self { router: Router::new(cfg, pass), store, guard: guard::Guard::new(data_dir), secret_path, alerts, started: Mutex::new(None) })
     }
 
+    /// The owner's `netguard` detection settings (at start and after every change).
+    pub fn set_detect(&self, d: guard::settings::Detect) {
+        self.guard.set_detect(d);
+    }
+
     /// The owner's `netguard.blocking` (at start and after every settings change): the guard's checks, and HTTPS only for every
     /// request once blocking is on (network-guard.md S-19).
     pub fn set_blocking(&self, cfg: guard::settings::BlockingConfig) {
@@ -86,6 +91,7 @@ impl Net {
         tracing::info!("Traffic Flow collector on UDP {port} (accepting only {router_host})");
         let mut decoder = flows::Decoder::new();
         let mut agg = Agg::new();
+        let mut uploads = guard::rules::Uploads::new();
         let mut bucket = now() / BUCKET * BUCKET;
         let mut buf = vec![0u8; 65535];
         let mut flush = tokio::time::interval(Duration::from_secs(30));
@@ -99,13 +105,15 @@ impl Net {
                     }
                     for f in decoder.decode(&from.ip().to_string(), &buf[..n]) {
                         store::add_flow(&mut agg, &f);
+                        guard::rules::add_upload(&mut uploads, &f);
                     }
                 }
                 _ = flush.tick() => {
                     let b = now() / BUCKET * BUCKET;
                     if b != bucket {
                         let done = std::mem::take(&mut agg);
-                        self.finish_bucket(bucket, &done);
+                        let up = std::mem::take(&mut uploads);
+                        self.finish_bucket(bucket, &done, &up);
                         bucket = b;
                     }
                 }
@@ -114,7 +122,7 @@ impl Net {
         }
     }
 
-    fn finish_bucket(&self, bucket: i64, agg: &Agg) {
+    fn finish_bucket(&self, bucket: i64, agg: &Agg, uploads: &guard::rules::Uploads) {
         let Some(s) = &self.store else { return };
         use chrono::Timelike;
         let hour = chrono::Local::now().hour();
@@ -122,6 +130,7 @@ impl Net {
         for h in store::bucket_rules(s, bucket, agg, hour, (!honeypot.is_empty()).then_some(honeypot.as_str())) {
             self.alerts.hit(h);
         }
+        self.guard_rules(bucket, agg, uploads);
         if let Err(e) = s.ingest(bucket, agg) {
             tracing::warn!("flow ingest: {e:#}");
         }
@@ -152,6 +161,7 @@ impl Net {
     }
 
     async fn poll_once(&self, seen_scanners: &mut std::collections::HashSet<String>, last_log_id: &mut String, first: bool) -> anyhow::Result<()> {
+        self.guard_poll().await;
         let leases = self.router.get("/ip/dhcp-server/lease").await.unwrap_or(Value::Null);
         let arp = self.router.get("/ip/arp").await?;
         if let Some(s) = &self.store {

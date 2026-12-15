@@ -4,8 +4,12 @@
 
 pub mod actions;
 pub mod clean;
+pub mod contain;
+pub mod detect;
+pub mod dnsnames;
 pub mod limits;
 pub mod registry;
+pub mod rules;
 pub mod settings;
 pub mod targets;
 
@@ -17,6 +21,10 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_closed;
+#[cfg(test)]
+mod tests_names;
+#[cfg(test)]
+mod tests_rules;
 #[cfg(test)]
 mod tests_text;
 #[cfg(test)]
@@ -32,8 +40,9 @@ use kagent_core::journal::ChangeJournal;
 use serde_json::Value;
 
 use super::mikrotik::Router;
+use dnsnames::NameStore;
 use registry::Registry;
-use settings::BlockingConfig;
+use settings::{BlockingConfig, Detect};
 use targets::{Facts, Prefix};
 
 /// The list KAgent blocks addresses in; the owner's raw rule drops it (network-guard.md section 18).
@@ -42,6 +51,9 @@ pub const BLOCK_LIST: &str = "kagent-block";
 pub struct Guard {
     cfg: RwLock<BlockingConfig>,
     pub registry: Option<Registry>,
+    /// The router's DNS cache names per remote address (N2).
+    pub names: Option<NameStore>,
+    detect: RwLock<Detect>,
     /// The change journal and the audit log every router change is written to (S-10), attached at start.
     journal: RwLock<Option<Arc<ChangeJournal>>>,
     audit: RwLock<Option<Arc<AuditLog>>>,
@@ -78,6 +90,8 @@ impl Guard {
         Self {
             cfg: RwLock::new(BlockingConfig::default()),
             registry,
+            names: NameStore::open(&data_dir.join("net.sqlite")).map_err(|e| tracing::warn!("network guard names: {e:#}")).ok(),
+            detect: Default::default(),
             journal: Default::default(),
             audit: Default::default(),
             block_lock: Default::default(),
@@ -93,6 +107,15 @@ impl Guard {
 
     pub fn config(&self) -> BlockingConfig {
         self.cfg.read().unwrap().clone()
+    }
+
+    /// The detection settings (`netguard.enabled`, `detection`, `retentionDays.names`), at start and after every change.
+    pub fn set_detect(&self, d: Detect) {
+        *self.detect.write().unwrap() = d;
+    }
+
+    pub fn detect(&self) -> Detect {
+        self.detect.read().unwrap().clone()
     }
 
     pub fn attach(&self, journal: Arc<ChangeJournal>, audit: Arc<AuditLog>) {

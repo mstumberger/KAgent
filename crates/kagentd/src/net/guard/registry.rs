@@ -64,6 +64,22 @@ impl Registry {
         st.query_map([kind], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
+    /// The owner's list with its notes (`value`, `note`), for the read routes.
+    pub fn entries(&self, kind: &str) -> Vec<(String, String)> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT value, COALESCE(note,'') FROM guard_lists WHERE kind=?1 ORDER BY value") else { return vec![] };
+        st.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The blocks that are active now (not ended, not expired), newest first. Read only.
+    pub fn active_rows(&self, now: i64) -> Vec<BlockRow> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT id,list,target,router_id,COALESCE(reason,''),COALESCE(by,''),created,expires FROM guard_blocks WHERE ended IS NULL AND expires > ?1 ORDER BY created DESC") else { return vec![] };
+        st.query_map([now], |r| Ok(BlockRow { id: r.get(0)?, list: r.get(1)?, target: r.get(2)?, router_id: r.get(3)?, reason: r.get(4)?, by: r.get(5)?, created: r.get(6)?, expires: r.get(7)? }))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
     /// The registry's row of a router entry that is still active: the router's `.id`, the same target, not ended, not expired (S-11).
     pub fn active_block(&self, router_id: &str, target: &str, now: i64) -> Option<String> {
         let c = self.conn.lock().unwrap();
