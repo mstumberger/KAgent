@@ -5783,3 +5783,37 @@ Three items, one commit each (the first two with their spec first).
   as one argument, refuses `window.open` and a navigation to another origin, and refuses the page's call into Tauri.
 - **Not verified:** everything on the owner's screen (look, drag, flicker on NVIDIA, echo, memory and CPU on a real GPU, 60 Hz scrolling),
   a real microphone, the host in the systemd scope of the real service, downloads, Wayland's hide and show.
+
+### The Tauri window, T2: the frame the page draws, and two fixes (2026-12-15)
+
+- **Spec:** `shell.md` section 10.12. Three parts: a fix of the profile, a fix of the voice speed, the page's frame.
+- **The profile.** `<data>/window-profile` (the host's WebKit data, the token in its local storage) was missing from the sweep's lists:
+  it is now in `PROFILES` and `TMP_SKIP` (`footprint/growth/stores.rs`), but WebKit's cache folder names are not known with certainty, so
+  `NOT_TRIMMED` keeps every cache trim out of it (nothing is trimmed in it, and no `.tmp` file in it is removed). `reader/browser.rs`'s
+  owner list (a test that the reader's profile is none of the other profiles) and its guard test name it. The daemon makes it with mode 0700
+  (`tauri_host::ensure_profile`, which also tightens an older folder). Tests that fail on the old code: the `.tmp` rule and the never-trimmed
+  list in `footprint/growth`, the 0700 test in `appwin/tauri_host_tests.rs`.
+- **The voice speed.** `live.ts` decimated by `round(rate / 16000)`: 44,100 Hz sent 14,700 samples a second labelled 16 kHz. `resample.ts`
+  (the worklet's text, also built by the test) averages the input over `rate / 16000` samples with the real ratio, the state kept across the
+  worklet's blocks, no allocation per sample; 48,000 Hz is the plain mean of 3 as before, 16,000 Hz a copy. Decision: an area average (a box low-pass
+  and the resampling in one pass) over a polyphase filter: cheap on an audio thread, and exact for whole ratios; the held edges of a fractional
+  window add at most about 2 % of a sample's step at 440 Hz. `scripts/test-resample.mjs` runs the worklet's own text in Node (Node here has
+  no TypeScript). The levels hub and the pipeline's segmenter take the 16 kHz as labelled and split by length (nothing to change);
+  `testAudio.ts` opens its context at 16 kHz and reports the rate it got.
+- **The frame.** With `window.__TAURI_INTERNALS__.invoke` and `?app` the page draws the bar (Minimize, Maximize, Close), drags by `start_dragging`
+  (the second press within 400 ms is the double click, because a native drag swallows `dblclick`), resizes by 6 px edges with
+  `start_resize_dragging`, and is a transparent window with a 12 px rounded `.app` (square when maximized; the widget's rounded panel is
+  `#root`, because a `body` background goes to the canvas and fills the corners). Nothing changes without the host.
+- **What the page may call.** Five `core:window:allow-*` commands in `window/capability/page.json`, a template outside `capabilities/` (which the
+  build loads), filled with the daemon's `http://127.0.0.1:<port>` and added at start with `app.add_capability`: Tauri limits a command to the
+  runtime origin this way, so the fallback through the daemon's standard input was not needed and was not built. `internal_toggle_maximize`
+  (Tauri's own drag-region script) is not granted; the page has its own handlers. A probe page on the daemon's origin in a real host called 31 commands:
+  exactly the five answered.
+- **Decisions taken (defaults, no question asked):** the host is known to the page by the object, not by a `host=tauri` in the address (the object is
+  what the capability needs anyway); `/window/target` added to `.gitignore`; the window's maximize goes through the host, not the daemon's `maximize` route.
+- **Counts:** `kagent-core` + `kagentd` 3493 passed, 3 ignored, 0 failed (3492 before, 1 new); `window/` 10 tests (7 before, 3 new); `test-window-web.py` 51/51 (new); `test-window-x11.py` 16/16 (new); `test-resample.mjs` 22/22 (new).
+- **Other suites on the fresh build:** `test-shell-web.py` 166/167 (one finding: light-theme `settings-memory`, `.mem-tree` 240 px in a 226 px box; not
+  from this stage, no rule of it applies without the host, not run on the base to prove it); `test-listen-web.py` 58/59 (404 of the mock for
+  `/api/sessions/s1/context`); `test-live.py` 48/52 (four history and transcript checks, daemon side: `[note from the daemon]` lines in the routed session; not mic related, not run on the base).
+- **Not verified:** the owner's screen (corners on his compositor and GPU, drag across monitors, snap, the double click's feel, NVIDIA flicker on a
+  resize), Wayland, a real microphone at 44.1 kHz; `test-pipeline.py` was not run (the build lock was taken by the other builder for the rest of the run).
