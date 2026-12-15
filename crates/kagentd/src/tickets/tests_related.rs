@@ -19,6 +19,8 @@ fn t(key: &str, title: &str, description: &str) -> Ticket {
         links: vec![],
         assignee: None,
         done_when: vec![],
+        kind: None,
+        ready: true,
         notes: vec![],
         history: vec![],
         out_of_line: vec![],

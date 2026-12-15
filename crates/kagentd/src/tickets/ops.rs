@@ -20,6 +20,8 @@ pub struct Create {
     pub links: Vec<Link>,
     pub assignee: Option<String>,
     pub done_when: Vec<String>,
+    /// Absent: a legacy ticket, never refused (factory.md section 3.1).
+    pub kind: Option<Kind>,
 }
 
 /// What a change may touch; a field left out is kept. `parent` and `assignee` take `null` to clear.
@@ -39,6 +41,8 @@ pub struct Update {
     #[serde(deserialize_with = "nullable")]
     pub assignee: Option<Option<String>>,
     pub done_when: Option<Vec<String>>,
+    /// The owner's: the tool never sets it (refused for `By::Agent`).
+    pub kind: Option<Kind>,
     /// Appended as a note.
     pub note: Option<String>,
 }
@@ -218,6 +222,14 @@ impl Tickets {
         let done_when = clean_done_when(&input.done_when)?;
         let links = clean_links(&input.links)?;
         let assignee = clean_assignee(input.assignee.as_deref())?;
+        let mut labels = labels;
+        if input.kind == Some(Kind::SelfWork) && !labels.iter().any(|l| l == kind::SELF_LABEL) {
+            labels.push(kind::SELF_LABEL.into());
+        }
+        let missing = kind::missing(input.kind, project.is_some(), &done_when);
+        if !missing.is_empty() {
+            return Err(kind::not_ready(&missing));
+        }
         let mut file = match self.load(project.as_deref())? {
             Some(f) => f,
             None => self.fresh(project.as_deref()),
@@ -235,7 +247,7 @@ impl Tickets {
         let key = format!("{}-{}", file.prefix, file.next);
         file.next += 1;
         let now = Utc::now();
-        let ticket = Ticket {
+        let mut ticket = Ticket {
             key: key.clone(),
             project: project.clone(),
             title,
@@ -247,12 +259,15 @@ impl Tickets {
             links,
             assignee,
             done_when,
+            kind: input.kind,
+            ready: false,
             notes: Vec::new(),
             history: vec![entry(by, "created")],
             out_of_line: Vec::new(),
             created_at: now,
             updated_at: now,
         };
+        ticket.refresh_ready();
         file.tickets.push(ticket.clone());
         self.save(&file)?;
         self.announce(&key, project.as_deref(), false);
@@ -349,6 +364,15 @@ impl Tickets {
                 t.assignee = a;
             }
         }
+        if let Some(k) = input.kind {
+            if by == By::Agent {
+                return Err(invalid("kind: only the owner changes the kind of a ticket"));
+            }
+            if t.kind != Some(k) {
+                said.push(format!("kind: {} -> {}", t.kind.map_or("none", Kind::word), k.word()));
+                t.kind = Some(k);
+            }
+        }
         if let Some(n) = input.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             if chars(n) > MAX_NOTE {
                 return Err(invalid(format!("note: at most {MAX_NOTE} characters (it has {})", chars(n))));
@@ -362,6 +386,12 @@ impl Tickets {
         if said.is_empty() {
             return Ok((t, said));
         }
+        // A ticket of a kind that is not ready may rest; it may not be put to work (factory.md section 3.3).
+        let missing = t.missing();
+        if !missing.is_empty() && kind::is_active(t.state) && (t.state != old.state || t.kind != old.kind || old.missing().is_empty()) {
+            return Err(kind::not_ready(&missing));
+        }
+        t.refresh_ready();
         t.updated_at = Utc::now();
         t.history.extend(said.iter().map(|w| entry(by, w.clone())));
         cap_history(&mut t);

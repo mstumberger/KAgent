@@ -4,7 +4,11 @@
 
 pub mod http;
 mod align;
+pub mod conversation;
+pub mod kind;
 mod ops;
+pub mod resolve;
+mod tool_add;
 pub mod related;
 mod store;
 pub mod tool;
@@ -16,10 +20,12 @@ mod tests_align;
 #[cfg(test)]
 mod tests_related;
 #[cfg(test)]
+mod tests_kind;
+#[cfg(test)]
 mod tests_tool;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use chrono::{DateTime, Utc};
 use kagent_core::agent::Agent;
@@ -27,6 +33,7 @@ use kagent_core::protocol::AgentEvent;
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio::sync::broadcast;
 
+pub use kind::{Kind, Missing};
 pub use ops::{Create, Filter, Update};
 
 pub const MAX_TITLE: usize = 200;
@@ -160,6 +167,12 @@ pub struct Ticket {
     pub assignee: Option<String>,
     #[serde(default)]
     pub done_when: Vec<String>,
+    /// `None`: a legacy ticket (made before kinds, or by a caller that names none): never judged, always ready (factory.md section 3.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Kind>,
+    /// Computed by the store on every read and write (factory.md section 3.2); a value in a file is overwritten.
+    #[serde(default)]
+    pub ready: bool,
     #[serde(default)]
     pub notes: Vec<Note>,
     #[serde(default)]
@@ -222,12 +235,15 @@ pub enum TicketError {
     Limit(String),
     /// 500.
     Failed(String),
+    /// 400 `not_ready`: a ticket of a kind that is not ready; the missing items and their words, one per line (factory.md 3.3).
+    NotReady { missing: Vec<Missing>, text: String },
 }
 
 impl TicketError {
     pub fn message(&self) -> &str {
         match self {
             Self::Invalid(m) | Self::NotFound(m) | Self::Limit(m) | Self::Failed(m) => m,
+            Self::NotReady { text, .. } => text,
         }
     }
 }
@@ -251,21 +267,32 @@ pub struct Tickets {
     events: broadcast::Sender<AgentEvent>,
     /// Serializes every change (and the read before it).
     lock: Mutex<()>,
-    agent: OnceLock<Weak<Agent>>,
+    conversation: OnceLock<Arc<dyn conversation::Conversation>>,
+    /// The registry of the projects, for the names the tool takes (factory.md section 3.4).
+    projects: OnceLock<Arc<crate::projects::Registry>>,
 }
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), agent: OnceLock::new() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new() })
     }
 
-    /// The agent whose sessions' folders the tool reads.
+    /// The agent whose sessions' folders and messages the tool reads.
     pub fn attach(&self, agent: &Arc<Agent>) {
-        let _ = self.agent.set(Arc::downgrade(agent));
+        let _ = self.conversation.set(Arc::new(conversation::OfAgent(Arc::downgrade(agent))));
     }
 
-    pub(crate) fn agent(&self) -> Option<Arc<Agent>> {
-        self.agent.get().and_then(Weak::upgrade)
+    pub(crate) fn conversation(&self) -> Option<&Arc<dyn conversation::Conversation>> {
+        self.conversation.get()
+    }
+
+    /// The registry whose names the tool resolves.
+    pub fn attach_projects(&self, registry: Arc<crate::projects::Registry>) {
+        let _ = self.projects.set(registry);
+    }
+
+    pub(crate) fn projects(&self) -> Option<&Arc<crate::projects::Registry>> {
+        self.projects.get()
     }
 
     fn announce(&self, key: &str, project: Option<&str>, removed: bool) {

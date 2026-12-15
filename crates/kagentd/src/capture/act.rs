@@ -109,6 +109,7 @@ fn make_ticket(cap: &Capture, c: &Checked, folder: Option<String>) -> ApiResult<
         links: links_of(c),
         assignee: None,
         done_when: vec![],
+        kind: None,
     };
     cap.tickets.create(input, By::Owner).map_err(ticket_error)
 }

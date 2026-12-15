@@ -10,38 +10,43 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::store::project_name;
-use super::{By, Create, Filter, Priority, State, Ticket, TicketError, Tickets, Update};
+use super::{By, Filter, Kind, Priority, State, Ticket, TicketError, Tickets, Update};
 
 pub type TicketsCell = Arc<OnceLock<Arc<Tickets>>>;
 
 /// Lines `list` writes before it says how many more there are.
 const LIST_LINES: usize = 30;
 
-pub const DESCRIPTION: &str = "The owner's list of tickets for the project of this conversation (or the Inbox when it has none): add, update, list, close. Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' or 'what is on my list' and no multi-step job is running; todo_write is only the working list of a multi-step job you are doing now. Actions: add {title, description?, state?, priority?, labels?, done_when?, parent?}; update {key, title?, description?, state?, priority?, labels?, done_when?, parent?, note?}; list {state?, label?, text?, all_projects?}; close {key, note?} marks it done; out_of_line {key?} reads the marks that say a linked ticket changed (only the owner resolves them). State is backlog, todo, in_progress, in_review, done or dropped; priority none, low, medium, high or urgent.";
+pub const DESCRIPTION: &str = "The owner's list of tickets for the project of this conversation (or the Inbox when it has none): add, update, list, close. Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' or 'what is on my list' and no multi-step job is running; todo_write is only the working list of a multi-step job you are doing now. Actions: add {title, kind?, project?, description?, state?, priority?, labels?, done_when?, parent?}; update {key, title?, description?, state?, priority?, labels?, done_when?, parent?, note?}; list {state?, label?, text?, all_projects?}; close {key, note?} marks it done; out_of_line {key?} reads the marks that say a linked ticket changed (only the owner resolves them). A ticket that is not a note must be ready: a project (by name) and done_when; if it is not, nothing is stored and the result lists one question per missing item: ask the owner, then add again with his answers. Never send ready or context: the store computes the first and the daemon attaches the second. State is backlog, todo, in_progress, in_review, done or dropped; priority none, low, medium, high or urgent.";
 
 pub struct TicketsTool {
     contract: ToolContract,
     cell: TicketsCell,
     /// What a turn may receive of another project (routes.md section 12.11); the daemon always attaches it.
-    rules: Option<Arc<kagent_core::content_rule::ContentRules>>,
+    pub(super) rules: Option<Arc<kagent_core::content_rule::ContentRules>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
-struct Input {
-    action: String,
-    key: Option<String>,
-    title: Option<String>,
-    description: Option<String>,
-    state: Option<State>,
-    priority: Option<Priority>,
-    labels: Option<Vec<String>>,
-    done_when: Option<Vec<String>>,
-    parent: Option<String>,
-    note: Option<String>,
-    text: Option<String>,
-    label: Option<String>,
-    all_projects: bool,
+pub(super) struct Input {
+    pub action: String,
+    pub key: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub state: Option<State>,
+    pub priority: Option<Priority>,
+    pub labels: Option<Vec<String>>,
+    pub done_when: Option<Vec<String>>,
+    pub parent: Option<String>,
+    pub note: Option<String>,
+    pub text: Option<String>,
+    pub label: Option<String>,
+    pub all_projects: bool,
+    /// Not accepted (refused with a clear result): computed or attached by the store and the daemon.
+    pub ready: Option<Value>,
+    pub context: Option<Value>,
+    pub kind: Option<Kind>,
+    pub project: Option<String>,
 }
 
 impl TicketsTool {
@@ -62,7 +67,9 @@ impl TicketsTool {
                 "note":{"type":"string"},
                 "text":{"type":"string","description":"list: text in the key, title or description."},
                 "label":{"type":"string","description":"list: one label."},
-                "all_projects":{"type":"boolean","description":"list: every project, not only this conversation's."}
+                "all_projects":{"type":"boolean","description":"list: every project, not only this conversation's."},
+                "kind":{"type":"string","enum":["note","project","machine","self"],"description":"add: note (a reminder, needs only a title), project (code or docs in a project: needs project and done_when), machine (this computer: needs done_when), self (KAgent itself: project KAgent and done_when). Left out: note."},
+                "project":{"type":"string","description":"add: the NAME of a project of the owner (not a path)."}
             }}),
         )
         .mutating(SideEffect::Workspace, Risk::Low);
@@ -84,8 +91,9 @@ fn unknown_key(key: &str) -> ToolOutput {
     ToolOutput::not_done(&format!("no ticket {key}"), "call tickets list to see the keys")
 }
 
-fn refusal(e: TicketError, what: &str) -> ToolOutput {
+pub(super) fn refusal(e: TicketError, what: &str) -> ToolOutput {
     match e {
+        TicketError::NotReady { text, .. } => ToolOutput::not_done(&format!("{what}: {text}"), "ask the owner, then call again"),
         TicketError::NotFound(m) => ToolOutput::not_done(&m, "call tickets list to see the keys"),
         TicketError::Invalid(m) | TicketError::Limit(m) => ToolOutput::not_done(&format!("{what}: {m}"), "fix that and call again"),
         TicketError::Failed(m) => ToolOutput::error(m),
@@ -111,34 +119,11 @@ pub fn list_text(tickets: &[Ticket], scope: &str) -> String {
 }
 
 impl TicketsTool {
-    async fn project(&self, hub: &Tickets, session: &str) -> Option<String> {
-        let agent = hub.agent()?;
-        agent.project(session).await.ok().flatten()
+    pub(super) async fn project(&self, hub: &Tickets, session: &str) -> Option<String> {
+        hub.conversation()?.project(session).await
     }
 
-    fn add(&self, hub: &Tickets, project: Option<String>, i: Input) -> ToolOutput {
-        let Some(title) = i.title.clone().filter(|t| !t.trim().is_empty()) else {
-            return ToolOutput::not_done("add needs a title", "pass title");
-        };
-        let create = Create {
-            project: project.clone(),
-            title,
-            description: i.description.unwrap_or_default(),
-            state: i.state,
-            priority: i.priority,
-            labels: i.labels.unwrap_or_default(),
-            parent: i.parent,
-            links: Vec::new(),
-            assignee: None,
-            done_when: i.done_when.unwrap_or_default(),
-        };
-        match hub.create(create, By::Agent) {
-            Ok(t) => ToolOutput::ok(format!("Added {} \"{}\" ({}, {}) to {}.", t.key, t.title, t.state.word(), t.priority.word(), project_name(project.as_deref()))),
-            Err(e) => refusal(e, "the ticket was not added"),
-        }
-    }
-
-    fn update(&self, hub: &Tickets, project: Option<&str>, i: Input, close: bool) -> ToolOutput {
+    async fn update(&self, hub: &Tickets, project: Option<&str>, i: Input, close: bool) -> ToolOutput {
         let Some(key) = i.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) else {
             return ToolOutput::not_done("this action needs a key", "pass key (call tickets list to see them)");
         };
@@ -148,6 +133,9 @@ impl TicketsTool {
             Err(_) => return unknown_key(key),
             Ok(t) if close && t.state == State::Done => return ToolOutput::not_done(&format!("{key} is already done"), "nothing to do"),
             Ok(_) => {}
+        }
+        if i.project.is_some() || i.kind.is_some() {
+            return ToolOutput::not_done("the project and the kind of a ticket cannot be changed here", "make a new ticket in the other project, or leave the owner to change it");
         }
         let update = Update {
             title: i.title,
@@ -239,11 +227,14 @@ impl Tool for TicketsTool {
             Ok(i) => i,
             Err(e) => return Ok(ToolOutput::error(e)),
         };
+        if i.ready.is_some() || i.context.is_some() {
+            return Ok(ToolOutput::not_done("ready is computed by the store and context is attached by the daemon from the conversation: neither can be set", "remove ready and context and call again"));
+        }
         let project = self.project(hub, &ctx.session_id).await;
         Ok(match i.action.as_str() {
-            "add" => self.add(hub, project, i),
-            "update" => self.update(hub, project.as_deref(), i, false),
-            "close" => self.update(hub, project.as_deref(), i, true),
+            "add" => self.add(hub, project, i, &ctx).await,
+            "update" => self.update(hub, project.as_deref(), i, false).await,
+            "close" => self.update(hub, project.as_deref(), i, true).await,
             "list" => self.list(hub, project, i, &ctx.session_id),
             "out_of_line" => self.out_of_line(hub, project, i),
             other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close, or out_of_line to read the marks (only the owner resolves them)"),
