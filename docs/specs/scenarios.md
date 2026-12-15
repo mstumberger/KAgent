@@ -1823,3 +1823,26 @@ Automated (`tickets/tests_kind.rs`, `tests_conv.rs`, `context.rs`):
 The owner's (nothing of it was run by the builder): with a real model, ask in chat "add a ticket to fix the overlay" and see the refusal turn into
 the questions (the asking itself is part 2).
 
+## S-factory-3 The live model hands work off (factory.md section 4)
+
+Automated (`kagent-core` `permission/voice_work.rs`, `agent/tests_voice_work.rs`; `kagentd` `live/brain.rs`, `tickets/voice.rs`,
+`live/hand_off/{words,fields,tests,session_cf7e90a7}.rs`; `scripts/test-live.py` scenario `handoff`):
+1. **[auto]** A call from voice of `agent_run`, `coder_run`, `workflow_run`, `workflow_message`, `plan_enter` or `plan_exit` is refused when it
+   runs, with a result that names `hand_off`, for the live model's own call and for a brain turn sent from voice; the tool never runs. The same
+   calls from chat and Telegram run.
+2. **[auto]** The live model is declared none of them in `live` and `auto`, whatever `voice.toolGroups` holds, and `hand_off` in both (not in `routed`).
+3. **[auto]** The live model's `tickets add` of a kind other than `note` (or with a project or done-when and no kind) and `update` of such a ticket
+   are refused naming `hand_off`; a note, a legacy ticket, `list` and `close` are not.
+4. **[auto]** `hand_off` keeps the owner's transcript, never the call's words: a paraphrase with an added word keeps his sentence, an invention is
+   refused and changes nothing, and a call made before the last piece of speech arrived waits for it.
+5. **[auto]** The questions: the project (with the registry's names, or this computer), then how we will know it worked; one per call, at most
+   four; a project named in the wish is not asked; two names are asked as a choice; the ticket is made ready from his words with his answers as
+   his notes and the context of the conversation.
+6. **[auto]** "Later" or "cancel" drops the wish with one sentence and no ticket; another subject ends it once at the end of the turn; a new wish
+   on the project question drops the earlier one and says so.
+7. **[auto]** The session `cf7e90a7` of the plan, scripted from its table: one ready ticket, no worker started.
+8. **[auto]** Fake Gemini: `agent_run` refused naming `hand_off`, the question asked at once, the answer makes one ready ticket.
+
+The owner's (nothing of it was run by the builder): in a real live session say "add to my list: <a wish>", answer the questions, and see the
+ticket in the Tickets view; then ask the live model to "start a subagent for it" and hear it hand the words off instead.
+

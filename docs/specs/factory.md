@@ -211,7 +211,7 @@ planner of part 4 reads his words and the context itself. The fields:
 |---|---|---|
 | `title` | the daemon | the wish verbatim, its first 100 characters cut at a word with `...` |
 | `description` | the daemon | the whole wish, verbatim |
-| `project`, `kind` | the daemon | a project NAME of the registry the owner said, in the wish or an answer, as whole words (ignoring case; then the folder's name); `KAgent` gives kind `self`, another project `project`; "this computer", "this machine", "my computer", "my machine", "the machine", "računalnik" give `machine` with no project. Exactly one; two different ones are a question that names them. |
+| `project`, `kind` | the daemon | a project NAME of the registry the owner said, in the wish or an answer, as whole words (ignoring case; then the folder's name); `KAgent` gives kind `self`, another project `project`; "this computer", "this machine", "my computer", "my machine", "the machine", "računalnik", "računalniku" give `machine` with no project. Exactly one; two different ones are a question that names them. |
 | `doneWhen` | the owner, asked | his answer to "How will we know it worked?", verbatim, one line. Never taken from the wish: it cannot be told apart. |
 | answers | the owner | every answer, verbatim, as a note `by: owner` (section 3.5) |
 | `context`, the conversation link | the daemon | section 3.5: redacted, `untrusted: true` |
