@@ -597,7 +597,7 @@ like ZCode ... when the right sidebar is opened we should also be able to resize
 ZCode's (`ui/src/app-shell/WorkspaceShellLayout.tsx`): the width is a CSS variable on the page, so a drag is layout only
 and no render; it is kept in this browser; a pane takes at most half the window.
 
-- **The handle** (`components/panes/PaneHandle.tsx`, `panes.css`): a separator 4 px wide on the pane's edge, `ew-resize`,
+- **The handle** (`components/panes/PaneHandle.tsx`, `panes.css`): a separator 8 px wide over the pane's edge (it takes no room), `ew-resize`,
   with a knob in its middle: a pill of 8 by 64 px that is always visible and turns green on hover, on focus and while dragged. It is the
   grip of ReelGen's status bar (`.statusbar__grip`), stood upright: the owner asked for that knob on 2026-12-06. Pointer capture for the drag; the left and right arrow keys move it 16
   px; a double click puts the usual width back and forgets the kept one. The widths are kept under `localStorage`

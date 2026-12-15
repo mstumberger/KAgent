@@ -1,11 +1,11 @@
-/* Resizable panes (sidebar.md "Resizable panes"): the handle is 4 px wide on the pane's edge, with a knob in its middle that is always
+/* Resizable panes (sidebar.md "Resizable panes"): the handle is 8 px wide on the pane's edge and takes no room (its margins take it back), with a knob in its middle that is always
    visible and lights up on hover, on focus and while it is dragged (the grip of ReelGen's status bar, upright; its neon is our green).
    Each pane reads its width from a variable the handle writes. */
 .pane-handle {
   display: none;
-  flex: 0 0 4px;
-  width: 4px;
-  margin: 0 -2px;
+  flex: 0 0 8px;
+  width: 8px;
+  margin: 0 -4px;
   position: relative;
   z-index: 6;
   cursor: ew-resize;
@@ -17,7 +17,7 @@
   content: "";
   position: absolute;
   top: 50%;
-  left: -2px;
+  left: 0;
   box-sizing: border-box;
   width: 8px;
   height: 64px;
