@@ -1327,6 +1327,20 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
     with Alt+right-drag 20 times (no flicker, no black or white frames; again with `WEBKIT_DISABLE_DMABUF_RENDERER=1`); Listen from the tray
     starts voice with no click and Gemini understands him with the speakers on (no echo); the widget shown and idle for a minute uses under
     300 MB and 2 % of a core (`kagent-window`, `WebKitWebProcess`, `WebKitNetworkProcess`); a long conversation scrolls without stalls.
+13. **[auto]** T2, the frame the page draws (`shell.md` section 10.12): `scripts/test-window-web.py` (headless Chrome, the host faked; dark and light): the bar with
+    Minimize, Maximize and Close window; the drag and the double click call the host and not the daemon; the eight edges are 6 px (corners 12) and each calls its
+    direction; Maximize and Restore, the state read again after a resize; four transparent corner pixels and an opaque middle in a screenshot with a transparent
+    background, square and opaque when maximized; the widget's top and corners; the page calls only the five commands; with no host the browser window's bar, edges
+    and drag are as before and a tab draws nothing. `cargo test --manifest-path window/Cargo.toml` (10: the capability holds exactly five permissions, `["main"]`,
+    the daemon's own origin, and is not loaded by the build). `scripts/test-shell-web.py` unchanged.
+14. **[real, a virtual display only]** T2: `KAGENT_DIST=web/dist python3 scripts/test-window-x11.py` (after `cargo build --manifest-path window/Cargo.toml`): the real host under
+    `xvfb-run` and `kwin_x11`, real mouse events: the bar drags the window by the pointer's way, three resizes (south east corner, west edge, north edge) move the right
+    sides, a double click and the Maximize button maximize and restore (`_NET_WM_STATE`), Minimize minimizes, the window has no frame, and a probe page on the daemon's origin
+    calls 31 commands: exactly `start_dragging`, `start_resize_dragging`, `minimize`, `toggle_maximize`, `is_maximized` answer. Done 2026-12-15 by the agent.
+15. The owner, on his screen, with `windowHost` set to `tauri`: the corners are round and show the desktop behind them, square when maximized; drag the bar across monitors, snap
+    to an edge, double click, Maximize, Minimize and restore from the taskbar, Close hides to the tray; resize from every edge and corner (no flicker, no black frames); the
+    widget's top drags it.
+16. **[auto]** The mic at 16 kHz: `node scripts/test-resample.mjs` (22 checks, see `voice.md` section 15.1).
 
 ## R5 Growth limits, model keep-alive and battery (footprint.md section 7)
 
