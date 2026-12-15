@@ -220,7 +220,7 @@
 .rn-members li[data-ready="no"] strong { color: var(--bad); }
 .rn-member-why { color: var(--bad); font-size: 12.5px; overflow-wrap: anywhere; }
 .rn-assign li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.rn-assign select, .rn-reassign select { max-width: 100%; }
+.rn-assign .dd, .rn-reassign .dd { max-width: 100%; }
 .rn-problems li { color: var(--bad); font-size: 12.5px; overflow-wrap: anywhere; }
 .rn-problems li::before { content: "! "; }
 .rn-who { font-size: 12.5px; overflow-wrap: anywhere; }

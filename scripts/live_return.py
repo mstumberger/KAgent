@@ -102,10 +102,11 @@ async def scenario(h, repo):
         made = ticket("Add a parser test")
         key["k"] = (made.get("data") or made)["key"]
         end = time.monotonic() + 4
-        while time.monotonic() < end:
+        # He talks until the plan is there: a pause before it would let the outcome be said (rightly) before the call below.
+        while time.monotonic() < end or (desk(key["k"])["phase"] != "planned" and time.monotonic() < end + 20):
             say(("hear", "and I am still talking about the weekend "))
             await asyncio.sleep(0.3)
-        await h.wait_state(lambda: desk(key["k"])["phase"] == "planned", "the plan of the fake claude", 20)
+        await h.wait_state(lambda: desk(key["k"])["phase"] == "planned", "the plan of the fake claude", 1)
         res["return: no outcome is said while the owner speaks"] = not plan_frames()
         # 2. A call that stays open for its 3 s (words nobody said): the outcome waits for its response.
         say(("call", ("r1", "hand_off", {"words": "zzz qqq xxx"})))

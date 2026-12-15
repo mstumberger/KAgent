@@ -1,6 +1,7 @@
 // The team of a run (workflows.md section 26): who does what at the plan gate (the members, what cannot run, the owner's assignee),
 // who wrote and reviewed each task, the owner's Reassign, and the run's joined branch. Every name and reason is text.
 import { useState } from "react";
+import Select from "../../settings/Select";
 import { errorMessage, runsApi, type Run, type Task } from "./api";
 
 /** Writer, then the reviewer of the last round: `codex -> claude`. */
@@ -31,11 +32,11 @@ export function TeamGate({ run, assignees, onAssign }: { run: Run; assignees: Re
         {run.tasks.map((t) => (
           <li key={t.id} data-assign-row={t.id}>
             <span className="rn-id">{t.id}</span> <span className="rn-class-title">{t.title}</span>
-            <select aria-label={`Assignee of ${t.id}`} value={assignees[t.id] ?? t.team?.assignee ?? ""} onChange={(e) => onAssign(t.id, e.target.value)}>
+            <Select aria-label={`Assignee of ${t.id}`} value={assignees[t.id] ?? t.team?.assignee ?? ""} onChange={(e) => onAssign(t.id, e.target.value)}>
               {view.members.map((m) => (
                 <option key={m.name} value={m.name}>{m.ready ? m.name : `${m.name} (cannot run)`}</option>
               ))}
-            </select>
+            </Select>
             {t.team?.by === "owner" && <span className="rn-none"> set by you</span>}
           </li>
         ))}
@@ -67,12 +68,12 @@ export function WhoCell({ run, task, onChanged, onError }: { run: Run; task: Tas
       {moved.length > 0 && <div className="rn-none">reassigned: {moved.map((r) => `${r.from} -> ${r.to}`).join(", ")}</div>}
       {can && others.length > 0 && (
         <div className="rn-reassign">
-          <select aria-label={`Reassign ${task.id} to`} value={pick} onChange={(e) => setPick(e.target.value)}>
+          <Select aria-label={`Reassign ${task.id} to`} value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">another member</option>
             {others.map((m) => (
               <option key={m.name} value={m.name} disabled={!m.ready}>{m.ready ? m.name : `${m.name} (cannot run)`}</option>
             ))}
-          </select>
+          </Select>
           <button
             type="button"
             disabled={busy || pick === ""}

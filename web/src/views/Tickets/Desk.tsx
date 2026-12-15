@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Markdown from "../../components/Markdown";
 import { openSession } from "../../store";
+import Select from "../../settings/Select";
 import { errorMessage, ticketsApi, type DeskBuild, type DeskView, type Ticket } from "./api";
 
 const PHASE: Record<DeskView["phase"], string> = {
@@ -90,13 +91,13 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
               <button type="button" disabled={busy} onClick={() => void act(() => ticketsApi.deskPlan(key))}>Plan</button>
             )}
             {v.phase === "planned" && (
-              <label className="tk-desk-build">
+              <div className="tk-desk-build">
                 <span>Build</span>
-                <select aria-label="Who builds it" value={build || v.build || "single"} onChange={(e) => setBuild(e.target.value as DeskBuild)}>
+                <Select aria-label="Who builds it" value={build || v.build || "single"} onChange={(e) => setBuild(e.target.value as DeskBuild)}>
                   <option value="single">Claude Code alone</option>
                   <option value="team">the team ({v.teamWorkflow || "team-ticket"})</option>
-                </select>
-              </label>
+                </Select>
+              </div>
             )}
             {v.phase === "planned" && (
               <button type="button" className="primary" disabled={busy || !v.canGo || !v.planHash} onClick={() => void act(() => ticketsApi.deskGo(key, v.planHash ?? "", build || v.build || "single"))}>Go</button>

@@ -76,6 +76,17 @@ def install():
     lib._team_wrapped = True
 
 
+async def open_list(page, row):
+    """Open the themed dropdown in `row` the way a pointer does (its click ignores `detail` 0)."""
+    await page.js(f"document.querySelector('{row} .dd-trigger').dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
+    await page.until("document.querySelectorAll('[role=option]').length > 0", f"the list of {row}")
+
+
+async def pick(page, row, label):
+    await open_list(page, row)
+    await page.js(f"[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === '{label}').click()")
+
+
 async def team_checks(env, results, theme, cfg):
     install()
     page = env.page
@@ -91,12 +102,12 @@ async def team_checks(env, results, theme, cfg):
         why = await page.js("document.querySelector('[data-member-why=codex]').textContent")
         results[f"{t}: why a member cannot run is text, never markup"] = HOSTILE in why and await page.js("window.__pwned === undefined && !document.querySelector('.rn-team img')")
         results[f"{t}: the problem is said and Approve is held"] = await page.js("document.querySelector('.rn-problems').textContent.includes('assigned to codex, which cannot run')") and await page.js("[...document.querySelectorAll('.rn-approval .rn-actions button')].find(b => b.textContent === 'Approve plan').disabled")
-        picks = await page.js("[...document.querySelectorAll('[data-assign-row] select')].map(s => s.value)")
-        results[f"{t}: each task shows its member"] = picks == ["claude", "codex"]
+        picks = await page.js("[...document.querySelectorAll('[data-assign-row] .dd-value')].map(s => s.textContent)")
+        results[f"{t}: each task shows its member"] = picks == ["claude", "codex (cannot run)"]
         results[f"{t}: the gate fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
         await page.shot(f"team-gate-{w}-{theme}")
         if w == 1200:
-            await page.js("""(() => { const s = document.querySelector('[data-assign-row=T2] select'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'local'); s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+            await pick(page, "[data-assign-row=T2]", "local")
             await page.until("![...document.querySelectorAll('.rn-approval .rn-actions button')].find(b => b.textContent === 'Approve plan').disabled", "Approve is free once the owner changed the member")
             await page.js("[...document.querySelectorAll('.rn-approval .rn-actions button')].find(b => b.textContent === 'Approve plan').click()")
             await asyncio.sleep(0.3)
@@ -116,11 +127,13 @@ async def team_checks(env, results, theme, cfg):
         results[f"{t}: the Plan tab has a Who column"] = who == ["T1:claude", "T2:codex -> local", "T3:local -> claude"]
         results[f"{t}: a joined task says how it was joined"] = await page.js("document.querySelector('[data-joined=T2]').textContent") == "joined (fast-forward)"
         results[f"{t}: only the parked task can be reassigned"] = await page.js("!!document.querySelector('[data-who=T1] .rn-reassign') && !document.querySelector('[data-who=T2] .rn-reassign') && !document.querySelector('[data-who=T3] .rn-reassign')")
-        results[f"{t}: a member that cannot run is not offered"] = await page.js("document.querySelector('[data-who=T1] select option[value=codex]').disabled")
+        await open_list(page, "[data-who=T1]")
+        results[f"{t}: a member that cannot run is not offered"] = await page.js("[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('codex')).getAttribute('aria-disabled') === 'true'")
+        await page.js("document.querySelector('[data-who=T1] .dd-trigger').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
         results[f"{t}: the Plan tab fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
         await page.shot(f"team-plan-{w}-{theme}")
         if w == 1200:
-            await page.js("""(() => { const s = document.querySelector('[data-who=T1] select'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'local'); s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+            await pick(page, "[data-who=T1]", "local")
             await page.js("[...document.querySelectorAll('[data-who=T1] button')].find(b => b.textContent === 'Reassign').click()")
             await asyncio.sleep(0.3)
             posted = [c for c in calls() if c.startswith("POST /api/runs/run_eeee2/tasks/T1/assign")]
