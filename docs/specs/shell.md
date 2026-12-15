@@ -614,8 +614,7 @@ devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the 
   lifecycle of section 10.7 closes a hidden window, the daemon sends `quit`, closes the pipe, waits up to 5 s and then ends the
   process as it ends the browser.
 - **What the host writes** on standard output, one JSON line each: `opened`, `closeRequested`, `permission` (what was asked and
-  whether it was allowed) and `error`. Never an address. In T1 the daemon does not read them (its standard output is discarded);
-  T3 reads the geometry and the close.
+  whether it was allowed) and `error`; since T3 also `place` (section 10.13). Never an address. The daemon reads them (section 10.13).
 
 **Security (named as such).** Every decision is a pure function of `window/src/policy.rs`, tested:
 - The window shows only the daemon's origin `http://127.0.0.1:<port>`, taken from the address of the `open` line. A navigation of
@@ -634,8 +633,8 @@ devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the 
 - The WebKit profile holds the token in its local storage, as the browser's profile does (`token-guard.md` section 5).
 
 **Not in T1** (the plan's next stages): the page's own bar, drag and resize edges for the Tauri window (T2, section 10.12); the host's geometry
-reports into `window.json`, the close to the tray without ending the process, the one-step switch (T3); the Tauri host as the default
-and the removal of `app/` (T4).
+reports into `window.json`, the close to the tray without ending the process, the one-step switch (T3, section 10.13); the Tauri host as the
+default and the removal of `app/` (T4).
 
 **T0, what was measured without the owner's screen** (2026-12-15, a virtual X display with `kwin_x11`, a throwaway daemon, the fake
 Gemini Live, WebKit's fake microphone; WebKitGTK 2.52.6, Tauri 2.13.1, wry 0.58.2):
@@ -723,6 +722,77 @@ the first paint, so there is no opaque frame at start. A tab, the browser's wind
 **Not verified.** The look of the corners on the owner's compositor and GPU (the transparent corners were read from Chrome's screenshot
 and seen on a virtual display under `kwin_x11`); the feel of drag, snap and double click on real hardware and across monitors; Wayland
 (section 10.11); the flicker on a resize with NVIDIA.
+
+### 10.13 The tray, the mode switch and the places of KAgent's own window (T3; plan `plans/window-shell.md` section 6)
+
+With the browser's window nothing here applies (sections 10.2 to 10.10 stay as they are). `footprint.md` section 8 holds the lifecycle.
+
+**The tray.** The daemon's tray (`tray.rs`, the StatusNotifier icon) is the only tray: the host has none and draws nothing outside its
+window. Its Open, widget, main window, Listen and Quit entries, the hotkey and `POST /api/ui/window` all end in `AppWindows::set_mode_with`,
+which tells the host; nothing of the tray changes.
+
+**Hide and show.** A hide (the page's Close, the tray's toggle, `{mode: "hidden"}`, or the window manager's close, which the host reports as
+`closeRequested` and the daemon takes as a hide) is the host's own `hide`: the window is unmapped, the page and a voice session in it live on
+(their timers run slower while the window is not drawn; no audio is stopped). Show maps the same window again: the same page, in the layout,
+the open conversation and the unsent composer text it had. When the host has ended meanwhile (below), show starts a new one in the mode and
+place of `window.json`, and the page opens where it was (`resume`, section 10.7).
+- **The host ends** `footprint.windowCloseAfterSecs` after the hide (default 0: at once), by `quit` and then, after 5 s, by the signal, as
+  the browser does. Never while the page is needed (`closing::page_needed`, pure, tested): a voice session lives in it (its status is not
+  `idle` or `error`: the microphone and the playback are the page's), or an approval card waits for the owner (`broker.pending()`; the browser's
+  window is closed with a card waiting, as before, because it is the daemon's: `card_notice.rs`). The question is asked again every 30 s.
+- **A host that ended by itself** (killed, a crash): its standard output ends, the daemon drops its pipe, process and gate, takes the mode as
+  hidden (`last_visible` stays) and the next show starts a new host. A reader of an older host does nothing (a counter names each host).
+
+**The switch between the widget and the main window** is one visible step. The page's layout changes in the same window (no reload), so
+the daemon holds the window until the page painted the new layout:
+1. The daemon sends `{"cmd": "mode", "mode", "place"?, "veil": true}` when the mode's layout differs from the page's (`last_visible`), and
+   holds the gate of section 10.8 (its 3 s timeout counts from now). A host just started was given its mode and place in its first line and
+   gets nothing more; a mode change that keeps the layout (hide and show of the same mode) sends no veil.
+2. The host makes the window see-through (GTK opacity 0, and deaf to the pointer: an input shape), maps it if it was hidden, then sets the
+   always-on-top, taskbar and desktops traits and the size and place of the mode. The window stays mapped: an unmapped WebKit view runs no
+   animation frames (measured: 0 frames in 2 s hidden, 60 shown), so its page could never say it painted.
+3. The daemon sends the page its `layout` command (the tray and the route do it, as before), the page switches and posts `/api/ui/ready` after
+   two frames, `spawn_show` sees the ready (or the timeout) and sends `show`.
+4. `show` maps the window if it is not, makes it opaque again and gives it the focus. The first frame the owner can see is the new layout in
+   the new size. A window created by `launch` is held the same way (created see-through and mapped; `show` when ready).
+Without a compositor the opacity is not applied and the window is seen at once (the corners could not be transparent either).
+
+**Places.** One place per mode in `window.json` (`compact`, `full`), kept by the daemon, as before; the host's own window-state store is not
+used. The host reports `{"ev": "place", "mode", "x", "y", "w", "h", "maximized"}` (physical pixels, the window's own size: it has no frame)
+once the window has been still for 300 ms after a move or a resize, never while it is see-through, hidden, or within 700 ms of a mode
+change (those moves are the daemon's own). The daemon keeps it when the `mode` is the one it is in, the numbers are in range and sane for
+the mode (`sane_compact`, `sane_full`: the stored places of the browser's window are checked by the same functions), and it is not maximized
+(a maximized window sets the flag `maximized` and keeps the size from before). A place on a monitor that is gone and a size larger than the
+screen come back visible: `places::fit` in the host, with the monitors it sees (the primary first), puts a place that is not seen (less than
+100 by 48 px on any monitor) in the middle of the primary monitor, cuts a size to its monitor and moves the window in, leaves a place that is
+seen. With no stored place the widget starts at the bottom right of the primary monitor's work area and the main window in its middle.
+
+**What the daemon reads from the host** (`appwin/host_events.rs`; the host is a program of its own, its lines are input like any other):
+- A line is read up to 4096 bytes; a longer one is dropped to its end and nothing of it is kept (a host that never ends its line cannot grow
+  the daemon). At most 20 lines at once and 10 a second are looked at; the rest are dropped.
+- An unknown or malformed line, one of an unknown `ev`, and `permission` and `error` are ignored. `opened`, `closeRequested` and `place` act.
+  A `place` has `mode` `compact` or `full`, whole numbers (`x` and `y` within 100000 of 0, `w` and `h` from 1 to 16000), no extra checks of
+  the host's version.
+- No line is logged, quoted in an error or kept: the host never writes an address or a ticket (section 10.11), and a daemon that never
+  prints a line cannot print one either. The daemon logs "window: the host ended" and nothing of what it said.
+
+**Tests.**
+- `window/`: `places::fit` and `default_place` (a place seen is kept, a monitor gone, a size too large, no monitor known, small screens), the
+  `mode` line with `veil`, the `place` line.
+- Daemon: `appwin/host_events_tests.rs` (every line, the ranges, the bounded reader including 10 MB without a newline, the rate, a place of
+  the other mode dropped, a maximized one not kept, one place per mode), `closing::page_needed`, `tauri_host_tests.rs` (the lines of a
+  switch with and without veil, a host just started gets none, the order of the lines: open, show, mode with veil, show, hide, quit; a stand-in
+  host that writes junk and a line of 20 KB: the place of its mode is kept; a killed host is let go and a new one starts; the window manager's
+  close is a hide in the daemon).
+- `scripts/test-window-x11.py` (the real host on a virtual display with `kwin_x11` and its compositor): the switch both ways with the page
+  of the real build and a daemon; times; a frame check (below); hide and show; the places; a killed host; a hide during a voice session
+  against the fake Gemini of `scripts/test-live.py` keeps the session.
+- The frame check: the screen is sampled during a switch as fast as `xwd` allows; a frame whose window has the new size must look like the
+  settled new layout of that size (a coarse 16 by 12 grid of mean colours), never like the old layout stretched or cut.
+
+**Not verified.** The feel of the switch on the owner's screen and GPU (the sampling on a virtual display sees about 10 frames a second);
+without a compositor; Wayland (section 10.11); several monitors with different scales (places are physical pixels; the sizes of the modes
+are logical); the behaviour of WebKit's timers in a window unmapped for long (a voice session was checked for seconds, not hours).
 
 ### 10.5 The look
 
