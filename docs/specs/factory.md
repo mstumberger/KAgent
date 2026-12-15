@@ -1,9 +1,9 @@
 # The factory flow: from a wish to finished work
 
-Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 3, 4 and 5 are built**: a ticket
+Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 3, 4, 4b and 5 are built**: a ticket
 that is ready, checked by code (section 3), the live model that hands work off instead of starting it (section 4), the desk: a plan by
 Claude Code on the ticket and the owner's go that starts the build (section 5), and the return: the owner hears what changed and talks on,
-with a spoken go (section 6). Everything else on this page is the line it belongs to and is NOT built; each part gets its
+with a spoken go (section 6), and the team that builds a ticket (part 4b: section 7). Everything else on this page is the line it belongs to and is NOT built; each part gets its
 own section here when it is built.
 
 ## 1. The line
@@ -29,7 +29,7 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 | 2 | The interview in chat and in the Tickets view ("needs N answers") | planned |
 | 3 | `hand_off` and the voice tool set without the orchestration tools (hide and enforce) | **built** (section 4) |
 | 4 | The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow | **built** (section 5) |
-| 4b | The team (roster, assignee per task) | planned |
+| 4b | The team: a roster on a definition, an assignee per task checked at the plan gate, a reviewer of another tool, the joined branch, and the desk's choice of a team build | **built** (section 7, `workflows.md` section 26) |
 | 5 | The outcome message and the return to voice, toast and "while you were away" | **built** (section 6) |
 | 6 | `scripts/gate.sh` and the engine running it | planned |
 | 7 | The session review as a job and its findings view | planned |
@@ -626,3 +626,49 @@ made by the desk with a fake `claude` is not said while the owner speaks or whil
 with the frame, is not repeated over a roll, and the owner's go after the read-back starts the build.
 
 Files: `crates/kagentd/src/tickets/outcome/`, `crates/kagentd/src/live/returns.rs`, `crates/kagentd/src/live/hand_off/subject.rs`.
+
+## 7. Part 4b: the team builds a ticket
+
+Why: the owner's B.4 (`plans/factory-flow.md`): Claude Code writes the plan and gives each task to a member of a team; each works in its own
+worktree; another member reviews; what passed is joined into one branch. The engine's side is `workflows.md` section 26 (the roster, the
+assignee, the reviewer of another tool, the joined branch, the git guard). This section is the desk's side: how the owner picks a team build.
+
+### 7.1 Single or team: a setting and a choice beside Go
+
+- `settings.desk.build`: `single` (default) or `team`. `single` is the build of section 5.6, unchanged (`implement-review-ticket`: Claude Code
+  alone, a subagent reviews). `team` starts the workflow named by `settings.desk.teamWorkflow` (default `team-ticket`, shipped).
+- Beside **Go** on the ticket's Plan block, a choice **Build: Claude Code alone | the team (<workflow>)**, preset from `desk.build`, sent with
+  the go: `POST /api/tickets/:key/desk/go {planHash, build?: "single" | "team"}` (absent: the setting). Anything else is 400. A go by voice
+  (6.6) uses the setting: the owner did not see a choice.
+- Both keys are protected like the rest of `desk` (the `settings` tool cannot set them). `teamWorkflow` is a workflow name
+  (`^[a-z0-9][a-z0-9-]{0,63}$`); a name that is not a workflow, or a workflow without a team, refuses the go with the engine's words
+  (409/400), and nothing starts.
+
+### 7.2 What a team go starts
+
+- The same checks as 5.6 (the owner only, bound to the plan's hash, not stale, `planned`, kinds `project` and `self`). The run is the team
+  workflow with the ticket's project, `ticket`, `attended: true` and the same build goal (the approved plan in it). Its planner (Claude Code,
+  `claude-plan`) splits the approved plan into tasks and names an assignee for each from the roster's `good_for`; the run waits at its plan
+  gate, where the owner sees who does what, what cannot run (a program that is not installed, a task that no member can review) and changes
+  assignees (`workflows.md` 26.3). That is a second, short read for the owner: the first was WHAT and HOW (the desk's plan), this one is WHO.
+- The ticket's note says which build: "Go by the owner (in the window): run run_x builds plan 1 with the team (team-ticket)."
+- The desk's phase is `building` and the run follows the ticket as in 5.6: a team run of a ticket that ends `done` moves it to **`in_review`**
+  with "The build is done: read the diff and merge it yourself." The branch to read is the run's joined branch (`kagent/<run>/joined`),
+  named in the run's report. The outcome messages of section 6 treat a team build as a build.
+
+### 7.3 Decisions
+
+1. The default stays the single build: a team build costs a second plan run (the split) and needs other programs installed.
+2. The choice is beside Go, not a second button: one go, one hash, one run.
+3. The shipped roster is Claude Code (`claude-edit`) and Codex (`codex-edit`); OpenCode and a local model are the owner's to add in his own
+   workflow (`desk.teamWorkflow`), since the shipped file cannot know his providers. With only Claude Code installed the gate says that no
+   member can review a task (26.3) and the owner switches back to the single build.
+
+### 7.4 Tests
+
+`crates/kagentd/src/tickets/desk/tests_team.rs`: a go with `build: team` on a fake `claude` and a git repository starts the team workflow and
+its planner, the ticket's note says so; `build` absent follows the setting; a bad `build`, a missing or team-less `teamWorkflow` start
+nothing; a voice go follows the setting; a done team run moves the ticket to `in_review`. `scripts/test-tickets-web.py`: the choice beside Go,
+dark and light, 1200 and 360 px. The engine's tests are `workflows.md` 26.10.
+
+Files: `crates/kagentd/src/tickets/desk/`, `workflows/team-ticket.yaml`, `web/src/views/Tickets/Desk.tsx`.
