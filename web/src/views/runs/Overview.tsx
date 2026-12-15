@@ -8,6 +8,7 @@ import Stack from "./Stack";
 import { ChecksCard } from "./Checks";
 import { UsageLine } from "./Usage";
 import { RunBudget } from "./Budget";
+import { JoinedBranch } from "./Team";
 
 export default function Overview({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
@@ -52,7 +53,7 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
         {run.definition.steps.map((s) => (
           <li key={s.id} data-active={active === s.id} aria-current={active === s.id ? "step" : undefined}>
             <span className="rn-step-role">{s.role}</span>
-            <span className="rn-step-worker">{s.worker ? s.worker.profile : "the engine"}{s.model ? `, ${s.model}` : ""}</span>
+            <span className="rn-step-worker">{s.worker ? s.worker.profile : run.teamView && (s.role === "implementer" || s.role === "reviewer") ? "the team" : "the engine"}{s.model ? `, ${s.model}` : ""}</span>
             {s.gate && <span className="rn-step-gate">you approve</span>}
           </li>
         ))}
@@ -66,6 +67,7 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
       )}
       <RunBudget run={run} />
       <Stack run={run} onError={onError} onChanged={onChanged} />
+      <JoinedBranch run={run} />
       {run.report && (
         <>
           <h3>Report</h3>

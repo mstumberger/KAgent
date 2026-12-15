@@ -3,7 +3,7 @@ import { api, ApiError } from "../../api";
 import type { Diff } from "../../components/diff/model";
 
 export type RunState = "planning" | "awaiting_approval" | "awaiting_checks" | "working" | "paused" | "parked" | "done" | "stopped" | "failed";
-export type TaskState = "waiting" | "blocked" | "implementing" | "in_review" | "changes" | "parked" | "needs_owner" | "done" | "dropped" | "failed" | "stopped";
+export type TaskState = "waiting" | "blocked" | "implementing" | "in_review" | "changes" | "parked" | "joining" | "needs_owner" | "done" | "dropped" | "failed" | "stopped";
 export type Choice = "more_round" | "accept" | "drop";
 
 /** A row of `GET /api/runs`. */
@@ -276,8 +276,38 @@ export interface Task {
   actions?: string[] | null;
   /** Writes that were refused, by a tool or on the round's diff. */
   writeRefusals?: WriteRefusal[];
+  /** The member of a team and its history (workflows.md section 26): absent without a team. */
+  team?: TaskTeam | null;
   startedAt: string | null;
   endedAt: string | null;
+}
+
+export interface TaskTeam {
+  assignee: string;
+  by?: "planner" | "owner";
+  reassigned?: { from: string; to: string; at: string; state: string }[];
+  reviews?: { round: number; member: string }[];
+  join?: { how: "already" | "fast-forward" | "merge"; commit: string; taskTip: string; at: string } | null;
+  joinConflicts?: number;
+}
+
+/** A member at the gate: who it is, what it is for the rule "never the same tool", and whether it can run now. */
+export interface MemberView {
+  name: string;
+  worker: string;
+  model: string | null;
+  tool: string;
+  goodFor: string;
+  limit: number;
+  ready: boolean;
+  why: string;
+}
+
+export interface RunJoined {
+  branch: string;
+  base: string;
+  tip: string;
+  tasks: { task: string; n: number; how: string; commit: string; at: string }[];
 }
 
 export interface WriteRefusal {
@@ -348,6 +378,10 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   hasClasses?: boolean;
   /** The project's provider rule and the workers it refuses (workflows.md section 21); null without a rule that restricts. */
   providerRule?: ProviderRule | null;
+  /** The team at the gate: the members and what holds the approval (workflows.md section 26.3); null without a team. */
+  teamView?: { members: MemberView[]; problems: string[] } | null;
+  /** The run's branch of a team and the tasks joined into it, in order (section 26.5). */
+  joined?: RunJoined | null;
   raised?: { run?: Limits; tasks?: Record<string, Limits> };
   /** Limits an answer or a stream went past: the overshoot is said, never hidden. */
   over?: { task: string; scope: "task" | "run"; unit: "requests" | "tokens" | "minutes"; used: number; limit: number }[];
@@ -370,6 +404,8 @@ export interface TaskEdit {
   title?: string;
   /** The owner's class for the task: exactly routine or hard. */
   class?: TaskClass;
+  /** The owner's member of the team for the task: exactly a name of the roster. */
+  assignee?: string;
 }
 
 export interface NewRun {
@@ -392,6 +428,8 @@ export const runsApi = {
   resume: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/continue`, {}),
   approve: (id: string, tasks?: TaskEdit[]) => api.post<Run>(`/api/runs/${enc(id)}/plan`, { action: "approve", ...(tasks ? { tasks } : {}) }),
   reject: (id: string, reason: string) => api.post<Run>(`/api/runs/${enc(id)}/plan`, { action: "reject", reason }),
+  /** Reassign (workflows.md section 26.6): the owner gives a task of a team to another member. */
+  assign: (id: string, task: string, member: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/assign`, { member }),
   retry: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/retry`, {}),
   continueTask: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/continue`, {}),
   cleanup: (id: string) => api.post<{ removed: { task: string; path: string }[]; kept: { task: string; path: string; why: string }[] }>(`/api/runs/${enc(id)}/worktrees/cleanup`, {}),

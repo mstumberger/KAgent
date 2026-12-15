@@ -212,3 +212,21 @@
 .rn-rule.refused { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .rn-rule-refused { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
 .rn-rule-why { overflow-wrap: anywhere; }
+/* The team (workflows.md section 26): members at the gate, the assignee of each task, who wrote and reviewed it, the joined branch. */
+.rn-team { margin: 10px 0; display: grid; gap: 6px; min-width: 0; }
+.rn-team h4 { margin: 0; }
+.rn-members, .rn-assign, .rn-problems, .rn-joined-tasks { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; min-width: 0; }
+.rn-members li { overflow-wrap: anywhere; }
+.rn-members li[data-ready="no"] strong { color: var(--bad); }
+.rn-member-why { color: var(--bad); font-size: 12.5px; overflow-wrap: anywhere; }
+.rn-assign li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.rn-assign select, .rn-reassign select { max-width: 100%; }
+.rn-problems li { color: var(--bad); font-size: 12.5px; overflow-wrap: anywhere; }
+.rn-problems li::before { content: "! "; }
+.rn-who { font-size: 12.5px; overflow-wrap: anywhere; }
+.rn-reassign { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.rn-chip-who { font-family: var(--font-mono); }
+.rn-joined { margin: 14px 0; min-width: 0; }
+.rn-joined-tasks { list-style: decimal inside; }
+.rn-joined code { overflow-wrap: anywhere; }
+.rn-commands { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

@@ -5,6 +5,7 @@ import Icon from "../../components/Icon";
 import type { Run } from "./api";
 import { holdWord } from "./Budget";
 import { requestsShort, runDot, runWord, taskDot, taskWord, type Dot, type ProjectGroup } from "./model";
+import { whoLine } from "./Team";
 
 export function StatusDot({ dot, label }: { dot: Dot; label: string }) {
   return (
@@ -83,6 +84,7 @@ export default function Tree({ groups, run, selectedRun, selectedTask, onRun, on
                         <span className="rn-id">{t.id}</span>
                         <span className="rn-name">{t.title}</span>
                         {run.hasClasses && t.class === "hard" && <span className="rn-key rn-chip-hard" data-class-chip="hard">hard</span>}
+                        {t.team && <span className="rn-key rn-chip-who" data-who-chip={t.id} title="written by -> reviewed by">{whoLine(t)}</span>}
                         {(t.ticket ?? t.kaTicket) && <span className="rn-key">{t.ticket ?? t.kaTicket}</span>}
                         {holdWord(t) && <span className="rn-key rn-chip-hold" data-hold-chip="task">{holdWord(t)}</span>}
                         {requestsShort(t.usage) && <span className="rn-key" data-usage="task" title="Model requests of this task">{requestsShort(t.usage)}</span>}

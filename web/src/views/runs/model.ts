@@ -12,6 +12,7 @@ const TASK_WORD: Record<TaskState, string> = {
   in_review: "in review",
   changes: "changes requested",
   parked: "parked",
+  joining: "joining the run's branch",
   needs_owner: "needs you",
   done: "done",
   dropped: "dropped",
@@ -49,6 +50,7 @@ export function taskDot(s: TaskState): Dot {
     case "implementing":
     case "in_review":
     case "changes":
+    case "joining":
       return "run";
     case "needs_owner":
       return "owner";
