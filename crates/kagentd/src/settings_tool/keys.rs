@@ -60,6 +60,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     // coders.md section 5: which program runs as a coding agent (the binary), for how long and with which profile; the permission
     // checks of a tool are never skipped by a setting, and none of these keys can make that so.
     "coders",
+    // factory.md section 5.2: whether a ready ticket costs a plan run of the owner's subscription at once, and how many a day.
+    "desk",
     // mcp-client.md section 1: a server is a command that runs with the owner's rights; the agent can never add, change or switch one.
     "mcp",
     // mcp-client.md section 10.2: the code graph starts a third-party program in every project; the agent can neither switch it on,
@@ -143,6 +145,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("screenWatch", section::<crate::screen_watch::ScreenWatchSection>(s, "screenWatch")),
         ("subagents", section::<crate::subagents::SubagentsSection>(s, "subagents")),
         ("coders", section::<crate::coders::CodersSection>(s, "coders")),
+        ("desk", section::<crate::tickets::desk::settings::DeskSection>(s, "desk")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("media", section::<crate::media::settings::MediaSection>(s, "media")),

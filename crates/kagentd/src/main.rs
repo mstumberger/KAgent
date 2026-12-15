@@ -158,6 +158,8 @@ pub struct AppState {
     pub runs: Arc<runs::Runs>,
     /// The tickets of the projects (tickets.md): behind `/api/tickets` and the `tickets` tool.
     pub tickets: Arc<tickets::Tickets>,
+    /// The desk (factory.md section 5): the plan of a ready ticket by Claude Code, and the owner's go.
+    pub desk: Arc<tickets::desk::Desk>,
     /// The browser extension's capture keys and routes (extension.md).
     pub capture: Arc<capture::Capture>,
     /// What outside agents may ask (agent-integration.md): their tokens, the routes of `/api/agent/*`, the proposals.
@@ -667,6 +669,12 @@ async fn run() -> anyhow::Result<()> {
     runs.engine.set_content_rules(content_rules.clone());
     // A run's tasks are tickets (workflows.md section 7).
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());
+    // The desk (factory.md section 5): after the coders' recovery, so a plan run a daemon before this one left is seen as gone.
+    let desk = tickets::desk::Desk::new(tickets.clone(), agent.clone(), settings_arc.clone(), paths.data.join("desk"));
+    let left = desk.recover().await;
+    if left > 0 {
+        tracing::info!("{left} plan run(s) of the desk were cut off by the restart");
+    }
     // Compaction (compaction.md section 1) reads its settings before every model request.
     let (settings_for_compaction, providers_for_compaction) = (settings_arc.clone(), providers.clone());
     agent.set_compaction_source(Arc::new(move || {
@@ -832,6 +840,7 @@ async fn run() -> anyhow::Result<()> {
         capture,
         agent_api,
         tickets,
+        desk,
         runs,
         screen_watch,
         growth: footprint_growth::Growth::new(paths.data.clone(), settings_arc.clone()),
