@@ -82,7 +82,7 @@ async fn discovery_the_2025_03_26_way_uses_the_base_url_and_falls_back_only_on_a
         c.as_meta = Some(json!({"issuer": b, "authorization_endpoint": format!("{b}/oauth/authorize"), "token_endpoint": format!("{b}/oauth/token"), "code_challenge_methods_supported": ["S256"]}));
     });
     let c = confirm_of(t.r.mcp.oauth_prepare("gozd", None).await.unwrap());
-    assert_eq!(c.origins, [t.base.clone()], "the first sign-in shows the confirmation even on the server's own origin");
+    assert_eq!(c.origins, std::slice::from_ref(&t.base), "the first sign-in shows the confirmation even on the server's own origin");
     let meta_req = t.mcp.requests().into_iter().find(|r| r.path == "/.well-known/oauth-authorization-server").expect("metadata at the base URL");
     assert_eq!(meta_req.headers.get("mcp-protocol-version").map(String::as_str), Some("2025-03-26"), "the version is sent while discovering (SHOULD)");
     let Step::Ready(meta) = t.r.mcp.oauth_prepare("gozd", yes(&c)).await.unwrap() else { panic!() };
@@ -173,7 +173,7 @@ async fn a_sign_in_server_on_a_local_address_needs_the_owners_tick_for_that_host
     let c = confirm_of(t.r.mcp.oauth_prepare("gozd", None).await.unwrap());
     assert_eq!(c.local_hosts, ["127.0.0.1"], "the confirmation says the host needs the tick");
     let asked = confirm_of(t.r.mcp.oauth_prepare("gozd", yes(&c)).await.unwrap());
-    assert_eq!(asked.origins, [t.auth.base.clone()], "a yes without the tick: refused by the guard and asked again");
+    assert_eq!(asked.origins, std::slice::from_ref(&t.auth.base), "a yes without the tick: refused by the guard and asked again");
     assert!(t.auth.requests().is_empty(), "no request reached it");
     let ticked = Some(Approve { origins: asked.origins.clone(), local: true });
     assert!(matches!(t.r.mcp.oauth_prepare("gozd", ticked).await.unwrap(), Step::Ready(_)));

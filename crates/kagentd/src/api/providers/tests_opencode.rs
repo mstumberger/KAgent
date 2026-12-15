@@ -12,7 +12,7 @@ const RECORDED: &str = include_str!("../../../../kagent-providers/tests/fixtures
 fn opencode() -> (tempfile::TempDir, ProviderStore) {
     let dir = tempfile::tempdir().unwrap();
     let s = ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
-    let v = add(&s, &json!({"templateId": "opencode", "apiKey": "sk-test"})).ok().expect("added");
+    let v = add(&s, &json!({"templateId": "opencode", "apiKey": "sk-test"})).expect("added");
     assert_eq!((v["id"].as_str(), v["api"]["baseUrl"].as_str(), v["api"]["routing"].as_str()), (Some("opencode"), Some("https://opencode.ai/inference"), Some("opencode")));
     assert!(v["models"].as_array().unwrap().is_empty(), "the models come from the list, not from the template");
     let fetched = parse(Source::Opencode, &serde_json::from_str(RECORDED).unwrap());

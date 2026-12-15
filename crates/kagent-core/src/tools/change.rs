@@ -102,6 +102,12 @@ impl Package {
     }
 }
 
+impl Default for Package {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct PackageArgs {
@@ -251,6 +257,12 @@ impl PowerProfile {
     }
 }
 
+impl Default for PowerProfile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for PowerProfile {
     fn contract(&self) -> &ToolContract {
@@ -300,6 +312,12 @@ impl WriteFile {
             )
             .mutating(SideEffect::Workspace, Risk::Medium),
         }
+    }
+}
+
+impl Default for WriteFile {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -392,6 +410,12 @@ impl Write {
     }
 }
 
+impl Default for Write {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Write {
     fn contract(&self) -> &ToolContract {
@@ -452,6 +476,12 @@ impl EditFile {
             )
             .mutating(SideEffect::Workspace, Risk::Medium),
         }
+    }
+}
+
+impl Default for EditFile {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

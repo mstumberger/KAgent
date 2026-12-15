@@ -339,7 +339,7 @@ impl Children {
     }
 
     /// The child now: its parent, its view, how it ended, and a receiver that sees the end.
-    pub(super) fn get(&self, id: &str) -> Option<(String, ChildView, Option<End>, watch::Receiver<Option<End>>)> {
+    pub(super) fn get(&self, id: &str) -> Option<super::ChildNow> {
         let inner = self.lock();
         let child = inner.children.get(id)?;
         let ended = child.end.borrow().clone();

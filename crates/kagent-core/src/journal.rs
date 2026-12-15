@@ -106,7 +106,7 @@ impl ChangeJournal {
                     .collect()
             })
             .unwrap_or_default();
-        out.sort_by(|a: &Change, b| b.ts.cmp(&a.ts));
+        out.sort_by_key(|a| std::cmp::Reverse(a.ts));
         out.truncate(limit);
         out
     }

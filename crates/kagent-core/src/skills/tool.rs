@@ -57,7 +57,7 @@ impl SkillUsage {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let json = serde_json::to_vec_pretty(self).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         crate::atomic::write_with(path, &json, crate::atomic::Options::PRIVATE)
     }
 }

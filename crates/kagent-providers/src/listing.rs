@@ -71,5 +71,5 @@ pub(crate) fn per_million(v: Option<&Value>, per_token: bool) -> Option<f64> {
         Value::String(s) => s.trim().parse::<f64>().ok()?,
         _ => return None,
     };
-    (n.is_finite() && n >= 0.0).then(|| if per_token { n * 1_000_000.0 } else { n })
+    (n.is_finite() && n >= 0.0).then_some(if per_token { n * 1_000_000.0 } else { n })
 }

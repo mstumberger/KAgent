@@ -157,7 +157,7 @@ async fn a_model_loaded_before_the_start_holds_it_back_and_one_loaded_during_it_
     until("paused for the card", || r.t.state(&id).unwrap().state == RunState::Paused && r.t.state(&id).unwrap().pause.is_some_and(|p| p.kind == "card" && p.message.contains("gemma3:12b"))).await;
     until("the trainer was stopped", || r.t.store.file(&id, "checkpoints").read_dir().map(|d| d.count() > 0).unwrap_or(false)).await;
     let stopped_at = *lines(&r, &id).last().unwrap();
-    assert!(stopped_at % 2 == 0 && stopped_at < 16, "it stopped at a checkpoint, before the end: {stopped_at}");
+    assert!(stopped_at.is_multiple_of(2) && stopped_at < 16, "it stopped at a checkpoint, before the end: {stopped_at}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(*lines(&r, &id).last().unwrap(), stopped_at, "the trainer does not go on while the card is in use");
     assert!(!r.t.store.file(&id, "pause").exists(), "the flag is taken away again");
@@ -181,7 +181,7 @@ async fn the_owners_pause_stops_at_a_checkpoint_and_a_click_resumes_it() {
     let st = r.t.state(&id).unwrap();
     assert_eq!((st.state, st.pause.unwrap().kind), (RunState::Paused, "owner".into()));
     let at = *lines(&r, &id).last().unwrap();
-    assert!(at % 2 == 0 && at < 16, "{at}");
+    assert!(at.is_multiple_of(2) && at < 16, "{at}");
     r.t.resume(&id, None).unwrap();
     r.t.wait_idle().await;
     assert_eq!(lines(&r, &id), (1..=16).collect::<Vec<u64>>());

@@ -100,6 +100,12 @@ impl AudioControl {
     }
 }
 
+impl Default for AudioControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for AudioControl {
     fn contract(&self) -> &ToolContract {
@@ -166,6 +172,12 @@ impl BluetoothControl {
     }
 }
 
+impl Default for BluetoothControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// `bluetoothctl devices` lines: `Device AA:BB:CC:DD:EE:FF Name`.
 pub fn parse_bt_devices(out: &str) -> Vec<(String, String)> {
     out.lines()
@@ -227,6 +239,12 @@ impl Wifi {
                 }}),
             ),
         }
+    }
+}
+
+impl Default for Wifi {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

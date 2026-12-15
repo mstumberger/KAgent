@@ -308,3 +308,9 @@ impl Cached {
         p
     }
 }
+
+impl Default for Cached {
+    fn default() -> Self {
+        Self::new()
+    }
+}

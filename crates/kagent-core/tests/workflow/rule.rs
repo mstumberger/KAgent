@@ -147,5 +147,5 @@ async fn continue_with_another_model_refuses_a_model_the_rule_refuses() {
     let raise = Limits { requests: Some(6), ..Default::default() };
     let e = w.engine.switch_model(&id, "T1", "other::model", raise).unwrap_err();
     assert!(matches!(&e, EngineError::Invalid(m) if m.starts_with("not sent: project acme allows only local providers; other::model")), "{e}");
-    assert!(w.task(&id, "T1").models.get("implementer").is_none(), "nothing changed");
+    assert!(!w.task(&id, "T1").models.contains_key("implementer"), "nothing changed");
 }

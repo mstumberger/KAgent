@@ -22,6 +22,12 @@ impl SecurityReport {
     }
 }
 
+impl Default for SecurityReport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 async fn run(ctx: &ToolContext, argv: &[&str]) -> String {
     match exec(ctx, argv).run().await {
         Ok(r) => r.render(),

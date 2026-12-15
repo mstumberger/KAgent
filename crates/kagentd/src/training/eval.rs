@@ -108,7 +108,7 @@ pub(super) async fn run(hub: &Arc<Training>, live: &Arc<Live>, id: &str) -> Stag
         }
     };
     let held: Vec<Held> = hub.store.read_lines(id, "heldout.jsonl");
-    let tasks: Vec<(&str, String, String, String, String)> = held.iter().map(|h| ("heldout", h.id.clone(), h.concept.clone(), h.instruction.clone(), h.tests.clone())).chain(general().into_iter().map(|t| ("general", t.id, t.concept, t.instruction, t.tests))).map(|(s, a, b, c, d)| (s, a, b, c, d)).collect();
+    let tasks: Vec<(&str, String, String, String, String)> = held.iter().map(|h| ("heldout", h.id.clone(), h.concept.clone(), h.instruction.clone(), h.tests.clone())).chain(general().into_iter().map(|t| ("general", t.id, t.concept, t.instruction, t.tests))).collect();
     let mut rows: Vec<Row> = hub.store.read_lines(id, "eval_rows.jsonl");
     let total = (tasks.len() * 2) as u32;
     hub.update(id, |s| (s.counts.evaluated, s.counts.to_evaluate) = (rows.len() as u32, total));

@@ -20,7 +20,7 @@ pub fn check(cfg: &Threshold, series: &[(i64, f64)], latest: (i64, f64), prev_cl
         .filter(|(ts, _)| *ts >= latest.0 - window && *ts < latest.0)
         .map(|(_, p)| *p)
         .next()
-        .or_else(|| if cfg.hours >= 24 { prev_close } else { None })
+        .or(if cfg.hours >= 24 { prev_close } else { None })
         .filter(|p| *p > 0.0)?;
     let pct = (latest.1 - reference) / reference * 100.0;
     (pct.abs() >= cfg.pct).then_some(Move { pct, hours: cfg.hours, from: reference, to: latest.1 })

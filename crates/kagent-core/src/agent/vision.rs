@@ -270,7 +270,7 @@ impl Agent {
                 }
                 message.images.retain(|i| i.data.is_some());
             } else {
-                self.into_text(session_id, message, plan.describer.as_deref(), cancel).await;
+                self.text_of_images(session_id, message, plan.describer.as_deref(), cancel).await;
             }
         }
     }
@@ -280,11 +280,11 @@ impl Agent {
     pub(crate) async fn imageless(&self, session_id: &str, messages: &mut [Message], brain: &str, cancel: &CancellationToken) {
         let describer = self.vision_plan(brain).describer;
         for message in messages.iter_mut().filter(|m| m.role == Role::User && !m.images.is_empty()) {
-            self.into_text(session_id, message, describer.as_deref(), cancel).await;
+            self.text_of_images(session_id, message, describer.as_deref(), cancel).await;
         }
     }
 
-    async fn into_text(&self, session_id: &str, message: &mut Message, describer: Option<&str>, cancel: &CancellationToken) {
+    async fn text_of_images(&self, session_id: &str, message: &mut Message, describer: Option<&str>, cancel: &CancellationToken) {
         let mut notes = Vec::new();
         let mode = self.image_mode();
         for (n, image) in message.images.iter_mut().enumerate() {

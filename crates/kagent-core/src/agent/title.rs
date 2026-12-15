@@ -48,9 +48,9 @@ pub fn quick_title(text: &str) -> Option<String> {
         out.push_str(w);
     }
     let mut c = out.chars();
-    let titled = match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => return None,
+    let titled = {
+        let f = c.next()?;
+        f.to_uppercase().collect::<String>() + c.as_str()
     };
     Some(titled)
 }

@@ -48,7 +48,7 @@ pub fn write_record(data: &Path, record: &Record) {
 }
 
 /// The command line and environment of a run of `profile` on `project` (nothing is started).
-pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str) -> Result<(Vec<String>, Vec<(String, String)>, PathBuf), String> {
+pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str) -> Result<Prepared, String> {
     let cfg = coders.settings();
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let binary = super::probe::find(cfg.binary(profile.tool), adapter.command()).unwrap_or_else(|| PathBuf::from(adapter.command()));
@@ -240,3 +240,6 @@ pub async fn kill(pid: u32) {
     }
     kagent_core::tools::exec::kill_group(pid, "KILL");
 }
+
+/// The argv, the environment and the folder of a coder run.
+pub type Prepared = (Vec<String>, Vec<(String, String)>, PathBuf);

@@ -6,7 +6,7 @@
 //! - steering input sent while a turn runs is drained only at a model-request boundary,
 //!   never between an assistant tool call and its result;
 //! - no hard tool-call cap: the loop ends on a plain answer, cancellation or a
-//! configurable iteration safety valve (small local models sometimes loop).
+//!   configurable iteration safety valve (small local models sometimes loop).
 
 use std::sync::{Arc, Mutex};
 

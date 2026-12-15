@@ -21,7 +21,8 @@ impl Named {
     }
     /// The name found for exactly this input.
     pub fn get(&self, input: &Value) -> Option<String> {
-        self.0.lock().unwrap().as_ref().filter(|(key, _)| *key == input.to_string()).map(|(_, name)| name.clone())
+        let want = input.to_string();
+        self.0.lock().unwrap().as_ref().filter(|(key, _)| key == &want).map(|(_, name)| name.clone())
     }
 }
 

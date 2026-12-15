@@ -469,7 +469,7 @@ impl Tickets {
         if !projects.iter().any(|p| p.path.is_none()) {
             projects.insert(0, ProjectInfo { id: "inbox".into(), path: None, name: "Inbox".into(), prefix: store::INBOX_PREFIX.into(), count: 0 });
         }
-        projects.sort_by(|a, b| (a.path.is_some(), a.name.to_lowercase()).cmp(&(b.path.is_some(), b.name.to_lowercase())));
+        projects.sort_by_key(|a| (a.path.is_some(), a.name.to_lowercase()));
         let text = filter.text.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
         let mut tickets = Vec::new();
         for f in files {

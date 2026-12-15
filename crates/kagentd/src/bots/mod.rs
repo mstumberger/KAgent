@@ -94,7 +94,7 @@ pub struct Deps {
 pub struct Parts {
     pub agent: Arc<dyn BotAgent>,
     /// The client of a token: the real one in the daemon, a fake in a test.
-    pub maker: Arc<dyn Fn(&str) -> Result<Arc<dyn TelegramApi>, String> + Send + Sync>,
+    pub maker: ApiMaker,
     pub clock: Arc<dyn Clock>,
     pub tokens: TokenStore,
     pub settings: Arc<RwLock<Settings>>,
@@ -140,7 +140,7 @@ fn refused(e: ApiError) -> HttpError {
 pub struct Bots {
     pub bot: Arc<Bot>,
     agent: Arc<dyn BotAgent>,
-    maker: Arc<dyn Fn(&str) -> Result<Arc<dyn TelegramApi>, String> + Send + Sync>,
+    maker: ApiMaker,
     clock: Arc<dyn Clock>,
     tokens: TokenStore,
     settings: Arc<RwLock<Settings>>,
@@ -393,3 +393,6 @@ impl Bots {
         }
     }
 }
+
+/// Makes the API of a bot from its token.
+pub type ApiMaker = Arc<dyn Fn(&str) -> Result<Arc<dyn TelegramApi>, String> + Send + Sync>;

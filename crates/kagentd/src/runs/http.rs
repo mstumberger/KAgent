@@ -130,7 +130,7 @@ pub fn answer(engine: &Arc<Engine>, id: &str, qid: &str, body: &Value) -> Result
 }
 
 /// The text of an answer with the daemon's redactor over it, as a tool output has.
-pub fn redact_text(redact: Option<&Arc<dyn Fn(&str) -> String + Send + Sync>>, value: &Value) -> String {
+pub fn redact_text(redact: Option<&Redactor>, value: &Value) -> String {
     let text = value.to_string();
     match redact {
         Some(redact) => redact(&text),
@@ -300,3 +300,6 @@ pub async fn workflow_delete(State(st): State<Arc<AppState>>, Path(name): Path<S
     st.runs.drop_schedule(&st.tasks, &name);
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+
+/// Takes the API token out of a text.
+pub type Redactor = Arc<dyn Fn(&str) -> String + Send + Sync>;

@@ -24,6 +24,9 @@ use kagent_core::tool::{CallAssessment, PrivilegeMethod, Tool, ToolContext, Tool
 const GRAPH: &str = "mcp__code-graph__query_graph";
 const OTHER: &str = "mcp__files__read";
 
+/// The questions the stand-in card was asked: the project it named, and whether it was approved.
+type Asked = Arc<Mutex<Vec<(Option<String>, bool)>>>;
+
 struct Reader {
     contract: ToolContract,
     ran: Arc<Mutex<u32>>,
@@ -47,7 +50,7 @@ impl Tool for Reader {
 struct PerProject {
     tools: Vec<Arc<Reader>>,
     approved: Arc<AtomicBool>,
-    asked: Arc<Mutex<Vec<(Option<String>, bool)>>>,
+    asked: Asked,
 }
 
 #[async_trait]
@@ -75,7 +78,7 @@ struct Rig {
     agent: Arc<Agent>,
     ran: Arc<Mutex<u32>>,
     approved: Arc<AtomicBool>,
-    asked: Arc<Mutex<Vec<(Option<String>, bool)>>>,
+    asked: Asked,
     _dir: tempfile::TempDir,
 }
 

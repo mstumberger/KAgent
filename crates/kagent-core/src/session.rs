@@ -237,7 +237,7 @@ impl SessionStore {
                 }
             }
         }
-        out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        out.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
         Ok(out)
     }
 
@@ -408,7 +408,7 @@ mod tests {
 
         // The last assistant message with text, not a step that only called tools.
         store
-            .append(&meta.id, &[Message::assistant("", vec![]), Message::user("third question"), Message::user(&"x".repeat(900))])
+            .append(&meta.id, &[Message::assistant("", vec![]), Message::user("third question"), Message::user("x".repeat(900))])
             .await
             .unwrap();
         assert_eq!(

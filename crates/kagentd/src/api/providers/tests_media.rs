@@ -23,7 +23,7 @@ fn local_with_models(s: &ProviderStore) {
 fn the_image_job_takes_only_a_model_that_makes_images() {
     let (_d, s) = store();
     local_with_models(&s);
-    let e = check_model_roles(&s, &json!({"imageModel": "custom::flux-schnell"})).err().expect("a text model cannot make images");
+    let e = check_model_roles(&s, &json!({"imageModel": "custom::flux-schnell"})).expect_err("a text model cannot make images");
     assert!(e.2.contains("cannot make images"), "{}", e.2);
     // The owner says it makes images in the dialog: the job opens, and it is no chat model any more when it makes only images.
     let v = patch(&s, "custom", json!({"models": [{"id": "flux-schnell", "capabilities": {"output": ["image"]}}]}));

@@ -141,7 +141,7 @@ pub fn parse_repo(v: &Value) -> Result<Repo, String> {
     };
     let gguf = v.get("gguf").filter(|g| g.is_object());
     let mut singles: Vec<HubFile> = Vec::new();
-    let mut sets: Vec<(String, Vec<(u32, String, u64, Option<String>)>, u32)> = Vec::new();
+    let mut sets: Vec<SplitSet> = Vec::new();
     for s in v.get("siblings").and_then(Value::as_array).into_iter().flatten() {
         let Some(name) = text(s, "rfilename").filter(|n| n.to_ascii_lowercase().ends_with(".gguf")) else { continue };
         let size = s.get("size").and_then(Value::as_u64).or_else(|| s.pointer("/lfs/size").and_then(Value::as_u64)).unwrap_or(0);
@@ -182,6 +182,8 @@ pub fn parse_repo(v: &Value) -> Result<Repo, String> {
         id,
     })
 }
+
+type SplitSet = (String, Vec<(u32, String, u64, Option<String>)>, u32);
 
 #[cfg(test)]
 mod tests {

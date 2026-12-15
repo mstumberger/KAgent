@@ -171,7 +171,7 @@ impl Markets {
         if self.store.event(&id).is_some() {
             return None;
         }
-        let span = if mv.hours >= 24 && mv.hours % 24 == 0 { format!("{} d", mv.hours / 24) } else { format!("{} h", mv.hours) };
+        let span = if mv.hours >= 24 && mv.hours.is_multiple_of(24) { format!("{} d", mv.hours / 24) } else { format!("{} h", mv.hours) };
         let title = format!("{ticker} {} {:.1} % in {span}", words(mv.pct), mv.pct.abs());
         let number = format!("{ticker}: {:.2} to {:.2} ({:+.1} %) over {span}; your threshold is {threshold:.1} %", mv.from, mv.to, mv.pct);
         let mut e = Event {

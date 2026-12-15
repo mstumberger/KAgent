@@ -109,7 +109,7 @@ fn save_args(input: &Value) -> Result<SaveArgs, String> {
 }
 
 impl SaveArgs {
-    fn new(&self) -> NewMemory {
+    fn to_new(&self) -> NewMemory {
         NewMemory { name: self.name.clone(), description: self.description.clone(), r#type: self.r#type, body: self.content.clone(), source: MemorySource::Agent, project: turn_project() }
     }
 }
@@ -166,7 +166,7 @@ impl Tool for MemorySave {
     /// The card (tools.md section 18): `Remember <name> (<type>): <first 400 chars>`.
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
         let args = save_args(input).ok()?;
-        Some(match self.hub.plan(&args.new(), args.replaces.as_deref()) {
+        Some(match self.hub.plan(&args.to_new(), args.replaces.as_deref()) {
             Ok(planned) => {
                 let mut out = format!("Remember {} ({}): {}", planned.memory.name, planned.memory.r#type, recall::cut(planned.memory.body.trim(), PREVIEW_CHARS));
                 if let Some(old) = &planned.old {
@@ -188,7 +188,7 @@ impl Tool for MemorySave {
         if !self.hub.enabled() {
             return Ok(ToolOutput::error(OFF));
         }
-        Ok(match self.hub.save(&args.new(), args.replaces.as_deref(), SaveMode::Overwrite) {
+        Ok(match self.hub.save(&args.to_new(), args.replaces.as_deref(), SaveMode::Overwrite) {
             Ok((memory, old)) => {
                 let mut out = format!(
                     "Saved memory '{}' ({}). It is recalled when a later message is about it; the owner reads and changes it in Settings -> Memory.",

@@ -103,7 +103,7 @@ pub async fn create(hub: &SkillHub, value: &Value) -> Result<SkillView, Refusal>
     // The owner's own skill carries no project, whatever an old record of that name says (skills.md section 13).
     hub.owners_own(name);
     write(hub, &plan, &req, None).await?;
-    Ok(hub.view(name, true).ok_or_else(|| unknown(name))?)
+    hub.view(name, true).ok_or_else(|| unknown(name))
 }
 
 /// PUT `/api/skills/:name`: change the description, `whenToUse` or body of a skill of
@@ -125,7 +125,7 @@ pub async fn update(hub: &SkillHub, name: &str, value: &Value) -> Result<SkillVi
     let plan = plan(hub, name, text("description", &req.description)?, text("body", &req.body)?)?;
     let existing = tokio::fs::read_to_string(plan.dir.join("SKILL.md")).await.ok();
     write(hub, &plan, &req, existing.as_deref()).await?;
-    Ok(hub.view(name, true).ok_or_else(|| unknown(name))?)
+    hub.view(name, true).ok_or_else(|| unknown(name))
 }
 
 /// DELETE `/api/skills/:name`: a skill of the owner with its folder. An imported one

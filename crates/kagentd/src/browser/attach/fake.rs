@@ -30,7 +30,7 @@ pub(super) struct Fake {
     pub(super) evals: Mutex<Vec<(String, String)>>,
     pub(super) methods: Mutex<Vec<String>>,
     /// The newest socket, for `event`.
-    pub(super) socket: tokio::sync::Mutex<Option<Arc<tokio::sync::Mutex<futures::stream::SplitSink<FakeWs, WsMsg>>>>>,
+    pub(super) socket: tokio::sync::Mutex<Option<SharedSink>>,
     pub(super) drop: tokio::sync::Notify,
     /// The socket is closed when nothing arrives for this long (as an idle network might).
     pub(super) idle: Duration,
@@ -169,3 +169,5 @@ impl Fake {
         self.evals.lock().unwrap().last().map(|(t, _)| t.clone()).expect("something was evaluated")
     }
 }
+
+type SharedSink = Arc<tokio::sync::Mutex<futures::stream::SplitSink<FakeWs, WsMsg>>>;

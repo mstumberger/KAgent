@@ -89,7 +89,7 @@ pub fn recent(session: &str) -> Vec<String> {
     with(|all| {
         let Some(seen) = all.get(session) else { return Vec::new() };
         let mut files: Vec<(&String, u64)> = seen.files.iter().map(|(p, (_, order))| (p, *order)).collect();
-        files.sort_by(|a, b| b.1.cmp(&a.1));
+        files.sort_by_key(|a| std::cmp::Reverse(a.1));
         files.into_iter().map(|(p, _)| p.clone()).collect()
     })
 }

@@ -80,7 +80,7 @@ fn render_says_how_a_child_is_and_what_it_answered() {
 
     // The status is as api.md section 7 names it.
     assert_eq!(serde_json::to_value(ChildStatus::Failed).unwrap(), json!("failed"));
-    assert_eq!(serde_json::to_value(&view(ChildStatus::Running)).unwrap(), json!({ "id": "c1", "title": "disk usage", "profile": "disk-audit", "status": "running" }));
+    assert_eq!(serde_json::to_value(view(ChildStatus::Running)).unwrap(), json!({ "id": "c1", "title": "disk usage", "profile": "disk-audit", "status": "running" }));
 }
 
 #[test]

@@ -51,6 +51,12 @@ impl ReadFile {
     }
 }
 
+impl Default for ReadFile {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct ReadArgs {
     path: Option<String>,
@@ -141,6 +147,12 @@ impl ListDir {
             )
             .timeout(10_000, 30_000),
         }
+    }
+}
+
+impl Default for ListDir {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -237,6 +249,12 @@ impl SearchFiles {
             )
             .timeout(30_000, 120_000),
         }
+    }
+}
+
+impl Default for SearchFiles {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

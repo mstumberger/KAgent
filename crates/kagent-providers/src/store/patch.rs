@@ -78,7 +78,8 @@ pub struct ModelChange {
 }
 
 /// The fields a manual model holds in `config` (models.md section 2).
-const MANUAL_FIELDS: [(&str, fn(&ModelConfigPatch) -> bool); 5] = [
+type FieldIsUnset = (&'static str, fn(&ModelConfigPatch) -> bool);
+const MANUAL_FIELDS: [FieldIsUnset; 5] = [
     ("contextWindow", |c| c.context_window.is_none()),
     ("maxOutputTokens", |c| c.max_output_tokens.is_none()),
     ("reasoningLevels", |c| c.reasoning_levels.is_none()),
@@ -97,7 +98,7 @@ pub(super) fn check_base_url(base: &str) -> Result<(), String> {
 }
 
 /// The first entry of a list that comes twice.
-fn repeated<'a, T: PartialEq>(items: &'a [T]) -> Option<&'a T> {
+fn repeated<T: PartialEq>(items: &[T]) -> Option<&T> {
     items.iter().enumerate().find(|(i, x)| items[..*i].contains(x)).map(|(_, x)| x)
 }
 

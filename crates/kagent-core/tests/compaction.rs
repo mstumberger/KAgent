@@ -164,7 +164,7 @@ async fn a_history_that_overflows_a_32k_window_is_summarized_once_and_the_reques
     let r = rig(vec![Reply::Text(SUMMARY_TEXT), Reply::Call("probe_a"), Reply::Text("done"), Reply::Text("again")], config(32_768, 8_192), CompactionConfig::default()).await;
     r.store.append(&r.session, &OVERFLOWING()).await.unwrap();
     let (result, _) = turn(&r, "question 30").await;
-    assert_eq!((result.status.clone(), result.text.as_str()), (TurnStatus::Completed, "done"), "{:?}", result.error);
+    assert_eq!((result.status, result.text.as_str()), (TurnStatus::Completed, "done"), "{:?}", result.error);
 
     let seen = r.seen();
     assert_eq!(seen.iter().map(|s| s.summary).collect::<Vec<_>>(), [true, false, false], "one summarize call, then the two requests of the turn");
@@ -188,7 +188,7 @@ async fn a_history_that_overflows_a_32k_window_is_summarized_once_and_the_reques
     assert!(stored.iter().all(|m| !m.content.contains("SUMMARY") && !m.content.starts_with("Conversation so far")), "the synthetic message is never written");
     assert_eq!(r.store.meta(&r.session).await.unwrap().summary.as_deref(), Some(SUMMARY_TEXT));
     assert_eq!(r.summary_upto().await, Some(14));
-    assert_eq!(stored[14].content.starts_with("question 7 "), true, "the summary ends before a user message");
+    assert!(stored[14].content.starts_with("question 7 "), "the summary ends before a user message");
 
     // The next turn sends the same summary and does not summarize again.
     let (result, _) = turn(&r, "question 31").await;
@@ -235,7 +235,7 @@ async fn a_failing_summarize_call_falls_back_to_the_note() {
         let r = rig(script, config(32_768, 8_192), CompactionConfig::default()).await;
         r.store.append(&r.session, &OVERFLOWING()).await.unwrap();
         let (result, _) = turn(&r, "question 30").await;
-        assert_eq!((result.status.clone(), result.text.as_str()), (TurnStatus::Completed, "done"), "{what}: {:?}", result.error);
+        assert_eq!((result.status, result.text.as_str()), (TurnStatus::Completed, "done"), "{what}: {:?}", result.error);
         let seen = r.seen();
         assert_eq!(seen.iter().map(|s| s.summary).collect::<Vec<_>>(), [true, false], "{what}: one try, then the request");
         assert!(seen[1].messages[0].content.starts_with("[Note: "), "{what}: the turn continues with the note");
@@ -254,7 +254,7 @@ async fn a_capacity_error_compacts_once_before_the_fallback_model_is_used() {
     .await;
     r.store.append(&r.session, &history(2, 10, 10)).await.unwrap();
     let (result, events) = turn(&r, "question 2").await;
-    assert_eq!((result.status.clone(), result.text.as_str()), (TurnStatus::Completed, "answer from the backup"), "{:?}", result.error);
+    assert_eq!((result.status, result.text.as_str()), (TurnStatus::Completed, "answer from the backup"), "{:?}", result.error);
 
     let seen = r.seen();
     assert_eq!(seen.iter().map(|s| s.model_ref.as_str()).collect::<Vec<_>>(), ["fake::test", "fake::test", "fake::test", "fake::backup"], "the chat model, the summary, the retry, then the fallback");

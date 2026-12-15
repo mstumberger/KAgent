@@ -248,7 +248,7 @@ pub fn watch(windows: Arc<AppWindows>, radius: u16) {
         return; // Wayland: the compositor decides; nothing to do from here
     }
     tokio::spawn(async move {
-        let follower: Arc<Mutex<Option<(String, std::thread::JoinHandle<()>)>>> = Arc::default();
+        let follower: Arc<Mutex<Option<Follower>>> = Arc::default();
         let handle = windows.clone();
         guard_loop::run(&handle, move |id, mode| {
             let (windows, follower) = (windows.clone(), follower.clone());
@@ -270,6 +270,8 @@ pub fn watch(windows: Arc<AppWindows>, radius: u16) {
         .await;
     });
 }
+
+type Follower = (String, std::thread::JoinHandle<()>);
 
 #[cfg(test)]
 mod tests {

@@ -128,7 +128,7 @@ async fn at_most_twenty_tasks_run_and_stop_all_kills_them() {
         ids.push(bg.start("s", SLEEP, None).await.expect("a task starts").id);
     }
     assert_eq!(bg.running(), MAX_RUNNING);
-    let refused = bg.start("s", SLEEP, None).await.err().expect("the 21st task is refused");
+    let refused = bg.start("s", SLEEP, None).await.expect_err("the 21st task is refused");
     assert!(refused.contains("too many background tasks: 20 are running"), "{refused}");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), MAX_RUNNING, "nothing was started for the refused one");
 

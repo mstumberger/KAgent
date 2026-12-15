@@ -286,7 +286,7 @@ mod tests {
         let err = s.patch(serde_json::json!({"voice": {"bran": "routed"}})).unwrap_err();
         assert_eq!(err, "unknown key \"voice.bran\" (did you mean \"brain\"?)");
         assert!(s.patch(serde_json::json!({"voice": {"pausemedia": false}})).unwrap_err().contains("pauseMedia"), "case does not hide a typo");
-        assert!(s.extra.get("voice").is_none(), "a rejected patch leaves nothing behind");
+        assert!(!s.extra.contains_key("voice"), "a rejected patch leaves nothing behind");
     }
 
     #[test]

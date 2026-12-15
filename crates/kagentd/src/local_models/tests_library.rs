@@ -109,5 +109,5 @@ async fn a_big_file_is_placed_by_the_cards_and_the_owners_switch() {
     assert_eq!(big["sizeMb"], 30 * 1024);
     assert_eq!(big["sparse"], true, "the header has 128 experts");
     assert_eq!(big["placement"]["class"], "offload", "a sparse model may use RAM without asking");
-    assert_eq!(big["placement"]["ramMb"].as_u64().unwrap() > 20_000, true);
+    assert!(big["placement"]["ramMb"].as_u64().unwrap() > 20_000);
 }

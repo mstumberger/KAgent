@@ -73,7 +73,7 @@ async fn the_token_never_goes_to_another_origin_or_after_a_redirect() {
     let (other, other_base) = start(Style::Json).await;
     let wire = HttpWire::new(Url::parse(&format!("{}/mcp", t.base)).unwrap(), true, &Default::default(), t.r.mcp.deps.admit.clone(), Some(t.r.mcp.bearer_of("gozd")), 1 << 20).unwrap();
     let elsewhere = Url::parse(&format!("{other_base}/mcp")).unwrap();
-    let err = wire.call(Method::GET, &elsewhere, None, None, None, true, None).await.err().expect("refused");
+    let err = wire.call(Method::GET, &elsewhere, None, None, None, true, None).await.expect_err("refused");
     assert!(format!("{err:?}").contains("the token goes to the server's own address only"), "{err:?}");
     t.mcp.with(|c| c.redirect_to = Some(format!("{other_base}/mcp")));
     let e = t.r.mcp.call("gozd", "echo", json!({}), None).await.unwrap_err();

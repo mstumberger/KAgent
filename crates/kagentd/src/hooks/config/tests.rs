@@ -78,7 +78,7 @@ fn an_unknown_key_is_rejected_and_a_typo_gets_its_suggestion() {
     assert!(err.starts_with("invalid settings.hooks: unknown field `other`"), "{err}");
     let err = s.patch(json!({ "hooks": 4 })).unwrap_err();
     assert_eq!(err, "settings.hooks must be an object");
-    assert!(s.extra.get("hooks").is_none(), "a rejected patch leaves nothing behind");
+    assert!(!s.extra.contains_key("hooks"), "a rejected patch leaves nothing behind");
 }
 
 #[test]

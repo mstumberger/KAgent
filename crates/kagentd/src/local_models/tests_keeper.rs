@@ -135,7 +135,7 @@ async fn the_v1_route_sends_nothing_and_learns_the_servers_default_to_tell_other
     assert_eq!(r.request("qwen:7b", None, false, 5), None, "the /v1 route takes no field");
     for _ in 0..200 {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        if r.keeper.snapshot().1.is_empty() && r.fake.seen_at("/api/ps").len() >= 1 {
+        if r.keeper.snapshot().1.is_empty() && !r.fake.seen_at("/api/ps").is_empty() {
             break;
         }
     }

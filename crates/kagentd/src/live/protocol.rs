@@ -285,7 +285,7 @@ pub fn usage_of(_msg: &Value) -> Option<(u64, u64)> {
 pub fn decode_pcm16(b64: &str) -> Vec<i16> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap_or_default();
-    bytes.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
+    bytes.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]])).collect()
 }
 
 #[cfg(test)]
@@ -330,9 +330,9 @@ mod tests {
         let (think, info) = (think_spec(), spec("system_info"));
         let first = |tools: &[ToolSpec]| setup_message(&SetupParams { model: "gemini-3.8-live", voice: "Kore", instruction: "i", tools, resume_handle: None, history: true, vocabulary: &[] });
         let names = |m: &Value| m["setup"]["tools"][0]["functionDeclarations"].as_array().map(|d| d.iter().map(|d| d["name"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>()).unwrap_or_default();
-        assert_eq!(names(&first(&[think.clone()])), ["think"], "routed: think alone");
+        assert_eq!(names(&first(std::slice::from_ref(&think))), ["think"], "routed: think alone");
         assert_eq!(names(&first(&[think.clone(), info.clone()])), ["think", "system_info"], "auto: think and the tools of voice.toolGroups");
-        assert_eq!(names(&first(&[info.clone()])), ["system_info"], "live: the tools alone");
+        assert_eq!(names(&first(std::slice::from_ref(&info))), ["system_info"], "live: the tools alone");
         assert_eq!(first(&[])["setup"]["historyConfig"], json!({"initialHistoryInClientContent": true}), "a first connection asks for the history in client content");
         let rolled = setup_message(&SetupParams { model: "gemini-3.8-live", voice: "Kore", instruction: "i", tools: &[], resume_handle: Some("h2"), history: false, vocabulary: &[] });
         assert!(rolled["setup"].get("historyConfig").is_none(), "a reconnection with a handle sends no history");

@@ -187,11 +187,9 @@ impl ProviderStore {
         let mut first = None;
         for r in refs {
             let Ok(resolved) = self.resolve(&r) else { continue };
-            match self.refusal_of(project, &resolved) {
-                None => return None,
-                Some(why) => {
-                    first.get_or_insert(why);
-                }
+            {
+                let why = self.refusal_of(project, &resolved)?;
+                first.get_or_insert(why);
             }
         }
         first

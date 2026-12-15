@@ -38,7 +38,7 @@ impl Agent {
             return Err(e);
         }
         let meta = meta.clone();
-        let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: meta.clone() });
+        let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: Box::new(meta.clone()) });
         Ok(meta)
     }
 

@@ -321,7 +321,7 @@ async fn the_commands_of_the_chat_start_no_turn() {
     // /stop asks first; nothing is stopped until the button is pressed.
     r.bot.handle(&text(3, CHAT, "/stop@kagent_bot"), now(0)).await;
     assert_eq!(r.api.texts()[2], "Stop everything that is running?\nTurns: 2 running.");
-    assert_eq!(r.agent.running.load(Ordering::SeqCst), false);
+    assert!(!r.agent.running.load(Ordering::SeqCst));
     let stop = last_data(&r.api, "Stop everything").unwrap();
     assert!(last_data(&r.api, "Cancel").is_some());
     r.bot.handle(&press(4, CHAT, r.api.last_id(), &stop), now(0)).await;

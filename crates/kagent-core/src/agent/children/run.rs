@@ -147,7 +147,7 @@ impl Agent {
     /// folder is where the child's prompt and its tools' defaults point; the caller checked it.
     /// `created` is called with the new session's id before its first turn can start (the workflow engine registers the worker there, so
     /// its first model request is already checked against a budget, workflows.md section 17.3).
-    pub async fn start_child_in(self: &Arc<Self>, req: ChildRequest, folder: Option<String>, created: Option<Box<dyn FnOnce(&str) + Send>>) -> anyhow::Result<ChildView> {
+    pub async fn start_child_in(self: &Arc<Self>, req: ChildRequest, folder: Option<String>, created: Option<super::CreatedHook>) -> anyhow::Result<ChildView> {
         let description = req.description.trim();
         let prompt = req.prompt.trim();
         if description.is_empty() || description.chars().count() > MAX_DESCRIPTION_CHARS {
@@ -347,7 +347,7 @@ impl Agent {
         let state = self.state(session_id).await?;
         // Two statements: a guard of the session's locks is never held across an await.
         let at_session = interactive(&*state.meta.lock().await);
-        let own_turns = auto_turns(&*state.messages.lock().await);
+        let own_turns = auto_turns(&state.messages.lock().await);
         // Stored only: a session nobody is at, or an idle one that ran on its own often enough.
         if !at_session || (state.is_idle() && own_turns >= MAX_AUTO_TURNS) {
             return self.push_messages(session_id, &state, vec![Message::user(text).with_via(Via::Agent)]).await.map(|_| false);

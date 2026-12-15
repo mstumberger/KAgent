@@ -167,7 +167,7 @@ async fn the_same_call_asks_in_ask_mode_even_inside_the_project() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("Schranz");
     std::fs::create_dir_all(&project).unwrap();
-    let command = format!("rm -rf *");
+    let command = "rm -rf *".to_string();
     let r = rig(PermissionMode::Ask, Some(&project), vec![calls(json!({"command": command, "cwd": project.display().to_string()})), says("ok")]).await;
     let mut events = r.events.resubscribe();
     let outcome = r.agent.send_with(&r.session, "clean".into(), Via::Text, TurnOpts::default()).await.unwrap();

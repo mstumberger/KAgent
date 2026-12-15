@@ -94,7 +94,7 @@ async fn a_subagent_is_refused_its_next_request_after_so_many_without_progress_a
     let id = w.start("st", "build the thing").await.id;
     // Request 1 calls a tool, request 2 answers and so ends the turn: the run is not stalled yet; make it ask a third time.
     let run = w.until_state(&id, RunState::Done).await;
-    assert_eq!(run.tasks[0].park.is_none(), true);
+    assert!(run.tasks[0].park.is_none());
 
     let w = wf().await;
     tuned(&w);

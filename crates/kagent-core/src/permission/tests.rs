@@ -98,7 +98,7 @@ fn a_call_of_an_outside_agent_asks_in_every_mode_and_no_rule_satisfies_it() {
         assert!(ask(&e, &mutating), "{mode:?} with an override allow");
         // The chat of the same engine is as before.
         let chat = e.evaluate("mcp", "systemd", &mutating);
-        assert_eq!(matches!(chat, Decision::Allow { .. }), true, "{mode:?}: the chat is allowed by the rule");
+        assert!(matches!(chat, Decision::Allow { .. }), "{mode:?}: the chat is allowed by the rule");
         // A call that needs no approval is not read-only either: it asks too.
         assert!(ask(&e, &call(false, false, false)), "{mode:?}: not read-only, no approval needed");
         // Read-only calls run; a deny override and read-only mode still refuse.

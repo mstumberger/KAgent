@@ -75,7 +75,7 @@ async fn the_owner_is_asked_once_per_project_and_the_answer_is_remembered() {
     let p = r.project("acme");
     r.ask(Some(&p), "query_graph", false).await.unwrap();
     r.ask(Some(&p), "graph_stats", false).await.unwrap();
-    assert_eq!(*r.asker.asked.lock().unwrap(), [p.clone()], "asked once");
+    assert_eq!(*r.asker.asked.lock().unwrap(), std::slice::from_ref(&p), "asked once");
     // A new daemon over the same data: still approved.
     r.graph.stop_all().await;
     let again = CodeGraph::new(super::Deps { limits: fast(), ..clone_deps(&r) });

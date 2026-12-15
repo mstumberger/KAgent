@@ -60,7 +60,7 @@ async fn raise_stores_the_new_limit_on_the_run_and_the_same_worker_goes_on() {
 async fn raising_the_run_sends_every_task_parked_at_it_back_to_work() {
     let w = wf().await;
     w.engine.set_config(EngineConfig { park_chunk: Duration::from_millis(25), ..w.engine.config() });
-    w.defs.lock().unwrap().insert("runcap".into(), text("runcap", "budget:\n  run: {requests: 3}\n", true, "", 2).replace("    worker: {kind: subagent, profile: planner}\n    gate: owner\n", "    worker: {kind: subagent, profile: planner}\n    gate: owner\n"));
+    w.defs.lock().unwrap().insert("runcap".into(), text("runcap", "budget:\n  run: {requests: 3}\n", true, "", 2));
     w.model.script("Plan: two", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
     // Both implementers are held until both have asked, so the run's three requests are taken by the planner and the two of them.
     let (r1, r2) = (std::sync::Arc::new(tokio::sync::Notify::new()), std::sync::Arc::new(tokio::sync::Notify::new()));

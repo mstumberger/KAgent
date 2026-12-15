@@ -294,7 +294,7 @@ pub(crate) fn compute_within(of: &Ticket, src: &Sources, start: Instant) -> Rela
         }
         truncated |= out.truncated;
         let mut items = out.items;
-        items.sort_by(|a, b| b.score.cmp(&a.score));
+        items.sort_by_key(|a| std::cmp::Reverse(a.score));
         if items.len() > PER_KIND {
             items.truncate(PER_KIND);
             truncated = true;
@@ -303,7 +303,7 @@ pub(crate) fn compute_within(of: &Ticket, src: &Sources, start: Instant) -> Rela
     }
     let mut all: Vec<Item> = by_kind.into_iter().flatten().collect();
     // Stable: the score decides, within a score the order of the stores (newest first for sessions and changes) stays.
-    all.sort_by(|a, b| b.score.cmp(&a.score));
+    all.sort_by_key(|a| std::cmp::Reverse(a.score));
     if all.len() > TOTAL {
         all.truncate(TOTAL);
         truncated = true;

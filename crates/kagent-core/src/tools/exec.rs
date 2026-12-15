@@ -198,6 +198,19 @@ pub fn which(program: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether process group `pgid` has a member that still runs (a zombie is gone, it only waits to be reaped). Read from `/proc`:
+/// `kill -0` on a group answers "failed" on systems where the same `kill` delivers to it (seen with procps `kill`).
+pub fn group_alive(pgid: u32) -> bool {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return false };
+    entries.flatten().any(|entry| {
+        let Some(stat) = std::fs::read_to_string(entry.path().join("stat")).ok() else { return false };
+        // After the command name in brackets: state, parent pid, process group, ...
+        let mut fields = stat.rsplit_once(')').map(|(_, rest)| rest).unwrap_or_default().split_whitespace();
+        let state = fields.next().unwrap_or_default();
+        fields.nth(1) == Some(pgid.to_string().as_str()) && state != "Z"
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,17 +266,4 @@ mod tests {
         }
         assert_eq!(group_members(pgid), 0, "process group survived cancellation");
     }
-}
-
-/// Whether process group `pgid` has a member that still runs (a zombie is gone, it only waits to be reaped). Read from `/proc`:
-/// `kill -0` on a group answers "failed" on systems where the same `kill` delivers to it (seen with procps `kill`).
-pub fn group_alive(pgid: u32) -> bool {
-    let Ok(entries) = std::fs::read_dir("/proc") else { return false };
-    entries.flatten().any(|entry| {
-        let Some(stat) = std::fs::read_to_string(entry.path().join("stat")).ok() else { return false };
-        // After the command name in brackets: state, parent pid, process group, ...
-        let mut fields = stat.rsplit_once(')').map(|(_, rest)| rest).unwrap_or_default().split_whitespace();
-        let state = fields.next().unwrap_or_default();
-        fields.nth(1) == Some(pgid.to_string().as_str()) && state != "Z"
-    })
 }

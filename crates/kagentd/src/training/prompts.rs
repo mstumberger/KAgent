@@ -197,7 +197,7 @@ mod tests {
         let cell = tax.sample(10, 1).remove(0);
         let with = user_prompt(&cell, &tax, 3, true);
         assert!(with.contains(&cell.task_type) && with.contains(tax.concept_name(&cell.concept)) && with.contains("Variation: 3") && with.contains("Call emit_sample"));
-        assert!(with.contains("standard library only") && with.contains("exact public signatures") == false);
+        assert!(with.contains("standard library only") && !with.contains("exact public signatures"));
         assert!(SYSTEM.contains("exact public signatures"));
         let without = user_prompt(&cell, &tax, 3, false);
         assert!(without.contains("one JSON object") && !without.contains("Call emit_sample"));
@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn a_tool_call_is_read_and_checked_against_the_schema() {
         let call = ToolCall { id: "1".into(), name: TOOL_NAME.into(), input: good() };
-        assert_eq!(read_answer("", &[call]).unwrap().tests.starts_with("#[cfg(test)]"), true);
+        assert!(read_answer("", &[call]).unwrap().tests.starts_with("#[cfg(test)]"));
         let mut bad = good();
         bad["solution"] = json!("");
         assert!(matches!(from_value(&bad), Err(Drop::Schema(m)) if m.contains("solution")));

@@ -9,9 +9,12 @@ use super::client::{Client, Reply};
 use super::exit;
 use super::mcp_args::{AddSpec, Enable, McpCmd};
 
+/// Reads an environment variable.
+pub type Getenv = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// What the commands need of the process, so a test can give its own.
 pub struct Ctx {
-    pub getenv: Box<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    pub getenv: Getenv,
     pub stdin: Box<dyn Fn() -> String + Send + Sync>,
     /// How long `add` waits for the server to connect (it starts in the daemon's background), and how often it asks.
     pub wait: Duration,

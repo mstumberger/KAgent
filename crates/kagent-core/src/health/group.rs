@@ -177,7 +177,7 @@ pub fn removable_dumps<'a>(rows: &'a [DumpFile], uid: u32, now: i64, named: &[st
 }
 
 /// The RAM-backed entries KAgent may remove: a known pattern, the owner's, a real folder, held by nobody.
-pub fn removable_ram<'a>(entries: &'a [RamEntry], uid: u32, only_kagent: Option<bool>) -> Vec<&'a RamEntry> {
+pub fn removable_ram(entries: &[RamEntry], uid: u32, only_kagent: Option<bool>) -> Vec<&RamEntry> {
     entries
         .iter()
         .filter(|e| e.pattern.is_some() && e.uid == uid && e.is_dir && !e.is_symlink && e.held_by.is_empty())

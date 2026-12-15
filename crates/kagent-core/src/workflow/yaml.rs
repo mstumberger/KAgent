@@ -83,11 +83,10 @@ fn colon_at(text: &str) -> Option<usize> {
             '\'' if !double => single = !single,
             '{' | '[' if !single && !double => depth += 1,
             '}' | ']' if !single && !double => depth -= 1,
-            ':' if !single && !double && depth == 0 => {
-                if chars.get(k + 1).is_none_or(|&(_, n)| n == ' ') {
+            ':' if !single && !double && depth == 0
+                && chars.get(k + 1).is_none_or(|&(_, n)| n == ' ') => {
                     return Some(i);
                 }
-            }
             _ => {}
         }
     }

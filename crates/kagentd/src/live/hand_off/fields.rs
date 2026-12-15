@@ -34,7 +34,7 @@ pub fn is_stop(text: &str) -> bool {
 pub fn find_project(hub: &Tickets, text: &str) -> Found {
     let w = norm(text);
     let entries = hub.projects().and_then(|r| r.list().ok()).unwrap_or_default();
-    let mut hits: Vec<(Option<(String, String)>, Kind, String)> = Vec::new();
+    let mut hits: Vec<Hit> = Vec::new();
     for e in &entries {
         if holds(&w, &e.name) || holds(&w, &crate::projects::folder_name(&e.path)) {
             let kind = if e.name.eq_ignore_ascii_case(SELF_PROJECT) { Kind::SelfWork } else { Kind::Project };
@@ -95,6 +95,8 @@ pub fn cut(text: &str, max: usize) -> String {
 pub fn title(wish: &str) -> String {
     cut(wish, 100)
 }
+
+type Hit = (Option<(String, String)>, Kind, String);
 
 #[cfg(test)]
 mod tests {
