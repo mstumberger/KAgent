@@ -123,6 +123,8 @@ pub fn select_tools(advertised: Vec<ToolSpec>, mode: VoiceBrain, groups: &[Strin
         out.push(protocol::think_spec());
     }
     if mode != VoiceBrain::Routed {
+        // The live model's one way to hand work off (factory.md section 4.3), whatever the groups hold.
+        out.push(super::hand_off::spec());
         // `settings` is declared whatever `voice.toolGroups` holds (voice-control.md section 1), and so is `screen`, as
         // the live model uses it (vision.md section 3): its frame goes to this session.
         out.extend(
