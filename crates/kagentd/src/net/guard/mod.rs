@@ -16,6 +16,7 @@ pub mod registry;
 pub mod rules;
 pub mod settings;
 pub mod targets;
+pub mod tools;
 pub mod view;
 
 #[cfg(test)]

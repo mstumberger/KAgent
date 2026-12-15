@@ -111,3 +111,16 @@ async fn read_text_is_refused_when_the_media_group_is_off() {
     r.agent.set_tool_groups(None);
     assert!(r.agent.tool_enabled("read_text"), "no restriction: every group is on");
 }
+
+/// network-guard.md section 11: the read-only network tools are in the group `network`; with it off the loop refuses them.
+#[tokio::test]
+async fn the_network_tools_are_refused_when_the_network_group_is_off() {
+    let r = core_rig(vec![]).await;
+    for tool in ["network_now", "network_threats", "network_device", "network_blocks"] {
+        assert_eq!(kagent_core::tools::group_of(tool), "network", "{tool}");
+        r.agent.set_tool_groups(Some(vec!["router".into(), "web".into()]));
+        assert!(!r.agent.tool_enabled(tool), "{tool} is refused with the group off");
+        r.agent.set_tool_groups(Some(vec!["network".into()]));
+        assert!(r.agent.tool_enabled(tool), "{tool}");
+    }
+}
