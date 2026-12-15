@@ -33,6 +33,12 @@ impl Trace {
     }
 }
 
+impl Default for Trace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// bpftrace prints maps as `@name[key]: value`; keep the top rows, sorted by value.
 pub fn summarize(out: &str, limit: usize) -> String {
     let mut rows: Vec<(String, u64)> = Vec::new();
@@ -60,7 +66,7 @@ pub fn summarize(out: &str, limit: usize) -> String {
         }
         other.push(l.to_string());
     }
-    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.1));
     let mut s = String::new();
     for (k, v) in rows.iter().take(limit) {
         s.push_str(&format!("{v:>14}  {k}\n"));

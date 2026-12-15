@@ -143,7 +143,7 @@ fn send_audio(mouth: &dyn Mouth, ctl: &Ctl, pcm: &[u8], rate: u32, epoch: u64) {
         if epoch != ctl.epoch() {
             return;
         }
-        let samples: Vec<i16> = block.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        let samples: Vec<i16> = block.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
         mouth.level(&samples);
         let _ = ctl.out.send(json!({"type": "audio", "data": base64::engine::general_purpose::STANDARD.encode(block), "rate": rate}));
         let mut until = ctl.playing_until.lock().unwrap();

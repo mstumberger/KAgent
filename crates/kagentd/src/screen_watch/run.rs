@@ -335,14 +335,11 @@ impl Run {
         // A text hit has no frame (it was read, then dropped): nothing goes to the cloud for it.
         if self.sw.env.config().cloud_confirm && !jpeg.is_empty() {
             // The one frame that leaves the machine, only for a hit, and only once: a failed answer is not asked again.
-            match self.sw.env.look_cloud(&jpeg, &self.goal).await {
-                Some(Ok(raw)) => match look::parse_reply(&raw) {
-                    Some(c) if !c.met => return self.touch(true, |w| w.last_note = format!("not confirmed by the cloud model: {}", c.note)),
-                    Some(c) if !c.note.is_empty() => v.note = c.note,
-                    _ => {}
-                },
+            if let Some(Ok(raw)) = self.sw.env.look_cloud(&jpeg, &self.goal).await { match look::parse_reply(&raw) {
+                Some(c) if !c.met => return self.touch(true, |w| w.last_note = format!("not confirmed by the cloud model: {}", c.note)),
+                Some(c) if !c.note.is_empty() => v.note = c.note,
                 _ => {}
-            }
+            } }
         }
         self.report(v.note).await
     }

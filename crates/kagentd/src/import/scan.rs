@@ -70,7 +70,7 @@ pub fn scan_source(env: &Env, source: Source) -> SourceScan {
                 g.last = Some(g.last.map_or(c.updated, |l| l.max(c.updated)));
             }
             let mut projects: Vec<ProjectScan> = groups.into_values().collect();
-            projects.sort_by(|a, b| b.last.cmp(&a.last));
+            projects.sort_by_key(|a| std::cmp::Reverse(a.last));
             SourceScan {
                 source: source.id(),
                 label: source.label(),

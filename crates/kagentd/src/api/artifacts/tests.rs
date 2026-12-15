@@ -50,7 +50,7 @@ async fn an_upload_takes_audio_and_pdf_documents_and_serves_the_pdf_back_as_it_c
     // 40 MB is the limit; the body limit of the route leaves room to say so.
     let big = [b"%PDF-1.7\n".to_vec(), vec![0u8; 40 * 1024 * 1024]].concat();
     assert_eq!(upload(&store, &meta.id, big, None).await.unwrap_err().0, StatusCode::PAYLOAD_TOO_LARGE);
-    assert!(UPLOAD_BODY_BYTES > 40 * 1024 * 1024);
+    const _: () = assert!(UPLOAD_BODY_BYTES > 40 * 1024 * 1024);
     // Telegram gets it as a document.
     let api = FakeApi::new();
     let bot = Bot::new(api.clone(), Arc::new(FakeAgent::default()), GateClock::new(), dir.path().join("c"));

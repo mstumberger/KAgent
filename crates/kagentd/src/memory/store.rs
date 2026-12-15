@@ -466,7 +466,7 @@ fn check_stored(m: &Memory) -> Result<(), MemoryError> {
     if !m.is_core() && m.body.trim().is_empty() {
         return Err(MemoryError::Invalid("the content is empty: write the fact to remember".into()));
     }
-    check_text(&m.name, &m.description, &m.body.trim())
+    check_text(&m.name, &m.description, m.body.trim())
 }
 
 fn check_text(name: &str, description: &str, body: &str) -> Result<(), MemoryError> {

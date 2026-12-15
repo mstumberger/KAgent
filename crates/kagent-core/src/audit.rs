@@ -127,7 +127,7 @@ impl AuditLog {
         }
         let last = std::fs::read_to_string(path)
             .ok()
-            .and_then(|s| s.lines().filter(|l| !l.trim().is_empty()).last().map(str::to_string))
+            .and_then(|s| s.lines().rfind(|l| !l.trim().is_empty()).map(str::to_string))
             .and_then(|line| serde_json::from_str::<Value>(&line).ok())
             .and_then(|v| v.get("hash").and_then(Value::as_str).map(str::to_string));
         // A live file that is empty after a seal (the daemon stopped before the first record) continues the newest sealed one.
@@ -212,7 +212,7 @@ impl AuditLog {
 
 fn last_hash_of(path: &Path) -> Option<String> {
     let raw = std::fs::read_to_string(path).ok()?;
-    let line = raw.lines().filter(|l| !l.trim().is_empty()).last()?;
+    let line = raw.lines().rfind(|l| !l.trim().is_empty())?;
     serde_json::from_str::<Value>(line).ok()?.get("hash").and_then(Value::as_str).map(str::to_string)
 }
 
@@ -341,9 +341,9 @@ mod tests {
     fn redaction() {
         let input = json!({"password": "hunter2", "apiKey": "sk-x", "nested": {"token": "t"}, "cmd": "ls"});
         let out = redact_input(&input);
-        assert_eq!(out["password"].as_str().unwrap().starts_with("<redacted:"), true);
-        assert_eq!(out["apiKey"].as_str().unwrap().starts_with("<redacted:"), true);
-        assert_eq!(out["nested"]["token"].as_str().unwrap().starts_with("<redacted:"), true);
+        assert!(out["password"].as_str().unwrap().starts_with("<redacted:"));
+        assert!(out["apiKey"].as_str().unwrap().starts_with("<redacted:"));
+        assert!(out["nested"]["token"].as_str().unwrap().starts_with("<redacted:"));
         assert_eq!(out["cmd"], "ls");
     }
 

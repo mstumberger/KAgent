@@ -71,7 +71,7 @@ pub struct UsageHub {
     http: reqwest::Client,
     me: std::sync::Weak<UsageHub>,
     /// Told of every answer that was counted: `(provider, model)` (the model library measures a model once).
-    answered: std::sync::OnceLock<Box<dyn Fn(&str, &str) + Send + Sync>>,
+    answered: std::sync::OnceLock<AnsweredFn>,
 }
 
 impl UsageHub {
@@ -210,3 +210,5 @@ impl UsageSink for UsageHub {
         self.observe(provider, observation);
     }
 }
+
+type AnsweredFn = Box<dyn Fn(&str, &str) + Send + Sync>;

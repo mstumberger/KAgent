@@ -278,7 +278,7 @@ impl LocalModels {
                     d.stops.insert(id.to_string(), Stop::Pause);
                     d.tokens.get(id).cloned()
                 };
-                token.map(|t| t.cancel());
+                if let Some(t) = token { t.cancel() }
             }
             DlState::Verifying => return Err(Refusal::Conflict("the file is being checked: wait a moment".into())),
             DlState::Paused | DlState::Failed => {}

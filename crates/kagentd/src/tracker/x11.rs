@@ -79,7 +79,7 @@ pub fn focused_window() -> Option<Option<Focused>> {
 fn client_list(c: &Conn) -> Option<Vec<u32>> {
     let list_atom = atom(&c.conn, "_NET_CLIENT_LIST")?;
     let v = property(c, c.root, list_atom, AtomEnum::WINDOW.into(), 4096).unwrap_or_default();
-    Some(v.chunks_exact(4).map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]])).collect())
+    Some(v.as_chunks::<4>().0.iter().map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]])).collect())
 }
 
 /// Whether the strings of a `WM_CLASS` value hold `class` (what the `xprop` output's `"class"` test looked for).

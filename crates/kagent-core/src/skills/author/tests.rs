@@ -146,7 +146,7 @@ async fn save_overwrites_only_a_user_skill_and_says_what_it_hides() {
     // A user skill named like a bundled one hides the bundled one; the bundled file is not touched.
     let out = call(&r.save, json!({"name": "alpha", "description": "mine now", "body": "My alpha"})).await;
     assert!(out.contains("hides the bundled skill of the same name"), "{out}");
-    assert_eq!(std::fs::read_to_string(r.root("bundled/alpha/SKILL.md")).unwrap().contains("Alpha body"), true);
+    assert!(std::fs::read_to_string(r.root("bundled/alpha/SKILL.md")).unwrap().contains("Alpha body"));
     assert!(matches!(r.library.read().unwrap().get("alpha"), Some(e) if e.source == SkillSource::User));
     assert!(r.library.read().unwrap().shadowed().iter().any(|e| e.name == "alpha" && e.source == SkillSource::Bundled));
 
@@ -228,11 +228,11 @@ async fn delete_removes_a_user_directory_with_everything_in_it() {
 async fn a_link_may_be_removed_as_a_link_and_leaves_its_target() {
     let r = rig();
     std::os::unix::fs::symlink(r.root("bundled/alpha"), r.root("skills-imported/alpha-link")).unwrap();
-    let library = r.library.read().unwrap();
-    let refused = plan_delete(&library, &r.root("skills-imported"), "alpha-link", false).unwrap_err();
+    let (refused, plan) = {
+        let library = r.library.read().unwrap();
+        (plan_delete(&library, &r.root("skills-imported"), "alpha-link", false).unwrap_err(), plan_delete(&library, &r.root("skills-imported"), "alpha-link", true).unwrap())
+    };
     assert!(refused.contains("is a symlink"), "{refused}");
-    let plan = plan_delete(&library, &r.root("skills-imported"), "alpha-link", true).unwrap();
-    drop(library);
     assert!(plan.link && plan.files.is_empty());
     remove_skill(&plan).await.unwrap();
     assert!(!exists(&r.root("skills-imported/alpha-link")), "the link is gone");

@@ -640,13 +640,14 @@ async fn run() -> anyhow::Result<()> {
     plan_access.attach(&agent);
     ask_access.attach(&agent);
     // Subagents (agents.md): the profiles, the model windows, the background tasks and the limit.
+    let max_concurrent = settings_arc.read().unwrap().subagents_config().max_concurrent;
     let subagents = subagents::Subagents::start(
         agent.clone(),
         agent_access,
         subagents::ProfileHub::new(paths.config.join("agents")),
         providers.clone(),
         paths.data.join("task-out"),
-        settings_arc.read().unwrap().subagents_config().max_concurrent,
+        max_concurrent,
         events.clone(),
     )
     .await;

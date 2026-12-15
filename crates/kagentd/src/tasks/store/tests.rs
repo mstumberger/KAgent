@@ -53,10 +53,7 @@ fn old_records_load_through_the_aliases() {
         .unwrap(),
     )
     .unwrap();
-    let mut defaults = TasksSection::default();
-    defaults.timeout_min = 12;
-    defaults.deliver = vec!["session".into()];
-    defaults.on_approval = TaskApproval::Wait;
+    let defaults = TasksSection { timeout_min: 12, deliver: vec!["session".into()], on_approval: TaskApproval::Wait, ..Default::default() };
     let (events, _receiver) = broadcast::channel(16);
     let store = TaskStore::load(dir.path(), events, defaults);
     let tasks = store.list();
@@ -236,10 +233,7 @@ fn policy_values_are_checked_and_default_from_settings() {
     // A field left out takes the value of settings.tasks, read at the request.
     let dir = tempfile::tempdir().unwrap();
     let (events, _receiver) = broadcast::channel(16);
-    let mut defaults = TasksSection::default();
-    defaults.deliver = vec!["session".into()];
-    defaults.on_approval = TaskApproval::Wait;
-    defaults.timeout_min = 45;
+    let defaults = TasksSection { deliver: vec!["session".into()], on_approval: TaskApproval::Wait, timeout_min: 45, ..Default::default() };
     let store = TaskStore::load(dir.path(), events, defaults.clone());
     store.set_defaults(Arc::new(move || defaults.clone()));
     let t = store.add(input(json!({"what": ["Check the backups.", "Reply NOTHING when all is well."], "kind": "agent"})), now()).unwrap();
@@ -283,15 +277,15 @@ fn run_now_cancel_and_delete() {
     assert_eq!(ids(&r.store.claim(now(), 2)), [todo.id.as_str()]);
     assert_eq!(r.store.request_run(&todo.id).unwrap_err(), TaskError::Busy("the task is already running".into()));
     // Cancel: the run is recorded `cancelled`, and a to-do is not done after it.
-    assert_eq!(r.store.cancel(&todo.id).unwrap(), true);
+    assert!(r.store.cancel(&todo.id).unwrap());
     r.store.finish(&todo.id, RunStatus::Cancelled, "cancelled", None, 3, now());
     let after = r.store.get(&todo.id).unwrap();
     assert_eq!((after.done, after.last_status, after.runs.len()), (false, Some(RunStatus::Cancelled), 1));
     // A "run now" that was not started yet is dropped.
     r.store.request_run(&todo.id).unwrap();
-    assert_eq!(r.store.cancel(&todo.id).unwrap(), true);
+    assert!(r.store.cancel(&todo.id).unwrap());
     assert!(r.store.claim(now(), 2).is_empty());
-    assert_eq!(r.store.cancel(&todo.id).unwrap(), false, "nothing to cancel");
+    assert!(!r.store.cancel(&todo.id).unwrap(), "nothing to cancel");
     assert_eq!(r.store.cancel("nope").unwrap_err(), TaskError::NotFound("nope".into()));
     // "Run now" on a paused task with a schedule keeps the schedule and the pause.
     let daily = r.store.add(input(json!({"what": "ping", "kind": "remind", "schedule": "daily 10:00"})), minutes(-60)).unwrap();

@@ -99,7 +99,7 @@ async fn names_are_validated_before_they_reach_the_disk() {
         assert!(out.is_error && out.content == NO_SESSION, "{id:?}: {}", out.content);
     }
     // The store itself refuses too, even when called around the tool.
-    let err = store.save("../evil", "t", PANEL).await.err().expect("refused");
+    let err = store.save("../evil", "t", PANEL).await.expect_err("refused");
     assert_eq!(err.to_string(), NO_SESSION);
     assert!(!dir.path().join("widgets").exists(), "nothing was written anywhere");
 
@@ -116,7 +116,7 @@ async fn names_are_validated_before_they_reach_the_disk() {
 #[tokio::test]
 async fn an_unknown_id_is_404() {
     let (dir, store, tool) = setup();
-    let refused = store.fragment(SESSION, "1").await.err().expect("refused");
+    let refused = store.fragment(SESSION, "1").await.expect_err("refused");
     assert_eq!(refused.0, StatusCode::NOT_FOUND);
     let (_, _, body) = read(refused.into_response()).await;
     assert!(body.contains("no such widget"), "{body}");

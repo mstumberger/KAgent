@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn the_camel_case_names_and_the_last_block_are_accepted() {
-        let text = format!("```json\n{{\"tasks\": []}}\n```\nbetter:\n```json\n{{\"summary\":\"\",\"tasks\":[{{\"id\":\"a\",\"title\":\"t\",\"doneWhen\":[\"y\"],\"dependsOn\":[]}}]}}\n```");
+        let text = "```json\n{\"tasks\": []}\n```\nbetter:\n```json\n{\"summary\":\"\",\"tasks\":[{\"id\":\"a\",\"title\":\"t\",\"doneWhen\":[\"y\"],\"dependsOn\":[]}]}\n```".to_string();
         assert_eq!(parse(&text).unwrap().tasks[0].done_when, ["y"]);
     }
 

@@ -65,7 +65,7 @@ impl FakeHost {
 /// A teacher whose answers a test writes: `f(call number from 1, request)`.
 pub(crate) struct Scripted {
     pub calls: AtomicU32,
-    pub f: Box<dyn Fn(u32, &ModelRequest) -> anyhow::Result<ModelResponse> + Send + Sync>,
+    pub f: ReplyFn,
     pub seen: Mutex<Vec<ModelRequest>>,
     /// The first request waits for a permit (a test holds a request in flight).
     pub hold: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
@@ -199,3 +199,5 @@ fn no_tool_reaches_the_training_module() {
     let tools = std::fs::read_to_string(root.join("../kagent-core/src/tools/mod.rs")).unwrap_or_default();
     assert!(!tools.contains("\"training"), "a tool named training");
 }
+
+type ReplyFn = Box<dyn Fn(u32, &ModelRequest) -> anyhow::Result<ModelResponse> + Send + Sync>;

@@ -108,7 +108,7 @@ pub fn pick<'a>(terms: &'a [Term], query: &str) -> Result<&'a Term, String> {
 
 /// A command line that runs something as root (sudo/pkexec/su/doas), anywhere in it.
 pub fn is_sudo(text: &str) -> bool {
-    text.split(|c: char| c == ';' || c == '|' || c == '&' || c == '\n' || c == '(' || c == '`' || c == '$')
+    text.split([';', '|', '&', '\n', '(', '`', '$'])
         .filter_map(|part| part.split_whitespace().next())
         .any(|w| matches!(w, "sudo" | "pkexec" | "su" | "doas" | "run0"))
 }
@@ -135,6 +135,12 @@ impl Terminal {
             .mutating(SideEffect::System, Risk::Medium),
             named: Default::default(),
         }
+    }
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

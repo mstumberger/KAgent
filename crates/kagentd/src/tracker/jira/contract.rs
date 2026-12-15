@@ -185,7 +185,7 @@ async fn writes_round_trip_in_the_model_with_the_offset_of_that_instant() {
 
 #[tokio::test]
 async fn each_failure_has_its_state_and_its_words() {
-    let cases: [(Fault, fn(&JiraError) -> bool, &str); 4] = [
+    let cases: [Case; 4] = [
         (Fault::Unauthorized, |e| *e == JiraError::Refused, "the credential was refused"),
         (Fault::Forbidden, |e| *e == JiraError::Forbidden, "Jira says this account may not do that"),
         (Fault::Server, |e| *e == JiraError::Server(503), "Jira failed (503)"),
@@ -221,3 +221,5 @@ async fn a_429_is_waited_for_with_the_injected_clock_and_retried_twice_at_most()
         assert!(r.clock.0.lock().unwrap().is_empty(), "{}", r.name);
     }
 }
+
+type Case<'a> = (Fault, fn(&JiraError) -> bool, &'a str);

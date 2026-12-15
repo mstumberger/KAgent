@@ -155,8 +155,8 @@ async fn the_event_carries_the_stored_meta_and_the_same_meta_twice_sends_nothing
     let m = put(&r, json!({"model": big, "reasoningLevel": "low"})).await.ok().unwrap();
     let AgentEvent::SessionMetaChanged { session_id, meta } = rx.try_recv().unwrap() else { panic!("sessionMetaChanged") };
     assert_eq!(session_id, r.id);
-    assert_eq!(meta, r.agent.store().meta(&r.id).await.unwrap(), "the whole meta, as the file has it");
-    assert_eq!(meta, m);
+    assert_eq!(*meta, r.agent.store().meta(&r.id).await.unwrap(), "the whole meta, as the file has it");
+    assert_eq!(*meta, m);
     let json = serde_json::to_value(AgentEvent::SessionMetaChanged { session_id: "s".into(), meta }).unwrap();
     assert_eq!((json["type"].as_str(), json["sessionId"].as_str(), json["meta"]["model"].as_str(), json["meta"]["reasoningLevel"].as_str()), (Some("sessionMetaChanged"), Some("s"), Some(big.as_str()), Some("low")));
     put(&r, json!({"model": big, "reasoningLevel": "low"})).await.ok().unwrap();

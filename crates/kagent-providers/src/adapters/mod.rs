@@ -163,8 +163,7 @@ mod tests {
     fn reasoning_defaults_per_api() {
         use crate::config::ApiType;
         let cfg = ModelConfig::default();
-        let mut o = ModelOptions::default();
-        o.reasoning_level = Some("low".into());
+        let mut o = ModelOptions { reasoning_level: Some("low".into()), ..Default::default() };
         assert_eq!(
             reasoning_patch(&cfg, ApiType::OpenaiChatCompletions, &o),
             Some(serde_json::json!({"reasoning_effort": "low"}))

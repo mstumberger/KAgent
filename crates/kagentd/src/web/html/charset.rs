@@ -69,7 +69,7 @@ fn latin_byte(b: u8, table: &[u16; 128]) -> char {
 
 /// UTF-16 with its byte order known from the mark; an unpaired half of a pair reads as U+FFFD.
 fn utf16(bytes: &[u8], little: bool) -> String {
-    let units = bytes.chunks_exact(2).map(|pair| if little { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) });
+    let units = bytes.as_chunks::<2>().0.iter().map(|pair| if little { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) });
     char::decode_utf16(units).map(|unit| unit.unwrap_or('\u{FFFD}')).collect()
 }
 

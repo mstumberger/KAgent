@@ -138,7 +138,7 @@ pub async fn start(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> 
         if !running.dry_run {
             for sid in ended {
                 if let Ok(meta) = store.meta(&sid).await {
-                    let _ = events.send(AgentEvent::SessionMetaChanged { session_id: sid, meta });
+                    let _ = events.send(AgentEvent::SessionMetaChanged { session_id: sid, meta: Box::new(meta) });
                 }
             }
         }

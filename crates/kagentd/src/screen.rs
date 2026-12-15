@@ -233,7 +233,7 @@ pub fn fallback_ids<'a>(first: &str, all: impl Iterator<Item = &'a str>) -> Vec<
         .filter(|id| plain.is_match(id))
         .filter(|id| id != first.trim_start_matches("models/"))
         .collect();
-    rest.sort_by(|a, b| kagent_core::platform::packages::version_key(b).cmp(&kagent_core::platform::packages::version_key(a)));
+    rest.sort_by_key(|a| std::cmp::Reverse(kagent_core::platform::packages::version_key(a)));
     rest.dedup();
     let mut v = vec![first.trim_start_matches("models/").to_string()];
     v.extend(rest.into_iter().take(3));

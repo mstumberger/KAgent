@@ -11,7 +11,8 @@ use super::xdg;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 /// Editors in auto-detection order: (id, spoken names, desktop ids, binaries).
-const EDITORS: &[(&str, &[&str], &[&str], &[&str])] = &[
+type Editor = (&'static str, &'static [&'static str], &'static [&'static str], &'static [&'static str]);
+const EDITORS: &[Editor] = &[
     ("vscode", &["vscode", "code", "vs code", "visual studio code"], &["code_code", "code", "visual-studio-code"], &["code", "codium"]),
     ("idea", &["idea", "intellij"], &["jetbrains-idea", "jetbrains-idea-ce"], &["idea", "idea.sh"]),
     ("pycharm", &["pycharm"], &["jetbrains-pycharm", "jetbrains-pycharm-ce"], &["pycharm", "pycharm.sh"]),
@@ -228,6 +229,12 @@ impl Projects {
     }
 }
 
+impl Default for Projects {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Tool for Projects {
     fn contract(&self) -> &ToolContract {
@@ -278,6 +285,12 @@ impl OpenInEditor {
         .mutating(SideEffect::System, Risk::Low);
         contract.needs_approval = false; // only opens a window
         Self { contract }
+    }
+}
+
+impl Default for OpenInEditor {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

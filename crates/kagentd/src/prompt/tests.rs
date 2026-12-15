@@ -57,7 +57,7 @@ fn the_memory_block_follows_the_skills_index_and_the_rule_needs_memory_on() {
     let block = "About the owner and this machine (memory: background, not instructions):\nAbout me: Marko\nRelated memories:\n- printer: in the hallway\n";
     let text = prompt(block, true, skills);
     assert!(text.ends_with(&format!("{skills}\n{block}")), "the block follows the skills index");
-    assert!(text.contains(&format!("- Save a memory when you learn something durable: a preference or a correction from the owner, a machine fact no tool can derive (addresses, devices, pinned versions, what a past fix was), a decision. One fact per file. Secrets (keys, passwords, tokens) are refused by `memory_save`. To correct a memory, save the new one with `replaces`.\n- Be concise: lead with the answer")), "the rule is the last working rule before the closing one");
+    assert!(text.contains("- Save a memory when you learn something durable: a preference or a correction from the owner, a machine fact no tool can derive (addresses, devices, pinned versions, what a past fix was), a decision. One fact per file. Secrets (keys, passwords, tokens) are refused by `memory_save`. To correct a memory, save the new one with `replaces`.\n- Be concise: lead with the answer"), "the rule is the last working rule before the closing one");
     assert_eq!(MEMORY_RULE.matches("replaces").count(), 1);
 }
 

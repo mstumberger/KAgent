@@ -50,7 +50,10 @@ fn the_owners_token_is_refused_as_an_agent_token_and_never_in_the_process() {
 }
 
 /// A daemon that answers every request with a status envelope and keeps the request lines and the authorization headers.
-fn stand_in() -> (u16, Arc<Mutex<Vec<(String, String)>>>) {
+/// The (method, path) pairs the stand-in server saw.
+type Seen = Arc<Mutex<Vec<(String, String)>>>;
+
+fn stand_in() -> (u16, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));

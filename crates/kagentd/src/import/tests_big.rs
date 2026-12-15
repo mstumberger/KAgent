@@ -17,7 +17,7 @@ impl Read for Generated {
             }
             self.left -= 1;
             self.n += 1;
-            let role = if self.n % 2 == 0 { "user" } else { "assistant" };
+            let role = if self.n.is_multiple_of(2) { "user" } else { "assistant" };
             self.pending = format!("{{\"type\":\"{role}\",\"message\":{{\"role\":\"{role}\",\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}}]}},\"timestamp\":\"2026-11-10T09:00:00Z\",\"cwd\":\"/x\"}}\n", "w".repeat(2000)).into_bytes();
         }
         let n = buf.len().min(self.pending.len());

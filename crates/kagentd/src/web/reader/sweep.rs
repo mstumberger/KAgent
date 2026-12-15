@@ -139,7 +139,7 @@ mod tests {
             p(1100, 900, &["/usr/bin/google-chrome", "--app=http://127.0.0.1:7878/", &format!("--user-data-dir={DATA}/app-profile")]),
             p(1200, 900, &["/usr/bin/chromium", &format!("--user-data-dir={DATA}/browser-profile")]),
             p(1300, 900, &["/usr/bin/chromium", &format!("--user-data-dir={DATA}/reader-profile-old")]),
-            p(1301, 900, &["/usr/bin/chromium", &format!("--user-data-dir=/home/other/.local/share/kagent/reader-profile")]),
+            p(1301, 900, &["/usr/bin/chromium", "--user-data-dir=/home/other/.local/share/kagent/reader-profile"]),
             p(2000, 1, &["/usr/bin/chromium", "--headless=new", "--remote-debugging-port=0", &reader, "about:blank"]),
             p(2001, 2000, &["/usr/bin/chromium", "--type=zygote", &reader]),
             p(2002, 2001, &["/usr/bin/chromium", "--type=renderer", &reader]),

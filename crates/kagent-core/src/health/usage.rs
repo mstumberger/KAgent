@@ -139,7 +139,7 @@ impl Walk<'_> {
     }
 
     fn stop(&mut self) -> bool {
-        if !self.cut && (self.progress.cancel.load(Ordering::Relaxed) || (self.entries % 256 == 0 && Instant::now() > self.deadline)) {
+        if !self.cut && (self.progress.cancel.load(Ordering::Relaxed) || (self.entries.is_multiple_of(256) && Instant::now() > self.deadline)) {
             self.cut = true;
         }
         self.cut

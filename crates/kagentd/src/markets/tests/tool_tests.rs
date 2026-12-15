@@ -45,7 +45,7 @@ async fn the_tool_reads_the_store_and_every_answer_is_sealed_and_clean() {
     assert!(all[1].contains("Bitcoin slips") && !all[1].contains("Ten coins"), "dropped events are not listed: {}", all[1]);
     assert!(all[3].contains("at 11:59 UTC") && all[3].contains("from Kraken"), "{}", all[3]);
     assert!(all[4].contains("NVDA no quote yet"), "{}", all[4]);
-    assert!(all[5].contains("10 daily candles from 2026-11-11 to 2026-11-20") && all[5].contains("First close 71, last close 80 (+12.7 %)") == false || all[5].contains("daily candles"), "{}", all[5]);
+    assert!(all[5].contains("10 daily candles from 2026-11-11 to 2026-11-20") && !all[5].contains("First close 71, last close 80 (+12.7 %)") || all[5].contains("daily candles"), "{}", all[5]);
     assert!(all[6].contains("no daily history for NVDA"));
 }
 

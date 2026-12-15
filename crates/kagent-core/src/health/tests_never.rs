@@ -61,14 +61,14 @@ async fn a_dump_newer_than_the_limit_is_kept_unless_that_exact_file_was_named() 
     // the plan itself: only the old one, and with the new one named, that one too
     let (p, _) = plan_fix("disk:crash-reports", &f, &w.env, &[]).unwrap();
     assert_eq!(p.items.len(), 1);
-    let (p2, _) = plan_fix("disk:crash-reports", &f, &w.env, &[new.clone()]).unwrap();
+    let (p2, _) = plan_fix("disk:crash-reports", &f, &w.env, std::slice::from_ref(&new)).unwrap();
     assert_eq!(p2.items.len(), 2);
     // execution checks again: an item for a new file that was not named is refused even if a plan holds it
     let item = |p: &Path| Item::TrashPath { path: p.to_path_buf(), expected_parent: w.env.crash_dir.clone(), bytes: 4096, kind: TrashKind::CrashReport };
     let out = run(&w, vec![item(&old), item(&new), item(&other_new)], &[]).await;
     assert!(matches!(out[0], Outcome::Done { .. }) && skipped(&out[1]) && skipped(&out[2]), "{out:?}");
     assert!(new.exists() && other_new.exists() && !old.exists());
-    let out = run(&w, vec![item(&new), item(&other_new)], &[new.clone()]).await;
+    let out = run(&w, vec![item(&new), item(&other_new)], std::slice::from_ref(&new)).await;
     assert!(matches!(out[0], Outcome::Done { .. }) && skipped(&out[1]), "only the named one: {out:?}");
     assert!(!new.exists() && other_new.exists());
 }
@@ -89,7 +89,7 @@ async fn a_folder_a_live_process_holds_is_never_touched() {
     let item = |p: &Path| Item::DeleteRam { path: p.to_path_buf(), root: ram.clone(), bytes: 4096 };
     // the planning leaves them out ...
     let holders = super::procfs::Holders::read(&proc);
-    let rows = super::procfs::read_ram_entries(&[ram.clone()], &holders, super::procfs::within(5));
+    let rows = super::procfs::read_ram_entries(std::slice::from_ref(&ram), &holders, super::procfs::within(5));
     let free_names: Vec<_> = super::group::removable_ram(&rows, w.env.uid, None).iter().map(|e| e.path.file_name().unwrap().to_string_lossy().to_string()).collect();
     assert_eq!(free_names, vec!["puppeteer_dev_c"]);
     // ... and the execution checks again, whatever the plan says

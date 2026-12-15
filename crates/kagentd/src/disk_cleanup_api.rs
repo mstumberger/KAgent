@@ -21,8 +21,8 @@ fn problem(status: StatusCode, code: &str, message: String) -> Response {
     (status, Json(json!({"error": {"code": code, "message": message}}))).into_response()
 }
 
-fn group(id: &str) -> Result<Group, Response> {
-    Group::parse(id).ok_or_else(|| problem(StatusCode::NOT_FOUND, "not_found", "no such cleanup group".into()))
+fn group(id: &str) -> Result<Group, Box<Response>> {
+    Group::parse(id).ok_or_else(|| Box::new(problem(StatusCode::NOT_FOUND, "not_found", "no such cleanup group".into())))
 }
 
 fn ctx(st: &AppState) -> kagent_core::tool::ToolContext {
@@ -75,7 +75,7 @@ pub async fn get_all() -> Response {
 pub async fn get_one(Path(id): Path<String>) -> Response {
     match group(&id) {
         Ok(g) => Json(state::status(g)).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -90,7 +90,7 @@ pub struct ListBody {
 pub async fn post_list(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Option<Json<ListBody>>) -> Response {
     let g = match group(&id) {
         Ok(g) => g,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let b = body.map(|j| j.0).unwrap_or_default();
     let params = Params { days: b.days, min_mb: b.min_mb };
@@ -108,7 +108,7 @@ pub async fn delete_list(Path(id): Path<String>) -> Response {
             state::cancel(g);
             Json(state::status(g)).into_response()
         }
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -123,7 +123,7 @@ pub struct RemoveBody {
 pub async fn post_remove(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(b): Json<RemoveBody>) -> Response {
     let g = match group(&id) {
         Ok(g) => g,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     match remove::remove_real(&ctx(&st), g, &b.ids, b.confirm).await {
         Ok(out) => Json(out).into_response(),
@@ -176,7 +176,7 @@ mod tests {
         let (st, v) = body(get_one(Path("nope".into())).await).await;
         assert_eq!((st, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
         assert_eq!(body(delete_list(Path("nope".into())).await).await.0, StatusCode::NOT_FOUND);
-        assert_eq!(body(get_one(Path("vms".into())).await).await.1["blurb"].as_str().unwrap().contains("Listed only"), true);
+        assert!(body(get_one(Path("vms".into())).await).await.1["blurb"].as_str().unwrap().contains("Listed only"));
     }
 
     #[test]

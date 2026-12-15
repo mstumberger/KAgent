@@ -222,6 +222,10 @@ pub struct ModelInfo {
     pub reasoning_levels: Vec<String>,
 }
 
+/// Called with the new session's id before its first turn can start (`start_child_in`).
+pub type CreatedHook = Box<dyn FnOnce(&str) + Send>;
+/// A child as it is now: its parent, its view, how it ended, and a receiver that sees the end.
+pub(crate) type ChildNow = (String, ChildView, Option<End>, tokio::sync::watch::Receiver<Option<End>>);
 pub type ModelWindow = Arc<dyn Fn(&str) -> Option<ModelInfo> + Send + Sync>;
 /// What a conversation's choice of model is asked of (picker.md section 4.3): `Ok` for a
 /// model that can be used, `Err(reason)` otherwise.

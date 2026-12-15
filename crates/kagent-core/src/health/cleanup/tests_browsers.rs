@@ -131,7 +131,7 @@ async fn a_link_at_any_level_is_not_listed_and_a_forged_item_for_it_is_refused_w
         let parent = path.parent().unwrap().to_path_buf();
         let item = Item::new(format!("browsers:{}", path.display()), "cache", "forged", 10).path(&path).plan(State::Safe, Plan::Trash { path: path.clone(), parent });
         let forged = GroupList { group: Some(Group::Browsers), items: vec![item.clone()], ..Default::default() };
-        let r = remove_items(&c, &w.ctx, Group::Browsers, &forged, &[item.id.clone()], Confirm { count: 1, bytes: 10 }).await.unwrap();
+        let r = remove_items(&c, &w.ctx, Group::Browsers, &forged, std::slice::from_ref(&item.id), Confirm { count: 1, bytes: 10 }).await.unwrap();
         assert!(!r[0].ok && !r[0].trashed, "{}: {:?}", path.display(), r);
     }
     assert_eq!(files(&out), before, "nothing outside was touched");

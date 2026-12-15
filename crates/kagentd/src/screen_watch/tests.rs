@@ -131,7 +131,7 @@ impl Env for Fake {
             return Err(CaptureError::Other(e));
         }
         let n = self.captures.fetch_add(1, Ordering::SeqCst);
-        Ok(png(self.same_frame.load(Ordering::SeqCst) || n % 2 == 0))
+        Ok(png(self.same_frame.load(Ordering::SeqCst) || n.is_multiple_of(2)))
     }
     async fn locked(&self) -> bool {
         self.locked.load(Ordering::SeqCst)

@@ -25,7 +25,7 @@ pub fn parse_tsv(raw: &str) -> Result<Page, OcrError> {
     }
     let (mut width, mut height) = (0.0, 0.0);
     // (key, words, left, top, right, bottom, confidences)
-    let mut lines: Vec<((u32, u32, u32), Vec<String>, f64, f64, f64, f64, Vec<f64>)> = Vec::new();
+    let mut lines: Vec<LineRow> = Vec::new();
     for row in rows {
         let f: Vec<&str> = row.split('\t').collect();
         if f.len() < 12 {
@@ -72,6 +72,8 @@ impl OcrEngine for Tesseract {
         parse_tsv(&String::from_utf8_lossy(&raw))
     }
 }
+
+type LineRow = ((u32, u32, u32), Vec<String>, f64, f64, f64, f64, Vec<f64>);
 
 #[cfg(test)]
 mod tests {

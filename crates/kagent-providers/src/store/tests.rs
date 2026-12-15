@@ -280,7 +280,7 @@ fn a_patch_adds_changes_removes_and_reorders_models() {
     let dir = tempfile::tempdir().unwrap();
     let s = small(&dir);
     s.add_from_template("t", Some("T".into()), None, Some("k".into()), Default::default(), None).unwrap();
-    assert_eq!(s.provider("t").unwrap().models[0].enabled, true, "a template's few models are on, as before");
+    assert!(s.provider("t").unwrap().models[0].enabled, "a template's few models are on, as before");
 
     let out = s
         .patch(

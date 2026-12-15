@@ -57,7 +57,7 @@ pub struct FakeApi {
     /// The voice notes the bot sent: (chat, the size of the file, its type).
     pub voices: Mutex<Vec<(i64, usize, String)>>,
     /// The files the owner sent from the page: (chat, field, name, type, the size of the file).
-    pub files: Mutex<Vec<(i64, String, String, String, usize)>>,
+    pub files: Mutex<Vec<FileRow>>,
     /// The next voice note is refused as Telegram refuses a file it cannot take.
     pub refuse_voice: AtomicBool,
     /// The next message in HTML is refused as Telegram refuses text it cannot parse.
@@ -343,3 +343,6 @@ impl Clock for GateClock {
 
 mod agent;
 pub use agent::*;
+
+/// A file the fake bot was sent: chat, name, path, caption, bytes.
+type FileRow = (i64, String, String, String, usize);

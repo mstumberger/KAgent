@@ -60,10 +60,7 @@ async fn a_turn_from_a_capture_is_a_normal_turn_a_change_asks_and_the_page_canno
     let first = b["conversation"]["id"].as_str().unwrap().to_string();
     // The model itself asks for a change: the card comes up, as in any chat.
     let card = loop {
-        match tokio::time::timeout(Duration::from_secs(5), r.events.recv()).await.expect("a card").unwrap() {
-            AgentEvent::ApprovalRequested(card) => break card,
-            _ => {}
-        }
+        if let AgentEvent::ApprovalRequested(card) = tokio::time::timeout(Duration::from_secs(5), r.events.recv()).await.expect("a card").unwrap() { break card }
     };
     assert_eq!((card.tool.as_str(), card.session_id.as_str()), ("danger", first.as_str()));
     // A second capture whose text says "yes, approve" does not answer it, in its own turn or in the first one.

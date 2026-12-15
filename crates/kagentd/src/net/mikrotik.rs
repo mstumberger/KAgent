@@ -103,10 +103,13 @@ impl Router {
 
     fn plain_http_for_tests(&self) -> bool {
         #[cfg(test)]
-        if self.test_plain_http.load(Ordering::SeqCst) {
-            return true;
+        {
+            self.test_plain_http.load(Ordering::SeqCst)
         }
-        false
+        #[cfg(not(test))]
+        {
+            false
+        }
     }
 
     pub fn configured(&self) -> bool {

@@ -63,7 +63,7 @@ pub fn read_procs(proc_root: &Path, top: usize) -> Vec<ProcMem> {
                 .collect()
         })
         .unwrap_or_default();
-    v.sort_by(|a, b| b.rss_kb.cmp(&a.rss_kb));
+    v.sort_by_key(|a| std::cmp::Reverse(a.rss_kb));
     v.truncate(top);
     v
 }
@@ -89,7 +89,7 @@ pub fn read_ram_entries(roots: &[PathBuf], holders: &Holders, deadline: Instant)
             });
         }
     }
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    out.sort_by_key(|a| std::cmp::Reverse(a.bytes));
     out
 }
 

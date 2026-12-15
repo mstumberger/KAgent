@@ -70,7 +70,7 @@ async fn samples_come_from_tool_calls_and_the_run_moves_on_at_its_target() {
     assert!(first.system.contains("training data") && first.options.max_output_tokens == Some(budget::OUTPUT_CAP));
     let plan: Vec<types::Cell> = serde_json::from_str(&std::fs::read_to_string(r.t.store.file(&s.id, "plan.json")).unwrap()).unwrap();
     assert_eq!(plan.len(), 14);
-    assert!(samples.iter().all(|s| plan.iter().any(|c| *c == s.cell)), "every sample is a cell of the plan");
+    assert!(samples.iter().all(|s| plan.contains(&s.cell)), "every sample is a cell of the plan");
 }
 
 #[tokio::test]

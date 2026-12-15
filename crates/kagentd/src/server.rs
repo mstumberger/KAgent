@@ -61,7 +61,7 @@ async fn host_check(req: Request, next: Next) -> Response {
         return (
             StatusCode::MISDIRECTED_REQUEST,
             [(axum::http::header::CONTENT_TYPE, "application/json")],
-            error_body("misdirected", &format!("Host header must be 127.0.0.1:{0} or localhost:{0}", crate::paths::port())),
+            error_body("misdirected", format!("Host header must be 127.0.0.1:{0} or localhost:{0}", crate::paths::port())),
         )
             .into_response();
     }

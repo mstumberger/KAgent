@@ -84,7 +84,8 @@ async fn the_credential_reaches_no_response_no_error_and_no_setting() {
     said.push(hub.test(&cfg).await.to_string());
     m.lock().unwrap().fault = Some(crate::tracker::jira::fake::Fault::Unauthorized);
     said.push(hub.test(&cfg).await.to_string());
-    for e in [hub.reader(&cfg).await.unwrap().issue("KA-1").await.unwrap_err()] {
+    {
+        let e = hub.reader(&cfg).await.unwrap().issue("KA-1").await.unwrap_err();
         said.push(format!("{e:?} {e}"));
     }
     said.push(r.t.time_day(Some(DAY)).unwrap().to_string());

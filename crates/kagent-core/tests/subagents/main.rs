@@ -246,8 +246,7 @@ async fn a_subagent_cannot_start_subagents() {
     let deeper = r.agent
         .start_child(ChildRequest { parent: child.id.clone(), description: "by hand".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false, no_digest: false, strong: None })
         .await
-        .err()
-        .expect("the agent refuses it too");
+        .expect_err("the agent refuses it too");
     assert!(format!("{deeper:#}").contains("a subagent cannot start subagents"), "{deeper:#}");
     // And a session that does not exist.
     let nowhere = r.agent.start_child(ChildRequest { parent: "no-such-session".into(), description: "d".into(), prompt: "p".into(), profile: Profile::general(), model: None, worker: false, no_digest: false, strong: None }).await.err().unwrap();

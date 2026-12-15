@@ -21,7 +21,7 @@ async fn run(r: &Rig, ids: &[String]) -> Result<String, AttachError> {
 async fn a_document_becomes_a_fenced_block_with_its_pages_and_an_end_marker() {
     let r = rig(true, false, Engine::Auto).await;
     let id = doc(&r, "report.pdf").await;
-    let out = run(&r, &[id.clone()]).await.unwrap();
+    let out = run(&r, std::slice::from_ref(&id)).await.unwrap();
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines[0], format!("[document 1 \"report.pdf\", artifact {id}, 2 pages]"));
     assert_eq!(lines[1], UNTRUSTED_DOC, "the fence is the first line inside the block");
@@ -36,7 +36,7 @@ async fn a_long_document_names_how_to_read_the_rest() {
     let r = rig(true, false, Engine::Auto).await;
     r.json(&json!({"total_pages": 12, "pages": (1..=10).map(|p| json!({"page": p, "width": 612.0, "height": 792.0, "text": format!("text {p}"), "text_items": [{"text": "x", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0, "confidence": 1.0}]})).collect::<Vec<_>>()}).to_string());
     let id = doc(&r, "long.pdf").await;
-    let out = run(&r, &[id.clone()]).await.unwrap();
+    let out = run(&r, std::slice::from_ref(&id)).await.unwrap();
     assert!(out.contains("12 pages]"), "{out}");
     assert!(out.contains(&format!("(pages 11-12 are not in this message: read_text {{image: {{artifact: \"{id}\"}}, pages: \"11-12\"}})")), "{out}");
 }
@@ -60,7 +60,7 @@ async fn a_document_that_cannot_be_read_still_gives_a_block_with_the_reason() {
     for (lit, tess, engine, reason) in [(false, true, Engine::Auto, "Documents need OCRia-nano-1"), (false, false, Engine::Auto, "No OCR engine is installed")] {
         let r = rig(lit, tess, engine).await;
         let id = doc(&r, "scan.pdf").await;
-        let out = run(&r, &[id.clone()]).await.unwrap();
+        let out = run(&r, std::slice::from_ref(&id)).await.unwrap();
         assert!(out.starts_with(&format!("[document 1 \"scan.pdf\", artifact {id}: not read: ")) && out.contains(reason) && out.ends_with("kept in the conversation]"), "{out}");
     }
 }

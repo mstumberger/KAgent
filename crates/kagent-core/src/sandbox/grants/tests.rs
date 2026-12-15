@@ -27,7 +27,7 @@ fn fake() -> Fake {
 fn a_toolchain_folder_is_granted_by_its_canonical_path() {
     let x = fake();
     for g in ["~/.cargo", "~/.rustup", "~/.nvm", "~/.cache/tool", "/usr/lib", "~/code/other"] {
-        let typed = if g.starts_with('~') { g.to_string() } else { g.to_string() };
+        let typed = g.to_string();
         let real = check_grant(&typed, Some(&x.project), &x.f).unwrap_or_else(|e| panic!("{g}: {e}"));
         assert!(real.is_absolute() && real.is_dir(), "{g}");
     }

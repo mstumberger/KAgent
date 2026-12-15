@@ -63,6 +63,12 @@ impl KernelInfo {
     }
 }
 
+impl Default for KernelInfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct KernelInfoArgs {
     section: Option<String>,
@@ -181,6 +187,12 @@ impl KernelModule {
             .privileged()
             .timeout(30_000, 60_000),
         }
+    }
+}
+
+impl Default for KernelModule {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -311,6 +323,12 @@ impl Sysctl {
             .privileged()
             .timeout(10_000, 30_000),
         }
+    }
+}
+
+impl Default for Sysctl {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

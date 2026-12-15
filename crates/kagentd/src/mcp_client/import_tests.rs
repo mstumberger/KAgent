@@ -73,7 +73,7 @@ fn address_entries_are_found_programs_are_only_counted_and_no_value_is_in_a_view
     }
     let leaky = entry(&s, "leaky");
     assert_eq!(leaky["url"], "https://leak.example/mcp?api_key=...&page=...");
-    assert!(leaky["problems"].as_array().unwrap().len() >= 1 && leaky["ok"] == false, "{leaky}");
+    assert!(!leaky["problems"].as_array().unwrap().is_empty() && leaky["ok"] == false, "{leaky}");
     assert!(leaky["problems"].to_string().contains("put it in a header") || leaky["problems"].to_string().contains("user:password"), "{leaky}");
 }
 

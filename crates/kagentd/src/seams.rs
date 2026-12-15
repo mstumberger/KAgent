@@ -29,9 +29,16 @@ fn warn_once(name: &str) {
 /// Tests that set a seam variable hold this for the whole test: the variables are the process's, the tests run side by side,
 /// and a variable another test removed would send a capture to the owner's real screen.
 #[cfg(test)]
-pub fn test_guard() -> std::sync::MutexGuard<'static, ()> {
+pub fn test_guard() -> SeamGuard {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    SeamGuard { _held: LOCK.lock().unwrap_or_else(|e| e.into_inner()) }
+}
+
+/// The hold of `test_guard`. It is a type of its own because an async test holds it across its awaits on purpose: every test runs on a
+/// runtime and thread of its own, so the tests wait for each other and a test never waits for itself.
+#[cfg(test)]
+pub struct SeamGuard {
+    _held: std::sync::MutexGuard<'static, ()>,
 }
 
 #[cfg(test)]

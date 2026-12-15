@@ -36,7 +36,7 @@ impl Gate {
 pub enum Step {
     Nothing,
     /// The model-worded turn (`turnComplete: true`), and the outcome the owner's next words are about.
-    Send { text: String, subject: Option<Outcome> },
+    Send { text: String, subject: Option<Box<Outcome>> },
     /// The fixed sentence as a `[SAY]` turn.
     Say(String),
     /// Silent twice: these are given up for the voice.
@@ -77,7 +77,7 @@ impl Teller {
             return Step::Nothing;
         }
         let Some((batch, away)) = next() else { return Step::Nothing };
-        let step = Step::Send { text: batch.frame.clone(), subject: batch.subject.clone() };
+        let step = Step::Send { text: batch.frame.clone(), subject: batch.subject.clone().map(Box::new) };
         self.flight = Some(Flight { batch, conn, sent: now, fixed_sent: false, away });
         step
     }
@@ -190,7 +190,7 @@ async fn step(r: Option<&Returns>, st: &crate::AppState, session: &str, conn: u3
         Step::Send { text, subject } => {
             let subjects = super::hand_off::subject::global();
             match subject {
-                Some(o) => subjects.set(session, o, super::hand_off::subject::snapshot(&st.tickets, session, heard).await),
+                Some(o) => subjects.set(session, *o, super::hand_off::subject::snapshot(&st.tickets, session, heard).await),
                 None => subjects.end(session),
             }
             Some(super::protocol::client_content("user", &text, true))

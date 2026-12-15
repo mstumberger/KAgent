@@ -115,7 +115,7 @@ fn a_secret_in_a_command_line_or_a_url_is_never_stored() {
     let mut page = Item::new("browser", "page", "p", ten(), ten(), format!("Login {FAKE_TOKEN}"));
     page.detail = format!("https://user:pw@docs.test/a/b?token={FAKE_TOKEN}#x");
     let cmd = item("shell", ten(), &format!("fetch-it -H 'Authorization: Bearer {FAKE_TOKEN}' https://x.test/?api_key={FAKE_TOKEN}"));
-    let (kept, _) = admit(vec![page, cmd], &cfg, &[], &|t| t.replace("docs.test", "docs.test"));
+    let (kept, _) = admit(vec![page, cmd], &cfg, &[], &|t| t.to_string());
     assert_eq!(kept.len(), 2);
     for i in &kept {
         let all = format!("{} {} {} {}", i.title, i.detail, i.folder, i.key);

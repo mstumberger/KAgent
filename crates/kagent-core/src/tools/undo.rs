@@ -29,6 +29,12 @@ impl Measure {
     }
 }
 
+impl Default for Measure {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub async fn measure(ctx: &ToolContext, kind: &str) -> String {
     let mut out = Vec::new();
     let all = kind == "all";
@@ -88,6 +94,12 @@ impl UndoChange {
             .mutating(SideEffect::System, Risk::Medium)
             .timeout(120_000, 600_000),
         }
+    }
+}
+
+impl Default for UndoChange {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -187,6 +199,12 @@ impl ListChanges {
                 json!({"type":"object","properties":{"limit":{"type":"integer","description":"default 20"}}}),
             ),
         }
+    }
+}
+
+impl Default for ListChanges {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

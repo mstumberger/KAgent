@@ -149,7 +149,7 @@ impl TaskStore {
 
     /// The runs of a task, oldest first.
     pub fn runs(&self, id: &str) -> Result<Vec<TaskRun>, TaskError> {
-        Ok(self.index_of(id).map(|i| self.inner.lock().unwrap().tasks[i].runs.clone())?)
+        self.index_of(id).map(|i| self.inner.lock().unwrap().tasks[i].runs.clone())
     }
 
     pub fn add(&self, input: TaskInput, now: DateTime<Local>) -> Result<Task, TaskError> {

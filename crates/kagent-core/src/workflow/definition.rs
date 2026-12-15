@@ -265,7 +265,7 @@ impl Definition {
             }
         }
         if let Some(h) = &s.hard {
-            self.check_hard(s, h, &at, known_profile)?;
+            self.check_hard(s, h, at, known_profile)?;
         }
         if s.gate.is_some() && s.role != Role::Planner {
             return Err(format!("{at}.gate: only the planner step has a gate"));

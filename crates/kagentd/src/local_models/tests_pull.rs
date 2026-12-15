@@ -65,15 +65,16 @@ async fn a_pull_adds_the_model_with_the_roles_of_its_jobs_and_makes_it_nothing()
     assert_eq!((row["enabled"].clone(), row["roles"].clone()), (json!(true), json!(["chat"])), "vision and chat are the chat role");
     assert_eq!((row["config"]["supportsImage"].clone(), row["config"]["supportsToolCall"].clone()), (json!(true), json!(false)));
     // Nothing is switched to it.
-    let s = r.settings.read().unwrap();
-    assert!(s.chat_model.is_empty() && s.fast_model.is_empty() && s.fallback_model.is_empty() && !s.extra.contains_key("visionModel"));
-    drop(s);
+    {
+        let s = r.settings.read().unwrap();
+        assert!(s.chat_model.is_empty() && s.fast_model.is_empty() && s.fallback_model.is_empty() && !s.extra.contains_key("visionModel"));
+    }
 
     // The page now sees it as installed, with its reference, and the role check lets it be the vision model.
     let v = r.lm.view().await;
     let g = v["recommended"].as_array().unwrap().iter().find(|m| m["id"] == "gemma3:4b").unwrap();
     assert_eq!((g["installed"].clone(), g["ref"].clone(), g["usedFor"].clone()), (json!(true), json!("ollama::gemma3:4b"), json!([])));
-    crate::api::providers::check_model_roles(&r.providers, &json!({"visionModel": "ollama::gemma3:4b"})).ok().expect("usable as vision");
+    crate::api::providers::check_model_roles(&r.providers, &json!({"visionModel": "ollama::gemma3:4b"})).expect("usable as vision");
     assert!(crate::api::providers::check_model_roles(&r.providers, &json!({"chatModel": "ollama::gemma3:4b"})).is_ok(), "the role check is the same as for any chat model");
 }
 

@@ -177,7 +177,7 @@ impl Agent {
             let text = format!("{error:#}");
             let provider_side = is_capacity_error(&text) || is_unreachable_error(&text) || is_relocked_error(&text);
             if let (true, Some(routes)) = (provider_side, self.routes()) {
-                let moved_to = (step == Step::Fallback).then(|| config.model_ref.as_str());
+                let moved_to = (step == Step::Fallback).then_some(config.model_ref.as_str());
                 routes.failed(session_id, turn_id, &failed, ErrorClass::of(&text).name(), moved_to);
             }
         }

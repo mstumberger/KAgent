@@ -109,7 +109,8 @@ async fn a_task_that_was_sent_back_keeps_its_findings_across_a_restart() {
 #[tokio::test]
 async fn a_task_that_needs_the_owner_and_the_final_states_survive() {
     let w = wf().await;
-    for t in ["T1"] {
+    {
+        let t = "T1";
         w.model.script(&format!("Implement {t}: Title {t}"), vec![say("r1"), say("r2"), say("r3")]);
         w.model.script(&format!("Review {t}: Title {t}"), vec![changes("a"), changes("b"), changes("c")]);
     }

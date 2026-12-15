@@ -145,7 +145,7 @@ pub fn measure_with(series: &[Pt], rule: &Rule, pos: Option<&Pos>) -> Result<Rea
                 return Err(format!("needs at least 5 daily changes in each of two {d}-day windows; has {} and {}", now.len(), before.len()));
             }
             let (s1, s0) = (sd(&now), sd(&before));
-            if !(s0 > 1e-12) {
+            if s0.is_nan() || s0 <= 1e-12 {
                 return Err(format!("the price did not move in the {d} days before; a ratio needs movement"));
             }
             let ratio = s1 / s0;
@@ -156,7 +156,7 @@ pub fn measure_with(series: &[Pt], rule: &Rule, pos: Option<&Pos>) -> Result<Rea
             let w = window(&series[..series.partition_point(|x| x.day < last.day)], last.day - 1, d)?;
             let vols: Vec<f64> = w.iter().filter_map(|x| x.volume).collect();
             let avg = vols.iter().sum::<f64>() / vols.len().max(1) as f64;
-            if !(avg > 0.0) {
+            if avg.is_nan() || avg <= 0.0 {
                 return Err(format!("the average volume of the {d} days before {} is zero; a ratio needs volume", day_str(last.day)));
             }
             let ratio = last.volume.unwrap_or(0.0) / avg;

@@ -152,7 +152,7 @@ impl Agent {
         }
         let meta = meta.clone();
         self.folders.set(id, meta.project.clone());
-        let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: meta.clone() });
+        let _ = self.events.send(AgentEvent::SessionMetaChanged { session_id: id.into(), meta: Box::new(meta.clone()) });
         Ok(meta)
     }
 

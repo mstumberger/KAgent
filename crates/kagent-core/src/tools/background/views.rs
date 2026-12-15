@@ -90,7 +90,7 @@ impl Background {
                 (state.status != TaskStatus::Running).then(|| t.view(&state))
             })
             .collect();
-        stopped.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        stopped.sort_by_key(|a| std::cmp::Reverse(a.started_at));
         let mut out = running;
         out.extend(stopped);
         for id in ended.iter().rev() {

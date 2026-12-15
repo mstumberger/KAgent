@@ -202,7 +202,7 @@ async fn an_unattended_call_with_no_known_price_is_refused_and_an_attended_one_w
     let unknown = Estimate::Unknown { why: "no price is set for it".into() };
     let refusal = r.media.authorize("create_image", &unknown, &task, "custom", "flux", "flux (Pictures)").await.err().unwrap();
     assert!(refusal.what.contains("so an unattended call cannot be allowed"), "{refusal:?}");
-    let ticket = r.media.authorize("create_image", &unknown, &r.session, "custom", "flux", "flux (Pictures)").await.ok().expect("attended, no budget: it runs");
+    let ticket = r.media.authorize("create_image", &unknown, &r.session, "custom", "flux", "flux (Pictures)").await.expect("attended, no budget: it runs");
     assert_eq!(ticket.settle(None), None, "nothing to say about a price nobody knows");
     assert_eq!(r.media.budget_view()["unpriced"], json!({"today": 1, "month": 1}));
 }

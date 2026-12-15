@@ -240,7 +240,7 @@ pub async fn fix_with(runner: &dyn Runner, env: &Env, ctx: &ToolContext, id: &st
     if pending.is_empty() && skipped.is_empty() {
         return ToolOutput { content: text, is_error: false, kind: ResultKind::Ok };
     }
-    let missing = [pending.iter().map(|p| format!("not yet confirmed: {p}")).collect::<Vec<_>>().join("; "), (!skipped.is_empty()).then(|| format!("{} items were skipped", skipped.len())).unwrap_or_default()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("; ");
+    let missing = [pending.iter().map(|p| format!("not yet confirmed: {p}")).collect::<Vec<_>>().join("; "), if !skipped.is_empty() { format!("{} items were skipped", skipped.len()) } else { Default::default() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("; ");
     let mut o = ToolOutput::partial(&format!("{} of {} items done", done.len(), outcomes.len()), &missing, "ask the owner to restart the program or log in again, then run health scan to confirm");
     o.content = format!("{text}\n{}", o.content);
     o
