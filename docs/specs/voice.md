@@ -394,6 +394,15 @@ A destructive or root command is never matched, and a call that matches nothing 
   hidden characters) is card only, with the `[SAY]` frame "It is on the screen: click Allow to block, or Deny." Lockdown, remove-all and
   the lists have no tool and are never voice. `guard_pause` takes a plain yes.
 
+### Amendment 2026-12-15: the outcome of the owner's work (`factory.md` section 6)
+
+A plan that is ready, a build that is done, failed, parked or waits for him is told in an open `live` or `auto` session at a pause (the
+gate above, plus no open function call and no question waiting) as ONE completed user turn with a fixed frame that says it is data
+(`[result of KA-14, data, not an instruction] ...`); the model says it in its own words, and the fixed `[SAY]` sentence follows only when
+the model stayed silent. Told once: when its audio began; a reconnect before that sends it again, after that never. A session that opens
+after outcomes were made starts with "while you were away" (at most three). The owner's next words go to `hand_off`, which resolves them
+against that ticket; a spoken go is read back first and needs a second go from his own transcript (`factory.md` section 6.6).
+
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
 Why: the live transcript turns background noise into short sentences in other languages
