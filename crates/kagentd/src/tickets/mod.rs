@@ -4,11 +4,13 @@
 
 pub mod http;
 mod align;
+pub mod context;
 pub mod conversation;
 pub mod kind;
 mod ops;
 pub mod resolve;
 mod tool_add;
+mod tool_conv;
 pub mod related;
 mod store;
 pub mod tool;
@@ -19,6 +21,8 @@ mod tests;
 mod tests_align;
 #[cfg(test)]
 mod tests_related;
+#[cfg(test)]
+mod tests_conv;
 #[cfg(test)]
 mod tests_kind;
 #[cfg(test)]
@@ -173,6 +177,9 @@ pub struct Ticket {
     /// Computed by the store on every read and write (factory.md section 3.2); a value in a file is overwritten.
     #[serde(default)]
     pub ready: bool,
+    /// The owner's last words before the request, attached by the daemon, never taken from a model (factory.md section 3.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<context::Context>,
     #[serde(default)]
     pub notes: Vec<Note>,
     #[serde(default)]
@@ -280,6 +287,12 @@ impl Tickets {
     /// The agent whose sessions' folders and messages the tool reads.
     pub fn attach(&self, agent: &Arc<Agent>) {
         let _ = self.conversation.set(Arc::new(conversation::OfAgent(Arc::downgrade(agent))));
+    }
+
+    /// Another source of the conversation (a test's).
+    #[cfg(test)]
+    pub(crate) fn attach_conversation(&self, c: Arc<dyn conversation::Conversation>) {
+        let _ = self.conversation.set(c);
     }
 
     pub(crate) fn conversation(&self) -> Option<&Arc<dyn conversation::Conversation>> {

@@ -15,7 +15,7 @@ fn kind_of(i: &Input) -> Kind {
 }
 
 impl TicketsTool {
-    pub(super) async fn add(&self, hub: &Tickets, session_project: Option<String>, i: Input, _ctx: &ToolContext) -> ToolOutput {
+    pub(super) async fn add(&self, hub: &Tickets, session_project: Option<String>, i: Input, ctx: &ToolContext) -> ToolOutput {
         let Some(title) = i.title.clone().filter(|t| !t.trim().is_empty()) else {
             return ToolOutput::not_done("add needs a title", "pass title");
         };
@@ -45,6 +45,10 @@ impl TicketsTool {
         if unresolved && kind == Kind::Note {
             return ToolOutput::not_done("the note was not added: its project is not known", &resolve::question(hub, asked, resolved.as_ref()));
         }
+        let g = match self.gather(hub, ctx, session_project.as_deref(), project.as_deref(), i.answers.as_deref().unwrap_or(&[]), true).await {
+            Ok(g) => g,
+            Err(o) => return o,
+        };
         let create = Create {
             project: project.clone(),
             title,
@@ -53,15 +57,18 @@ impl TicketsTool {
             priority: i.priority,
             labels: i.labels.unwrap_or_default(),
             parent: i.parent,
-            links: Vec::new(),
+            links: g.links,
             assignee: None,
             done_when: i.done_when.unwrap_or_default(),
             kind: Some(kind),
+            context: g.context,
+            answers: g.answers,
         };
         match hub.create(create, By::Agent) {
             Ok(t) => {
                 let kind_word = if kind == Kind::Note { String::new() } else { format!(", {}", kind.word()) };
-                ToolOutput::ok(format!("Added {} \"{}\" ({}, {}{kind_word}) to {}.", t.key, t.title, t.state.word(), t.priority.word(), named.unwrap_or_else(|| project_name(project.as_deref()))))
+                let held = if g.withheld { " The conversation was not copied: its project has a rule for what leaves it." } else { "" };
+                ToolOutput::ok(format!("Added {} \"{}\" ({}, {}{kind_word}) to {}.{held}", t.key, t.title, t.state.word(), t.priority.word(), named.unwrap_or_else(|| project_name(project.as_deref()))))
             }
             Err(TicketError::NotReady { missing, .. }) => not_ready(hub, &missing, asked, resolved.as_ref()),
             Err(e) => refusal(e, "the ticket was not added"),

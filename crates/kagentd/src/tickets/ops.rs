@@ -22,6 +22,12 @@ pub struct Create {
     pub done_when: Vec<String>,
     /// Absent: a legacy ticket, never refused (factory.md section 3.1).
     pub kind: Option<Kind>,
+    /// Set only by the daemon from the conversation (never read from a body: factory.md section 3.5).
+    #[serde(skip)]
+    pub context: Option<context::Context>,
+    /// The owner's own words, already checked against the conversation by the tool; kept as notes `by: owner`.
+    #[serde(skip)]
+    pub answers: Vec<String>,
 }
 
 /// What a change may touch; a field left out is kept. `parent` and `assignee` take `null` to clear.
@@ -43,6 +49,9 @@ pub struct Update {
     pub done_when: Option<Vec<String>>,
     /// The owner's: the tool never sets it (refused for `By::Agent`).
     pub kind: Option<Kind>,
+    /// The owner's own words, checked by the tool; appended as notes `by: owner`.
+    #[serde(skip)]
+    pub answers: Vec<String>,
     /// Appended as a note.
     pub note: Option<String>,
 }
@@ -195,6 +204,22 @@ fn check_blocks(file: &ProjectFile, own_key: Option<&str>, links: &[Link]) -> Re
     Ok(())
 }
 
+/// The owner's answers as notes `by: owner`, each within the note's limits.
+fn answer_notes(answers: &[String], have: usize) -> Result<Vec<Note>, TicketError> {
+    if have + answers.len() > MAX_NOTES {
+        return Err(TicketError::Limit(format!("a ticket holds at most {MAX_NOTES} notes")));
+    }
+    answers
+        .iter()
+        .map(|a| {
+            if chars(a) > MAX_NOTE {
+                return Err(invalid(format!("an answer is at most {MAX_NOTE} characters (it has {})", chars(a))));
+            }
+            Ok(Note { at: Utc::now(), by: By::Owner, text: a.clone() })
+        })
+        .collect()
+}
+
 fn entry(by: By, what: impl Into<String>) -> Entry {
     Entry { at: Utc::now(), by, what: what.into() }
 }
@@ -225,6 +250,11 @@ impl Tickets {
         let mut labels = labels;
         if input.kind == Some(Kind::SelfWork) && !labels.iter().any(|l| l == kind::SELF_LABEL) {
             labels.push(kind::SELF_LABEL.into());
+        }
+        let notes = answer_notes(&input.answers, 0)?;
+        let mut history = vec![entry(by, "created")];
+        if !notes.is_empty() {
+            history.push(entry(by, "the owner's answers noted"));
         }
         let missing = kind::missing(input.kind, project.is_some(), &done_when);
         if !missing.is_empty() {
@@ -261,8 +291,9 @@ impl Tickets {
             done_when,
             kind: input.kind,
             ready: false,
-            notes: Vec::new(),
-            history: vec![entry(by, "created")],
+            context: input.context,
+            notes,
+            history,
             out_of_line: Vec::new(),
             created_at: now,
             updated_at: now,
@@ -372,6 +403,11 @@ impl Tickets {
                 said.push(format!("kind: {} -> {}", t.kind.map_or("none", Kind::word), k.word()));
                 t.kind = Some(k);
             }
+        }
+        if !input.answers.is_empty() {
+            let notes = answer_notes(&input.answers, t.notes.len())?;
+            t.notes.extend(notes);
+            said.push("the owner's answers noted".into());
         }
         if let Some(n) = input.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             if chars(n) > MAX_NOTE {

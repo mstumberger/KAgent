@@ -21,6 +21,7 @@ fn t(key: &str, title: &str, description: &str) -> Ticket {
         done_when: vec![],
         kind: None,
         ready: true,
+        context: None,
         notes: vec![],
         history: vec![],
         out_of_line: vec![],
