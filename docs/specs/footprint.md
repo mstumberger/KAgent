@@ -356,7 +356,9 @@ the router's remembered place.
 Consumers: `AppWindows::set_policy` (at the start and after every change of the settings) feeds `lifecycle::decide`, `command_line`
 and, for `windowHost`, `AppWindows::launch` (the host is chosen at each start of the window). The lifecycle is the same for the Tauri
 host: "closed" sends it `quit` and ends its process (`kagent-window`, `WebKitWebProcess`, `WebKitNetworkProcess`), and the budget
-row "App window" counts those three. T0 measured them on software rendering only (`shell.md` section 10.11).
+row "App window" counts those three. T0 measured them on software rendering only (`shell.md` section 10.11). For this host the page is
+also needed while an approval card waits (the browser's window is closed then, as in 8.6), and the host's hide is its own `hide` (the page
+lives on until the delay is over): `shell.md` section 10.13.
 
 ### 8.3 One profile
 
