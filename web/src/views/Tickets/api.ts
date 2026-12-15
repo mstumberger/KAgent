@@ -33,6 +33,10 @@ export interface Ticket {
   links: Link[];
   assignee: string | null;
   doneWhen: string[];
+  /** Absent: a legacy ticket (factory.md section 3.1). */
+  kind?: "note" | "project" | "machine" | "self";
+  /** Computed by the daemon. */
+  ready?: boolean;
   notes: { at: string; by: "owner" | "agent"; text: string }[];
   history: { at: string; by: "owner" | "agent"; what: string }[];
   /** Left out by the daemon while there is none. */
@@ -62,6 +66,27 @@ export interface RelatedWork {
   key: string;
   related: RelatedItem[];
   truncated: boolean;
+}
+
+/** The desk's state of a ticket (factory.md section 5.4). */
+export interface DeskView {
+  key: string;
+  kind: Ticket["kind"] | null;
+  phase: "waiting" | "planning" | "planned" | "failed" | "building" | "dropped";
+  round: number;
+  reason: string;
+  planRun: string | null;
+  buildRun: string | null;
+  security: boolean;
+  securityPaths: string[];
+  /** The plan as markdown: data from the planner, shown, never run. */
+  plan: string | null;
+  planHash: string | null;
+  stale: boolean;
+  autoPlan: boolean;
+  canPlan: boolean;
+  canGo: boolean;
+  planBlocked: string | null;
 }
 
 export interface Listing {
@@ -95,6 +120,11 @@ export const ticketsApi = {
   align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),
   related: (key: string) => api.get<RelatedWork>(`/api/tickets/${encodeURIComponent(key)}/related`),
   remove: (key: string) => api.del<void>(`/api/tickets/${encodeURIComponent(key)}`),
+  desk: (key: string) => api.get<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk`),
+  deskPlan: (key: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/plan`, {}),
+  deskGo: (key: string, planHash: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/go`, { planHash }),
+  deskChanges: (key: string, text: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/changes`, { text }),
+  deskDrop: (key: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/drop`, {}),
 };
 
 export function errorMessage(e: unknown): string {

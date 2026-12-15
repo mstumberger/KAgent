@@ -1,4 +1,5 @@
-// The detail pane of a ticket: every field edited in place, notes, links and the history (tickets.md section 6).
+// The detail pane of a ticket: every field edited in place, notes, links and the history (tickets.md section 6), and the desk's plan
+// with Plan, Go, Ask for changes and Drop (factory.md section 5.9).
 import { useState, type ReactNode } from "react";
 import Icon from "../../components/Icon";
 import Markdown from "../../components/Markdown";
@@ -9,6 +10,7 @@ import { PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL } from "./model";
 import Select from "../../settings/Select";
 import OutOfLine from "./OutOfLine";
 import Related from "./Related";
+import Desk from "./Desk";
 import TimeToday from "./TimeToday";
 
 interface Props {
@@ -119,6 +121,7 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
         <>
       <OutOfLine marks={t.outOfLine ?? []} onAlign={(mark, action) => onAlign(t.key, mark, action)} onOpenTicket={onOpenTicket} />
       <Text id="tk-title" label="Title" value={t.title} onSave={(title) => void save({ title })} />
+      <Desk ticket={t} />
       <TimeToday ticketKey={t.key} />
       <Related ticketKey={t.key} stamp={t.updatedAt} />
       <div className="tk-grid">
