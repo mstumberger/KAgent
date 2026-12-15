@@ -2,8 +2,6 @@
 //! says nothing new is refused, and the talk on one task is capped at `ROUND_TRIPS` round trips without a change. No model is asked:
 //! a word list, the last messages of the pair and a counter kept on the task.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
 use super::engine::{Engine, EngineError};
@@ -16,10 +14,12 @@ pub const RECENT: usize = 5;
 /// The longest text the orchestrator sends in one message.
 pub const MAX_MESSAGE_CHARS: usize = 4000;
 
-/// Words that only acknowledge: a text made of these alone carries nothing the other side would act on.
-const ACK_WORDS: [&str; 27] = [
-    "ok", "okay", "thanks", "thank", "you", "got", "it", "noted", "understood", "will", "do", "sure", "great", "perfect", "fine", "cool", "roger", "ack", "received", "sounds", "good", "alright", "cheers", "np", "no", "problem", "welcome",
-];
+/// Words that only acknowledge. "no", "do it" and "fine" are decisions and are not here.
+const ACK_WORDS: [&str; 20] = ["ok", "okay", "k", "thanks", "thank", "thx", "ty", "you", "noted", "understood", "great", "perfect", "cool", "roger", "ack", "acknowledged", "received", "alright", "cheers", "np"];
+/// Two-word acknowledgements, taken out as a pair: "it" or "do" alone is not one.
+const ACK_PAIRS: [(&str, &str); 4] = [("got", "it"), ("will", "do"), ("sounds", "good"), ("no", "problem")];
+/// Words a repeat may add or drop: politeness and acknowledgement, never meaning.
+const FILLER: [&str; 12] = ["ok", "okay", "thanks", "thank", "you", "please", "great", "perfect", "cool", "alright", "cheers", "again"];
 
 /// Who wrote a message of the pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,28 +75,28 @@ fn words(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
-/// A text made of acknowledgement words alone (or of no words at all: an emoji, dots).
+/// A text made of acknowledgement words alone (or of no words at all: an emoji, dots). "no", "do it", "fine, do it" are decisions.
 pub fn is_ack(text: &str) -> bool {
-    words(text).iter().all(|w| ACK_WORDS.contains(&w.as_str()))
-}
-
-/// The same words as one of `recent`, or a word-set overlap of 90 % or more with at least 4 words on both sides.
-pub fn repeats(text: &str, recent: &[&str]) -> bool {
-    let mine = words(text);
-    let set: BTreeSet<&String> = mine.iter().collect();
-    recent.iter().any(|other| {
-        let theirs = words(other);
-        if theirs == mine {
-            return true;
-        }
-        let other_set: BTreeSet<&String> = theirs.iter().collect();
-        if set.len() < 4 || other_set.len() < 4 {
+    let w = words(text);
+    let mut i = 0;
+    while i < w.len() {
+        if ACK_PAIRS.iter().any(|(a, b)| *a == w[i] && w.get(i + 1).is_some_and(|n| n == b)) {
+            i += 2;
+        } else if ACK_WORDS.contains(&w[i].as_str()) {
+            i += 1;
+        } else {
             return false;
         }
-        let common = set.intersection(&other_set).count() as f64;
-        let all = set.union(&other_set).count() as f64;
-        common / all >= 0.9
-    })
+    }
+    true
+}
+
+/// The same word sequence, in order, as one of `recent` once politeness and acknowledgement words are taken out. A correction (another
+/// order, a number, a "not") always differs, so it is never a repeat.
+pub fn repeats(text: &str, recent: &[&str]) -> bool {
+    let plain = |t: &str| words(t).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect::<Vec<_>>();
+    let mine = plain(text);
+    !mine.is_empty() && recent.iter().any(|other| plain(other) == mine)
 }
 
 /// The last `RECENT` texts of the pair of `task`: the mailbox messages to it and its worker's questions, in time order.
@@ -160,23 +160,27 @@ mod tests {
 
     #[test]
     fn acknowledgements_are_known_by_their_words_only() {
-        for t in ["ok", "OK!", "Thanks.", "thank you", "Got it, thanks", "noted", "sounds good", "👍", "...", "  ", "no problem"] {
+        for t in ["ok", "OK!", "Thanks.", "thank you", "Got it, thanks", "noted", "sounds good", "👍", "...", "  ", "no problem", "will do"] {
             assert!(is_ack(t), "{t}");
         }
-        for t in ["ok, use sqlite", "yes", "port 8080", "thanks, but the test fails on line 3", "I'll do it"] {
+        for t in ["ok, use sqlite", "yes", "port 8080", "thanks, but the test fails on line 3", "I'll do it", "no", "do it", "fine, do it", "not yet", "it"] {
             assert!(!is_ack(t), "{t}");
         }
     }
 
     #[test]
-    fn a_repeat_is_the_same_words_or_almost_all_of_them() {
-        let recent = ["Use the v2 API for the client and keep the old one", "which port?"];
+    fn a_repeat_is_the_same_words_in_order_and_a_correction_never_is() {
+        let recent = ["Use the v2 API for the client and keep the old one", "which port?", "use postgres not sqlite for the store", "Run the server on port 8080 with the debug log and the test config"];
         assert!(repeats("use the V2 api for the client, and keep the old one!", &recent));
-        assert!(repeats("Which port", &recent));
-        assert!(repeats("use the v2 API for the client and keep the old one please", &recent), "10 of 11 words");
-        assert!(!repeats("use the v1 API", &recent));
-        assert!(!repeats("which host?", &recent), "short texts must be the same words");
-        assert!(!repeats("anything", &[]));
+        assert!(repeats("Which port, please", &recent), "politeness is not news");
+        assert!(repeats("Ok, thanks: use the v2 API for the client and keep the old one", &recent));
+        // Corrections: another order, a number, a negation.
+        assert!(!repeats("use sqlite not postgres for the store", &recent), "the order is the meaning");
+        assert!(!repeats("Run the server on port 8081 with the debug log and the test config", &recent), "another number");
+        assert!(!repeats("Use the v2 API for the client and do not keep the old one", &recent), "a negation");
+        assert!(!repeats("use the v2 API for the client and keep the old one please not", &recent));
+        assert!(!repeats("use the v1 API", &recent) && !repeats("which host?", &recent) && !repeats("anything", &[]));
+        assert!(!repeats("please", &["thanks"]), "no words left is not a repeat (an acknowledgement is refused as one)");
     }
 
     #[test]
