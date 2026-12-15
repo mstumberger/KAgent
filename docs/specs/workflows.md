@@ -74,7 +74,9 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
   when it starts, with the install link (`coders.md` section 12).
 - Shipped: `plan-implement-review`, `implement-review` (no planner: the job is the one task), `plan-only` (ends at the approved
   plan), `review-only` (a reviewer reads the working tree against the last commit and reports), and from W4
-  `implement-review-coder` (Claude Code is the implementer with `claude-edit`, a subagent reviews it).
+  `implement-review-coder` (Claude Code is the implementer with `claude-edit`, a subagent reviews it), and from the factory flow part 4
+  `implement-review-ticket` (as `implement-review-coder`, with `isolation: worktree`: the build of a ticket the owner said go to,
+  `factory.md` section 5.6; a `done` run moves its ticket to `in_review`, not `done`).
 
 ## 3. The run
 
@@ -509,7 +511,7 @@ files stay as they are.
 
 ### 13.6 Worktrees
 
-- **Definition**: `isolation: worktree` on the implementer step (the other steps accept `none` only). Shipped definitions keep `none`.
+- **Definition**: `isolation: worktree` on the implementer step (the other steps accept `none` only). Shipped definitions keep `none`, except `implement-review-ticket` (`factory.md` section 5.6).
   With it, every task of the run that has an implementer works in its own git worktree on its own branch; a run without it is as before
   (one folder, the project's).
 - **Where**: `<project>/.kagent/worktrees/<run id>-t<N>` (the plan's place, `plans/workers-and-workflows.md` section 7), on the branch
