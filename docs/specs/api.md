@@ -602,6 +602,11 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 | POST `/api/tickets/:key/desk/go` | `{planHash, build?: "single" \| "team"}` (`build` absent: `desk.build`; `factory.md` section 7) | the desk's state with `buildRun`; 409 `stale` when the ticket or the plan changed after the plan was read, 409 when no plan waits; the engine's 400 for a project it cannot build in (`factory.md` 5.6). The owner's token only |
 | POST `/api/tickets/:key/desk/changes` | `{text}` (1..2000) | the desk's state, a new plan round (`factory.md` 5.7) |
 | POST `/api/tickets/:key/desk/drop` | `{}` | the desk's state; the ticket is `dropped` |
+| GET `/api/review` | | the session review (`factory.md` section 9): `{enabled, sessionsPerDay, today, running, last, findings}` |
+| POST `/api/review/start` | `{sessions?: [id], force?: bool}` (absent: today's sessions) | at once `{started: true, sessions: N}`: the review goes on in the daemon and the page reads `GET /api/review` (its `running` and `last`); 409 while a review goes on or when `review.enabled` is off |
+| POST `/api/review/findings/:id/accept` | `{}` | `{finding, ticket}`: one `self` ticket in `backlog` with label `from-review`; 409 when the finding is decided; the store's 400 `not_ready` |
+| POST `/api/review/findings/:id/drop` | `{}` | the finding, `dropped` |
+| POST `/api/review/findings/:id/join` | `{key}` | the finding, `joined`; a note on the ticket; 404 for a key that does not exist |
 | GET `/api/changes/:id/diff` | | `{id, path, after: "stored" \| "now", before, afterText, diff: Diff}`; 404; 409 when the change is no file edit or its copy is gone |
 | POST `/api/diff` | `{project, from, to?}` | `{project, from, to, diff: Diff}`; 400 for a project that is not in the projects list or a ref that is refused; 409 for a folder that is not a git repository |
 | GET `/api/sessions/:id/subagents` | | `{children: [ChildView]}` with `lastAction`, `files`, `steering` |
