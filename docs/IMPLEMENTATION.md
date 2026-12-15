@@ -5831,3 +5831,20 @@ Three items, one commit each (the first two with their spec first).
 - **Measured (virtual display, software GL):** switch call to new layout in the new size, median 62 ms (widget to main window) and 88 ms (back), max 156 ms, the daemon call included; 284 sampled frames, none with a layout in the other's size; with the see-through step switched off the same check finds 2 such frames (so it can see the flash, at about 8 samples a second); first open of the widget 0.28 s, a new host to a visible window 0.24 s.
 - **Not verified:** the owner's screen and GPU, a desktop without a compositor, Wayland, multi-monitor scales, the real service's systemd scope, long hidden periods of a voice session (seconds were tested), `test-live.py` and the other suites not run (nothing they cover changed).
 
+### The Tauri window, T4: installing it, the switch and the way back (2026-12-16)
+
+- **Spec:** `shell.md` section 10.14 (and the switch race in 10.13). **One change from the plan:** the Brave window stays the default; the owner switches the new one on.
+- **The choice.** Settings -> Desktop and apps -> Window (`web/src/settings/window/Card.tsx`), `GET /api/ui/window-host` and `POST /api/ui/window-host/apply` ("Switch now": the
+  open window closes and opens again with the other host). `footprint.windowHost` was already a protected key. The finder also looks in `~/.local/bin`.
+- **The way back.** `appwin/fallback.rs` counts ends within 30 s of the start, in a row; the second puts the browser in force (until a restart, a new choice or "Switch now"),
+  one toast, one log line, the window reopens in the wanted mode.
+- **The install.** `scripts/desktop-integrate.sh` (link, entry "KAgent window" running `kagent-open.sh`, icon; `--uninstall`); icons moved to `assets/icons/`; `app/` removed;
+  the widget's Open posts to the daemon; `docs/WINDOW.md` for the owner.
+- **The switch race (the coordinator's brief).** Measured on the virtual display: old host 2 bad frames in 285 in calm switches and 7 in 276 in 48 rapid ones. Causes found, by measuring:
+  (1) the host lifted the veil at `show` before the window had its size; (2) the ready named no layout; (3) NEW, not in the brief: two quick calls of `/api/ui/window` ran at once and the
+  second read a stale `last_visible`, so it sent no veil at all (fixed by `AppWindows::switching()`); (4) NEW: the resize in the same breath as the veil showed a frame (the size now follows 40 ms
+  later); (5) NEW: the window manager dropped the size when the minimum size changed with it (a main window stuck 560 wide for seconds; the host asks again). Cap on the wait: 500 ms, not 300 (300 ms let the stuck window show).
+- **Result:** `test-window-x11.py` 39/39 in five of six runs on the final host (the sixth failed only in the voice-while-hidden check, 0 frames a second up, not seen again in 3 runs); rapid: 0 bad frames in
+  173 to 209 frames each. Switch times grew: median 0.20 s and 0.20 s (was 0.08 to 0.15 s), max 0.28 s.
+- **Counts:** `kagent-core` + `kagentd` 3625 passed, 3 ignored, 0 failed (3575 before); `window/` 16; `test-launchers.sh` 25; `test-settings-layout-web.py` 129; `test-window-web.py` 51; `test-shell-web.py` 167.
+- **Not verified:** the owner's screen, the Plasma widget in a Plasma session, the installer on the real home, a real failing host (a stand-in), Wayland.
