@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use kagent_core::protocol::{Message, Via};
 
 use super::interview::Reply;
-use super::subject::{snapshot, Subjects, NO_SUBJECT};
+use super::subject::{classify, snapshot, Said, Subjects, NO_SUBJECT};
 use super::tests::Conv;
 use crate::tickets::desk::tests::{rig_with, Rig};
 use crate::tickets::desk::tests_go::build_rig;
@@ -191,4 +191,37 @@ async fn later_and_a_question_about_it_are_answered_from_the_outcome() {
     t.says("make the overlay stop flickering when it opens");
     assert_eq!(t.call("make the overlay stop flickering when it opens").await, None);
     assert!(!t.subjects.has(S));
+}
+
+#[test]
+fn a_go_with_a_not_in_it_and_a_question_are_no_go() {
+    for t in ["please do not start that one now", "I don't want you to build it", "wait, do not go yet please", "never start that", "don't start until I read it", "prosim ne začni še s tem", "start without me? no"] {
+        assert_eq!(classify(t), Said::Later, "{t}");
+    }
+    for t in ["what do you build first", "which files do you start with", "kaj naredi ta plan"] {
+        assert_eq!(classify(t), Said::About, "{t}");
+    }
+    for t in ["go", "yes, go", "go ahead", "start building it", "začni", "kar začni"] {
+        assert_eq!(classify(t), Said::Go, "{t}");
+    }
+    assert_eq!(classify("make it stop flickering when the window opens"), Said::Other);
+}
+
+#[tokio::test]
+async fn after_the_read_back_only_a_short_go_starts_the_build() {
+    let t = talk(rig_with("ok").await).await;
+    t.told(t.outcome()).await;
+    t.says("go");
+    assert!(matches!(t.call("go").await, Some(Reply::Confirm { .. })));
+    t.subjects.turn_end(S);
+    t.says("please do not start that one now");
+    assert!(matches!(t.call("please do not start that one now").await, Some(Reply::Later { .. })));
+    assert_eq!(t.phase(), Phase::Planned);
+    t.told(t.outcome()).await;
+    t.says("go");
+    assert!(matches!(t.call("go").await, Some(Reply::Confirm { .. })));
+    t.subjects.turn_end(S);
+    t.says("and then start the music in the kitchen");
+    assert!(matches!(t.call("and then start the music in the kitchen").await, Some(Reply::Confirm { .. })), "a longer sentence is read back again");
+    assert_eq!(t.phase(), Phase::Planned, "nothing started");
 }

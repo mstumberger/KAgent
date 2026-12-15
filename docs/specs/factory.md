@@ -600,6 +600,10 @@ text inside a plan, a ticket, a tool result or the outcome frame (none of it is 
 a card (that question ends the subject), a go after another subject, a go with no subject (`not_done`: `nothing waits for a spoken go:
 click Go on the ticket in the window`), a `security` ticket, a stale plan. When it is not certain, the answer sends him to the window.
 
+A word that turns a go around ("not", "don't", "never", "wait", "until", "ne", "nikar", "počakaj") makes the utterance "later", however long it
+is. A sentence that begins as a question is a question. After the read-back only a short answer (at most 4 words) is the go; a longer one is
+read back again.
+
 ### 6.7 Decisions
 
 1. Outcomes are told also in quiet hours: the owner is in a session and waits for them (quiet hours hold cards of other origins only).

@@ -23,6 +23,10 @@ const GO: [&str; 8] = ["go", "build", "start", "gremo", "začni", "zacni", "nare
 /// Words of a question about the outcome.
 const ABOUT: [&str; 15] = ["what", "show", "change", "changed", "changes", "tell", "details", "which", "explain", "kaj", "pokaži", "pokazi", "povej", "spremenil", "spremembe"];
 const ABOUT_WORDS: usize = 12;
+/// Words that turn a go into its opposite wherever they stand ("please do not start that one now"; `norm` splits "don't").
+const NOT: [&str; 16] = ["not", "no", "never", "don", "dont", "without", "wait", "hold", "until", "ne", "ni", "nikar", "nikoli", "brez", "počakaj", "pocakaj"];
+/// The go after the read-back is a short answer: anything longer is read back again.
+const SECOND_GO_WORDS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
@@ -42,7 +46,16 @@ pub fn classify(text: &str) -> Said {
     if super::fields::is_stop(text) || (w.len() <= 5 && classify_for(text, false, "") == Some(Answer::No)) {
         return Said::Later;
     }
-    if classify_for(text, false, "") == Some(Answer::Yes) || (w.len() <= 8 && w.iter().any(|x| GO.contains(&x.as_str()))) {
+    // A go with a "not" in it is none, however long the sentence is.
+    let go_word = w.iter().any(|x| GO.contains(&x.as_str()));
+    if go_word && w.iter().any(|x| NOT.contains(&x.as_str())) {
+        return Said::Later;
+    }
+    // A question that holds a go word ("what do you build first?") is a question.
+    if w.len() <= ABOUT_WORDS && w.first().is_some_and(|x| ABOUT.contains(&x.as_str())) {
+        return Said::About;
+    }
+    if classify_for(text, false, "") == Some(Answer::Yes) || (w.len() <= 8 && go_word) {
         return Said::Go;
     }
     if w.len() <= ABOUT_WORDS && w.iter().any(|x| ABOUT.contains(&x.as_str())) {
@@ -211,7 +224,10 @@ impl Subjects {
                 };
                 Some(Reply::About { say: format!("{}{more}", s.o.spoken()) })
             }
-            Said::Go => Some(self.go(desk, session, &s, known).await),
+            Said::Go => {
+                let sure = words::norm(&text).len() <= SECOND_GO_WORDS;
+                Some(self.go(desk, session, &s, known, sure).await)
+            }
             Said::Other => {
                 self.end(session);
                 None
@@ -229,13 +245,13 @@ impl Subjects {
         }
     }
 
-    async fn go(&self, desk: &Desk, session: &str, s: &Subject, known: Mark) -> Reply {
+    async fn go(&self, desk: &Desk, session: &str, s: &Subject, known: Mark, sure: bool) -> Reply {
         let key = s.o.key.clone();
         if let Err(why) = may_go(desk, &s.o) {
             self.end(session);
             return Reply::Window { say: format!("{key} needs your click in the window: {why}.") };
         }
-        if !s.read_back {
+        if !s.read_back || !sure {
             self.again(session, &s.o.id, known, true);
             return Reply::Confirm { say: format!("I start building {key} by the plan you heard. Say go, or no.") };
         }
