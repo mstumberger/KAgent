@@ -11,6 +11,7 @@ mod announce;
 pub mod approve;
 pub mod brain;
 mod confirm;
+pub mod hand_off;
 mod root_runs;
 mod noise;
 mod pipeline;
@@ -247,6 +248,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 let text = v.get("text").and_then(Value::as_str).unwrap_or("");
                                 user_buf.push_str(text);
                                 heard.push(text);
+                                if !text.trim().is_empty() {
+                                    hand_off::global().heard(&session);
+                                }
                                 last_speech = std::time::Instant::now();
                                 kagent_core::tools::message::owner_turn(&session);
                                 if !send_up(&mut up_tx, UpMsg::Text(protocol::text_input(text).to_string().into())).await {
@@ -345,6 +349,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 user_buf.push_str(&t);
                                 heard.push(&t);
                                 if !t.trim().is_empty() {
+                                    hand_off::global().heard(&session);
                                     last_speech = std::time::Instant::now();
                                     kagent_core::tools::message::owner_turn(&session);
                                 }
@@ -377,6 +382,12 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 // A root action's question is answered in the first utterance after it, or it is void.
                                 voice_confirm.utterance_end();
                                 voice_cards.utterance_end(&st, &session);
+                                // The owner answered a question of the interview with another subject: no ticket, said once (factory.md 4.6).
+                                if let Some(said) = hand_off::global().turn_end(&session) {
+                                    if !send_up(&mut up_tx, UpMsg::Text(protocol::say_frame(&said).to_string().into())).await {
+                                        continue 'conn;
+                                    }
+                                }
                                 close_turn!();
                                 let _ = out.send(json!({"type": "turnComplete"}));
                                 // `settings set liveVoice` (voice-control.md section 2): the sentence that
@@ -395,6 +406,10 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                     if mode != VoiceBrain::Live && c.name == "think" {
                                         let state = calls.start_think(&id);
                                         brain::spawn_think(st.clone(), session.clone(), c, id, state, out.clone(), tool_tx.clone(), voice_cards.clone(), calls.clone());
+                                    } else if !routed && c.name == kagent_core::permission::voice_work::HAND_OFF {
+                                        calls.start_tool(id.clone(), cancel.child_token());
+                                        hand_off::global().called(&session);
+                                        hand_off::spawn(st.clone(), session.clone(), c, id, out.clone(), tool_tx.clone(), calls.clone(), heard.clone());
                                     } else {
                                         let own = cancel.child_token();
                                         calls.start_tool(id.clone(), own.clone());

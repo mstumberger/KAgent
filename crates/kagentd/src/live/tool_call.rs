@@ -25,7 +25,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "started"}));
         // The live model starts no worker, plan or work ticket (factory.md section 4.1): refused with the way, `hand_off`, before the
         // declared check so the answer names it. The engine refuses the orchestration tools again for every call of `Origin::Voice`.
-        if let Some(why) = live_refusal(&st, &c.name, &c.args) {
+        if let Some(why) = live_refusal(&st.tickets, &c.name, &c.args) {
             calls.finish(&id);
             let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "denied"}));
             let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "denied", "output": why}))]));
@@ -183,9 +183,9 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
 }
 
 /// The refusal of a live model's call of an orchestration tool, or of a work ticket (factory.md section 4.1).
-pub(super) fn live_refusal(st: &AppState, name: &str, args: &Value) -> Option<&'static str> {
+pub(super) fn live_refusal(tickets: &crate::tickets::Tickets, name: &str, args: &Value) -> Option<&'static str> {
     use kagent_core::permission::voice_work::{refusal, LIVE_REFUSAL};
-    refusal(name, kagent_core::permission::Origin::Voice, true).or_else(|| (name == "tickets" && crate::tickets::voice::is_work(&st.tickets, args)).then_some(LIVE_REFUSAL))
+    refusal(name, kagent_core::permission::Origin::Voice, true).or_else(|| (name == "tickets" && crate::tickets::voice::is_work(tickets, args)).then_some(LIVE_REFUSAL))
 }
 
 /// What the live model is told to say for a root action only a click confirms.
