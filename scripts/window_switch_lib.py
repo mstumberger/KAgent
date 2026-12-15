@@ -238,6 +238,12 @@ def run(root, tmp, results, shots, xwd_png):
         results[f"the switch: no sampled frame ({frames_n}) shows one layout in the other's size, ten switches (bad: {bad_all[:3]})"] = not bad_all and frames_n > 40
         results["the switch: every one of ten shows the new layout in the new size"] = len(ok_times) == 10
         results["the switch keeps the same host process"] = d.host_pids() == [pid0]
+        import window_rapid_lib
+        d.api("POST", "/api/ui/window", {"mode": "compact"})
+        time.sleep(2.5)
+        window_rapid_lib.rapid(d, refs, results, report)
+        d.api("POST", "/api/ui/window", {"mode": "compact"})
+        time.sleep(2.5)
         frame = sh("xprop", "-id", wid, "_NET_FRAME_EXTENTS")
         results["the switch: no title bar in either mode"] = "not found" in frame or "= 0, 0, 0, 0" in frame
         results["the switch: always on top and out of the taskbar in the widget"] = all(k in sh("xprop", "-id", wid, "_NET_WM_STATE") for k in ("_NET_WM_STATE_ABOVE", "_NET_WM_STATE_SKIP_TASKBAR"))

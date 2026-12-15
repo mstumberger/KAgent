@@ -465,6 +465,7 @@ def window_calls(method, path, body):
 
 lib.ROUTES.append(window_calls)
 READY = "POST /api/ui/ready null"
+READY_COMPACT = 'POST /api/ui/ready {"layout": "compact"}'  # the switch names the layout it painted (shell.md section 10.14)
 
 
 async def window_ready(env, results, theme):
@@ -481,7 +482,7 @@ async def window_ready(env, results, theme):
     await page.click(".sb-win [aria-label='Shrink to widget']")
     await page.until("!!document.querySelector('.widget-status')", "the widget")
     await asyncio.sleep(0.6)
-    results[f"{t}: after a switch of layout it posts ready again, after the daemon was asked for the window"] = calls().count(READY) >= 2 and calls().index('POST /api/ui/window {"mode": "compact"}') < len(calls()) - 1 and calls()[-1] == READY
+    results[f"{t}: after a switch of layout it posts ready again naming the layout, after the daemon was asked for the window"] = calls().count(READY) == 1 and calls().count(READY_COMPACT) == 1 and calls().index('POST /api/ui/window {"mode": "compact"}') < len(calls()) - 1 and calls()[-1] == READY_COMPACT
     # The stored theme paints before the app: a light theme sets the background on the page's first script.
     await env.open("light", **DATA)
     results[f"{t}: with the light theme stored the page's background is the light one from the first script"] = await page.js("document.documentElement.style.background") in ("rgb(238, 242, 250)", "#eef2fa")

@@ -198,7 +198,7 @@ impl AppWindows {
         let veil = mode != Mode::Hidden && mode != *self.last_visible.lock().unwrap();
         if veil {
             let mut g = self.gate.lock().unwrap();
-            g.hold();
+            g.hold_for(mode);
             g.seen(std::time::Instant::now());
         }
         let shown_now = mode != Mode::Hidden && !self.gate.lock().unwrap().is_held();

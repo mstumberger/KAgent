@@ -138,6 +138,8 @@ pub struct AppWindows {
     quit_gen: std::sync::atomic::AtomicU64,
     /// Where the toast of the way back goes (`set_notices`).
     notices: std::sync::OnceLock<tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>>,
+    /// One switch of the window at a time, with the layout command that goes with it (`switching`).
+    switch: tokio::sync::Mutex<()>,
     /// Tests never start a browser: the launches that would have been made.
     #[cfg(test)]
     browser_launches: std::sync::atomic::AtomicU32,
@@ -177,9 +179,16 @@ impl AppWindows {
             health: Mutex::new(fallback::Health::default()),
             quit_gen: std::sync::atomic::AtomicU64::new(0),
             notices: std::sync::OnceLock::new(),
+            switch: tokio::sync::Mutex::new(()),
             #[cfg(test)]
             browser_launches: std::sync::atomic::AtomicU32::new(0),
         }
+    }
+
+    /// Held for a whole switch (the mode and the page's layout command): two quick calls would otherwise both read the layout the window had
+    /// before either finished, take the second for no change, and let the window resize in the open (shell.md section 10.14).
+    pub async fn switching(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.switch.lock().await
     }
 
     /// Whether a drag of the widget runs (the shape guard is paused meanwhile).

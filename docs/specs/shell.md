@@ -793,6 +793,21 @@ seen. With no stored place the widget starts at the bottom right of the primary 
 **Not verified.** The feel of the switch on the owner's screen and GPU (the sampling on a virtual display sees about 10 frames a second);
 without a compositor; Wayland (section 10.11); several monitors with different scales (places are physical pixels; the sizes of the modes
 are logical); the behaviour of WebKit's timers in a window unmapped for long (a voice session was checked for seconds, not hours).
+- **Shown only when it has its new size and the page painted that layout** (2026-12-16). Two races let one frame of the widget's size show the
+  main window's layout (1 of 235 sampled frames on a virtual display). (1) The page's `ready` says the new LAYOUT is painted, not that the
+  window has its new SIZE: the host keeps the window see-through after `show` until the window's own size event reports the size of the
+  last `mode` command and GTK painted 3 frames in it and 80 ms passed (the web process repaints a moment after GTK), at most 500 ms after
+  `show` (a window manager that refuses the size cannot keep the window invisible). A `mode` command voids a `show` still waiting. The
+  `mode` command changes the size only 40 ms after the window went see-through (the compositor needs that to apply the opacity before the
+  resize), and asks for the size again (up to four times, until the window has it): the window manager sometimes drops a size that comes in the same
+  breath as a new minimum size (measured: a main window left 560 wide for seconds). (2) `POST /api/ui/ready` takes an optional
+  `{"layout": "compact" | "full"}`; the page sends the layout its paint shows, and the gate of a switch (`Gate::hold_for`) takes only a ready of
+  the layout it waits for, so a late ready of the switch before cannot open it. A ready without a layout (an older page, the browser's
+  window, the first paint of a new window) works as before. (3) Two quick calls of `POST /api/ui/window` ran at the same time: the second read
+  the layout the window had before the first ended, took it for no change, and resized the window without the veil. A switch (the mode and
+  the page's layout command) now holds `AppWindows::switching()`.
+  Check: `scripts/window_rapid_lib.py` (called by `test-window-x11.py`) does 48 switches, 36 of them 100 to 200 ms after each other, and
+  samples the screen throughout.
 
 ### 10.14 Installing KAgent's own window, the switch and the way back (T4; plan `plans/window-shell.md` section 6)
 

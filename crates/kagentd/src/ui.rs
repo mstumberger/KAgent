@@ -163,13 +163,15 @@ pub mod http {
 
     /// The page painted (its first paint, or a new layout): the daemon's window, kept invisible meanwhile, is shown (shell.md section 10.8).
     /// Changes only the window's visibility; answers `{ok: true}` whether or not a window was held.
-    pub async fn ready(State(st): State<Arc<AppState>>) -> Json<Value> {
-        ready_for(&st.windows)
+    /// The body, when there is one, names the layout the page painted: `{"layout": "compact" | "full"}` (shell.md section 10.14).
+    pub async fn ready(State(st): State<Arc<AppState>>, body: axum::body::Bytes) -> Json<Value> {
+        let layout = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v.get("layout").and_then(Value::as_str).and_then(crate::appwin::Mode::parse));
+        ready_for(&st.windows, layout)
     }
 
     /// What the route does, for a window handle (tested over a real listener with the bearer check).
-    pub fn ready_for(windows: &Arc<crate::appwin::AppWindows>) -> Json<Value> {
-        if windows.page_ready() {
+    pub fn ready_for(windows: &Arc<crate::appwin::AppWindows>, layout: Option<crate::appwin::Mode>) -> Json<Value> {
+        if windows.page_ready_layout(layout) {
             windows.spawn_show();
         }
         Json(json!({"ok": true}))
