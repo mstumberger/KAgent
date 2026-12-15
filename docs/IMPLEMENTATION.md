@@ -5704,3 +5704,26 @@ Three items, one commit each (the first two with their spec first).
   `claude` script in the desk's); a real local model as a member; a conflict resolved by a real worker; the Settings -> Workflows form with a
   team (it does not edit a roster; a definition with a team is written as a file); a subagent member on the same vendor's model as a coder
   member is not treated as the same tool. `definition.rs` is 467 lines (449 before) and `drive.rs` 401: not split in this part.
+
+### The factory flow, part 2: the interview in chat and in the Tickets view (2026-12-15; `specs/factory.md` section 8, `tickets.md` sections 4 and 6)
+
+- Chat: no second card system. A `tickets add` refused as not ready now carries, besides the questions, the input of an `ask_owner` card for the FIRST
+  missing item, worded by the daemon (`tickets/interview.rs`): the project card lists the registry (the first ten), `This computer` (not for `self`) and
+  `Later`; the done-when card has `Later` and the free "Other" answer. The model shows it unchanged and adds again with his answers. A card answer (a stored,
+  successful `ask_owner` result) counts as his word in `verify_answers` (`context.rs`), so the note `by: owner` is verbatim; `Later` ends it and an `add`
+  after it, before he writes again, is refused by the daemon (`chose_later`). The card takes 1 to 12 options (it was 2 to 4).
+- The window: `POST /api/tickets/check {kind, project, doneWhen}` and `missing` on every ticket the routes send (`http.rs`, computed on the way out, not
+  stored). New ticket (`NewTicket.tsx`) asks the kind first, shows the daemon's questions while he types, Create off with its reason; the pill "Needs N
+  answers" on row, card and pane; the pane's `Needs.tsx` block answers done-when in place; a refused move (400 `not_ready`) opens the pane with the
+  questions and sends the answer and the state in one PUT; the pane's Kind select gives a legacy ticket a kind.
+- Decisions: the card is the model's call from the refusal, not raised by the tool (a tool that waits an hour for the owner blocks its own call); a project is
+  never changed on an existing ticket (keys are per project), so a missing project is explained in the pane; the page computes nothing (check route,
+  `missing`, and the 400 code); at most two questions exist today, the cap of four is for later fields; "Create" asks the title locally (an input, not a rule).
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3616 passed, 0 failed (3610 before); new: 3 in `tickets/tests_interview.rs`, 1 in
+  `tests_check.rs`, 2 in `context.rs`. `scripts/test-tickets-interview-web.py` 153/153 (dark and light, 1200 and 360 px, the keyboard alone, no overflow,
+  no console error), `test-tickets-web.py` 173/173 (the c-key checks follow the new panel), `test-loop-web.py` 179/179, `test-multiselect-web.py` 65/65, all
+  on a fresh `web/dist`. `test-shell-web.py` 165/167: the two failures are not this part (`<select` in `runs/Team.tsx` and `Tickets/Desk.tsx` from part 4b,
+  and `div.pane-handle.right` spilling 6 px out of 4 at 1920 and 2560 px from the Panes commit).
+- **Not verified:** a real model following the card text of the refusal (a scripted model copies it); the chat card in a real window; the check route
+  behind the real token (the UI suite uses the mock, whose rule of "ready" is a stand-in); Telegram (a card is never forwarded there: the refusal says to ask
+  in plain words and the plain reply is not checked as a card answer, only as his own message).
