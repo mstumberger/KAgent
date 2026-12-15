@@ -178,7 +178,7 @@ export default function App() {
       <main className={pane ? "with-pane" : ""}>
         <div className="view">
         {isApp && <WinBar close={win?.hide} maximized={maximized} toggleMax={toggleMax} />}
-        <ErrorBoundary key={s.view} name={s.view}>
+        <ErrorBoundary key={s.view} name={s.view} resetKey={s.view === "settings" ? s.settingsSection : s.placeId}>
         {s.view === "chat" && <Chat />}
         {s.view === "voice" && <Voice />}
         {s.view === "tasks" && <Tasks />}
