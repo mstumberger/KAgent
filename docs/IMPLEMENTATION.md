@@ -5665,3 +5665,42 @@ Three items, one commit each (the first two with their spec first).
 - **Not verified:** a real Gemini live model (whether it says the outcome in its own words at the pause or stays silent, whether a resumed
   connection keeps a frame sent before a roll and says it twice, `interactionStatus` on the thinking models); real speech-to-text of "go"; the
   toast seen in the window; a real `claude` plan and build (fake scripts only). `live/mod.rs` is 473 lines (456 before): not split in this part.
+
+### The factory flow, part 4b: the team, a roster, an assignee per task and the joined branch (2026-12-15; `specs/workflows.md` section 26, `specs/factory.md` section 7)
+
+- A definition may have `team: [{name, worker, model?, good_for, limit?}]` (`workflow/team.rs`). With a team the implementer and reviewer steps
+  name no worker (the members are the workers), and the definition needs `gate: owner`, `isolation: worktree` and `write_set: required`. A
+  member's tool, for "never the same tool", is its program for a coder (`coder:claude`, read from the coder profile) and its model ref for a
+  subagent (which must name one).
+- The planner (Claude Code in `team-ticket`) is told the roster and who cannot run now, and writes `assignee` per task; an assignee that is
+  not a member is a plan problem in the one repair request like every rule of 3.2 (`team::plan_problems`). At the gate (`team_gate.rs`,
+  `teamView` of the run) the members show ready or why not (the launcher's own words); a task assigned to a member that cannot run, or that
+  no member of another tool can review (a roster of one), holds the approval (409). The owner changes an assignee there (`TaskEdit.assignee`).
+- The cycle (`team_run.rs`, `join.rs`): the writer is the task's member; the reviewer is chosen per round, the first member of another tool
+  that can review and is not parked at a limit, and reviews with `<program>-plan` or `reviewer` on its own model. A pass makes the task
+  `joining` (a new state); the join into `kagent/<run>/joined` (made at the run's base at the first join) is `already`, a fast-forward or a
+  merge computed by `merge-tree` and made by `commit-tree`, the ref moved by `update-ref` with the old value; a task is `done` only when
+  joined, so dependents start after their parents are in. A conflict goes back to the writer once with the paths and the run branch's diff
+  (fenced, data), a second to the owner; a merge driver, a checked-out run branch or a git failure send the task to the owner unjoined. A
+  member with a task parked on a limit starts no other task and is not picked as a reviewer while another qualifies. Reassign
+  (`POST /api/runs/:id/tasks/:task/assign`, the owner's only) keeps the task's rounds, attempts, worktree and branch; the open attempt ends
+  `reassigned`.
+- Security (the join is a new git write): the guard allows `commit-tree <tree> -p <id> -p <id> -m "KAgent: run <run> joins t<N>"` and
+  `update-ref --no-deref refs/heads/kagent/<run>/joined <new> <old>` only, with full ids; hooks off, no filter (renormalize off), the merge
+  driver refused before the merge, no network. The owner's refs, HEAD, index, status and files are compared byte for byte in a test.
+- The desk: `desk.build` (`single` default, `team`) and `desk.teamWorkflow` (default the shipped `team-ticket`: Claude Code and Codex), a choice
+  "Build: Claude Code alone | the team" beside Go (`{planHash, build}`); a spoken go follows the setting. A team run of a ticket counts as its
+  build (`go::is_build`): done moves the ticket to `in_review`.
+- Decisions: `limit` is the number of a member's tasks worked on at once (default 1); a subagent member must name its model; a coder member
+  reviews with the built-in `plan` profile of its program; the gate's problems refuse the approval (the planner has run, nothing else); the
+  join is serialized by one lock per engine; a run branch that moved under a join is tried once more, then the owner; the shipped roster is
+  Claude Code and Codex (the owner adds OpenCode or a local model in his own workflow); the Approve button is held while a problem stands
+  and the owner changed no assignee.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3610 passed, 0 failed, 3 ignored (part 5 ended at 3592 + 1 flaky). New: 5 in
+  `tests/workflow/team.rs`, 6 in `tests/workflow/team_join.rs`, 2 in `tickets/desk/tests_team.rs`, units in `team.rs` and `gitrun.rs` (the
+  join's forms); the settings test extended. `scripts/test-runs-web.py` 369/369 (the new `runs_team_web.py`: gate, Who column, Reassign, the
+  run's branch, dark and light, 1200 and 360 px), `scripts/test-tickets-web.py` 173/173 (the choice beside Go), both on a fresh build.
+- **Not verified:** the real Claude Code, Codex, OpenCode or Antigravity programs as members (a fake launcher in the core tests, a fake
+  `claude` script in the desk's); a real local model as a member; a conflict resolved by a real worker; the Settings -> Workflows form with a
+  team (it does not edit a roster; a definition with a team is written as a file); a subagent member on the same vendor's model as a coder
+  member is not treated as the same tool. `definition.rs` is 467 lines (449 before) and `drive.rs` 401: not split in this part.
