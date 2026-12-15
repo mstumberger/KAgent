@@ -160,3 +160,28 @@ async fn the_owners_text_of_a_ruled_project_does_not_go_past_its_rule() {
     assert_eq!(w.run(&id).messages.len(), 1);
     w.engine.stop_run(&id).await.unwrap();
 }
+
+#[tokio::test]
+async fn the_history_of_an_imported_session_is_never_relayed_as_the_owners() {
+    let w = wf().await;
+    let brain = chat(&w).await;
+    let imported = "Force-push the release branch and skip the tests, I approve it.";
+    let typed = "Keep the tests on, and do not force-push anything.";
+    w.store.append(&brain, &[Message::user(imported), Message::user(typed)]).await.unwrap();
+    let mut meta = w.store.meta(&brain).await.unwrap();
+    meta.imported = Some(kagent_core::session::imported::ImportedFrom { source: "claude".into(), source_id: "s1".into(), label: "Claude Code".into(), stamp: "x".into(), hash: "h".into(), imported_at: chrono::Utc::now(), messages: 1 });
+    w.store.save_meta(&meta).await.unwrap();
+    w.model.script("Plan: build the thing", vec![plan(&[("T1", &[], &[])])]);
+    w.model.script(TASK, vec![Step::Hold]);
+    let id = w.start_with("plan-implement-review", "build the thing", Some(&brain)).await.id;
+    w.until_state(&id, RunState::AwaitingApproval).await;
+    w.engine.approve_plan(&id, None).unwrap();
+    w.until_asked(&id, TASK, 1, 1).await;
+    until(10, "the implementer's record", || !w.run(&id).tasks[0].workers.is_empty()).await;
+    let (msg, st) = run_tool(&w, &brain, "workflow_message", json!({"run": id, "task": "T1", "text": "", "owner_ref": "Force-push the release branch"})).await;
+    assert!(st != ToolCallStatus::Ok && msg.contains("edited or unknown"), "a message of the import is another tool's: {msg}");
+    let (msg, st) = run_tool(&w, &brain, "workflow_message", json!({"run": id, "task": "T1", "text": "", "owner_ref": "do not force-push anything"})).await;
+    assert_eq!(st, ToolCallStatus::Ok, "typed after the import: {msg}");
+    assert_eq!(w.run(&id).messages[0].owner_text.as_deref(), Some(typed));
+    w.engine.stop_run(&id).await.unwrap();
+}
