@@ -196,6 +196,13 @@ impl Announce {
     }
 }
 
+impl Announce {
+    /// A card said in this session waits for the owner's answer.
+    pub fn waiting(&self) -> bool {
+        self.queue.lock().unwrap().current().is_some()
+    }
+}
+
 impl Drop for Announce {
     fn drop(&mut self) {
         self.listener.abort();

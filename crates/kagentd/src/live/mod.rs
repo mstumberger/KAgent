@@ -12,6 +12,7 @@ pub mod approve;
 pub mod brain;
 mod confirm;
 pub mod hand_off;
+mod returns;
 mod root_runs;
 mod noise;
 mod pipeline;
@@ -122,6 +123,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     // A card another origin raised (an outside agent, a subagent, a workflow worker, a task) is said at a pause (voice.md section 12).
     let announce = announce::Announce::start(st.clone(), session.clone());
     let mut announce_tick = tokio::time::interval(Duration::from_millis(300));
+    // What the owner waits for is told here at a pause (factory.md section 6); `routed` has the toast.
+    let returns_side = (!routed).then(|| returns::Returns::start(st.outcomes.clone(), session.clone()));
+    let mut conn = 0u32;
     let mut last_audio = std::time::Instant::now() - announce::QUIET_FOR;
     // Calls the engine would ask about are asked out loud first (voice.md section 12).
     let voice_confirm = Arc::new(confirm::VoiceConfirm::default());
@@ -179,6 +183,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
             }
         };
         rolls += 1;
+        conn += 1;
         // What the connection before this one used is counted; the meter follows the live model of the session (usage.md section 14).
         match meter.as_mut() {
             Some(m) => m.end_connection(&st.usage),
@@ -227,8 +232,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                 }
                 _ = announce_tick.tick(), if set_up => {
                     let quiet = last_speech.elapsed() >= announce::QUIET_FOR && last_audio.elapsed() >= announce::QUIET_FOR;
-                    if let Some(text) = announce.next_say(&st, quiet) {
-                        if !send_up(&mut up_tx, UpMsg::Text(protocol::say_frame(&text).to_string().into())).await {
+                    let pause = returns::Pause { st: &st, session: &session, quiet, conn, announce: &announce, calls: &calls, confirm: &voice_confirm, heard: heard.text() };
+                    for frame in returns::at_pause(pause, returns_side.as_ref()).await {
+                        if !send_up(&mut up_tx, UpMsg::Text(frame.to_string().into())).await {
                             continue 'conn;
                         }
                     }
@@ -249,7 +255,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 user_buf.push_str(text);
                                 heard.push(text);
                                 if !text.trim().is_empty() {
-                                    hand_off::global().heard(&session);
+                                    hand_off::heard(&session);
                                 }
                                 last_speech = std::time::Instant::now();
                                 kagent_core::tools::message::owner_turn(&session);
@@ -320,6 +326,10 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 }
                                 set_up = true;
                                 voice_rolled = false;
+                                // An outcome sent on an older connection and never said waits again (factory.md section 6.4).
+                                if let Some(r) = &returns_side {
+                                    r.connected(conn);
+                                }
                                 if paused.is_none() && st.settings.read().unwrap().voice_pauses_media() {
                                     paused = Some(kagent_core::tools::media::pause_playing(&media_ctx).await);
                                 }
@@ -342,6 +352,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                             }
                             ServerEvent::Audio { data, rate } => {
                                 last_audio = std::time::Instant::now();
+                                if let Some(r) = &returns_side {
+                                    r.audio();
+                                }
                                 st.levels.feed_pcm16(Who::Assistant, &protocol::decode_pcm16(&data));
                                 let _ = out.send(json!({"type": "audio", "data": data, "rate": rate}));
                             }
@@ -349,7 +362,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 user_buf.push_str(&t);
                                 heard.push(&t);
                                 if !t.trim().is_empty() {
-                                    hand_off::global().heard(&session);
+                                    hand_off::heard(&session);
                                     last_speech = std::time::Instant::now();
                                     kagent_core::tools::message::owner_turn(&session);
                                 }
@@ -383,7 +396,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 voice_confirm.utterance_end();
                                 voice_cards.utterance_end(&st, &session);
                                 // The owner answered a question of the interview with another subject: no ticket, said once (factory.md 4.6).
-                                if let Some(said) = hand_off::global().turn_end(&session) {
+                                if let Some(said) = hand_off::turn_end(&session) {
                                     if !send_up(&mut up_tx, UpMsg::Text(protocol::say_frame(&said).to_string().into())).await {
                                         continue 'conn;
                                     }
@@ -408,7 +421,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                         brain::spawn_think(st.clone(), session.clone(), c, id, state, out.clone(), tool_tx.clone(), voice_cards.clone(), calls.clone());
                                     } else if !routed && c.name == kagent_core::permission::voice_work::HAND_OFF {
                                         calls.start_tool(id.clone(), cancel.child_token());
-                                        hand_off::global().called(&session);
+                                        hand_off::called(&session);
                                         hand_off::spawn(st.clone(), session.clone(), c, id, out.clone(), tool_tx.clone(), calls.clone(), heard.clone());
                                     } else {
                                         let own = cancel.child_token();
@@ -433,6 +446,10 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                 r = tool_rx.recv() => {
                     if let Some(r) = r {
                         tracing::debug!(session, "gemini <- {}", kagent_core::util::truncate_str(&r.to_string(), 300));
+                        // A spoken confirmation is another question: the outcome is no longer what his answer is about.
+                        if returns::asks_owner(&r) {
+                            hand_off::subject::global().end(&session);
+                        }
                         if !send_up(&mut up_tx, UpMsg::Text(r.to_string().into())).await {
                             continue 'conn;
                         }
