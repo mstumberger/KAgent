@@ -286,7 +286,7 @@ async def desk(env, results, theme, w, h):
     await page.until("!!document.querySelector('.tk-item[data-key=KA-7]')", "the rows")
     await page.js("document.querySelector('.tk-item[data-key=KA-7]').click()")
     await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan")
-    block = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {phase: d.querySelector('.tk-phase').textContent, h2: d.querySelector('.tk-plan h4')?.textContent ?? '', items: d.querySelectorAll('.tk-plan li').length, code: [...d.querySelectorAll('.tk-plan code')].map(c => c.textContent), buttons: [...d.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent)}; })()")
+    block = await page.js("(() => { const d = document.querySelector('.tk-desk'); return {phase: d.querySelector('.tk-phase').textContent, h2: d.querySelector('.tk-plan h4')?.textContent ?? '', items: d.querySelectorAll('.tk-plan li').length, code: [...d.querySelectorAll('.tk-plan code')].map(c => c.textContent), buttons: [...d.querySelectorAll('.tk-desk-actions button:not(.dd-trigger)')].map(b => b.textContent)}; })()")
     results[f"{t}: the plan is shown as markdown (a heading, a list, code) with the phase"] = block["phase"] == "Plan ready" and block["h2"] == "Plan" and block["items"] >= 3 and "tests/parser.rs" in block["code"]
     results[f"{t}: a planned ticket offers Go, Ask for changes and Drop, not Plan"] = block["buttons"] == ["Go", "Ask for changes", "Drop"]
     safe = await page.js("(() => { const p = document.querySelector('.tk-plan'); return {img: !!p.querySelector('img'), script: !!p.querySelector('script'), owned: window.__owned ?? 0, text: p.textContent.includes('onerror')}; })()")
@@ -308,9 +308,13 @@ async def desk(env, results, theme, w, h):
     await page.js("document.querySelector('.tk-item[data-key=KA-7]').click()")
     await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan again")
     # Beside Go, who builds it (factory.md section 7.1): preset from desk.build, sent with the go.
-    pick = await page.js("(() => { const s = document.querySelector('.tk-desk-build select'); return {value: s.value, options: [...s.options].map(o => o.textContent), label: s.getAttribute('aria-label')}; })()")
-    results[f"{t}: beside Go the owner picks who builds it, preset from the setting"] = pick == {"value": "single", "options": ["Claude Code alone", "the team (team-ticket)"], "label": "Who builds it"}
-    await page.js("""(() => { const s = document.querySelector('.tk-desk-build select'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'team'); s.dispatchEvent(new Event('change', {bubbles: true})); })()""")
+    trigger = "document.querySelector('.tk-desk-build .dd-trigger')"
+    shown = await page.js(f"{trigger}.querySelector('.dd-value').textContent + '|' + {trigger}.getAttribute('aria-label')")
+    await page.js(f"{trigger}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
+    await page.until("document.querySelectorAll('[role=option]').length === 2", "who can build it")
+    options = await page.js("[...document.querySelectorAll('[role=option]')].map(o => o.textContent.trim())")
+    results[f"{t}: beside Go the owner picks who builds it, preset from the setting"] = shown == "Claude Code alone|Who builds it" and options == ["Claude Code alone", "the team (team-ticket)"]
+    await page.js("document.querySelectorAll('[role=option]')[1].click()")
     results[f"{t}: the choice beside Go fits the pane"] = await page.js("(() => { const d = document.querySelector('.tk-desk-build').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"desk-team-{theme}-{w}")
     await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go').click()")

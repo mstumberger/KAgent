@@ -103,5 +103,5 @@
 .tk-desk-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .tk-desk-build { display: inline-flex; gap: 6px; align-items: center; }
 .tk-desk-build > span { color: var(--dim); font-size: 12.5px; }
-.tk-desk-build select { max-width: 100%; }
+.tk-desk-build .dd { max-width: 100%; }
 .tk-desk-ask textarea { width: 100%; margin-top: 6px; }
