@@ -479,6 +479,29 @@ The owner's four requests of 2026-12-05.
   the blocking switch `netguard.blocking.enabled`, the caps and, from N9, the DNS sessions. Turning blocking on shows a confirm sheet
   with the setup lines the router needs (`kagent-rw` user and the raw rules).
 - Remove-all, lockdown and list changes open a confirm sheet; no tool reaches them.
+- **Stage N4 (read-only) builds** (`web/src/views/Network.tsx`, `web/src/views/network/`, `web/src/settings/sections/Network.tsx`):
+  - Sources: `GET /api/net` (configured, the router's error; read on open and on "Check again"), `GET /api/netguard`, `/devices`, `/rates`,
+    `/blocks`, `/lists`, `GET /api/alerts` (rules `guard-`, `flow-`, `router-`, `lan-`: no route of its own), and `GET /api/netguard/connections`
+    only when the owner presses "Read connections" (or has ticked "Refresh every 10 s", off by default).
+  - **Three states are never mixed up.** *Not set up* (`configured` false): the Status card says so with a button to Settings -> Network, and the
+    cards that need the router say "needs the router", never "no devices". *Unreachable* (configured, the router does not answer): Status says
+    so with the router's own sentence as plain text; Devices are shown as "last known" with that note; Interfaces and Connections say "needs the
+    router". *Reachable*: the real lists, where an empty list reads "none" with its meaning ("no threats in the last 7 days").
+  - **A cut table says so**: `cut` shows "The router's table was cut: showing N of TOTAL connections"; `unreadable` shows how many entries were not
+    read; a refusal (502) shows the sentence of the daemon.
+  - **Refresh**: Status, Devices, Interfaces, Blocks and Threats are read every 15 s only while the view is mounted and the page is visible
+    (`document.hidden` false); the interval is `window.setInterval`, so the idle page (`footprint.md` section 8.5) stops it and reads once on
+    return. Leaving the view stops everything. A connection read never happens on its own.
+  - **Windowing**: the connection rows have one height (30 px) and are drawn by a fixed-row window (the rows in view plus 10 each side, two spacers);
+    5000 rows hold at most about 60 nodes. A cell is one line with an ellipsis, so a narrow window never scrolls sideways.
+  - **Plain text**: every string is a React text node; no markdown, no HTML, no link, whatever the router or the DNS answered.
+  - Not on the page until the stage that owns them: vendor, traffic now, quarantined and "rename" of a device, "ended today" and undo of blocks,
+    editing a list, the buttons of Threats (N6), DNS of a device (N9), Lockdown (N8), "flow data fresh" (no field in the N3 overview).
+  - **Settings -> Network** holds the router form (host, user, password, flow port, honeypot IP, trap user, HTTPS, the pinned fingerprint) with
+    "Save and connect" and the result line. The password field is write-only: never filled from the daemon, empty after a save, never in the
+    answer of `GET /api/net`. The blocking switch and the caps come with N6 (they need the confirm sheet). Security keeps the tripwires and the
+    report and shows one line that points to Network; the old places of the form open the new page: `/security/network`, `/security/router` and
+    the legacy `#view=security&section=network` (or `router`).
 - Until N4 and N6 are built, the owner switches blocking on in `settings.json` (or `PUT /api/settings`); the refusal of
   `router_block_ip` says so.
 
