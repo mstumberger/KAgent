@@ -434,3 +434,47 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 - [ ] W3 option for the owner: a KWin window rule ("no titlebar and frame: force" for class `kagent-app`) as a third guard; not written, it is his configuration.
 - [x] The voice update that was confirmed many times and never ran (2026-12-06, `specs/priv-ops.md` sections 6.7 and 8): an older helper is refused before any question; a run answered by a click tells its result; a void question says why and gets a fresh card.
   Built: on `v0.0.3`. Not verified: a real live model, real voice and the reinstalled helper. Owner: reinstall the helper (priv-ops.md 6.8); decide whether a plain "yes" may confirm an update by voice.
+
+## Orchestration hardening
+
+Eight small rules for workers and workflow runs, found by comparing `specs/workflows.md`,
+`agents.md` and `agent-loop.md` with how another multi-session coding-agent app
+coordinates work. Nothing here is started and no spec is written; the plan with the
+how, "Done when" and a decision for the owner per item is `plans/orchestration-hardening.md`
+(local, git-ignored). The owner decides what goes into the next milestone. OH-1 to OH-3
+first, OH-6 and OH-7 only if the owner decides on the GitHub access they need.
+
+- [ ] OH-1 Message discipline in the mailbox: an acknowledgement-only or repeated message
+  is refused; after 2 round-trips on a task with no state change the next message is
+  refused and the orchestrator decides or asks the owner.
+- [ ] OH-2 Relayed owner text is verbatim and marked: the orchestrator passes the id of an
+  owner message, the worker sees `[owner said, verbatim]` with the exact text; an unknown
+  or edited id is refused, never replaced by a paraphrase.
+- [ ] OH-3 A closed action list and a write-set per task (`may_change`, `actions`),
+  enforced by the engine; parallel tasks with overlapping write-sets are refused at plan
+  time.
+- [ ] OH-4 A reviewer's findings are answered one by one (`fixed`, `partly`, `declined`
+  with a reason); a declined finding is resolved and not reopened without new evidence;
+  the reviewer gives risk, impact and attention with a concrete why and never a pass.
+- [ ] OH-5 The states a report may claim come from recorded facts (edited, checked with
+  command and counts, committed, pushed, merged by owner); idle is not done; the owner
+  hears one outcome, not routine progress.
+- [ ] OH-6 A readiness loop for an open pull request (needs the owner's GitHub access): a
+  polled state block and a closed list of authorized actions, feedback and logs as data,
+  failing checks fixed at the source, never merges.
+- [ ] OH-7 Dependent tasks as a stack of branches: one branch per task, based on the
+  parent after it committed, git changes only in the owning worker, lease-guarded pushes,
+  outside values validated before a shell.
+- [ ] OH-8 Check before repeating an action that may have worked: `unknown_outcome` results
+  with an idempotency key, a repeat refused until the lookup ran, a partial read never
+  reported as empty.
+
+## Fork a conversation, edit a sent message
+
+Spec: `specs/fork.md`. The description and the decisions for the owner are in
+`plans/fork-and-edit.md` (local, git-ignored).
+
+- [x] FK-1 Fork from a message into a new conversation, after a dialog that asks for its name.
+  Built: on `v003/253-fork` (`session/fork.rs`, `kagentd/src/fork_api.rs`, `web/src/components/fork/`, `scripts/test-fork-web.py`). Not verified: a fork of a conversation with a live voice session.
+- [x] FK-2 Edit a sent message and continue from it (an edit forks, the old conversation is kept).
+  Built: on `v003/253-fork`, the same files; the old conversation is renamed "(before edit)". Not verified: a real model's answer after the edit.
