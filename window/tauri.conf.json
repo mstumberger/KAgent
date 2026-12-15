@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "kagent-window",
+  "version": "0.1.0",
+  "identifier": "org.kagent.window",
+  "app": { "windows": [], "withGlobalTauri": false, "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

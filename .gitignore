@@ -7,3 +7,4 @@ __pycache__/
 plans/
 /extension/dist
 /extension/tests/dist
+/window/gen
