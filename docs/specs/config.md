@@ -869,13 +869,15 @@ spend in a local day. A model priced in another currency is not converted (the g
 ## 31. settings.desk and `<data>/desk/` (v0.0.3, `factory.md` section 5)
 
 ```json
-"desk": {"autoPlan": true, "plansPerDay": 10}
+"desk": {"autoPlan": true, "plansPerDay": 10, "build": "single", "teamWorkflow": "team-ticket"}
 ```
 
 | Key | Rule |
 |---|---|
 | `desk.autoPlan` | boolean, default true: a ready ticket of kind `project` or `self` is planned by Claude Code at once; off: it waits for the Plan button |
 | `desk.plansPerDay` | 1..100, default 10: plan runs the desk starts in one local day |
+| `desk.build` | `single` (default) or `team`: what Go starts when the owner does not pick (`factory.md` section 7.1); a go by voice always follows it |
+| `desk.teamWorkflow` | a workflow name, default `team-ticket`: the workflow of a team build; it must have a `team` (`workflows.md` section 26) |
 
 The section is typed (`deny_unknown_fields`) and PROTECTED: `desk` is in `PROTECTED_KEYS` of the `settings` tool. Files:
 `<data>/desk/<key>.json` (the desk's state of a ticket, 0600, atomic), `<data>/desk/<key>/plan-<round>.md` (the plans, 0600) and
