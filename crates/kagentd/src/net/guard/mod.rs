@@ -4,14 +4,19 @@
 
 pub mod actions;
 pub mod clean;
+pub mod conns;
 pub mod contain;
 pub mod detect;
 pub mod dnsnames;
+pub mod http;
 pub mod limits;
+pub mod procs;
+pub mod rates;
 pub mod registry;
 pub mod rules;
 pub mod settings;
 pub mod targets;
+pub mod view;
 
 #[cfg(test)]
 pub mod fake;
@@ -21,6 +26,8 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_closed;
+#[cfg(test)]
+mod tests_live;
 #[cfg(test)]
 mod tests_names;
 #[cfg(test)]
@@ -53,6 +60,10 @@ pub struct Guard {
     pub registry: Option<Registry>,
     /// The router's DNS cache names per remote address (N2).
     pub names: Option<NameStore>,
+    /// The last interface read, for the rates (N3).
+    pub rates: rates::Last,
+    /// `/proc`, where this PC's sockets and their owners are read (a test folder in tests).
+    pub proc_root: RwLock<std::path::PathBuf>,
     detect: RwLock<Detect>,
     /// The change journal and the audit log every router change is written to (S-10), attached at start.
     journal: RwLock<Option<Arc<ChangeJournal>>>,
@@ -91,6 +102,8 @@ impl Guard {
             cfg: RwLock::new(BlockingConfig::default()),
             registry,
             names: NameStore::open(&data_dir.join("net.sqlite")).map_err(|e| tracing::warn!("network guard names: {e:#}")).ok(),
+            rates: Default::default(),
+            proc_root: RwLock::new("/proc".into()),
             detect: Default::default(),
             journal: Default::default(),
             audit: Default::default(),

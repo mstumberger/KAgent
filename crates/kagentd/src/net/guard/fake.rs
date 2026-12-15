@@ -31,6 +31,8 @@ pub struct FakeState {
     pub fail_put: Option<(u16, Value)>,
     /// Apply the PUT, then answer with this status anyway (a timeout or an error after the change).
     pub apply_then_fail: Option<u16>,
+    /// Wait this many milliseconds before answering a GET of this path (a router that is slow).
+    pub delay_ms: HashMap<String, u64>,
     /// Answer an address-list GET with every entry, ignoring the query.
     pub ignore_query: bool,
     next_id: u32,
@@ -111,6 +113,10 @@ fn query(q: &str) -> Vec<(String, String)> {
 async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Uri, _headers: HeaderMap, body: String) -> Response {
     let path = uri.path().strip_prefix("/rest").unwrap_or(uri.path()).to_string();
     let q = uri.query().unwrap_or("").to_string();
+    let delay = st.lock().unwrap().delay_ms.get(&path).copied();
+    if let Some(ms) = delay {
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    }
     let mut s = st.lock().unwrap();
     s.requests.push(Req { method: method.to_string(), path: path.clone(), query: q.clone(), body: body.clone() });
     match (method.as_str(), path.as_str()) {

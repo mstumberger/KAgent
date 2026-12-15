@@ -209,6 +209,19 @@ impl Router {
         self.send(self.http().get(self.url(path)).query(query)).await
     }
 
+    /// A read that may take long (the connection table): the same checks as `get_where`, with its own time limit instead of the
+    /// client's 10 seconds. A router that does not answer in time is a clear error, not an empty answer.
+    pub async fn get_within(&self, path: &str, query: &[(&str, &str)], limit: Duration) -> anyhow::Result<Value> {
+        if !path.chars().all(|c| c.is_ascii_alphanumeric() || "/-".contains(c)) {
+            anyhow::bail!("a router path is fixed text");
+        }
+        let req = self.http().get(self.url(path)).query(query).timeout(limit + Duration::from_secs(2));
+        match tokio::time::timeout(limit, self.send(req)).await {
+            Ok(r) => r,
+            Err(_) => anyhow::bail!("the router did not answer within {} s", limit.as_secs().max(1)),
+        }
+    }
+
     /// Writes need HTTPS (S-19) and a pinned certificate: over plain HTTP, or to a certificate never checked, the password and the
     /// change could be read or altered on the way. No trust on first use for a write.
     pub fn writes_allowed(&self) -> Result<(), String> {
