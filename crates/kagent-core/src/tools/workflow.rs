@@ -1,5 +1,5 @@
 //! The tools over workflow runs (tools.md section 31, workflows.md section 5): for the Brain `workflow_run`,
-//! `workflow_status`, `workflow_stop` and `workflow_answer`; for a worker of a run `report_progress` and `ask`. The worker tools
+//! `workflow_status`, `workflow_stop`, `workflow_answer` and `workflow_message` (its own file); for a worker of a run `report_progress` and `ask`. The worker tools
 //! are offered only to a worker and refused at execution to every other session (`agent::children`); the tools here refuse
 //! again, so a registry without that filter is still safe.
 
@@ -40,16 +40,17 @@ impl WorkflowAccess {
         registry.register(Arc::new(WorkflowStatus::new(self.clone())));
         registry.register(Arc::new(WorkflowStop::new(self.clone())));
         registry.register(Arc::new(WorkflowAnswer::new(self.clone())));
+        registry.register(Arc::new(super::workflow_message::WorkflowMessage::new(self.clone())));
         registry.register(Arc::new(ReportProgress::new(self.clone())));
         registry.register(Arc::new(Ask::new(self.clone())));
     }
 
-    fn engine(&self) -> Result<Arc<Engine>, ToolOutput> {
+    pub(super) fn engine(&self) -> Result<Arc<Engine>, ToolOutput> {
         self.engine.get().and_then(Weak::upgrade).ok_or_else(|| ToolOutput::error("workflows are not available: the engine is not attached"))
     }
 }
 
-fn refused(e: EngineError, what: &str) -> ToolOutput {
+pub(super) fn refused(e: EngineError, what: &str) -> ToolOutput {
     match e {
         EngineError::NotFound(m) => ToolOutput::not_done(&m, "call workflow_status to see the runs"),
         EngineError::Invalid(m) | EngineError::Conflict(m) => ToolOutput::not_done(&format!("{what}: {m}"), "fix that and call again"),
@@ -57,7 +58,7 @@ fn refused(e: EngineError, what: &str) -> ToolOutput {
     }
 }
 
-fn args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ToolOutput> {
+pub(super) fn args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ToolOutput> {
     let input = if input.is_null() { json!({}) } else { input };
     serde_json::from_value::<T>(input).map_err(|e| ToolOutput::error(format!("the input is not valid: {e}")))
 }

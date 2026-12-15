@@ -12,7 +12,7 @@ async fn an_agent_token_has_no_way_to_write_or_schedule_a_definition() {
     let r = rig().await;
     let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
     // The tools of workflows and of the tasks module are never reachable, whatever the token lists.
-    for tool in ["workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "report_progress", "ask", "tasks", "settings", "workflows"] {
+    for tool in ["workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "report_progress", "ask", "tasks", "settings", "workflows"] {
         let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"action": "add", "kind": "workflow"}})).await;
         assert!(s == 403 || s == 404, "{tool}: {s} {b}");
         let (s, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": tool, "input": {}}]})).await;

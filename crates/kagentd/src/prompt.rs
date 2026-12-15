@@ -68,7 +68,9 @@ pub const CODER_RULE: &str = "- A job about a project's code, history or docs (w
 /// The working rule about workflow runs (workflows.md section 5), while `workflow_run` is offered.
 pub const WORKFLOW_RULE: &str = "- A job the owner wants planned, built and reviewed by separate agents is a workflow run: start it with \
     `workflow_run` and follow it with `workflow_status`. A worker's question reaches you as a message that starts with \
-    [question from ...]: answer it with `workflow_answer`, or pass it to the owner with `ask_owner`; your answer is not the owner's approval.\n";
+    [question from ...]: answer it with `workflow_answer`, or pass it to the owner with `ask_owner`; your answer is not the owner's approval. \
+    Write to a worker with `workflow_message` only when it would act differently because of it: lead with the ask or the correction, no \
+    greeting, no thanks, no restating; an acknowledgement, a repeat or a third round trip on one task is refused: decide yourself or ask the owner.\n";
 
 /// The rule of tickets.md section 5, while `tickets` is offered: the owner's list is the project's tickets, the
 /// working list of a multi-step job stays `todo_write`.

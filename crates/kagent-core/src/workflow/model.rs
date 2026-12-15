@@ -398,6 +398,9 @@ pub struct Task {
     /// Times the task parked for a usage limit, at a budget and stalled, by the role that was working: never reset (workflows.md section 18.4).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parked: std::collections::BTreeMap<String, super::scorecard::ParkCount>,
+    /// The round trips of the orchestrator and this task's worker since its last change (workflows.md section 25.3).
+    #[serde(default, skip_serializing_if = "super::talk::Talk::is_empty")]
+    pub talk: super::talk::Talk,
 }
 
 impl Task {
@@ -436,6 +439,7 @@ impl Task {
             class_by: Default::default(),
             class_fixed: false,
             parked: Default::default(),
+            talk: Default::default(),
         }
     }
 
