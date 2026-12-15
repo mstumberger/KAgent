@@ -111,9 +111,10 @@ impl Task {
     }
 }
 
-/// The attempt label of a definition for a task of `class`: the implementer's worker (the one the class picks), else the reviewer's.
-pub(super) fn label(def: &Definition, class: super::class::TaskClass) -> (String, Option<String>) {
-    if let Some((w, model)) = def.implementer_for(class) {
+/// The attempt label of a definition for a task: the implementer's worker (its member of a team, or the one the class picks), else the
+/// reviewer's.
+pub(super) fn label(def: &Definition, task: &Task) -> (String, Option<String>) {
+    if let Some((w, model)) = def.worker_for(task) {
         return (super::scorecard::worker_word(w), model.map(str::to_string));
     }
     let step = def.step(Role::Reviewer);
@@ -169,7 +170,7 @@ impl Engine {
         if !task.state.is_working() || task.has_open_attempt() {
             return false;
         }
-        let (worker, model) = label(&run.definition, task.class);
+        let (worker, model) = label(&run.definition, task);
         let (now, implementer) = (self.now(), run.definition.step(Role::Implementer).is_some());
         self.set_task(&run.id, &task.id, cancel, |t| {
             if t.state.is_working() && !t.has_open_attempt() {
@@ -182,7 +183,7 @@ impl Engine {
     /// A worker of `task` failed in a transient way (15.2): one new attempt, else the task fails.
     pub(super) fn auto_retry(&self, run_id: &str, task_id: &str, cancel: &CancellationToken, why: &str, kind: &str) -> Retried {
         let now = self.now();
-        let (worker, model) = self.get(run_id).map_or(("none".into(), None), |r| label(&r.definition, r.task(task_id).map(|t| t.class).unwrap_or_default()));
+        let (worker, model) = self.get(run_id).map_or(("none".into(), None), |r| r.task(task_id).map_or(("none".into(), None), |t| label(&r.definition, t)));
         let implementer = self.get(run_id).is_some_and(|r| r.definition.step(Role::Implementer).is_some());
         let out = self.modify_if(run_id, Some(cancel), |run| {
             let t = run.task_mut(task_id)?;

@@ -104,14 +104,14 @@ impl Engine {
         let role = stage_role(stage);
         let step = run.definition.step(role).ok_or_else(|| EngineError::Conflict(format!("the workflow has no {} step", role.word())))?;
         // The implementer is the worker the task's class picks (workflows.md section 19.3).
-        let mine = if role == Role::Implementer { run.definition.implementer_for(t.class).map(|(w, _)| w) } else { step.worker.as_ref() };
+        let mine = if role == Role::Implementer { run.definition.worker_for(t).map(|(w, _)| w) } else { step.worker.as_ref() };
         if mine.is_none_or(|w| w.kind != Kind::Subagent) {
             return Err(EngineError::Conflict(format!("the {} is a coding agent: it uses the model of its profile, so there is no other model to continue with", role.word())));
         }
         // A review by the same model as the implementation is not a review (section 2).
         let (other_role, other) = if role == Role::Reviewer { (Role::Implementer, run.definition.step(Role::Implementer)) } else { (Role::Reviewer, run.definition.step(Role::Reviewer)) };
         let (o_worker, o_step_model) = match other_role {
-            Role::Implementer => run.definition.implementer_for(t.class).map_or((None, None), |(w, m)| (Some(w), m.map(str::to_string))),
+            Role::Implementer => run.definition.worker_for(t).map_or((None, None), |(w, m)| (Some(w), m.map(str::to_string))),
             _ => (o_of(other), other.and_then(|o| o.model.clone())),
         };
         if let (Some(_), Some(me)) = (other, mine) {
@@ -132,7 +132,7 @@ impl Engine {
             }
             check_raise(&run, task, role, Scope::Task, &raise, self.live_pair(id, task))?;
         }
-        let (worker, _) = label(&run.definition, t.class);
+        let (worker, _) = label(&run.definition, t);
         let (now, why, model_s) = (self.now(), hold.stopped_line(), model.to_string());
         self.modify(id, |run| {
             if !raise.is_none() {

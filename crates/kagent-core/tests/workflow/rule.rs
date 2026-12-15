@@ -84,7 +84,7 @@ async fn the_gate_shows_a_refused_second_worker_before_approval_and_approval_wai
     assert!(matches!(&e, EngineError::Conflict(m) if m.contains("T2 implementer (general): not sent: project acme")), "{e}");
     assert_eq!(w.run(&id).state, RunState::AwaitingApproval, "still at the gate");
     // The owner makes T2 routine: nothing is refused and the run goes on.
-    let edits = vec![TaskEdit { id: "T1".into(), title: None, class: None }, TaskEdit { id: "T2".into(), title: None, class: Some("routine".into()) }];
+    let edits = vec![TaskEdit { id: "T1".into(), title: None, class: None, assignee: None }, TaskEdit { id: "T2".into(), title: None, class: Some("routine".into()), assignee: None }];
     w.engine.approve_plan(&id, Some(edits)).unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert!(run.report.contains("Provider rule: project acme allows only local providers; every request of this run went through it"), "{}", run.report);

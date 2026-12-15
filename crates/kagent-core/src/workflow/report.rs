@@ -91,7 +91,7 @@ pub const MANY_ROUNDS: usize = 4;
 /// of the planner's value, so it stands on a line that starts with `|` (data, section 13.8).
 fn class_lines(run: &Run, t: &super::model::Task) -> String {
     use super::class::{ClassBy, TaskClass};
-    let Some(a) = run.definition.assigned(t.class) else { return String::new() };
+    let Some(a) = run.definition.assigned_to(t) else { return String::new() };
     let mut out = String::new();
     if a.by_class {
         let model = a.model.as_deref().map(|m| format!(" ({m})")).unwrap_or_default();

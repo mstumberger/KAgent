@@ -100,8 +100,17 @@ impl Engine {
         }
         let mut tasks = match edits {
             None => run.tasks.clone(),
-            Some(edits) => apply_edits(&run.tasks, &edits)?,
+            Some(edits) => {
+                let mut tasks = apply_edits(&run.tasks, &edits)?;
+                assign_edits(&run.definition, &mut tasks, &edits)?;
+                tasks
+            }
         };
+        // A team's plan is approved only when every task's member can run and another member can review it (workflows.md section 26.3).
+        let problems = self.team_problems(&Run { tasks: tasks.clone(), ..run.clone() });
+        if !problems.is_empty() {
+            return Err(EngineError::Conflict(format!("the team cannot build this plan: {}", problems.join("; "))));
+        }
         // The project's provider rule (workflows.md section 21): no task's worker may be one it refuses.
         self.check_rule_at_gate(&Run { tasks: tasks.clone(), ..run.clone() })?;
         // Approving fixes every task's class: nothing changes it afterwards (workflows.md section 19.4).
@@ -214,6 +223,27 @@ impl Engine {
     }
 }
 
+/// The owner's assignees (workflows.md section 26.3): exactly a member's name, never guessed; a changed one is the owner's.
+fn assign_edits(def: &super::definition::Definition, tasks: &mut [Task], edits: &[TaskEdit]) -> Result<(), EngineError> {
+    for e in edits {
+        let Some(name) = e.assignee.as_deref() else { continue };
+        if !def.has_team() {
+            return Err(EngineError::Invalid("tasks: this workflow has no team, so a task has no assignee".into()));
+        }
+        if def.member(name).is_none() {
+            return Err(EngineError::Invalid(format!("tasks: the assignee of '{}' is a member of the team ({}), not '{}'", e.id, def.member_names().join(", "), super::attempts::clean(name).chars().take(40).collect::<String>())));
+        }
+        if let Some(t) = tasks.iter_mut().find(|t| t.id == e.id) {
+            let team = t.team.get_or_insert_with(Default::default);
+            if team.assignee != name {
+                team.assignee = name.to_string();
+                team.by = ClassBy::Owner;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The tasks after the owner's edits: order and titles, removed tasks gone; a task another one depends on cannot go.
 fn apply_edits(tasks: &[Task], edits: &[TaskEdit]) -> Result<Vec<Task>, EngineError> {
     if edits.is_empty() {
@@ -263,12 +293,12 @@ mod tests {
     #[test]
     fn edits_reorder_rename_and_remove() {
         let tasks = vec![t("a", &[]), t("b", &["a"]), t("c", &[])];
-        let out = apply_edits(&tasks, &[TaskEdit { id: "c".into(), title: Some("First".into()), class: None }, TaskEdit { id: "a".into(), title: None, class: None }, TaskEdit { id: "b".into(), title: None, class: None }]).unwrap();
+        let out = apply_edits(&tasks, &[TaskEdit { id: "c".into(), title: Some("First".into()), class: None, assignee: None }, TaskEdit { id: "a".into(), title: None, class: None, assignee: None }, TaskEdit { id: "b".into(), title: None, class: None, assignee: None }]).unwrap();
         assert_eq!(out.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect::<Vec<_>>(), [("c", "First"), ("a", "Title a"), ("b", "Title b")]);
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "b".into(), title: None, class: None }]).unwrap_err().to_string().contains("depends on 'a', which was removed"));
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "zz".into(), title: None, class: None }]).is_err());
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "b".into(), title: None, class: None, assignee: None }]).unwrap_err().to_string().contains("depends on 'a', which was removed"));
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "zz".into(), title: None, class: None, assignee: None }]).is_err());
         assert!(apply_edits(&tasks, &[]).is_err());
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: Some(" ".into()), class: None }]).is_err());
-        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: None, class: None }, TaskEdit { id: "a".into(), title: None, class: None }]).is_err());
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: Some(" ".into()), class: None, assignee: None }]).is_err());
+        assert!(apply_edits(&tasks, &[TaskEdit { id: "a".into(), title: None, class: None, assignee: None }, TaskEdit { id: "a".into(), title: None, class: None, assignee: None }]).is_err());
     }
 }
