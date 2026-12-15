@@ -708,6 +708,19 @@ Result: `{"reply": string, "status": "ok" | "failed" | "cancelled" | "handled"}`
 `handled` = the utterance answered an approval card; `reply` is empty then. On `/live`
 the call shows as the tool `think` (voice.md section 2).
 
+## 24a. Voice-only function `hand_off` (v0.0.3, `factory.md` section 4)
+
+Not in the tool registry: text turns and MCP never see it. Declared to the live model in `live` and `auto` whatever
+`voice.toolGroups` holds; not in `routed`.
+
+```
+name: hand_off
+description: Hand work the owner asks for to the daemon: it asks what is missing, one question at a time, and makes the ticket.
+parameters: {words: string (required): the owner's exact words, in his language; also his answer to a question it asked}
+```
+Result: `{"status": "question" | "made" | "dropped" | "not_done", "say"?: string, "key"?: string, "output"?: string}`
+(`factory.md` section 4.3). The words are checked against the owner's own speech and only his transcript is kept (section 4.4).
+
 ## 25. Coding agents (group `coders`; S35, S37)
 
 KAgent starts Claude Code, Antigravity or OpenCode (Codex from S36) as a child process for one
