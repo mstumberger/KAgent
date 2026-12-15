@@ -1,4 +1,4 @@
-# KAgent's own window on Tauri 2 (docs/specs/shell.md section 10.11). A workspace of its own, like `app/`: Tauri needs the
+# KAgent's own window on Tauri 2 (docs/specs/shell.md section 10.11). A workspace of its own: Tauri needs the
 # WebKitGTK and GTK development headers, which the daemon's `cargo build --workspace` must not.
 [workspace]
 

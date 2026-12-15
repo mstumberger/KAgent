@@ -1,5 +1,0 @@
-{
-  "identifier": "default",
-  "windows": ["main", "overlay"],
-  "permissions": ["core:default", "global-shortcut:default"]
-}

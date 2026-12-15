@@ -71,7 +71,7 @@ Optional steps, which you run yourself because KAgent never runs `sudo`:
 | A small always-on-top window | `scripts/kagent-overlay.sh` |
 | Use KAgent from Claude Code | `claude mcp add kagent -- /path/to/kagentd mcp` |
 
-The Tauri shell in `app/` is written but needs GTK and WebKit development packages; see `app/README.md`.
+KAgent's own window (a Tauri program, `window/`, needs the GTK and WebKit development packages) is optional and not the default: see `docs/WINDOW.md`.
 
 ## Screenshots
 

@@ -43,7 +43,7 @@ here.
 | Rust | 1.94 stable at `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin` (not on PATH: every shell command starts with `export PATH=$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH`) |
 | Node | v24 + pnpm (on PATH) |
 | Crates | `kagent-core`, `kagent-providers`, `kagent-priv`, `kagentd` (supersedes the 5-crate list in PLAN.md 3; voice, watchers, net live as modules in `kagentd`) |
-| UI | `web/` React + Vite + TS (no UI framework, plain CSS modules); `app/` Tauri 2 shell later (S11) |
+| UI | `web/` React + Vite + TS (no UI framework, plain CSS modules); KAgent's own window `window/` (Tauri 2, T1 to T4; the old `app/` shell is removed) |
 | Root | `kagent-priv` helper binary, root-owned, the **only** command in a sudoers drop-in; daemon calls `sudo -n /usr/local/libexec/kagent-priv` with a JSON op on stdin. No `sudo bash`, no generic tee |
 | Undo | change journal only (ext4, no snapshots) |
 | Secrets | phase 1: `providers.json` mode 0600; S9 moves keys to Secret Service |
