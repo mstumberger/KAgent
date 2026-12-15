@@ -7,7 +7,7 @@ use super::doors::{doors, scope, Doors, LOCAL, REMOTE};
 use crate::tickets::{By, Create};
 
 fn create(d: &Doors, project: Option<&str>, title: &str) -> String {
-    let c = Create { project: project.map(String::from), title: title.into(), description: String::new(), state: None, priority: None, labels: Vec::new(), parent: None, links: Vec::new(), assignee: None, done_when: Vec::new() };
+    let c = Create { project: project.map(String::from), title: title.into(), description: String::new(), state: None, priority: None, labels: Vec::new(), parent: None, links: Vec::new(), assignee: None, done_when: Vec::new(), kind: None };
     d.tickets.create(c, By::Owner).unwrap().key
 }
 

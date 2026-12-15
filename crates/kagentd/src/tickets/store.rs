@@ -94,6 +94,7 @@ impl Tickets {
                 Some(mut file) => {
                     for t in &mut file.tickets {
                         t.project = file.project.clone();
+                        t.refresh_ready();
                     }
                     files.push(file);
                 }
@@ -118,6 +119,7 @@ impl Tickets {
             .map_err(|_| TicketError::Failed(format!("the tickets file of {} is damaged: {}", project_name(project), path.display())))?;
         for t in &mut file.tickets {
             t.project = file.project.clone();
+            t.refresh_ready();
         }
         Ok(Some(file))
     }
