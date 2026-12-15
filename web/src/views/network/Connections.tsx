@@ -3,6 +3,7 @@
 // fixed-row window: up to 5000 rows, about 60 nodes.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api";
+import Select from "../../settings/Select";
 import { bytes } from "./format";
 import { read, type Conns, type Device } from "./api";
 import type { RouterState } from "./Cards";
@@ -117,15 +118,15 @@ export default function Connections({ devices, state }: { devices: Device[]; sta
       <h3>Live connections</h3>
       <p className="hint">One read of the router's connection table, only when you press the button. Programs are named for this PC only.</p>
       <div className="net-bar">
-        <label className="net-pick">
-          Device
-          <select value={device} onChange={(e) => { setDevice(e.target.value); setPhase({ kind: "idle" }); }} aria-label="Device">
+        <div className="net-pick">
+          <span>Device</span>
+          <Select value={device} onChange={(e) => { setDevice(e.target.value); setPhase({ kind: "idle" }); }} aria-label="Device">
             <option value="">All devices</option>
             {devices.map((d) => (
               <option key={d.mac + d.ip} value={d.ip}>{d.hostname ? `${d.hostname} (${d.ip})` : d.ip}</option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </div>
         <button className="primary" disabled={down || phase.kind === "busy"} onClick={() => void go()}>
           {phase.kind === "busy" ? "Reading..." : "Read connections"}
         </button>
