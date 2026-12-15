@@ -177,7 +177,7 @@ mod tests {
             let text = to_yaml(&d).unwrap();
             assert_eq!(Definition::parse(&text, &d.name, &known).unwrap(), d, "{}:\n{text}", d.name);
         }
-        assert_eq!(shipped::all(&known).len(), 5);
+        assert_eq!(shipped::all(&known).len(), 6);
     }
 
     #[test]

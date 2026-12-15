@@ -50,6 +50,8 @@ pub struct Rig {
     pub dir: tempfile::TempDir,
     pub agent: Arc<Agent>,
     pub model: Arc<Counting>,
+    pub coders: Arc<Coders>,
+    pub events: tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>,
     pub settings: Arc<RwLock<Settings>>,
     pub tickets: Arc<Tickets>,
     pub desk: Arc<Desk>,
@@ -88,10 +90,10 @@ pub async fn rig_with(answer: &str) -> Rig {
     let coders = Coders::new(settings.clone(), dir.path().join("config"), dir.path().join("data"), Arc::new(|t: &str| t.replace("SECRET123", "[redacted]")));
     coders.register(Arc::new(Fake::claude()));
     coders.attach(&agent);
-    let tickets = Tickets::new(dir.path().join("data/tickets"), events);
+    let tickets = Tickets::new(dir.path().join("data/tickets"), events.clone());
     let desk = Desk::new(tickets.clone(), agent.clone(), settings.clone(), dir.path().join("data/desk"));
     let project = std::fs::canonicalize(dir.path().join("project")).unwrap();
-    let rig = Rig { dir, agent, model, settings, tickets, desk, project };
+    let rig = Rig { dir, agent, model, coders, events, settings, tickets, desk, project };
     rig.plan_says("## Plan\n1. Add `tests/parser.rs`.\n2. Run cargo test parser.");
     rig
 }

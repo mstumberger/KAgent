@@ -7,7 +7,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use serde::Deserialize;
+use serde_json::Value;
 
+use super::go::Caller;
 use super::{Desk, DeskError, Trigger};
 use crate::server::{ApiResult, HttpError};
 use crate::AppState;
@@ -39,4 +42,42 @@ pub async fn get(State(st): State<Arc<AppState>>, Path(key): Path<String>) -> Ap
 /// `POST /api/tickets/:key/desk/plan`.
 pub async fn post_plan(State(st): State<Arc<AppState>>, Path(key): Path<String>) -> ApiResult<Response> {
     Ok(Json(plan(&st.desk, &key).await?).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GoBody {
+    plan_hash: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangesBody {
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+fn shape(what: &str, e: serde_json::Error) -> HttpError {
+    HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("{what}: {e}"))
+}
+
+/// `POST /api/tickets/:key/desk/go {planHash}`: the owner's click in the window. Only the owner's token reaches this handler (the door).
+pub async fn post_go(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: GoBody = serde_json::from_value(body).map_err(|e| shape("expected {planHash}", e))?;
+    Ok(Json(st.desk.go(&key, &b.plan_hash, Caller::OwnerWindow).await?).into_response())
+}
+
+/// `POST /api/tickets/:key/desk/changes {text}`.
+pub async fn post_changes(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: ChangesBody = serde_json::from_value(body).map_err(|e| shape("expected {text}", e))?;
+    Ok(Json(st.desk.changes(&key, &b.text).await?).into_response())
+}
+
+/// `POST /api/tickets/:key/desk/drop {}`.
+pub async fn post_drop(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
+    Ok(Json(st.desk.drop_ticket(&key).await?).into_response())
 }

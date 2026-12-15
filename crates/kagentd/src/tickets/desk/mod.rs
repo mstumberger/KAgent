@@ -1,8 +1,9 @@
 //! The desk (factory flow part 4, factory.md section 5): a ready ticket of kind `project` or `self` is planned by Claude Code as a
 //! `claude-plan` coder run on the owner's subscription, the plan comes back to the ticket (never as a turn of a chat model), and the
-//! owner's go starts the build. `plan.rs` makes the plan, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
+//! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
 
 pub mod brief;
+pub mod go;
 pub mod http;
 mod plan;
 pub mod settings;
@@ -10,6 +11,8 @@ pub mod store;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tests_go;
 
 use std::sync::{Arc, RwLock, Weak};
 
@@ -75,6 +78,8 @@ pub struct Desk {
     pub(super) files: store::Files,
     /// Every start, end and go of the desk, one at a time: two starts for one ticket are one run.
     pub(super) lock: tokio::sync::Mutex<()>,
+    /// The workflow engine the owner's go starts the build in (`go.rs`).
+    pub(super) engine: std::sync::OnceLock<Arc<kagent_core::workflow::Engine>>,
     me: Weak<Desk>,
     #[cfg(test)]
     pub(crate) day: std::sync::Mutex<Option<chrono::NaiveDate>>,
@@ -129,7 +134,7 @@ pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
 
 impl Desk {
     pub fn new(tickets: Arc<Tickets>, agent: Arc<Agent>, settings: Arc<RwLock<Settings>>, dir: std::path::PathBuf) -> Arc<Self> {
-        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
+        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
         tickets.attach_desk(&desk);
         desk
     }

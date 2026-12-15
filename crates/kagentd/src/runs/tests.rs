@@ -45,14 +45,14 @@ fn the_catalog_has_the_shipped_workflows_the_valid_files_and_the_reasons_for_the
     std::fs::write(dir.path().join("notes.txt"), "not a workflow").unwrap();
     let (defs, invalid) = catalog(dir.path(), &known);
     let names: Vec<(&str, bool)> = defs.iter().map(|(d, s)| (d.name.as_str(), *s)).collect();
-    assert_eq!(names, [("plan-implement-review", true), ("implement-review", true), ("implement-review-coder", true), ("plan-only", true), ("review-only", true), ("coded-ok", false), ("mine", false)]);
+    assert_eq!(names, [("plan-implement-review", true), ("implement-review", true), ("implement-review-coder", true), ("implement-review-ticket", true), ("plan-only", true), ("review-only", true), ("coded-ok", false), ("mine", false)]);
     let why = |f: &str| invalid.iter().find(|i| i.file == f).map(|i| i.reason.clone()).unwrap_or_default();
     assert!(why("plan-only.yaml").contains("a shipped workflow has this name"));
     assert!(why("coded.yaml").contains("no coding agent profile 'codex-edit'"), "the test's known profiles: {}", why("coded.yaml"));
     assert!(why("broken.yaml").starts_with("line 2:") || why("broken.yaml").contains("not closed"), "{}", why("broken.yaml"));
     assert_eq!(invalid.len(), 3, "a file that is not .yaml is not read");
     let none = catalog(&dir.path().join("missing"), &known);
-    assert_eq!(none.0.len(), 5, "a folder that does not exist has only the shipped ones");
+    assert_eq!(none.0.len(), 6, "a folder that does not exist has only the shipped ones");
 }
 
 pub(super) async fn engine() -> (Arc<kagent_core::workflow::Engine>, tempfile::TempDir) {
