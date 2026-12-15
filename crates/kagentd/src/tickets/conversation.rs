@@ -10,7 +10,7 @@ use std::sync::Weak;
 pub trait Conversation: Send + Sync {
     /// The folder of the session, if it has one.
     async fn project(&self, session: &str) -> Option<String>;
-    /// The stored messages, oldest first; `None` when they cannot be read.
+    /// The stored messages, oldest first, without those of an import; `None` when they cannot be read.
     async fn messages(&self, session: &str) -> Option<Vec<Message>>;
 }
 
@@ -23,6 +23,10 @@ impl Conversation for OfAgent {
     }
 
     async fn messages(&self, session: &str) -> Option<Vec<Message>> {
-        self.0.upgrade()?.messages(session).await.ok()
+        let agent = self.0.upgrade()?;
+        let messages = agent.messages(session).await.ok()?;
+        // The messages of an import were written with another tool (import.md section 3): never the owner's words here.
+        let import = agent.store().meta(session).await.ok()?.imported.map_or(0, |i| i.messages);
+        Some(messages.into_iter().skip(import).collect())
     }
 }

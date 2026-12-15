@@ -100,6 +100,8 @@ voice, at most one question per turn and four per ticket) is part 2.
   a message of the OWNER in this conversation (voice, text or Telegram, not a note or a worker's message) and stores it VERBATIM as a note
   `by: owner`; an answer that is not found, or a conversation the daemon cannot read, refuses the call. A model cannot put words in the
   owner's mouth, and the fields (`doneWhen`, `project`) are still sent by the model.
+- Only the owner's own messages count as his words: a captured page, a quoted history and the messages of an import never do (the check
+  of `workflows.md` section 25.5). The redactor runs before a line is shortened, so a secret at the cut is taken out whole.
 
 ### 3.6 Decisions
 
