@@ -458,7 +458,7 @@ async def main():
             await page.shot(f"widget-{theme}")
             await page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
             await page.until("!!document.querySelector('.sheet')", "the sessions sheet")
-            results[f"{t}: the sheet Sessions has New session, the search, the switch, the list and the eleven views"] = await page.js("(() => { const d = document.querySelector('.sheet'); return d.getAttribute('aria-label') === 'Sessions' && !!d.querySelector('.sb-new') && !!d.querySelector('input[type=search]') && d.querySelectorAll('.sb-switch button').length === 2 && d.querySelectorAll('.sb-item').length >= 6 && d.querySelectorAll('.sb-nav-item').length === 10; })()")
+            results[f"{t}: the sheet Sessions has New session, the search, the switch, the list and the eleven views"] = await page.js("(() => { const d = document.querySelector('.sheet'); return d.getAttribute('aria-label') === 'Sessions' && !!d.querySelector('.sb-new') && !!d.querySelector('input[type=search]') && d.querySelectorAll('.sb-switch button').length === 2 && d.querySelectorAll('.sb-item').length >= 6 && d.querySelectorAll('.sb-nav-item').length === 11; })()")
             await asyncio.sleep(0.3)
             await page.shot(f"widget-sheet-{theme}")
             await open_menu("Why is the fan loud")

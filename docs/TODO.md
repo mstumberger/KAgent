@@ -398,7 +398,11 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 - [x] N3 Live data, read routes and read-only tools (group `network`).
   Built: a bounded connection read (5000 rows, 20 s), interface rates, this PC's programs from `/proc`, `GET /api/netguard...`, four
   read-only tools. Not verified: a full connection table on the real router (time, field names); `network` is not in the default groups.
-- [ ] N4 The Network view, read-only; the router form to Settings -> Network.
+- [x] N4 The Network view, read-only; the router form to Settings -> Network.
+  Built: view `network` (Status, Threats, Devices, Live connections on demand, Interfaces, Blocks, Lists, Top traffic), three router states
+  told apart (not set up, unreachable, reachable), fixed-row window for 5000 rows, refresh only while shown, `ui show network`, the router
+  form in Settings -> Network with a write-only password, old Security links redirect. Not verified: against the real router (the owner's is
+  unreachable now: only that state was seen, on a mock); no vendor, traffic now, quarantine or "ended today" (the N3 routes carry none).
 - [ ] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
 - [ ] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
 - [ ] N7 Voice actions with KAgent's read-back.

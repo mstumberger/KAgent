@@ -4132,6 +4132,18 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-15 - The network guard, N4: the Network view (`specs/ui-settings.md` section 23; against a mock only)
+
+- `web/src/views/Network.tsx` and `views/network/` (api, Cards, Connections, routerApi, format, network.css); `settings/sections/Network.tsx`;
+  `ui.rs` VIEWS and SECTIONS; `router/route.ts` (old addresses of the form).
+- **Decisions**: the view reads `GET /api/net` once (and on "Check again") to tell not set up from unreachable, then the N3 routes every 15 s
+  while mounted and not hidden (`window.setInterval`, so the idle page stops it); with no router nothing else is requested. Threats come from
+  `GET /api/alerts` (rules `guard-`, `flow-`, `router-`, `lan-`, 7 days). Connections are read only on the button (the spec's 10 s refresh
+  is a tick, off by default). A fixed-row window (30 px rows, 22 nodes for 5000 rows). The old "Top traffic" of Security moved to Network.
+  Security keeps tripwires and a pointer. The blocking switch and caps in Settings -> Network wait for N6 (confirm sheet).
+  `test-sidebar-web.py` lists eleven views now.
+- **Not verified**: the real router (unreachable at build time); real connection tables; the page in the owner's window.
+
 ### 2026-12-15 - The network guard, N2 and N3 (`specs/network-guard.md` sections 9 to 12; against a fake router only)
 
 - **N2**: `net/guard/rules.rs` (the pure rules), `dnsnames.rs` (the router's DNS cache: A and AAAA only, names cleaned, whole-label match
