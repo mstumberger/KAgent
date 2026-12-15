@@ -149,3 +149,28 @@ fn the_host_is_found_in_the_local_bin_of_the_owner() {
     std::fs::write(home.path().join(".local/bin").join(BINARY), "").unwrap();
     assert_eq!(super::super::tauri_host::find(None, |_| None, Some(home.path())), Some(home.path().join(".local/bin").join(BINARY)));
 }
+
+/// Two quick switches are one after the other: the second reads the layout the window has AFTER the first (else it takes a change for none
+/// and the window resizes in the open).
+#[tokio::test]
+async fn two_switches_never_run_at_the_same_time() {
+    let d = tempfile::tempdir().unwrap();
+    let w = Arc::new(AppWindows::new(d.path(), 7878));
+    let inside = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let worst = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let mut tasks = Vec::new();
+    for _ in 0..6 {
+        let (w, inside, worst) = (w.clone(), inside.clone(), worst.clone());
+        tasks.push(tokio::spawn(async move {
+            let _g = w.switching().await;
+            let n = inside.fetch_add(1, Ordering::SeqCst) + 1;
+            worst.fetch_max(n, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            inside.fetch_sub(1, Ordering::SeqCst);
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap();
+    }
+    assert_eq!(worst.load(Ordering::SeqCst), 1);
+}

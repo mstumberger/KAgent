@@ -304,6 +304,7 @@ pub async fn set_window(st: &AppState, mode: Mode) {
 
 /// `set_window` with more in the address of a window that is started (`appwin::set_mode_with`).
 pub async fn set_window_with(st: &AppState, mode: Mode, extra: Option<&str>) {
+    let _one_at_a_time = st.windows.switching().await;
     if let Err(e) = st.windows.set_mode_with(mode, extra).await {
         tracing::warn!("window: {e}");
         return;
@@ -318,7 +319,10 @@ pub async fn set_window_with(st: &AppState, mode: Mode, extra: Option<&str>) {
 async fn run_action(st: &Arc<AppState>, a: Action) {
     let voice = st.ui.voice();
     match a {
-        Action::Toggle => match st.windows.toggle().await {
+        Action::Toggle => match {
+            let _one_at_a_time = st.windows.switching().await;
+            st.windows.toggle().await
+        } {
             Ok(m) if m != Mode::Hidden => {
                 st.ui.command("layout", layout(m));
                 st.windows.spawn_show();

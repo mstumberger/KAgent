@@ -75,13 +75,14 @@ export default function App() {
       .catch(() => {})
       .then(() => {
         applyLayout(mode);
-        postReady();
+        postReady(mode);
       });
   };
   useEffect(() => {
     const onLayout = (e: Event) => {
-      applyLayout(String((e as CustomEvent).detail));
-      postReady();
+      const layout = String((e as CustomEvent).detail);
+      applyLayout(layout);
+      postReady(layout);
     };
     window.addEventListener("kagent-layout", onLayout);
     // On load only: a widget layout opened in a big window (restart) becomes the full

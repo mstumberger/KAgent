@@ -63,7 +63,12 @@ impl AppWindows {
 
     /// `POST /api/ui/ready`: the page painted. Returns whether a window was held (nothing else changes).
     pub fn page_ready(&self) -> bool {
-        let held = self.gate.lock().unwrap().ready();
+        self.page_ready_layout(None)
+    }
+
+    /// `page_ready`, with the layout the page painted (shell.md section 10.14): a ready of another layout than the one waited for does nothing.
+    pub fn page_ready_layout(&self, layout: Option<super::Mode>) -> bool {
+        let held = self.gate.lock().unwrap().ready_layout(layout);
         self.gate_wake.notify_one();
         held
     }
