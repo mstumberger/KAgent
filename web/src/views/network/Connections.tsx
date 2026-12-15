@@ -1,0 +1,155 @@
+// The live connections of a device (network-guard.md section 14). One read of the router's table per press of "Read connections", never on
+// its own; "Refresh every 10 s" is the owner's tick, off by default, and stops with the view and with an idle page. The rows are drawn by a
+// fixed-row window: up to 5000 rows, about 60 nodes.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../../api";
+import { bytes } from "./format";
+import { read, type Conns, type Device } from "./api";
+import type { RouterState } from "./Cards";
+
+export const ROW_H = 30;
+const VIEW_H = 360;
+const OVERSCAN = 10;
+
+type Phase = { kind: "idle" } | { kind: "busy" } | { kind: "error"; text: string } | { kind: "done"; data: Conns; at: number };
+
+/** The first and one past the last row to draw for a scroll position. */
+export function windowOf(scrollTop: number, viewH: number, count: number): [number, number] {
+  const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
+  const last = Math.min(count, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN);
+  return [first, Math.max(first, last)];
+}
+
+function Table({ data }: { data: Conns }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState<[number, number]>(() => windowOf(0, VIEW_H, data.rows.length));
+  const frame = useRef(0);
+  const update = useCallback(() => {
+    frame.current = 0;
+    const el = box.current;
+    if (el) setRange(windowOf(el.scrollTop, el.clientHeight || VIEW_H, data.rows.length));
+  }, [data.rows.length]);
+  useEffect(() => {
+    update();
+    return () => {
+      if (frame.current) cancelAnimationFrame(frame.current);
+    };
+  }, [update]);
+  const [first, last] = range;
+  return (
+    <div className="cn-table" role="table" aria-label="Live connections" aria-rowcount={data.rows.length + 1}>
+      <div className="cn-row cn-head" role="row">
+        <span role="columnheader">From</span>
+        <span role="columnheader">To</span>
+        <span role="columnheader" className="cn-sm">Name</span>
+        <span role="columnheader" className="cn-sm">Proto</span>
+        <span role="columnheader">State</span>
+        <span role="columnheader">Bytes</span>
+        <span role="columnheader" className="cn-sm">Program</span>
+      </div>
+      <div
+        className="cn-scroll"
+        ref={box}
+        style={{ height: Math.min(VIEW_H, Math.max(ROW_H, data.rows.length * ROW_H)) }}
+        onScroll={() => {
+          if (!frame.current) frame.current = requestAnimationFrame(update);
+        }}
+        tabIndex={0}
+        aria-label="Connection rows"
+      >
+        <div style={{ height: first * ROW_H }} aria-hidden="true" />
+        {data.rows.slice(first, last).map((c, i) => (
+          <div className="cn-row" role="row" aria-rowindex={first + i + 2} key={first + i}>
+            <span role="cell" title={`${c.src}:${c.sport}`}>{c.src}:{c.sport}</span>
+            <span role="cell" title={`${c.dst}:${c.dport}`}>{c.dst}:{c.dport}</span>
+            <span role="cell" className="cn-sm" title={c.name}>{c.name}</span>
+            <span role="cell" className="cn-sm">{c.proto}</span>
+            <span role="cell">{c.state}</span>
+            <span role="cell">{bytes(c.origBytes + c.replBytes)}</span>
+            <span role="cell" className="cn-sm" title={c.process ? `pid ${c.process.pid}` : undefined}>{c.process ? c.process.name : ""}</span>
+          </div>
+        ))}
+        <div style={{ height: Math.max(0, data.rows.length - last) * ROW_H }} aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
+export default function Connections({ devices, state }: { devices: Device[]; state: RouterState }) {
+  const [device, setDevice] = useState("");
+  const [auto, setAuto] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const alive = useRef(true);
+  const busy = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const go = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPhase((p) => (p.kind === "done" ? p : { kind: "busy" }));
+    try {
+      const data = await read.connections(device);
+      if (alive.current) setPhase({ kind: "done", data, at: Date.now() });
+    } catch (e) {
+      if (alive.current) setPhase({ kind: "error", text: e instanceof ApiError ? e.message : String(e) });
+    } finally {
+      busy.current = false;
+    }
+  }, [device]);
+
+  // The owner's tick: every 10 s, only while the page is shown. The interval is window.setInterval, which the idle page stops.
+  useEffect(() => {
+    if (!auto) return;
+    const t = window.setInterval(() => {
+      if (!document.hidden) void go();
+    }, 10_000);
+    return () => window.clearInterval(t);
+  }, [auto, go]);
+
+  const down = state !== "up";
+  return (
+    <section className="card net-card" data-card="connections">
+      <h3>Live connections</h3>
+      <p className="hint">One read of the router's connection table, only when you press the button. Programs are named for this PC only.</p>
+      <div className="net-bar">
+        <label className="net-pick">
+          Device
+          <select value={device} onChange={(e) => { setDevice(e.target.value); setPhase({ kind: "idle" }); }} aria-label="Device">
+            <option value="">All devices</option>
+            {devices.map((d) => (
+              <option key={d.mac + d.ip} value={d.ip}>{d.hostname ? `${d.hostname} (${d.ip})` : d.ip}</option>
+            ))}
+          </select>
+        </label>
+        <button className="primary" disabled={down || phase.kind === "busy"} onClick={() => void go()}>
+          {phase.kind === "busy" ? "Reading..." : "Read connections"}
+        </button>
+        <label className="inline net-auto">
+          <input type="checkbox" checked={auto} disabled={down} onChange={(e) => setAuto(e.target.checked)} /> Refresh every 10 s
+        </label>
+      </div>
+      {down && <p className="net-state warn" data-state={state === "unset" ? "not-set-up" : state === "down" ? "unreachable" : "loading"}>{state === "unset" ? "The router is not set up, so no connection can be read. Set it up in Settings, Network." : state === "down" ? "The router does not answer, so no connection can be read now." : "Reading the router's state..."}</p>}
+      {phase.kind === "error" && <p className="net-state bad" role="alert" data-state="error">{phase.text}</p>}
+      {phase.kind === "done" && (
+        <>
+          {phase.data.cut && (
+            <p className="net-state warn" data-state="cut">
+              The router's table was cut: showing {phase.data.rows.length.toLocaleString()} of {phase.data.total.toLocaleString()} connections. Pick one device to see the rest of its connections.
+            </p>
+          )}
+          {phase.data.unreadable > 0 && <p className="net-state warn">{phase.data.unreadable} entries of the table could not be read.</p>}
+          {phase.data.rows.length === 0 ? <p className="hint" data-state="none">No connection matches{device ? " this device" : ""}.</p> : <Table data={phase.data} />}
+          <p className="hint net-foot">
+            {phase.data.rows.length.toLocaleString()} rows read {new Date(phase.at).toLocaleTimeString()}.
+            {phase.data.processNote ? ` ${phase.data.processNote}.` : ""}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
