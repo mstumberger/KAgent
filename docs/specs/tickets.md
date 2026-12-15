@@ -255,3 +255,14 @@ should make himself. (4) Marks on closed tickets are not made, and an existing m
 
 Tests: section 8, plus `tests_related.rs`, `tests_align.rs` (an old-format file reads, marks coalesce, a closed ticket is not marked, the
 tool cannot resolve) and the scenarios S-tickets-I5 and S-tickets-I6 in `scenarios.md`.
+
+## 13. Kind, ready and the conversation (factory flow part 1, `factory.md` section 3)
+
+A ticket has the optional fields `kind` (`note`, `project`, `machine`, `self`; absent = a legacy ticket, never refused), `ready` (computed by
+the store, never input) and `context` (the piece of the conversation the daemon attached, untrusted data, with `untrusted: true`); the JSON
+of section 2 reads unchanged without them. `POST` and `PUT` take `kind` (the owner's); `ready` and `context` are refused (400). A create of a
+kind other than `note` that is not ready is refused with 400 `not_ready` and nothing is stored; moving such a ticket to `todo`, `in_progress` or
+`in_review` while not ready is refused the same way. The tool `tickets add` takes `kind`, `project` (a name of the registry) and `answers`
+(the owner's own words, checked against the conversation and kept as notes `by: owner`); `update` takes `answers`; a refusal lists one question
+per missing item (section 5 above is amended: `project` in the input is now a name, and it is still not accepted on `update`).
+
