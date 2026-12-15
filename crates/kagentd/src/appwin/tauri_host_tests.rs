@@ -127,3 +127,16 @@ async fn a_running_host_is_told_the_mode_shown_when_ready_and_quit_on_close() {
     assert_eq!(cmds, ["open", "mode", "show", "hide", "quit"], "{got:?}");
     assert_eq!(got[1]["mode"], "full");
 }
+
+#[test]
+fn the_profile_folder_is_private_to_the_owner_new_or_old() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let d = tempfile::tempdir().unwrap();
+    let p = profile(d.path());
+    ensure_profile(&p).unwrap();
+    assert_eq!(mode(&p), 0o700, "a new profile folder");
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ensure_profile(&p).unwrap();
+    assert_eq!(mode(&p), 0o700, "an old one made with the default mode is tightened");
+}

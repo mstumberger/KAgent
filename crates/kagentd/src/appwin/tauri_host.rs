@@ -51,6 +51,13 @@ pub fn profile(data: &Path) -> PathBuf {
     data.join("window-profile")
 }
 
+/// Make the profile folder, readable by the owner only (its local storage holds the token). An existing folder is tightened too.
+pub fn ensure_profile(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
 /// The command line: the program and nothing else, in a scope of its own under systemd.
 pub fn command_line(bin: &Path, under_systemd: bool, systemd_run: Option<&Path>) -> Vec<String> {
     scope::in_own_scope(vec![bin.display().to_string()], under_systemd, systemd_run)
@@ -118,7 +125,9 @@ impl AppWindows {
     /// and shown when the page is ready (the gate of `ready.rs`, its timeout counting from now).
     pub(super) async fn launch_tauri(&self, bin: &Path, mode: Mode, query: &str, hash: &str, under_systemd: bool, systemd_run: Option<&Path>) -> Result<(), String> {
         let data_dir = profile(&self.data);
-        let _ = std::fs::create_dir_all(&data_dir);
+        if let Err(e) = ensure_profile(&data_dir) {
+            tracing::warn!("window: the host's profile folder is not private: {e}");
+        }
         let saved = self.saved();
         let url = window_url(self.port, query, &self.tickets.issue(std::time::Instant::now()), hash);
         let first = open_line(&url, mode, launch_place(mode, saved.compact, saved.full), &data_dir);

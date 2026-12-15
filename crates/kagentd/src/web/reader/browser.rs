@@ -113,7 +113,7 @@ mod tests {
         let profile = profile_dir(data);
         assert_eq!(profile, data.join("reader-profile"));
         assert_ne!(profile, data.join("browser-profile"), "not the browser tool's");
-        for owner in ["BraveSoftware", ".config/google-chrome", ".config/chromium", "chrome-profile", "app-profile"] {
+        for owner in ["BraveSoftware", ".config/google-chrome", ".config/chromium", "chrome-profile", "app-profile", "window-profile"] {
             assert!(!profile.to_string_lossy().contains(owner), "{owner}");
         }
         let headless = args(&profile, true, None);

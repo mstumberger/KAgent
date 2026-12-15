@@ -6,11 +6,14 @@ use super::safe::{Entry, Root};
 use super::*;
 
 /// The window's and the reader's browser profiles (never `browser-profile`, the agent's browser with the owner's logins).
-const PROFILES: [&str; 3] = ["app-profile", "widget-profile", "reader-profile"];
+const PROFILES: [&str; 4] = ["app-profile", "widget-profile", "reader-profile", "window-profile"];
+/// Profiles that are not Chromium's: `window-profile` is the Tauri host's WebKit data (token in its local storage). Its cache
+/// folder names are not known with certainty, so nothing of it is trimmed and it is not measured as a Chromium cache.
+const NOT_TRIMMED: [&str; 1] = ["window-profile"];
 /// Cache folders inside a profile (a cache is rebuilt; nothing else of a profile is touched).
 const CACHE_DIRS: [&str; 7] = ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnCache", "Service Worker/CacheStorage"];
 /// Folders the temp-file rule does not enter.
-const TMP_SKIP: [&str; 7] = ["models", "app-profile", "widget-profile", "widget-profile.retired", "reader-profile", "browser-profile", "worktrees"];
+const TMP_SKIP: [&str; 8] = ["models", "app-profile", "widget-profile", "widget-profile.retired", "reader-profile", "window-profile", "browser-profile", "worktrees"];
 
 pub(super) struct Rule<'a> {
     pub store: &'a str,
@@ -125,7 +128,7 @@ pub(super) fn trim_all(root: &Root, caps: &Caps, now: i64, report: &mut Report) 
 
 fn caches(root: &Root, caps: &Caps, now: i64, report: &mut Report) {
     let cap = u64::from(caps.cache_max_mb) * MB;
-    for profile in PROFILES {
+    for profile in PROFILES.into_iter().filter(|p| !NOT_TRIMMED.contains(p)) {
         let files: Vec<Entry> = cache_dirs(root, profile).iter().flat_map(|d| root.files(d, 6)).collect();
         let total: u64 = files.iter().map(|e| e.len).sum();
         if total <= cap {
@@ -159,7 +162,7 @@ pub(super) fn measure(root: &Root, caps: &Caps) -> Vec<StoreInfo> {
     ];
     let images: u64 = sessions_images(root).iter().map(|e| e.len).sum();
     v.push(StoreInfo { id: "session-images", path: format!("{}/sessions/*.images", root.path().display()), bytes: images, cap: None, over: false, trims: "images of 64 KB or more older than imageDays", never: "the conversation, its artifacts" });
-    let caches: u64 = PROFILES.iter().flat_map(|p| cache_dirs(root, p)).map(|d| dir_bytes(root, &d, 6)).sum();
+    let caches: u64 = PROFILES.iter().filter(|p| !NOT_TRIMMED.contains(p)).flat_map(|p| cache_dirs(root, p)).map(|d| dir_bytes(root, &d, 6)).sum();
     v.push(StoreInfo { id: "browser-caches", path: format!("{}/*-profile caches", root.path().display()), bytes: caches, cap: Some(u64::from(caps.cache_max_mb) * MB), over: caches > u64::from(caps.cache_max_mb) * MB, trims: "the cache folders of the window's profiles, over the cap, when not in use", never: "cookies, settings, browser-profile" });
     let wal: u64 = wal_files(root.path()).iter().map(|(_, n)| n).sum();
     v.push(StoreInfo { id: "database-logs", path: format!("{}/*.sqlite-wal", root.path().display()), bytes: wal, cap: Some(WAL_MAX), over: wal_files(root.path()).iter().any(|(_, n)| *n > WAL_MAX), trims: "folded into the database (no row removed)", never: "the databases" });
