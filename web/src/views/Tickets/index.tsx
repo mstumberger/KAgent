@@ -1,12 +1,13 @@
 // Tickets: a project's list and board (tickets.md section 6). The same list the agent manages with its `tickets` tool.
 // It is read again whenever the daemon says a ticket changed (`ticketChanged`).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, ApiError } from "../../api";
 import { patch, setPlace, useStore } from "../../store";
-import { errorMessage, ticketsApi, type Change, type Listing, type Ticket, type TState } from "./api";
+import { errorMessage, ticketsApi, type Change, type Listing, type NewTicket as NewBody, type Ticket, type TState } from "./api";
 import Board from "./Board";
 import Detail from "./Detail";
 import List from "./List";
+import NewTicket from "./NewTicket";
 import { MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
 import "./tickets.css";
 import Select from "../../settings/Select";
@@ -43,7 +44,8 @@ export default function Tickets() {
   const setSelected = (key: string | null) => setPlace(key);
   const [adding, setAdding] = useState(false);
   const [announce, setAnnounce] = useState("");
-  const newInput = useRef<HTMLInputElement>(null);
+  // A move the daemon refused as not ready: the pane of that ticket opens with its questions (factory.md section 8.4).
+  const [need, setNeed] = useState<{ key: string; state: TState } | null>(null);
 
   // Read again whenever a ticket changed; an answer that arrives after a newer one is dropped.
   useEffect(() => {
@@ -88,9 +90,6 @@ export default function Tickets() {
       window.removeEventListener("keydown", key);
     };
   }, []);
-  useEffect(() => {
-    if (adding) newInput.current?.focus();
-  }, [adding]);
 
   const projects = useMemo(() => {
     const out: { value: string; label: string }[] = [{ value: "", label: "All projects" }, { value: "inbox", label: "Inbox" }];
@@ -121,8 +120,21 @@ export default function Tickets() {
         setAnnounce(`${key} moved to ${STATE_LABEL[state]}`);
         setError("");
       },
-      (e) => setError(errorMessage(e)),
+      (e) => {
+        if (e instanceof ApiError && e.code === "not_ready") {
+          setNeed({ key, state });
+          setSelected(key);
+          setError("");
+          return;
+        }
+        setError(errorMessage(e));
+      },
     );
+  };
+  const make = async (body: NewBody) => {
+    const t = await ticketsApi.create(body);
+    setData((d) => ({ ...d, tickets: [...d.tickets, t] }));
+    setAnnounce(`${t.key} added to ${STATE_LABEL[t.state]}`);
   };
   const add = async (title: string, state: TState) => {
     const t = await ticketsApi.create({ title, state, project: addTarget(filters.project) });
@@ -172,31 +184,7 @@ export default function Tickets() {
           </Select>
           <input type="search" placeholder="Filter tickets" aria-label="Filter tickets" value={filters.text} onChange={(e) => setFilters({ ...filters, text: e.target.value })} />
         </div>
-        {adding && (
-          <form
-            className="tk-new"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const input = newInput.current;
-              const title = input?.value.trim() ?? "";
-              if (!title) return;
-              void add(title, "todo").then(
-                () => {
-                  setAdding(false);
-                  setError("");
-                },
-                (err) => setError(errorMessage(err)),
-              );
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setAdding(false);
-            }}
-          >
-            <input ref={newInput} type="text" aria-label="New ticket title" placeholder={`New ticket in ${projects.find((p) => p.value === filters.project)?.label ?? "Inbox"}`} />
-            <button type="submit" className="primary">Add</button>
-            <button type="button" onClick={() => setAdding(false)}>Cancel</button>
-          </form>
-        )}
+        {adding && <NewTicket projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(false)} />}
         {error && <div className="tk-error" role="alert">{error}</div>}
         {loaded && data.tickets.filter((t) => inProject(t, filters.project)).length === 0 && <div className="tk-none">No tickets yet. Press c to add one.</div>}
         {mode === "board" ? (
@@ -206,7 +194,7 @@ export default function Tickets() {
         )}
         <div className="tk-live" role="status" aria-live="polite">{announce}</div>
       </div>
-      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => setSelected(null)} />}
+      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => { setSelected(null); setNeed(null); }} need={need && need.key === open.key ? need : null} onNeedDone={() => setNeed(null)} />}
     </div>
   );
 }

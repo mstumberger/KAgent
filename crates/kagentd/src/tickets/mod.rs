@@ -28,6 +28,8 @@ mod tests_related;
 #[cfg(test)]
 mod tests_conv;
 #[cfg(test)]
+mod tests_check;
+#[cfg(test)]
 mod tests_interview;
 #[cfg(test)]
 mod tests_kind;

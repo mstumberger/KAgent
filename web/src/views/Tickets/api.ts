@@ -20,6 +20,14 @@ export interface Mark {
   at: string;
 }
 
+/** What the daemon says a ticket still lacks (factory.md section 8.3): the page shows it and decides nothing. */
+export interface Missing {
+  item: "project" | "doneWhen";
+  question: string;
+}
+
+export type Kind = "note" | "project" | "machine" | "self";
+
 export interface Ticket {
   key: string;
   /** The folder of the project, or null for the Inbox. */
@@ -34,9 +42,11 @@ export interface Ticket {
   assignee: string | null;
   doneWhen: string[];
   /** Absent: a legacy ticket (factory.md section 3.1). */
-  kind?: "note" | "project" | "machine" | "self";
+  kind?: Kind;
   /** Computed by the daemon. */
   ready?: boolean;
+  /** Left out by the daemon while nothing is missing. */
+  missing?: Missing[];
   notes: { at: string; by: "owner" | "agent"; text: string }[];
   history: { at: string; by: "owner" | "agent"; what: string }[];
   /** Left out by the daemon while there is none. */
@@ -112,6 +122,7 @@ export type Change = Partial<{
   assignee: string | null;
   doneWhen: string[];
   note: string;
+  kind: Kind;
 }>;
 
 export interface NewTicket extends Change {
@@ -119,8 +130,15 @@ export interface NewTicket extends Change {
   project?: string | null;
 }
 
+/** The daemon's check of a draft (`POST /api/tickets/check`). */
+export interface Check {
+  ready: boolean;
+  missing: Missing[];
+}
+
 export const ticketsApi = {
   list: () => api.get<Listing>("/api/tickets"),
+  check: (body: { kind?: Kind; project?: string | null; doneWhen?: string[] }) => api.post<Check>("/api/tickets/check", body),
   create: (body: NewTicket) => api.post<Ticket>("/api/tickets", body),
   change: (key: string, body: Change) => api.put<Ticket>(`/api/tickets/${encodeURIComponent(key)}`, body),
   align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),

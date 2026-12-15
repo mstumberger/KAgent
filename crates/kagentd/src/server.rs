@@ -302,6 +302,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/checks/approvals/{id}", delete(crate::runs::checks::revoke))
         .route("/checks/sandbox", get(crate::runs::checks::get_sandbox).put(crate::runs::checks::put_sandbox))
         .route("/tickets", get(crate::tickets::http::get).post(crate::tickets::http::post))
+        .route("/tickets/check", post(crate::tickets::http::post_check))
         .route("/tickets/{key}", put(crate::tickets::http::put).delete(crate::tickets::http::delete))
         .route("/tickets/{key}/related", get(crate::tickets::http::related))
         .route("/tickets/{key}/align", post(crate::tickets::http::align))
