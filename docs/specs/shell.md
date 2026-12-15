@@ -592,7 +592,7 @@ owner says so.
 the window and the daemon logs one line ("window: footprint.windowHost is tauri but kagent-window is not installed; the browser opens
 the window"). The choice is made at each start of the window, so a change of the setting applies from the next one.
 
-**The host, `kagent-window`** (`window/`, a cargo workspace of its own like `app/`: the daemon's build never needs the GTK and
+**The host, `kagent-window`** (`window/`, a cargo workspace of its own: the daemon's build never needs the GTK and
 WebKitGTK headers). One frameless window (`decorations: false`, `transparent: true`, `shadow: false`), created invisible, no
 devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the daemon owns the modes, the places and the life of the window.
 
@@ -821,7 +821,7 @@ yet (flicker on his graphics card, three monitors, echo); he switches it on hims
   or on the `PATH`), a link `~/.local/bin/kagent-window`, the entry `~/.local/share/applications/kagent-window.desktop` (it runs
   `scripts/kagent-open.sh`: the daemon opens its window with the host that is set; an entry that started the host itself would have no
   ticket) and the icon `~/.local/share/icons/hicolor/512x512/apps/kagent.png`. No sudo, only the owner's own folders. `--uninstall`
-  removes the link, both entries and the icon, and nothing else. The icons of the project are `assets/icons/`.
+  removes what the script installed (the three menu entries, the icon, the KRunner plugin, the link when it is a link) and nothing else. The icons of the project are `assets/icons/`.
 - **The Plasma widget's Open** asks `POST /api/ui/window {"mode": "full"}` with the bearer header: no token in an address any more.
 - **`app/` is gone**: the stale Tauri shell that put the token in an address. Its icons moved to `assets/icons/`.
 - **Tests.** `appwin/fallback.rs` (the count, pure), `appwin/tauri_host_tests.rs` (a stand-in host that exits at once: the second end opens the browser,

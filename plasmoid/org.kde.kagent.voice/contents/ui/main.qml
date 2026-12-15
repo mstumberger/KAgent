@@ -92,16 +92,18 @@ PlasmoidItem {
 
     // ---------------------------------------------------------------- polling
 
-    function request(method, path, onDone) {
+    function request(method, path, onDone, body) {
         const xhr = new XMLHttpRequest()
         xhr.open(method, baseUrl + path)
         xhr.setRequestHeader("Authorization", "Bearer " + token)
+        if (body !== undefined)
+            xhr.setRequestHeader("Content-Type", "application/json")
         xhr.timeout = 2000
         xhr.onreadystatechange = function () {
             if (xhr.readyState === XMLHttpRequest.DONE)
                 onDone(xhr)
         }
-        xhr.send()
+        xhr.send(body === undefined ? undefined : JSON.stringify(body))
     }
 
     function pushSamples(frames) {
@@ -195,7 +197,9 @@ PlasmoidItem {
             request("POST", "/api/voice/demo", function () {})
     }
     function openUi() {
-        Qt.openUrlExternally(baseUrl + "/#token=" + token)
+        // The daemon shows its own window (shell.md section 10.14): no address, so the token is never in one.
+        if (token !== "")
+            request("POST", "/api/ui/window", function () {}, {"mode": "full"})
     }
 
     Plasmoid.contextualActions: [
