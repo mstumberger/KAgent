@@ -235,6 +235,18 @@ async fn the_network_guard_kill_switch_and_caps_are_the_owners() {
     assert!(!crate::net::guard::settings::blocking(&h.settings()).enabled);
 }
 
+/// factory.md section 5.2: what a ready ticket costs of the owner's subscription is his: the switch and the cap of the desk.
+#[tokio::test]
+async fn the_desks_switch_and_cap_are_the_owners() {
+    let h = host();
+    let t = tool(&h);
+    for (key, value) in [("desk.autoPlan", json!(true)), ("desk.plansPerDay", json!(100)), ("desk", json!({"plansPerDay": 100}))] {
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+    }
+    assert_eq!(h.settings().desk_config().plans_per_day, 10);
+}
+
 #[tokio::test]
 async fn what_lets_a_frame_leave_the_machine_is_changed_on_the_screen_only() {
     let h = host();

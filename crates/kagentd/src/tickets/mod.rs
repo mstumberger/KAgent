@@ -281,11 +281,13 @@ pub struct Tickets {
     projects: OnceLock<Arc<crate::projects::Registry>>,
     /// What a ticket of another project may copy of a conversation (routes.md section 12.11), for the voice interview.
     rules: OnceLock<Arc<kagent_core::content_rule::ContentRules>>,
+    /// The desk a ready ticket of a work kind is handed to (factory.md section 5.1); none in a test of the store.
+    desk: OnceLock<std::sync::Weak<desk::Desk>>,
 }
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.

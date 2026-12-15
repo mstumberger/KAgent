@@ -302,6 +302,8 @@ impl Tickets {
         file.tickets.push(ticket.clone());
         self.save(&file)?;
         self.announce(&key, project.as_deref(), false);
+        // A ready ticket of a work kind goes to the desk (factory.md section 5.1), whoever made it.
+        desk::ticket_ready(self, &ticket);
         Ok(ticket)
     }
 
