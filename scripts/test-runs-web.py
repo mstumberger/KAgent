@@ -54,6 +54,7 @@ R1 = run("run_aaaa1", "Make the overlay keep focus", "working", P1, [
     task("T1", "Focus core", "done", kaTicket="KA-21", ticket="CYB-1", files=["src/focus.rs"], changedFiles=["src/focus.rs"], round=1,
          rounds=[{"round": 1, "report": "Changed focus.rs; cargo test passes.\nMore detail.", "verdict": "pass", "findings": []}], workers=[worker("implementer", "w1", 1, T0), worker("reviewer", "w2", 1, T0)]),
     task("T2", "Overlay click", "implementing", kaTicket="KA-22", dependsOn=["T1"], round=1, workers=[worker("implementer", "w3", 2 - 1, None) | {"startedAt": AGO}], files=["src/overlay.rs"],
+         mayChange=["src/overlay.rs", "tests/**"], writeRefusals=[{"at": T0, "how": "tool", "tool": "write_file", "path": "README.md", "why": "README.md is outside this task's may_change"}],
          progress=[{"title": "read the overlay code", "status": "completed"}, {"title": "change the click handler", "status": "in_progress"}, {"title": "run the tests", "status": "pending"}]),
     task("T3", "Docs", "waiting", kaTicket="KA-23", dependsOn=["T2"]),
 ])
@@ -246,7 +247,9 @@ async def run_checks(env, results, theme):
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
     await page.until("!!document.querySelector('.rn-table')", "the plan table")
     rows = await page.js("[...document.querySelectorAll('.rn-table tbody tr')].map(r => [...r.children].slice(0, 5).map(c => c.textContent.trim()).join('|'))")
-    results[f"{t}: Plan lists the tasks with status, round, worker and tickets"] = rows == ["T1 Focus core|done|1|Open worker|KA-21 CYB-1", "T2 Overlay click|implementing|1|Open worker|KA-22", "T3 Docs|waiting|||KA-23"]
+    results[f"{t}: Plan lists the tasks with status, round, worker and tickets"] = rows == ["T1 Focus core|done|1|Open worker|KA-21 CYB-1", "T2 Overlay clickMay change: src/overlay.rs, tests/**; actions: edit, test; 1 write refused|implementing|1|Open worker|KA-22", "T3 Docs|waiting|||KA-23"]
+    # The write-set of a task (workflows.md section 25.6): its patterns, its actions and the refused writes; none for a task without one.
+    results[f"{t}: a task's write-set and its refused writes are under its title"] = await page.js("!!document.querySelector('[data-write-set=T2] code') && !!document.querySelector('[data-write-refused=T2]') && !document.querySelector('[data-write-set=T1]')")
     results[f"{t}: the Plan tab has no approval card while nothing waits"] = await page.js("!document.querySelector('.rn-approval')")
     # --- the changes of a task, in the diff view
     await page.js("[...document.querySelectorAll('.rn-table tr[data-task=T1] button')].find(b => b.textContent === 'Changes').click()")

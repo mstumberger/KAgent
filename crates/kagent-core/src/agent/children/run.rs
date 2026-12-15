@@ -45,6 +45,23 @@ impl Agent {
         self.children.restrict(session_id, restriction);
     }
 
+    /// Limit the writes of a workflow worker to its task's write-set and actions (workflows.md section 25.6); `None` lifts it.
+    pub fn set_write_guard(&self, session_id: &str, guard: Option<write_guard::WriteGuard>) {
+        let mut restriction = self.restriction(session_id).unwrap_or_default();
+        restriction.write_guard = guard;
+        self.children.restrict(session_id, restriction);
+    }
+
+    /// Why the write-set of `session_id` refuses this call (the engine is told), or `None`.
+    pub(crate) fn write_refusal(&self, session_id: &str, tool: &str, input: &serde_json::Value, read_only: bool) -> Option<String> {
+        let guard = self.restriction(session_id)?.write_guard?;
+        let (path, why) = guard.refusal(tool, input, read_only)?;
+        if let Some(report) = &guard.report {
+            report(tool, &path, &why);
+        }
+        Some(why)
+    }
+
     pub(crate) fn restriction(&self, session_id: &str) -> Option<Restriction> {
         self.children.restriction(session_id)
     }
@@ -185,7 +202,7 @@ impl Agent {
         // the engine's flag for its own session id, without the prompt block of plan mode.
         self.state(&id).await?;
         self.permissions.set_planning(&id, parent.planning);
-        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER, answer_schema: None };
+        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER, answer_schema: None, write_guard: None };
         self.children.restrict(&id, restriction);
         let view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         // The owner's memory for the brief (memory.md section 12.7): the core files and the project's map, gated by the child's

@@ -106,6 +106,12 @@ pub struct Step {
     /// The implementer's second worker, for tasks of the class `hard` (workflows.md section 19.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hard: Option<super::class::HardWorker>,
+    /// `required`: every task of the plan has a `may_change`, enforced by the engine (workflows.md section 25.6). Implementer only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_set: Option<String>,
+    /// A task's `actions` may include `commit` (section 25.6). Implementer only; absent: no worker commits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +293,15 @@ impl Definition {
                 return Err(format!("{at}.output: only `plan` on the planner step"));
             }
         }
+        if s.write_set.is_some() && s.role != Role::Implementer {
+            return Err(format!("{at}.write_set: only the implementer step has `write_set`"));
+        }
+        if s.write_set.as_deref().is_some_and(|w| w != "required") {
+            return Err(format!("{at}.write_set: `required` (not '{}')", s.write_set.as_deref().unwrap_or_default()));
+        }
+        if s.commit.is_some() && s.role != Role::Implementer {
+            return Err(format!("{at}.commit: only the implementer step has `commit`"));
+        }
         match s.isolation.as_deref() {
             None | Some("none") => {}
             Some("worktree") if s.role == Role::Implementer => {}
@@ -313,6 +328,16 @@ impl Definition {
     /// Does each task work in its own git worktree (workflows.md section 13.6)?
     pub fn isolated(&self) -> bool {
         self.step(Role::Implementer).is_some_and(|s| s.isolation.as_deref() == Some("worktree"))
+    }
+
+    /// Must every task have a write-set (workflows.md section 25.6)?
+    pub fn write_sets(&self) -> bool {
+        self.step(Role::Implementer).is_some_and(|s| s.write_set.as_deref() == Some("required"))
+    }
+
+    /// May a task's actions include `commit`?
+    pub fn workers_commit(&self) -> bool {
+        self.step(Role::Implementer).is_some_and(|s| s.commit == Some(true))
     }
 
     /// Does the owner approve the plan?

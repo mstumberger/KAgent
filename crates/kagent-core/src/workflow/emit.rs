@@ -145,6 +145,12 @@ fn step(s: &Step, i: usize) -> Result<String, String> {
     if !s.budget.is_none() {
         out.push_str(&format!("    budget: {}\n", limits(&s.budget)));
     }
+    if let Some(w) = &s.write_set {
+        out.push_str(&format!("    write_set: {}\n", quote(&at("write_set"), w)?));
+    }
+    if let Some(c) = s.commit {
+        out.push_str(&format!("    commit: {c}\n"));
+    }
     if let Some(h) = &s.hard {
         let model = match &h.model {
             Some(m) => format!(", model: {}", quote(&at("hard.model"), m)?),

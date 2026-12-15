@@ -41,6 +41,8 @@ pub(crate) struct Restriction {
     /// The next answer must follow this JSON schema (workflows.md section 3.2): the request declares no tools, as a provider
     /// that is held to a schema cannot also call them.
     pub answer_schema: Option<serde_json::Value>,
+    /// The write-set and actions of a workflow worker's task (workflows.md section 25.6).
+    pub write_guard: Option<super::write_guard::WriteGuard>,
 }
 
 impl Restriction {

@@ -270,8 +270,22 @@ export interface Task {
   classFixed?: boolean;
   /** What the task will get, computed by the daemon from the definition. */
   assigned?: Assigned | null;
+  /** The paths the task may change, relative to its folder (workflows.md section 25.6); absent: not limited. */
+  mayChange?: string[] | null;
+  /** What its worker may do: edit, test, commit (absent with a write-set: edit and test). */
+  actions?: string[] | null;
+  /** Writes that were refused, by a tool or on the round's diff. */
+  writeRefusals?: WriteRefusal[];
   startedAt: string | null;
   endedAt: string | null;
+}
+
+export interface WriteRefusal {
+  at: string;
+  how: "tool" | "diff";
+  tool: string;
+  path: string;
+  why: string;
 }
 
 export interface Question {
@@ -293,6 +307,8 @@ export interface Message {
   state: "queued" | "delivered" | "expired";
   at: string;
   deliveredAt: string | null;
+  /** The owner's exact words the orchestrator relayed with the message (workflows.md section 25.5). */
+  ownerText?: string | null;
 }
 
 export interface Step {
