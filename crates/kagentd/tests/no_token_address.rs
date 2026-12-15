@@ -1,0 +1,87 @@
+//! The API token is in no address (token-guard.md section 4.1, shell.md sections 10.4 and 10.14): nothing in the repository opens an
+//! address with `#token=`, and the Plasma widget's Open asks the daemon to show its window. Tests, specs and docs may quote the old
+//! address (to refuse it); a comment may name it; code may not make one.
+
+use std::path::{Path, PathBuf};
+
+const NEEDLE: &str = "#token=";
+const SKIP_DIRS: [&str; 9] = ["target", "node_modules", ".git", "dist", "docs", "plans", "tests", "fixtures", "gen"];
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if p.is_dir() {
+            if !SKIP_DIRS.contains(&name.as_str()) {
+                walk(&p, out);
+            }
+        } else if !(name.starts_with("test-") || name.starts_with("test_") || name.starts_with("tests") || name.ends_with("_tests.rs") || name.ends_with(".md") || name.ends_with(".png") || name.ends_with(".pptx") || name == "Cargo.lock") {
+            out.push(p);
+        }
+    }
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+/// `(file, line)` of every use of the old address that is neither a comment nor inside a test module.
+fn offenders(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for d in ["crates", "web/src", "scripts", "plasmoid", "extension", "integrations", "window/src", "skills", "workflows", "config"] {
+        walk(&root.join(d), &mut files);
+    }
+    for f in ["README.md", "AGENTS.md"] {
+        // The docs may name it; they are not scanned. (Listed so a new top-level script is noticed here.)
+        let _ = f;
+    }
+    let mut bad = Vec::new();
+    for f in files {
+        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        if !text.contains(NEEDLE) {
+            continue;
+        }
+        let mut in_tests = false;
+        for (i, line) in text.lines().enumerate() {
+            if line.contains("#[cfg(test)]") {
+                in_tests = true;
+            }
+            let t = line.trim_start();
+            let comment = t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") || t.starts_with('#');
+            // `${LINE#token=}` is a shell expansion, not an address: an address has a scheme, a browser flag or an opener.
+            let address = ["://", "--app", "open"].iter().any(|w| line.contains(w));
+            if line.contains(NEEDLE) && address && !in_tests && !comment {
+                bad.push(format!("{}:{}", f.strip_prefix(root).unwrap().display(), i + 1));
+            }
+        }
+    }
+    bad
+}
+
+#[test]
+fn nothing_outside_tests_and_specs_opens_an_address_with_the_token() {
+    let bad = offenders(&root());
+    assert!(bad.is_empty(), "an address with {NEEDLE} is made or opened here: {bad:?}");
+}
+
+#[test]
+fn the_scan_finds_a_use_it_is_meant_to_find() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("scripts")).unwrap();
+    std::fs::write(d.path().join("scripts/open.sh"), "# the old line had #token=x\nxdg-open \"http://127.0.0.1:1/#token=$T\"\n").unwrap();
+    std::fs::write(d.path().join("scripts/test-open.sh"), "xdg-open \"http://127.0.0.1:1/#token=$T\"\n").unwrap();
+    assert_eq!(offenders(d.path()), ["scripts/open.sh:2"], "the comment and the test file are allowed, the opening is not");
+}
+
+#[test]
+fn the_plasma_widgets_open_asks_the_daemon_to_show_its_window() {
+    let qml = std::fs::read_to_string(root().join("plasmoid/org.kde.kagent.voice/contents/ui/main.qml")).unwrap();
+    let open = qml.split("function openUi()").nth(1).expect("openUi").split("Plasmoid.contextualActions").next().unwrap();
+    assert!(open.contains("\"POST\", \"/api/ui/window\""), "{open}");
+    assert!(open.contains("\"mode\": \"full\""), "{open}");
+    assert!(!qml.contains("openUrlExternally") && !qml.contains("token="), "no address is opened and no token is put in one");
+    // The braces and parentheses of the file balance (no Plasma session here to load it).
+    let count = |c: char| qml.chars().filter(|x| *x == c).count();
+    assert_eq!((count('{'), count('(')), (count('}'), count(')')));
+}

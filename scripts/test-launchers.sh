@@ -19,7 +19,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=$((fail +
 
 # The tools the scripts need, and nothing else: a real browser, daemon or desktop tool cannot be found.
 tools="$work/tools"; stubs="$work/stubs"; log="$work/log"; mkdir -p "$tools" "$stubs" "$log"
-for t in bash cat sed seq sleep nohup mkdir dirname head tr; do ln -s "$(command -v "$t")" "$tools/$t"; done
+for t in bash cat sed seq sleep nohup mkdir dirname head tr ln cp rm basename ls; do ln -s "$(command -v "$t")" "$tools/$t"; done
 # Every stand-in writes its name and arguments (one per line) to the log; curl also what it read on standard input.
 stub() {
   cat > "$stubs/$1" <<EOF
@@ -52,7 +52,7 @@ Exec=sh -c 'xdg-open "http://127.0.0.1:7878/#token=\$(cat \$HOME/.config/kagent/
 DESK
 
 # ---- desktop-integrate.sh on KDE, twice
-run_integrate() { env -i HOME="$home" PATH="$PATH_STUBS" XDG_CURRENT_DESKTOP="$1" bash "$repo/scripts/desktop-integrate.sh" > "$log/integrate.out" 2>&1; }
+run_integrate() { env -i HOME="$home" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/none" XDG_CURRENT_DESKTOP="$1" bash "$repo/scripts/desktop-integrate.sh" > "$log/integrate.out" 2>&1; }
 run_integrate KDE
 apps="$home/.local/share/applications"
 check "KDE: the menu entry runs kagent-open.sh" 'grep -qx "Exec=$repo/scripts/kagent-open.sh" "$apps/kagent.desktop"'
@@ -64,8 +64,32 @@ run_integrate KDE
 check "KDE: a second run changes nothing (idempotent)" '[ "$first" = "$(cat "$apps"/*.desktop "$home/.local/share/krunner/dbusplugins/kagent.desktop")" ]'
 check "KDE: only the two menu entries" '[ "$(ls "$apps" | tr "\n" " ")" = "kagent-talk.desktop kagent.desktop " ]'
 home2="$work/home2"; mkdir -p "$home2"
-env -i HOME="$home2" PATH="$PATH_STUBS" XDG_CURRENT_DESKTOP=XFCE bash "$repo/scripts/desktop-integrate.sh" > "$log/integrate2.out" 2>&1
+env -i HOME="$home2" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/none" XDG_CURRENT_DESKTOP=XFCE bash "$repo/scripts/desktop-integrate.sh" > "$log/integrate2.out" 2>&1
 check "another desktop: the menu entries, no KRunner plugin" '[ -f "$home2/.local/share/applications/kagent.desktop" ] && [ ! -d "$home2/.local/share/krunner" ]'
+
+# ---- desktop-integrate.sh and KAgent's own window (shell.md section 10.14): installed when the program exists, removed by --uninstall
+check "no host: no link, no entry for it" '[ ! -e "$home/.local/bin/kagent-window" ] && [ ! -e "$apps/kagent-window.desktop" ] && grep -q "not built" "$log/integrate.out"'
+home3="$work/home3"; mkdir -p "$home3/.local/bin"
+printf '#!/bin/sh\n' > "$work/kagent-window"; chmod +x "$work/kagent-window"
+echo "keep me" > "$home3/.local/bin/other-tool"
+run3() { env -i HOME="$home3" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/kagent-window" XDG_CURRENT_DESKTOP=XFCE bash "$repo/scripts/desktop-integrate.sh" "$@" > "$log/integrate3.out" 2>&1; }
+run3
+a3="$home3/.local/share/applications"
+check "host: linked into ~/.local/bin where the daemon looks" '[ -L "$home3/.local/bin/kagent-window" ] && [ "$(readlink "$home3/.local/bin/kagent-window")" = "$work/kagent-window" ]'
+check "host: its menu entry runs kagent-open.sh (the daemon opens the window with the host that is set)" 'grep -qx "Exec=$repo/scripts/kagent-open.sh" "$a3/kagent-window.desktop" && grep -qx "Icon=kagent" "$a3/kagent-window.desktop"'
+check "host: its icon is installed under the icons of the owner" '[ -s "$home3/.local/share/icons/hicolor/512x512/apps/kagent.png" ]'
+check "host: nothing outside HOME, no token in an entry" '! grep -rq "token" "$a3" && [ ! -e "$work/kagent-window.desktop" ]'
+first3="$(cat "$a3"/*.desktop; readlink "$home3/.local/bin/kagent-window")"
+run3
+check "host: a second run changes nothing" '[ "$first3" = "$(cat "$a3"/*.desktop; readlink "$home3/.local/bin/kagent-window")" ]'
+run3 --uninstall
+check "uninstall: the entries, the icon and the link are gone" '[ -z "$(ls "$a3")" ] && [ ! -e "$home3/.local/share/icons/hicolor/512x512/apps/kagent.png" ] && [ ! -e "$home3/.local/bin/kagent-window" ]'
+check "uninstall: another file of the owner stays, and the program is not deleted" '[ "$(cat "$home3/.local/bin/other-tool")" = "keep me" ] && [ -x "$work/kagent-window" ]'
+run3 --uninstall
+check "uninstall: twice is fine" '[ -z "$(ls "$a3")" ]'
+echo "real file" > "$home3/.local/bin/kagent-window"
+run3 --uninstall
+check "uninstall: a real file named kagent-window is not removed" '[ "$(cat "$home3/.local/bin/kagent-window")" = "real file" ]'
 
 # ---- kagent-overlay.sh --talk
 : > "$log/argv"; : > "$log/stdin"
