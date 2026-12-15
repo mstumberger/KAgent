@@ -1810,6 +1810,31 @@ The owner's (back up `~/.local/share/kagent/net.sqlite` before the first start o
 5. Undo the block from Changes: the entry is gone; Changes shows the unblock too.
 6. Ask "what devices are on my network" and "show the router log": the answer starts with the untrusted-data line.
 
+### N2 Detection rules and DNS names
+
+Automatic (`cargo test -p kagentd net::`, fake router; fixtures from documentation, not recorded): `net/guard/tests_rules.rs` (each rule has
+a positive and a negative case: a mining port to a public address, not to a LAN address, not UDP, not an unlisted port; the pool rule on
+`xmr.pool.example` and a `stratum` label, never on `liverpool.example`, `coinbase.com`, `threadpool`; a large upload to a new /24, not at
+the limit, not to a known one; traffic to a blocked address after the block, not before; a disabled rule is silent; a trusted address,
+prefix or name raises nothing), `net/guard/dnsnames.rs` (only A and AAAA, names cleaned, text with spaces dropped, a cut name dropped,
+retention), `net/guard/tests_names.rs` (through the poll and a finished bucket: the DNS cache read once per poll, the containment
+check only with blocking on, `netguard.enabled` off silences everything), `net/guard/settings.rs` (a port over 65535 refused on load,
+limits of every key, unknown keys refused).
+
+The owner's: with Traffic Flow exporting, run a pool name lookup on one device (`nslookup` of a name under `nicehash.com`) and connect to
+its address on port 3333: a high alert names the device, with the "Block 1 h" and "Quarantine 1 h" proposals and no action taken.
+
+### N3 Live data, read routes and read-only tools
+
+Automatic (`net/guard/tests_live.rs`, `procs.rs`, `rates.rs`, `kagent-core/tests/declare.rs`): a fake router with 6000 connections gives
+5000 rows and `cut`; a router that answers after the limit gives "did not answer within ... nothing was shown" (an injected short limit;
+the real one is 20 s); every GET route answers 401 without the owner's token and 403 to an agent token, and no other method exists; the
+four tools start with the fence line, drop hidden characters, never write, and are read only; a tool of the `network` group is refused
+when the group is off; this PC's connection names its program from a fake `/proc`; an interface rate is the counter difference over time.
+
+The owner's: switch the `network` group on in Settings, then ask "what is on my network now" and "who is the laptop talking to": the
+answers start with the untrusted-data line; `GET /api/netguard/connections?device=<this PC>` names the programs of your own processes.
+
 ## The window appears in its mode, and only when ready (W1, W2; shell.md section 10.8)
 
 Automated: the script text per mode, the load and unload order with a fake KWin (also a window that maps after 20 s), the gate with an injected clock, the route with and

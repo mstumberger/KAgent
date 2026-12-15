@@ -392,8 +392,12 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 - [x] N1 The guard core and the hardening of the router tools: never-block set, prefix limit, expiry, caps, kill switch (off by
   default), the client's write allowlist and encoding, unblock journaled and audited, router text fenced and cleaned.
   Built: on `v0.0.3`, against a fake router only. Not verified on the real router; `kagentd mikrotik-setup` still prints the old lines.
-- [ ] N2 Detection rules and DNS names.
-- [ ] N3 Live data, read routes and read-only tools (group `network`).
+- [x] N2 Detection rules and DNS names.
+  Built: rules `guard-*` over each 5-minute bucket, the router's DNS cache every poll, the owner's trusted list first. Not verified: the rules
+  and the pool list on real traffic; the `/ip/dns/cache` and `/ip/firewall/raw` fields as the real router answers.
+- [x] N3 Live data, read routes and read-only tools (group `network`).
+  Built: a bounded connection read (5000 rows, 20 s), interface rates, this PC's programs from `/proc`, `GET /api/netguard...`, four
+  read-only tools. Not verified: a full connection table on the real router (time, field names); `network` is not in the default groups.
 - [ ] N4 The Network view, read-only; the router form to Settings -> Network.
 - [ ] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
 - [ ] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
