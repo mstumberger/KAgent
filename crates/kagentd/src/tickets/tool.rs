@@ -85,7 +85,7 @@ impl TicketsTool {
     }
 }
 
-fn input_of(value: Value) -> Result<Input, String> {
+pub(super) fn input_of(value: Value) -> Result<Input, String> {
     kagent_core::tools::parse::<Input>(value).map_err(|e| format!("the input is not valid: {e}"))
 }
 

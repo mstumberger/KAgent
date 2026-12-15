@@ -14,6 +14,7 @@ mod tool_conv;
 pub mod related;
 mod store;
 pub mod tool;
+pub mod voice;
 
 #[cfg(test)]
 mod tests;

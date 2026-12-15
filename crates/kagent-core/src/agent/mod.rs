@@ -32,6 +32,8 @@ pub mod last_turn;
 mod limit;
 #[cfg(test)]
 mod tests_last_turn;
+#[cfg(test)]
+mod tests_voice_work;
 pub mod title;
 pub(crate) mod state;
 pub mod notes;
