@@ -141,7 +141,7 @@ fn zone_name() -> String {
 }
 
 /// What each tool group is about, in words a model searches with (agent-loop.md D.5). A group missing here is named by its id.
-const GROUP_TOPICS: [(&str, &str); 18] = [
+const GROUP_TOPICS: [(&str, &str); 19] = [
     ("system", "processes, disks and the network"),
     ("kernel", "the kernel and its modules"),
     ("services", "services and units, boot and logs"),
@@ -158,6 +158,7 @@ const GROUP_TOPICS: [(&str, &str); 18] = [
     ("change", "packages, undo and changes"),
     ("desktop", "windows, media, volume, bluetooth, wifi, clipboard, screen, browser, notifications, messages, the terminal"),
     ("trace", "tracing what a program does"),
+    ("network", "the network guard: live connections, threats, a device, KAgent's blocks"),
     ("router", "the router and the devices on the LAN"),
     ("skills", "saving and deleting skills"),
 ];

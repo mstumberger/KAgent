@@ -159,14 +159,14 @@ pub fn request_history(stored: &[Message], summary: Option<HistorySummary<'_>>, 
 
 /// Tool groups in the order they are kept when the window is small: diagnosis first,
 /// then changes, then the rest.
-pub const GROUP_PRIORITY: [&str; 20] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "security", "change", "desktop", "shell", "trace", "router", "other"];
+pub const GROUP_PRIORITY: [&str; 21] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "security", "change", "desktop", "shell", "trace", "network", "router", "other"];
 
 pub fn spec_chars(t: &crate::tool::ToolSpec) -> usize {
     t.name.len() + t.description.len() + t.input_schema.to_string().len() + 40
 }
 
 /// Words that make a tool group relevant to the request (English and Slovenian stems).
-const GROUP_HINTS: [(&str, &[&str]); 19] = [
+const GROUP_HINTS: [(&str, &[&str]); 20] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
     ("agent", &["todo", "to-do", "checklist", " plan", " agent", "subagent", "sub-agent", " worker", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
@@ -177,6 +177,7 @@ const GROUP_HINTS: [(&str, &[&str]); 19] = [
     ("calendar", &["calendar", "event", "meeting", "schedule", "koledar", "dogodek", "sestanek"]),
     ("security", &["intrud", "hack", "honeytoken", "attack", "breach", "malware", "rootkit", "suspicious", "vdor", "napad", "sumljiv"]),
     ("trace", &["trace", "latency", "ebpf", "syscall", "who is writing", "what is writing", "retransmit", "stutter", " lag", "zatika"]),
+    ("network", &["on my network", "network threat", "mining", "who is talking", "what is blocked", "live connections", "v omrežju", "omrežju"]),
     ("router", &["router", "mikrotik", " lan ", "traffic", "block ip", "devices on my network", "usmerjev", "promet", "omrež"]),
     ("change", &["install", "uninstall", "package", "undo", "revert", "roll back", "namesti", "odstrani", "razveljav"]),
     ("shell", &["shell", "command", "bash", "script", "ukaz"]),

@@ -37,7 +37,7 @@ fn ro(name: &str, desc: &str, schema: Value) -> ToolContract {
 
 pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
     let mk = |contract: ToolContract| Arc::new(RouterTool { contract, net: net.clone() }) as Arc<dyn Tool>;
-    vec![
+    let mut tools = vec![
         mk(ro("router_status", "MikroTik router: model, version, uptime, CPU, memory, interfaces with traffic counters, connection count.", json!({"type":"object","properties":{}}))),
         mk(ro("lan_devices", "Devices on the LAN (router DHCP leases + ARP) with first/last seen from KAgent's history.", json!({"type":"object","properties":{}}))),
         mk(ro("router_log", "Recent router log lines (logins, DHCP, firewall), optional text filter.", json!({"type":"object","properties":{"grep":{"type":"string"},"limit":{"type":"integer"}}}))),
@@ -47,7 +47,10 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
             .mutating(SideEffect::Network, Risk::High)),
         mk(ro("router_unblock_ip", "Remove KAgent's block of an IP from the router block list (entries KAgent did not make are left). Always asks.", json!({"type":"object","required":["address"],"properties":{"address":{"type":"string"}}}))
             .mutating(SideEffect::Network, Risk::Medium)),
-    ]
+    ];
+    // The read-only tools of the group `network` (network-guard.md section 11).
+    tools.extend(super::guard::tools::all(net.clone()));
+    tools
 }
 
 #[async_trait]
