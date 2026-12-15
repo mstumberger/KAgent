@@ -87,7 +87,13 @@ export interface DeskView {
   canPlan: boolean;
   canGo: boolean;
   planBlocked: string | null;
+  /** What Go starts when the owner does not pick (desk.build), and the team's workflow (factory.md section 7.1). */
+  build?: DeskBuild;
+  teamWorkflow?: string;
 }
+
+/** Claude Code alone, or the team of `desk.teamWorkflow`. */
+export type DeskBuild = "single" | "team";
 
 export interface Listing {
   projects: TProject[];
@@ -122,7 +128,8 @@ export const ticketsApi = {
   remove: (key: string) => api.del<void>(`/api/tickets/${encodeURIComponent(key)}`),
   desk: (key: string) => api.get<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk`),
   deskPlan: (key: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/plan`, {}),
-  deskGo: (key: string, planHash: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/go`, { planHash }),
+  /** Go (factory.md sections 5.6 and 7.1): `build` is the owner's choice beside it; absent, `desk.build` decides. */
+  deskGo: (key: string, planHash: string, build?: DeskBuild) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/go`, build ? { planHash, build } : { planHash }),
   deskChanges: (key: string, text: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/changes`, { text }),
   deskDrop: (key: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/drop`, {}),
 };

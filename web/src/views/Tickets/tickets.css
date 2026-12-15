@@ -101,4 +101,7 @@
 .tk-desk-reason, .tk-desk-loading { margin: 4px 0; color: var(--dim); font-size: 12.5px; overflow-wrap: anywhere; }
 .tk-plan { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; max-height: 360px; overflow: auto; overflow-wrap: anywhere; background: var(--glass-2); }
 .tk-desk-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.tk-desk-build { display: inline-flex; gap: 6px; align-items: center; }
+.tk-desk-build > span { color: var(--dim); font-size: 12.5px; }
+.tk-desk-build select { max-width: 100%; }
 .tk-desk-ask textarea { width: 100%; margin-top: 6px; }

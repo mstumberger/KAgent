@@ -2223,7 +2223,8 @@ update-ref --no-deref refs/heads/kagent/<run id>/joined <new commit id> <old com
 
 - **Plan tab**: an **Assignee** column (the member's name and its worker; while the plan waits, a selector of the members, the ones that
   are not ready marked), the members with `good_for` and ready or why not, and the gate's problems above Approve (which is disabled while
-  there is one). After approval the column shows the writer and, per round, the reviewer.
+  there is one and the owner changed no assignee: a changed assignee goes with the approval and the daemon checks the gate again). After
+  approval the Plan tab has a **Who** column: the writer and the reviewer of the last round, how it was joined, and Reassign.
 - **The board** (task rows and the run's tree): a "who" line, `codex -> claude` (writer, then the reviewer of the last round), the state
   word `joining`, and for a parked task of a team **Reassign** (a selector and a button). The Overview's stack shows the run's branch: its
   name, its tip, the tasks joined in order, and the ones not joined with why; the commands for the owner (`git log --oneline <base>..<branch>`,

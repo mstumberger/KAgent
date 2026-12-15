@@ -13,6 +13,8 @@ pub mod store;
 pub(crate) mod tests;
 #[cfg(test)]
 pub(crate) mod tests_go;
+#[cfg(test)]
+mod tests_team;
 
 use std::sync::{Arc, RwLock, Weak};
 
@@ -108,6 +110,9 @@ pub struct View {
     pub can_go: bool,
     /// Why Plan cannot be used now (a rule, the kind), when it cannot.
     pub plan_blocked: Option<String>,
+    /// What Go starts when the owner does not pick, and the team's workflow (factory.md section 7.1).
+    pub build: settings::Build,
+    pub team_workflow: String,
 }
 
 /// Whether the desk handles a ticket of this kind at all: `project`, `self` and (to say that it waits) `machine`.
@@ -227,6 +232,8 @@ impl Desk {
             plan_hash: e.plan_hash.clone(),
             stale,
             auto_plan: self.config().auto_plan,
+            build: self.config().build,
+            team_workflow: self.config().team_workflow,
             can_plan: blocked.is_none() && !busy && t.ready,
             can_go: e.phase == Phase::Planned && !stale && matches!(t.kind, Some(Kind::Project | Kind::SelfWork)),
             plan_blocked: blocked,
