@@ -634,7 +634,7 @@ devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the 
 
 **Not in T1** (the plan's next stages): the page's own bar, drag and resize edges for the Tauri window (T2, section 10.12); the host's geometry
 reports into `window.json`, the close to the tray without ending the process, the one-step switch (T3, section 10.13); the Tauri host as the
-default and the removal of `app/` (T4).
+default and the removal of `app/` (T4, section 10.14: the host is NOT the default yet, the owner switches it on).
 
 **T0, what was measured without the owner's screen** (2026-12-15, a virtual X display with `kwin_x11`, a throwaway daemon, the fake
 Gemini Live, WebKit's fake microphone; WebKitGTK 2.52.6, Tauri 2.13.1, wry 0.58.2):
@@ -793,6 +793,41 @@ seen. With no stored place the widget starts at the bottom right of the primary 
 **Not verified.** The feel of the switch on the owner's screen and GPU (the sampling on a virtual display sees about 10 frames a second);
 without a compositor; Wayland (section 10.11); several monitors with different scales (places are physical pixels; the sizes of the modes
 are logical); the behaviour of WebKit's timers in a window unmapped for long (a voice session was checked for seconds, not hours).
+
+### 10.14 Installing KAgent's own window, the switch and the way back (T4; plan `plans/window-shell.md` section 6)
+
+**The Brave window stays the default** (`footprint.windowHost` = `browser`). The owner has not seen the new window on his screen
+yet (flicker on his graphics card, three monitors, echo); he switches it on himself, and switches back the same way.
+
+- **Where the program is found.** `kagent-window` next to `kagentd`, else on the `PATH`, else `~/.local/bin/kagent-window` (where
+  `scripts/desktop-integrate.sh` links it: a user service often has no `~/.local/bin` on its `PATH`).
+- **The choice** in Settings -> Desktop and apps, card "Window": "Brave (as today)" and "KAgent's own window". It reads
+  `GET /api/ui/window-host` -> `{setting, installed, using, fellBack, build, notKnown}`: `setting` is the key, `installed` whether the
+  program is found, `using` what hosts the window now (`browser`, `tauri` or `none` when it is closed), `fellBack` whether the way back
+  below is in force, `build` the exact command, `notKnown` what has not been tried on his screen. When the program is not installed
+  the card says so and shows `build`, and the choice is still saved (the daemon opens the browser, as section 10.11 says). The key is a
+  protected setting of the `settings` tool (the whole `footprint` section is): the agent can read it and never change it.
+- **When it applies.** The next time the window opens, or at once with the button "Switch now": `POST /api/ui/window-host/apply`
+  puts the way back out of force, closes the window if it is open and opens it again in the mode it had, with the other host. The
+  conversation lives in the daemon and the page resumes it; a running voice session in the page ends (the microphone belongs to the page).
+- **The way back that always works.** When the host ends twice in a row, each time within 30 seconds of being started (a crash at
+  start, a missing library, a window that cannot be made), and not because the daemon asked it to quit, the daemon opens the Brave
+  window instead, in the mode that was wanted, says so ONCE in a toast ("KAgent's own window stopped twice at start: the Brave window
+  is open instead. Settings -> Desktop and apps -> Window.") and ONE log line, and leaves the setting as it is. While it is in force
+  every window opens in Brave. It ends when the daemon restarts, when the owner changes the setting or when he presses "Switch now".
+  A host that was started and could not even be executed counts as an end. An end after more than 30 seconds, or one the daemon asked
+  for, starts the count again.
+- **The desktop entry and the icon.** `scripts/desktop-integrate.sh` installs, when `kagent-window` exists (built in `window/target/release`,
+  or on the `PATH`), a link `~/.local/bin/kagent-window`, the entry `~/.local/share/applications/kagent-window.desktop` (it runs
+  `scripts/kagent-open.sh`: the daemon opens its window with the host that is set; an entry that started the host itself would have no
+  ticket) and the icon `~/.local/share/icons/hicolor/512x512/apps/kagent.png`. No sudo, only the owner's own folders. `--uninstall`
+  removes the link, both entries and the icon, and nothing else. The icons of the project are `assets/icons/`.
+- **The Plasma widget's Open** asks `POST /api/ui/window {"mode": "full"}` with the bearer header: no token in an address any more.
+- **`app/` is gone**: the stale Tauri shell that put the token in an address. Its icons moved to `assets/icons/`.
+- **Tests.** `appwin/fallback.rs` (the count, pure), `appwin/tauri_host_tests.rs` (a stand-in host that exits at once: the second end opens the browser,
+  one toast, one log line, the setting unchanged; a host that lives or is asked to quit does not count), `window_host_api` (the status and the
+  button), `scripts/test-launchers.sh` (the installer and `--uninstall` in a temporary `HOME`), `scripts/test-settings-layout-web.py` (the card),
+  `crates/kagentd/tests/no_token_address.rs` (no file opens an address with `#token=`).
 
 ### 10.5 The look
 
