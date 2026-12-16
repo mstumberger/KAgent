@@ -188,4 +188,3 @@ export function words(a: Act, plan: Plan | null, caps?: { entries: number; perMi
           };
   }
 }
-

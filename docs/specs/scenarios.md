@@ -1835,6 +1835,32 @@ when the group is off; this PC's connection names its program from a fake `/proc
 The owner's: switch the `network` group on in Settings, then ask "what is on my network now" and "who is the laptop talking to": the
 answers start with the untrusted-data line; `GET /api/netguard/connections?device=<this PC>` names the programs of your own processes.
 
+### N6 The owner's actions on the network
+
+Automatic (`cargo test -p kagentd net::guard::tests_owner`, a fake router on loopback; `scripts/test-network-web.py` against a mock, dark and
+light, 1200 and 360 px): a block from an alert writes the registry row (with the alert), the journal and the audit record, and the fake
+router got exactly one PUT with `kagent: <cleaned reason>` and a timeout; undo deletes exactly that `.id` and leaves the other entries; an
+entry removed on the router shows `ended: gone` after one reconcile, one past its time `ended: expired`; an entry made by hand is listed as
+`not made by KAgent` and an unblock leaves it; Trust on an address with an active block is a 409 `unblock_first` until it is unblocked;
+a quarantine of this PC, the router, its gateway, a DNS server, a prefix, a public address or an address of the never-quarantine list is
+refused with the reason, also when two requests race (one PUT for two requests for the same device, none for this PC); with the switch off
+every action is refused before any request; a PUT that timed out after it was applied is recorded and a second block is refused; an
+unreachable router is said and nothing is recorded as done; an agent token, a run token and a wrong token are refused on every route; the
+tools ask in every mode and are refused when the switch is off; a hostile host name is text in the sheet, the rows and the answers; the
+setup prints the new lines. The page: the five buttons on an alert, Quarantine on a device and Block 1 h on a live connection, the sheet
+(what, to whom, until when, how to undo), Cancel writes nothing, the refusal and the unreachable router on the sheet, Undo, Release,
+the lists with their sheets, a device name, the switch with its sheet, the setup lines, Pause.
+
+The owner's (nothing of it was run by the builder; a real router is needed):
+1. Run `kagentd mikrotik-setup <this PC's address>` (or "Show the lines" on the Blocking card), read the lines, paste them on the router.
+2. Allow blocking on the Network view. The Blocking card shows both rules found.
+3. From a test alert (or the address `203.0.113.9`) press Block 1 hour: the sheet, Confirm; on the router `/ip firewall address-list print
+   where list=kagent-block` shows one entry with a timeout near 1h and `kagent:` in the comment. Press Undo: the entry is gone.
+4. Quarantine a spare phone for 1 hour: it loses the internet and cannot reach other devices but can still reach the router. Release it.
+5. Remove a KAgent entry on the router by hand: at the next poll (2 minutes) the Blocks card says `ended: gone`. Add one by hand in
+   `kagent-block`: it shows as not made by KAgent and Undo is not offered.
+6. Switch blocking off: every button's sheet refuses before anything reaches the router.
+
 ### N4 The Network view
 
 Automated (`scripts/test-network-web.py`, headless Chrome against a mock, dark and light at 1200x820 and 360 px): a router not set up and one that
