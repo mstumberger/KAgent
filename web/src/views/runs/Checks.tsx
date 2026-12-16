@@ -110,7 +110,10 @@ export function CheckResults({ task }: { task: Task }) {
   return (
     <details className="rn-check-results" data-task-checks={task.id}>
       <summary>
-        Checks run by KAgent, round {round.round}: {checks.filter((c) => c.outcome === "passed").length} of {checks.filter((c) => c.outcome !== "no_gate").length} passed{checks.some((c) => c.outcome === "no_gate") ? ", no gate" : ""}
+        Checks run by KAgent, round {round.round}:{" "}
+        {checks.every((c) => c.outcome === "no_gate")
+          ? "no gate"
+          : `${checks.filter((c) => c.outcome === "passed").length} of ${checks.filter((c) => c.outcome !== "no_gate").length} passed${checks.some((c) => c.outcome === "no_gate") ? ", no gate" : ""}`}
       </summary>
       <p className="rn-none">
         On {commit ? <code>{commit.slice(0, 8)}</code> : "no commit (not a git repository)"}
