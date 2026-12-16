@@ -798,7 +798,7 @@ async def main():
         checks.update(await announce_scenario(files))
 
         # ---------------------------------------------------------------- the return of an outcome (factory.md section 6)
-        toolbox = SimpleNamespace(api=api, state=state, live_session=live_session, wait_state=wait_state, client_content=client_content,
+        toolbox = SimpleNamespace(fake_claude=os.path.join(home, "fake-claude"), api=api, state=state, live_session=live_session, wait_state=wait_state, client_content=client_content,
                                         hear=hear, speak=speak, call=call, send=send, received=received)
         SCRIPTS["return"] = live_return.make_script(toolbox)
         state["tool_responses"].clear()
