@@ -111,6 +111,21 @@ fn the_search_rule_comes_with_the_web_search_tool() {
 }
 
 #[test]
+fn the_whats_new_rule_comes_with_load_skill_and_the_shipped_index_names_the_skill_within_the_budget() {
+    assert!(!prompt("", false, "").contains("whats-new"), "no rule without the loader");
+    let tools = vec!["system_info".to_string(), "load_skill".to_string()];
+    let m = machine();
+    let text = build(&PromptInput { tool_names: &tools, ..input(&m) });
+    assert!(text.contains(WHATS_NEW_RULE) && WHATS_NEW_RULE.contains("not in my list") && WHATS_NEW_RULE.contains("do not search the web"), "{text}");
+    // The skills that ship (the repo's `skills/`), as the prompt carries them, with the default budget of skills.md section 4.
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+    let index = kagent_core::skills::SkillLibrary::scan(&[kagent_core::skills::SkillRoot { path: shipped, source: kagent_core::skills::SkillSource::Bundled }], &[]).index(3000);
+    assert!(index.contains("\n- whats-new: what is new in KAgent v0.0.3") && !index.contains("Also available"), "{index}");
+    let p = PromptInput { skills_index: &index, ..input(&m) };
+    assert!(session(&p).ends_with(&index));
+}
+
+#[test]
 fn core_mode_names_the_topics_of_the_other_tools_and_says_how_to_get_them_and_no_mode_lists_tools() {
     let tools: Vec<String> = ["system_info", "tool_search", "calendar_events", "package"].iter().map(|s| s.to_string()).collect();
     let all = build(&PromptInput { tool_names: &tools, ..input(&machine()) });

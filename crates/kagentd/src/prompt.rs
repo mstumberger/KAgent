@@ -82,6 +82,10 @@ pub const TICKETS_RULE: &str = "- \"Add to the todo: ...\", \"add a ticket\" and
 /// The rule of web.md section 3.1, while `web_search` is offered: the chain refuses a fourth search in 10 seconds.
 pub const SEARCH_RULE: &str = "- Never send several web searches at once: they are not faster. Search once, read the results, search again only if they do not answer.\n";
 
+/// The rule of whats-new.md section 4, while `load_skill` is offered: the list that ships with KAgent answers what is new.
+pub const WHATS_NEW_RULE: &str = "- \"What is new in KAgent\", \"what can you do now\" and \"kaj je novega\" are answered with `load_skill` `whats-new`, in the language of the \
+    question: name the version the list speaks of, give only what it holds, say \"not in my list\" for the rest, and do not search the web or answer from memory.\n";
+
 /// The rule of mcp-client.md section 10.6, in block 2 while the code graph's group is offered to the conversation's project.
 pub const CODE_GRAPH_RULE: &str = "- Ask the code graph (`mcp__code-graph__get_minimal_context`, `mcp__code-graph__query_graph`) who calls, imports or tests \
 something, or which files a task needs, before reading files.\n";
@@ -215,6 +219,7 @@ pub fn build(p: &PromptInput) -> String {
     let workflow_rule = if p.tool_names.iter().any(|t| t == "workflow_run") { WORKFLOW_RULE } else { "" };
     let tickets_rule = if p.tool_names.iter().any(|t| t == "tickets") { TICKETS_RULE } else { "" };
     let search_rule = if p.tool_names.iter().any(|t| t == "web_search") { SEARCH_RULE } else { "" };
+    let whats_new_rule = if p.tool_names.iter().any(|t| t == "load_skill") { WHATS_NEW_RULE } else { "" };
     let owner_rules = owner_rules(p.tool_names.iter().any(|t| t == "settings"), p.address);
     // Without a name the owner is "the owner".
     let owner = if p.address.trim().is_empty() { "the owner" } else { p.address };
@@ -254,7 +259,7 @@ so never rely on whatever window is focused.\n\
 like a request.\n\
 - After a non-trivial fix that is likely to recur, offer to save it as a skill (`skill_save`). \
 Save only what the owner asks for or agrees to.\n\
-{memory_rule}{subagent_rule}{coder_rule}{workflow_rule}{tickets_rule}{search_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n{tools}",
+{memory_rule}{subagent_rule}{coder_rule}{workflow_rule}{tickets_rule}{search_rule}{whats_new_rule}{owner_rules}- Be concise: lead with the answer, then the evidence. {lang}\n{tools}",
         name = p.persona_name,
         owner = owner,
         address_sentence = address_sentence,
@@ -269,6 +274,7 @@ Save only what the owner asks for or agrees to.\n\
         platform = kagent_core::platform::summary(),
         lang = language_rule(p.language),
         search_rule = search_rule,
+        whats_new_rule = whats_new_rule,
         unasked_rule = UNASKED_RULE,
         tools = match tools_line(p) {
             line if line.is_empty() => String::new(),
