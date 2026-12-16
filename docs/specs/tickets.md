@@ -10,9 +10,8 @@ that outlives a conversation.
 
 Built: the store, the routes, the event, the tool, the list, the board, "Mine now", the detail pane, (I4, section 9) a run's tasks
 as tickets, (I5, section 11) related work shown for a ticket and (I6, section 12) linked tickets marked "out of line" when a ticket changes, and
-aligned by the owner. Not built (later stages of the plan, the data model has room for them): the "went off" signals of a worker and
-reprioritise (the rest of plan stage I5, they need a worker's live state), the setting `issues.onChange` with its `do` mode (a worker started by a
-change: the owner's decision, `plans/tickets-and-steering.md` section 5), the Jira mirror (I7). `parent`, `links` and `assignee` exist in
+aligned by the owner. (I5 rest, section 15) the signals of a ticket that went off, proposals to change priorities and the setting `issues.onChange`.
+Not built (the data model has room for them): the "went off" signals of a WORKER (they need a worker's live state: `steering.md`), the Jira mirror (I7). `parent`, `links` and `assignee` exist in
 the model; `assignee` is `"owner"` or nothing in this item, and the only engine that reads `parent` is the run sync of section 9.
 
 ## 2. A ticket
@@ -220,7 +219,7 @@ project rule of `routes.md` section 12.11 is at play.
 **Decisions.** (1) Related work of another project is not shown (a ticket's "project" is its scope; the Inbox looks at the Inbox's
 tickets and at no runs). (2) Only the ticket's own text is matched, not its history or notes (those are the owner's and the agent's
 own comments, they would pull in everything). (3) Shared words need 3, not 2, so that a common pair does not match everything.
-(4) The "went off" signals of a worker and reprioritise, the rest of plan stage I5, are not part of this item.
+(4) The signals of a ticket that went off and proposals to change priorities are section 15.
 
 ## 12. Aligning on change (I6)
 
@@ -260,7 +259,7 @@ buttons **Accept** and **Dismiss** (labels "Accept the change from KA-12" and "D
 `blocks` link is a ticket-to-ticket link of the same project only; a blocker moving to `done` marks what it blocks, so that it can be
 started. (3) Accept writes a note and nothing else: an automatic edit of the linked ticket from the source is a guess the owner
 should make himself. (4) Marks on closed tickets are not made, and an existing mark stays when its ticket is closed until resolved.
-(5) A deleted source leaves its marks (their text says what it was). (6) The setting `issues.onChange` and its `do` mode are not built.
+(5) A deleted source leaves its marks (their text says what it was). (6) The setting `issues.onChange` and its `do` mode are section 15.
 
 Tests: section 8, plus `tests_related.rs`, `tests_align.rs` (an old-format file reads, marks coalesce, a closed ticket is not marked, the
 tool cannot resolve) and the scenarios S-tickets-I5 and S-tickets-I6 in `scenarios.md`.
@@ -286,3 +285,59 @@ ticket (a note `by: agent`, the plan's file, a `conversation` link to the plan r
 The owner reads it in the detail pane and clicks Go, asks for changes or drops it (`/api/tickets/:key/desk/*`, `api.md` section 12). Go
 starts the workflow `implement-review-ticket` with the ticket's key; when that run is done the ticket is `in_review`, not `done`. The tool
 `tickets` has no go: a call with `action: go` is `not_done` ("only the owner says go, in the window"). A ticket of kind `machine` waits.
+
+## 15. Signals, priorities to accept, and what a change may start (I5 rest, A-tk-signals)
+
+The window tells the owner, without a model call, when a ticket needs a look. Everything here is **computed from facts** (a ticket's
+state, times, history, priority and links, the desk's phase, the mtime of a file inside the project), is the owner's window only (no
+`tickets` tool action, no `/api/agent/*` route, no MCP tool: an agent token is 403), and text of a ticket is data: a description
+from GitHub, a captured page or an agent can set off nothing by its words, only the facts above count.
+
+**The signals** (`GET /api/tickets/signals`, newest first, at most 100; a ticket is read from at most 500 tickets and gives at most 4):
+
+| Kind | Fact | Words |
+|---|---|---|
+| `stale` | state `in_progress` or `in_review` and no change for 7 days (`updatedAt`) | "no change for 9 days" |
+| `reopened` | the last state change took it from `done` or `dropped` to an open state, in the last 7 days | "reopened from done" |
+| `files` | a file named in its `doneWhen` or title as a path inside the project (at most 10 paths, canonical, the project folder only, a symlink that leaves it is not read) has an mtime later than the ticket's `updatedAt`, and the ticket is `todo`, `in_progress` or `in_review` | "src/a.rs changed after this ticket" (at most 3 names) |
+| `plan` | the desk's plan for it is stale (`desk::view().stale`, section 14) and the phase is `planned` | "the plan no longer fits the ticket" |
+
+A signal has an id from its kind and the fact (`KA-3:stale:<updatedAt>`); it is **said once**: the first time the route sees an id it
+is `new: true`, one notice names the keys and the words (never a title or text of a ticket, so no project's content leaves), and the id is
+written to `<data>/ticket-signals.json` (0600, at most 500 ids, the oldest go first); later answers carry it with `new: false` while
+the fact holds. It goes when the fact goes (the ticket changes). There is no timer (footprint.md): a signal is found when the window
+asks (it opens the view and on `ticketChanged`), so a ticket that went stale overnight is said at the next look. Signals are not
+alerts of the watcher. The signals of a **worker** (files outside its task's `files`, a step list unchanged for 10 minutes, a failing
+command three times, over budget) need a worker's live state and are not built here.
+
+**Proposals to change priorities** (same route, `proposals`): a ticket that blocks (section 12) an open ticket of a higher priority is
+proposed that priority ("KA-2 blocks KA-5, which is high: raise KA-2 from low to high"); at most 20, one per ticket. `POST
+/api/tickets/proposals {id, action: "accept"|"refuse"}` (owner only): `accept` sets the priority by the owner through `update` (history
+"priority: low -> high"), `refuse` writes the id to the file so the same proposal is not made again until the facts change (the id holds
+the old and the new priority). Nothing else changes a priority by itself. An unknown id is 404.
+
+**`issues.onChange`** (`settings.issues`, protected: the `settings` tool cannot set it; `config.md`): `{onChange: "off"|"propose"|"do",
+projects: {"<folder>": mode}}`, default `propose`, a project's entry wins. A change is an edit of the description or `doneWhen` of a
+ticket **by the owner** (his window, his voice; a change by the agent, a run, the desk's own notes or a capture never counts) on a ticket of
+kind `project` or `self` that is ready and `todo`, `in_progress` or `in_review` (never `backlog`, a `note`, a `machine` ticket or a ticket
+with no kind: only the owner gives a kind, so a page from outside has none).
+- `off`: nothing is proposed or started.
+- `propose`: the desk's plan is offered as a proposal (`kind: "plan"`) when its plan is stale or when the desk waits for the click because
+  `desk.autoPlan` is off: "KA-14 changed after its plan: plan it again?". `accept` calls the desk's Plan (`Trigger::Click`: its cap,
+  its project rule, its checks); `refuse` is remembered by the id (key and brief hash).
+- `do`: **OFF unless the owner sets it**, per project. It starts one thing only: the same plan run, at the moment of the change, within
+  the desk's cap and rule, at most 3 a hour in all, and writes a note by the agent on the ticket ("Planned again because you changed
+  it (issues.onChange: do). Nothing is built until you say go.") and a notice. **The stricter rule holds** where the old plan
+  (`plans/tickets-and-steering.md` section 5: "the workflow starts a run for it", "a message to the worker") and the factory differ
+  (`factory.md` section 5.6: only the owner says go, bound to the plan he read): `do` never starts a build, a workflow or a worker, never
+  sends a message to a running worker (a ticket that is being built is left alone and the change is only a signal), never touches
+  anything outside the project folder, and never pushes or merges. A build starts with the owner's Go, whatever the mode is.
+- Where a change would start a plan but the desk refuses (a rule, the cap, a plan going on, a build going on) nothing starts and the
+  reason is logged; the owner's Plan button shows the desk's own words.
+
+**A project's rule holds** for what a signal or a proposal shows: they are read for the owner's window only; the only text that leaves in
+a notice is made of keys and fixed words; the plan run that `do` or `accept` starts is the desk's, so `Agent::rule_refuses_coder` applies.
+
+Tests: `tickets/signals/tests.rs` (each fact, once, bounded, text without effect, an agent's change does not start, `do` off by default,
+the cap of 3, no build, the route is not an agent route), `scripts/test-tickets-web.py` (the block and the pills, dark and light at 1200
+and 360 px), and the scenario S-tickets-I5b in `scenarios.md`.

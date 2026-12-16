@@ -222,7 +222,11 @@ which Claude Code writes a result to a file of its own (`coders.md` section 14.4
 ## 9. The skill
 
 `integrations/kagent-for-agents/SKILL.md`: what KAgent is, the commands, the exit codes, the envelope, the rule "you can ask, the owner approves in
-KAgent; never try to approve yourself or to reach the daemon another way". It is a file in the repository, published nowhere (A5).
+KAgent; never try to approve yourself or to reach the daemon another way". It is a file in the repository, published nowhere (A5). Its last lines tell an agent what to do with
+`apiVersion`: it runs `kagent status`, reads `apiVersion` of the answer, and when it is not the version the skill was written for (the
+constant `API_VERSION` of `agent_api/wrap.rs`, which `scripts/test-install.sh` compares with the skill's text) it says so plainly ("this
+skill is for agent API version N, this KAgent speaks M: some commands may not fit") and stops before it proposes or applies anything.
+`scripts/install.sh` (`install.md`) puts the `kagent` command and the skill next to the daemon; it copies the skill into no agent's folder.
 
 ## 10. Open questions of the plan, and the option taken
 
