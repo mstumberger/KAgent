@@ -339,5 +339,5 @@ with no kind: only the owner gives a kind, so a page from outside has none).
 a notice is made of keys and fixed words; the plan run that `do` or `accept` starts is the desk's, so `Agent::rule_refuses_coder` applies.
 
 Tests: `tickets/signals/tests.rs` (each fact, once, bounded, text without effect, an agent's change does not start, `do` off by default,
-the cap of 3, no build, the route is not an agent route), `scripts/test-tickets-web.py` (the block and the pills, dark and light at 1200
+the cap of 3, no build, the route is not an agent route), `scripts/test-tickets-web.py` (the block with its proposals, dark and light at 1200
 and 360 px), and the scenario S-tickets-I5b in `scenarios.md`.
