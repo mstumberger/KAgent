@@ -151,7 +151,7 @@ async fn work_on_your_todo_plans_the_ready_self_tickets_at_once_with_one_outcome
     let (q, outcomes) = queue_at(&r, at(16, 15), Built::default());
     let a = accepted(&r, "one");
     let keys = q.plan_now().unwrap();
-    assert_eq!(keys, [a.key.clone()]);
+    assert_eq!(keys, std::slice::from_ref(&a.key));
     assert!(q.plan_now().is_err(), "one at a time");
     r.phase(&a.key, Phase::Planned).await;
     let end = std::time::Instant::now() + Duration::from_secs(20);
