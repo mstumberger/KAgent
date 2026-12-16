@@ -1,11 +1,15 @@
-// The Network view (network-guard.md section 14, ui-settings.md section 23): the state of the owner's own LAN, read only. Nothing here
-// changes the router. The cards read again every 15 s while the view is mounted and the page is shown; a connection read happens only when
+// The Network view (network-guard.md sections 14 and 21, ui-settings.md section 23): the state of the owner's own LAN and the owner's buttons.
+// A button changes the router only after its confirm sheet. The cards read again every 15 s while the view is mounted and the page is shown; a connection read happens only when
 // the owner asks.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type Alert } from "../api";
 import { Page, PageHeader } from "../components/page/Page";
+import ActSheet from "./network/ActSheet";
+import { Devices, Threats } from "./network/ActionCards";
+import { Blocks, BlockingCard, ListsCard } from "./network/BlockCards";
 import Connections from "./network/Connections";
-import { Blocks, Devices, Interfaces, ListsCard, Status, Threats, TopCard, routerState } from "./network/Cards";
+import { Interfaces, Status, TopCard, routerState } from "./network/Cards";
+import type { Act } from "./network/actions";
 import { pollMs, read, type Block, type Device, type Lists, type Overview, type Rate, type Top } from "./network/api";
 import { readRouter, type NetState } from "./network/routerApi";
 import "./network/network.css";
@@ -24,6 +28,8 @@ export default function Network() {
   const [top, setTop] = useState<Top[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [act, setAct] = useState<Act | null>(null);
+  const [done, setDone] = useState("");
   const alive = useRef(true);
   const running = useRef(false);
 
@@ -88,12 +94,13 @@ export default function Network() {
     };
   }, [refresh]);
 
+  const again = useCallback(() => void refresh(false), [refresh]);
   const state = routerState(net, o);
   return (
     <Page className="network">
       <PageHeader
         title="Network"
-        description="Your own home network, as the router and KAgent's rules see it. Read only."
+        description="Your own home network, as the router and KAgent's rules see it. Every change asks you first, and ends by itself."
         actions={
           <button disabled={busy} onClick={() => void refresh(true)}>
             {busy ? "Reading..." : "Check again"}
@@ -101,13 +108,27 @@ export default function Network() {
         }
       />
       <Status state={state} net={net} o={o} error={error} />
-      <Threats alerts={state === "unset" ? [] : alerts} state={state} />
-      <Devices devices={state === "unset" ? [] : devices} state={state} />
-      <Connections devices={devices ?? []} state={state} />
+      {done && <p className="net-state ok" role="status" data-state="done">{done}</p>}
+      <BlockingCard o={o} state={state} onAct={setAct} reload={again} />
+      <Threats alerts={state === "unset" ? [] : alerts} state={state} onAct={setAct} reload={again} />
+      <Devices devices={state === "unset" ? [] : devices} state={state} onAct={setAct} reload={again} />
+      <Connections devices={devices ?? []} state={state} onAct={setAct} />
       <Interfaces rates={rates} state={state} error={ratesError} />
-      <Blocks blocks={state === "unset" ? [] : blocks} state={state} />
-      <ListsCard lists={lists} state={state} />
+      <Blocks blocks={state === "unset" ? [] : blocks} devices={devices} state={state} reload={again} />
+      <ListsCard lists={lists} state={state} onAct={setAct} />
       <TopCard top={top} />
+      {act && (
+        <ActSheet
+          act={act}
+          caps={o?.blocking.caps}
+          onClose={() => setAct(null)}
+          onDone={(m) => {
+            setAct(null);
+            setDone(m);
+            again();
+          }}
+        />
+      )}
     </Page>
   );
 }

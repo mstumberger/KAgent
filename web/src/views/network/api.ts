@@ -7,6 +7,7 @@ export interface Overview {
   blocking: { enabled: boolean; caps: { entries: number; perMinute: number; perHour: number }; used: { entries: number; lastMinute: number; lastHour: number } };
   router: { ok: boolean };
   containmentReady: boolean | null;
+  containment?: { block: boolean; quarantine: boolean } | null;
   pauseUntil: number | null;
   counts: { devices: number; names: number; openGuardAlerts: number; openHighGuardAlerts: number };
 }
@@ -15,6 +16,9 @@ export interface Device {
   ip: string;
   mac: string;
   hostname: string;
+  /** The owner's own name for the device (empty when none). */
+  name?: string;
+  quarantined?: boolean;
   firstSeen: number;
   lastSeen: number;
 }
@@ -54,6 +58,11 @@ export interface Rate {
 
 export interface Block {
   id: string;
+  /** `active` and `ended` rows are KAgent's own (the registry); `unknown` is an entry of its lists that someone else made. */
+  state?: "active" | "ended" | "unknown";
+  kind?: "block" | "quarantine";
+  endReason?: string;
+  ended?: number;
   list: string;
   target: string;
   reason: string;
@@ -89,7 +98,14 @@ const THREAT_DAYS = 7;
 export const isThreat = (a: Alert, now = Date.now()) => THREAT_RULES.some((p) => a.rule.startsWith(p)) && now - Date.parse(a.ts) <= THREAT_DAYS * 86_400_000;
 export const THREAT_WINDOW = `${THREAT_DAYS} days`;
 
+/** The lines the owner pastes on the router, as `kagentd mikrotik-setup` prints them. */
+export interface Setup {
+  pc: string;
+  lines: string[];
+}
+
 export const read = {
+  setup: () => api.get<Setup>("/api/netguard/setup"),
   overview: () => api.get<Overview>("/api/netguard"),
   devices: () => api.get<Device[]>("/api/netguard/devices"),
   rates: () => api.get<Rate[]>("/api/netguard/rates"),
