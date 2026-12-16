@@ -11,6 +11,8 @@ use super::{file_hash, CheckCommand, NamedFile};
 
 /// At most this many files per approval.
 pub const MAX_FILES: usize = 16;
+/// The names that must stay absent, counted apart from the files (workflows.md section 29.10).
+pub const MAX_ABSENT: usize = 16;
 /// How deep scripts are followed from the command (the named files are depth 1).
 pub const MAX_DEPTH: usize = 3;
 /// A script larger than this is hashed but not read for further names.
@@ -58,6 +60,19 @@ fn absent_inside(root: &Path, from: &Path, candidate: &str) -> Option<String> {
     (!rel.as_os_str().is_empty()).then(|| rel.to_string_lossy().to_string())
 }
 
+/// Which of `names` (relative to `root`) git ignores there (`git check-ignore`, the one hardened way): a build's outputs
+/// (`target/`, `dist/`) appear after the first build and are no file that must stay absent. Not a repository: none.
+fn ignored(root: &Path, names: &[String]) -> Vec<String> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut args = vec!["--"];
+    args.extend(names.iter().map(String::as_str));
+    let Ok(mut cmd) = crate::gitsafe::command(root, "check-ignore", &args) else { return Vec::new() };
+    let Ok(out) = cmd.stdin(std::process::Stdio::null()).output() else { return Vec::new() };
+    String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+}
+
 /// Whether a file is a text script that can be read for names.
 fn script_text(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
@@ -74,6 +89,7 @@ impl CheckCommand {
         let Ok(root) = std::fs::canonicalize(folder) else { return Vec::new() };
         let base = self.cwd.as_ref().map_or_else(|| root.clone(), |c| root.join(c));
         let mut out: Vec<String> = Vec::new();
+        let mut absent: Vec<String> = Vec::new();
         let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
         for rel in self.named_files(folder) {
             if out.len() < MAX_FILES && !out.contains(&rel) {
@@ -85,20 +101,21 @@ impl CheckCommand {
         for (i, a) in self.argv.iter().enumerate() {
             let named = if i == 0 { a.contains('/') } else { !a.starts_with('-') && (a.contains('/') || SUFFIXES.iter().any(|s| a.ends_with(s))) };
             if let Some(rel) = named.then(|| absent_inside(&root, &base, a)).flatten() {
-                if out.len() < MAX_FILES && !out.contains(&rel) {
-                    out.push(rel);
+                if absent.len() < MAX_ABSENT && !out.contains(&rel) {
+                    out.push(rel.clone());
+                    absent.push(rel);
                 }
             }
         }
-        while let Some((path, depth)) = queue.pop_front() {
+        'scripts: while let Some((path, depth)) = queue.pop_front() {
             if depth >= MAX_DEPTH {
                 continue;
             }
             let Some(text) = script_text(&path) else { continue };
             let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
             for w in words_of(&text) {
-                if out.len() >= MAX_FILES {
-                    return out;
+                if out.len() - absent.len() >= MAX_FILES {
+                    break 'scripts;
                 }
                 match [&dir, &base].into_iter().find_map(|from| inside(&root, from, &w)) {
                     Some((rel, real)) => {
@@ -109,13 +126,16 @@ impl CheckCommand {
                     }
                     // A name the script gives that exists nowhere must stay absent (taken from the check's folder).
                     None => {
-                        if let Some(rel) = absent_inside(&root, &base, &w).filter(|r| !out.contains(r)) {
-                            out.push(rel);
+                        if let Some(rel) = absent_inside(&root, &base, &w).filter(|r| absent.len() < MAX_ABSENT && !out.contains(r)) {
+                            out.push(rel.clone());
+                            absent.push(rel);
                         }
                     }
                 }
             }
         }
+        let ignored = ignored(&root, &absent);
+        out.retain(|r| !ignored.contains(r));
         out
     }
 

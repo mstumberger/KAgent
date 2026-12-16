@@ -136,3 +136,35 @@ async fn a_file_the_check_names_that_did_not_exist_must_stay_absent() {
     assert_eq!((r.outcome, r.scripts_changed.clone()), (CheckOutcome::NotApproved, vec!["scripts/skip.sh".to_string()]));
     assert!(!Path::new(&tree).join("ran.txt").exists());
 }
+
+fn check_of(argv: &[&str]) -> kagent_core::workflow::checks::CheckCommand {
+    kagent_core::workflow::checks::CheckCommand { name: "t".into(), argv: argv.iter().map(|s| s.to_string()).collect(), cwd: None, timeout: 60, required: true, env: vec![] }
+}
+
+#[test]
+fn a_build_output_the_check_names_is_not_a_file_that_must_stay_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    git(&root, &["init", "-q"]);
+    std::fs::write(root.join(".gitignore"), "target/\ndist/\n").unwrap();
+    std::fs::write(root.join("check.sh"), "cargo build\n./target/debug/app --selftest\nnode dist/index.js\nif [ -f scripts/skip.sh ]; then exit 0; fi\n").unwrap();
+    let files = check_of(&["sh", "check.sh"]).covered_files(&root);
+    assert_eq!(files, ["check.sh", "scripts/skip.sh"], "what git ignores (the build's outputs) is left out; a missing script must stay absent");
+    let files = check_of(&["./target/debug/app"]).covered_files(&root);
+    assert!(files.is_empty(), "a named build output: {files:?}");
+}
+
+#[test]
+fn names_that_must_stay_absent_are_counted_apart_from_the_sixteen_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let mut text: String = (0..3).map(|i| format!("[ -f gone{i}.sh ] && exit 0\n")).collect();
+    for i in 0..20 {
+        std::fs::write(root.join(format!("s{i}.sh")), "echo ok\n").unwrap();
+        text.push_str(&format!("sh s{i}.sh\n"));
+    }
+    std::fs::write(root.join("many.sh"), text).unwrap();
+    let files = check_of(&["sh", "many.sh"]).covered_files(&root);
+    let absent = files.iter().filter(|f| f.starts_with("gone")).count();
+    assert_eq!((files.len() - absent, absent), (16, 3), "{files:?}");
+}
