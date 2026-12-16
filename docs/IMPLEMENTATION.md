@@ -4132,6 +4132,24 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard, N6: the owner's actions (`specs/network-guard.md` section 21; against a fake router and a mock only)
+
+- `net/guard/actions.rs` (`commit` shared by block and quarantine, `remove` for unblock, release and the owner's undo of one row),
+  `quarantine.rs`, `reconcile.rs`, `owner.rs` (lists, names, pause, the alert's targets, dry runs), `http_owner.rs` (the routes),
+  `qtools.rs` (the two tools), `registry.rs` (list and name editing, ended rows), `net/mod.rs` (`setup_lines`); web: `views/network/`
+  (`actions.ts`, `ActSheet.tsx`, `ActionCards.tsx`, `BlockCards.tsx`).
+- **Decisions**: one `commit` writes the PUT, the registry row, the journal and the audit record for both lists, so a quarantine has the
+  caps, the duplicate check and the unknown-outcome lookup of a block. A quarantine target is one LAN address; the never-QUARANTINE set is
+  the router, gateways, DNS, this PC and the configured router and honeypot plus the owner's `never_quarantine` list (the private ranges do
+  not apply). A missing drop rule does not refuse an action: the sheet and the Blocking card say nothing is cut until it is there.
+  Undo of a row deletes that row's router `.id` only and ends the row as `gone` when the entry is no longer there. The lists' 409 answers
+  when any value overlaps an ACTIVE block or quarantine. The switch is `PUT /api/settings` (the owner's token; `netguard` stays a protected
+  key for the agent). The pause is in memory. `network_quarantine` and `network_release` are in group `network`, which an agent token
+  cannot reach (not eligible) and which `always_ask` makes a card in every mode; no tool edits a list or removes all.
+- **Not done (outside the brief)**: `remove-all`, the `guard_pause` tool, lockdown, voice (N7, N8).
+- **Not verified**: the real router (the three owner-pasted rules, fast-track, the `kagent-quarantine` line from the plan), the page in the
+  owner's window, that the settings PUT merges `netguard.blocking.enabled` on the real daemon (the merge is a deep patch in `settings.rs`).
+
 ### 2026-12-15 - The network guard, N4: the Network view (`specs/ui-settings.md` section 23; against a mock only)
 
 - `web/src/views/Network.tsx` and `views/network/` (api, Cards, Connections, routerApi, format, network.css); `settings/sections/Network.tsx`;
@@ -4240,7 +4258,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N1 the guard core and the hardened router tools (section E, 2026-12-06; against a fake router only)
 - [x] N2 detection rules and DNS names (section E, 2026-12-15; against a fake router only)
 - [x] N3 live connections, interface rates, read routes and the read-only tools (section E, 2026-12-15; against a fake router only)
-- [ ] N4 to N11 (N12 dropped; N13 and N14 get their own specs)
+- [x] N4 the Network view (section E, 2026-12-15; against a mock only)
+- [x] N6 owner actions: block, quarantine, undo, lists, reconcile, the switch (section E, 2026-12-16; against a fake router only)
+- [ ] N5 and N7 to N11 (N12 dropped; N13 and N14 get their own specs)
 
 ## G. Owner actions (things KAgent prints, you run)
 

@@ -404,7 +404,15 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   form in Settings -> Network with a write-only password, old Security links redirect. Not verified: against the real router (the owner's is
   unreachable now: only that state was seen, on a mock); no vendor, traffic now, quarantine or "ended today" (the N3 routes carry none).
 - [ ] N5 Voice, read-only: tools, the live context line, spoken alerts (wires `watchers.spoken` too).
-- [ ] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
+- [x] N6 Owner actions: block, unblock, quarantine, lists, reconcile; the setup command prints the new lines.
+  Built: routes `POST /api/netguard/blocks` and `/quarantine` (with a dry run for the sheet), `DELETE /blocks/:id` (undo of exactly that entry),
+  the lists (add, remove, replace; Trust on a blocked address asks to unblock first), device names, pause, the alert's targets and the setup
+  lines; the registry is compared with the router at each poll ("ended: gone", "ended: expired", "not made by KAgent" left alone); tools
+  `network_quarantine` and `network_release` (card, refused when the switch is off); the view has Block 1 hour, Block 1 day, Quarantine 1
+  hour, Trust and Ignore on an alert, Quarantine on a device and Block 1 h on a live connection, a confirm sheet, Undo, the blocking switch,
+  the containment check and the setup lines. Not verified: the real router (every write was a fake on loopback; the `kagent-quarantine`
+  and `kagent:block-out` lines are from the plan, not the documentation); `remove-all` and `guard_pause` (the tool) were not part of N6;
+  the pause is kept in memory only (a restart ends it).
 - [ ] N7 Voice actions with KAgent's read-back.
 - [ ] N8 Lockdown.
 - [ ] N9 Per-device DNS through the router's sniffer stream.
