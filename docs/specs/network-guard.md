@@ -43,7 +43,7 @@ its rules, lists and safety ideas are (section 2.1).
 | N3 | live data, read routes, read-only tools, group `network` (sections 11, 12) | Sonnet |
 | N4 | the Network view, read-only (section 14) | Sonnet |
 | N5 | voice, read-only: tools, the live context line, spoken alerts (section 13) | stronger |
-| N6 | owner actions: block, unblock, quarantine, lists, reconcile (sections 5, 15) | Sonnet, reviewed |
+| N6 | owner actions: block, unblock, quarantine, lists, reconcile (sections 5, 15, 21) | Sonnet, reviewed |
 | N7 | voice actions with read-back (section 13.4) | stronger |
 | N8 | lockdown (section 15.3) | stronger |
 | N9 | per-device DNS through the sniffer stream (section 16) | stronger |
@@ -443,7 +443,7 @@ No tool exists for lockdown, remove-all or the lists (S-14, S-26, S-31).
 | GET `/api/netguard/devices`, `/connections?device=`, `/rates`, `/names?addr=`, `/blocks`, `/lists`, `/dns?device=&minutes=` | | cleaned rows | N3 (dns N9) |
 | POST `/api/netguard/blocks` | `{target, minutes, reason, alertId?}` | the block or the refusal | N6 |
 | DELETE `/api/netguard/blocks/:id` | | unblock of exactly that entry | N6 |
-| POST `/api/netguard/quarantine` | `{mac, minutes}` | | N6 |
+| POST `/api/netguard/quarantine` | `{device, minutes}` (IP or MAC; section 21.1) | | N6 |
 | POST, DELETE `/api/netguard/lockdown` | `{minutes}` (5 to 60, default 10) | | N8 |
 | POST `/api/netguard/remove-all` | | | N6 |
 | PUT `/api/netguard/lists/:kind` | `{values: [{value, note}]}` | | N6 |
@@ -566,3 +566,83 @@ clears it; the raw and filter lines with his FastTrack and offload settings; the
 lateness; the sniffer's CPU cost and that stopping it restores FastTrack; DNS over HTTPS devices; whether `dumpcap` on this machine has
 file capabilities; live voice against the real model (that it calls the network tools and says `[SAY]` word for word); the pool list's
 false positives on real traffic.
+
+## 21. The owner's actions (N6)
+
+The owner blocks, unblocks, quarantines, trusts and edits lists by a click, through the owner's router, always with an expiry. Every
+router write goes through `guard/actions.rs` and the client's write allowlist (S-16); there is no second way. Code: `guard/actions.rs`
+(block, quarantine, remove), `guard/quarantine.rs`, `guard/reconcile.rs`, `guard/owner.rs` (lists, names, pause, alert targets),
+`guard/http_owner.rs` (the routes), `guard/qtools.rs` (the two tools).
+
+### 21.1 Routes (owner's token only, S-30; relative to `/api`)
+
+| Route | Body | Answer |
+|---|---|---|
+| POST `/netguard/blocks` | `{target, minutes, reason?, alertId?, dryRun?}` | `{ok, blockId, until, text, containment}`; `dryRun` runs every check and the reads of the facts, sends no write, and answers `{ok, target, timeout, until, comment, containment}` |
+| POST `/netguard/quarantine` | `{device, minutes, reason?, alertId?, dryRun?}` | the same for the list `kagent-quarantine`; `device` is an IP or a MAC |
+| DELETE `/netguard/blocks/:id` | | undo of exactly that registry row: it deletes that row's router `.id` and nothing else; an entry already gone from the router ends the row as `gone` |
+| POST `/netguard/lists/:kind` | `{value, note?}` | adds one value to `trusted`, `never_block` or `never_quarantine` |
+| DELETE `/netguard/lists/:kind?value=` | | removes one |
+| PUT `/netguard/lists/:kind` | `{values: [{value, note}]}` | replaces the list |
+| PUT `/netguard/devices/:mac/name` | `{name}` | the owner's name for a device (empty clears it) |
+| POST, DELETE `/netguard/pause` | `{minutes}` (1 to 480) | pause the detection rules, or end the pause |
+| GET `/netguard/alerts/:id/targets` | | `{device, remote}`: the LAN address and the far address the alert is about, read from its evidence |
+
+Errors: 400 `refused` (a check refused; the message has the reason and says nothing was sent), 409 `unblock_first` (a trusted entry
+overlaps an active block or quarantine: the body lists them), 502 `router` (the router is unreachable or did not answer: the message says
+so and nothing is recorded as done), 404. The blocking switch is `netguard.blocking.enabled` in `PUT /api/settings`, the owner's route
+only (S-31); the Network view has the switch, with what it does, the caps and the containment check. `POST /api/net/unblock` stays.
+
+### 21.2 Quarantine (section 15.1 made exact)
+
+The target is one IPv4 address of a LAN device (`flows::is_lan`); a public address is refused ("use block"), a prefix is refused. The
+checks run in the order of 5.1 (kill switch, HTTPS and pin, target, expiry, caps, facts, duplicate in `kagent-quarantine`), with the
+never-block set replaced by the never-QUARANTINE set: the router's addresses, gateways, DNS servers, this PC, the router host and the
+honeypot (section 4.2, `facts`) and the owner's `never_quarantine` list. The same registry, caps, journal (`network_quarantine`, undo
+step `release`) and audit `containment` (`action: "quarantine"` and `"release"`). Release deletes exactly the entries of
+`kagent-quarantine` for that address that the registry holds (S-11), with the same `alsoUnknown` rule as unblock (the owner's route only).
+
+### 21.3 Containment check
+
+`containment` in an answer is `true`, `false` or `null` (the rule list could not be read), from `guard/contain.rs`: the owner's raw
+rule for `kagent-block` or `kagent-quarantine` is there and enabled. A `false` does not refuse the action (the owner may paste the
+lines a moment later); the confirm sheet and the Status card say in plain words that nothing is cut until the rule is on the router.
+
+### 21.4 Reconcile (S-12)
+
+At each poll (every 2 minutes) and before the view answers a refresh, `Net::reconcile` reads `kagent-block` and `kagent-quarantine` once
+each. A registry row not ended whose router `.id` is not in the answer ends: `expired` when its expiry has passed, else `gone`. An
+entry of those lists whose `.id` no registry row ever had is "not made by KAgent": listed (cleaned) with state `unknown` in
+`GET /netguard/blocks`, never deleted by KAgent's unblock, never adopted. A read that fails changes nothing. `GET /netguard/blocks`
+rows carry `state` (`active`, `ended`, `unknown`), `kind` (`block`, `quarantine`), `endReason` and `ended`; ended rows are those of the last 24 hours.
+
+### 21.5 Lists
+
+Values: `trusted` takes an IP, a prefix or a DNS name (labels of letters, digits, `-`); `never_block` and `never_quarantine` take an IPv4
+address or prefix; at most 500 values a list, a note at most 120 characters, cleaned. Adding to `trusted` or `never_block` a value
+that overlaps an ACTIVE block or quarantine is refused with 409 and the targets: the owner unblocks first (O17). Every change is audited
+(`containment`, `action: "list"`). No tool edits a list (S-26, S-31).
+
+### 21.6 The tools
+
+`network_quarantine {device, minutes?, reason?}` and `network_release {device}` (group `network`, mutating, `always_ask`, never
+rememberable, risk high and medium). They call the same functions as the routes (`who.by` is `agent`), are refused when the switch is
+off before any request, are not offered to an outside agent token (group `network` is not eligible) or to a worker, and are not read
+back by voice yet (N7): in live voice they are card only. `device` is an IP, a MAC or a host name that is exactly one device;
+the name is untrusted text and appears in answers only cleaned.
+
+### 21.7 Setup lines
+
+`kagentd mikrotik-setup <pc-ip>` prints the lines of section 18 (the read user with `!sniff`, `tls-version=only-1.2`,
+`active-flow-timeout=1m`, `/export` first, the `kagent-rw` user, the block, quarantine and lockdown rules) and marks the lines that are
+not verified. KAgent never pastes them.
+
+### 21.8 Tests (each fails before N6)
+
+A block from an alert: registry, journal and audit written, the fake router got exactly one PUT, with a cleaned `kagent:` comment and a
+timeout; undo deletes exactly that `.id`; an entry removed on the fake shows `ended: gone` after one reconcile; a hand-made entry is
+shown as `unknown` and left alone; Trust on an address with an active block gives 409; block or quarantine of this PC, the router, the
+gateway, a DNS server, a too wide range or an address on the never lists is refused with the reason, also when two requests race; the
+switch off refuses before any request; a PUT that times out after it was applied does not block twice; an agent token and a worker are
+refused on every route and tool; a hostile host name is text everywhere, in the confirm sheet too; `scripts/test-network-web.py` covers
+the buttons, the sheet, undo and the switch, dark and light, 1200 and 360 px.
