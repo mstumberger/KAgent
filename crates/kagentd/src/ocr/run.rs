@@ -71,8 +71,19 @@ impl Program {
     }
 
     pub async fn run_with(&self, timeout: Duration, cap: usize) -> Result<Vec<u8>, RunError> {
+        self.run_fed(None, timeout, cap).await
+    }
+
+    /// `run_with`, with `input` written to the program's standard input and the pipe closed after it (a password of ocr.md section
+    /// 12.10: never on the command line or in the environment).
+    pub async fn run_with_input(&self, input: &[u8], timeout: Duration, cap: usize) -> Result<Vec<u8>, RunError> {
+        self.run_fed(Some(input), timeout, cap).await
+    }
+
+    async fn run_fed(&self, input: Option<&[u8]>, timeout: Duration, cap: usize) -> Result<Vec<u8>, RunError> {
         let mut cmd = Command::new(&self.path);
-        cmd.args(&self.args).env_clear().envs(self.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+        cmd.args(&self.args).env_clear().envs(self.env.iter().map(|(k, v)| (k, v))).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         // A program written a moment ago can be "busy" while another thread's fork still holds its write handle (ETXTBSY): try again shortly.
         let mut tries = 0;
         let mut child = loop {
@@ -85,6 +96,12 @@ impl Program {
                 Err(e) => return Err(RunError::Spawn(e.kind().to_string())),
             }
         };
+        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+            use tokio::io::AsyncWriteExt;
+            // A program that does not read it is not waited for here; its exit is what counts.
+            let _ = tokio::time::timeout(timeout, pipe.write_all(input)).await;
+            drop(pipe);
+        }
         let mut out = child.stdout.take().expect("piped");
         let mut err = child.stderr.take().expect("piped");
         let said = tokio::spawn(async move { drain(&mut err).await });

@@ -48,15 +48,19 @@ impl Rig {
         std::fs::read_to_string(self.tools().join("calls.log")).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
     }
 
-    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+    pub(super) fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let p = self.dir.path().join(name);
         std::fs::write(&p, bytes).unwrap();
         p
     }
 
-    async fn run(&self, input: Value) -> ToolOutput {
+    pub(super) async fn run(&self, input: Value) -> ToolOutput {
+        self.run_in(&self.session, input).await
+    }
+
+    pub(super) async fn run_in(&self, session: &str, input: Value) -> ToolOutput {
         let mut ctx = ToolContext::standalone(std::time::Duration::from_secs(30), 24_000);
-        ctx.session_id = self.session.clone();
+        ctx.session_id = session.to_string();
         ReadText::with_credential_check(self.cell.clone(), self.credential.clone()).call(input, ctx).await.unwrap()
     }
 }
@@ -269,10 +273,8 @@ async fn tesseract_alone_cannot_read_a_pdf_and_says_what_to_install() {
 async fn a_password_and_a_damaged_file_are_clear_errors_with_the_words_of_the_helper() {
     let r = rig(true, false, Engine::Auto).await;
     let f = r.file("r.pdf", &stub());
-    // The real stderr of `lit` 2.21.4 for an encrypted PDF and for a broken one.
-    std::fs::write(r.tools().join("fail"), "Error: Pdf(PasswordRequired)\n").unwrap();
-    let out = r.run(json!({"image": {"file": f}})).await;
-    assert!(out.content.contains("the PDF is password-protected: KAgent does not take passwords"), "{}", out.content);
+    // The real stderr of `lit` 2.21.4 for an encrypted PDF (the card of `tests_password.rs` follows) and for a broken one.
+    assert!(super::pdf::needs_password(&run_error(RunError::Exit(Some(1), "Error: Pdf(PasswordRequired)".into()), limit_for(1))));
     std::fs::write(r.tools().join("fail"), "Error: Pdf(InvalidFormat)\n").unwrap();
     let out = r.run(json!({"image": {"file": f}})).await;
     assert!(out.content.contains("the PDF is damaged or is not a PDF (Pdf(InvalidFormat))"), "{}", out.content);

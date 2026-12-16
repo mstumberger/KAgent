@@ -362,6 +362,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ocr/install", post(crate::ocr::http::install))
         .route("/ocr/read", post(crate::ocr::http::read).layer(axum::extract::DefaultBodyLimit::max(crate::ocr::http::UPLOAD_BODY_BYTES)))
         .route("/ocr/{what}", delete(crate::ocr::http::remove))
+        .route("/document-password/{id}", post(crate::ocr::http::password))
         .route("/screen-watch", get(crate::screen_watch::http::get).delete(crate::screen_watch::http::delete))
         .route("/screen-watch/model", get(crate::screen_watch::http::model))
         .route("/tracker", get(crate::tracker::http::get))

@@ -71,3 +71,13 @@ pub async fn read(State(st): State<Arc<AppState>>, mut form: Multipart) -> ApiRe
     answer["plain"] = json!(plain(&page));
     Ok((StatusCode::OK, Json(answer)).into_response())
 }
+
+/// `POST /api/document-password/:id` (ocr.md section 12.10): the owner's password for a PDF a call waits on, or `{cancel: true}`. The body
+/// is taken as bytes and parsed by `Passwords::answer`, whose errors are fixed words: the password is never echoed or logged.
+pub async fn password(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: axum::body::Bytes) -> ApiResult<Response> {
+    match st.ocr.passwords.answer(&id, &body) {
+        Ok(()) => Ok((StatusCode::OK, Json(json!({"ok": true}))).into_response()),
+        Err((404, why)) => Err(crate::server::not_found(why)),
+        Err((_, why)) => Err(bad_request(why)),
+    }
+}

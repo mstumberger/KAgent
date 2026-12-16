@@ -385,6 +385,10 @@ pub enum AgentEvent {
     AgentsChanged,
     /// The time tracker started, stopped, paused or lost its session, or its current ticket or question changed (time-tracker.md): a window reads `GET /api/tracker` again.
     TrackerChanged,
+    /// A PDF needs its password (ocr.md section 12.10): the window shows a card in the conversation (`state` `asked`) where the owner
+    /// types it, and takes it away at `closed`. The event never carries the password.
+    #[serde(rename_all = "camelCase")]
+    DocumentPassword { session_id: String, id: String, name: String, attempt: u32, tries: u32, state: String },
 }
 
 impl AgentEvent {
