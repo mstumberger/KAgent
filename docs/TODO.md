@@ -381,7 +381,15 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   on what was opened; no sandbox on the machine: the command is refused and the run page says it
   once; coders in an optional files-only box per project, off by default. Not verified: the
   coders' box with the real `claude`, `codex`, `opencode` and `agy` (only a fake coder ran) and
-  their logins; a worker's other tools (systemd, packages, desktop, MCP) stay outside the box.
+  their logins.
+  Built (2026-12-16, the review, `workflows.md` 29.2 to 29.12): no worker runs without its box,
+  from its first call; a worker of a sandboxed project has only the listed tools (web only with the
+  network tick), checked by a walk of every registered tool; FIFOs, devices, `/proc` and files
+  over 16 MiB refused by the file tools; other runs' `.kagent` read-only and KAgent's git checks
+  each worktree's gitdir; the coder box has an empty `/run`, no X authority, `--disable-userns`
+  and read-only command files; a file a check names that is absent must stay absent; the gate
+  runs the sandbox tests for real. Not verified: `--disable-userns` and the read-only command
+  files with the real coding agents.
   Not built: a network allow-list by host; the fork bomb and memory hog tests are described, not
   run on this machine.
 - [x] H10 One task on several models: the owner runs one task once per worker, each in its own
