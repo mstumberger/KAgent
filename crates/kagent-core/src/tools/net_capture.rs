@@ -53,7 +53,7 @@ pub fn request(input: &Value, ifaces: &[String], default_iface: Option<String>) 
         Some(i) => i.to_string(),
         None => default_iface.ok_or("this PC has no default route: name the interface (iface)")?,
     };
-    if !ifaces.iter().any(|n| *n == iface) {
+    if !ifaces.contains(&iface) {
         return Err(format!("no interface named {}; this PC has: {}", super::net_capture_read::clean_iface(&iface), ifaces.join(", ")));
     }
     Ok(json!({"op": NAME, "iface": iface, "seconds": seconds, "kind": kind}))
