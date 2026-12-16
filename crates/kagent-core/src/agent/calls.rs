@@ -397,6 +397,10 @@ impl Agent {
                 None => reason,
             },
         };
+        // A caller that may raise no card (a research run's token): what would ask is refused here, where the card would be raised.
+        if caller.as_ref().is_some_and(|c| c.no_card) {
+            return Err(format!("a research run raises no card ({reason})"));
+        }
         let root_card = self.root_card(assessment, origin);
         let request = ApprovalRequest {
             request_id: uuid::Uuid::new_v4().to_string(),
