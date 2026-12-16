@@ -8,14 +8,15 @@ in `config.md` (settings, providers) and `crates/kagent-core/src/protocol.rs`
 
 - Bind `127.0.0.1:7878` only. Reject any request whose `Host` header is not
   `127.0.0.1:7878` or `localhost:7878` with 421.
-- Every `/api/*` request needs `Authorization: Bearer <token>`; WebSockets accept
-  `?token=` instead. Missing/wrong -> 401. Compare in constant time. The one exception is
+- Every `/api/*` request needs `Authorization: Bearer <token>`. The two WebSockets open with a one-time ticket
+  (`/ws?ticket=`, `/live?ticket=`) asked for with that header at `POST /api/socket-ticket`, and check the `Origin`
+  (`token-guard.md` section 4.2); the token is in no address. Missing/wrong -> 401. Compare in constant time. The one exception is
   the four routes of the browser extension (section 16): they take a capture key, not this token, and the token is not
   accepted there.
 - No CORS headers (same-origin only), except on those four routes, for the paired extension's origin only; no
   wildcard anywhere. The web app is served from `/` (static
-  `web/dist`, SPA fallback to `index.html`) without auth; it reads the token from
-  `location.hash` (`#token=...`) once, stores it in localStorage, clears the hash.
+  `web/dist`, SPA fallback to `index.html`) without auth; it gets the token once for a window ticket
+  (`shell.md` section 10.4) and keeps it in localStorage.
   Every path that is not a file of `web/dist` (`/settings/models`, `/tickets/KA-1`,
   `/chat/<id>`: the addresses of the router, `shell.md` section 2) answers **200** with
   `index.html` and `Cache-Control: no-cache` (it was 404 with the page before v0.0.3). A path
@@ -106,7 +107,12 @@ Note: `allowSession` is an addition to the drafted `ApprovalDecision` enum in
 only (per tool + rule_key, kept in memory only). A call made from another session, or
 with no session id, never matches it.
 
-## 4. WebSocket `/ws`
+## 4. WebSocket `/ws?ticket=<ticket>`
+
+The ticket: `POST /api/socket-ticket {"socket": "events"}` (owner's bearer) -> `{ticket, expiresInSecs: 30}`, one use,
+for this socket only. No `Origin` or the daemon's own, else 403; a missing, used, expired, guessed or other socket's ticket
+-> 401 before the upgrade. A page that still sends `?token=` gets one `notice` (level `error`, "reload the page") and the
+close code 4001 (`token-guard.md` section 4.2).
 
 Server -> client only. Each message is one `AgentEvent` (protocol.rs, `type` tag):
 `turnStarted, textDelta, reasoningDelta, messageAppended, toolCallStarted,
@@ -150,7 +156,11 @@ D-Bus (KRunner): service `org.kagent.KRunner`, path `/runner`, interface
   reload session" and continue.
 - Ping every 20 s; close after 60 s without pong.
 
-## 5. WebSocket `/live?session=<id>` (S10)
+## 5. WebSocket `/live?ticket=<ticket>&session=<id>` (S10)
+
+The ticket: `POST /api/socket-ticket {"socket": "live", "session": "<id>"}` (`session` left out for a new voice session),
+bound to that socket and that session; the same Origin rule and refusals as `/ws`. A page that still sends `?token=` gets
+`{"type":"status","status":"error","detail":"<reload the page>"}` and the close code 4001.
 
 Client -> server:
 ```json
@@ -979,6 +989,9 @@ included; an agent token is refused (401) by every other route (the walk test `a
 | POST `/api/agent/undo` | `{changeId, reason?}` | a proposal of `undo_change` for a change made through this token (404 for any other) |
 
 Limits per token: 60 requests a minute, 4 calls at once, 16 KiB of output an answer, 256 KiB a minute (429 with `Retry-After`).
+A token that keeps running into them, and wrong tokens, are slowed and then locked (429 `locked` with `Retry-After`,
+`agent-integration.md` section 3.2). The owner's routes: `GET /api/agent-tokens` adds `locks[{tokenId, name, until, secs, level,
+reason}]`; `POST /api/agent-tokens/:id/unlock` (`wrong` for the wrong-token count) clears one, 404 when there is none.
 
 ## 21. The end of a turn is part of the conversation (v0.0.3, 2026-11-30)
 
