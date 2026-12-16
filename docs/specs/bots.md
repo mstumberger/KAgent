@@ -335,6 +335,12 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
   ```
   Pause turns into Continue on a paused run; Stop asks first (Stop run / Cancel); Details sends the active task's last
   report (cut to 3500 characters).
+- **Pin** (`telegram.pinRunMessage`, default on): the live message is pinned when it is sent, with `disable_notification`,
+  and unpinned when the run ends, or when `/runs` -> Open sends it again (the pin moves to the new message). Only the bot's
+  own pin is touched: `unpinChatMessage` always names the `message_id` the bot pinned (never the newest pin, never "all").
+  A refusal (no right, a deleted message) is logged and the run goes on; what was not pinned is not unpinned. Pinning makes
+  a service message (`pinned_message`) in the chat: the bot drops it in the owner's private chat before any other check, so it
+  is no stranger and no attachment, and nothing answers it. Facts: `pinChatMessage` and `unpinChatMessage` of the Bot API.
 - **Separate messages** (each once; they notify):
   - the plan to approve: summary and task titles, Approve / Changes / Stop (Changes: "send what should change as your
     next message", which is the rejection reason);
@@ -351,4 +357,4 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
 ## 13. Not built
 
 A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut; "more" for
-a long run report as a file (the answer of a turn has it, section 10), and pinning the live message, are not built.
+a long run report as a file (the answer of a turn has it, section 10), is not built.

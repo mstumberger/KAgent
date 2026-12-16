@@ -121,6 +121,10 @@ pub trait TelegramApi: Send + Sync {
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError>;
     /// A voice note (`sendVoice`): OGG with Opus, or MP3. `mime` is `audio/ogg` or `audio/mpeg`.
     async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError>;
+    /// Pin a message of the bot's own, without a push notification (`pinChatMessage`).
+    async fn pin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError>;
+    /// Unpin one named message (`unpinChatMessage` with `message_id`: never the newest by default, never all).
+    async fn unpin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError>;
     /// A file the owner chose to send (media.md section 2.1): `field` is `photo`, `voice` or `document` (`sendPhoto`, `sendVoice`, `sendDocument`).
     async fn send_file(&self, _chat_id: i64, _field: &str, _name: &str, _mime: &str, _bytes: Vec<u8>) -> Result<Message, ApiError> {
         Err(ApiError::Transport("this connection cannot send files".into()))
@@ -309,6 +313,14 @@ impl TelegramApi for TelegramClient {
     async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {
         let list: Vec<Value> = commands.iter().map(|(command, description)| json!({ "command": command, "description": description })).collect();
         self.call("setMyCommands", json!({ "commands": list, "scope": { "type": "chat", "chat_id": chat_id } }), CALL_TIMEOUT).await
+    }
+
+    async fn pin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError> {
+        self.call("pinChatMessage", json!({ "chat_id": chat_id, "message_id": message_id, "disable_notification": true }), CALL_TIMEOUT).await
+    }
+
+    async fn unpin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError> {
+        self.call("unpinChatMessage", json!({ "chat_id": chat_id, "message_id": message_id }), CALL_TIMEOUT).await
     }
 
     async fn send_voice(&self, chat_id: i64, audio: Vec<u8>, mime: &str) -> Result<Message, ApiError> {

@@ -54,6 +54,10 @@ pub struct FakeApi {
     pub commands: Mutex<Vec<(i64, Vec<String>)>>,
     /// The offset of every `getUpdates` call.
     pub offsets: Mutex<Vec<Option<i64>>>,
+    /// The pins: (chat, message, true for a pin and false for an unpin), in order.
+    pub pins: Mutex<Vec<(i64, i64, bool)>>,
+    /// Pinning is refused as Telegram refuses it without the right.
+    pub refuse_pin: AtomicBool,
     /// The voice notes the bot sent: (chat, the size of the file, its type).
     pub voices: Mutex<Vec<(i64, usize, String)>>,
     /// The files the owner sent from the page: (chat, field, name, type, the size of the file).
@@ -177,6 +181,19 @@ impl TelegramApi for FakeApi {
 
     async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError> {
         self.left.lock().unwrap().push(chat_id);
+        Ok(true)
+    }
+
+    async fn pin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError> {
+        if self.refuse_pin.load(Ordering::SeqCst) {
+            return Err(ApiError::Api { status: 400, description: "Bad Request: not enough rights to pin a message".into() });
+        }
+        self.pins.lock().unwrap().push((chat_id, message_id, true));
+        Ok(true)
+    }
+
+    async fn unpin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError> {
+        self.pins.lock().unwrap().push((chat_id, message_id, false));
         Ok(true)
     }
 

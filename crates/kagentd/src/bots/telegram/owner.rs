@@ -27,6 +27,11 @@ impl Bot {
         let Some(owner) = self.paired() else {
             return self.unpaired(update, &subject, now).await;
         };
+        // The notice of a pin in the owner's private chat (the bot's own pin of a live message) is no message of anybody: it is
+        // not a stranger, not an attachment, and nothing answers it.
+        if let Some(m) = update.message.as_ref().filter(|m| m.is_pin_notice() && m.chat.id == owner.chat_id && m.chat.kind == "private") {
+            return tracing::debug!(message = m.message_id, "telegram: the notice of a pin is dropped");
+        }
         match guard::vet(&owner, &subject) {
             Vet::Stranger => return self.stranger(&subject, now).await,
             Vet::OwnerElsewhere => return tracing::info!(kind = %subject.kind, "telegram: the owner's account in a chat that is not his private one is refused"),

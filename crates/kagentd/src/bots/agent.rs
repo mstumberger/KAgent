@@ -67,6 +67,8 @@ pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     fn voice_io(&self) -> Arc<dyn VoiceIo>;
     /// `telegram.voiceReplies`: when an answer also goes back as a voice note.
     fn voice_replies(&self) -> VoiceReplies;
+    /// `telegram.pinRunMessage`: the live message of a run is pinned while it goes.
+    fn pin_run_message(&self) -> bool;
 }
 
 /// The agent of the daemon.
@@ -151,6 +153,10 @@ impl BotAgent for DaemonAgent {
 
     fn voice_replies(&self) -> VoiceReplies {
         self.settings.read().unwrap().telegram_config().voice_replies
+    }
+
+    fn pin_run_message(&self) -> bool {
+        self.settings.read().unwrap().telegram_config().pin_run_message
     }
 
     fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {
