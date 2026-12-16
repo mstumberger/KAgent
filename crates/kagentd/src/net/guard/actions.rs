@@ -9,7 +9,7 @@ use kagent_core::journal::{Change, ChangeJournal, ChangeStatus};
 
 use super::registry::BlockRow;
 use super::targets::Prefix;
-use super::{BlockRequest, Plan, BLOCK_LIST, QUARANTINE_LIST};
+use super::{BlockRequest, Plan, BLOCK_LIST, LOCKDOWN_LIST, QUARANTINE_LIST};
 use crate::net::Net;
 
 /// What differs between a block and a quarantine: the router's list, the tools the journal names, the words, and the undo step.
@@ -25,10 +25,14 @@ pub struct Kind {
 
 pub const BLOCK: Kind = Kind { list: BLOCK_LIST, tool_do: "router_block_ip", tool_undo: "router_unblock_ip", verb: "block", undo_verb: "unblock", step: "unblock", noun: "block" };
 pub const QUARANTINE: Kind = Kind { list: QUARANTINE_LIST, tool_do: "network_quarantine", tool_undo: "network_release", verb: "quarantine", undo_verb: "release", step: "release", noun: "quarantine" };
+/// The lockdown (section 22): the journal's names are not tools; no tool starts a lockdown.
+pub const LOCKDOWN: Kind = Kind { list: LOCKDOWN_LIST, tool_do: "network_lockdown", tool_undo: "network_lockdown_end", verb: "lockdown", undo_verb: "lockdown end", step: "end", noun: "lockdown" };
+
+const KINDS: [&Kind; 3] = [&BLOCK, &QUARANTINE, &LOCKDOWN];
 
 /// The kind of a registry row's list.
 pub fn kind_of(list: &str) -> Option<&'static Kind> {
-    [&BLOCK, &QUARANTINE].into_iter().find(|k| k.list == list)
+    KINDS.into_iter().find(|k| k.list == list)
 }
 
 /// Who asked: `agent` (a tool call the owner approved), `click` (the owner's route), `undo`.
@@ -185,7 +189,7 @@ pub async fn undo_row(net: &Net, block_id: &str, who: &Who) -> Result<Done, Stri
     remove(net, kind, &row.target, false, Some((&row.router_id, &row.id)), who).await
 }
 
-async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: bool, only: Option<(&str, &str)>, who: &Who) -> Result<Done, String> {
+pub(super) async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: bool, only: Option<(&str, &str)>, who: &Who) -> Result<Done, String> {
     net.router.writes_allowed()?;
     let target = Prefix::parse(address)?.render();
     let entries = net.router.get_where("/ip/firewall/address-list", &[("list", kind.list), ("address", &target)]).await.map_err(|e| format!("the router could not be read ({e:#}); nothing was removed"))?;
@@ -213,7 +217,12 @@ async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: bool, only:
             Ok(_) => {
                 removed += 1;
                 if let (Some(row), Some(reg)) = (&known, &net.guard.registry) {
-                    if let Err(e) = reg.end(row, if kind.step == "unblock" { "unblocked" } else { "released" }, now) {
+                    let why = match kind.step {
+                        "unblock" => "unblocked",
+                        "release" => "released",
+                        _ => "ended",
+                    };
+                    if let Err(e) = reg.end(row, why, now) {
                         tracing::warn!("network guard registry: {e:#}");
                     }
                 }
@@ -257,7 +266,7 @@ impl kagent_core::tool::UndoHandler for Net {
 
     async fn undo(&self, undo: &Value) -> (bool, String) {
         let step = undo.get("step").and_then(Value::as_str);
-        let Some(kind) = [&BLOCK, &QUARANTINE].into_iter().find(|k| Some(k.step) == step) else {
+        let Some(kind) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
             return (false, "this record has no network guard undo".into());
         };
         let address = undo.get("address").and_then(Value::as_str).unwrap_or("");

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::actions::{self, Done, Who};
 use super::owner::{self, ListError};
-use super::{quarantine, BlockRequest, BLOCK_LIST, QUARANTINE_LIST};
+use super::{lockdown, quarantine, BlockRequest, BLOCK_LIST, QUARANTINE_LIST};
 use crate::net::Net;
 
 fn fail(status: StatusCode, code: &str, message: &str) -> Response {
@@ -152,6 +152,47 @@ async fn targets(State(n): State<Arc<Net>>, Path(id): Path<String>) -> Response 
     }
 }
 
+/// `minutes` of a body: absent or null is none; anything but a whole number is a 400.
+fn whole_minutes(body: &Value) -> Result<Option<i64>, Response> {
+    match body.get("minutes") {
+        None | Some(Value::Null) => Ok(None),
+        Some(m) => m.as_i64().map(Some).ok_or_else(|| fail(StatusCode::BAD_REQUEST, "bad_request", "minutes must be a whole number")),
+    }
+}
+
+async fn lockdown_status(State(n): State<Arc<Net>>) -> Response {
+    Json(lockdown::status(&n).await).into_response()
+}
+
+/// The owner's Lockdown card (section 22.4): the only way to start one.
+async fn lockdown_start(State(n): State<Arc<Net>>, body: Option<Json<Value>>) -> Response {
+    let body = body.map(|Json(b)| b).unwrap_or(Value::Null);
+    let minutes = match whole_minutes(&body) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    if body.get("dryRun").and_then(Value::as_bool) == Some(true) {
+        let _one = n.guard.block_lock.lock().await;
+        return match lockdown::plan(&n, minutes, chrono::Utc::now().timestamp()).await {
+            Ok(p) => Json(json!({"ok": true, "minutes": p.secs / 60, "timeout": p.timeout, "until": chrono::Utc::now().timestamp() + p.secs as i64})).into_response(),
+            Err(why) => refused(&why),
+        };
+    }
+    match lockdown::start(&n, minutes, &Who::owner()).await {
+        Ok(d) if d.ok => Json(json!({"ok": true, "blockId": d.block_id, "until": d.until, "text": d.text})).into_response(),
+        Ok(d) => fail(StatusCode::BAD_GATEWAY, "router", &d.text),
+        Err(why) => refused(&why),
+    }
+}
+
+async fn lockdown_end(State(n): State<Arc<Net>>) -> Response {
+    match lockdown::end(&n, &Who::owner()).await {
+        Ok(d) if d.ok => Json(json!({"ok": true, "removed": d.removed, "text": d.text})).into_response(),
+        Ok(d) => fail(StatusCode::BAD_GATEWAY, "router", &d.text),
+        Err(why) => refused(&why),
+    }
+}
+
 /// The lines the owner pastes on the router, with this PC's address in them: what `kagentd mikrotik-setup` prints (section 21.7).
 async fn setup(State(n): State<Arc<Net>>) -> Response {
     let pc = n.guard.local().ok().and_then(|(addrs, _)| addrs.into_iter().find(|a| a.is_ipv4() && crate::net::flows::is_lan(a))).map(|a| a.to_string()).unwrap_or_else(|| "<this-PC-IP>".into());
@@ -169,5 +210,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
         .route("/netguard/pause", post(pause).delete(unpause))
         .route("/netguard/alerts/{id}/targets", get(targets))
         .route("/netguard/setup", get(setup))
+        .route("/netguard/lockdown", get(lockdown_status).post(lockdown_start).delete(lockdown_end))
         .with_state(net)
 }

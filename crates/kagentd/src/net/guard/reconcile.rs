@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 
 use super::clean::{line, OTHER};
-use super::{BLOCK_LIST, QUARANTINE_LIST};
+use super::{BLOCK_LIST, LOCKDOWN_LIST, QUARANTINE_LIST};
 use crate::net::Net;
 
 fn now() -> i64 {
@@ -22,7 +22,7 @@ impl Net {
         // judged by it (it would be ended as "gone" although it is on the router).
         let rows = reg.unended();
         let mut on_router: Vec<(String, Value)> = Vec::new();
-        for list in [BLOCK_LIST, QUARANTINE_LIST] {
+        for list in [BLOCK_LIST, QUARANTINE_LIST, LOCKDOWN_LIST] {
             match self.router.get_where("/ip/firewall/address-list", &[("list", list)]).await {
                 Ok(v) => on_router.extend(v.as_array().into_iter().flatten().filter(|e| e.get("list").and_then(Value::as_str) == Some(list)).map(|e| (list.to_string(), e.clone()))),
                 Err(e) => {
