@@ -439,6 +439,19 @@ says to ignore them.
   are in the list (`quoi`, `pourquoi`, `warum`, `donde`). A line that is half noise and half the owner's words ("です。 the disk is
   full") is not held as a whole, and nothing is cut out of it: the model gets all of the line, and a changing call after it is not
   asked about a fragment. The words that are not noise are what decides, never the fragment. Tests: `noise.rs` (invented lines).
+- Amendment 2026-12-16 (A-stt: noise and short fragments, for an owner who speaks Slovenian and English), for both voices through the same code:
+  - **One or two words.** A lone word of the foreign list ("danke", "gracias", "bonjour", "hola") is noise too (`not_sl_en_with`); a lone word is judged only by that
+    list, never by an accent, so "café" or "Müller" is not held. Two words as before.
+  - **The owner's words always get through.** `noise::SAFE` (stop, go, confirm, approve, yes, no, ja, ne, da, ok, cancel, pause, continue, hvala, prosim, naprej, ...)
+    and the words of the owner's own names, which the daemon reads at each utterance: the project folders under `desktop.projectRoots` and how the persona addresses
+    him (`noise::names_of`), are never foreign, so a project called "tarde" or "hola" is his word, and "open tarde" runs. A stop phrase and the answer to a card are
+    classified before any of this and are never held (`brain::classify_think`). `live/confirm.rs` and `live/hand_off/` are not touched.
+  - **Fillers.** A line made only of hums and fillers (`hm`, `hmm`, `mhm`, `uh`, `um`, `ah`, `huh`, `mmm`, `aha`, ...: `noise::filler_only`) is a sound, not a request.
+    Pipeline voice drops it: `ignored` with `why: "noise"` (the Voice view shows it as `ignored (noise): hmm`), and a held question that waits for a yes is not
+    dropped by it. Live voice has no utterance to drop (the model hears the audio), so a changing call after only a filler is asked first like one after a fragment
+    (`noise::question_with`).
+  - **What was dropped can be seen:** a dropped utterance is a line in the Voice view (`ignored (noise|repeated|dropped|empty|low confidence|the screen is locked)`
+    with its text); a held fragment is spoken and written as the question; a held call is the tool line "awaiting voice confirmation".
 - The `LISTENING` sentence says "an action that follows only such a fragment is asked
   out loud first" instead of "never type, send or act on it".
 - Tests: `noise.rs` (the table, the held call, yes and no), `scripts/test-live.py` (a
@@ -616,7 +629,7 @@ Brain's text stream -> chunker (sentences) -> tts -> 24 kHz PCM16 to the page, p
 | Rule | Live voice | Pipeline voice |
 |---|---|---|
 | Spoken confirmation (section 12) | the call is held, the model says the `say` text, the owner's yes or no runs or refuses it | a call that asks raises its card (the Brain's turn, section 2); the daemon speaks the question with `confirm::sentence` (the same sentence: "I want to do this: ... Say confirm to go ahead, or no."), and the owner's next words go to `brain::classify_think` and `approve::classify_for`, the same matcher: `confirm` for root and destructive calls, a bare "yes" or a question never confirms them; the card is resolved by voice, not by a click |
-| The noise rule (section 13) | a changing call after only a noise fragment is asked first | an utterance for which `noise::not_sl_en` is true is **held**: not given to the Brain; the daemon says "I heard something that may not be you: "<text>". Do you want me to act on it? Say yes to go ahead, or no."; a yes gives the held words to the Brain, a no or any other words drop them. Held for 90 s. (Stricter than live voice: the Brain's calls cannot be inspected before they raise a card, so the question comes before the turn, also for a read-only request) |
+| The noise rule (section 13) | a changing call after only a noise fragment (or only a filler) is asked first | an utterance for which `noise::not_sl_en_with` (the owner's names and commands excepted) is true is **held** (a line of fillers only is dropped as `ignored: noise`): not given to the Brain; the daemon says "I heard something that may not be you: "<text>". Do you want me to act on it? Say yes to go ahead, or no."; a yes gives the held words to the Brain, a no or any other words drop them. Held for 90 s. (Stricter than live voice: the Brain's calls cannot be inspected before they raise a card, so the question comes before the turn, also for a read-only request) |
 | The repeat guard (section 12 amendment) | the same changing call twice in 20 s runs once | the same words twice within 20 s (`confirm::Repeats`) start one turn: the second is ignored with `ignored: repeated` (an echo of the speaker or a stuck microphone does not make two turns) |
 | Stop phrases | `approve::is_stop` at most two words | the same function: the Brain's turn is cancelled and speaking stops |
 | The kill switch | Stop all cancels the turn | the turn ends cancelled; `TurnFinished` with `cancelled` stops speaking and sends `interrupted` |

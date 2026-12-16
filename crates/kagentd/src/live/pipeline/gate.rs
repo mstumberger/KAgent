@@ -36,13 +36,21 @@ fn normal(text: &str) -> String {
 
 impl Gate {
     /// `pending` are the cards that wait, `answered` those the owner's voice answered a moment ago (`brain::classify_think`).
+    #[cfg(test)]
     pub fn decide(&self, text: &str, pending: &[Card], answered: &[Card], now: Instant) -> Decision {
+        self.decide_with(text, pending, answered, now, &[])
+    }
+
+    /// As `decide`, knowing the owner's names (his projects, how he is addressed): a word of one is never a foreign fragment.
+    pub fn decide_with(&self, text: &str, pending: &[Card], answered: &[Card], now: Instant, names: &[String]) -> Decision {
         let text = text.trim();
         if !text.chars().any(char::is_alphanumeric) {
             return Decision::Ignore("nothing heard");
         }
         // A noise fragment asked about first: a yes releases it, a no drops it, anything else is a new request and drops it too.
-        if let Some((held, at)) = self.held.lock().unwrap().take() {
+        // (A filler is neither: it leaves the held words waiting.)
+        let held = if noise::filler_only(text) { None } else { self.held.lock().unwrap().take() };
+        if let Some((held, at)) = held {
             if now.duration_since(at) <= VALID_FOR {
                 match classify_for(text, false, "") {
                     Some(Answer::Yes) => return Decision::Run(held),
@@ -52,9 +60,11 @@ impl Gate {
             }
         }
         match classify_think(text, pending, answered) {
+            // A hum or a filler is a sound, not a request: dropped, and the window says so.
+            Think::Brain if noise::filler_only(text) => Decision::Ignore("noise"),
             // An answer to a card, or a stop phrase: never held, never a repeat.
             Think::Handled | Think::Stop => Decision::Run(text.to_string()),
-            Think::Brain if noise::not_sl_en(text) => {
+            Think::Brain if noise::not_sl_en_with(text, names) => {
                 *self.held.lock().unwrap() = Some((text.to_string(), now));
                 Decision::Ask(noise::turn_question(text))
             }
@@ -104,6 +114,38 @@ mod tests {
         assert_eq!(g.decide("open the  browser", &none, &none, t + Duration::from_secs(5)), Decision::Ignore("repeated"));
         assert_eq!(g.decide("Open the browser, please.", &none, &none, t + Duration::from_secs(6)), run("Open the browser, please."), "other words are another request");
         assert_eq!(g.decide("Open the browser.", &none, &none, t + Duration::from_secs(30)), run("Open the browser."), "later it may be said again");
+    }
+
+    /// The owner speaks Slovenian and English: his short commands and the names of his projects always get through; a hum is dropped
+    /// (and the window shows it), and a lone word or two of another language is asked about like any other noise.
+    #[test]
+    fn short_commands_and_names_get_through_and_hums_and_short_foreign_fragments_do_not() {
+        let none: [Card; 0] = [];
+        let t = Instant::now();
+        let names = vec!["tarde-app".to_string(), "Marko".to_string(), "kagent".to_string()];
+        for words in ["stop", "ja", "ne", "go", "confirm", "da", "yes", "no", "ok", "hvala", "prosim", "naprej", "Zapri okno", "kagent", "Marko", "restart kagent"] {
+            let g = Gate::default();
+            assert_eq!(g.decide_with(words, &none, &none, t, &names), run(words), "{words}");
+        }
+        // A project that is named like a foreign word is still the owner's word.
+        let g = Gate::default();
+        assert!(matches!(g.decide_with("tarde", &none, &none, t, &[]), Decision::Ask(_)), "without the name it is a foreign word");
+        assert_eq!(Gate::default().decide_with("tarde", &none, &none, t, &names), run("tarde"));
+        assert_eq!(Gate::default().decide_with("open tarde", &none, &none, t, &names), run("open tarde"));
+        // Hums and fillers are dropped with a reason the window shows; they do not drop a question that waits for a yes.
+        for hum in ["hmm", "Hm.", "mhm", "uh", "Um, uh", "mmm", "aha", "huh?"] {
+            assert_eq!(Gate::default().decide_with(hum, &none, &none, t, &names), Decision::Ignore("noise"), "{hum}");
+        }
+        let g = Gate::default();
+        assert!(matches!(g.decide_with("Danke.", &none, &none, t, &names), Decision::Ask(_)), "one word of another language is asked about");
+        assert_eq!(g.decide_with("hmm", &none, &none, t, &names), Decision::Ignore("noise"));
+        assert_eq!(g.decide_with("yes", &none, &none, t + Duration::from_secs(2), &names), run("Danke."), "the question still waits");
+        for fragment in ["gracias", "Bonjour merci", "danke schön", "ciao"] {
+            assert!(matches!(Gate::default().decide_with(fragment, &none, &none, t, &names), Decision::Ask(_)), "{fragment}");
+        }
+        // An answer to a card and a stop phrase are never a fragment.
+        let waiting = [card("close the window", false)];
+        assert_eq!(Gate::default().decide_with("ja", &waiting, &none, t, &names), run("ja"));
     }
 
     /// The fragments of 2026-11-27 (agent-loop.md A.2): asked about first, and only a yes lets them reach the Brain.
