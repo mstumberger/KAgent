@@ -268,6 +268,17 @@ async def signals(env, results, theme, w, h):
     results[f"{t}: the signals stay while their facts hold"] = await page.js("document.querySelectorAll('.tk-went li[data-signal]').length") == 2
 
 
+async def broken_record(env, results, theme):
+    """A record that cannot be read is said on the page (tickets.md section 15)."""
+    page = env.page
+    t = f"{theme} 1200x820 damaged record"
+    await env.size(1200, 820)
+    await env.open(theme, hash=HASH, **dict(CFG, ticket_signals={"signals": [], "proposals": [], "truncated": False, "recordBroken": True}))
+    await page.until("!!document.querySelector('.tk-went')", "the block with only the damaged record")
+    results[f"{t}: the page says the record cannot be read, what that means and what to delete"] = await page.js("(() => { const e = document.querySelector('.tk-went [data-broken=record]'); return !!e && e.textContent.includes('cannot be read') && e.textContent.includes('`do` starts nothing') && e.textContent.includes('ticket-signals.json'); })()")
+    await page.shot(f"went-off-broken-{theme}")
+
+
 async def narrow(env, results, theme):
     page = env.page
     t = f"{theme} 700x500"
@@ -463,6 +474,7 @@ async def main():
             await checks(env, results, theme)
             await aligning(env, results, theme)
             await narrow(env, results, theme)
+            await broken_record(env, results, theme)
             for w, h in ((1200, 820), (360, 740)):
                 await signals(env, results, theme, w, h)
             for w, h in ((1200, 820), (360, 740)):

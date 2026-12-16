@@ -78,6 +78,8 @@ export interface Signals {
   signals: Signal[];
   proposals: Proposal[];
   truncated: boolean;
+  /** The record of what was said once cannot be read: nothing new is announced and `do` starts nothing (tickets.md section 15). */
+  recordBroken?: boolean;
 }
 
 export interface TProject {

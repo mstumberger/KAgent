@@ -9,7 +9,7 @@ use crate::sections::SectionError;
 use crate::settings::Settings;
 
 /// `off`: nothing. `propose` (default): a proposal the owner accepts. `do`: the desk's plan at once, never a build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnChange {
     Off,
@@ -40,10 +40,35 @@ impl IssuesSection {
         Ok(())
     }
 
-    /// The mode for a ticket of `project` (`None`: the Inbox, which has no folder and so only the general mode).
+    /// The mode for a ticket of `project` (`None`: the Inbox, which has no folder and so only the general mode). A folder is the same
+    /// folder however it is written (`/a/`, `/a//`, `/b/../a`, a link to it): when two spellings of it carry different modes, or when in
+    /// doubt, the stricter one holds (`off` over `propose` over `do`).
     pub fn mode(&self, project: Option<&str>) -> OnChange {
-        project.and_then(|p| self.projects.get(p)).copied().unwrap_or(self.on_change)
+        let Some(project) = project else { return self.on_change };
+        let (clean_p, real_p) = (clean(project), real(project));
+        self.projects.iter().filter(|(k, _)| clean(k) == clean_p || real(k) == real_p).map(|(_, m)| *m).min().unwrap_or(self.on_change)
     }
+}
+
+/// `/a//b/./c/../d/` as `/a/b/d`, by the text alone.
+fn clean(p: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in p.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+/// The folder as the disk knows it (links resolved) when it exists, else as cleaned.
+fn real(p: &str) -> String {
+    let c = clean(p);
+    std::fs::canonicalize(&c).map(|r| r.to_string_lossy().to_string()).unwrap_or(c)
 }
 
 impl Settings {
@@ -73,5 +98,25 @@ mod tests {
         assert!(s.patch(json!({"issues": {"onchnage": "do"}})).is_err());
         assert!(s.patch(json!({"issues": {"projects": {"rel": "do"}}})).is_err());
         assert!(s.patch(json!({"issues": {"onChange": "always"}})).is_err());
+    }
+
+    #[test]
+    fn an_off_holds_however_the_folder_is_written() {
+        // The owner writes "/a/" and the ticket's project is "/a": the owner's off must not be ignored (the stricter mode holds).
+        for written in ["/a/", "/a//", "/a/.", "/b/../a", "/a/./"] {
+            let mut s = Settings::defaults();
+            s.patch(json!({"issues": {"onChange": "do", "projects": {written: "off"}}})).unwrap();
+            assert_eq!(s.issues_config().mode(Some("/a")), OnChange::Off, "{written}");
+            assert_eq!(s.issues_config().mode(Some("/a/")), OnChange::Off, "{written}, the project written with a slash");
+            assert_eq!(s.issues_config().mode(Some("/ab")), OnChange::Do, "{written} is not /ab");
+        }
+    }
+
+    #[test]
+    fn two_spellings_of_one_folder_take_the_stricter_mode() {
+        let mut s = Settings::defaults();
+        s.patch(json!({"issues": {"projects": {"/a": "do", "/a/": "off", "/c": "propose", "/c//": "do"}}})).unwrap();
+        let c = s.issues_config();
+        assert_eq!((c.mode(Some("/a")), c.mode(Some("/c"))), (OnChange::Off, OnChange::Propose));
     }
 }

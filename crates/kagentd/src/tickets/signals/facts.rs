@@ -1,6 +1,7 @@
 //! The facts of section 15, as pure functions of tickets and the clock (the desk's view and the file system are passed in).
 
 use std::path::{Component, Path};
+use std::time::Instant;
 
 use chrono::{DateTime, Duration, Utc};
 
@@ -13,6 +14,11 @@ fn id(t: &Ticket, kind: SignalKind, at: DateTime<Utc>) -> String {
 
 fn signal(t: &Ticket, kind: SignalKind, at: DateTime<Utc>, what: String) -> Signal {
     Signal { id: id(t, kind, at), key: t.key.clone(), kind, what, at, new: false }
+}
+
+/// A signal whose id is made from `id_at`, not from `at` (the files: one signal of a ticket until the ticket itself changes).
+fn signal_id_at(t: &Ticket, kind: SignalKind, id_at: DateTime<Utc>, at: DateTime<Utc>, what: String) -> Signal {
+    Signal { id: id(t, kind, id_at), key: t.key.clone(), kind, what, at, new: false }
 }
 
 /// The path names in a ticket's title and `doneWhen` that can name a file of the project: relative, with a dot in the last part, no
@@ -38,19 +44,35 @@ pub fn paths_in(t: &Ticket) -> Vec<String> {
     out
 }
 
-/// The files of `paths` inside `project` that changed after `since`: regular files (a link is not followed), whose real place is
-/// inside the project's folder. Names, and the newest time.
-pub fn changed_files(project: &Path, paths: &[String], since: DateTime<Utc>) -> Option<(Vec<String>, DateTime<Utc>)> {
+/// The files of `paths` inside `project` that changed after `since`: regular files, reached without a link on the way (every part of
+/// the path is looked at under the project's folder, one by one, so nothing outside it is ever looked at). Names, the newest time, and
+/// whether every path was looked at before `deadline`.
+pub fn changed_files(project: &Path, paths: &[String], since: DateTime<Utc>, deadline: Instant) -> Option<(Vec<String>, DateTime<Utc>, bool)> {
     let root = project.canonicalize().ok()?;
     let mut names = Vec::new();
     let mut newest: Option<DateTime<Utc>> = None;
     for p in paths {
-        let full = root.join(p);
-        let Ok(meta) = std::fs::symlink_metadata(&full) else { continue };
-        if !meta.is_file() {
+        if Instant::now() >= deadline {
+            return newest.map(|n| (names, n, false));
+        }
+        let mut cur = root.clone();
+        let mut ok = true;
+        for part in Path::new(p).components() {
+            let Component::Normal(name) = part else { ok = false; break };
+            cur.push(name);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(m) if !m.file_type().is_symlink() => {}
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
             continue;
         }
-        if !full.canonicalize().is_ok_and(|c| c.starts_with(&root)) {
+        let Ok(meta) = std::fs::symlink_metadata(&cur) else { continue };
+        if !meta.is_file() {
             continue;
         }
         let Ok(mtime) = meta.modified() else { continue };
@@ -60,7 +82,7 @@ pub fn changed_files(project: &Path, paths: &[String], since: DateTime<Utc>) -> 
             newest = Some(newest.map_or(at, |n| n.max(at)));
         }
     }
-    newest.map(|n| (names, n))
+    newest.map(|n| (names, n, true))
 }
 
 /// The signals of one ticket. `plan_stale` is the desk's fact for it.
@@ -83,16 +105,23 @@ pub fn of_ticket(t: &Ticket, now: DateTime<Utc>, plan_stale: bool) -> Vec<Signal
     out
 }
 
-/// The signal of the files a ticket names (needs the project's folder; the Inbox has none).
-pub fn of_files(t: &Ticket) -> Option<Signal> {
+/// The signal of the files a ticket names (needs the project's folder; the Inbox has none), and whether it was looked at in full.
+pub fn of_files(t: &Ticket, deadline: Instant) -> (Option<Signal>, bool) {
     if !matches!(t.state, State::Todo | State::InProgress | State::InReview) {
-        return None;
+        return (None, true);
     }
-    let project = t.project.as_deref()?;
-    let (names, newest) = changed_files(Path::new(project), &paths_in(t), t.updated_at)?;
+    let Some(project) = t.project.as_deref() else { return (None, true) };
+    let paths = paths_in(t);
+    if paths.is_empty() {
+        return (None, true);
+    }
+    let Some((names, newest, complete)) = changed_files(Path::new(project), &paths, t.updated_at, deadline) else {
+        return (None, Instant::now() < deadline);
+    };
     let shown: Vec<&str> = names.iter().take(3).map(String::as_str).collect();
     let more = if names.len() > 3 { format!(" and {} more", names.len() - 3) } else { String::new() };
-    Some(signal(t, SignalKind::Files, newest, format!("{}{more} changed after this ticket", shown.join(", "))))
+    // One signal per ticket until the ticket itself changes: its id is made from the ticket's time, not from the file's.
+    (Some(signal_id_at(t, SignalKind::Files, t.updated_at, newest, format!("{}{more} changed after this ticket", shown.join(", ")))), complete)
 }
 
 fn rank(p: Priority) -> u8 {
