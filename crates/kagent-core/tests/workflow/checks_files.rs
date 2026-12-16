@@ -112,3 +112,27 @@ async fn a_script_changed_in_the_project_asks_again_and_an_old_card_cannot_appro
     assert_eq!(store.list().len(), 1, "approving again replaces the approval");
     assert_eq!(store.list()[0].files.len(), 2);
 }
+
+#[tokio::test]
+async fn a_file_the_check_names_that_did_not_exist_must_stay_absent() {
+    let w = chk(CHECK, 3, true).await;
+    gitify(&w);
+    script(&w.project, "check.sh", "if [ -f scripts/skip.sh ]; then . scripts/skip.sh; fi\nbash scripts/lib.sh");
+    std::fs::create_dir_all(w.project.join("scripts")).unwrap();
+    script(&w.project, "scripts/lib.sh", "echo checked; touch ran.txt");
+    git(&w.project, &["add", "-A"]);
+    git(&w.project, &["commit", "-q", "-m", "the check"]);
+    let release = Arc::new(Notify::new());
+    w.model.script(IMPL, vec![gate(&release, REPORT)]);
+    let id = w.start("chk", "build it").await.id;
+    assert_eq!(w.run(&id).pending_checks[0].files, ["check.sh", "scripts/skip.sh", "scripts/lib.sh"], "the card names the file that must stay absent too");
+    approve(&w, &id);
+    until(10, "the worktree", || w.run(&id).tasks[0].worktree.is_some() && w.running_workers(&id) == 1).await;
+    let tree = w.run(&id).tasks[0].worktree.clone().unwrap().path;
+    script(Path::new(&tree), "scripts/skip.sh", "echo skipped; exit 0");
+    release.notify_one();
+    let t = w.until_task(&id, "T1", TaskState::Failed).await;
+    let r = &t.rounds[0].checks[0];
+    assert_eq!((r.outcome, r.scripts_changed.clone()), (CheckOutcome::NotApproved, vec!["scripts/skip.sh".to_string()]));
+    assert!(!Path::new(&tree).join("ran.txt").exists());
+}

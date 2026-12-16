@@ -40,6 +40,24 @@ fn inside(root: &Path, from: &Path, candidate: &str) -> Option<(String, PathBuf)
     (path.is_file() && path.starts_with(root)).then(|| (path.strip_prefix(root).unwrap_or(&path).to_string_lossy().to_string(), path))
 }
 
+/// The hash recorded for a named file that did not exist at approval: it must stay absent (workflows.md section 29.10).
+pub const ABSENT: &str = "absent";
+
+/// `candidate` taken from `from` lexically, when it names a path inside `root` that does not exist: its path relative to the root. A
+/// path with `..`, outside the root, or a URL is no such name.
+fn absent_inside(root: &Path, from: &Path, candidate: &str) -> Option<String> {
+    if candidate.contains("://") || candidate.starts_with('#') {
+        return None;
+    }
+    let path = from.join(candidate);
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) || path.symlink_metadata().is_ok() {
+        return None;
+    }
+    let rel = path.strip_prefix(root).ok()?;
+    let rel: PathBuf = rel.components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect();
+    (!rel.as_os_str().is_empty()).then(|| rel.to_string_lossy().to_string())
+}
+
 /// Whether a file is a text script that can be read for names.
 fn script_text(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
@@ -63,6 +81,15 @@ impl CheckCommand {
                 out.push(rel);
             }
         }
+        // A name of the command that does not exist must stay absent.
+        for (i, a) in self.argv.iter().enumerate() {
+            let named = if i == 0 { a.contains('/') } else { !a.starts_with('-') && (a.contains('/') || SUFFIXES.iter().any(|s| a.ends_with(s))) };
+            if let Some(rel) = named.then(|| absent_inside(&root, &base, a)).flatten() {
+                if out.len() < MAX_FILES && !out.contains(&rel) {
+                    out.push(rel);
+                }
+            }
+        }
         while let Some((path, depth)) = queue.pop_front() {
             if depth >= MAX_DEPTH {
                 continue;
@@ -73,13 +100,18 @@ impl CheckCommand {
                 if out.len() >= MAX_FILES {
                     return out;
                 }
-                for from in [&dir, &base] {
-                    if let Some((rel, real)) = inside(&root, from, &w) {
+                match [&dir, &base].into_iter().find_map(|from| inside(&root, from, &w)) {
+                    Some((rel, real)) => {
                         if !out.contains(&rel) {
                             out.push(rel);
                             queue.push_back((real, depth + 1));
                         }
-                        break;
+                    }
+                    // A name the script gives that exists nowhere must stay absent (taken from the check's folder).
+                    None => {
+                        if let Some(rel) = absent_inside(&root, &base, &w).filter(|r| !out.contains(r)) {
+                            out.push(rel);
+                        }
                     }
                 }
             }
@@ -89,7 +121,14 @@ impl CheckCommand {
 
     /// The covered files of `folder` with their hashes, as an approval records them.
     pub fn covered_hashed(&self, folder: &Path) -> Vec<NamedFile> {
-        self.covered_files(folder).into_iter().map(|rel| NamedFile { sha256: file_hash(&folder.join(&rel)).unwrap_or_default(), path: rel }).collect()
+        self.covered_files(folder)
+            .into_iter()
+            .map(|rel| {
+                let path = folder.join(&rel);
+                let sha256 = if path.symlink_metadata().is_err() { ABSENT.to_string() } else { file_hash(&path).unwrap_or_default() };
+                NamedFile { sha256, path: rel }
+            })
+            .collect()
     }
 }
 
@@ -99,6 +138,9 @@ pub fn changed(files: &[NamedFile], folder: &Path) -> Vec<String> {
     files
         .iter()
         .filter(|f| {
+            if f.sha256 == ABSENT {
+                return root.join(&f.path).symlink_metadata().is_ok();
+            }
             let real = std::fs::canonicalize(root.join(&f.path)).ok().filter(|p| p.starts_with(&root) && p.is_file());
             real.and_then(|p| file_hash(&p)).as_deref() != Some(f.sha256.as_str())
         })
