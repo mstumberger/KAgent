@@ -144,6 +144,12 @@ pub async fn block(net: &Net, req: &BlockRequest, who: &Who) -> Result<Done, Str
 /// Steps 8 and 9 of section 5.1 for a block or a quarantine: the PUT, then the registry row, the journal and the audit record. The
 /// caller holds `block_lock` and has made every check.
 pub(super) async fn commit(net: &Net, plan: &Plan, req: &BlockRequest, kind: &Kind, who: &Who, now: i64) -> Done {
+    commit_as(net, plan, req, kind, who, now, (&uuid::Uuid::new_v4().to_string(), None)).await
+}
+
+/// `commit` with the registry id given, and the id of the other half of a lockdown (`ids.1`), which its undo record names.
+pub(super) async fn commit_as(net: &Net, plan: &Plan, req: &BlockRequest, kind: &Kind, who: &Who, now: i64, ids: (&str, Option<&str>)) -> Done {
+    let (block_id, pair) = (ids.0.to_string(), ids.1);
     let addr = plan.target.render();
     let r = net.router.write("PUT", kind.path, json!({"list": kind.list, "address": addr, "timeout": plan.timeout, "comment": plan.comment})).await;
     let mut router_id = r.as_ref().ok().and_then(|v| v.get(".id")).and_then(Value::as_str).map(String::from);
@@ -163,7 +169,6 @@ pub(super) async fn commit(net: &Net, plan: &Plan, req: &BlockRequest, kind: &Ki
     let ok = router_id.is_some();
     // The router's text is data: cleaned before it reaches the log or the journal.
     let error = super::clean::line(&error, super::clean::LOG);
-    let block_id = uuid::Uuid::new_v4().to_string();
     if let Some(reg) = &net.guard.registry {
         // A failed attempt is kept as an ended row: it counts toward the rate limit, not toward the active entries.
         let row = BlockRow { id: block_id.clone(), list: kind.list.into(), target: addr.clone(), router_id: router_id.clone().unwrap_or_default(), reason: plan.comment.clone(), by: who.by.into(), created: now, expires: now + plan.secs as i64 };
@@ -179,7 +184,13 @@ pub(super) async fn commit(net: &Net, plan: &Plan, req: &BlockRequest, kind: &Ki
         tracing::warn!("router {} of {addr}: {error}", kind.verb);
     }
     let summary = format!("router {} {addr} for {}", kind.verb, plan.timeout);
-    let undo = ok.then(|| json!({"kind": "user", "action": "netguard", "step": kind.step, "blockId": block_id, "address": addr}));
+    let undo = ok.then(|| {
+        let mut u = json!({"kind": "user", "action": "netguard", "step": kind.step, "blockId": block_id, "address": addr});
+        if let Some(p) = pair {
+            u["pairId"] = json!(p);
+        }
+        u
+    });
     let op = json!({"kind": "router", "action": kind.verb, "list": kind.list, "address": addr, "timeout": plan.timeout, "alertId": req.alert_id});
     let change = journal(net, who, Record { tool: kind.tool_do, summary: &summary, op, ok, undo, detail: &error });
     audit(net, who, json!({"action": kind.verb, "list": kind.list, "target": addr, "minutes": plan.secs / 60, "by": who.by, "ok": ok, "blockId": block_id, "changeId": change, "alertId": req.alert_id}));
@@ -294,7 +305,8 @@ fn owner_window(session_id: &str, call_id: &str) -> bool {
 
 impl Net {
     /// `undo_change` of one record: only the registry row the record names, and only while that row has not ended (a newer entry of
-    /// the same address is another record's). A lockdown is ended only from the owner's own window (section 22.5).
+    /// the same address is another record's). A lockdown is ended only from the owner's own window, and its Undo ends both halves
+    /// (the record names the other half's row), or says which half is still on (section 22.5). A refusal touches nothing.
     async fn undo_record(&self, undo: &Value, owner: bool) -> (bool, String) {
         let step = undo.get("step").and_then(Value::as_str);
         let Some(named) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
@@ -306,13 +318,25 @@ impl Net {
         let Some(block_id) = undo.get("blockId").and_then(Value::as_str) else {
             return (false, "refused: this record names no registry row, so it cannot say which entry it made; nothing was removed".into());
         };
-        let row = self.guard.registry.as_ref().and_then(|r| r.row(block_id));
-        let Some((row, kind)) = row.and_then(|row| kind_of(&row.list, &row.target).filter(|k| k.step == named.step).map(|k| (row, k))) else {
-            return (false, format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", named.noun));
-        };
+        let ended = || (false, format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", named.noun));
         let who = Who { by: "undo", session_id: String::new(), call_id: String::new() };
+        let row = |id: &str| self.guard.registry.as_ref().and_then(|r| r.row(id)).and_then(|row| kind_of(&row.list, &row.target).filter(|k| k.step == named.step).map(|k| (row, k)));
+        if named.step == LOCKDOWN.step {
+            let ids = [Some(block_id), undo.get("pairId").and_then(Value::as_str)];
+            let rows: Vec<BlockRow> = ids.into_iter().flatten().filter_map(row).map(|(r, _)| r).filter(|r| !r.router_id.is_empty()).collect();
+            if rows.is_empty() {
+                return ended();
+            }
+            return match super::lockdown::end_rows(self, rows, &who).await {
+                Ok(d) if d.ok => (true, d.text),
+                Ok(d) => (false, d.text),
+                Err(e) => (false, format!("refused: {e}")),
+            };
+        }
+        let Some((row, kind)) = row(block_id) else { return ended() };
         match remove(self, kind, &row.target, false, Some((&row.router_id, &row.id)), &who).await {
-            Ok(d) => (d.ok && d.removed > 0, d.text),
+            Ok(d) if d.ok && d.removed > 0 => (true, d.text),
+            Ok(d) => (false, d.text),
             Err(e) => (false, format!("refused: {e}")),
         }
     }

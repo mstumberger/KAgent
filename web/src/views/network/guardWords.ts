@@ -40,7 +40,7 @@ export function guardWords(a: GuardAct, plan: Plan | null): Words {
           { label: "What it costs", text: FASTTRACK },
           { label: "What it cannot see", text: "DNS over HTTPS or TLS (browsers with secure DNS, many phones), traffic the router's switch chip forwards by itself, and names the device already knows." },
           { label: "Until when", text: `It ends by itself: ${until}. The names stay on this PC only, 24 hours by default.` },
-          { label: "How to stop", text: "Press Stop on the DNS card. Your own sniffer settings on the router are written back at the end." },
+          { label: "How to stop", text: "Press Stop on the DNS card. Your own sniffer settings on the router are written back at the end, with the stream always off: if you streamed elsewhere before, switch it on again yourself." },
           { label: "If KAgent stops", text: "KAgent stops the sniffer when it quits. If KAgent dies and does not come back, the sniffer keeps running until KAgent starts again and stops it: the router has no time limit KAgent can set." },
         ],
         confirm: `Watch for ${hours(a.minutes)}`,

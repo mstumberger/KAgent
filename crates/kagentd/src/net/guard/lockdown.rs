@@ -75,7 +75,6 @@ pub async fn plan(net: &Net, m: Option<i64>, now: i64) -> Result<LockPlan, Strin
     let Some(registry) = &net.guard.registry else {
         return Err("the guard's registry (net.sqlite) cannot be opened, so the caps cannot be checked; nothing was sent to the router".into());
     };
-    limits::check_caps(&registry.counts(now), &cfg)?;
     let rules = contain::read(&net.router).await.map_err(|e| format!("could not read the router's firewall rules ({e:#}): the router does not answer, so a lockdown cannot be made or checked; nothing was sent"))?;
     if !rules.lockdown {
         return Err("the router has no enabled rule 'kagent:lockdown' in /ip/firewall/filter, so a lockdown would cut nothing. Paste the lockdown line of the setup (kagentd mikrotik-setup) on the router first; nothing was sent".into());
@@ -92,6 +91,8 @@ pub async fn plan(net: &Net, m: Option<i64>, now: i64) -> Result<LockPlan, Strin
             return Err(format!("a lockdown is already on ({left} left); End now first to start a new one"));
         }
     }
+    // Both entries count toward the caps, before the first write: a start never stops halfway on a cap.
+    limits::check_caps_n(&registry.counts(now), &cfg, 1 + u32::from(rules.lockdown6))?;
     let secs = (m * 60) as u64;
     let plan = Plan { target: Prefix::parse(LOCKDOWN_ADDRESS)?, secs, timeout: limits::render(secs), comment: limits::comment("lockdown by the owner") };
     Ok(LockPlan { plan, v6: rules.lockdown6 })
@@ -110,7 +111,10 @@ pub async fn start(net: &Net, m: Option<i64>, who: &Who) -> Result<Done, String>
     let lp = plan(net, m, now).await?;
     limits::kill_switch(&net.guard.config())?;
     let req = super::BlockRequest { address: LOCKDOWN_ADDRESS.into(), minutes: Some(m.unwrap_or(DEFAULT_MINUTES)), timeout: None, reason: String::new(), alert_id: None };
-    let mut d = actions::commit(net, &lp.plan, &req, &LOCKDOWN, who, now).await;
+    // Each half's undo record names the other half's row, so one Undo in the Changes list ends both (section 22.5).
+    let (id4, id6) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+    let pair4 = lp.v6.then_some(id6.as_str());
+    let mut d = actions::commit_as(net, &lp.plan, &req, &LOCKDOWN, who, now, (&id4, pair4)).await;
     if !d.ok {
         return Ok(d);
     }
@@ -119,12 +123,12 @@ pub async fn start(net: &Net, m: Option<i64>, who: &Who) -> Result<Done, String>
         d.text = format!("IPv4 is cut for {mins} minutes. IPv6 traffic is NOT cut: the router has no enabled rule 'kagent:lockdown' in /ipv6/firewall/filter, so a device that reaches the internet over IPv6 keeps it. Paste the IPv6 lockdown line of the setup to cut it too.\n{}", d.text);
         return Ok(d);
     }
-    let d6 = actions::commit(net, &half6(&lp.plan), &req, &LOCKDOWN6, who, now).await;
+    let d6 = actions::commit_as(net, &half6(&lp.plan), &req, &LOCKDOWN6, who, now, (&id6, Some(&id4))).await;
     d.v6 = d6.ok;
     d.text = if d6.ok {
         format!("the house is cut off from the internet, IPv4 and IPv6, for {mins} minutes.\n{}{}", d.text, d6.text)
     } else {
-        format!("ONLY IPv4 is cut, for {mins} minutes: the IPv6 entry could not be made, so IPv6 traffic still reaches the internet. End now and try again, or look at the router.\n{}{}", d.text, d6.text)
+        format!("ONLY IPv4 is cut, for {mins} minutes: the IPv6 entry could not be made, so IPv6 traffic still reaches the internet. End now and try again, or look at the router. If the router applied it after all, KAgent takes it over at its next look at the router and End now removes it.\n{}{}", d.text, d6.text)
     };
     Ok(d)
 }
@@ -140,81 +144,114 @@ fn row(net: &Net, kind: &Kind) -> Option<BlockRow> {
 /// The router's lockdown entry of one half, if any. `Err` when the list cannot be read.
 async fn router_entry(net: &Net, kind: &Kind) -> Result<Option<Value>, String> {
     let list = net.router.get_where(kind.path, &[("list", LOCKDOWN_LIST)]).await.map_err(|e| format!("{e:#}"))?;
-    Ok(list.as_array().into_iter().flatten().find(|e| e.get("list").and_then(Value::as_str) == Some(LOCKDOWN_LIST)).cloned())
+    let address = if kind.path == LOCKDOWN6.path { LOCKDOWN_ADDRESS6 } else { LOCKDOWN_ADDRESS };
+    let mine: Vec<&Value> = list.as_array().into_iter().flatten().filter(|e| e.get("list").and_then(Value::as_str) == Some(LOCKDOWN_LIST)).collect();
+    // The lockdown's own address first; another entry of the list (made by hand) only when that one is not there.
+    Ok(mine.iter().find(|e| e.get("address").and_then(Value::as_str) == Some(address)).or(mine.first()).map(|e| (*e).clone()))
 }
 
 /// End now: deletes exactly the registry's lockdown entries (IPv4 and IPv6) and nothing else. The kill switch does not stop it.
 pub async fn end(net: &Net, who: &Who) -> Result<Done, String> {
-    let rows: Vec<(&Kind, BlockRow)> = [&LOCKDOWN, &LOCKDOWN6].into_iter().filter_map(|k| row(net, k).map(|r| (k, r))).collect();
+    let rows: Vec<BlockRow> = [&LOCKDOWN, &LOCKDOWN6].into_iter().filter_map(|k| row(net, k)).collect();
+    end_rows(net, rows, who).await
+}
+
+/// Remove these lockdown rows' entries, both halves always tried. The answer names a half that is still on.
+pub(super) async fn end_rows(net: &Net, rows: Vec<BlockRow>, who: &Who) -> Result<Done, String> {
     if rows.is_empty() {
         return Err("no lockdown made by KAgent is on (an entry made by someone else is removed on the router)".into());
     }
     net.router.writes_allowed()?;
-    let mut out = Done { ok: true, ..Default::default() };
-    let mut texts = Vec::new();
-    for (kind, r) in rows {
+    let mut out = Done::default();
+    let (mut texts, mut still) = (Vec::new(), Vec::new());
+    for r in rows {
+        let Some(kind) = actions::kind_of(&r.list, &r.target) else { continue };
+        let half = if kind.path == LOCKDOWN6.path { "IPv6" } else { "IPv4" };
         match actions::remove(net, kind, &r.target, false, Some((&r.router_id, &r.id)), who).await {
             Ok(d) => {
-                out.ok &= d.ok;
                 out.removed += d.removed;
+                if !d.ok {
+                    still.push(half);
+                }
                 texts.push(d.text);
             }
             Err(e) => {
-                out.ok = false;
+                still.push(half);
                 texts.push(format!("FAILED: {e}"));
             }
         }
+    }
+    out.ok = still.is_empty();
+    if !out.ok {
+        texts.insert(0, format!("the {} lockdown is STILL ON: its entry could not be removed. Press End now again or remove it on the router; the router also ends it by itself when its time is up.", still.join(" and ")));
     }
     out.text = texts.join("\n");
     Ok(out)
 }
 
-/// One half of the status: whether its entry is on, its remaining time and whether KAgent made it.
-fn half(entry: &Option<Value>, mine: &Option<BlockRow>, now: i64) -> Value {
+/// One half of the status: whether its entry is on, whether the owner's rule of that half is there and enabled, whether the half is
+/// cut (both), its remaining time and whether KAgent made it. `rule` and `cut` are null when the rules could not be read.
+fn half(entry: &Option<Value>, mine: &Option<BlockRow>, rule: Option<bool>, now: i64) -> Value {
+    let cut = rule.map(|r| r && entry.is_some());
     let Some(e) = entry else {
-        return json!({"active": false, "secondsLeft": null, "until": null, "blockId": null, "madeByKAgent": null});
+        return json!({"active": false, "rule": rule, "cut": cut, "secondsLeft": null, "until": null, "blockId": null, "madeByKAgent": null});
     };
     let id = e.get(".id").and_then(Value::as_str).unwrap_or("");
     let known = mine.as_ref().filter(|r| r.router_id == id);
     let left = e.get("timeout").and_then(Value::as_str).and_then(left_secs);
-    json!({"active": true, "secondsLeft": left, "until": left.map(|l| now + l as i64), "blockId": known.map(|r| r.id.clone()), "madeByKAgent": known.is_some()})
+    json!({"active": true, "rule": rule, "cut": cut, "secondsLeft": left, "until": left.map(|l| now + l as i64), "blockId": known.map(|r| r.id.clone()), "madeByKAgent": known.is_some()})
 }
 
-/// `GET /api/netguard/lockdown`: the remaining time is the router's, so a restart of KAgent goes on counting from it (section 22.4). The
-/// top level is the IPv4 half (the IPv6 one when only it is on); `ipv6` says plainly whether IPv6 is cut.
+/// What is cut, from both halves: `all`, `ipv4`, `ipv6` or `none`. A half is cut only while its entry is on and its rule is there and
+/// enabled. Null when it cannot be known.
+fn cut(h4: &Value, h6: &Value) -> Value {
+    match (h4["cut"].as_bool(), h6["cut"].as_bool()) {
+        (Some(true), Some(true)) => json!("all"),
+        (Some(true), Some(false)) => json!("ipv4"),
+        (Some(false), Some(true)) => json!("ipv6"),
+        (Some(false), Some(false)) => json!("none"),
+        _ => Value::Null,
+    }
+}
+
+/// `GET /api/netguard/lockdown`: the remaining time is the router's, so a restart of KAgent goes on counting from it (section 22.4).
+/// Each half on its own (`ipv4`, `ipv6`) and `cut` from both; the top level is the IPv4 half (the IPv6 one when only it is on), kept
+/// for the End now button.
 pub async fn status(net: &Net) -> Value {
     let now = now();
     let cfg = net.guard.config();
     let (mine, mine6) = (row(net, &LOCKDOWN), row(net, &LOCKDOWN6));
     let limits = json!({"min": MIN_MINUTES, "max": MAX_MINUTES, "default": DEFAULT_MINUTES});
-    match router_entry(net, &LOCKDOWN).await {
+    let (h4, h6, router_ok, rule) = match router_entry(net, &LOCKDOWN).await {
         Ok(entry) => {
             let rules = contain::read(&net.router).await.ok();
             let entry6 = router_entry(net, &LOCKDOWN6).await.ok().flatten();
-            let (h4, mut h6) = (half(&entry, &mine, now), half(&entry6, &mine6, now));
-            h6["rule"] = json!(rules.map(|c| c.lockdown6));
-            let top = if entry.is_some() || entry6.is_none() { &h4 } else { &h6 };
-            json!({
-                "active": entry.is_some() || entry6.is_some(),
-                "secondsLeft": top["secondsLeft"],
-                "until": top["until"],
-                "blockId": top["blockId"],
-                "madeByKAgent": top["madeByKAgent"],
-                "rule": rules.map(|c| c.lockdown),
-                "routerOk": true,
-                "blockingEnabled": cfg.enabled,
-                "minutes": limits,
-                "ipv6": h6,
-            })
+            (half(&entry, &mine, rules.map(|c| c.lockdown), now), half(&entry6, &mine6, rules.map(|c| c.lockdown6), now), true, rules.map(|c| c.lockdown))
         }
         Err(_) => {
-            let on = mine.as_ref().filter(|r| r.expires > now);
-            let on6 = mine6.as_ref().filter(|r| r.expires > now);
-            let either = on.or(on6);
-            json!({"active": either.is_some(), "secondsLeft": null, "until": either.map(|r| r.expires), "blockId": either.map(|r| r.id.clone()), "madeByKAgent": either.map(|_| true), "rule": null, "routerOk": false, "blockingEnabled": cfg.enabled, "minutes": limits,
-                "ipv6": {"active": on6.is_some(), "secondsLeft": null, "until": on6.map(|r| r.expires), "blockId": on6.map(|r| r.id.clone()), "madeByKAgent": on6.map(|_| true), "rule": null}})
+            // The router does not answer: the registry's rows say what KAgent made, nothing is claimed about what is cut.
+            let known = |r: &Option<BlockRow>| {
+                let on = r.as_ref().filter(|r| r.expires > now);
+                json!({"active": on.is_some(), "rule": null, "cut": null, "secondsLeft": null, "until": on.map(|r| r.expires), "blockId": on.map(|r| r.id.clone()), "madeByKAgent": on.map(|_| true)})
+            };
+            (known(&mine), known(&mine6), false, None)
         }
-    }
+    };
+    let top = if h4["active"] == true || h6["active"] != true { &h4 } else { &h6 };
+    json!({
+        "active": h4["active"] == true || h6["active"] == true,
+        "cut": cut(&h4, &h6),
+        "secondsLeft": top["secondsLeft"],
+        "until": top["until"],
+        "blockId": top["blockId"],
+        "madeByKAgent": top["madeByKAgent"],
+        "rule": rule,
+        "routerOk": router_ok,
+        "blockingEnabled": cfg.enabled,
+        "minutes": limits,
+        "ipv4": h4,
+        "ipv6": h6,
+    })
 }
 
 #[cfg(test)]

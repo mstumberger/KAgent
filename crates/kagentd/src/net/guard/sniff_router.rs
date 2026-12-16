@@ -99,16 +99,15 @@ pub fn saved(v: &Value) -> Map<String, Value> {
             out.insert(k.into(), Value::String(s));
         }
     }
-    if !out.contains_key("streaming-server") {
-        out.insert("streaming-enabled".into(), json!("no"));
-    }
-    out.entry("streaming-enabled").or_insert(json!("no"));
+    // The stream always goes back as off, also when the owner had it on (section 23.3): a restore never turns a stream on.
+    out.insert("streaming-enabled".into(), json!("no"));
     out
 }
 
-/// Write the owner's settings back (an empty map: only the stream off).
+/// Write the owner's settings back with the stream off. A map that is empty, or damaged in any field (a marker edited on disk): none of
+/// it is written, only the stream is switched off.
 pub async fn restore(router: &Router, saved: &Map<String, Value>) -> anyhow::Result<Value> {
-    if saved.is_empty() {
+    if !crate::net::allow::restore_ok(saved) {
         return streaming_off(router).await;
     }
     router.write("POST", "/tool/sniffer/set", Value::Object(saved.clone())).await
@@ -159,7 +158,8 @@ mod tests {
         assert!(!running(&json!({"running": "false"})) && running(&json!({"running": true})));
         // What is kept to write back: switches as yes and no, a stream server outside the LAN never.
         let kept = saved(&json!({"streaming-enabled": "true", "streaming-server": "192.168.88.99", "filter-port": "443", "filter-ip-address": "", "filter-stream": false, "running": "true"}));
-        assert_eq!(Value::Object(kept), json!({"streaming-enabled": "yes", "streaming-server": "192.168.88.99", "filter-port": "443", "filter-ip-address": "", "filter-stream": "no"}));
+        // The stream always goes back as off, also when the owner had it on.
+        assert_eq!(Value::Object(kept), json!({"streaming-enabled": "no", "streaming-server": "192.168.88.99", "filter-port": "443", "filter-ip-address": "", "filter-stream": "no"}));
         let kept = saved(&json!({"streaming-enabled": "true", "streaming-server": "203.0.113.5", "filter-port": "53"}));
         assert_eq!(Value::Object(kept), json!({"streaming-enabled": "no", "filter-port": "53"}));
     }

@@ -182,8 +182,26 @@ fn the_allowlist_takes_the_owners_settings_back_and_nothing_wider() {
     let set = |b: Value| allowed_write("POST", "/tool/sniffer/set", &b);
     assert!(set(json!({"filter-ip-address": "192.168.88.30/32", "filter-port": "443", "streaming-enabled": "no", "streaming-server": "192.168.88.99", "filter-stream": "no"})).is_ok());
     assert!(set(json!({"filter-ip-address": "", "filter-port": "", "streaming-enabled": "no", "streaming-server": "0.0.0.0", "filter-stream": "no"})).is_ok());
-    assert!(set(json!({"filter-ip-address": "192.168.88.30/32,192.168.88.0/24,2001:db8::1", "filter-port": "dns,443,8000-8080", "streaming-enabled": "yes", "streaming-server": "192.168.88.99:37008", "filter-stream": "yes"})).is_ok());
+    assert!(set(json!({"filter-ip-address": "192.168.88.30/32,192.168.88.0/24,2001:db8::1", "filter-port": "dns,443,8000-8080", "streaming-enabled": "no", "streaming-server": "192.168.88.99:37008", "filter-stream": "yes"})).is_ok());
     for bad in [
+        // A restore never turns the stream on.
+        json!({"filter-ip-address": "192.168.88.30/32", "filter-port": "443", "streaming-enabled": "yes", "streaming-server": "192.168.88.99", "filter-stream": "no"}),
+        json!({"streaming-enabled": "yes"}),
+        // Every field has an exact form.
+        json!({"filter-ip-address": "192.168.088.30", "streaming-enabled": "no"}),
+        json!({"filter-ip-address": "192.168.88.30/33", "streaming-enabled": "no"}),
+        json!({"filter-ip-address": "192.168.88.30/032", "streaming-enabled": "no"}),
+        json!({"filter-ip-address": "2001:DB8::1", "streaming-enabled": "no"}),
+        json!({"filter-ip-address": "192.168.88.30,", "streaming-enabled": "no"}),
+        json!({"filter-port": "0", "streaming-enabled": "no"}),
+        json!({"filter-port": "65536", "streaming-enabled": "no"}),
+        json!({"filter-port": "080", "streaming-enabled": "no"}),
+        json!({"filter-port": "8080-80", "streaming-enabled": "no"}),
+        json!({"filter-port": "-dns", "streaming-enabled": "no"}),
+        json!({"streaming-server": "192.168.88.99:0", "streaming-enabled": "no"}),
+        json!({"streaming-server": "192.168.88.99:99999", "streaming-enabled": "no"}),
+        json!({"streaming-server": "192.168.88.99:", "streaming-enabled": "no"}),
+        json!({"filter-stream": "true", "streaming-enabled": "no"}),
         json!({"filter-ip-address": "192.168.88.30/32", "filter-port": "53", "streaming-enabled": "yes", "streaming-server": "203.0.113.5", "filter-stream": "yes"}),
         json!({"filter-ip-address": "1.2.3.4/32;/system reset", "filter-port": "53", "streaming-enabled": "no", "streaming-server": "192.168.88.99", "filter-stream": "no"}),
         json!({"filter-port": "53 dns", "streaming-enabled": "no"}),
@@ -194,4 +212,29 @@ fn the_allowlist_takes_the_owners_settings_back_and_nothing_wider() {
     ] {
         assert!(set(bad.clone()).is_err(), "{bad}");
     }
+}
+
+#[tokio::test]
+async fn a_restore_never_turns_the_stream_on_and_a_damaged_marker_writes_none_of_its_fields() {
+    let r = dns_rig().await;
+    let mut theirs = owners();
+    theirs["streaming-enabled"] = json!("true");
+    r.fake.state.lock().unwrap().sniffer = theirs;
+    r.net.dns_start(DEV, Some(5), &Who::owner(), false).await.unwrap();
+    r.net.dns_stop("stop").await.unwrap();
+    let s = sniffer(&r);
+    assert!(is_no(&s["streaming-enabled"]) && s["streaming-server"] == "192.168.88.99" && s["filter-port"] == "443", "the stream goes back as off: {s}");
+    // A marker damaged on disk: none of its fields is written back, only the stream is switched off.
+    let path = r.dir.path().join("netguard-sniffer.json");
+    r.fake.state.lock().unwrap().sniffer = json!({"running": "true", "streaming-enabled": "yes", "streaming-server": "127.0.0.1", "filter-port": "53", "filter-ip-address": "192.168.88.20/32", "filter-stream": "yes"});
+    let mut saved = serde_json::Map::new();
+    saved.insert("filter-port".into(), json!("53;/system reset"));
+    saved.insert("filter-ip-address".into(), json!("192.168.88.30/32"));
+    saved.insert("streaming-enabled".into(), json!("no"));
+    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2, saved }.write(&path).unwrap();
+    let before = r.fake.requests().len();
+    r.net.dns_cleanup().await;
+    let sets: Vec<Value> = r.fake.requests()[before..].iter().filter(|q| q.path == "/tool/sniffer/set").map(|q| serde_json::from_str(&q.body).unwrap()).collect();
+    assert_eq!(sets, vec![json!({"streaming-enabled": "no"})], "only the stream off");
+    assert!(r.net.guard.sniff.marker().is_none());
 }

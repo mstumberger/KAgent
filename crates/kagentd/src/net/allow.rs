@@ -77,29 +77,48 @@ fn lan_v4(s: &str) -> bool {
 /// The five sniffer fields a session sets and writes back at its end.
 pub const SNIFF_FIELDS: [&str; 5] = ["filter-ip-address", "filter-port", "streaming-enabled", "streaming-server", "filter-stream"];
 
-/// One field of the owner's own sniffer settings, written back at the end of a session (section 23.4): a switch `yes` or `no`, a filter
-/// of at most 16 addresses or prefixes, ports by number, range or name, and a stream server of the LAN (or none). Nothing wider: a
-/// stream to an address outside the LAN is never written.
+/// One field of the owner's own sniffer settings as KAgent writes it back at the end of a session (section 23.3), each in its exact
+/// form, so a damaged marker writes nothing: the stream only as off (a restore never turns it on), the filter-stream switch, a stream
+/// server of the LAN (or none) with an optional port, at most 16 addresses or prefixes as the router prints them, and ports (numbers,
+/// ranges, service names).
 pub fn restore_field(k: &str, v: &str) -> bool {
     fn list(v: &str, item: impl Fn(&str) -> bool) -> bool {
         v.is_empty() || (v.split(',').count() <= 16 && v.split(',').all(item))
     }
+    /// A port number exactly as written: 1 to 65535, no sign, no leading zero.
+    fn port(p: &str) -> bool {
+        p.parse::<u16>().is_ok_and(|n| n > 0 && n.to_string() == p)
+    }
+    /// An address exactly as the router prints it (lowercase, shortest form), with an optional prefix length as written.
+    fn address(x: &str) -> bool {
+        let (a, len) = x.split_once('/').map_or((x, None), |(a, l)| (a, Some(l)));
+        let Ok(ip) = a.parse::<IpAddr>() else { return false };
+        let max = if ip.is_ipv4() { 32 } else { 128 };
+        ip.to_string() == a && len.is_none_or(|l| l.parse::<u8>().is_ok_and(|n| n <= max && n.to_string() == l))
+    }
     match k {
-        "streaming-enabled" | "filter-stream" => v == "yes" || v == "no",
+        "streaming-enabled" => v == "no",
+        "filter-stream" => v == "yes" || v == "no",
         "streaming-server" => {
             let ip = match v.rsplit_once(':') {
-                Some((ip, port)) if !port.is_empty() && port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit()) => ip,
-                _ => v,
+                Some((ip, p)) if port(p) => ip,
+                Some(_) => return false,
+                None => v,
             };
-            v.is_empty() || ip == "0.0.0.0" || lan_v4(ip)
+            v.is_empty() || (ip.parse::<IpAddr>().is_ok_and(|a| a.to_string() == ip) && (ip == "0.0.0.0" || lan_v4(ip)))
         }
-        "filter-ip-address" => list(v, |x| {
-            let (a, len) = x.split_once('/').map_or((x, None), |(a, l)| (a, Some(l)));
-            a.parse::<IpAddr>().is_ok_and(|ip| len.is_none_or(|l| l.parse::<u8>().is_ok_and(|n| n <= if ip.is_ipv4() { 32 } else { 128 })))
+        "filter-ip-address" => list(v, address),
+        "filter-port" => list(v, |x| match x.split_once('-') {
+            Some((a, b)) if port(a) && port(b) => a.parse::<u16>().ok() <= b.parse::<u16>().ok(),
+            _ => port(x) || (x.len() <= 20 && x.starts_with(|c: char| c.is_ascii_lowercase()) && x.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !x.ends_with('-')),
         }),
-        "filter-port" => list(v, |x| !x.is_empty() && x.len() <= 20 && x.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')),
         _ => false,
     }
+}
+
+/// The owner's settings as a restore writes them: every field in its exact form, and the stream switched off in it.
+pub fn restore_ok(obj: &serde_json::Map<String, Value>) -> bool {
+    obj.get("streaming-enabled").and_then(Value::as_str) == Some("no") && obj.iter().all(|(k, v)| v.as_str().is_some_and(|s| restore_field(k, s)))
 }
 
 /// `POST /tool/sniffer/set` (section 23.2): either exactly the five fields of a session, or the owner's own settings written back at its
@@ -114,11 +133,11 @@ fn sniffer_set(body: &Value) -> Result<(), String> {
         && text("streaming-enabled") == "yes"
         && text("filter-stream") == "yes"
         && lan_v4(text("streaming-server"));
-    let restore = !obj.is_empty() && obj.iter().all(|(k, v)| v.as_str().is_some_and(|s| restore_field(k, s)));
+    let restore = restore_ok(obj);
     if session || restore {
         return Ok(());
     }
-    Err("the sniffer is set only for one LAN device's DNS port streamed to this PC, or back to the owner's own settings (switches, a filter of at most 16 addresses, ports, a stream server of the LAN)".into())
+    Err("the sniffer is set only for one LAN device's DNS port streamed to this PC, or back to the owner's own settings with the stream off (a filter of at most 16 addresses, ports, a stream server of the LAN)".into())
 }
 
 /// The write allowlist (S-16): PUT an entry into a KAgent list (in the IPv6 menu only the lockdown's `::/0`), DELETE an entry by the

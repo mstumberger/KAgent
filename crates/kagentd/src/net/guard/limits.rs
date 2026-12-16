@@ -93,17 +93,23 @@ pub struct Counts {
 
 /// The caps (S-06), with the numbers in the refusal.
 pub fn check_caps(c: &Counts, cfg: &BlockingConfig) -> Result<(), String> {
+    check_caps_n(c, cfg, 1)
+}
+
+/// The caps for `n` new entries at once (a lockdown writes two): every one of them must fit, before the first is written.
+pub fn check_caps_n(c: &Counts, cfg: &BlockingConfig, n: u32) -> Result<(), String> {
+    let needs = if n > 1 { format!(", and this writes {n} entries") } else { String::new() };
     let entries = cfg.max_entries.min(HARD_MAX_ENTRIES);
-    if c.active >= entries {
-        return Err(format!("{} KAgent block entries are active, the cap is {entries} (netguard.blocking.maxEntries)", c.active));
+    if c.active + n > entries {
+        return Err(format!("{} KAgent block entries are active, the cap is {entries} (netguard.blocking.maxEntries){needs}", c.active));
     }
     let minute = cfg.per_minute.min(HARD_PER_MINUTE);
-    if c.last_minute >= minute {
-        return Err(format!("{} blocks in the last minute, the cap is {minute} (netguard.blocking.perMinute)", c.last_minute));
+    if c.last_minute + n > minute {
+        return Err(format!("{} blocks in the last minute, the cap is {minute} (netguard.blocking.perMinute){needs}", c.last_minute));
     }
     let hour = cfg.per_hour.min(HARD_PER_HOUR);
-    if c.last_hour >= hour {
-        return Err(format!("{} blocks in the last hour, the cap is {hour} (netguard.blocking.perHour)", c.last_hour));
+    if c.last_hour + n > hour {
+        return Err(format!("{} blocks in the last hour, the cap is {hour} (netguard.blocking.perHour){needs}", c.last_hour));
     }
     Ok(())
 }
@@ -152,6 +158,10 @@ mod tests {
         assert!(check_caps(&Counts { active: 5, last_minute: 5, last_hour: 5 }, &c).unwrap_err().contains("5 blocks in the last minute, the cap is 5"));
         assert!(check_caps(&Counts { active: 200, last_minute: 0, last_hour: 0 }, &c).unwrap_err().contains("the cap is 200"));
         assert!(check_caps(&Counts { active: 0, last_minute: 0, last_hour: 30 }, &c).unwrap_err().contains("last hour"));
+        // Two entries at once: both must fit.
+        assert!(check_caps_n(&Counts { active: 198, last_minute: 3, last_hour: 28 }, &c, 2).is_ok());
+        assert!(check_caps_n(&Counts { active: 199, last_minute: 0, last_hour: 0 }, &c, 2).unwrap_err().contains("this writes 2 entries"));
+        assert!(check_caps_n(&Counts { active: 0, last_minute: 4, last_hour: 0 }, &c, 2).unwrap_err().contains("last minute"));
     }
 
     #[test]
