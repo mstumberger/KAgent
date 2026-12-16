@@ -89,9 +89,53 @@ async fn pacman_lists_modules_folders_that_no_package_owns_and_never_the_running
     let rows = p.get().unwrap();
     assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["6.10.2-arch1-1"], "an owned folder, the running one and the newest are not listed");
     assert!(rows[0].bytes >= 100 * 1024 && rows[0].detail.is_empty());
-    let none = collect_kernels(&Fake(HashMap::new()), PackageManager::Pacman, "x", dir.path()).await;
+    let none = collect_kernels(&Fake(HashMap::new()), PackageManager::Pacman, "6.11.5-arch1-1", dir.path()).await;
     assert_eq!(none.unavailable.as_deref(), Some("pacman is not installed"));
     assert!(collect_kernels(&machine, PackageManager::Pacman, "x", &dir.path().join("none")).await.unavailable.unwrap().contains("cannot be read"));
+}
+
+#[tokio::test]
+async fn pacman_failing_for_another_reason_than_no_owner_is_not_available_never_a_leftover() {
+    // from documentation, not recorded: `pacman -Qo` says "error: No package owns <path>" (exit 1); a locked or broken database says something else.
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["6.10.2-arch1-1", "6.11.5-arch1-1", "6.12.1-arch1-1"] {
+        std::fs::create_dir_all(dir.path().join(name)).unwrap();
+    }
+    let key = format!("pacman -Qqo {}/6.10.2-arch1-1", dir.path().display());
+    for (code, text) in [(Some(1), "error: failed to initialize alpm library"), (Some(2), "error: No package owns x"), (None, "timed out"), (Some(1), "")] {
+        let machine = Fake(HashMap::from([(key.clone(), Ran::Failed { code, text: text.into() })]));
+        let p = collect_kernels(&machine, PackageManager::Pacman, "6.11.5-arch1-1", dir.path()).await;
+        assert!(p.value.is_none() && p.unavailable.is_some(), "{code:?} {text}: {p:?}");
+    }
+    let owner_missing = Fake(HashMap::from([(key, Ran::Failed { code: Some(1), text: "error: No package owns /usr/lib/modules/6.10.2-arch1-1".into() })]));
+    let p = collect_kernels(&owner_missing, PackageManager::Pacman, "6.11.5-arch1-1", dir.path()).await;
+    assert_eq!(p.get().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_unknown_running_kernel_makes_the_list_not_available_because_it_could_be_in_it() {
+    for running in ["", "7.0.0-99-generic", "7.0.0-44"] {
+        let p = collect_kernels(&apt_machine(), PackageManager::Apt, running, std::path::Path::new("/x")).await;
+        assert!(p.value.is_none(), "{running:?}: {p:?}");
+        assert!(p.unavailable.unwrap().contains("running kernel"));
+    }
+    let p = collect_kernels(&rpm_machine(), PackageManager::Dnf, "", std::path::Path::new("/x")).await;
+    assert!(p.value.is_none() && p.unavailable.unwrap().contains("running kernel"));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("6.11.5-arch1-1")).unwrap();
+    let p = collect_kernels(&none_runner(), PackageManager::Pacman, "6.1.1-arch1-1", dir.path()).await;
+    assert!(p.value.is_none() && p.unavailable.unwrap().contains("running kernel"));
+}
+
+#[tokio::test]
+async fn the_newest_of_every_flavour_is_kept() {
+    let listing = "ii \tlinux-image-6.8.0-40-generic\t1\t100\nii \tlinux-image-6.8.0-45-generic\t1\t100\nii \tlinux-image-6.8.0-50-generic\t1\t100\nii \tlinux-image-6.8.0-41-lowlatency\t1\t100\nii \tlinux-image-6.8.0-46-lowlatency\t1\t100\n";
+    let m = Fake(HashMap::from([("dpkg-query -W -f=${db:Status-Abbrev}\\t${Package}\\t${Version}\\t${Installed-Size}\\n linux-image-* linux-modules-* linux-headers-*".to_string(), Ran::Out(listing.into()))]));
+    let p = collect_kernels(&m, PackageManager::Apt, "6.8.0-50-generic", std::path::Path::new("/x")).await;
+    let mut names: Vec<&str> = p.get().unwrap().iter().map(|r| r.name.as_str()).collect();
+    names.sort();
+    // 46-lowlatency is the newest lowlatency (kept) although 50-generic is newer overall; 41-lowlatency, 40 and 45 generic are old.
+    assert_eq!(names, ["6.8.0-40-generic", "6.8.0-41-lowlatency", "6.8.0-45-generic"]);
 }
 
 #[tokio::test]

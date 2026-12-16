@@ -79,21 +79,53 @@ pub fn parse_rpm_kernels(out: &str) -> Vec<KernelPkg> {
         .collect()
 }
 
-/// The kernels that are neither the running one nor the newest installed one, one row each: the release, the packages (for the
-/// command) and the space they hold. A release with no image package is not a kernel (a header set shared by flavours).
-pub fn old_kernels(pkgs: &[KernelPkg], running: &str) -> Vec<Leftover> {
-    let mut releases: Vec<&str> = pkgs.iter().filter(|p| p.image).map(|p| p.release.as_str()).collect();
+/// The flavour of a release: `generic` in `6.8.0-45-generic`, `lts` in `6.6.8-1-lts`, `debug` in `6.11.4-301.fc41.x86_64+debug`; none
+/// (empty) for `6.11.4-301.fc41.x86_64` and `6.11.4-arch1-1`, whose last part starts with a digit or has digits in it.
+pub fn flavour(release: &str) -> &str {
+    if let Some((_, f)) = release.rsplit_once('+') {
+        return f;
+    }
+    match release.rsplit_once('-') {
+        Some((_, f)) if f.starts_with(|c: char| c.is_ascii_alphabetic()) && f.chars().all(|c| c.is_ascii_alphabetic()) => f,
+        _ => "",
+    }
+}
+
+fn running_unknown(running: &str) -> String {
+    if running.trim().is_empty() {
+        "the running kernel cannot be read, and it could be one of the old ones".into()
+    } else {
+        format!("the running kernel ({running}) is not one of the installed ones, and it could be one of the old ones")
+    }
+}
+
+/// The releases (sorted, once each) other than the running one and the newest of each flavour, or the reason the running kernel is not
+/// known among `releases`: then it could be in the list, so no list is made.
+fn old_releases<'a>(mut releases: Vec<&'a str>, running: &str) -> Result<Vec<&'a str>, String> {
     releases.sort_by_key(|r| version_key(r));
     releases.dedup();
-    let Some(newest) = releases.last().copied() else { return Vec::new() };
-    releases
+    if running.is_empty() || !releases.contains(&running) {
+        return Err(running_unknown(running));
+    }
+    let newest: Vec<&str> = releases.iter().filter_map(|r| releases.iter().rev().find(|o| flavour(o) == flavour(r))).copied().collect();
+    Ok(releases.into_iter().filter(|r| *r != running && !newest.contains(r)).collect())
+}
+
+/// The kernels that are neither the running one nor the newest installed one of their flavour (`generic`, `lowlatency`, ...), one row
+/// each: the release, the packages (for the command) and the space they hold. A release with no image package is not a kernel (a header
+/// set shared by flavours). When `running` is not one of the installed kernels the list is an error: the running one could be in it.
+pub fn old_kernels(pkgs: &[KernelPkg], running: &str) -> Result<Vec<Leftover>, String> {
+    let releases: Vec<&str> = pkgs.iter().filter(|p| p.image).map(|p| p.release.as_str()).collect();
+    if releases.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(old_releases(releases, running)?
         .into_iter()
-        .filter(|r| *r != newest && *r != running)
         .map(|r| {
             let own: Vec<&KernelPkg> = pkgs.iter().filter(|p| p.release == r).collect();
             Leftover { name: r.to_string(), detail: own.iter().map(|p| p.package.as_str()).collect::<Vec<_>>().join(" "), bytes: own.iter().map(|p| p.bytes).sum() }
         })
-        .collect()
+        .collect())
 }
 
 fn failure(text: &str) -> String {
@@ -110,10 +142,10 @@ pub async fn collect_kernels(r: &dyn Runner, pm: PackageManager, running: &str, 
             let parse = |t: &str| if pm == PackageManager::Apt { parse_dpkg_kernels(t) } else { parse_rpm_kernels(t) };
             match r.run(argv).await {
                 Ran::Missing(p) => Probe::na(cmd, format!("{p} is not installed")),
-                Ran::Out(o) => Probe::ok(cmd, old_kernels(&parse(&o), running)),
+                Ran::Out(o) => listed(cmd, old_kernels(&parse(&o), running)),
                 // dpkg-query says "no packages found" for a pattern that matches nothing and still lists the others.
                 Ran::Failed { text, .. } => match parse(&text) {
-                    pkgs if !pkgs.is_empty() => Probe::ok(cmd, old_kernels(&pkgs, running)),
+                    pkgs if !pkgs.is_empty() => listed(cmd, old_kernels(&pkgs, running)),
                     _ => Probe::na(cmd, failure(&text)),
                 },
             }
@@ -123,19 +155,33 @@ pub async fn collect_kernels(r: &dyn Runner, pm: PackageManager, running: &str, 
     }
 }
 
+fn listed(cmd: &str, rows: Result<Vec<Leftover>, String>) -> Probe<Vec<Leftover>> {
+    match rows {
+        Ok(rows) => Probe::ok(cmd, rows),
+        Err(why) => Probe::na(cmd, why),
+    }
+}
+
 async fn collect_pacman(r: &dyn Runner, running: &str, modules: &Path) -> Probe<Vec<Leftover>> {
     let cmd = "pacman -Qo /usr/lib/modules/<release>";
     let Ok(rd) = std::fs::read_dir(modules) else { return Probe::na(cmd, format!("{} cannot be read", modules.display())) };
-    let mut dirs: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| release_ok(n)).collect();
-    dirs.sort_by_key(|d| version_key(d));
-    let Some(newest) = dirs.last().cloned() else { return Probe::ok(cmd, Vec::new()) };
+    let dirs: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| release_ok(n)).collect();
+    if dirs.is_empty() {
+        return Probe::ok(cmd, Vec::new());
+    }
+    let old = match old_releases(dirs.iter().map(String::as_str).collect(), running) {
+        Ok(old) => old,
+        Err(why) => return Probe::na(cmd, why),
+    };
     let mut rows = Vec::new();
-    for d in dirs.iter().filter(|d| **d != newest && d.as_str() != running) {
+    for d in old {
         let path = modules.join(d);
-        // `pacman -Qo` says which package owns a path and fails for a path no package owns: a leftover of a kernel that was removed.
+        // `pacman -Qo` says which package owns a path and fails (exit 1, "No package owns <path>") for a path no package owns: a leftover of a
+        // kernel that was removed. Any other failure (a locked database, a timeout, another language) says nothing about the folder.
         match r.run(&["pacman", "-Qqo", &path.to_string_lossy()]).await {
             Ran::Missing(p) => return Probe::na(cmd, format!("{p} is not installed")),
-            Ran::Failed { .. } => rows.push(Leftover { name: d.clone(), detail: String::new(), bytes: walk::size_of(&path, None).bytes }),
+            Ran::Failed { code: Some(1), text } if text.contains("No package owns") => rows.push(Leftover { name: d.to_string(), detail: String::new(), bytes: walk::size_of(&path, None).bytes }),
+            Ran::Failed { text, .. } => return Probe::na(cmd, failure(&text)),
             Ran::Out(_) => {}
         }
     }
