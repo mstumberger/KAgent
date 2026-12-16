@@ -130,6 +130,8 @@ impl Tool for Stub {
             "notDone" => crate::tool::ResultKind::NotDone,
             "shown" => crate::tool::ResultKind::Shown,
             "partial" => crate::tool::ResultKind::Partial,
+            "unknownOutcome" => crate::tool::ResultKind::UnknownOutcome,
+            "incomplete" => crate::tool::ResultKind::Incomplete,
             _ => crate::tool::ResultKind::Ok,
         };
         Ok(out)

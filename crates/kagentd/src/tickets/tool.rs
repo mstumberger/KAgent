@@ -5,7 +5,7 @@
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
-use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
+use kagent_core::tool::{CallAssessment, OutcomeLookup, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -229,6 +229,15 @@ impl Tool for TicketsTool {
             // Asked out loud from voice in every mode (permission.rs `voice_asks`), like the calendar changes.
             _ => CallAssessment { always_ask: true, ..a },
         }
+    }
+
+    /// An `add` whose answer was lost is looked up by its title before it is made again (agent-loop.md B.4).
+    fn outcome(&self, input: &Value) -> Option<OutcomeLookup> {
+        let i = input_of(input.clone()).ok().filter(|i| i.action == "add")?;
+        let title = i.title.as_deref().unwrap_or_default().trim().to_string();
+        let shown = kagent_core::util::truncate_str(&title, 80).to_string();
+        let kind = i.kind.map(|k| format!("{k:?}")).unwrap_or_default();
+        Some(OutcomeLookup { what: format!("the ticket \"{shown}\""), lookup: format!("tickets with action list and text \"{shown}\""), tools: vec!["tickets:list".into()], identity: format!("{}\n{kind}\n{title}", i.project.as_deref().unwrap_or_default().trim()) })
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {

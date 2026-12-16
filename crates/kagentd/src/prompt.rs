@@ -191,7 +191,7 @@ fn tools_line(p: &PromptInput) -> String {
         return String::new();
     }
     format!(
-        "More tools exist for: {}. You cannot call them until you find them: call `tool_search` with two or three words (for example `service status`); the tools it finds are declared and you call them next.",
+        "More tools exist for: {}. You cannot call them until you find them: call `tool_search` with two or three words (for example `service status`); the tools it finds are declared and you call them next. Before you tell the owner a tool does not exist, call `tool_search` with its exact name.",
         topics.join("; ")
     )
 }

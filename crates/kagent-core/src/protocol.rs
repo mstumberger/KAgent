@@ -172,12 +172,16 @@ pub enum ToolCallStatus {
     Shown,
     /// Part of the job is done.
     Partial,
+    /// Whether the effect exists is not known: looked up before a repeat (agent-loop.md B.4).
+    UnknownOutcome,
+    /// A read that stopped part way: never "none found".
+    Incomplete,
 }
 
 impl ToolCallStatus {
-    /// Does the model read the result as a failure (`is_error` of its tool result)? `Shown` and `Partial` are information.
+    /// Does the model read the result as a failure (`is_error` of its tool result)? `Shown`, `Partial` and `Incomplete` are information.
     pub fn is_failure(self) -> bool {
-        !matches!(self, Self::Ok | Self::Shown | Self::Partial)
+        !matches!(self, Self::Ok | Self::Shown | Self::Partial | Self::Incomplete)
     }
 }
 

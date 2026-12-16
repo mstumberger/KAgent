@@ -99,6 +99,9 @@ async fn list(State(state): State<Shared>, Path(cal): Path<String>, Query(q): Qu
         .collect();
     found.sort_by_key(|e| start_key(e));
     let from: usize = q.get("pageToken").and_then(|t| t.parse().ok()).unwrap_or(0);
+    if f.fail_from.is_some_and(|n| from >= n) {
+        return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "backend error").into_response();
+    }
     let size = if f.page_size == 0 { found.len().max(1) } else { f.page_size };
     let page: Vec<&Value> = found.iter().skip(from).take(size).copied().collect();
     let mut body = json!({"items": page, "summary": id});

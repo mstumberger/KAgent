@@ -64,6 +64,8 @@ pub struct Fake {
     pub drive: (i64, i64),
     /// Places and Routes answer 500: the map is down.
     pub maps_down: bool,
+    /// A list page from this event offset on answers 500 (a read that fails part way).
+    pub fail_from: Option<usize>,
 }
 
 /// The one Maps key the fake accepts.

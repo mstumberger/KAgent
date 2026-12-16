@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use kagent_core::journal::{Change, ChangeJournal, ChangeStatus};
-use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, UndoHandler};
+use kagent_core::tool::{CallAssessment, OutcomeLookup, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, UndoHandler};
 use serde_json::{json, Value};
 
 use super::model::{CalInfo, Event};
@@ -250,6 +250,24 @@ impl Tool for CalendarChange {
         let (summary, delete) = self.sentence(input);
         let a = CallAssessment::from_contract(&self.contract, summary, format!("calendar_change {}", Self::action(input)));
         if delete { a.destructive() } else { a }
+    }
+
+    /// An `add` whose answer was lost is looked up around its start before it is made again (agent-loop.md B.4). `update` and `delete`
+    /// set the same values again or answer "already deleted": a repeat changes nothing more.
+    fn outcome(&self, input: &Value) -> Option<OutcomeLookup> {
+        if Self::action(input) != "add" {
+            return None;
+        }
+        let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        let (title, start) = (text("title"), text("start"));
+        let day = start.get(..10).unwrap_or(&start).to_string();
+        let shown = kagent_core::util::truncate_str(&title, 80).to_string();
+        Some(OutcomeLookup {
+            what: format!("the event \"{shown}\" at {start}"),
+            lookup: format!("calendar_events with from {day} and query \"{shown}\""),
+            tools: vec!["calendar_events".into()],
+            identity: format!("{}\n{title}\n{start}", text("calendar")),
+        })
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {

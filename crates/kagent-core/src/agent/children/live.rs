@@ -30,9 +30,9 @@ impl ActionStatus {
     /// `error` for the rest.
     pub fn of(status: ToolCallStatus) -> Self {
         match status {
-            ToolCallStatus::Ok | ToolCallStatus::Shown | ToolCallStatus::Partial => Self::Done,
+            ToolCallStatus::Ok | ToolCallStatus::Shown | ToolCallStatus::Partial | ToolCallStatus::Incomplete => Self::Done,
             ToolCallStatus::Denied | ToolCallStatus::Cancelled | ToolCallStatus::Skipped => Self::Refused,
-            ToolCallStatus::Error | ToolCallStatus::NotDone => Self::Error,
+            ToolCallStatus::Error | ToolCallStatus::NotDone | ToolCallStatus::UnknownOutcome => Self::Error,
         }
     }
 }
