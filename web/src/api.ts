@@ -397,7 +397,9 @@ export interface Settings {
     localModel?: boolean;
     cloudHeadlines?: boolean;
   };
-  watchers?: { quietHours?: string };
+  watchers?: { quietHours?: string; spoken?: boolean };
+  /** The network guard (network-guard.md section 9); only the keys the page reads. */
+  netguard?: { spoken?: "off" | "high" | "review"; spokenPer10Min?: number; [key: string]: unknown };
   /** Open the small widget when the daemon starts (default true). */
   startWidget?: boolean;
   [key: string]: unknown;

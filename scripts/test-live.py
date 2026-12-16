@@ -28,6 +28,10 @@ Checks (voice.md section 10):
                owner speaks or a call is open, is said once as one completed turn with the data frame, again after a roll before any
                audio and never after it; the owner's go after the read-back starts the build; with no session the next one starts
                with "while you were away", once.
+  network      (network-guard.md section 13, scripts/live_network.py) "what is on my network" runs network_now with no question and
+               no card; in full a block is asked with KAgent's sentence, its card up first; a bare yes runs nothing; confirm then the
+               repeated call runs it once; a second target asks again; other words between void it; an address from an alert and a /24
+               are card only with the [SAY] frame; guard_pause takes a plain yes; in ask mode only a click answers the card.
   announce     (voice.md section 12, 2026-11-29) a card an outside coding agent raised is said once as a [SAY] turn, answered by
                voice by its id only (a yes approves the card said last, never the others), a no denies, two cards are said in
                order, a card answered on the screen is never said, the setting off says nothing and answers nothing, and a
@@ -46,6 +50,7 @@ from types import SimpleNamespace
 
 import websockets
 import daemon_lib
+import live_network
 import live_return
 import socket_ticket_lib
 
@@ -736,6 +741,12 @@ async def main():
         checks["noise: the same call after Slovenian or English speech is not held"] = spoken.get("status") not in (None, "needs_confirmation")
 
         # ---------------------------------------------------------------- work is handed off (factory.md section 4)
+        # The network by voice (network-guard.md section 13): before any step changes voice.toolGroups, so its default is read.
+        net_box = SimpleNamespace(api=api, state=state, live_session=live_session, wait_state=wait_state, client_content=client_content, messages=messages,
+                                  declared=declared, hear=hear, speak=speak, call=call, send=send, received=received)
+        SCRIPTS["network"] = live_network.make_script(net_box)
+        checks.update(await live_network.scenario(net_box))
+
         session = api("POST", "/api/sessions", {"title": "handoff test"})["id"]
         state["setups"].clear(); state["recv"].clear(); state["tool_responses"].clear()
         asked_before = len(state["chat_requests"])

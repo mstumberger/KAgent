@@ -144,13 +144,18 @@ pub fn lists(net: &Net) -> Value {
     json!({"trusted": one("trusted"), "neverBlock": one("never_block"), "neverQuarantine": one("never_quarantine")})
 }
 
+/// Whether an alert is the network's: the guard's, the flow rules', the router's and the LAN's (network-guard.md section 13.2).
+pub fn is_network_rule(rule: &str) -> bool {
+    ["guard-", "flow-", "router-", "lan-"].iter().any(|p| rule.starts_with(p))
+}
+
 /// The guard's and the flow rules' alerts of the last `hours` (1 to 168), newest first.
 pub fn threats(net: &Net, hours: i64) -> Vec<Value> {
     let since = chrono::Utc::now() - chrono::Duration::hours(hours.clamp(1, 168));
     net.alerts
         .list(false, 500)
         .into_iter()
-        .filter(|a| a.ts >= since && ["guard-", "flow-", "router-", "lan-"].iter().any(|p| a.rule.starts_with(p)))
+        .filter(|a| a.ts >= since && is_network_rule(&a.rule))
         .map(|a| json!({"rule": a.rule, "severity": a.severity, "status": a.status, "time": a.ts.to_rfc3339(), "count": a.count, "title": line(&a.title, OTHER), "evidence": line(&a.evidence.as_str().map(String::from).unwrap_or_else(|| a.evidence.to_string()), OTHER)}))
         .collect()
 }

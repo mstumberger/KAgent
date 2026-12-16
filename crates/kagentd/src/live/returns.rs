@@ -128,6 +128,11 @@ impl Returns {
         step
     }
 
+    /// An outcome was sent and its audio has not begun yet.
+    pub fn on_its_way(&self) -> bool {
+        self.teller.lock().unwrap().flight.is_some()
+    }
+
     pub fn audio(&self) {
         if let Some(ids) = self.teller.lock().unwrap().audio() {
             self.hub.told(&ids);
@@ -164,6 +169,8 @@ pub(super) struct Pause<'a> {
     pub confirm: &'a super::confirm::VoiceConfirm,
     /// The owner's words of the turn in progress.
     pub heard: String,
+    /// The alerts said in this session (network-guard.md section 13.3); none in `routed`.
+    pub alerts: Option<&'a super::alert_voice::AlertVoice>,
 }
 
 /// The frames of one tick: a card of another origin said at the pause (voice.md section 12), then an outcome when nothing holds it.
@@ -176,7 +183,17 @@ pub(super) async fn at_pause(p: Pause<'_>, r: Option<&Returns>) -> Vec<Value> {
         out.push(super::protocol::say_frame(text));
     }
     let question_open = card.is_some() || p.announce.waiting() || p.confirm.asking() || super::hand_off::waits(p.session);
-    let gate = Gate { quiet: p.quiet, call_open: p.calls.open(), question_open };
+    let mut gate = Gate { quiet: p.quiet, call_open: p.calls.open(), question_open };
+    // An alert at the same pause as an outcome (network-guard.md section 13.3): never over a question, its own card or an outcome
+    // on its way; said, it is the speech of this tick, and the outcome waits for the next pause.
+    if let Some(alerts) = p.alerts {
+        let own_card = p.st.agent.broker().pending().iter().any(|a| a.session_id == p.session);
+        let open = gate.quiet && !gate.call_open && !gate.question_open && !own_card && !r.is_some_and(Returns::on_its_way);
+        if let Some(text) = alerts.next_say(p.st, open) {
+            out.push(super::protocol::say_frame(&text));
+            gate.quiet = false;
+        }
+    }
     out.extend(step(r, p.st, p.session, p.conn, gate, &p.heard).await);
     out
 }

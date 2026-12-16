@@ -92,6 +92,16 @@ impl Default for RetentionDays {
     }
 }
 
+/// Which network alerts are said in an open live voice session (section 13.3, S-23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Spoken {
+    Off,
+    #[default]
+    High,
+    Review,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct NetguardSection {
@@ -100,11 +110,15 @@ pub struct NetguardSection {
     pub enabled: bool,
     pub detection: DetectionConfig,
     pub retention_days: RetentionDays,
+    /// Which network alerts are said (N5).
+    pub spoken: Spoken,
+    /// At most this many network alerts said in 10 minutes (N5).
+    pub spoken_per10_min: u32,
 }
 
 impl Default for NetguardSection {
     fn default() -> Self {
-        Self { blocking: BlockingConfig::default(), enabled: true, detection: DetectionConfig::default(), retention_days: RetentionDays::default() }
+        Self { blocking: BlockingConfig::default(), enabled: true, detection: DetectionConfig::default(), retention_days: RetentionDays::default(), spoken: Spoken::High, spoken_per10_min: 3 }
     }
 }
 
@@ -115,6 +129,9 @@ impl NetguardSection {
         self.detection.check().map_err(invalid)?;
         if !(1..=30).contains(&self.retention_days.names) {
             return Err(invalid("retentionDays.names is 1 to 30".into()));
+        }
+        if !(1..=10).contains(&self.spoken_per10_min) {
+            return Err(invalid("spokenPer10Min is 1 to 10".into()));
         }
         Ok(())
     }
@@ -139,6 +156,14 @@ pub fn detect(s: &Settings) -> Detect {
     match s.section::<NetguardSection>("netguard") {
         Ok(n) if n.validate().is_ok() => Detect { enabled: n.enabled, cfg: n.detection, names_days: n.retention_days.names },
         _ => Detect::default(),
+    }
+}
+
+/// `netguard.spoken` and `netguard.spokenPer10Min`; a section that does not validate counts as the defaults.
+pub fn spoken(s: &Settings) -> (Spoken, usize) {
+    match s.section::<NetguardSection>("netguard") {
+        Ok(n) if n.validate().is_ok() => (n.spoken, n.spoken_per10_min as usize),
+        _ => (Spoken::High, 3),
     }
 }
 
@@ -214,6 +239,18 @@ mod tests {
             assert!(s.patch(bad.clone()).is_err(), "{bad}");
         }
         assert!(s.patch(json!({"netguard": {"blocking": {"maxDays": 30, "maxEntries": 1000}}})).is_ok());
+    }
+
+    /// Section 9 (N5): the spoken keys have their defaults, their range and a reader.
+    #[test]
+    fn spoken_keys_have_defaults_limits_and_a_reader() {
+        assert_eq!(spoken(&Settings::defaults()), (Spoken::High, 3));
+        assert_eq!(spoken(&with(json!({"netguard": {"spoken": "off", "spokenPer10Min": 10}}))), (Spoken::Off, 10));
+        assert_eq!(spoken(&with(json!({"netguard": {"spoken": "review"}}))).0, Spoken::Review);
+        let mut s = Settings::defaults();
+        for bad in [json!({"netguard": {"spoken": "all"}}), json!({"netguard": {"spokenPer10Min": 0}}), json!({"netguard": {"spokenPer10Min": 11}}), json!({"netguard": {"spoken": true}})] {
+            assert!(s.patch(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]
