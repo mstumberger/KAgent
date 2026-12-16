@@ -377,6 +377,9 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   on the page): the shell, a terminal, typing and the clipboard; the screen in a conversation of no
   project and screen watch. Not verified: a real Telegram chat; a real web search under a rule;
   the live voice model refused on a real session.
+  Review (2026-12-16): the card is answered by a click only; `what_changed`, `read_text` of a file,
+  a record that cannot be read and the lookup for a card have no side door; the conversations
+  folder is protected against the write tools.
 - [x] H9 Sandboxed commands: the engine's checks run with the worktree writable, the folders
   the owner granted readable, the rest of the home folder absent and the network off unless he
   ticks it for that command.

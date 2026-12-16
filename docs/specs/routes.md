@@ -482,13 +482,20 @@ and fails for a tool without a decision.
 
 In a ruled conversation such a call is checked **at execution**, after the hooks and before the permission engine's own decision: it
 raises its card whatever the permission mode, a stored rule or a session allowance says, and the card can be allowed **once only**
-(no "for this conversation", no Always; by click only, never by voice). Its reason names the rule and what goes where, never the
+(no "for this conversation", no Always; by click only: the card carries `clickOnly`, and the broker refuses an allow by voice, either
+voice engine, Telegram or a stored rule, in every mode; a no from any of them denies it). A lookup the tool does for its card (`prime`,
+such as `calendar_change` reading the event at Google) waits behind the same door: it runs only where the door lets the call pass.
+Its reason names the rule and what goes where, never the
 content: `project acme allows only local providers; web_search sends the search query to the search engine, which the rule does not
 cover: allow it once?`. A denial, or a place where no card can be raised (a research run), ends the call with one sentence:
 
     not executed: project acme allows only local providers; web_search would send the search query to the search engine, which the rule does not cover (the owner can allow it once on its card)
 
-A card of a ruled conversation never goes to Telegram (12.12.5). The tool is still offered to the model: the refusal is at execution.
+A card of a ruled conversation never goes to Telegram (12.12.5).
+
+**Which conversation's rule.** The conversation's own folder, else the nearest parent's (at most 8 parents up). A record on the way that
+cannot be read, or a chain longer than that, cannot tell its project: while any project has a rule (or the rules cannot be read) such a
+conversation is treated as under a rule ("the project of this conversation cannot be told"). With no rule anywhere it is as before. The tool is still offered to the model: the refusal is at execution.
 
 What each sends: `web_search` the query to the search engine; `web_fetch` and `open` the address to the site; an MCP tool its arguments
 to the server; `browser` addresses and typed text to the pages of the owner's browser; `message` the text to a person in a chat app;
@@ -513,7 +520,8 @@ another project.
 #### 12.12.4 KAgent's own data through the file tools
 
 KAgent's folders (`<data>` and `<config>`, config.md section 1) hold every project's conversations, tickets, runs, memories, the
-journal and the audit. For `read_file`, `list_dir`, `search_files` and `edit_file` the path is made real (links resolved) and:
+journal and the audit. For `read_file`, `list_dir`, `search_files`, `edit_file` and `read_text` of a file (`image.file`; an image or
+artifact of the conversation is its own) the path is made real (links resolved) and:
 
 - a file of one conversation (`<data>/sessions/<id>.jsonl`, `<id>.meta.json`, `<id>/...`) is given as that conversation's content
   (12.11 decision: its folder, the call's scope);
@@ -523,6 +531,11 @@ journal and the audit. For `read_file`, `list_dir`, `search_files` and `edit_fil
 
 A refusal: `not executed: <path> is KAgent's own data and holds the content of projects under a rule, which is not given to this
 conversation; the owner reads it on KAgent's pages`. No card: the owner has the pages. The shell is not covered (12.12.8).
+
+The conversations folder `<data>/sessions` is protected against the write tools like `<data>/runs` (`hooks/protect.rs`): a write
+there always asks, so a model cannot take the project, and its rule, off a conversation by rewriting its record. The other tools that
+take a path were checked: the media tools take ids of the conversation's own files, `open` and `open_in_editor` hand a file to a
+program without reading it into the conversation; only `read_text` reads a file, and it has this door.
 
 #### 12.12.5 Telegram
 
@@ -550,7 +563,12 @@ scope:
   name. This is the one place where the model learns that something was withheld (12.11 says nothing otherwise), because a total
   that does not add up would be wrong.
 - `list_changes`: a change made in a conversation the turn may not receive is left out, and a last line says `Some changes are not
-  listed: a project's rule keeps them from this conversation.` `undo_change` of its id answers as for an id that does not exist.
+  listed: a project's rule keeps them from this conversation.` `undo_change` of its id answers as for an id that does not exist, and
+  its card shows nothing of it. `what_changed` lists KAgent's own changes with the same filter and ends with the same line.
+- The other readers of the journal, the conversations and the tracker were checked: the routes of the owner's pages (`/api/changes`,
+  the diff, the tickets' change list) are the owner's; an outside agent sees only its own token's changes; the conversations reach a
+  model through `sessions`, `session_search` and the saved outputs, decided in 12.11; the tracker reaches a model only through `time`
+  (its settings are screen only).
 
 #### 12.12.7 The page
 
