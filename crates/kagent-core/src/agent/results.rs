@@ -56,6 +56,8 @@ pub(crate) struct ResultsState {
     dir: Mutex<Option<PathBuf>>,
     reads: Mutex<HashMap<String, HashMap<ReadKey, ReadRecord>>>,
     repeats: Mutex<HashMap<String, Repeats>>,
+    /// The calls whose outcome is unknown (agent-loop.md B.4).
+    pub(super) outcomes: super::outcome_guard::Outcomes,
 }
 
 fn hash_of(text: &str) -> u64 {
@@ -223,6 +225,7 @@ impl Agent {
     pub(crate) fn forget_results(&self, session_id: &str) {
         self.clear_reads(session_id);
         self.results.repeats.lock().unwrap().remove(session_id);
+        self.results.outcomes.forget(session_id);
     }
 
     /// The files a deleted session saved.

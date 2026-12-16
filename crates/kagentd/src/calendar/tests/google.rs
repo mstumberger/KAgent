@@ -114,6 +114,40 @@ async fn every_page_is_read_and_max_cuts_the_list_and_says_so() {
 }
 
 #[tokio::test]
+async fn a_read_that_stops_part_way_is_incomplete_and_never_no_events() {
+    // agent-loop.md B.4: a page after the first fails; the events read are listed, what was not read is named.
+    let r = rig().await;
+    r.ready(&["primary"]).await;
+    {
+        let mut f = r.fake.state.lock().unwrap();
+        f.page_size = 2;
+        f.fail_from = Some(2);
+    }
+    for n in 0..5 {
+        r.fake.add_event("primary", timed(&format!("Event {n}"), &format!("2026-11-27T1{n}:00:00+01:00"), &format!("2026-11-27T1{n}:30:00+01:00")));
+    }
+    let (is_error, text) = run(&r, json!({})).await;
+    assert!(!is_error && text.starts_with("incomplete: the events below are what was read. Not read: the pages of "), "{text}");
+    assert!(text.contains("after page 1 (Google:") && text.contains("This is not \"none found\"") && text.contains("\"Event 0\"") && text.contains("\"Event 1\"") && !text.contains("Event 2"), "{text}");
+    // Nothing read before it stopped: still not "no events".
+    r.fake.state.lock().unwrap().fail_from = Some(0);
+    r.fake.state.lock().unwrap().page_size = 0;
+    let (is_error, text) = run(&r, json!({})).await;
+    assert!(is_error, "the first page failing is an error: {text}");
+    // More pages than KAgent reads.
+    {
+        let mut f = r.fake.state.lock().unwrap();
+        f.fail_from = None;
+        f.page_size = 1;
+    }
+    for n in 0..8 {
+        r.fake.add_event("primary", timed(&format!("Late {n}"), &format!("2026-11-27T2{}:0{n}:00+01:00", n % 4), &format!("2026-11-27T2{}:0{n}:30+01:00", n % 4)));
+    }
+    let (_, text) = run(&r, json!({})).await;
+    assert!(text.starts_with("incomplete:") && text.contains("after page 10 (KAgent reads at most 10)") && !text.contains("No events"), "{text}");
+}
+
+#[tokio::test]
 async fn the_range_is_today_a_whole_day_or_what_was_asked_and_a_bad_one_is_an_error() {
     let r = rig().await;
     r.ready(&["primary"]).await;

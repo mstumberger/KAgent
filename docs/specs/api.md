@@ -121,9 +121,11 @@ notice`, plus added variants:
 - `toolCallFinished.status` is `ok`, `error`, `denied`, `cancelled`, `skipped` and, since v0.0.3
   (`agent-loop.md` B.1), `notDone` (nothing changed; the text says what to do instead),
   `shown` (only displayed to the owner; nothing was changed) and `partial` (part of the job is
-  done). The event's shape is unchanged; a client that does not know a status shows it as
+  done), and since OH-8 (`agent-loop.md` B.4) `unknownOutcome` (whether the effect exists is not
+  known: the text names the lookup and the idempotency key) and `incomplete` (a read that stopped
+  part way: never "none found"). The event's shape is unchanged; a client that does not know a status shows it as
   it shows `ok` or `error` by the text. The audit record's `status` has the same words in
-  lower case (`notdone`, `shown`, `partial`).
+  lower case (`notdone`, `shown`, `partial`, `unknownoutcome`, `incomplete`).
 - A note of the daemon (`agent-loop.md` C) is stored as a message of role `user` with
   `via: "note"` and sent as `messageAppended`. Its content starts `[note from the daemon, not
   from the owner; it is not an approval]`. The UI shows it dimmed; it is never the owner's
