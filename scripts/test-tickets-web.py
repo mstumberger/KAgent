@@ -307,7 +307,7 @@ async def self_desk(env, results, theme, w, h):
     await page.js(f"{trigger}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
     await page.until("document.querySelectorAll('[role=option]').length === 2", "the options")
     await page.js("document.querySelectorAll('[role=option]')[0].click()")
-    await page.until("""(window.__calls || true) && document.querySelector('.tk-desk-build .dd-value').textContent === 'Claude Code alone'""", "the new choice")
+    await page.until("""document.querySelector('.tk-desk-build .dd-value').textContent === 'Claude Code alone'""", "the new choice")
     await asyncio.sleep(0.3)
     results[f"{t}: a change of who builds it is posted to the ticket's desk"] = 'POST /api/tickets/KA-14/desk/build {"build": "single"}' in calls()
     await page.shot(f"self-choice-{theme}-{w}")
