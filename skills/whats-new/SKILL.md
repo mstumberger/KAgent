@@ -16,7 +16,7 @@ You can talk to KAgent, by one live model or by speech services you pick, and it
 - You can talk to KAgent live: it greets you when you start listening, speaks in a voice you can change, takes a volume setting, and can look at your screen when you ask.
 - A second way to talk, pipeline voice: your speech is turned into text, the Brain answers, and a voice reads the answer aloud, and you can cut in while it speaks (not tried for real yet).
 - You pick the speech services in Settings -> Voice, free and local ones first, and every one has a Test button.
-- Before an action that changes the machine KAgent asks you out loud, and only your own spoken yes counts: noise, a note from the daemon or the model's own words never do (not tried for real yet).
+- Before an action that changes the machine KAgent asks you out loud, and only your own spoken yes counts: noise, a note from KAgent itself or the model's own words never do (not tried for real yet).
 - When a plan or a result is ready KAgent tells you at a pause, the talk goes on from that ticket, and you can say go for the plan it told you about (not tried for real yet).
 - By voice KAgent only hands a job off: it asks what is missing and makes the ticket, and it cannot start workers or plans itself (not tried for real yet).
 - Listening can start with KAgent itself, and the microphone is sent at the right speed whatever the device runs at (not tried for real yet).
@@ -26,6 +26,8 @@ You can talk to KAgent, by one live model or by speech services you pick, and it
 
 Chat now remembers more and wastes less: memory in folders, projects, forks, pictures and imported sessions.
 
+- KAgent knows what is new in itself: ask "what is new" or "kaj je novega" in a chat or by voice and it answers from a list that ships with it, names the version and says "not in my list" for what it does not hold (not tried for real yet).
+- There is a user guide, by task, for someone who does not program, with screenshots, linked from Settings -> About.
 - A chat is never silent: waiting says so, a turn without an answer says why, and a long conversation stays fast to scroll.
 - You can attach a PDF or paste, drop and attach pictures to a message, and KAgent sends them to a model that can read them or describes them once.
 - When a ticket still lacks something, KAgent asks for it on a card in the chat (not tried for real yet).
@@ -56,7 +58,7 @@ Many more models and providers, ordered by route, with limits, cost and local mo
 - Models of every kind (text, pictures, audio, speech) are listed with what each takes and makes.
 - Two models can be compared on the same job side by side.
 - Images, audio and transcription are made by models you choose, with a price estimate and a budget per day and month, and recipes that run through the same budget.
-- A skill can be taught to a small local model: samples from a stronger model within a budget, a safe sandbox for code, and a test on held-out examples before it is offered (a new Settings tab) (not tried for real yet).
+- A skill can be taught to a small local model: samples from a stronger model within a budget, a safe place to run code, and a test on held-out examples before it is offered (a new Settings tab) (not tried for real yet).
 - Text is read from pictures on this machine, page by page with tables, installed from the Local models page after you accept the licence.
 - Local models can be searched, downloaded with resume and a check, started on demand, registered with Ollama and kept in a folder of your choice, with a recommendation of what fits this machine.
 - Every model and effort is chosen in one place: providers first, with search and filters, per conversation and in the widget.
@@ -65,7 +67,7 @@ Many more models and providers, ordered by route, with limits, cost and local mo
 
 A wish becomes a ticket, a plan is made for it, and the build starts only on your go.
 
-- On weekends KAgent plans its own accepted tickets, builds them only on your word in a worktree of their own, and checks the safety files twice (not tried for real yet).
+- On weekends KAgent plans its own accepted tickets, builds them only on your word in a separate copy of the project, and checks the safety files twice (not tried for real yet).
 - KAgent reviews its own sessions with Claude Code, shows what it found, and you accept, drop or join each finding (not tried for real yet).
 - When work ends you get one message from the recorded facts, as a toast and on the ticket, and a ticket can be built by a team of coding agents that review each other (not tried for real yet).
 - Tickets per project (list, board and a detail pane) hold your wishes: a ticket has a kind and a project, is ready only when it says what done means, and keeps your own answers word for word (not tried for real yet).
@@ -75,11 +77,11 @@ A wish becomes a ticket, a plan is made for it, and the build starts only on you
 
 ## Workflows and coding agents
 
-Claude Code, Codex and others do the work in their own worktrees, planned, built and reviewed in rounds.
+Claude Code, Codex and others do the work in their own copies of the project, planned, built and reviewed in rounds.
 
-- A workflow is a plan, work and review in rounds: a planner splits the job, workers build each task in a worktree of their own, a reviewer checks, and a run that hits a usage limit waits and goes on after the reset (not tried for real yet).
+- A workflow is a plan, work and review in rounds: a planner splits the job, workers build each task in a separate copy of the project, a reviewer checks, and a run that hits a usage limit waits and goes on after the reset (not tried for real yet).
 - Every worker request is counted against its run and task, a budget stops a task and asks you, and a task that makes no progress is parked.
-- The engine runs the checks you approved in a sandbox and gives the results to the reviewer as facts, and a report lists which branches do not merge cleanly.
+- The engine runs the checks you approved in a protected place and gives the results to the reviewer as facts, and a report lists which branches do not merge cleanly.
 - You can tell a running worker something, interrupt it, or see what it is doing, and its work is compared side by side.
 - A schedule can start a workflow run, and definitions can be duplicated, edited and deleted in Settings -> Workflows.
 - The Work panel shows the agents, the plan and the progress of the open conversation.
@@ -105,7 +107,7 @@ One Settings place for everything, and tighter rules for what runs on your machi
 - Settings takes over the side menu with a Back button, every page fits any width, and a page that crashes does not break the others.
 - Settings has pages for Voice, Speech, Models and routes, Local models, Workflows, Tickets, Telegram, MCP servers, Training, extensions and the start of KAgent, and the agent can change a setting for you when you ask.
 - The shell tool refuses a root command with hidden characters, asks for every command that runs sudo, and has an allow list you edit in Settings -> Tools; the page has a router with back and forward.
-- A call from an outside agent always asks you, one decision says what a turn may receive of a project, checks run in a sandbox with only the folders you granted, and every save goes through a temporary file so a crash cannot leave half a file.
+- A call from an outside agent always asks you, one decision says what a turn may receive of a project, checks run in a protected place that sees only the folders you granted, and every save goes through a temporary file so a crash cannot leave half a file.
 
 ## The machine
 

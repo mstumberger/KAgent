@@ -5,7 +5,7 @@
   "Chat and conversations": "Chat now remembers more and wastes less: memory in folders, projects, forks, pictures and imported sessions.",
   "Models and providers": "Many more models and providers, ordered by route, with limits, cost and local models you download.",
   "Tickets and the desk": "A wish becomes a ticket, a plan is made for it, and the build starts only on your go.",
-  "Workflows and coding agents": "Claude Code, Codex and others do the work in their own worktrees, planned, built and reviewed in rounds.",
+  "Workflows and coding agents": "Claude Code, Codex and others do the work in their own copies of the project, planned, built and reviewed in rounds.",
   "Window and look": "KAgent has its own window and a new look.",
   "Settings and safety": "One Settings place for everything, and tighter rules for what runs on your machine.",
   "The machine": "KAgent keeps an eye on health and disk and costs little while idle.",
@@ -20,7 +20,7 @@
     "You can talk to KAgent live: it greets you when you start listening, speaks in a voice you can change, takes a volume setting, and can look at your screen when you ask",
     "A second way to talk, pipeline voice: your speech is turned into text, the Brain answers, and a voice reads the answer aloud, and you can cut in while it speaks (not tried for real yet)",
     "You pick the speech services in Settings -> Voice, free and local ones first, and every one has a Test button",
-    "Before an action that changes the machine KAgent asks you out loud, and only your own spoken yes counts: noise, a note from the daemon or the model's own words never do (not tried for real yet)",
+    "Before an action that changes the machine KAgent asks you out loud, and only your own spoken yes counts: noise, a note from KAgent itself or the model's own words never do (not tried for real yet)",
     "When a plan or a result is ready KAgent tells you at a pause, the talk goes on from that ticket, and you can say go for the plan it told you about (not tried for real yet)",
     "By voice KAgent only hands a job off: it asks what is missing and makes the ticket, and it cannot start workers or plans itself (not tried for real yet)",
     "Listening can start with KAgent itself, and the microphone is sent at the right speed whatever the device runs at (not tried for real yet)"
@@ -204,7 +204,7 @@
   },
   "Training": {
    "lines": [
-    "A skill can be taught to a small local model: samples from a stronger model within a budget, a safe sandbox for code, and a test on held-out examples before it is offered (a new Settings tab) (not tried for real yet)"
+    "A skill can be taught to a small local model: samples from a stronger model within a budget, a safe place to run code, and a test on held-out examples before it is offered (a new Settings tab) (not tried for real yet)"
    ]
   },
   "Tickets": {
@@ -241,7 +241,7 @@
   },
   "Self queue": {
    "lines": [
-    "On weekends KAgent plans its own accepted tickets, builds them only on your word in a worktree of their own, and checks the safety files twice (not tried for real yet)"
+    "On weekends KAgent plans its own accepted tickets, builds them only on your word in a separate copy of the project, and checks the safety files twice (not tried for real yet)"
    ]
   },
   "Self builds": {
@@ -254,9 +254,9 @@
   },
   "Workflows": {
    "lines": [
-    "A workflow is a plan, work and review in rounds: a planner splits the job, workers build each task in a worktree of their own, a reviewer checks, and a run that hits a usage limit waits and goes on after the reset (not tried for real yet)",
+    "A workflow is a plan, work and review in rounds: a planner splits the job, workers build each task in a separate copy of the project, a reviewer checks, and a run that hits a usage limit waits and goes on after the reset (not tried for real yet)",
     "Every worker request is counted against its run and task, a budget stops a task and asks you, and a task that makes no progress is parked",
-    "The engine runs the checks you approved in a sandbox and gives the results to the reviewer as facts, and a report lists which branches do not merge cleanly",
+    "The engine runs the checks you approved in a protected place and gives the results to the reviewer as facts, and a report lists which branches do not merge cleanly",
     "You can tell a running worker something, interrupt it, or see what it is doing, and its work is compared side by side",
     "A schedule can start a workflow run, and definitions can be duplicated, edited and deleted in Settings -> Workflows",
     "The Work panel shows the agents, the plan and the progress of the open conversation"
@@ -387,7 +387,7 @@
   },
   "Permissions": {
    "lines": [
-    "A call from an outside agent always asks you, one decision says what a turn may receive of a project, checks run in a sandbox with only the folders you granted, and every save goes through a temporary file so a crash cannot leave half a file"
+    "A call from an outside agent always asks you, one decision says what a turn may receive of a project, checks run in a protected place that sees only the folders you granted, and every save goes through a temporary file so a crash cannot leave half a file"
    ]
   },
   "Rules": {
@@ -502,6 +502,13 @@
     "KAgent can go back in your own tab, asking you first"
    ]
   },
+  "Scripts": {
+   "lines": [
+    "KAgent knows what is new in itself: ask \"what is new\" or \"kaj je novega\" in a chat or by voice and it answers from a list that ships with it, names the version and says \"not in my list\" for what it does not hold (not tried for real yet)",
+    "There is a user guide, by task, for someone who does not program, with screenshots, linked from Settings -> About"
+   ],
+   "area": "Chat and conversations"
+  },
   "Merge fixes": {
    "lines": []
   }
@@ -566,7 +573,8 @@
   "4b The team: roster, assignee per task, the reviewer is another worker.",
   "5 The outcome message and the return to voice, toast and \"while you were away\" (needs part 0, the facts file on injecting context into a live session).",
   "7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).",
-  "8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word)."
+  "8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word).",
+  "9 `WHATS-NEW`: a generated guide of what changed, answered from the file."
  ],
  "words": {
   "The voice update that was confirmed many times and never ran (2026-12-06, `specs/priv-ops.md` sections 6.7 and 8): an older helper is refused before any question; a run answered by a click tells its result; a void question says why and gets a fresh card.": "A root update you confirmed by voice now really runs, where before it was confirmed again and again and never ran (not tried for real yet)"

@@ -2121,3 +2121,22 @@ owner's folders; `scripts/test-coders-web.py`, `scripts/test-tickets-web.py`, `s
 The owner's (part 5 of the plan, nothing of it was run by the builder): with Claude Code logged in, ask in chat "why is my computer slow
 since yesterday? have Claude Code research it", approve the card, and read the report; check the run's session (its calls are
 `mcp__kagent__*` only) and Settings -> Agents -> recent requests (named `research <run id>`).
+
+## Factory flow part 9: what is new, answered from a file, and the user guide (`specs/whats-new.md`)
+
+1. **[auto]** `scripts/test-whats-new.py`: areas in a fixed order and lines newest first; the prefix decides the area; documents, specs and tests are not
+   features; two runs give the same files; a sentence with a file, a path, a hash, a stage code or a tool name is not written and `--strict` fails
+   on it; the corrections (`words`, `skip`, `group`, `merge`, `area`, `summary`) do what they say; a correction that names a subject, an area or a
+   prefix that is gone fails and writes nothing; "not tried for real yet" comes from a to-do item that says Not verified.
+2. **[auto]** The shipped skill holds the text of `docs/WHATS-NEW.md`; its index line is under 700 characters and names the version and "kaj je
+   novega"; no sentence of the list holds a file name, a hash, a code or an em dash; every area starts with its summary.
+3. **[auto]** `kagent-core/tests/whats_new.rs`: with the shipped skills the index holds the line of `whats-new` and no name is left to "Also
+   available" within 3000 characters; a scripted model asked in English and in Slovenian loads the skill and gets the whole list as the tool
+   result; the two web tools are never called.
+4. **[auto]** `prompt::tests`: the working rule comes with `load_skill` and says "not in my list" and "do not search the web"; the rules table still
+   has a row for every sentence.
+5. **[auto]** Every link and image of `README.md`, `docs/GUIDE.md` and `docs/WHATS-NEW.md` exists; the guide uses the five screenshots made for it.
+6. **[auto]** Web: `scripts/test-shell-web.py` on a fresh build (Settings -> About holds the guide link).
+
+The owner's (nothing of it was run by the builder): ask a real model "what is new in KAgent" in English, in Slovenian and by voice and read
+whether it names the version and keeps to the list; read `docs/GUIDE.md` against the real windows; after a merge run the command in `AGENTS.md`.

@@ -115,9 +115,12 @@ def split_subject(subject):
     return (prefix, rest) if sep else ("", subject)
 
 
-def todo_items(repo, base, head, path):
+def todo_items(repo, base, head, path, worktree=False):
     """The to-do items whose Built or Not verified lines are new between the refs: (title, not_tried)."""
     def read(ref):
+        if worktree and ref == head:  # the file as it is on disk, before the commit that holds it
+            full = os.path.join(repo, path)
+            return open(full, encoding="utf-8").read() if os.path.exists(full) else ""
         done = subprocess.run(["git", "-C", repo, "show", f"{ref}:{path}"], capture_output=True, text=True)
         return done.stdout if done.returncode == 0 else ""
     old, new = set(read(base).splitlines()), read(head)
@@ -166,11 +169,11 @@ def load_corrections(path):
     return data
 
 
-def build(repo, base, head, corr_path, todo_path="docs/TODO.md"):
+def build(repo, base, head, corr_path, todo_path="docs/TODO.md", worktree=False):
     """(entries by area, version, summaries by area, leftovers). Entries are (text, not_tried)."""
     corr = load_corrections(corr_path)
     subjects = commits(repo, base, head)
-    items = todo_items(repo, base, head, todo_path)
+    items = todo_items(repo, base, head, todo_path, worktree)
     titles = [t for t, _ in items]
     known = set(subjects) | set(titles)
     # A correction that names something that is not there any more fails (the file is kept honest).
@@ -281,11 +284,12 @@ def main(argv=None):
     ap.add_argument("--corrections", default="docs/whats-new-corrections.json")
     ap.add_argument("--out", default="docs/WHATS-NEW.md")
     ap.add_argument("--skill", default="skills/whats-new/SKILL.md")
+    ap.add_argument("--todo-worktree", action="store_true", help="read docs/TODO.md as it is on disk, not as the head commit holds it")
     ap.add_argument("--strict", action="store_true", help="fail while an entry is left without plain words")
     args = ap.parse_args(argv)
     path = lambda p: p if os.path.isabs(p) else os.path.join(args.repo, p)
     try:
-        by_area, version, summary, leftovers = build(args.repo, args.base, args.head, path(args.corrections))
+        by_area, version, summary, leftovers = build(args.repo, args.base, args.head, path(args.corrections), worktree=args.todo_worktree)
     except Failure as e:
         print(f"whats-new: {e}", file=sys.stderr)
         return 1
