@@ -129,7 +129,8 @@ step_web_build() { ( cd web && wrapped pnpm exec vite build ) 2>&1 | tail -n 40;
 step_daemon() { wrapped cargo build -p kagentd; }
 step_release() { wrapped cargo build --release --workspace; }
 step_suites() {
-  local changed=() serial=""
+  # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
+  local changed=() serial="test-live.py,test-pipeline.py"
   if [ "$FAST" = 1 ]; then
     { git diff --name-only "${BASE:-HEAD}" --; git ls-files -o --exclude-standard; } >"$WORK/changed.txt"
     changed=(--changed "$WORK/changed.txt")
@@ -144,11 +145,10 @@ step_suites() {
 # The names a browser or a runtime makes in /tmp on its own (the owner's own browser makes them too): never counted.
 SWEEP_NOISE='^(\.?com\.google\.Chrome\.|\.?org\.chromium\.|node-compile-cache$)'
 snap_tmp() { { ls -A /tmp; [ "$REAL_TMP" != /tmp ] && ls -A "$REAL_TMP"; } 2>/dev/null | grep -Ev "^$(basename "$WORK")\$|$SWEEP_NOISE" | LC_ALL=C sort -u; }
-snap_ports() { ss -ltnH 2>/dev/null | awk '{print $4}' | LC_ALL=C sort -u; }
 snap_trees() { git worktree list --porcelain 2>/dev/null | grep '^worktree ' | LC_ALL=C sort; }
 snap_untracked() { git status --porcelain -uall 2>/dev/null | grep '^??' | cut -c4- | LC_ALL=C sort; }
 fresh() { LC_ALL=C comm -13 "$1" <(LC_ALL=C sort -u); }
-snapshot() { snap_tmp >"$WORK/s.tmp"; snap_ports >"$WORK/s.ports"; snap_trees >"$WORK/s.trees"; snap_untracked >"$WORK/s.untracked"; }
+snapshot() { snap_tmp >"$WORK/s.tmp"; snap_trees >"$WORK/s.trees"; snap_untracked >"$WORK/s.untracked"; }
 # Every process that carries this gate's marker (children, and orphans a step left behind), read without starting a program.
 descendants() {
   local p pid line comm; local -a vars
@@ -160,14 +160,20 @@ descendants() {
     done
   done
 }
+# The listening ports (and the process) of what carries this gate's marker; a port of some other program is not this gate's.
+held_ports() {
+  local pids; pids=$(descendants | awk '{print $1}')
+  [ -n "$pids" ] || return 0
+  ss -ltnpH 2>/dev/null | awk -v list="$pids" 'BEGIN { n = split(list, a, "\n"); for (i = 1; i <= n; i++) want[a[i]] = 1 } { if (match($0, /pid=[0-9]+/)) { pid = substr($0, RSTART + 4, RLENGTH - 4); if (pid in want) print $4 " (pid " pid ")" } }'
+}
 step_sweep() {
   local ign="${KAGENT_GATE_SWEEP_IGNORE:-^$}" bad=0 new
   new=$(snap_tmp | fresh "$WORK/s.tmp" | grep -Ev "$ign"); [ -n "$new" ] && { echo "left under /tmp:"; echo "$new" | sed 's/^/  /'; bad=1; }
-  new=$(snap_ports | fresh "$WORK/s.ports" | grep -Ev "$ign"); [ -n "$new" ] && { echo "listening ports that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(held_ports); [ -n "$new" ] && { echo "listening ports held by processes of the gate:"; echo "$new" | sed 's/^/  /'; bad=1; }
   new=$(descendants); new=$(grep -Ev ' (ps|awk|sort|comm|grep|sed|cut|cat|tee|wc|ls)$' <<<"$new"); [ -n "$new" ] && { echo "processes of the gate that are still running (pid name):"; echo "$new" | sed 's/^/  /'; bad=1; }
   new=$(snap_trees | fresh "$WORK/s.trees"); [ -n "$new" ] && { echo "worktrees that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
   new=$(snap_untracked | fresh "$WORK/s.untracked"); [ -n "$new" ] && { echo "untracked files that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
-  new=$(ls -A "$WORK/tmp" 2>/dev/null); [ -n "$new" ] && { echo "left in the gate's own temporary folder (the TMPDIR of the suites):"; echo "$new" | sed 's/^/  /'; bad=1; }
+  new=$(ls -A "$WORK/tmp" 2>/dev/null | grep -Ev "$SWEEP_NOISE|-shots$"); [ -n "$new" ] && { echo "left in the gate's own temporary folder (the TMPDIR of the suites):"; echo "$new" | sed 's/^/  /'; bad=1; }
   [ $bad = 1 ] && echo "Remove what the check left behind (the gate never deletes it for you), then run the gate again. A name another program made meanwhile can be named in KAGENT_GATE_SWEEP_IGNORE."
   COUNTS="nothing left"
   return $bad

@@ -8,7 +8,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds the provider
 hook). Every wait is an `until`. Dark and light at 1200x820 and 340x460; screenshots go to /tmp/kagent-media-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import tempfile
-import asyncio, base64, json, struct, sys, zlib
+import asyncio, base64, json, os, struct, sys, zlib
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report, setting_puts
 
@@ -446,6 +446,10 @@ async def main():
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])
+    try:
+        os.remove(tempfile.gettempdir() + "/kagent-media-note.wav")  # the fixture this suite wrote
+    except OSError:
+        pass
     return report(results)
 
 

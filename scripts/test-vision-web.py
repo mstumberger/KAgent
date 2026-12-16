@@ -7,7 +7,7 @@ view; the line "Images are sent to ..." appears once per session and not for a p
 at 1200x820 and 340x460; screenshots go to /tmp/kagent-s46-shots/. Run from the repo root after `npm run build` in web/
 (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
 import tempfile
-import asyncio, base64, json, struct, sys, zlib
+import asyncio, base64, json, os, struct, sys, zlib
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, configure, report, uploads
 
@@ -243,6 +243,11 @@ async def main():
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])
+    for name in ("kagent-s46-green.png", "kagent-s46-doc.pdf"):  # the fixtures this suite wrote
+        try:
+            os.remove(tempfile.gettempdir() + "/" + name)
+        except OSError:
+            pass
     return report(results)
 
 
