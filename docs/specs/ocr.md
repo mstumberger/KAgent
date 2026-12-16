@@ -557,7 +557,7 @@ content, never by the name: the file starts with `PK\x03\x04`, and it has `word/
   times its compressed size, checked from the header before anything is inflated, and again by reading at most that many bytes whatever the header says (the real size must equal
   the header's); the same name twice, an encrypted entry, zip64, several disks and a method other than stored or deflate are refused; the XML nests at most 100 levels. Nothing is
   extracted to a folder, so no entry's name is ever a path. **No external entity ever**: a `<!DOCTYPE` or an `<!ENTITY` refuses the part, the five predefined entities and numeric
-  references are decoded, and any other `&name;` stays as the text it is. There is no XML library to configure: one pass over the tags.
+  references are decoded, and any other `&name;` stays as the text it is (the `;` is looked for in the next 11 bytes only, so a text of 30 MB of `&` is read in linear time). There is no XML library to configure: one pass over the tags.
 - **No new package.** The zip is read by a small reader over `flate2` (already in `Cargo.lock` through other crates; now a direct dependency of `kagentd`, MIT or Apache-2.0).
   The `zip` and `quick-xml` crates would be the usual choice (`plans/facts-docx-odt.md`): neither is in the lock, and a reader that must refuse a bomb is about 100 lines
   anyway, with its limits in plain sight.

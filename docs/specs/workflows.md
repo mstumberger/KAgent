@@ -1598,7 +1598,7 @@ counts for a worker that names none; the scorecard's own rows, so backfilled row
 cache is not discounted, so the number is a ceiling for the part and says so. The answer gives, for each part, `runs` (how many rows the mean comes from), `few`
 (fewer than the scorecard's `MIN_SAMPLES`) and the cost as one of three states: `known {micro, currency}`, `free` (a model on this machine with no price of the
 owner's) and `unknown {reason}`. **Unknown** is the answer, never a number, when the model has no price ("no price is set for ..."), when no recorded run of that
-worker used that model, when a profile names no model (it follows the chat model, which can change), and for a coding agent (billed outside KAgent). A total is
+worker used that exact model (a row with no model, or of another model than the one priced now, never counts), when the amount does not fit a number, when a step names no worker (a part of unknown cost, never left out of the total), when a profile names no model (it follows the chat model, which can change), and for a coding agent (billed outside KAgent). A total is
 known only when every part of it is known or free and they share one currency (no conversion): one unknown part makes the candidate's total and the sum unknown,
 with that reason; a partial sum is not shown. The page shows it in the form on a button ("Estimate the cost"), drops it when the workflow or the workers change,
 and says how many runs it comes from and that it is a mean of past runs, not a promise or a limit (the limit of the form is).

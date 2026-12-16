@@ -340,7 +340,9 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
   own pin is touched: `unpinChatMessage` always names the `message_id` the bot pinned (never the newest pin, never "all").
   A refusal (no right, a deleted message) is logged and the run goes on; what was not pinned is not unpinned. Pinning makes
   a service message (`pinned_message`) in the chat: the bot drops it in the owner's private chat before any other check, so it
-  is no stranger and no attachment, and nothing answers it. Facts: `pinChatMessage` and `unpinChatMessage` of the Bot API.
+  is no stranger and no attachment, and nothing answers it. The pins the bot made are kept in `<config>/telegram-pins.json` (0600, with the bot's other
+  state), so a restart still knows them: at every poll the bot takes away each own pin whose run is over or gone (`sweep_pins`), and an unpin that fails is tried again at the next
+  poll, five times in all, then given up and logged. A pin of another chat than the paired one is forgotten without a call. Facts: `pinChatMessage` and `unpinChatMessage` of the Bot API.
 - **Separate messages** (each once; they notify):
   - the plan to approve: summary and task titles, Approve / Changes / Stop (Changes: "send what should change as your
     next message", which is the rejection reason);
