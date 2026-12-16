@@ -47,7 +47,7 @@ fn run(title: &str, state: RunState, tasks: Vec<Task>, updated: DateTime<Utc>) -
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
-        joined: None,
+        joined: None, self_branch: None,
         created_at: updated,
         updated_at: updated,
     }
