@@ -197,11 +197,9 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, notes: &mu
         let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
         let note = |why: &str| FileNote { path: path.display().to_string(), entries: 0, error: Some(why.to_string()) };
         if meta.file_type().is_symlink() {
-            if rel.ends_with(".md") || meta.file_type().is_symlink() {
-                notes.push(note("is a link: not followed"));
-            }
+            notes.push(note("is a link: not followed"));
         } else if meta.is_dir() {
-            if depth + 1 >= MAX_DEPTH + 1 {
+            if depth + 1 > MAX_DEPTH {
                 notes.push(note("is too deep: skipped"));
             } else {
                 walk(root, &path, depth + 1, out, notes);
