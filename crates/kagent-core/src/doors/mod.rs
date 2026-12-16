@@ -54,6 +54,8 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         "open" if is_address(s("target")) => Outside("the address to the site"),
         "open" => Inside,
         "read_text" if input.get("image").and_then(|i| i.get("screen")).is_some() => Screen("what is on the screen"),
+        // A file is read like `read_file` (KAgent's own data by its project); an image or artifact of the conversation is its own.
+        "read_text" if input.get("image").and_then(|i| i.get("file")).is_some() => Files,
         "read_text" => Inside,
         "ui" if matches!(s("action"), "snapshot" | "state" | "logs") => Screen("what KAgent's page shows"),
         "ui" => Inside,

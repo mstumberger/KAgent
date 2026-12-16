@@ -85,6 +85,10 @@ impl Agent {
     /// `prime_call` with the context of the call (a lookup through the root helper uses `privilege`).
     pub async fn prime_call_as(&self, session_id: &str, call: &ToolCall, privilege: PrivilegeMethod) {
         let Some(tool) = self.tools.get(&call.name) else { return };
+        // Not behind a project's door before the owner's click (routes.md section 12.12).
+        if !session_id.is_empty() && !matches!(self.door_gate(session_id, call, true).await, DoorGate::Pass) {
+            return;
+        }
         let input = normalize_input(&tool.contract().input_schema, call.input.clone());
         let ctx = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
         let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&input, &ctx)).await;
@@ -160,9 +164,12 @@ impl Agent {
         if let Some(why) = self.root_refusal(session_id, &call, tool.assess(&call.input).root_action, origin).await {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, tool.assess(&call.input).summary, origin);
         }
-        // What the card says may need a lookup (an event to move, an upgrade's simulation): done before `assess`, not after.
-        let lookup = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
-        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&call.input, &lookup)).await;
+        // What the card says may need a lookup (an event to move, an upgrade's simulation): done before `assess`, not after. A lookup
+        // reaches outside too (calendar_change asks Google): behind a project's door it waits for the owner's click (routes.md 12.12).
+        if matches!(self.door_gate(session_id, &call, turn_id == "live" || origin == Origin::Agent).await, DoorGate::Pass) {
+            let lookup = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
+            let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&call.input, &lookup)).await;
+        }
         // A subagent's summary carries the name of its job (its approval card).
         let assessment = self.named(session_id, tool.assess(&call.input));
         // What a subagent's profile takes (agents.md section 2): enforced here, when the

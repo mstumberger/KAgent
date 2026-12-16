@@ -106,7 +106,10 @@ impl Media {
     /// Why the conversation's project may not send to the media `provider`'s `model` (a speech provider is `voice:<id>`).
     async fn rule_refusal(&self, tool: &str, session: &str, provider: &str, model: &str) -> Option<String> {
         use crate::project_rules::outside;
-        let project = outside::session_project(&self.sessions, session).await?;
+        let project = match outside::session_project(&self.sessions, session).await {
+            Ok(project) => project?,
+            Err(()) => return outside::untold(&self.settings, "not sent"),
+        };
         match provider.strip_prefix("voice:") {
             Some(id) => {
                 let kind = if tool == "transcribe" { kagent_providers::voice::Kind::Stt } else { kagent_providers::voice::Kind::Tts };

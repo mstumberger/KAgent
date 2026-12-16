@@ -13,15 +13,30 @@ use kagent_providers::{is_local_url, split_account, ProviderStore};
 use crate::sections::VoiceEngine;
 use crate::settings::Settings;
 
-/// The folder of session `id` (a subagent's: its parent's when it has none of its own).
-pub async fn session_project(store: &SessionStore, id: &str) -> Option<String> {
-    let meta = store.meta(id).await.ok()?;
-    let own = meta.project.filter(|p| !p.trim().is_empty());
-    match (own, meta.parent) {
-        (Some(p), _) => Some(p),
-        (None, Some(parent)) => store.meta(&parent).await.ok()?.project.filter(|p| !p.trim().is_empty()),
-        _ => None,
+/// The folder of session `id`, else of its nearest parent that has one (at most `MAX_PARENTS` up). `Err` when a record on the way
+/// cannot be read: what cannot be told is treated as ruled (`untold`). No session (a call from a page) has no folder.
+pub async fn session_project(store: &SessionStore, id: &str) -> Result<Option<String>, ()> {
+    if id.is_empty() || id.starts_with("agent:") {
+        return Ok(None);
     }
+    let mut id = id.to_string();
+    for _ in 0..=kagent_core::agent::MAX_PARENTS {
+        let meta = store.meta(&id).await.map_err(|_| ())?;
+        if let Some(project) = meta.project.filter(|p| !p.trim().is_empty()) {
+            return Ok(Some(project));
+        }
+        match meta.parent {
+            Some(parent) if parent != id => id = parent,
+            _ => return Ok(None),
+        }
+    }
+    Err(())
+}
+
+/// The sentence for a conversation whose record cannot be read, while any project has a rule (or the rules cannot be read).
+pub fn untold(settings: &RwLock<Settings>, verb: &str) -> Option<String> {
+    let ruled = super::ruled_folders(&settings.read().unwrap()).map(|f| !f.is_empty()).unwrap_or(true);
+    ruled.then(|| format!("{verb}: the project of this conversation cannot be told (its record cannot be read), so it is treated as under a rule"))
 }
 
 /// Why `model_ref` may not receive the content of `project`. Unlike `project_refusal`, a ref that does not resolve is refused under a
@@ -68,7 +83,10 @@ pub fn speech_refusal(settings: &RwLock<Settings>, providers: &ProviderStore, pr
 /// Why a voice session of `session` may not start or connect (routes.md section 12.12.3): the live model, or for pipeline voice its
 /// speech providers. `None`: it may (no project, no rule, or the rule allows them).
 pub async fn voice_refusal(settings: &RwLock<Settings>, providers: &ProviderStore, store: &SessionStore, session: &str) -> Option<String> {
-    let project = session_project(store, session).await?;
+    let project = match session_project(store, session).await {
+        Ok(project) => project?,
+        Err(()) => return untold(settings, "not started"),
+    };
     if !providers.restricts(&project) {
         return None;
     }
@@ -127,5 +145,31 @@ mod tests {
         // The rule set to any: nothing changes.
         settings.write().unwrap().patch(json!({"voice": {"sttProvider": "groq"}, "projectRules": {"rules": {&acme: {"mode": "any"}}}})).unwrap();
         assert_eq!(voice_refusal(&settings, &providers, &store, &ruled.id).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_voice_session_whose_record_or_parents_cannot_be_read_is_ruled() {
+        let dir = tempfile::tempdir().unwrap();
+        let acme = std::fs::canonicalize(dir.path()).unwrap().display().to_string();
+        let providers = ProviderStore::load(dir.path().join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
+        providers.add_from_template("custom", Some("Far".into()), Some("https://remote.test/v1".into()), Some("k".into()), Default::default(), None).unwrap();
+        providers.update("custom", |p| p.models.push(super::super::tests::row("live"))).unwrap();
+        let mut s = Settings::defaults();
+        s.patch(json!({"liveModel": "custom::live", "projectRules": {"rules": {&acme: {"mode": "localOnly"}}}})).unwrap();
+        let settings = Arc::new(RwLock::new(s));
+        super::super::install(&providers, settings.clone());
+        let store = SessionStore::new(dir.path().join("sessions")).unwrap();
+        let orphan = store.create_with("o", kagent_core::session::SessionOrigin::Subagent, Some("gone".into())).await.unwrap().id;
+        assert!(voice_refusal(&settings, &providers, &store, &orphan).await.is_some(), "a parent that cannot be read");
+        let top = store.create("a").await.unwrap();
+        let mut meta = top.clone();
+        meta.project = Some(acme.clone());
+        store.save_meta(&meta).await.unwrap();
+        let kid = store.create_with("k", kagent_core::session::SessionOrigin::Subagent, Some(top.id.clone())).await.unwrap().id;
+        let grandkid = store.create_with("g", kagent_core::session::SessionOrigin::Subagent, Some(kid)).await.unwrap().id;
+        assert!(voice_refusal(&settings, &providers, &store, &grandkid).await.is_some(), "the grandparent's project");
+        // No rule anywhere: a record that cannot be read changes nothing.
+        settings.write().unwrap().patch(json!({"projectRules": {"rules": {&acme: null}}})).unwrap();
+        assert_eq!(voice_refusal(&settings, &providers, &store, &orphan).await, None);
     }
 }

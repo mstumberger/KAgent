@@ -186,6 +186,10 @@ impl Tool for UndoChange {
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let id = input.get("change_id")?.as_str()?;
         let c = ctx.services().ok()?.journal.get(id).ok()?;
+        // A withheld change is unknown to this call (routes.md section 12.12.6): nothing of it on the card either.
+        if !may_see(ctx, &c) {
+            return None;
+        }
         Some(format!("{}\nstatus: {:?}\nundo: {}", c.summary, c.status, c.undo.map(|u| u.to_string()).unwrap_or_else(|| "none".into())))
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -257,7 +261,7 @@ impl Tool for ListChanges {
 pub const WITHHELD: &str = "Some changes are not listed: a project's rule keeps them from this conversation.";
 
 /// Whether the call may see `change`: made in its own conversation, or in one whose project's content it may receive.
-fn may_see(ctx: &ToolContext, change: &Change) -> bool {
+pub(crate) fn may_see(ctx: &ToolContext, change: &Change) -> bool {
     match ctx.content_rules() {
         // A change made outside a conversation (the owner's page) carries no project.
         Some(_) if change.session_id.is_empty() => true,

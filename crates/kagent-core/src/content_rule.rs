@@ -138,7 +138,12 @@ impl ContentRules {
         }
     }
 
-    /// The project of session `id` (a subagent's: its parent's when it has none of its own); `Err` when it cannot be told.
+    /// Whether any folder has a rule that restricts, or the rules cannot be read (no source installed: none).
+    pub fn any_ruled(&self) -> bool {
+        self.ruled.get().is_some_and(|ruled| ruled().map(|f| !f.is_empty()).unwrap_or(true))
+    }
+
+    /// The project of session `id` (a subagent's: its nearest parent's when it has none of its own); `Err` when it cannot be told.
     pub fn project_of_session(&self, id: &str) -> Result<Option<String>, Untold> {
         let dir = self.sessions.get().ok_or(Untold)?;
         let meta = |id: &str| -> Result<serde_json::Value, Untold> {
@@ -149,16 +154,19 @@ impl ContentRules {
             let bytes = std::fs::read(dir.join(format!("{name}.meta.json"))).map_err(|_| Untold)?;
             serde_json::from_slice(&bytes).map_err(|_| Untold)
         };
-        let m = meta(id)?;
-        let own = |m: &serde_json::Value| m.get("project").and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty()).map(str::to_string);
-        if let Some(p) = own(&m) {
-            return Ok(Some(p));
+        // The nearest folder up the parents, at most 8 up; a record on the way that cannot be read cannot tell the project either.
+        let mut id = id.to_string();
+        for _ in 0..=crate::agent::rule_doors::MAX_PARENTS {
+            let m = meta(&id)?;
+            if let Some(p) = m.get("project").and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty()) {
+                return Ok(Some(p.to_string()));
+            }
+            match m.get("parent").and_then(serde_json::Value::as_str) {
+                Some(parent) if parent != id => id = parent.to_string(),
+                _ => return Ok(None),
+            }
         }
-        match m.get("parent").and_then(serde_json::Value::as_str) {
-            // A parent that cannot be read cannot tell the project either.
-            Some(parent) if parent != id => Ok(own(&meta(parent)?)),
-            _ => Ok(None),
-        }
+        Err(Untold)
     }
 
     /// Whether the content of session `source` may go to a tool call of `session_id` (its own session always).
