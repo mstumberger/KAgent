@@ -757,9 +757,11 @@ tool's description changed (the tool is then off). The one-time listener of a si
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/import/scan` | | `{sources: [{source: claude\|zcode, label, found, error, sessions, bytes, first, last, projects: [{key, folder, exact, sessions, bytes, first, last, isProject}]}]}`: counted from file names and one query, no session read |
+| `GET /api/import/scan` | | `{sources: [{source: claude\|zcode\|copilot, label, found, error, sessions, bytes, first, last, projects: [{key, folder, exact, sessions, bytes, first, last, isProject}]}]}`: counted from file names and one query, no session read |
 | `POST /api/import/jobs` | `{source, since?: "7d"\|"30d"\|"8w"\|"all", projects?: [key], dryRun?, createProjects?}` | 202 `{id}`; 409 while a job runs; 400 for another source or period |
 | `GET /api/import/jobs/:id` | | `{id, dryRun, source, state: running\|done\|failed, done, total, filtered, results: [{source, sourceId, title, folder, status: imported\|updated\|skipped\|failed, reason, messages, badLines, cutMessages, sessionId, project}], error}`; sessions a filter left out are counted in `filtered`, not listed |
+| `GET /api/import/commands` | | `{files: [{path, entries, error}], commands: [{key, name, agent, where, description, exists, problems, runs: [text], refs: [text], args: "none"\|"mapped"\|"positional", ignored: [{key, value}]}]}`; reads files, writes nothing (`import.md` section 9) |
+| `POST /api/import/commands` | `{keys: [text]}` | `{imported: [name], skipped: [{name, reason}], disabled: [name]}`: each is a skill that is off until the owner switches it on |
 
 A job is one task of the daemon; the last six are kept in memory. A real job sends `sessionMetaChanged` for each conversation it
 made or updated. The session meta of an imported conversation has `imported: {source, sourceId, label, messages, importedAt}`.
