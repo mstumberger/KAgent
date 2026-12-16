@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::facts::{CheckOutcome, CheckResult};
 use super::run::{CheckRunner, RunSpec, SandboxSpec};
-use super::{command_problem, file_hash, ApprovalStore, CheckCommand};
+use super::{command_problem, ApprovalStore, CheckCommand};
 use crate::workflow::definition::{Definition, Role};
 use crate::workflow::engine::{Engine, EngineError};
 use crate::workflow::gitrun::Git;
@@ -41,7 +41,7 @@ pub fn scrubbed_env(extra: &[String], source: impl Fn(&str) -> Option<String>) -
 /// The card's key covers the command and the sandbox terms it will run under (section 23.5).
 fn pending_of(c: &CheckCommand, project: &str, store: &ApprovalStore) -> PendingCheck {
     let terms = store.terms(project, c);
-    PendingCheck { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), required: c.required, hash: super::policy::key_of(&c.hash(), &terms), files: c.named_files(Path::new(project)), terms }
+    PendingCheck { name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), required: c.required, hash: store.key(project, c), files: c.covered_files(Path::new(project)), terms }
 }
 
 /// The checks of `checks` pending for `project` now, as the card shows them.
@@ -197,11 +197,19 @@ impl Engine {
             // run (fail closed).
             let Some(approval) = store.as_ref().and_then(|s| s.find(&run.project, c)) else {
                 r.outcome = CheckOutcome::NotApproved;
-                let terms_changed = store.as_ref().is_some_and(|s| s.find_command(&run.project, c).is_some());
-                r.reason = if terms_changed { "the sandbox terms changed since the approval".into() } else { "not approved for this project (revoked or changed)".into() };
+                r.reason = store.as_ref().map_or_else(|| "not approved for this project (revoked or changed)".into(), |s| s.why_not(&run.project, c));
                 out.push(r);
                 continue;
             };
+            // A file the approval covers that the task changed (or removed, or turned into a way out) means the approval does not hold
+            // for this task: the check does not run (section 29.10).
+            r.scripts_changed = super::files::changed(&approval.files, Path::new(&folder));
+            if !r.scripts_changed.is_empty() {
+                r.outcome = CheckOutcome::NotApproved;
+                r.reason = super::files::reason(&r.scripts_changed);
+                out.push(r);
+                continue;
+            }
             if let Some(why) = command_problem(&c.argv) {
                 r.outcome = CheckOutcome::Refused;
                 r.reason = why;
@@ -227,7 +235,6 @@ impl Engine {
                     continue;
                 }
             };
-            r.scripts_changed = approval.files.iter().filter(|f| file_hash(&Path::new(&folder).join(&f.path)).as_deref() != Some(f.sha256.as_str())).map(|f| f.path.clone()).collect();
             let env = scrubbed_env(&c.env, |k| std::env::var(k).ok());
             // A program named by a relative path (`./check.sh`) is the one in the check's folder, whatever the daemon's own folder is.
             let mut argv = c.argv.clone();

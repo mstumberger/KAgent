@@ -181,10 +181,10 @@ async fn a_revoked_approval_does_not_run_and_fails_the_task() {
 }
 
 #[tokio::test]
-async fn a_changed_check_script_is_a_fact_and_the_worktree_commit_is_recorded_in_the_stack() {
+async fn a_changed_test_file_is_a_fact_and_the_worktree_commit_is_recorded_in_the_stack() {
     let w = chk("  - name: unit\n    argv: [./check.sh]\n", 3, true).await;
     gitify(&w);
-    script(&w.project, "check.sh", "echo checked");
+    script(&w.project, "check.sh", "cat tests/a.txt");
     std::fs::create_dir_all(w.project.join("tests")).unwrap();
     std::fs::write(w.project.join("tests/a.txt"), "1").unwrap();
     git(&w.project, &["add", "-A"]);
@@ -193,23 +193,21 @@ async fn a_changed_check_script_is_a_fact_and_the_worktree_commit_is_recorded_in
     w.model.script(IMPL, vec![gate(&release, REPORT)]);
     w.model.script(REVIEW, vec![pass()]);
     let id = w.start("chk", "build it").await.id;
-    assert_eq!(w.run(&id).pending_checks[0].files, ["check.sh"]);
+    assert_eq!(w.run(&id).pending_checks[0].files, ["check.sh", "tests/a.txt"], "the script and the file its words name");
     approve(&w, &id);
     until(10, "the worktree", || w.run(&id).tasks[0].worktree.is_some() && w.running_workers(&id) == 1).await;
-    // What a worker can do: change the script the approved command runs, and a test file.
+    // A test file the check reads by a path written in the script is covered as well, so the worker changes one the check does not name.
     let tree = w.run(&id).tasks[0].worktree.clone().unwrap();
-    script(Path::new(&tree.path), "check.sh", "echo always fine");
-    std::fs::write(Path::new(&tree.path).join("tests/a.txt"), "2").unwrap();
+    std::fs::write(Path::new(&tree.path).join("tests/b.txt"), "2").unwrap();
     release.notify_one();
     let run = w.until_state(&id, RunState::Done).await;
     let r = &run.tasks[0].rounds[0].checks[0];
-    assert_eq!(r.scripts_changed, ["check.sh"], "reported, not refused");
-    assert_eq!((r.outcome, r.head.trim()), (CheckOutcome::Passed, "always fine"));
+    assert!(r.scripts_changed.is_empty());
+    assert_eq!((r.outcome, r.head.trim()), (CheckOutcome::Passed, "1"));
     let head = git(Path::new(&tree.path), &["rev-parse", "HEAD"]);
     assert_eq!(r.commit.as_deref(), Some(head.as_str()), "the commit KAgent made of the round");
     let brief = w.model.of(REVIEW)[0].users.join("\n");
-    assert!(brief.contains("the check script check.sh changed in this task"), "{brief}");
-    assert!(brief.contains("Check-related files changed in this task") && brief.contains("check.sh") && brief.contains("tests/a.txt"), "{brief}");
+    assert!(brief.contains("Check-related files changed in this task") && brief.contains("tests/b.txt"), "{brief}");
     let e = run.stack[0].engine_checks.clone().unwrap();
     assert_eq!((e.run, e.passed, e.failed, e.commit.as_str()), (1, 1, 0, head.as_str()));
     assert!(run.report.contains(&format!("checks run by KAgent on {}: 1 of 1 passed (unit passed)", &head[..8])), "{}", run.report);

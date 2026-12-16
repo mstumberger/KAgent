@@ -98,8 +98,14 @@ pub fn terms_of(policy: &ProjectPolicy, check: &CheckCommand) -> Terms {
 }
 
 /// The key of a card: the command's hash and its terms, so a card shown under other terms cannot approve.
-pub fn key_of(hash: &str, terms: &Terms) -> String {
-    let form = serde_json::json!({"v": 1, "hash": hash, "terms": terms});
+/// The files the approval would cover are part of the key when there are any (workflows.md section 29.10): a card shown before one of
+/// them changed cannot approve the changed file.
+pub fn key_of(hash: &str, terms: &Terms, files: &[super::NamedFile]) -> String {
+    let form = if files.is_empty() {
+        serde_json::json!({"v": 1, "hash": hash, "terms": terms})
+    } else {
+        serde_json::json!({"v": 1, "hash": hash, "terms": terms, "files": files})
+    };
     super::hex(&Sha256::digest(form.to_string().as_bytes()))
 }
 
@@ -133,7 +139,7 @@ impl ApprovalStore {
 
     /// The card's key of `check` in `project` now.
     pub fn key(&self, project: &str, check: &CheckCommand) -> String {
-        key_of(&check.hash(), &self.terms(project, check))
+        key_of(&check.hash(), &self.terms(project, check), &check.covered_hashed(Path::new(project)))
     }
 
     /// Every project with approvals or a policy, sorted, with its effective policy.
