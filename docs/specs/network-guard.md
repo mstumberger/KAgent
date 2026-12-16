@@ -676,10 +676,11 @@ file: the owner checks them in the RouterOS manual before pasting.
 /ip firewall raw add chain=prerouting src-address-list=kagent-quarantine dst-address-type=!local action=drop comment=kagent:quarantine   (plan)
 # Lockdown (N8): drop forwarded traffic of the LAN toward the internet while the entry lives.
 /ip firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   (plan)
+/ipv6 firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   (plan) without it IPv6 is not cut
 # DNS per device (N9, only when you switch netguard.dns.enabled on): the write user may also run the sniffer.
 /user group set kagent-rw policy=read,write,api,rest-api,sniff,!policy,!sensitive,!reboot,!test   (plan)
 ```
-- The lockdown list holds `0.0.0.0/0`; the rule matches it as a source list. FastTracked connections bypass filter rules (facts B.3), so a
+- The lockdown list holds `0.0.0.0/0`, and its IPv6 list `::/0`; the rules match them as source lists. FastTracked connections bypass filter rules (facts B.3), so a
   lockdown may not cut connections that are already fast-tracked: not verified; the owner tests it once.
 - Whether raw rules see FastTracked traffic is not verified.
 
@@ -702,7 +703,9 @@ Every RouterOS path and field as the owner's router answers it; that a dynamic e
 clears it; the raw and filter lines with his FastTrack and offload settings; the time to read a full connection table; Traffic Flow
 lateness; the sniffer's CPU cost and that stopping it restores FastTrack; DNS over HTTPS devices; whether `dumpcap` on this machine has
 file capabilities; the format of a dynamic entry's remaining `timeout` and of `/tool/sniffer` in a REST answer, which policies the sniffer
-needs, that the forward rule of a lockdown cuts fast-tracked connections, that TZSP arrives as Wikipedia describes it; live voice against the real model (that it calls the network tools and says `[SAY]` word for word); the pool list's
+needs, that the forward rule of a lockdown cuts fast-tracked connections, the IPv6 half of a lockdown (the REST paths
+`/ipv6/firewall/address-list` and `/ipv6/firewall/filter`, that an IPv6 list takes `::/0` with a timeout, that the IPv6 menu numbers its
+`.id`s apart, and that the IPv6 forward rule cuts IPv6 traffic: the facts file does not say), that TZSP arrives as Wikipedia describes it; live voice against the real model (that it calls the network tools and says `[SAY]` word for word); the pool list's
 false positives on real traffic.
 
 ## 21. The owner's actions (N6)
@@ -793,7 +796,13 @@ The owner's emergency cut: the whole house is off the internet for 5 to 60 minut
 ### 22.1 What it does
 One dynamic entry `0.0.0.0/0` in `kagent-lockdown` with a timeout of 5 to 60 minutes (default 10). The owner's rule `kagent:lockdown`
 (section 18: `chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop`) matches every source while the entry
-lives, so only traffic FORWARDED toward the WAN is dropped. Traffic between devices of the LAN, traffic to the router itself (chain
+lives, so only traffic FORWARDED toward the WAN is dropped. IPv6 has its own firewall and its own lists: a second entry `::/0` with the
+same timeout goes into the IPv6 list `kagent-lockdown` (`/ipv6/firewall/address-list`), matched by the same rule pasted in
+`/ipv6/firewall/filter` (a setup line of section 18). Where that IPv6 rule is missing but the IPv4 one is there, the lockdown may start:
+it cuts IPv4 only, and the sheet, the card and the running state say plainly that IPv6 traffic is not cut. The IPv4 entry is written
+first and the IPv6 one only after it is on, so an IPv6 half is never on alone; if the IPv6 write fails, the answer says that ONLY IPv4 is
+cut, never a full cut. The REST paths of the IPv6 menu and that its address lists take `::/0` are not in the facts file (facts B.2 says
+only that IPv6 lists take no ranges): not verified (section 20). Traffic between devices of the LAN, traffic to the router itself (chain
 `input`) and KAgent's window (served on this PC) keep working. The router ends the entry at its timeout, also when KAgent is not
 running; a router reboot ends it too (a dynamic entry is not saved, facts B.2). No in-process timer cuts or restores anything.
 
@@ -802,20 +811,25 @@ running; a router reboot ends it too (a dynamic entry is not saved, facts B.2). 
 2. HTTPS and a pinned certificate (S-19).
 3. Minutes: a whole number from 5 to 60; absent is 10. Anything else (0, 4, 61, text, a fraction) is refused, never replaced.
 4. Caps (S-06): the entry counts as one active entry and one creation, as a block.
-5. The owner's rule: `/ip/firewall/raw` and `/ip/firewall/filter` are read (`contain::read`). A failed read refuses: "the router does not
+5. The owner's rule: `/ip/firewall/raw`, `/ip/firewall/filter` and `/ipv6/firewall/filter` are read (`contain::read`; an IPv6 menu that
+   cannot be read counts as no IPv6 rule). A failed read refuses: "the router does not
    answer, so a lockdown cannot be made or checked; nothing was sent". No enabled `kagent:lockdown` rule refuses: a lockdown would cut
    nothing (unlike a block, where a missing rule only warns, section 21.3: here the owner relies on the cut in an emergency).
-6. Already on: the router's `kagent-lockdown` list is read; any entry refuses ("a lockdown is already on, 7m left; End now first").
+6. Already on: the router's `kagent-lockdown` lists (IPv4 and IPv6) are read; any entry refuses ("a lockdown is already on, 7m left;
+   End now first").
 7. The PUT through the write allowlist: `{list: "kagent-lockdown", address: "0.0.0.0/0", timeout: "<n>m", comment: "kagent: lockdown by
    the owner"}`. The allowlist takes, for `kagent-lockdown`, only the address `0.0.0.0/0` and a timeout from 5 minutes to 1 hour; it
-   refuses `0.0.0.0/0` in every other list (S-04).
+   refuses `0.0.0.0/0` in every other list (S-04). Then, with the IPv6 rule, the PUT to `/ipv6/firewall/address-list` with the same
+   fields and the address `::/0`: the allowlist takes in that menu only the list `kagent-lockdown`, only `::/0`, only a timeout from 5
+   minutes to 1 hour and a comment, and DELETE by `.id`; nothing else. `::/0` is refused in the IPv4 menu.
 8. A PUT that fails or times out is looked up before anything is said or repeated (as section 5.1 step 9): the list is read again and an
-   entry with KAgent's comment is recorded as the lockdown; a read that fails too says so and records nothing as done.
+   entry with KAgent's comment is recorded as the lockdown; a read that fails too says so and records nothing as done. The same for each
+   half, in its own menu.
 9. The registry row (list `kagent-lockdown`, `by` `click`), the journal (`network_lockdown`, undo step `end`) and the audit record
    `containment` `{action: "lockdown", minutes, ok, blockId}`.
 
-End now (`lockdown::end`): the registry's active lockdown row; the router's `kagent-lockdown` list is read; exactly that row's `.id` is
-deleted and nothing else; an entry already gone ends the row as `gone`. The kill switch does not stop an end (it only lowers the risk).
+End now (`lockdown::end`): the registry's active lockdown rows (IPv4 and IPv6); each half's list is read in its own menu; exactly each
+row's `.id` is deleted and nothing else; an entry already gone ends the row as `gone`. The kill switch does not stop an end (it only lowers the risk).
 Journal and audit `{action: "lockdown-end", removed, ok}`. An entry of `kagent-lockdown` the registry does not know is "not made by
 KAgent": shown on the card, never deleted by KAgent (S-11). `undo_change` of a lockdown record ends only that record's own registry row
 (below), and only from the owner's own window: the Changes route runs `undo_change` as session `ui` with a call id `ui_...`, and every
@@ -831,17 +845,18 @@ tool the daemon registers and asserts that none starts a lockdown, and that the 
 ### 22.4 Routes (owner's token only; relative to `/api`)
 | Route | Body | Answer |
 |---|---|---|
-| GET `/netguard/lockdown` | | `{active, secondsLeft, until, blockId, madeByKAgent, rule, routerOk, blockingEnabled, minutes: {min, max, default}}` |
-| POST `/netguard/lockdown` | `{minutes, dryRun?}` | `{ok, blockId, until, text}`; `dryRun` runs every check and the reads and sends no write: `{ok, minutes, timeout, until}` |
+| GET `/netguard/lockdown` | | `{active, secondsLeft, until, blockId, madeByKAgent, rule, routerOk, blockingEnabled, minutes: {min, max, default}, ipv6: {active, secondsLeft, until, blockId, madeByKAgent, rule}}` |
+| POST `/netguard/lockdown` | `{minutes, dryRun?}` | `{ok, blockId, until, ipv6, text}`; `dryRun` runs every check and the reads and sends no write: `{ok, minutes, timeout, until, ipv6}` (`ipv6`: whether the IPv6 half will be cut) |
 | DELETE `/netguard/lockdown` | | `{ok, removed, text}`; 400 when no lockdown of KAgent's is on |
 
 `secondsLeft` comes from the router: the `timeout` field of the dynamic entry is its remaining time (a RouterOS duration such as `9m48s`,
 or `hh:mm:ss`; which one the REST API sends is not verified, both are read). So after a restart of KAgent the countdown goes on from the
-router's own time. When the router does not answer, `routerOk` is false, `active` comes from the registry and `secondsLeft` is null ("not
+router's own time; both halves are read back. When the router does not answer, `routerOk` is false, `active` comes from the registry and `secondsLeft` is null ("not
 known now"). `rule` is true, false or null (not read). Errors as section 21.1: 400 `refused`, 502 `router`.
 
 ### 22.5 The sheet (plain words)
-- What stops: every device in the house loses the internet: websites, streaming, video calls, games, apps on phones on the Wi-Fi, smart
+- What stops: every device in the house loses the internet, over IPv4 and IPv6 (without the IPv6 rule: over IPv4, and "IPv6 traffic is
+  NOT cut" in plain words, with the setup line to paste): websites, streaming, video calls, games, apps on phones on the Wi-Fi, smart
   speakers, cloud cameras and updates. KAgent's own cloud models and the Telegram bot stop too: only a local model keeps answering.
 - What keeps working: the network inside the house (devices reach each other, printers, a NAS), the router and its settings, and KAgent's
   window on this PC.
@@ -855,7 +870,8 @@ countdown (minutes and seconds, from `secondsLeft` at the time of the read) and 
 answering) is said on the card and on the sheet (a dry run) before the owner confirms; the confirm button is then disabled.
 
 ### 22.7 Reconcile and rules
-`kagent-lockdown` is read with the other two lists at each poll (section 21.4): an entry that ended ends its row (`expired`, `gone`). The
+`kagent-lockdown` is read with the other two lists at each poll (section 21.4), its IPv6 list too: an entry that ended ends its row
+(`expired`, `gone`). An `.id` is looked up in its own menu; an IPv6 menu that cannot be read judges no IPv6 row. The
 leak rule (`guard-block-leak`) does not count the lockdown entry (it would match every address).
 
 ### 22.8 Tests (each fails before N8)

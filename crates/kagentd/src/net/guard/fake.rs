@@ -24,6 +24,12 @@ pub struct FakeState {
     pub requests: Vec<Req>,
     /// The address-list entries the fake holds.
     pub lists: Vec<Value>,
+    /// The entries of `/ipv6/firewall/address-list`.
+    pub lists6: Vec<Value>,
+    /// Answer every PUT of an IPv6 entry with this status and body.
+    pub fail_put6: Option<(u16, Value)>,
+    /// Apply the IPv6 PUT, then answer with this status anyway.
+    pub apply_then_fail6: Option<u16>,
     pub fixtures: HashMap<String, Value>,
     /// Answer a GET of this path with 200 and this text instead of JSON.
     pub raw: HashMap<String, String>,
@@ -63,6 +69,13 @@ impl Fake {
     pub fn writes(&self) -> Vec<Req> {
         self.requests().into_iter().filter(|r| r.method != "GET").collect()
     }
+    pub fn add_entry6(&self, list: &str, address: &str, comment: &str) -> String {
+        let mut s = self.state.lock().unwrap();
+        s.next_id += 1;
+        let id = format!("*{:X}", 0x100 + s.next_id);
+        s.lists6.push(json!({".id": id, "list": list, "address": address, "timeout": "59m", "comment": comment, "dynamic": "true"}));
+        id
+    }
     pub fn add_entry(&self, list: &str, address: &str, comment: &str) -> String {
         let mut s = self.state.lock().unwrap();
         s.next_id += 1;
@@ -81,6 +94,7 @@ fn fixtures() -> HashMap<String, Value> {
         ("/ip/dns/cache".to_string(), json!([])),
         ("/ip/firewall/raw".to_string(), json!([])),
         ("/ip/firewall/filter".to_string(), json!([])),
+        ("/ipv6/firewall/filter".to_string(), json!([])),
         ("/ip/arp".to_string(), json!([])),
         ("/ip/dhcp-server/lease".to_string(), json!([])),
         ("/log".to_string(), json!([])),
@@ -146,6 +160,9 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
     }
     let mut s = st.lock().unwrap();
     s.requests.push(Req { method: method.to_string(), path: path.clone(), query: q.clone(), body: body.clone() });
+    if path == "/ipv6/firewall/address-list" || path.starts_with("/ipv6/firewall/address-list/") {
+        return ipv6_list(&mut s, method.as_str(), &path, &q, &body);
+    }
     match (method.as_str(), path.as_str()) {
         ("PUT", "/ip/firewall/address-list") => {
             if let Some((code, b)) = s.fail_put.clone() {
@@ -206,6 +223,42 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
             Some(v) => Json(v.clone()).into_response(),
             None => (StatusCode::NOT_FOUND, Json(json!({"error": 404, "message": "Not Found"}))).into_response(),
         },
+        _ => (StatusCode::BAD_REQUEST, Json(json!({"error": 400, "message": "Bad Request"}))).into_response(),
+    }
+}
+
+/// From documentation, not recorded: `/ipv6/firewall/address-list` answers as the IPv4 menu does, and takes IPv6 addresses only.
+fn ipv6_list(s: &mut FakeState, method: &str, path: &str, q: &str, body: &str) -> Response {
+    match method {
+        "GET" => {
+            let want = query(q);
+            Json(Value::Array(s.lists6.iter().filter(|e| want.iter().all(|(k, v)| e.get(k).and_then(Value::as_str) == Some(v.as_str()))).cloned().collect())).into_response()
+        }
+        "PUT" => {
+            if let Some((code, b)) = s.fail_put6.clone() {
+                return (StatusCode::from_u16(code).unwrap(), Json(b)).into_response();
+            }
+            let mut v: Value = serde_json::from_str(body).unwrap_or(json!({}));
+            if !v.get("address").and_then(Value::as_str).is_some_and(|a| a.contains(':')) {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": 400, "message": "Bad Request", "detail": "invalid value for argument address"}))).into_response();
+            }
+            s.next_id += 1;
+            v[".id"] = json!(format!("*{:X}", 0x100 + s.next_id));
+            s.lists6.push(v.clone());
+            if let Some(code) = s.apply_then_fail6 {
+                return (StatusCode::from_u16(code).unwrap(), Json(json!({"error": code, "message": "Internal Server Error"}))).into_response();
+            }
+            Json(v).into_response()
+        }
+        "DELETE" => {
+            let id = decode(path.rsplit('/').next().unwrap_or(""));
+            let before = s.lists6.len();
+            s.lists6.retain(|e| e.get(".id").and_then(Value::as_str) != Some(id.as_str()));
+            if s.lists6.len() == before {
+                return (StatusCode::NOT_FOUND, Json(json!({"error": 404, "message": "Not Found"}))).into_response();
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         _ => (StatusCode::BAD_REQUEST, Json(json!({"error": 400, "message": "Bad Request"}))).into_response(),
     }
 }

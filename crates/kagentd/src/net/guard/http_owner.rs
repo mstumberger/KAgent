@@ -175,12 +175,12 @@ async fn lockdown_start(State(n): State<Arc<Net>>, body: Option<Json<Value>>) ->
     if body.get("dryRun").and_then(Value::as_bool) == Some(true) {
         let _one = n.guard.block_lock.lock().await;
         return match lockdown::plan(&n, minutes, chrono::Utc::now().timestamp()).await {
-            Ok(p) => Json(json!({"ok": true, "minutes": p.secs / 60, "timeout": p.timeout, "until": chrono::Utc::now().timestamp() + p.secs as i64})).into_response(),
+            Ok(p) => Json(json!({"ok": true, "minutes": p.plan.secs / 60, "timeout": p.plan.timeout, "until": chrono::Utc::now().timestamp() + p.plan.secs as i64, "ipv6": p.v6})).into_response(),
             Err(why) => refused(&why),
         };
     }
     match lockdown::start(&n, minutes, &Who::owner()).await {
-        Ok(d) if d.ok => Json(json!({"ok": true, "blockId": d.block_id, "until": d.until, "text": d.text})).into_response(),
+        Ok(d) if d.ok => Json(json!({"ok": true, "blockId": d.block_id, "until": d.until, "ipv6": d.v6, "text": d.text})).into_response(),
         Ok(d) => fail(StatusCode::BAD_GATEWAY, "router", &d.text),
         Err(why) => refused(&why),
     }

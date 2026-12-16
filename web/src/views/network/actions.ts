@@ -27,6 +27,8 @@ export interface Plan {
   comment?: string;
   containment?: boolean | null;
   minutes?: number;
+  /** A lockdown: whether its IPv6 half will be cut too (the owner's IPv6 rule is there). */
+  ipv6?: boolean;
 }
 
 export interface Targets {
