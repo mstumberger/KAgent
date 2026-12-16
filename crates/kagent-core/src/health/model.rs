@@ -173,6 +173,8 @@ pub struct Facts {
     pub flatpak: Probe<Vec<Leftover>>,
     /// Disabled (old) snap revisions.
     pub snap: Probe<Vec<Leftover>>,
+    /// Old kernels: neither the running one nor the newest installed (docs/specs/health.md section 2).
+    pub kernels: Probe<Vec<Leftover>>,
     pub trash: Probe<u64>,
     pub caches: Probe<Vec<SizedPath>>,
     /// The largest folders under the home; the second value says the time limit cut the walk.

@@ -88,6 +88,19 @@ pub fn disk_causes(f: &Facts, env: &Env) -> Vec<Cause> {
             vec![Action::OwnerCommand { commands: rootcmds::snap_cmds(rows) }],
         ));
     }
+    if let Some(rows) = f.kernels.get().filter(|r| !r.is_empty()) {
+        let bytes: u64 = rows.iter().map(|r| r.bytes).sum();
+        out.push(cause(
+            "disk:kernels",
+            format!("{} old kernels ({})", rows.len(), human(bytes)),
+            rows.len() as u64,
+            bytes,
+            format!("{} installed kernels other than the running one and the newest take {}. Commands for you below: KAgent does not run them, and it never lists the running or the newest kernel.", rows.len(), human(bytes)),
+            vec![ev(&f.kernels.command, Some(rows.len() as u64), format!("{} in all; the running kernel and the newest are kept", human(bytes)))],
+            rows.iter().take(8).map(|r| format!("{} {}", r.name, human(r.bytes))).collect(),
+            vec![Action::OwnerCommand { commands: rootcmds::kernel_cmds(env.pm, rows) }],
+        ));
+    }
     if let Some(rows) = f.caches.get() {
         let big: Vec<&SizedPath> = rows.iter().filter(|r| r.bytes > 0).collect();
         let bytes: u64 = big.iter().map(|r| r.bytes).sum();
