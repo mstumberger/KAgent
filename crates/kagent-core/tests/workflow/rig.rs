@@ -229,6 +229,11 @@ pub fn definitions(extra: Arc<Mutex<HashMap<String, String>>>) -> kagent_core::w
 }
 
 pub async fn wf() -> Wf {
+    wf_with(true).await
+}
+
+/// The rig; `approvals`: with the rig's approvals store (the project set to Not sandboxed), or none at all.
+pub async fn wf_with(approvals: bool) -> Wf {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (etx, erx) = broadcast::channel(8192);
@@ -286,6 +291,14 @@ pub async fn wf() -> Wf {
     }
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
+    // The rig's project is set to Not sandboxed: its workers call stand-in tools (the probes) that no worker of a sandboxed project has
+    // (workflows.md section 29.12). The tests of the sandbox and of the checks set a store of their own.
+    if approvals {
+        let store = kagent_core::workflow::checks::ApprovalStore::new(dir.path().join("config/rig-approvals.json"));
+        let canonical = std::fs::canonicalize(&project).unwrap().to_string_lossy().to_string();
+        store.set_policy(&canonical, kagent_core::workflow::checks::SandboxMode::Unsandboxed, &[], &[], chrono::Utc::now()).unwrap();
+        engine.set_approvals(Arc::new(store));
+    }
     Wf { engine, agent, model, store, dir, project, defs, events, spans, waccess, clock }
 }
 

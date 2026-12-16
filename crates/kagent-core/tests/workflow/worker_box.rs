@@ -45,27 +45,29 @@ async fn one_run(w: &Wf, implementer: Vec<Step>) -> kagent_core::workflow::Run {
 async fn each_worker_gets_the_box_of_its_project_and_the_run_says_so() {
     let (w, _) = setup(None).await;
     let run = one_run(&w, vec![Step::Say(tool("probe_c", json!({}))), say(REPORT)]).await;
-    let tree = std::fs::canonicalize(&run.tasks[0].worktree.as_ref().unwrap().path).unwrap();
-    let boxes = w.spans.lock().unwrap().boxes.clone();
-    assert_eq!(boxes, vec![("probe_c", tree, true)], "the implementer's call ran with the box of its worktree, sandboxed by default");
+    assert!(w.spans.lock().unwrap().boxes.is_empty(), "sandboxed by default: a tool that is not on the workers' list does not run");
+    let implementer = w.session_of(&run.id, "T1", "implementer");
+    let said = w.store.load_messages(&implementer).await.unwrap().into_iter().map(|m| m.content).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("not on the list of a worker of a sandboxed project"), "{said}");
     let ws = run.worker_sandbox.clone().unwrap();
     assert_eq!(ws, WorkerSandbox { mode: SandboxMode::Sandboxed, network: false, coders: false, legacy: false, missing: None });
-    assert_eq!(words(&ws), "Workers' commands: in a sandbox without network");
+    assert_eq!(words(&ws), "Workers' commands: in a sandbox without network; coding agents: not sandboxed");
 }
 
 #[tokio::test]
 async fn a_project_set_to_not_sandboxed_stays_as_it_is_and_the_page_says_so() {
     let (w, _) = setup(Some((SandboxMode::Unsandboxed, false))).await;
     let run = one_run(&w, vec![Step::Say(tool("probe_c", json!({}))), say(REPORT)]).await;
-    assert!(w.spans.lock().unwrap().boxes.iter().all(|(_, _, sandboxed)| !sandboxed));
-    assert_eq!(words(run.worker_sandbox.as_ref().unwrap()), "Workers' commands: not sandboxed: the project is set to Not sandboxed");
+    let tree = std::fs::canonicalize(&run.tasks[0].worktree.as_ref().unwrap().path).unwrap();
+    assert_eq!(w.spans.lock().unwrap().boxes.clone(), vec![("probe_c", tree, false)], "the implementer's call ran with the box of its worktree, not sandboxed");
+    assert_eq!(words(run.worker_sandbox.as_ref().unwrap()), "Workers' commands: not sandboxed: the project is set to Not sandboxed; coding agents: not sandboxed");
 }
 
 #[tokio::test]
 async fn the_workers_network_is_the_owners_grant_and_asks_no_check_again() {
     let (w, store) = setup(Some((SandboxMode::Sandboxed, true))).await;
     let run = one_run(&w, vec![say(REPORT)]).await;
-    assert_eq!(words(run.worker_sandbox.as_ref().unwrap()), "Workers' commands: in a sandbox with network");
+    assert_eq!(words(run.worker_sandbox.as_ref().unwrap()), "Workers' commands: in a sandbox with network; coding agents: not sandboxed");
     let project = std::fs::canonicalize(&w.project).unwrap().to_string_lossy().to_string();
     let e = store.effective(&project);
     assert!(e.policy.worker_network && e.policy.mode == SandboxMode::Sandboxed && e.policy.network.is_empty(), "{e:?}");

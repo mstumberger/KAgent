@@ -107,7 +107,7 @@ async fn an_approval_planted_in_the_project_is_ignored_and_an_unattended_start_i
     assert!(matches!(&e, EngineError::Conflict(m) if m.contains("not approved for this project (1 of 1)") && m.contains("Runs page")), "{e}");
     assert_eq!(w.engine.list(None).len(), before, "no run was made");
     // An engine without an approvals store never starts a run with checks.
-    let bare = wf().await;
+    let bare = wf_with(false).await;
     bare.defs.lock().unwrap().insert("chk".into(), super::checks::def(PASS, 3, false));
     let e = bare.engine.start_run(req(&bare, true)).await.unwrap_err();
     assert!(e.to_string().contains("check approvals are not available"), "{e}");

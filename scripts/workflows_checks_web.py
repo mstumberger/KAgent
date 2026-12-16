@@ -137,7 +137,11 @@ async def sandbox_checks(env, results, t, theme):
     workers = await page.js(f"[...document.querySelectorAll({json.dumps(web + ' .wf-sandbox-workers input[type=checkbox]')})].map(c => c.getAttribute('aria-label') + '|' + c.checked)")
     results[f"{t}: the workers' network and the coders' box are two ticks, off by default"] = workers == ["Workers may use the network in /home/me/code/web-ui|false", "Coding agents in a files-only sandbox in /home/me/code/web-ui|false"]
     results[f"{t}: the coders' box says it is not verified with the real programs"] = "Not verified with the real coding agents" in await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-coder-note')}).textContent")
-    results[f"{t}: a project set to not sandboxed says its workers run as you"] = "run unsandboxed as you" in await page.js("document.querySelector('.wf-sandbox-project[data-project=\"/home/me/code/kagent\"] .wf-sandbox-workers-open').textContent")
+    open_text = await page.js("document.querySelector('.wf-sandbox-project[data-project=\"/home/me/code/kagent\"] .wf-sandbox-workers-open').textContent")
+    results[f"{t}: a project set to not sandboxed says its workers run as you"] = "run unsandboxed as you" in open_text
+    results[f"{t}: a project from before the sandbox says its workers run unsandboxed until the owner sets it"] = "run unsandboxed until you set this project's sandbox" in open_text and "swap a check's file between its hash and its start" in open_text
+    results[f"{t}: the network tick says a worker reaches every service on this PC"] = "every service on this PC, a browser with an open DevTools port included" in await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-network-note')}).textContent")
+    results[f"{t}: the coders' tick names the ways out of the box"] = "~/.claude.json" in await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-coder-note')}).textContent")
     await page.js(f"document.querySelector({json.dumps(web + ' input[aria-label^="Workers may use the network"]')}).click()")
     await page.js("document.querySelector('button[aria-label=\"Save the sandbox of /home/me/code/web-ui\"]').click()")
     await asyncio.sleep(0.3)

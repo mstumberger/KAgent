@@ -48,16 +48,18 @@ pub(crate) struct Restriction {
 }
 
 impl Restriction {
-    /// Why the box of a workflow worker refuses `tool` (workflows.md section 29.2): a worker without its box has nothing that reads or
-    /// changes the machine.
+    /// Why the box of a workflow worker refuses `tool` (workflows.md section 29.12): a worker of a sandboxed project has only the tools
+    /// of the list, the web only with the owner's tick; a worker without its box has nothing that reads or changes the machine.
     pub(crate) fn worker_refusal(&self, tool: &str) -> Option<String> {
-        use crate::sandbox::worker_tools::refusal_without_box;
+        use crate::sandbox::worker::Commands;
+        use crate::sandbox::worker_tools::{refusal, refusal_without_box};
         if !self.worker {
             return None;
         }
-        match self.worker_box {
+        match self.worker_box.as_ref().map(|b| &b.commands) {
             None => refusal_without_box(tool),
-            Some(_) => None,
+            Some(Commands::Sandboxed { network, .. }) => refusal(tool, *network),
+            Some(Commands::Unsandboxed) => None,
         }
     }
 

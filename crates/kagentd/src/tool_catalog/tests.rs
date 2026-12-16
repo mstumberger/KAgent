@@ -131,3 +131,29 @@ async fn measure_declarations() {
     assert!(rows(false, "core", 0).1 < rows(false, "all ", 0).1 / 2, "core declares under half of the tools of a plain question");
     assert!(rows(true, "core", 0).2 < rows(true, "all ", 0).2, "and fewer tokens with MCP tools");
 }
+
+/// Workers of a sandboxed project (workflows.md section 29.12): every tool the daemon registers is walked; only the listed ones are
+/// offered, the web only with the owner's network tick, so a tool added tomorrow is refused until it is put on the list.
+#[test]
+fn a_worker_of_a_sandboxed_project_has_only_the_tools_on_the_list() {
+    use kagent_core::sandbox::worker_tools::{allowed, LISTED};
+    let dir = tempfile::tempdir().unwrap();
+    let names: Vec<String> = full_registry(dir.path()).specs().into_iter().map(|s| s.name).collect();
+    let mut with_network: Vec<&str> = names.iter().map(String::as_str).filter(|n| allowed(n, true)).collect();
+    let mut without: Vec<&str> = names.iter().map(String::as_str).filter(|n| allowed(n, false)).collect();
+    with_network.sort_unstable();
+    without.sort_unstable();
+    let always = ["ask", "edit_file", "list_dir", "load_skill", "memory_get", "memory_search", "read_file", "report_progress", "search_files", "shell", "todo_read", "todo_write", "tool_search", "write", "write_file"];
+    assert_eq!(without, always, "without the tick");
+    let mut web = always.to_vec();
+    web.extend(["web_fetch", "web_search"]);
+    web.sort_unstable();
+    assert_eq!(with_network, web, "with the tick: the web too");
+    for (name, _, _) in LISTED {
+        assert!(names.iter().any(|n| n == name), "{name} is on the list but the daemon has no such tool");
+    }
+    assert!(names.len() > 100, "the walk saw the daemon's tools: {}", names.len());
+    for refused in ["undo_change", "tasks", "skill_save", "settings", "terminal", "input", "agent_run", "coder_run", "process_list", "journal", "browser", "sessions"] {
+        assert!(!allowed(refused, true), "{refused}");
+    }
+}

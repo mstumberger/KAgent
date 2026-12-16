@@ -93,13 +93,19 @@ function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: Ch
             <span>Workers may use the network (their shell commands run in the sandbox; off: no network at all)</span>
           </label>
         ) : (
-          <p className="hint wf-sandbox-workers-open">Their shell commands run unsandboxed as you, like the checks. Their file tools still write only in their worktree.</p>
+          <p className="hint wf-sandbox-workers-open">
+            {p.legacy ? "Its workers run unsandboxed until you set this project's sandbox. " : ""}
+            Their shell commands and their other tools run unsandboxed as you, like the checks. Their file tools still write only in their worktree. A background job can swap a check's file between its hash and its start.
+          </p>
+        )}
+        {d.mode === "sandboxed" && (
+          <p className="hint wf-sandbox-network-note">With the network a worker reaches every service on this PC, a browser with an open DevTools port included, and gets web_fetch and web_search. Without it a worker has only its files, the shell in the sandbox, its notes and the run.</p>
         )}
         <label className="ui-toggle-line">
           <input type="checkbox" aria-label={`Coding agents in a files-only sandbox in ${p.project}`} checked={d.coderSandbox} onChange={(e) => setD((x) => ({ ...x, coderSandbox: e.target.checked }))} />
           <span>Coding agents in a files-only sandbox: they write only in the worktree and their own folder, the network stays on</span>
         </label>
-        <p className="hint wf-sandbox-coder-note">Not verified with the real coding agents: if one fails to start or to log in, switch this off.</p>
+        <p className="hint wf-sandbox-coder-note">Not verified with the real coding agents: if one fails to start or to log in, switch this off. Ways out of the box that remain: ~/.claude.json (it holds MCP servers and Claude Code rewrites it) and a settings, hooks or MCP file an agent creates new; a command written there runs the next time you start that agent, outside the box.</p>
       </div>
       {error && (
         <p className="sb-error" role="alert" data-error="sandbox">

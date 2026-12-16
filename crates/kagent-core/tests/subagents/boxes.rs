@@ -46,3 +46,19 @@ async fn a_worker_without_its_box_runs_no_shell_and_writes_nothing() {
     let stored = messages(&r, &view.id).await;
     assert!(stored.iter().any(|m| m.content.contains("has no sandbox box")), "{stored:?}");
 }
+
+#[tokio::test]
+async fn a_worker_of_a_sandboxed_project_has_only_the_tools_on_the_list() {
+    let r = rig(&[("listed", vec![call("probe_c", json!({})), say("done")])], PermissionMode::Full).await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let mut wbox = unsandboxed(&root);
+    wbox.commands = Commands::Sandboxed { grants: vec![], network: false };
+    let agent = r.agent.clone();
+    let hook: CreatedHook = Box::new(move |id: &str| agent.set_worker_box(id, Some(wbox)));
+    let view = r.agent.start_child_in(worker(&r, "listed"), None, Some(hook)).await.unwrap();
+    wait_status(&r, &view.id, ChildStatus::Done).await;
+    assert!(r.spans.lock().unwrap().boxes.is_empty(), "a tool that is not on the list did not run");
+    let stored = messages(&r, &view.id).await;
+    assert!(stored.iter().any(|m| m.content.contains("not on the list of a worker")), "{stored:?}");
+}
