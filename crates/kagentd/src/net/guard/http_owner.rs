@@ -151,6 +151,12 @@ async fn targets(State(n): State<Arc<Net>>, Path(id): Path<String>) -> Response 
     }
 }
 
+/// The lines the owner pastes on the router, with this PC's address in them: what `kagentd mikrotik-setup` prints (section 21.7).
+async fn setup(State(n): State<Arc<Net>>) -> Response {
+    let pc = n.guard.local().ok().and_then(|(addrs, _)| addrs.into_iter().find(|a| a.is_ipv4() && crate::net::flows::is_lan(a))).map(|a| a.to_string()).unwrap_or_else(|| "<this-PC-IP>".into());
+    Json(json!({"pc": pc, "lines": crate::net::setup_lines(&pc)})).into_response()
+}
+
 /// The owner's routes, relative to `/api`.
 pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
     Router::new()
@@ -161,5 +167,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
         .route("/netguard/devices/{mac}/name", put(name))
         .route("/netguard/pause", post(pause).delete(unpause))
         .route("/netguard/alerts/{id}/targets", get(targets))
+        .route("/netguard/setup", get(setup))
         .with_state(net)
 }

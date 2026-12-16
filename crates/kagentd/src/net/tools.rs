@@ -50,6 +50,8 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
     ];
     // The read-only tools of the group `network` (network-guard.md section 11).
     tools.extend(super::guard::tools::all(net.clone()));
+    // The owner's containment tools of the same group (section 21.6): they ask with a card and are refused while blocking is off.
+    tools.extend(super::guard::qtools::all(net.clone()));
     tools
 }
 

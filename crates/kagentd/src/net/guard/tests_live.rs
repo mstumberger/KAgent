@@ -156,7 +156,9 @@ async fn the_tools_are_fenced_clean_and_read_only() {
     assert!(r.fake.writes().is_empty(), "the read-only tools never write");
     // The tools are read only in their contract too.
     for t in crate::net::tools::all(r.net.clone()).into_iter().filter(|t| t.contract().name.starts_with("network_")) {
-        assert!(t.contract().read_only && !t.contract().always_ask, "{}", t.contract().name);
+        // The two containment tools of N6 (section 21.6) change the router: not read only, and they always ask (tests_owner).
+        let mutating = ["network_quarantine", "network_release"].contains(&t.contract().name.as_str());
+        assert_eq!(t.contract().read_only, !mutating, "{}", t.contract().name);
         assert_eq!(kagent_core::tools::group_of(&t.contract().name), "network");
     }
 }
