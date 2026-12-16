@@ -24,7 +24,7 @@ copied.
   `message` (`session_id`, `time_created`, `data` JSON with `role`), `part` (`message_id`, `data` JSON with `type`: `text` {text},
   `tool` {tool, callID, state {status, input, output}}; `reasoning`, `step-start`, `step-finish`, `file`, `compaction`, `timeline`
   are dropped). Messages and parts are read by time and id, one session at a time.
-- **Copilot CLI** (v0.0.3, A-imp-cop): `~/.copilot/session-state/<id>/events.jsonl` (JSON lines) and `workspace.yaml` beside it (`name`:
+- **Copilot CLI** (v0.0.3, A-imp-cop; the folder `cwd` of a session is read by `project_of` as an absolute path without `..` or not at all, a link is resolved to the project it leads to; the file is read through `take(1 GiB)` whatever it has grown to; an imported message is marked by `imported.messages` of the meta and given to a model only as the quote of `session/imported.rs`, every line `> `): `~/.copilot/session-state/<id>/events.jsonl` (JSON lines) and `workspace.yaml` beside it (`name`:
   the title, `cwd`: the folder, `created_at`, `updated_at`; read as `key: value` lines, a block scalar gives its first line; nothing is
   interpreted). Format taken from the `import-sessions` skill (from documentation, not recorded). Used: `type` `user.message`
   (`data.content`: a user message) and `assistant.message` (`data.content`: text; `data.toolRequests[]` {name, arguments}: a tool
@@ -176,9 +176,16 @@ connects, one server per confirm, the file is read again at the confirm. What di
 - The owner sees the command, the arguments and the NAMES of the variables (never a value), and this line: "This starts a program on
   your computer. It is added OFF. Switch it on in Settings -> MCP servers when you trust it." A value of `env` is read from the file at
   the confirm and goes to `mcp.secret` as a pasted one does; it is in no view, event, log line or error of this step.
-- The arguments are copied as they are into `mcp.json`, as for a pasted program (KAgent keeps only `env` values in `mcp.secret`); the page
-  shows them with the value of a `--name=value` dropped when the name says key, token, secret, password, auth or credential, and an
-  address with a `user:password@` part cut to its scheme. A secret that a program takes as an argument belongs in `env`.
+- **The card shows everything that would run** (a secret may be masked, a command never). The command, every argument (one row each, the
+  boundaries marked, line breaks, control and bidirectional characters made visible) and the working folder are shown. Arguments are
+  copied as they are into `mcp.json`. Only the VALUE of a secret flag (`--token=VALUE`; `--token` then `VALUE` as two arguments; the
+  names that say key, token, secret, password, auth, credential) and the password of an address (`scheme://user:PASSWORD@host`) is
+  masked, and only when it is ONE plain word (letters, digits and `. _ ~ + / = -`). Anything else is shown as it is with a warning that it
+  may hold a secret. An argument over 2000 characters is cut with "(N more characters)" and the server CANNOT be approved from the import
+  (with the reason); so cannot one with over 100 arguments. The two-argument form is masked wherever a server is shown (`GET /api/mcp`),
+  and a masked value joins the redaction set of errors and logs (`mcp_client/args.rs`).
+- A variable whose name changes what a program loads or runs (`LD_*`, `DYLD_*`, `GIT_*`, `PYTHON*`, `NODE_*`, `PATH`, `BASH_ENV`, `ENV`,
+  `IFS`, `HOME` and the like) is shown with its VALUE and a warning ("changes what the program loads"). It is not refused.
 - A confirm adds the server with `enabled: false` (the field `off` of the paste type): no process is started, nothing connects, every
   tool is off. Switching it on is the owner's second step on the MCP page, where the warning of `mcp-client.md` section 7 stands.
 - A `${VAR}` in an `env` value is a placeholder like one in a header: the name is shown, a field takes the value.
@@ -191,7 +198,7 @@ connects, one server per confirm, the file is read again at the confirm. What di
 
 A Claude Code command is a file `commands/**/*.md`: `~/.claude/commands/` (user) and `<folder>/.claude/commands/` for each folder named in
 `~/.claude.json` `projects` (at most 50 folders, `Sources::home()`; depth at most 3; at most 200 files; a file over 100 KB, a link or
-a folder that is a link is skipped with a line). Its name is the path without `.md`, a folder as a prefix with `-`
+a folder that is a link is skipped with a line; what the limits leave out is named: "N commands not read", "N project folders not read", "N entries not read"; at most 500 entries are read of one folder). Its name is the path without `.md`, a folder as a prefix with `-`
 (`git/commit.md` is `git-commit`), made to fit `[a-z0-9][a-z0-9-]{0,63}`. It is offered, never imported by itself: the owner presses
 "Look for commands" in Settings -> Import (`GET /api/import/commands`, which reads files and nothing else) and imports each one he
 chooses (`POST /api/import/commands` `{keys: [...]}`; the file is read AGAIN).
@@ -209,6 +216,7 @@ chooses (`POST /api/import/commands` `{keys: [...]}`; the file is read AGAIN).
   saying that they were not run and not read, so the model does not take them for results.
 - **Arguments**: `$ARGUMENTS` becomes "the request that follows /<name>" (KAgent sends `/<name> <request>`, `skills.md` section 6);
   `$1` to `$9` are not supported: kept as text, named on the card.
+- **Redacted, scanned apart**: the text of a file passes `import/redact.rs` before it is in the skill or on the card. The files are read BEFORE the lock of the imported skills is taken, for at most 10 s (a folder on a dead mount blocks nothing else; the answer is a timeout and nothing is imported). Two commands that give one skill name: the first is written and noted, the second is listed as `name exists`.
 - **Untrusted**: the text of the file is data. It is shown on the card as text, it is never the owner's own words, a consent or a
   "go". A body over 100 KB is skipped.
 - **Owner only**: both routes are in the owner's table (an agent token is 403: the walk of `agent_api/tests_walk.rs`).
