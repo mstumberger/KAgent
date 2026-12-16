@@ -165,6 +165,10 @@ impl Feed {
                 Verdict { ok: false, text: self.last_text.clone(), error: Some(why), limit, ..Default::default() }
             }
         };
+        // A limit the stream said before an end line that does not (Claude Code's rate limit event): the words with the reset time win.
+        if !v.ok && v.limit.is_none() {
+            v.limit = self.errors.iter().find_map(|e| self.adapter.usage_limit(e));
+        }
         if v.turns.is_none() && self.turns > 0 {
             v.turns = Some(self.turns);
         }

@@ -97,7 +97,8 @@ pub fn permission_json(mode: CoderMode, skip: bool) -> String {
         return json!({"edit": "allow", "bash": "allow", "webfetch": "allow", "external_directory": "allow"}).to_string();
     }
     match mode {
-        CoderMode::Plan => {
+        // A research profile is Claude Code's only; the runner refuses it for another tool, and here it could do nothing either.
+        CoderMode::Plan | CoderMode::Research => {
             p.insert("edit".into(), json!("deny"));
             p.insert("bash".into(), json!("deny"));
         }
@@ -124,7 +125,7 @@ mod tests {
 
     fn launch(mode: CoderMode, model: Option<&str>) -> Launch {
         let p = CoderProfile { name: format!("opencode-{}", mode.id()), description: String::new(), tool: CoderTool::Opencode, mode, model: String::new(), skip_permissions: false };
-        OpenCode.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[] })
+        OpenCode.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[], mcp_config: None })
     }
 
     #[test]

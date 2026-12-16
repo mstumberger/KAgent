@@ -18,6 +18,7 @@ pub mod http;
 pub mod probe;
 mod profiles;
 mod recovery;
+pub mod research;
 pub mod runner;
 pub mod settings;
 mod test_run;
@@ -28,7 +29,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
-use kagent_core::agent::children::{CoderJob, CoderLauncher, CoderProfile, CoderTool};
+use kagent_core::agent::children::{CoderJob, CoderLauncher, CoderMode, CoderProfile, CoderTool};
 use kagent_core::agent::Agent;
 use tokio_util::sync::CancellationToken;
 
@@ -42,6 +43,29 @@ use crate::settings::Settings;
 pub(crate) struct Live {
     pub cancel: CancellationToken,
     pub pid: AtomicU32,
+}
+
+/// Where a research run's pieces are (coders.md section 14.2).
+#[derive(Clone)]
+pub(crate) struct ResearchPlace {
+    pub root: PathBuf,
+    /// `kagentd` itself: `kagentd mcp` is the server.
+    pub server: PathBuf,
+    /// Besides the token file: `KAGENT_HOME` and `KAGENT_PORT` of a daemon under `KAGENT_HOME`, so the server reaches it.
+    pub env: Vec<(String, String)>,
+}
+
+impl ResearchPlace {
+    fn default_for(data: &Path) -> Self {
+        // A test never makes a folder in the owner's runtime folder.
+        let root = if cfg!(test) { data.join("runtime").join("research") } else { research::default_root() };
+        let server = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kagentd"));
+        let env = match std::env::var_os("KAGENT_HOME") {
+            Some(home) => vec![("KAGENT_HOME".into(), home.to_string_lossy().to_string()), ("KAGENT_PORT".into(), crate::paths::port().to_string())],
+            None => Vec::new(),
+        };
+        Self { root, server, env }
+    }
 }
 
 /// A probe is believed for this long (a start does not run the tool's help every time).
@@ -62,6 +86,10 @@ pub struct Coders {
     pub(crate) runs: Mutex<HashMap<String, Arc<Live>>>,
     starts: Mutex<VecDeque<Instant>>,
     probes: Mutex<HashMap<(CoderTool, String), (Instant, probe::ToolState)>>,
+    /// The run tokens of the agent routes (`research.rs`): without them a research run cannot start.
+    pub(crate) run_tokens: OnceLock<Arc<dyn research::RunTokens>>,
+    /// Where research runs get their empty folders, the MCP server's binary and the environment of its entry (a test sets them).
+    research_place: RwLock<ResearchPlace>,
     #[cfg(test)]
     /// A test fires a run's timeout itself (no clock): the run waits on this instead of its deadline.
     pub(crate) timeout_now: Mutex<Option<Arc<tokio::sync::Notify>>>,
@@ -70,7 +98,8 @@ pub struct Coders {
 impl Coders {
     pub fn new(settings: Arc<RwLock<Settings>>, config: PathBuf, data: PathBuf, redact: Redact) -> Arc<Self> {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
-        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), #[cfg(test)] timeout_now: Mutex::new(None) });
+        let research_place = RwLock::new(ResearchPlace::default_for(&data));
+        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -94,6 +123,33 @@ impl Coders {
 
     fn tools(&self) -> Vec<CoderTool> {
         self.adapters.read().unwrap().iter().map(|a| a.tool()).collect()
+    }
+
+    /// The agent routes' run tokens (agent-integration.md section 2.1): research runs can start from now on.
+    pub fn attach_run_tokens(&self, tokens: Arc<dyn research::RunTokens>) {
+        let _ = self.run_tokens.set(tokens);
+    }
+
+    pub(crate) fn research_root(&self) -> PathBuf {
+        self.research_place.read().unwrap().root.clone()
+    }
+
+    pub(crate) fn mcp_server(&self) -> PathBuf {
+        self.research_place.read().unwrap().server.clone()
+    }
+
+    pub(crate) fn research_server_env(&self) -> Vec<(String, String)> {
+        self.research_place.read().unwrap().env.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_research_place(&self, place: ResearchPlace) {
+        *self.research_place.write().unwrap() = place;
+    }
+
+    /// The local day the research cap counts in.
+    pub(crate) fn today(&self) -> chrono::NaiveDate {
+        chrono::Local::now().date_naive()
     }
 
     /// Once the agent exists: it starts runs through this service.
@@ -188,6 +244,8 @@ impl Coders {
                 kagent_core::tools::exec::kill_group(pid, "KILL");
             }
             let _ = std::fs::remove_file(runner::record_path(&self.data, &id));
+            // A research run's token, its file and its folder die with the daemon (coders.md section 14.3).
+            research::end(self, &id);
         }
     }
 }
@@ -236,6 +294,18 @@ impl CoderLauncher for Coders {
     }
 
     fn available(&self, profile: &CoderProfile) -> Result<(), String> {
+        if profile.mode == CoderMode::Research {
+            // Machine research (coders.md section 14.5): Claude Code only, the switch, the day's cap, the agent routes.
+            if profile.tool != CoderTool::Claude {
+                return Err("only Claude Code researches this machine".into());
+            }
+            if let Some(why) = research::refusal(self) {
+                return Err(why);
+            }
+            if self.run_tokens.get().is_none() {
+                return Err("machine research is not available in this process (no agent routes)".into());
+            }
+        }
         self.tool_state(profile.tool, false).refusal().map_or(Ok(()), Err)
     }
 
@@ -250,20 +320,33 @@ impl CoderLauncher for Coders {
             return Err(format!("{cap} coder runs started in the last minute (coders.launchesPerMinute): wait a little"));
         }
         starts.push_back(Instant::now());
+        // A research run counts against the day's cap when it is admitted (a start that fails at once still counted: the cap bounds starts).
+        if profile.mode == CoderMode::Research {
+            if let Err(e) = research::add_count(&self.data, self.today()) {
+                tracing::warn!("the day's count of research runs was not written: {e}");
+            }
+        }
         Ok(())
     }
 
     fn start(&self, job: CoderJob) -> Result<(), String> {
         let me = self.self_arc().ok_or("coding agents are not available in this process")?;
         // Again where the process starts (routes.md section 12.1): a rule set since the run was admitted applies to it.
-        if let Some(why) = self.agent.get().and_then(|a| a.upgrade()).and_then(|a| a.rule_refuses_coder(&job.project.to_string_lossy(), &job.profile.name)) {
-            return Err(why);
+        // A research run has no project: no project rule applies to the run itself (its tools are held by the rule: coders.md section 14.4).
+        if job.profile.mode != CoderMode::Research {
+            if let Some(why) = self.agent.get().and_then(|a| a.upgrade()).and_then(|a| a.rule_refuses_coder(&job.project.to_string_lossy(), &job.profile.name)) {
+                return Err(why);
+            }
         }
         tokio::spawn(runner::run(me, job));
         Ok(())
     }
 
     fn stop(&self, id: &str) {
+        // A research run's token is dead at the moment of Stop (coders.md section 14.3); its files go when the runner lets go of the run.
+        if let Some(tokens) = self.run_tokens.get() {
+            tokens.revoke(id);
+        }
         if let Some(live) = self.runs.lock().unwrap().get(id) {
             live.cancel.cancel();
         }
@@ -272,5 +355,7 @@ impl CoderLauncher for Coders {
 
 #[cfg(test)]
 mod owner_tests;
+#[cfg(test)]
+mod tests_research;
 #[cfg(test)]
 mod tests;

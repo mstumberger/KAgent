@@ -99,7 +99,7 @@ async fn a_profile_is_made_listed_used_by_a_run_edited_renamed_and_deleted() {
     let p = r.coders.profiles().into_iter().find(|p| p.name == "codex-careful").unwrap();
     assert!(!p.skip_permissions && p.model == "gpt-5.1");
     r.settings.write().unwrap().patch(json!({"coders": {"codexBinary": r.dir.path().join("fake-coder").display().to_string()}})).unwrap();
-    let (argv, _env, binary) = super::runner::prepare(&r.coders, &p, None, "run-1").unwrap();
+    let (argv, _env, binary) = super::runner::prepare(&r.coders, &p, None, "run-1", None).unwrap();
     assert_eq!(binary, r.dir.path().join("fake-coder"), "the binary is the tool's setting, not the profile's");
     let args = argv.join(" ");
     assert!(args.ends_with("exec --json --sandbox workspace-write --ask-for-approval never --model gpt-5.1 --ephemeral -"), "{args}");
@@ -167,7 +167,7 @@ async fn skipping_the_tools_checks_needs_the_sentence_and_only_the_owners_edit_p
     assert_eq!(put(&r, "yolo", b).unwrap()["skipPermissions"], true);
     let p = r.coders.profiles().into_iter().find(|p| p.name == "yolo").unwrap();
     assert!(p.skip_permissions && p.mode == CoderMode::Edit);
-    let (argv, _, _) = super::runner::prepare(&r.coders, &p, None, "run-2").unwrap();
+    let (argv, _, _) = super::runner::prepare(&r.coders, &p, None, "run-2", None).unwrap();
     assert!(argv.join(" ").contains("--sandbox danger-full-access --ask-for-approval never"));
     assert!(r.coders.profiles().iter().filter(|p| p.skip_permissions).count() == 1, "no shipped profile skips the checks");
 }

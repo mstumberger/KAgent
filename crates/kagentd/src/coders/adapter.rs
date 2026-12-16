@@ -16,6 +16,8 @@ pub struct RunSpec<'a> {
     pub run_id: &'a str,
     /// KAgent's own folders, closed to the file tools of the coder (`protect::dirs`).
     pub deny: &'a [PathBuf],
+    /// A research run's MCP configuration (coders.md section 14.2): the daemon's file, never a profile's.
+    pub mcp_config: Option<&'a std::path::Path>,
 }
 
 impl RunSpec<'_> {
@@ -113,7 +115,8 @@ pub fn reported_count(v: Option<&Value>) -> Option<u64> {
 
 /// The phrases the tools use for "you have used what the plan gives".
 pub fn usage_limit(text: &str) -> Option<String> {
-    const PHRASES: [&str; 9] = ["usage limit", "hit your limit", "limit reached", "rate limit", "rate_limit", "quota", "resource_exhausted", "too many requests", "credit balance is too low"];
+    // "You've hit your session limit · resets 3:45pm" (Claude Code's errors page; from documentation, not recorded).
+    const PHRASES: [&str; 12] = ["usage limit", "hit your limit", "you've hit your", "you\u{2019}ve hit your", "limit \u{b7} resets", "limit reached", "rate limit", "rate_limit", "quota", "resource_exhausted", "too many requests", "credit balance is too low"];
     let lower = text.to_lowercase();
     PHRASES.iter().any(|p| lower.contains(p)).then(|| kagent_core::agent::children::cut(text.trim(), 300).replace('\n', " "))
 }
@@ -176,6 +179,7 @@ mod tests {
         assert!(usage_limit("Claude AI usage limit reached|1764500000").is_some());
         assert!(usage_limit("You've hit your limit - resets 3pm").is_some());
         assert!(usage_limit("everything compiled").is_none());
+        assert_eq!(usage_limit("You've hit your session limit · resets 3:45pm").as_deref(), Some("You've hit your session limit · resets 3:45pm"), "the words keep the reset time");
     }
 }
 

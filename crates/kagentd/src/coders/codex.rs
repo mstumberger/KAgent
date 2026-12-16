@@ -162,7 +162,7 @@ mod tests {
 
     fn launch(mode: CoderMode, skip: bool, model: Option<&str>) -> Launch {
         let p = CoderProfile { name: "x".into(), description: String::new(), tool: CoderTool::Codex, mode, model: String::new(), skip_permissions: skip };
-        Codex.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[] })
+        Codex.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[], mcp_config: None })
     }
 
     fn events(stream: &str) -> Vec<Event> {

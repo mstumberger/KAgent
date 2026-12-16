@@ -69,7 +69,7 @@ mod tests {
     fn args(mode: CoderMode, model: Option<&str>) -> Vec<String> {
         let p = CoderProfile { name: format!("agy-{}", mode.id()), description: String::new(), tool: CoderTool::Agy, mode, model: String::new(), skip_permissions: false };
         let deny = [PathBuf::from("/home/o/.config/kagent")];
-        Agy.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &deny }).args
+        Agy.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &deny, mcp_config: None }).args
     }
 
     #[test]

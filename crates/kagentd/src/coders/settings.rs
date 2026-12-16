@@ -18,11 +18,15 @@ pub struct CodersSection {
     pub agy_binary: String,
     pub opencode_binary: String,
     pub codex_binary: String,
+    /// The switch of machine research by Claude Code (coders.md section 14.5).
+    pub research: bool,
+    /// Research runs in one local day, counted over restarts.
+    pub research_per_day: u32,
 }
 
 impl Default for CodersSection {
     fn default() -> Self {
-        Self { default_profile: "claude-edit".into(), timeout_min: 60, launches_per_minute: 6, login_shell: false, claude_binary: String::new(), agy_binary: String::new(), opencode_binary: String::new(), codex_binary: String::new() }
+        Self { default_profile: "claude-edit".into(), timeout_min: 60, launches_per_minute: 6, login_shell: false, claude_binary: String::new(), agy_binary: String::new(), opencode_binary: String::new(), codex_binary: String::new(), research: true, research_per_day: 10 }
     }
 }
 
@@ -37,6 +41,9 @@ impl CodersSection {
         }
         if !(1..=30).contains(&self.launches_per_minute) {
             return Err(bad(format!("launchesPerMinute must be between 1 and 30, not {}", self.launches_per_minute)));
+        }
+        if !(1..=100).contains(&self.research_per_day) {
+            return Err(bad(format!("researchPerDay must be between 1 and 100, not {}", self.research_per_day)));
         }
         if !valid_profile_name(&self.default_profile) {
             return Err(bad(format!("defaultProfile '{}' is not a profile name (lower case letters, digits and hyphens)", self.default_profile)));
@@ -90,11 +97,17 @@ mod tests {
             (json!({"launchesPerMinute": 31}), "launchesPerMinute must be between 1 and 30, not 31"),
             (json!({"defaultProfile": "Claude Edit"}), "is not a profile name"),
             (json!({"agyBinary": "agy"}), "agyBinary must be empty"),
+            (json!({"researchPerDay": 0}), "researchPerDay must be between 1 and 100, not 0"),
+            (json!({"researchPerDay": 101}), "researchPerDay must be between 1 and 100, not 101"),
         ] {
             let err = s.patch(json!({ "coders": patch })).unwrap_err().to_string();
             assert!(err.contains(why), "{err}");
         }
         assert_eq!(s.coders_config().timeout_min, 90, "a rejected patch changes nothing");
+        assert!(s.coders_config().research && s.coders_config().research_per_day == 10, "machine research is on, 10 a day, by default");
+        s.patch(json!({"coders": {"research": false, "researchPerDay": 3}})).unwrap();
+        assert!(!s.coders_config().research && s.coders_config().research_per_day == 3);
+        assert!(crate::settings_tool::keys::is_protected("coders.research") && crate::settings_tool::keys::is_protected("coders.researchPerDay"), "the agent cannot switch it or raise the cap");
         assert!(s.patch(json!({"coders": {"timeoutMins": 5}})).unwrap_err().contains("did you mean \"timeoutMin\"?"));
         let keys = serde_json::to_value(CodersSection::default()).unwrap();
         assert!(keys.as_object().unwrap().keys().all(|k| !k.to_lowercase().contains("skip") && !k.to_lowercase().contains("danger")), "no key skips the tool's checks: {keys}");

@@ -214,6 +214,35 @@ async def narrow_checks(env, results, theme):
     await page.shot(f"editor-narrow-{theme}")
 
 
+async def research_checks(env, results, theme):
+    """Machine research (coders.md section 14): the switch and the day's cap, the owner's only; dark and light at 1200 and 360 px."""
+    page = env.page
+    for w, h in ((1200, 820), (360, 740)):
+        t = f"{w}x{h} {theme} research"
+        await env.size(w, h)
+        lib.STUB["settings"].pop("coders", None)
+        STATE["puts"].clear()
+        await env.open(theme, hash=HASH)
+        await page.until("!!document.querySelector('.cd-research')", "the research card")
+        card = "document.querySelector('.cd-research').closest('section, .ui-group, .group-card') || document.querySelector('.cd-research')"
+        text = await page.js(f"({card}).textContent")
+        results[f"{t}: the card says it reads through KAgent's read-only tools, changes nothing, and that its reads go to Anthropic"] = all(s in text for s in ("read-only tools", "changes nothing", "goes to Anthropic", "each with your card"))
+        results[f"{t}: research is on and 10 a day by default"] = await page.js("document.querySelector('.cd-research').dataset.on === 'true' && document.querySelector('input[aria-label=\"Research runs a day\"]').value === '10'")
+        results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await page.js("document.querySelector('.cd-research').scrollIntoView({block: 'center'})")
+        await page.shot(f"research-{theme}-{w}")
+        await page.js(f"({SET})('input[aria-label=\"Research runs a day\"]', '0')")
+        results[f"{t}: a cap out of range keeps its Save off"] = await page.js("document.querySelector('button[aria-label=\"Save research runs a day\"]').disabled")
+        await page.js(f"({SET})('input[aria-label=\"Research runs a day\"]', '3')")
+        await page.until("!document.querySelector('button[aria-label=\"Save research runs a day\"]').disabled", "Save is on")
+        await page.js("document.querySelector('button[aria-label=\"Save research runs a day\"]').click()")
+        await asyncio.sleep(0.4)
+        results[f"{t}: Save puts researchPerDay in the coders section"] = bool(STATE["puts"]) and STATE["puts"][-1].get("researchPerDay") == 3
+        await page.js("document.querySelector('.cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]').click()")
+        await asyncio.sleep(0.4)
+        results[f"{t}: the switch puts research false"] = any(p.get("research") is False for p in STATE["puts"])
+
+
 COMMAND = {"id": "u1", "role": "user", "content": "use Claude Code to add a unit test for the parser"}
 CALL = {"id": "a1", "role": "assistant", "content": "", "toolCalls": [{"id": "call1", "name": "coder_run", "input": {"description": "Add a parser test", "prompt": "add a test"}}]}
 RESULT = {"id": "t1", "role": "tool", "toolCallId": "call1", "toolName": "coder_run", "content": json.dumps({"agentId": "c1", "status": "running", "title": "Add a parser test", "profile": "claude-edit"})}
@@ -322,6 +351,7 @@ async def main():
             await settings_checks(env, results, theme)
             await profile_checks(env, results, theme)
             await narrow_checks(env, results, theme)
+            await research_checks(env, results, theme)
             await card_checks(env, results, theme)
             await pane_checks(env, results, theme)
             await board_checks(env, results, theme)

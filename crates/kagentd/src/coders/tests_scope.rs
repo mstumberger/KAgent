@@ -67,7 +67,7 @@ async fn the_list_shows_each_tool_with_its_state_and_codex_which_is_not_installe
     let tools = view["tools"].as_array().unwrap();
     assert_eq!(tools.iter().map(|t| (t["tool"].as_str().unwrap(), t["state"].as_str().unwrap())).collect::<Vec<_>>(), [("claude", "installed"), ("agy", "not_installed"), ("opencode", "not_installed"), ("codex", "not_installed")]);
     assert_eq!(tools[0]["version"], "9.9.9 (fake)");
-    assert_eq!(view["profiles"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect::<Vec<_>>(), ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"], "the profiles of the tools this build has");
+    assert_eq!(view["profiles"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect::<Vec<_>>(), ["claude-plan", "claude-edit", "claude-research", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"], "the profiles of the tools this build has");
     assert!(view["profiles"].as_array().unwrap().iter().all(|p| p["skipPermissions"] == false), "no shipped profile skips a tool's checks");
     assert_eq!(view["defaultProfile"], "claude-edit");
     let _ = Duration::from_secs(1);

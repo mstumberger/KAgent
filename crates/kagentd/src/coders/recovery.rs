@@ -14,6 +14,11 @@ const INTERRUPTED: &str = "(interrupted: KAgent was stopped while this run went 
 impl Coders {
     /// Read the records and settle each. How many runs were found.
     pub async fn recover(&self) -> usize {
+        // Research runs of a daemon that is gone: their token files and folders (their tokens died with it).
+        let left = super::research::recover(self);
+        if left > 0 {
+            tracing::info!("removed {left} leftovers of research runs");
+        }
         let Some(agent) = self.agent() else { return 0 };
         let Ok(entries) = std::fs::read_dir(self.data.join("coders")) else { return 0 };
         let timeout = u64::from(self.settings().timeout_min) * 60;

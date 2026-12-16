@@ -125,6 +125,9 @@ impl OwnerProfile {
                 return Err(format!("environment name {n} is there twice"));
             }
         }
+        if self.mode == CoderMode::Research {
+            return Err("mode research is KAgent's own profile only (claude-research): its command and tools are fixed".into());
+        }
         if self.skip_permissions && self.mode != CoderMode::Edit {
             return Err("skipPermissions needs mode edit: a plan profile changes nothing".into());
         }
