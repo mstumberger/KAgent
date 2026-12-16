@@ -48,8 +48,22 @@ pub(crate) struct Restriction {
 }
 
 impl Restriction {
+    /// Why the box of a workflow worker refuses `tool` (workflows.md section 29.2): a worker without its box has nothing that reads or
+    /// changes the machine.
+    pub(crate) fn worker_refusal(&self, tool: &str) -> Option<String> {
+        use crate::sandbox::worker_tools::refusal_without_box;
+        if !self.worker {
+            return None;
+        }
+        match self.worker_box {
+            None => refusal_without_box(tool),
+            Some(_) => None,
+        }
+    }
+
     pub(crate) fn allows(&self, tool: &str) -> bool {
-        !(self.child && ORCHESTRATION.contains(&tool))
+        self.worker_refusal(tool).is_none()
+            && !(self.child && ORCHESTRATION.contains(&tool))
             && !(self.child && MEMORY_WRITE.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
             && !(self.planner && tool == "report_progress")
@@ -209,6 +223,9 @@ impl Children {
         };
         if WORKER_ONLY.contains(&tool) && !r.worker {
             return Some(format!("{tool} is for a worker of a workflow run"));
+        }
+        if let Some(why) = r.worker_refusal(tool) {
+            return Some(why.trim_start_matches("not executed: ").to_string());
         }
         if r.planner && tool == "report_progress" {
             return Some("the planner has no task to report progress on: write the plan".into());

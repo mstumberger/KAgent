@@ -10,6 +10,7 @@ pub mod coder;
 pub mod confine;
 pub mod grants;
 pub mod worker;
+pub mod worker_tools;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

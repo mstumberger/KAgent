@@ -13,6 +13,7 @@ mod rig;
 mod rules;
 mod steer;
 mod tools;
+mod boxes;
 mod worker;
 
 use std::sync::Arc;
