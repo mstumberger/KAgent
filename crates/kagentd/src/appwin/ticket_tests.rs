@@ -90,6 +90,8 @@ const TOKEN: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d
 async fn the_exchange_over_http_gives_the_token_once_and_logs_neither() {
     let log = Log::default();
     let _guard = tracing::subscriber::set_default(tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_ansi(false).with_writer(log.clone()).finish());
+    // With one subscriber alive another thread can switch a log line off for all (see net/guard/tests_actions.rs).
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     tracing::callsite::rebuild_interest_cache();
     tracing::info!("marker of the ticket test");
     let tickets = Arc::new(Tickets::default());
