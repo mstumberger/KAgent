@@ -895,6 +895,21 @@ The section is typed (`deny_unknown_fields`) and PROTECTED: `desk` is in `PROTEC
 section 6): the last 200 outcomes (`{id, key, event, sentences, told, toasted, ...}`, 0600, atomic), so an outcome is made and told once
 over restarts.
 
+## 31b. settings.issues and `<data>/ticket-signals.json` (v0.0.3, `tickets.md` section 15)
+
+```json
+"issues": {"onChange": "propose", "projects": {"/home/me/code/app": "do"}}
+```
+
+| Key | Rule |
+|---|---|
+| `issues.onChange` | `off`, `propose` (default) or `do`: what an owner's edit of a ticket's description or doneWhen may lead to; `do` starts only the desk's plan, never a build |
+| `issues.projects` | `{folder: mode}`, at most 100, absolute folders; an entry wins over `onChange` for that project |
+
+Typed (`deny_unknown_fields`) and PROTECTED: `issues` is in `PROTECTED_KEYS`, so the agent cannot turn `do` on. `<data>/ticket-signals.json`
+(0600, atomic): `{said: [id], refused: [id], starts: [time]}`, each list bounded (500, 500, the starts of the last hour): what the
+window was told once, which proposals the owner refused, and the plans `do` started in the last hour (the cap of 3).
+
 ## 32. settings.review and `<data>/review/` (v0.0.3, `factory.md` section 9)
 
 ```json
