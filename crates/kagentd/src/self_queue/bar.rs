@@ -3,7 +3,6 @@
 //! snapshot the check after the build compares with (`after.rs`).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::tickets::desk::{DeskError, SelfBar};
 use crate::tickets::{By, Kind, Ticket, Update};
@@ -81,15 +80,11 @@ pub fn slug(title: &str) -> String {
     if out.is_empty() { "work".into() } else { out }
 }
 
-/// A git call of the bar: read only, no hooks, no pager, the environment's git variables removed.
+/// A git call of the bar, the one hardened way (kagent_core::gitsafe): read only, no hooks, no pager, no submodule entered, the
+/// environment's git variables removed; the folder's git folder checked (a planner may have written the project).
 pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = Command::new("git");
-    cmd.args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "--no-pager"]).args(args).current_dir(dir).env("GIT_OPTIONAL_LOCKS", "0");
-    for v in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"] {
-        cmd.env_remove(v);
-    }
-    kagent_core::footprint::note_spawn("git");
-    let out = cmd.output().ok()?;
+    let (sub, rest) = args.split_first()?;
+    let out = kagent_core::gitsafe::command(std::path::Path::new(dir), sub, rest).ok()?.output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 

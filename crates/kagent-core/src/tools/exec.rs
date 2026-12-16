@@ -52,6 +52,7 @@ pub struct Exec<'a> {
     privileged: bool,
     stdin: Option<String>,
     cwd: Option<String>,
+    env_remove: Vec<String>,
     ctx: &'a ToolContext,
 }
 
@@ -61,6 +62,7 @@ pub fn exec<'a, S: AsRef<str>>(ctx: &'a ToolContext, argv: &[S]) -> Exec<'a> {
         privileged: false,
         stdin: None,
         cwd: None,
+        env_remove: Vec::new(),
         ctx,
     }
 }
@@ -76,6 +78,11 @@ impl Exec<'_> {
     }
     pub fn cwd(mut self, dir: Option<String>) -> Self {
         self.cwd = dir;
+        self
+    }
+    /// Variables of the daemon's environment the program does not get (git's, kagent_core::gitsafe::env_to_remove).
+    pub fn env_remove(mut self, names: Vec<String>) -> Self {
+        self.env_remove = names;
         self
     }
 
@@ -111,6 +118,9 @@ impl Exec<'_> {
         cmd.process_group(0);
         if let Some(dir) = &self.cwd {
             cmd.current_dir(dir);
+        }
+        for k in &self.env_remove {
+            cmd.env_remove(k);
         }
         let mut child = cmd.spawn().with_context(|| format!("failed to start {}", argv[0]))?;
         let pid = child.id();

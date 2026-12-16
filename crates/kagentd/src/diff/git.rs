@@ -24,21 +24,17 @@ pub enum GitError {
     Failed(String),
 }
 
-/// The arguments before the subcommand: no pager, no optional locks, and nothing a repository's own configuration could
-/// make git run (`core.fsmonitor`, an external diff driver).
-fn base(project: &Path) -> Vec<String> {
-    ["git", "--no-pager", "--no-optional-locks", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-C"].iter().map(|s| s.to_string()).chain([project.to_string_lossy().to_string()]).collect()
-}
-
 fn ctx() -> ToolContext {
     // The helper keeps the tail of at most four times this: 2 MB x 4 = READ_BYTES.
     ToolContext::standalone(Duration::from_secs(20), READ_BYTES / 4)
 }
 
+/// `git <args>` in the tree, the one hardened way (kagent_core::gitsafe, workflows.md section 29.9): the tree's git folder checked,
+/// no hook, fsmonitor, filter of a submodule, external diff or text conversion, git's variables removed.
 async fn git(project: &Path, args: &[&str]) -> anyhow::Result<kagent_core::tools::exec::ExecResult> {
-    let mut argv = base(project);
-    argv.extend(args.iter().map(|s| s.to_string()));
-    exec(&ctx(), &argv).run().await
+    let (sub, rest) = args.split_first().ok_or_else(|| anyhow::anyhow!("no git subcommand"))?;
+    let argv = kagent_core::gitsafe::argv(project, &[], sub, rest).map_err(|e| anyhow::anyhow!(e))?;
+    exec(&ctx(), &argv).env_remove(kagent_core::gitsafe::env_to_remove()).run().await
 }
 
 /// Is `project` inside a git work tree?
@@ -69,7 +65,7 @@ pub async fn diff(project: &Path, from: &str, to: Option<&str>) -> Result<Diff, 
     if let Some(to) = to {
         resolve(project, "to", to).await?;
     }
-    let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U3"];
+    let mut args = vec!["diff", "--no-color", "-U3"];
     args.push("-M");
     args.push(from);
     if let Some(to) = to {

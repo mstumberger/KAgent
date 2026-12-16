@@ -6,12 +6,10 @@ use std::process::Command;
 
 const MAX_DIFF_BYTES: usize = 40_000;
 
-fn git(project: &str) -> Command {
-    crate::footprint::note_spawn("git");
-    let mut c = Command::new("git");
-    c.env("GIT_OPTIONAL_LOCKS", "0")
-        .args(["-C", project, "--no-pager", "--no-optional-locks", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false"]);
-    c
+/// The one hardened way into the tree (crate::gitsafe): its git folder checked, no hook, filter, external diff, text conversion or
+/// submodule.
+fn git(project: &str, sub: &str, args: &[&str]) -> Result<Command, String> {
+    crate::gitsafe::command(Path::new(project), sub, args)
 }
 
 /// Paths relative to the project: an absolute one inside it is made relative, one outside is dropped.
@@ -32,23 +30,24 @@ pub fn relative(project: &str, files: &[String]) -> Vec<String> {
 
 /// The diff of `files` (all changes when empty) against the last commit, with the untracked files named; text for a reviewer.
 pub fn diff(project: &str, files: &[String]) -> String {
-    let inside = git(project).args(["rev-parse", "--is-inside-work-tree"]).output();
-    if !inside.is_ok_and(|o| o.status.success()) {
-        return "no git diff: the project is not a git repository; read the files".into();
+    let inside = git(project, "rev-parse", &["--is-inside-work-tree"]).map(|mut c| c.output());
+    match inside {
+        Err(why) => return format!("no git diff: {why}; read the files"),
+        Ok(o) if !o.as_ref().is_ok_and(|o| o.status.success()) => return "no git diff: the project is not a git repository; read the files".into(),
+        Ok(_) => {}
     }
     let rel = relative(project, files);
-    let mut cmd = git(project);
-    cmd.args(["diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "HEAD", "--"]);
-    cmd.args(&rel);
-    let mut out = match cmd.output() {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
-        Ok(o) => format!("git diff failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
-        Err(e) => format!("git could not run: {e}"),
+    let mut args = vec!["--no-color", "-M", "HEAD", "--"];
+    args.extend(rel.iter().map(String::as_str));
+    let mut out = match git(project, "diff", &args).map(|mut c| c.output()) {
+        Ok(Ok(o)) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+        Ok(Ok(o)) => format!("git diff failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Ok(Err(e)) => format!("git could not run: {e}"),
+        Err(why) => format!("no git diff: {why}"),
     };
-    let mut untracked = git(project);
-    untracked.args(["ls-files", "--others", "--exclude-standard", "--"]);
-    untracked.args(&rel);
-    if let Ok(o) = untracked.output() {
+    let mut args = vec!["--others", "--exclude-standard", "--"];
+    args.extend(rel.iter().map(String::as_str));
+    if let Ok(Ok(o)) = git(project, "ls-files", &args).map(|mut c| c.output()) {
         let names = String::from_utf8_lossy(&o.stdout).lines().take(30).collect::<Vec<_>>().join(", ");
         if !names.is_empty() {
             out.push_str(&format!("\nNew files not yet tracked by git (read them): {names}\n"));
