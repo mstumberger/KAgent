@@ -1,5 +1,6 @@
 // The desk of a ticket (factory.md sections 5.4 to 5.9): the plan Claude Code wrote, as markdown, and the owner's Plan, Go, Ask for
-// changes and Drop. Go sends the hash of the plan this page shows: a plan or a ticket changed since is refused as stale.
+// changes and Drop. Go sends the hash of the plan this page shows: a plan or a ticket changed since is refused as stale. Who builds it is
+// kept per ticket (section 10.6; a security ticket is built by Claude Code alone), and the check after a self build is shown first (10.8).
 import { useEffect, useState } from "react";
 import Markdown from "../../components/Markdown";
 import { openSession } from "../../store";
@@ -25,8 +26,8 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
   const [dropping, setDropping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
-  // The owner's choice beside Go (factory.md section 7.1): preset from desk.build, sent with the go.
-  const [build, setBuild] = useState<DeskBuild | "">("");
+  // The owner's choice beside Go (factory.md sections 7.1 and 10.6): preset from the ticket's choice, then desk.build; kept on the ticket.
+  const [build, setBuild] = useState<{ key: string; build: DeskBuild } | null>(null);
   const work = ticket.kind === "project" || ticket.kind === "self" || ticket.kind === "machine";
   useEffect(() => {
     if (!work) return;
@@ -45,6 +46,9 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
   }, [key, ticket.updatedAt, work, reload]);
   if (!work) return null;
   const v = data && data.key === key ? data.view : null;
+  const chosen: DeskBuild = (build && build.key === key ? build.build : null) ?? v?.ticketBuild ?? v?.build ?? "single";
+  const after = v?.afterBuild ?? null;
+  const flagged = !!after && (after.paths.length > 0 || after.outside.length > 0);
   const act = async (fn: () => Promise<DeskView>) => {
     setBusy(true);
     try {
@@ -75,6 +79,13 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
             )}
             {v.buildRun && <a className="tk-desk-link" href={`/runs/${encodeURIComponent(v.buildRun)}`}>build run</a>}
           </div>
+          {after && (
+            <div className={`tk-after${flagged ? " is-flagged" : ""}`} role={flagged ? "alert" : "status"} aria-label="Checked after the build">
+              {after.outside.length > 0 && <p>Security: the build changed your checkout or branches ({after.outside.join("; ")}). KAgent did not undo it: look before anything else.</p>}
+              {after.paths.length > 0 && <p>Security: this build changed the safety of the system ({after.paths.join(", ")}) {after.planNamed ? "as its plan said" : "although its plan named none"}: read these files first.</p>}
+              {!flagged && <p>Checked after the build: no safety file changed, and your branches and checkout are as they were.</p>}
+            </div>
+          )}
           {v.reason && <p className="tk-desk-reason">{v.reason}</p>}
           {v.planBlocked && v.planBlocked !== v.reason && <p className="tk-desk-reason">{v.planBlocked}</p>}
           {v.security && v.phase === "planned" && <p className="tk-desk-reason">This plan touches the safety of the system ({v.securityPaths.join(", ") || "the label security"}): only your click here starts it.</p>}
@@ -93,14 +104,27 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
             {v.phase === "planned" && (
               <div className="tk-desk-build">
                 <span>Build</span>
-                <Select aria-label="Who builds it" value={build || v.build || "single"} onChange={(e) => setBuild(e.target.value as DeskBuild)}>
-                  <option value="single">Claude Code alone</option>
-                  <option value="team">the team ({v.teamWorkflow || "team-ticket"})</option>
-                </Select>
+{v.security ? (
+                  <span className="tk-desk-alone" title="A ticket marked security is built by Claude Code alone, on your click">Claude Code alone (security)</span>
+                ) : (
+                  <Select
+                    aria-label="Who builds it"
+                    value={chosen}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const next = e.target.value as DeskBuild;
+                      setBuild({ key, build: next });
+                      void ticketsApi.deskBuild(key, next).then((view) => setData({ key, view }), (err) => setError(errorMessage(err)));
+                    }}
+                  >
+                    <option value="single">Claude Code alone</option>
+                    <option value="team">the team ({v.teamWorkflow || "team-ticket"})</option>
+                  </Select>
+                )}
               </div>
             )}
             {v.phase === "planned" && (
-              <button type="button" className="primary" disabled={busy || !v.canGo || !v.planHash} onClick={() => void act(() => ticketsApi.deskGo(key, v.planHash ?? "", build || v.build || "single"))}>Go</button>
+              <button type="button" className="primary" disabled={busy || !v.canGo || !v.planHash} onClick={() => void act(() => ticketsApi.deskGo(key, v.planHash ?? "", v.security ? "single" : chosen))}>Go</button>
             )}
             {v.phase === "planned" && !asking && (
               <button type="button" disabled={busy} onClick={() => setAsking(true)}>Ask for changes</button>

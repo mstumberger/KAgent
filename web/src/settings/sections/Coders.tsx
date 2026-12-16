@@ -12,6 +12,7 @@ import { codersApi, type CoderProfileView, type CoderTestResult, type CoderToolV
 import ProfileEditor, { type EditorStart } from "../coders/ProfileEditor";
 import DeskCard from "../coders/DeskCard";
 import ReviewCard from "../coders/ReviewCard";
+import SelfQueueCard from "../coders/SelfQueueCard";
 import Select from "../Select";
 import "../coders/coders.css";
 
@@ -273,6 +274,7 @@ export default function Coders({ title, description }: SectionProps) {
       </GroupCard>
       <DeskCard />
       <ReviewCard />
+      <SelfQueueCard />
     </SectionPage>
   );
 }

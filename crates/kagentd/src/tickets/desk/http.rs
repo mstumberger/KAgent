@@ -84,3 +84,15 @@ pub async fn post_drop(State(st): State<Arc<AppState>>, Path(key): Path<String>,
     let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
     Ok(Json(st.desk.drop_ticket(&key).await?).into_response())
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuildBody {
+    build: super::settings::Build,
+}
+
+/// `POST /api/tickets/:key/desk/build {build}`: who builds this ticket, the owner's choice kept on it (factory.md section 10.6).
+pub async fn post_build(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: BuildBody = serde_json::from_value(body).map_err(|e| shape("expected {build: single | team}", e))?;
+    Ok(Json(st.desk.set_build(&key, b.build).await?).into_response())
+}
