@@ -57,4 +57,3 @@ pub async fn get_root(State(st): State<Arc<AppState>>) -> Response {
     }))
     .into_response()
 }
-
