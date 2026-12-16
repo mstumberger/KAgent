@@ -27,20 +27,30 @@ impl Opened {
     }
 }
 
-/// Open `typed` for a worker; `holding`: a folder that holds a denied path is refused too (a search).
-pub(super) fn open(wbox: &WorkerBox, typed: &str, holding: bool) -> Result<Opened, String> {
+fn open_now(wbox: &WorkerBox, typed: &str, holding: bool) -> Result<Opened, String> {
     let path = confine::resolve(&wbox.root, typed, &crate::tools::xdg::home());
     let (file, real) = confine::open_read(&path, &wbox.forbidden, holding)?;
     Ok(Opened { file, real })
 }
 
-/// The bytes of a file a worker reads, and its real path.
-pub(super) fn read(wbox: &WorkerBox, typed: &str) -> Result<(String, Vec<u8>), String> {
-    let mut o = open(wbox, typed, false)?;
-    if o.file.metadata().map(|m| m.is_dir()).unwrap_or(false) {
-        return Err(format!("{}: a folder, not a file (use list_dir)", o.real.display()));
-    }
-    let mut bytes = Vec::new();
-    o.file.read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", o.real.display()))?;
-    Ok((o.real.display().to_string(), bytes))
+/// Open `typed` for a worker; `holding`: a folder that holds a denied path is refused too (a search). On a blocking thread.
+pub(super) async fn open(wbox: &WorkerBox, typed: &str, holding: bool) -> Result<Opened, String> {
+    let (wbox, typed) = (wbox.clone(), typed.to_string());
+    tokio::task::spawn_blocking(move || open_now(&wbox, &typed, holding)).await.map_err(|e| format!("the open did not finish: {e}"))?
+}
+
+/// The bytes of a file a worker reads, and its real path; on a blocking thread.
+pub(super) async fn read(wbox: &WorkerBox, typed: &str) -> Result<(String, Vec<u8>), String> {
+    let (wbox, typed) = (wbox.clone(), typed.to_string());
+    tokio::task::spawn_blocking(move || {
+        let mut o = open_now(&wbox, &typed, false)?;
+        if o.file.metadata().map(|m| m.is_dir()).unwrap_or(false) {
+            return Err(format!("{}: a folder, not a file (use list_dir)", o.real.display()));
+        }
+        let mut bytes = Vec::new();
+        o.file.read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", o.real.display()))?;
+        Ok((o.real.display().to_string(), bytes))
+    })
+    .await
+    .map_err(|e| format!("the read did not finish: {e}"))?
 }

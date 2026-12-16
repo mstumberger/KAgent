@@ -3,7 +3,8 @@
 //! `O_NOFOLLOW` through `/proc/self/fd/<folder>/<name>`, and the file the same way, so a symlink anywhere is refused and a folder
 //! swapped between the check and the write leads nowhere: each name is looked up inside a folder that is already open. A file with
 //! more than one hard link is refused. Reads are opened first and the path of what was opened (`/proc/self/fd/N`) is checked against
-//! the deny list. No libc: the flags are Linux's numbers.
+//! the deny list. Everything is opened with `O_NONBLOCK` and must be a regular file (or a folder, to list): a FIFO or a device made in
+//! the box never blocks a thread of the daemon. The callers do the I/O on a blocking thread. No libc: the flags are Linux's numbers.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
@@ -17,8 +18,11 @@ use super::grants::{Forbidden, MASKED_IN_HOME};
 /// Linux `O_NOFOLLOW` and `O_DIRECTORY` (x86_64 and aarch64 alike).
 const O_NOFOLLOW: i32 = 0o400000;
 const O_DIRECTORY: i32 = 0o200000;
-/// The largest file a worker's file tool reads whole.
-const MAX_READ: u64 = 16 * 1024 * 1024;
+const O_NONBLOCK: i32 = 0o4000;
+/// The largest file a worker's file tool reads whole; a larger one is refused, never cut.
+pub const MAX_READ: u64 = 16 * 1024 * 1024;
+/// Where a worker's read never goes: the kernel's own files and the devices.
+const SPECIAL: [&str; 3] = ["/proc", "/sys", "/dev"];
 
 /// Where an open file or folder is reached without its name: the magic link of this process.
 pub fn fd_path(f: &File) -> PathBuf {
@@ -93,13 +97,18 @@ fn check_file(f: &File, shown: &Path) -> Result<(), String> {
 pub fn read_in(root: &Path, rel: &Path) -> Result<Option<String>, String> {
     let (dir, name) = parent_of(root, rel)?;
     let shown = root.join(rel);
-    let mut f = match OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(fd_path(&dir).join(&name)) {
+    let mut f = match OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(fd_path(&dir).join(&name)) {
         Ok(f) => f,
         Err(e) if e.raw_os_error() == Some(2) => return Ok(None),
+        Err(e) if e.raw_os_error() == Some(6) => return Err(format!("{} is not a regular file", shown.display())),
         Err(e) if e.raw_os_error() == Some(40) => return Err(format!("{} is a symlink: a worker never writes through one", shown.display())),
         Err(e) => return Err(format!("{}: {e}", shown.display())),
     };
     check_file(&f, &shown)?;
+    let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if size > MAX_READ {
+        return Err(format!("{} is larger than {} MiB ({size} bytes): a worker's file tools do not cut it, so it is not changed", shown.display(), MAX_READ / 1024 / 1024));
+    }
     let mut text = String::new();
     Read::by_ref(&mut f).take(MAX_READ).read_to_string(&mut text).map_err(|e| format!("{}: {e}", shown.display()))?;
     Ok(Some(text))
@@ -115,7 +124,7 @@ pub fn write_in(root: &Path, rel: &Path, content: &str, create_new: bool) -> Res
 /// The write of `write_in` into the folder `dir` that is open already (`shown` names the file in a refusal).
 fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new: bool) -> Result<(), String> {
     let mut opts = OpenOptions::new();
-    opts.write(true).custom_flags(O_NOFOLLOW).mode(0o644);
+    opts.write(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).mode(0o644);
     if create_new {
         opts.create_new(true);
     } else {
@@ -124,6 +133,7 @@ fn write_at(dir: &File, name: &OsString, shown: &Path, content: &str, create_new
     let mut f = opts.open(fd_path(dir).join(name)).map_err(|e| match e.raw_os_error() {
         Some(40) => format!("{} is a symlink: a worker never writes through one", shown.display()),
         Some(17) => format!("{} already exists (mode create)", shown.display()),
+        Some(6) => format!("{} is not a regular file", shown.display()),
         _ => format!("{}: {e}", shown.display()),
     })?;
     check_file(&f, shown)?;
@@ -145,13 +155,24 @@ pub fn denied(real: &Path, f: &Forbidden, holding: bool) -> Option<String> {
 /// Open `path` for reading as a worker: what was opened is checked by its real path, so a symlink or a swap cannot lead it to a
 /// denied file unseen. A folder is opened as a folder.
 pub fn open_read(path: &Path, f: &Forbidden, holding: bool) -> Result<(File, PathBuf), String> {
-    let file = File::open(path).map_err(|e| match e.kind() {
+    let special = |p: &Path| SPECIAL.iter().any(|s| p.starts_with(s));
+    if special(path) {
+        return Err(format!("{}: refused, a worker never reads the kernel's files or the devices (/proc, /sys, /dev)", path.display()));
+    }
+    let file = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => format!("{}: not found", path.display()),
         _ => format!("{}: {e}", path.display()),
     })?;
     let real = real_of(&file)?;
+    if special(&real) {
+        return Err(format!("{}: refused, a worker never reads the kernel's files or the devices (/proc, /sys, /dev)", real.display()));
+    }
     if let Some(why) = denied(&real, f, holding) {
         return Err(why);
+    }
+    let meta = file.metadata().map_err(|e| format!("{}: {e}", real.display()))?;
+    if !meta.is_file() && !meta.is_dir() {
+        return Err(format!("{} is not a regular file", real.display()));
     }
     Ok((file, real))
 }

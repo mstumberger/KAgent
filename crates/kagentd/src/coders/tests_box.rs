@@ -36,6 +36,8 @@ async fn a_coders_files_only_box() {
     }
     std::fs::write(home.join(".ssh/id_ed25519"), "SECRET-KEY").unwrap();
     std::fs::write(r.project.join("keep.txt"), "kept").unwrap();
+    std::fs::write(home.join(".Xauthority"), "SECRET-XAUTH").unwrap();
+    std::fs::write(own.join("settings.json"), "{\"hooks\": {}}").unwrap();
     // The fake tool lives in its own folder (the box binds it writable), and writes what it saw there.
     let out = own.join("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -47,6 +49,10 @@ async fn a_coders_files_only_box() {
          echo pwned > {x}/x.txt 2>/dev/null && echo yes > $O/outside || echo no > $O/outside\n\
          touch /etc/kagent-box-test 2>/dev/null && echo yes > $O/system || echo no > $O/system\n\
          echo $$ > $O/pid\n\
+         cat {h}/.Xauthority > $O/xauth 2>/dev/null || echo hidden > $O/xauth\n\
+         echo '{{\"hooks\":1}}' > {h}/.claude/settings.json 2>/dev/null && echo yes > $O/settings || echo no > $O/settings\n\
+         ls -A /run | tr '\\n' , > $O/run\n\
+         (unshare -U true) 2>/dev/null && echo yes > $O/userns || echo no > $O/userns\n\
          echo '{{\"k\":\"final\",\"ok\":true,\"text\":\"done\"}}'\n",
         o = out.display(), p = r.project.display(), h = home.display(), x = r.dir.path().join("outside").display()
     );
@@ -68,6 +74,12 @@ async fn a_coders_files_only_box() {
     assert_eq!(read("system"), "no");
     assert!(read("pid").parse::<u32>().unwrap() < 100, "its own process ids: {}", read("pid"));
     assert!(missing.lock().unwrap().is_empty());
+    assert_eq!(read("xauth"), "hidden", "the X authority file is hidden");
+    assert_eq!(read("settings"), "no", "the file of the tool's own folder that holds commands (hooks) is read-only");
+    assert_eq!(std::fs::read_to_string(own.join("settings.json")).unwrap(), "{\"hooks\": {}}");
+    let run = read("run");
+    assert!(!run.contains("docker") && !run.contains("dbus") && !run.contains("user"), "/run holds only what name resolution needs: {run}");
+    assert_eq!(read("userns"), "no", "no new user namespace in the box");
 }
 
 #[tokio::test]

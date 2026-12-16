@@ -160,3 +160,34 @@ async fn no_sandbox_refuses_the_command() {
     assert!(!root.join("RAN").exists(), "the command never ran unsandboxed");
     assert_eq!(told.lock().unwrap().len(), 1, "the engine is told");
 }
+
+#[tokio::test]
+async fn in_the_project_itself_other_runs_folders_are_not_writable() {
+    let Some(r) = rig("worker-other-runs").await else { return };
+    let mut wbox = worker_box(&r, false);
+    wbox.root = r.project.clone();
+    let before = std::fs::read_to_string(r.wt.join(".git")).unwrap();
+    let t = shell_in(&wbox, "printf 'gitdir: /tmp/elsewhere\\n' > .kagent/worktrees/r-t1/.git 2>/dev/null && echo GITFILE_WRITTEN || echo GITFILE_DENIED; mkdir .kagent/worktrees/planted 2>/dev/null && echo PLANTED || echo PLANT_DENIED; echo mine > own.txt && echo TASK_OK", CancellationToken::new()).await.content;
+    assert!(t.contains("GITFILE_DENIED") && t.contains("PLANT_DENIED") && t.contains("TASK_OK"), "{t}");
+    assert_eq!(std::fs::read_to_string(r.wt.join(".git")).unwrap(), before, "another run's worktree still points at its own git folder");
+    assert!(!r.project.join(".kagent/worktrees/planted").exists());
+}
+
+#[tokio::test]
+async fn kagents_git_refuses_a_worktree_whose_git_folder_is_not_the_one_it_made() {
+    let Some(r) = rig("worker-gitdir").await else { return };
+    let wt = r.wt.to_string_lossy().to_string();
+    std::fs::write(r.wt.join("a.txt"), "1").unwrap();
+    assert!(kagent_core::workflow::worktree::commit_round(&wt, "run_0000000a", 1, 1).unwrap().is_some(), "the worktree KAgent made is used");
+    // A git folder of the worker's own, with a config that runs a program: KAgent's git never starts in it.
+    let fake = r.project.join("fake-gitdir");
+    let real = std::fs::read_to_string(r.wt.join(".git")).unwrap();
+    let real_dir = real.trim().strip_prefix("gitdir: ").unwrap().to_string();
+    std::process::Command::new("cp").arg("-r").arg(&real_dir).arg(&fake).status().unwrap();
+    std::fs::write(fake.join("config"), "[core]\n\tfsmonitor = touch /tmp/kagent-fsmonitor-ran\n").unwrap();
+    std::fs::write(r.wt.join(".git"), format!("gitdir: {}\n", fake.display())).unwrap();
+    std::fs::write(r.wt.join("a.txt"), "2").unwrap();
+    let why = kagent_core::workflow::worktree::commit_round(&wt, "run_0000000a", 1, 2).unwrap_err();
+    assert!(why.contains("not the one KAgent made"), "{why}");
+    assert!(!Path::new("/tmp/kagent-fsmonitor-ran").exists());
+}

@@ -121,3 +121,67 @@ async fn a_workers_search_runs_on_the_folder_it_checked_and_names_it_by_its_path
     assert!(out.content.contains(&format!("{}/src/lib.rs:1:fn a() {{}}", s(&r.root))), "the task folder by default, rows by the real path: {}", out.content);
     assert!(!out.content.contains("/proc/"), "{}", out.content);
 }
+
+/// Run `tool` on a FIFO in the task's folder on a runtime thread of its own; a call that blocks is released by opening the FIFO's other
+/// end, so a failing test ends instead of hanging.
+async fn on_a_fifo(r: &Rig, tool: &str, input: Value, fifo: &Path) -> Option<ToolOutput> {
+    let (journal, wbox, input, tool) = (r.journal.clone(), r.wbox.clone(), input.clone(), tool.to_string());
+    let task = tokio::spawn(async move {
+        let mut c = ToolContext::standalone(Duration::from_secs(20), 64_000);
+        c.session_id = "worker".into();
+        c.services = Some(Arc::new(ToolServices::new(journal, Arc::new(PrivClient::with_path("/nonexistent/kagent-priv")))));
+        let reg = builtin_registry();
+        let t = reg.get(&tool).unwrap();
+        CURRENT.scope(Some(wbox), t.call(input, c)).await.unwrap()
+    });
+    match tokio::time::timeout(Duration::from_secs(5), task).await {
+        Ok(out) => Some(out.unwrap()),
+        Err(_) => {
+            // Release the blocked open: the other end of the FIFO, both ways.
+            let _ = std::fs::OpenOptions::new().read(true).write(true).open(fifo);
+            None
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_fifo_in_the_folder_blocks_no_thread_of_the_daemon() {
+    let r = rig();
+    let fifo = r.root.join("pipe");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    for (tool, input) in [
+        ("read_file", json!({"path": "pipe"})),
+        ("write_file", json!({"path": "pipe", "content": "x"})),
+        ("edit_file", json!({"path": "pipe", "old": "a", "new": "b"})),
+        ("write_file", json!({"path": "pipe", "content": "x", "mode": "append"})),
+    ] {
+        let out = on_a_fifo(&r, tool, input.clone(), &fifo).await.unwrap_or_else(|| panic!("{tool} {input} blocked on a FIFO"));
+        assert!(out.is_error && out.content.contains("not a regular file"), "{tool} {input}: {}", out.content);
+    }
+}
+
+#[tokio::test]
+async fn a_file_over_the_limit_is_refused_not_cut() {
+    let r = rig();
+    let big = "a".repeat(17 * 1024 * 1024);
+    std::fs::write(r.root.join("big.txt"), &big).unwrap();
+    for (tool, input) in [
+        ("write_file", json!({"path": "big.txt", "content": "b", "mode": "append"})),
+        ("edit_file", json!({"path": "big.txt", "old": "aaaa", "new": "b"})),
+    ] {
+        let out = r.call(tool, input.clone()).await;
+        assert!(out.is_error && out.content.contains("larger than"), "{tool}: {}", out.content);
+    }
+    assert_eq!(std::fs::metadata(r.root.join("big.txt")).unwrap().len(), big.len() as u64, "nothing was cut");
+}
+
+#[tokio::test]
+async fn a_worker_reads_nothing_under_proc_sys_or_dev() {
+    let r = rig();
+    for path in ["/proc/self/environ", "/proc/1/cmdline", "/sys/class/net", "/dev/null"] {
+        for tool in ["read_file", "list_dir"] {
+            let out = r.call(tool, json!({"path": path})).await;
+            assert!(out.is_error && out.content.contains("never reads"), "{tool} {path}: {}", out.content);
+        }
+    }
+}

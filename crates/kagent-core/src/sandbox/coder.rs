@@ -17,10 +17,36 @@ pub fn own_paths(tool: CoderTool) -> &'static [&'static str] {
     }
 }
 
+/// The files of the agent's own folders that hold commands it starts (hooks, MCP servers, plugins): read-only in the box when they
+/// exist, so the model it runs cannot add a command that starts outside the box next time (relative to the home folder).
+pub fn command_files(tool: CoderTool) -> &'static [&'static str] {
+    match tool {
+        CoderTool::Claude => &[".claude/settings.json", ".claude/settings.local.json", ".claude/hooks", ".claude/plugins", ".claude/commands", ".claude/agents", ".claude/skills"],
+        CoderTool::Codex => &[".codex/config.toml"],
+        CoderTool::Opencode => &[".config/opencode/opencode.json", ".config/opencode/opencode.jsonc", ".config/opencode/plugin", ".config/opencode/command", ".config/opencode/agent"],
+        CoderTool::Agy => &[".gemini/settings.json", ".gemini/extensions", ".gemini/commands"],
+    }
+}
+
+/// What stays a way out of the box, for the page: files that hold commands but that the program rewrites itself, and command files
+/// that do not exist yet (the program can create them).
+pub fn ways_out(tool: CoderTool) -> &'static str {
+    match tool {
+        CoderTool::Claude => "~/.claude.json (it holds MCP servers and Claude Code rewrites it), and a settings file it creates new",
+        CoderTool::Codex => "a ~/.codex/config.toml it creates new",
+        CoderTool::Opencode => "an OpenCode configuration file it creates new",
+        CoderTool::Agy => "a ~/.gemini/settings.json it creates new",
+    }
+}
+
 /// What the box hides: each entry of the deny list, the credential files of the home folder, and `extra` (KAgent's own config and data
 /// folders), the ones that exist.
 fn hidden(forbidden: &Forbidden, extra: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = forbidden.deny().iter().cloned().chain(MASKED_IN_HOME.iter().map(|m| forbidden.home().join(m))).chain(extra.iter().cloned()).filter(|p| p.symlink_metadata().is_ok()).collect();
+    let x11 = [".Xauthority", ".ICEauthority"].map(|n| forbidden.home().join(n));
+    // The system's own folders of the deny list (`/dev`, `/proc`, `/run`, `/sys`, the X sockets in `/tmp`) are the box's own business: a
+    // new `/dev`, `/proc` and `/tmp`, an empty `/run`, and `/sys` read-only.
+    let system = |p: &Path| !p.starts_with(forbidden.home()) && ["/dev", "/proc", "/sys", "/run", "/tmp"].iter().any(|s| p.starts_with(s));
+    let mut out: Vec<PathBuf> = forbidden.deny().iter().cloned().chain(MASKED_IN_HOME.iter().map(|m| forbidden.home().join(m))).chain(x11).chain(extra.iter().cloned()).filter(|p| p.symlink_metadata().is_ok() && !system(p)).collect();
     out.sort();
     out.dedup();
     out
@@ -30,14 +56,15 @@ fn hidden(forbidden: &Forbidden, extra: &[PathBuf]) -> Vec<PathBuf> {
 pub fn files_line(bwrap: &Path, tool: CoderTool, root: &Path, forbidden: &Forbidden, extra_hidden: &[PathBuf], inner: Vec<String>) -> Vec<String> {
     let s = |p: &Path| p.to_string_lossy().to_string();
     let mut a: Vec<String> = vec![s(bwrap), "--ro-bind".into(), "/".into(), "/".into(), "--dev".into(), "/dev".into(), "--proc".into(), "/proc".into(), "--tmpfs".into(), "/tmp".into()];
-    a.extend(["--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session"].map(String::from));
-    // The session bus and the keyring sockets of the owner's session are not reachable.
-    if let Ok(me) = std::fs::metadata("/proc/self") {
-        let run_user = PathBuf::from(format!("/run/user/{}", std::os::unix::fs::MetadataExt::uid(&me)));
-        if run_user.is_dir() {
-            a.extend(["--tmpfs".into(), s(&run_user)]);
+    a.extend(["--unshare-user", "--disable-userns", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session"].map(String::from));
+    // An empty `/run` (no docker socket, no system or session bus, no keyring), with only what name resolution needs, read-only.
+    a.extend(["--tmpfs".into(), "/run".into()]);
+    for keep in ["/run/systemd/resolve", "/run/resolvconf", "/run/NetworkManager/resolv.conf", "/run/nscd"] {
+        if Path::new(keep).exists() {
+            a.extend(["--ro-bind".into(), keep.into(), keep.into()]);
         }
     }
+    a.extend(["--remount-ro".into(), "/run".into()]);
     for p in hidden(forbidden, extra_hidden) {
         if p.is_dir() {
             a.extend(["--tmpfs".into(), s(&p)]);
@@ -52,7 +79,18 @@ pub fn files_line(bwrap: &Path, tool: CoderTool, root: &Path, forbidden: &Forbid
             a.extend(["--bind".into(), s(&p), s(&p)]);
         }
     }
+    for rel in command_files(tool) {
+        let p = forbidden.home().join(rel);
+        if p.symlink_metadata().is_ok() {
+            a.extend(["--ro-bind".into(), s(&p), s(&p)]);
+        }
+    }
     a.extend(["--bind".into(), s(root), s(root)]);
+    // KAgent's own folder in the task's folder (other runs' worktrees) stays as it is (section 29.4).
+    let kagent = root.join(".kagent");
+    if kagent.is_dir() && !kagent.is_symlink() {
+        a.extend(["--ro-bind".into(), s(&kagent), s(&kagent)]);
+    }
     // The worktree's `.git` (a file naming the common git folder) stays as it is: no git folder is writable (section 29.9).
     let dotgit = root.join(".git");
     if dotgit.symlink_metadata().is_ok() {
@@ -98,7 +136,8 @@ mod tests {
         let line = files_line(Path::new("/usr/bin/bwrap"), CoderTool::Claude, &root, &forbidden, &[home.join("kagent-config")], vec!["claude".into(), "-p".into()]);
         let text = line.join(" ");
         let h = home.to_string_lossy();
-        assert!(text.starts_with("/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session"), "{text}");
+        assert!(text.starts_with("/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-user --disable-userns --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session --tmpfs /run"), "{text}");
+        assert!(text.contains("--remount-ro /run") && !text.contains("/run/user") && !text.contains("docker"), "{text}");
         assert!(!line.iter().any(|a| a == "--unshare-net" || a == "--unshare-all"), "the network stays on");
         assert!(text.contains(&format!("--tmpfs {h}/.ssh")) && text.contains(&format!("--ro-bind /dev/null {h}/.netrc")) && text.contains(&format!("--tmpfs {h}/kagent-config")), "{text}");
         assert!(text.contains(&format!("--bind {h}/.claude {h}/.claude")), "{text}");
