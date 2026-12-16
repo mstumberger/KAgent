@@ -38,11 +38,20 @@ pub fn unscoped() -> bool {
     UNSCOPED.try_with(|u| *u).unwrap_or(false)
 }
 
+/// The folders whose rule restricts anything now, or why the rules cannot be read (routes.md section 12.12).
+pub type RuledSource = Arc<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>;
+
 /// The gate and the scope of each session's last turn.
 #[derive(Default)]
 pub struct ContentRules {
     gate: OnceLock<Arc<dyn ContentGate>>,
     scopes: Mutex<VecDeque<(String, TurnScope)>>,
+    /// The ruled folders, for content whose project cannot be told (KAgent's own data, routes.md section 12.12.4).
+    ruled: OnceLock<RuledSource>,
+    /// The folder of the sessions (`<id>.meta.json`): a change or a file of a session is decided by its project.
+    sessions: OnceLock<PathBuf>,
+    /// KAgent's `(<config>, <data>)`: what the file tools read there is decided by `doors::data`.
+    dirs: OnceLock<(PathBuf, PathBuf)>,
 }
 
 impl ContentRules {
@@ -95,6 +104,68 @@ impl ContentRules {
     /// `may_receive` for a tool call of `session_id`.
     pub fn may_receive_in(&self, session_id: &str, project: Option<&str>) -> bool {
         self.may_receive(self.scope_for_call(session_id).as_ref(), project)
+    }
+
+    pub fn set_ruled(&self, source: RuledSource) {
+        let _ = self.ruled.set(source);
+    }
+
+    pub fn set_sessions(&self, dir: PathBuf) {
+        let _ = self.sessions.set(dir);
+    }
+
+    /// KAgent's folders; the sessions are `<data>/sessions`.
+    pub fn set_dirs(&self, config: PathBuf, data: PathBuf) {
+        self.set_sessions(data.join("sessions"));
+        let _ = self.dirs.set((config, data));
+    }
+
+    pub fn dirs(&self) -> Option<&(PathBuf, PathBuf)> {
+        self.dirs.get()
+    }
+
+    /// Content whose project cannot be told (routes.md section 12.12.4): given only when every ruled project's rule would give its
+    /// content to `scope`. No rules restrict: yes. The ruled folders unknown or unreadable: no.
+    pub fn may_receive_all(&self, scope: Option<&TurnScope>) -> bool {
+        let Some(ruled) = self.ruled.get() else { return false };
+        match ruled() {
+            Ok(folders) => folders.iter().all(|f| self.may_receive(scope, Some(f))),
+            Err(_) => false,
+        }
+    }
+
+    /// The project of session `id` (a subagent's: its parent's when it has none of its own); `Err` when it cannot be told.
+    pub fn project_of_session(&self, id: &str) -> Result<Option<String>, ()> {
+        let dir = self.sessions.get().ok_or(())?;
+        let meta = |id: &str| -> Result<serde_json::Value, ()> {
+            let name: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+            if name.is_empty() {
+                return Err(());
+            }
+            let bytes = std::fs::read(dir.join(format!("{name}.meta.json"))).map_err(|_| ())?;
+            serde_json::from_slice(&bytes).map_err(|_| ())
+        };
+        let m = meta(id)?;
+        let own = |m: &serde_json::Value| m.get("project").and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty()).map(str::to_string);
+        if let Some(p) = own(&m) {
+            return Ok(Some(p));
+        }
+        match m.get("parent").and_then(serde_json::Value::as_str) {
+            Some(parent) if parent != id => Ok(meta(parent).ok().as_ref().and_then(own)),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the content of session `source` may go to a tool call of `session_id` (its own session always).
+    pub fn may_receive_session_in(&self, session_id: &str, source: &str) -> bool {
+        if source == session_id {
+            return true;
+        }
+        let scope = self.scope_for_call(session_id);
+        match self.project_of_session(source) {
+            Ok(project) => self.may_receive(scope.as_ref(), project.as_deref()),
+            Err(()) => self.may_receive_all(scope.as_ref()),
+        }
     }
 }
 
@@ -161,6 +232,38 @@ mod tests {
         assert!(rules.may_receive(Some(&remote), Some("/w/beta")), "a project without a rule");
         assert!(!rules.may_receive(Some(&scope(None, &["local::m"])), Some("/w/broken")), "rules that cannot be read");
         assert!(!rules.may_receive(None, Some("/w/acme")) && rules.may_receive(None, Some("/w/beta")), "no scope: only a restricting project is withheld");
+    }
+
+    #[test]
+    fn content_whose_project_is_told_by_its_session_or_cannot_be_told() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.meta.json"), r#"{"id":"a","project":"/w/acme"}"#).unwrap();
+        std::fs::write(dir.path().join("kid.meta.json"), r#"{"id":"kid","parent":"a"}"#).unwrap();
+        std::fs::write(dir.path().join("b.meta.json"), r#"{"id":"b"}"#).unwrap();
+        let rules = ContentRules::default();
+        rules.set_gate(Arc::new(Gate));
+        assert!(rules.project_of_session("a").is_err(), "no sessions folder installed: cannot be told");
+        assert!(!rules.may_receive_all(None), "no ruled folders installed: fail closed");
+        rules.set_sessions(dir.path().to_path_buf());
+        assert_eq!(rules.project_of_session("a"), Ok(Some("/w/acme".into())));
+        assert_eq!(rules.project_of_session("kid"), Ok(Some("/w/acme".into())), "a subagent carries its parent's folder");
+        assert_eq!(rules.project_of_session("b"), Ok(None));
+        assert!(rules.project_of_session("../a").is_ok(), "an id is only its letters, digits and dashes");
+        assert!(rules.project_of_session("gone").is_err());
+        rules.set_ruled(Arc::new(|| Ok(vec!["/w/acme".to_string()])));
+        rules.set_scope("c", scope(None, &["remote::m"]));
+        assert!(!rules.may_receive_session_in("c", "a") && !rules.may_receive_session_in("c", "kid"));
+        assert!(rules.may_receive_session_in("c", "b") && rules.may_receive_session_in("c", "c"));
+        assert!(!rules.may_receive_session_in("c", "gone"), "a session that cannot be told: only where every ruled project allows");
+        assert!(!rules.may_receive_all(Some(&scope(None, &["remote::m"]))) && rules.may_receive_all(Some(&scope(None, &["local::m"]))));
+        let broken = ContentRules::default();
+        broken.set_gate(Arc::new(Gate));
+        broken.set_ruled(Arc::new(|| Err("the settings file is broken".into())));
+        assert!(!broken.may_receive_all(Some(&scope(None, &["local::m"]))), "rules that cannot be read");
+        let none = ContentRules::default();
+        none.set_gate(Arc::new(Gate));
+        none.set_ruled(Arc::new(|| Ok(Vec::new())));
+        assert!(none.may_receive_all(None), "no project has a rule: as before");
     }
 
     #[tokio::test]

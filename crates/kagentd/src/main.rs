@@ -496,6 +496,10 @@ async fn run() -> anyhow::Result<()> {
     route_book.install();
     // A provider rule per project (routes.md section 12): the providers refuse a request of a project its rule does not allow.
     project_rules::install(&providers, settings_arc.clone());
+    // What a call may receive of a project at the doors of routes.md section 12.12: the ruled folders, the sessions' projects, and
+    // the tools (time, list_changes, the file tools) reach the decision through the tool services.
+    project_rules::install_content(&content_rules, settings_arc.clone(), paths.config.clone(), paths.data.clone());
+    *services.content.write().unwrap() = Some(content_rules.clone());
     route_book.set_gate(usage.clone());
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());

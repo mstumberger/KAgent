@@ -1,7 +1,7 @@
 //! `time {action}` (time-tracker.md section 8): the owner asks the Brain about his own time. Read-only, and totals only: per project and
 //! per ticket, never a window title. It asks first when the Brain is a cloud model, because the totals would go to that provider.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
@@ -9,6 +9,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use kagent_core::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
+use super::withhold::{Withhold, WITHHELD};
 use super::Tracker;
 
 pub type TimeCell = Arc<OnceLock<Arc<Tracker>>>;
@@ -55,8 +56,9 @@ struct Totals {
 }
 
 impl Totals {
-    /// The totals of the blocks as `Tracker::day_blocks` gives them; nothing of their activities is read.
-    fn add(&mut self, blocks: &[Value]) {
+    /// The totals of the blocks as `Tracker::day_blocks` gives them; nothing of their activities is read. A withheld block, and a key in
+    /// `hidden`, count under `WITHHELD` (routes.md section 12.12.6).
+    fn add(&mut self, blocks: &[Value], w: &Withhold, hidden: &BTreeSet<String>) {
         for b in blocks {
             let secs = b["seconds"].as_i64().unwrap_or(0);
             match b["kind"].as_str() {
@@ -65,8 +67,10 @@ impl Totals {
                 _ if b["notWork"] == true => self.not_work += secs,
                 _ => {
                     self.work += secs;
-                    *self.projects.entry(b["project"].as_str().filter(|p| !p.is_empty()).unwrap_or("(no project)").to_string()).or_default() += secs;
-                    *self.tickets.entry(b["ticket"].as_str().unwrap_or("(no ticket)").to_string()).or_default() += secs;
+                    let project = if w.block_hidden(b) { WITHHELD } else { b["project"].as_str().filter(|p| !p.is_empty()).unwrap_or("(no project)") };
+                    *self.projects.entry(project.to_string()).or_default() += secs;
+                    let ticket = b["ticket"].as_str().map(|k| if hidden.contains(k) { WITHHELD } else { k }).unwrap_or("(no ticket)");
+                    *self.tickets.entry(ticket.to_string()).or_default() += secs;
                 }
             }
         }
@@ -87,13 +91,14 @@ impl Totals {
     }
 }
 
-/// The text for `action` on `date` (none: today): what the tool answers. Errors say what to give.
-pub fn describe(t: &Tracker, action: &str, date: Option<&str>) -> Result<String, String> {
+/// The text for `action` on `date` (none: today) for a call that may not receive every project (routes.md section 12.12.6): what the
+/// tool answers. Errors say what to give.
+pub fn describe_for(t: &Tracker, action: &str, date: Option<&str>, w: &Withhold) -> Result<String, String> {
     if !t.config().enabled {
         return Ok("The time tracker is off: nothing is recorded, so there is no time to read. The owner switches it on in Settings -> Time tracker.".into());
     }
     if action == "evidence" {
-        return t.evidence_view(date).map(|v| super::evidence::text::describe(&v));
+        return t.evidence_view(date).map(|v| super::evidence::text::describe(&withheld_evidence(v, w)));
     }
     let first = match (action, date) {
         ("today", _) => None,
@@ -103,24 +108,31 @@ pub fn describe(t: &Tracker, action: &str, date: Option<&str>) -> Result<String,
     let (text, ..) = super::day_bounds(first)?;
     if action != "week" {
         let (_, from, to) = super::day_bounds(Some(&text))?;
+        let blocks = t.day_blocks(from, to)?;
         let mut totals = Totals::default();
-        totals.add(&t.day_blocks(from, to)?);
+        totals.add(&blocks, w, &w.keys(&blocks));
         let mut out = vec![format!("Tracked time on {text}:")];
         out.extend(totals.lines());
         return Ok(out.join("\n"));
     }
     let day = NaiveDate::parse_from_str(&text, "%Y-%m-%d").map_err(|e| e.to_string())?;
     let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
-    let (mut all, mut out) = (Totals::default(), Vec::new());
+    let mut days = Vec::new();
     for i in 0..7 {
         let d = (monday + Duration::days(i)).format("%Y-%m-%d").to_string();
         let (_, from, to) = super::day_bounds(Some(&d))?;
+        days.push((d, t.day_blocks(from, to)?));
+    }
+    // A key withheld on one day of the week is withheld on every day of it.
+    let hidden: BTreeSet<String> = days.iter().flat_map(|(_, b)| w.keys(b)).collect();
+    let (mut all, mut out) = (Totals::default(), Vec::new());
+    for (d, blocks) in &days {
         let mut one = Totals::default();
-        one.add(&t.day_blocks(from, to)?);
+        one.add(blocks, w, &hidden);
         if one.work + one.outside + one.excluded + one.not_work > 0 {
             out.push(format!("{d}: work {}, outside work {}.", dur(one.work), dur(one.outside)));
         }
-        all.add(&t.day_blocks(from, to)?);
+        all.add(blocks, w, &hidden);
     }
     let mut lines = vec![format!("Tracked time, the week of {}:", monday.format("%Y-%m-%d"))];
     lines.extend(out);
@@ -128,20 +140,36 @@ pub fn describe(t: &Tracker, action: &str, date: Option<&str>) -> Result<String,
     Ok(lines.join("\n"))
 }
 
+/// The evidence of a day with each withheld block's items, project and ticket taken out, and the items not in a block only when every
+/// ruled project allows the call.
+fn withheld_evidence(mut view: Value, w: &Withhold) -> Value {
+    if let Some(blocks) = view["blocks"].as_array_mut() {
+        for b in blocks.iter_mut().filter(|b| w.block_hidden(b)) {
+            *b = json!({"start": b["start"], "end": b["end"], "project": WITHHELD, "ticket": Value::Null, "items": [{"start": b["start"], "kind": "withheld", "title": WITHHELD}]});
+        }
+    }
+    if !w.unplaced_ok() && view["unplaced"].as_array().is_some_and(|u| !u.is_empty()) {
+        view["unplaced"] = json!([{"start": 0, "kind": "withheld", "title": WITHHELD}]);
+    }
+    view
+}
+
 impl TimeTool {
     /// The text of an action: the totals, and for a day the planned rows and Jira, for a month the days (section 12.6).
-    async fn answer(&self, t: &Tracker, action: &str, date: Option<&str>) -> Result<String, String> {
+    async fn answer(&self, t: &Tracker, action: &str, date: Option<&str>, w: &Withhold) -> Result<String, String> {
         use super::worklog::text::{day_lines, month_lines};
         if action == "month" {
             if !t.config().enabled {
-                return describe(t, "today", None);
+                return describe_for(t, "today", None, w);
             }
             return Ok(month_lines(t, date).await?.join("\n"));
         }
-        let mut text = describe(t, action, date)?;
+        let mut text = describe_for(t, action, date, w)?;
         if matches!(action, "today" | "day") && t.config().enabled {
+            let (_, from, to) = super::day_bounds(date)?;
+            let hidden = w.keys(&t.day_blocks(from, to)?);
             text.push('\n');
-            text.push_str(&day_lines(t, date).await?.join("\n"));
+            text.push_str(&day_lines(t, date, &hidden).await?.join("\n"));
         }
         Ok(text)
     }
@@ -167,14 +195,15 @@ impl Tool for TimeTool {
         a
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let Some(t) = self.cell.get() else { return Ok(ToolOutput::error("the time tracker is not running")) };
+        let w = Withhold::of(ctx.content_rules(), &ctx.session_id);
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         if !["today", "day", "week", "month", "evidence"].contains(&action) {
             return Ok(ToolOutput::error("action: today, day, week, month or evidence"));
         }
         let date = input.get("date").and_then(Value::as_str);
-        Ok(match self.answer(t, action, date).await {
+        Ok(match self.answer(t, action, date, &w).await {
             Ok(text) => ToolOutput::ok(text),
             Err(why) => ToolOutput::not_done(&why, "give date as YYYY-MM-DD"),
         })
