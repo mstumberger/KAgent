@@ -6517,3 +6517,18 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - Not verified: a real `claude` or `codex` resume (both from documentation; Codex reading `-` from stdin after `resume <id>` and the order of
   `--json` before it), the flags of Konsole, GNOME Terminal and xterm on this machine, real session files of either tool (fixtures from
   documentation, not recorded), the hashed name of a folder over 200 characters.
+
+### 2026-12-16 - S37 review: a resume asks in every mode, as a copy, checked again before the start (`specs/coders.md` section 7.3; security work)
+- The card of `coder_run {resume}` is made from the lookup before it (`prime_with`, off the async threads); `assess` walks nothing,
+  and without a lookup it says `folder unknown` with a high risk. The folder judged is the one the run really goes to.
+- A conversation KAgent did not start, or one that does not resolve, asks in every mode, `full` included, and no stored rule answers
+  it (`CallAssessment.full_asks`). The owner's decision (2026-12-16): its card is a plain one, a spoken "sure" allows it; no click-only,
+  no strong word.
+- Claude Code continues such a conversation as a copy (`--fork-session`); Codex gets `-C <folder>` before `resume`, a rollout with
+  extra `writable_roots` is refused, and a `codex` process in the folder makes its conversations `in use`. "In use" compares
+  canonical paths; a `/proc` scan cut by its deadline counts everything as in use.
+- Opens are `O_NONBLOCK` with a regular-file check on the handle (the Copilot importer too); the deadline is checked while the folders
+  are listed. Titles, folders and read text show hidden characters as `U+XXXX`. A file whose inner id is not its name is skipped.
+- The runner checks again before the start: not in use, the file unchanged since the approval, the same folder (device and inode).
+  Only what a run made enters `made.jsonl`. A resume passes today's model and books no cost (`cost unknown`).
+- Not verified: `--fork-session` and `--model default` with a real Claude Code, Codex's `writable_roots` field, `-C` before `resume`.

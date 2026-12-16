@@ -512,7 +512,11 @@ one is not a session (skipped with the reason "not a session id"). So every id t
 
 **Bounds** (each file and the whole walk): the newest 2000 files of each tool by modification time; of each file its first and its
 last 256 KiB, read line by line through a reader that never holds a line over 1 MiB (a longer line is skipped whole); a file is
-opened without following a link (a link is skipped with its reason); the whole walk stops after 3 seconds and says that it was cut.
+opened without following a link (a link is skipped with its reason) and without waiting (`O_NONBLOCK`; what the open handle is, is
+checked on the handle: only a regular file is read, so a FIFO never blocks the walk); the whole walk, the listing of the folders and
+the scan of `/proc` included, stops after 3 seconds and says that it was cut (a `/proc` scan that was cut counts every conversation
+as in use). A file whose own id differs from its name (Codex's `session_meta.id`, Claude Code's `sessionId` of its newest line) is
+skipped as not readable and is never resumed.
 Nothing is ever held whole in memory and nothing is written. A record is kept in a cache keyed by path, size and modification time;
 a file that cannot be read is skipped with its reason and keeps no stale record; a failed read is never a deletion of anything.
 
@@ -524,7 +528,7 @@ did: the child session whose `coder.sessionId` or `coder.resume` is this id) and
 | state | when |
 |---|---|
 | `running` | a run of KAgent that waits or runs uses it (its `coder.sessionId` or `coder.resume`) |
-| `in use` | a process of the owner has the file open, or names the id on its command line (`/proc/<pid>/fd`, `/proc/<pid>/cmdline`), or the file was written in the last 120 seconds: a conversation going on in a terminal |
+| `in use` | a process of the owner has the file open (compared as canonical paths), or names the id on its command line (`/proc/<pid>/fd`, `/proc/<pid>/cmdline`), or the file was written in the last 120 seconds, or (Codex) a `codex` process works in its folder (`/proc/<pid>/cwd`): a conversation going on in a terminal |
 | `folder gone` | its folder does not exist any more |
 | `idle` | none of these |
 
@@ -532,7 +536,9 @@ did: the child session whose `coder.sessionId` or `coder.resume` is this id) and
 a user message that is not a slash command, a caveat (`Caveat:`), a command's output (`<command-name>`, `<local-command-`), a meta
 line (`isMeta`) or the job text of KAgent (it starts with `What the conversation` or `Your job:`). Codex: its `thread_name`, else
 the first user message that is not its environment block (`<environment_context>`, `<user_instructions>`). A run of KAgent shows
-the title of its child session. Every title goes through the redactors (7.5) and is cut to 120 characters on one line.
+the title of its child session. Every title goes through the redactors (7.5) and is cut to 120 characters on one line. In titles,
+folders and the read text every hidden character (`safety::hidden_char`: controls, bidirectional and zero-width characters) is
+written as `U+XXXX`, on the card, for a model and on the page; only the read text keeps its line breaks.
 
 ### 7.2 `coder_sessions` (read-only, group `coders`; tools.md section 25)
 
@@ -567,9 +573,30 @@ the title of its child session. Every title goes through the redactors (7.5) and
   uses this conversation`), one in use by another program (`in use: another program has this conversation open; close it first`),
   one whose folder is gone, one the calling turn may not receive (as an unknown id), a project's rule that refuses the profile in
   that folder (section 2).
-- **The approval** is that of a new run (section 4), and its card says what it resumes, where:
-  `coding agent claude-edit: <description> - resumes "<title>" (<id8>) in <folder>`. A conversation that KAgent did not start is
-  the owner's to choose: its card is `always_ask` (never covered by an allowance or a rule).
+- **The card is made from the lookup before it** (`prime_with`, after the door gate, off the async threads): `assess` walks nothing
+  and reads only what the lookup found. The card says what it resumes and where:
+  `coding agent claude-edit: <description> in <folder> - resumes "<title>" (<id8>) in <folder>`; one the lookup did not place says
+  `- resumes <id> in folder unknown` with a high risk. The folder judged is the folder the run really goes to (the conversation's,
+  whatever `project` says): one outside the projects is a destructive card, as for a new run.
+- **A conversation KAgent did not start, or one that does not resolve** (the owner's decision of 2026-12-16): it asks in every
+  mode, `full` included, and no stored rule, allowance or override answers it (`CallAssessment.full_asks`, checked right after the
+  destructive check). Its card is a plain one: no click-only, no strong word. In a voice session KAgent asks out loud with the card's
+  sentence (which conversation, which folder) and a plain "yes", "ok", "sure", "do it" (or the Slovenian words of `approve.rs`)
+  allows it; the rule that words answer only the question heard last stays as it is.
+- **A copy** (Claude Code, the facts: `--fork-session`): a conversation KAgent did not start is continued as a copy under a new id,
+  so the owner's own file never gets a second writer; the card says `continues a copy of "<title>"`. Codex has no copy in the facts:
+  any running `codex` process in the same folder makes its conversations `in use`.
+- **Codex**: `-C <checked folder>` and today's `--sandbox` stand before `resume`, so the session's old folder and roots do not come
+  back: `codex exec --json --sandbox <s> --ask-for-approval never [--model m] [flags] -C <folder> resume <id> -`. A rollout whose
+  sandbox policy recorded extra `writable_roots` (`session_meta` or `turn_context`; the field is from the source, not the facts) is
+  refused with the reason: the facts say no way to clear them.
+- **Checked again right before the start** (the runner): the conversation is not in use, its file has the length and time the owner
+  approved, its folder is the same folder (device and inode) and the run's folder; else the run fails with the reason
+  (`changed since you approved it`), and nothing starts.
+- **Model and cost**: a resume passes today's profile's model every time (Claude Code `--model default` when the profile names none;
+  Codex has no such word, so no model is passed). A resume books no cost: the tool reports the whole conversation's cost, earlier
+  runs included (the facts), so the report line says `cost unknown`.
+- **KAgent's own list** (`made.jsonl`) gets only what a run made: a new conversation or a copy; a resumed id is never written to it.
 - The child's meta has `coder.resume` = the whole id, and `coder.sessionId` is that id from the start (Claude Code keeps the id on a
   resume). The third line of a report ends with `, resume <id>` when the tool's id is known.
 - The old conversation's text is not read into the job: the tool has it. The job is the new prompt, as for a new run.
@@ -606,7 +633,11 @@ the title of its child session. Every title goes through the redactors (7.5) and
 - Whether `codex exec resume <id> -` reads the job from stdin as `codex exec -` does; whether `--json` before `resume` is accepted.
 - The name of Codex's sessions folder and the fields of `session_meta`, `session_index.jsonl` and a user message are from the
   source and this spec, not from a documentation page; the fixtures are "from documentation, not recorded".
-- No lock is documented for either tool: "in use" is KAgent's own guess from `/proc` and the file's time.
+- No lock is documented for either tool: "in use" is KAgent's own guess from `/proc` and the file's time. An interactive Claude Code
+  left open in a terminal holds no file and names no id, so it is not seen: that is why a conversation KAgent did not start is
+  continued as a copy. Codex has no copy: a `codex` process in the folder counts, one started from another folder is not seen.
+- Whether a fork's copied lines carry the new `sessionId` (the inner-id check reads the newest line); whether `--model default` is
+  accepted on a resume; whether Codex keeps a model when none is passed; the name and place of Codex's `writable_roots`.
 - The flags of the terminals are from their `--help`, not checked on this machine.
 - Tokens per conversation are not shown (the bounded read does not see all of them). The bundled `handover` skill is not built.
 
