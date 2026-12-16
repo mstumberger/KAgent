@@ -23,6 +23,8 @@ mod tests_budget;
 mod tests_conversation;
 #[cfg(test)]
 mod tests_recipe;
+#[cfg(test)]
+mod tests_rule;
 
 use std::sync::{Arc, OnceLock, RwLock};
 

@@ -129,13 +129,14 @@ impl BotRuns for DaemonAgent {
     }
 
     fn runs(&self) -> Vec<RunView> {
-        let mut runs: Vec<Run> = self.runs.engine.list(None);
+        // A run of a ruled project is followed in the window only (routes.md section 12.12.5).
+        let mut runs: Vec<Run> = self.runs.engine.list(None).into_iter().filter(|r| !self.project_withheld(Some(&r.project))).collect();
         runs.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         runs.iter().map(RunView::of).collect()
     }
 
     fn run(&self, id: &str) -> Option<RunView> {
-        self.runs.engine.get(id).map(|r| RunView::of(&r))
+        self.runs.engine.get(id).filter(|r| !self.project_withheld(Some(&r.project))).map(|r| RunView::of(&r))
     }
 
     async fn start_run(&self, workflow: &str, project: &str, goal: &str) -> Result<String, String> {

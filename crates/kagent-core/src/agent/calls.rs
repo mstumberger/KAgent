@@ -9,6 +9,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::hooks::HookRefusal;
+use super::rule_doors::DoorGate;
 use super::Agent;
 use crate::permission::{AllowRule, ApprovalDecision, ApprovalKind, ApprovalRequest, Decision, Origin, PermissionMode};
 use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
@@ -211,6 +212,20 @@ impl Agent {
             return self.finish(session_id, turn_id, &call, status, msg, started, assessment.summary, origin);
         }
 
+        // A project's rule at every door (routes.md section 12.12): decided here, at execution, whatever the model was shown.
+        let mut rule_ask: Option<String> = None;
+        let mut rule_refusal: Option<String> = None;
+        match self.door_gate(session_id, &call, turn_id == "live" || origin == Origin::Agent).await {
+            DoorGate::Pass => {}
+            DoorGate::Refuse(why) => return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin),
+            DoorGate::Ask { reason, refusal } => {
+                // The owner's own click, once: never by voice, never remembered.
+                assessment.unsayable = true;
+                rule_ask = Some(reason);
+                rule_refusal = Some(refusal);
+            }
+        }
+
         // The saved output of another conversation is not read (context.md section 4.7); the third identical read-only call of a
         // turn that twice had the same answer is not run (section 4.9).
         if let Some(why) = self.read_refusal(session_id, &call).await {
@@ -245,7 +260,7 @@ impl Agent {
         let listed = self.listed_match(session_id, &call, &assessment, origin).await;
         let listed_id = listed.as_ref().map(|l| l.entry.as_str());
         // Dry run for the approval card, only when we are going to ask (the engine, or a hook).
-        let preview = if hook_ask.is_some() || matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, origin, listed_id), Decision::Ask { .. }) {
+        let preview = if hook_ask.is_some() || rule_ask.is_some() || matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, origin, listed_id), Decision::Ask { .. }) {
             tokio::time::timeout(Duration::from_secs(20), tool.preview(&call.input, &ctx)).await.ok().flatten()
         } else {
             None
@@ -262,12 +277,14 @@ impl Agent {
         if assessment.guard_action && (turn_id != "live" || self.take_click_only(&call.id)) {
             assessment.unsayable = true;
         }
-        let listed = match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, origin, listed.as_ref()).await {
+        let listed = match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, rule_ask.as_deref(), origin, listed.as_ref()).await {
             Ok(true) => listed,
             Ok(false) => None,
             Err(reason) => {
                 let status = if cancel.is_cancelled() { ToolCallStatus::Cancelled } else { ToolCallStatus::Denied };
-                return self.finish(session_id, turn_id, &call, status, format!("not executed: {reason}"), started, assessment.summary, origin);
+                // Refused at a door of a project's rule: one sentence that names the rule, never the content (routes.md section 12.12.2).
+                let text = rule_refusal.unwrap_or_else(|| format!("not executed: {reason}"));
+                return self.finish(session_id, turn_id, &call, status, text, started, assessment.summary, origin);
             }
         };
 
@@ -358,13 +375,14 @@ impl Agent {
         preview: Option<String>,
         cancel: &CancellationToken,
         hook_ask: Option<String>,
+        rule_ask: Option<&str>,
         origin: Origin,
         listed: Option<&crate::allowlist::ListedRun>,
     ) -> Result<bool, String> {
         // A call the owner approved as a proposal (agent-integration.md section 5): the engine can still refuse it, but he
         // is not asked a second time, unless a hook of his own asks.
         let caller = self.callers.get(&call.id);
-        if caller.as_ref().is_some_and(|c| c.preapproved) && hook_ask.is_none() {
+        if caller.as_ref().is_some_and(|c| c.preapproved) && hook_ask.is_none() && rule_ask.is_none() {
             return match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
                 Decision::Deny { reason } => Err(reason),
                 _ => Ok(false),
@@ -384,6 +402,7 @@ impl Agent {
             && !assessment.root_action
             && assessment.destructive
             && hook_ask.is_none()
+            && rule_ask.is_none()
         {
             // The project of the conversation, or of its parent: a subagent inherits the
             // parent's folder, but a child made before the folder was attached has none
@@ -406,16 +425,22 @@ impl Agent {
                 }
             }
         }
+        // A door of a project's rule asks wherever the engine would allow (routes.md section 12.12.2), like a hook.
+        let with_rule = |text: String| match rule_ask {
+            Some(rule) => format!("{text}; {rule}"),
+            None => text,
+        };
         let reason = match decision {
-            Decision::Allow { reason: why } => match hook_ask.as_deref() {
-                Some(reason) => format!("a PreToolUse hook asks for your confirmation: {reason}"),
-                None => return Ok(self.listed_allowed(call, &why, listed)),
+            Decision::Allow { reason: why } => match (hook_ask.as_deref(), rule_ask) {
+                (Some(reason), _) => with_rule(format!("a PreToolUse hook asks for your confirmation: {reason}")),
+                (None, Some(rule)) => rule.to_string(),
+                (None, None) => return Ok(self.listed_allowed(call, &why, listed)),
             },
             Decision::Deny { reason } => return Err(reason),
-            Decision::Ask { reason } => match hook_ask.as_deref() {
+            Decision::Ask { reason } => with_rule(match hook_ask.as_deref() {
                 Some(hook) => format!("{reason}; a PreToolUse hook asks too: {hook}"),
                 None => reason,
-            },
+            }),
         };
         // A caller that may raise no card (a research run's token): what would ask is refused here, where the card would be raised.
         if caller.as_ref().is_some_and(|c| c.no_card) {
@@ -445,6 +470,7 @@ impl Agent {
                 && !assessment.destructive
                 && !assessment.root_action
                 && hook_ask.is_none()
+                && rule_ask.is_none()
                 && origin != Origin::Agent
                 && origin != Origin::Telegram
                 && super::listed::shell_rememberable(call),

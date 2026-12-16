@@ -25,6 +25,7 @@ mod pins;
 mod routes;
 mod voice;
 mod runs;
+mod rules;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const OTHER: &str = "987654321:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";

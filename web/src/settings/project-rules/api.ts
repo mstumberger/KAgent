@@ -26,6 +26,8 @@ export interface RuleView {
   memories?: string;
   /** What else of the project follows the rule when another conversation would get it (routes.md section 12.11). */
   follows?: string;
+  /** What the rule does at the doors that are not providers (routes.md section 12.12.7). */
+  doors?: string;
   notCovered: { what: string; sends: string }[];
   refusedNow: { brain: string | null; workflows: { name: string; refused: { role: string; worker: string; why: string }[] }[] };
 }

@@ -83,6 +83,7 @@ impl ToChat {
             return self.asked_here(card).await;
         }
         let delay = self.bots.section().approval_forward_sec;
+        let withheld = self.bots.agent.withheld(&card.session_id).await;
         if !self.goes(&card) {
             return;
         }
@@ -91,6 +92,9 @@ impl ToChat {
         if !self.goes(&card) || !self.bots.agent.pending().iter().any(|pending| pending.request_id == card.request_id) {
             return;
         }
+        if withheld {
+            return self.in_window().await;
+        }
         self.send_card(&card).await;
     }
 
@@ -98,12 +102,22 @@ impl ToChat {
     /// not go to the phone is announced, so the turn does not wait in silence.
     async fn asked_here(&self, card: ApprovalRequest) {
         let Some(pairing) = self.bots.served() else { return };
+        if self.bots.agent.withheld(&card.session_id).await {
+            return self.in_window().await;
+        }
         if let Err(why) = cards::ask_here_rule(&card, self.bots.section().allow_privileged) {
             tracing::info!(tool = %card.tool, "telegram: {why}");
             self.bots.bot.say(pairing.chat_id, &format!("This needs your approval on the desktop: {}", card.summary)).await;
             return;
         }
         self.send_card(&card).await;
+    }
+
+    /// A card of a ruled conversation: the chat is told only that one waits in the window (routes.md section 12.12.5).
+    async fn in_window(&self) {
+        let Some(pairing) = self.bots.served() else { return };
+        tracing::info!("telegram: a card of a ruled project stays in the window");
+        self.bots.bot.say(pairing.chat_id, super::agent::CARD_IN_WINDOW).await;
     }
 
     async fn send_card(&self, card: &ApprovalRequest) {
