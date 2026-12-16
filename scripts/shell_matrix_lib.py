@@ -14,6 +14,9 @@ SECTIONS = ["general", "appearance", "models", "local-models", "voice", "browser
             # Pages that had a native select (shell.md section 3.1), opened in the state the mock gives them (nothing connected, nothing listed).
             "coders", "time-tracker", "workflows", "training", "outside-agents"]
 PAGES = [(v, f"&view={v}") for v in VIEWS] + [(f"settings-{s}", f"&view=settings&section={s}") for s in SECTIONS]
+# A page that is a mode of a view: opened with the stored mode (an init that runs before the page's own scripts).
+MODE_PAGES = {"tickets-review": "try { localStorage.setItem('kagent.tickets.mode','review'); } catch (e) {}"}
+PAGES += [(pid, "&view=tickets") for pid in MODE_PAGES]
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "src")
 
@@ -61,8 +64,14 @@ def data():
     # 127.0.0.1:11434) or, with the stand-in (KAGENT_TEST_STUB=1), its "not running", so the Find card (and its Sort by control) was on the page
     # in one run and not in the next. Ollama is up here, with nothing installed: the page is the same on every machine.
     local = {"ollama": {"reachable": True, "version": "0.9.0", "baseUrl": "http://127.0.0.1:11434"}, "gpu": None, "ramTotalMb": 32000, "installed": [], "recommended": [], "pulls": []}
+    # The session review (factory.md section 9.8): a last review and two findings, one with a long quote.
+    review = {"enabled": True, "sessionsPerDay": 10, "today": 3, "running": False,
+              "last": {"startedAt": T0, "endedAt": T0, "sessions": [{"id": "s1", "title": "Free the disk", "outcome": "reviewed", "findings": 2, "dropped": 1, "reason": ""},
+                                                                    {"id": "s3", "title": "Why is the fan loud", "outcome": "skipped", "findings": 0, "dropped": 0, "reason": "not sent: project acme allows only local providers; " + "the coding agent claude-plan talks to its own provider " * 2}]},
+              "findings": [lib.review_finding("f-1", "Claude Code is started four times in one session"),
+                           lib.review_finding("f-2", "The owner had to say it twice", kind="owner_correction", by="code", sure="medium", evidence=[{"message": 9, "quote": "/very/long/path/without/any/break/" * 6}])]}
     return dict(local=local, sessions=sessions, dirs=[KA], messages=messages, runs=runs, workflows=workflows, tickets=tickets, ticket_projects=projects, changes=changes, alerts=2,
-                projects=[{"path": KA, "name": "kagent", "agentsMd": True}])
+                projects=[{"path": KA, "name": "kagent", "agentsMd": True}], review=review)
 
 
 # Measured in the page at its current size: a list of {kind, at, detail}. Kinds are the seven findings of shell.md section 3.
@@ -164,8 +173,8 @@ async def measure(page):
     return await page.js(MEASURE)
 
 
-async def open_page(env, theme, hash, query="", **cfg):
-    await env.open(theme, query=query, hash=hash, init=NET_INIT, **{**data(), **cfg})
+async def open_page(env, theme, hash, query="", extra_init="", **cfg):
+    await env.open(theme, query=query, hash=hash, init=NET_INIT + extra_init, **{**data(), **cfg})
     await asyncio.sleep(0.3)
 
 
@@ -176,7 +185,7 @@ async def run_matrix(env, out_dir, themes=("dark", "light"), pages=None, sizes=S
         os.makedirs(out_dir, exist_ok=True)
     for theme in themes:
         for pid, hash in (pages or PAGES):
-            await open_page(env, theme, hash)
+            await open_page(env, theme, hash, extra_init=MODE_PAGES.get(pid, ""))
             for w, h in sizes:
                 await env.size(w, h)
                 result[(theme, pid, f"{w}x{h}")] = await measure(env.page)

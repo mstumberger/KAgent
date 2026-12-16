@@ -10,11 +10,12 @@ export const PRIORITIES: Priority[] = ["none", "low", "medium", "high", "urgent"
 export const PRIORITY_LABEL: Record<Priority, string> = { none: "No priority", low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
 const PRIORITY_RANK: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 
-export type Mode = "list" | "board" | "mine";
+export type Mode = "list" | "board" | "mine" | "review";
 export const MODES: { id: Mode; label: string }[] = [
   { id: "list", label: "List" },
   { id: "board", label: "Board" },
   { id: "mine", label: "Mine now" },
+  { id: "review", label: "Review" },
 ];
 
 export interface Filters {
@@ -61,7 +62,7 @@ const MODE_KEY = "kagent.tickets.mode";
 export function readMode(): Mode {
   try {
     const v = localStorage.getItem(MODE_KEY);
-    if (v === "list" || v === "board" || v === "mine") return v;
+    if (v === "list" || v === "board" || v === "mine" || v === "review") return v;
   } catch {
     // no storage: the list
   }
