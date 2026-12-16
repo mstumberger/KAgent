@@ -222,7 +222,7 @@ async fn files_are_private() {
 /// The S20 trap (tools.md section 22): `html` takes one text or an array of lines.
 #[tokio::test]
 async fn the_fragment_comes_as_one_text_or_as_lines() {
-    let (_, _, tool) = setup();
+    let (_dir, _, tool) = setup();
     let schema = &tool.contract().input_schema;
     assert_eq!(schema["properties"]["html"]["anyOf"], json!([{"type": "string"}, {"type": "array", "items": {"type": "string"}}]), "either form");
     assert!(schema["properties"]["html"].get("type").is_none());
@@ -244,7 +244,7 @@ async fn the_fragment_comes_as_one_text_or_as_lines() {
 /// The title is one line of at most 80 characters, in the answer and on the card.
 #[tokio::test]
 async fn the_title_is_one_line_of_at_most_80_characters() {
-    let (_, store, tool) = setup();
+    let (_dir, store, tool) = setup();
     let long = format!("  {}\n  second line  ", "x".repeat(90));
     saved(&tool, SESSION, json!({ "title": long, "html": PANEL })).await;
     let (_, headers, _) = read(answered(store.fragment(SESSION, "1").await)).await;
@@ -287,7 +287,7 @@ fn the_bundled_skill_is_short_and_names_the_variables() {
 /// tools.md section 22: MUT, risk low, no approval; the five rules of widgets.md section 3 are in the description.
 #[test]
 fn the_contract_needs_no_approval() {
-    let (_, _, tool) = setup();
+    let (_dir, _, tool) = setup();
     let c = tool.contract();
     assert_eq!(c.name, "widget_show");
     assert!(!c.read_only && !c.needs_approval && !c.always_ask && !c.privileged && !c.destructive);

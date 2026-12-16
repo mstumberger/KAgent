@@ -39,10 +39,7 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 | 5 | The outcome message and the return to voice, toast and "while you were away" | **built** (section 6) |
 | 7 | The session review as a job and its findings view | **built** (section 9) |
 | 8 | The self queue and its security bar | **built** (section 10) |
-
 | 6 | `scripts/gate.sh` and the engine running it | **built** (section 11, `workflows.md` section 16.9) |
-| 9 | `WHATS-NEW` | planned |
-
 | 9 | `WHATS-NEW` | **built** (`whats-new.md`) |
 
 ## 3. Part 1: a ticket that is ready

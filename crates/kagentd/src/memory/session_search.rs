@@ -364,7 +364,8 @@ mod tests {
     #[tokio::test]
     async fn the_tool_answers_ids_dates_titles_and_snippets() {
         let dir = fixture();
-        let store = MemoryStore::new(tempfile::tempdir().unwrap().path().join("memory"));
+        let own = tempfile::tempdir().unwrap();
+        let store = MemoryStore::new(own.path().join("memory"));
         let hub = Arc::new(MemoryHub::new(store, dir.path().to_path_buf(), Arc::new(std::sync::OnceLock::new()), tokio::sync::broadcast::channel(8).0));
         let tool = SessionSearch::new(hub.clone());
         assert!(tool.contract().read_only && !tool.contract().needs_approval);
