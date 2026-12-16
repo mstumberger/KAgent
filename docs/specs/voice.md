@@ -405,7 +405,7 @@ This makes the amendment above exact; where they differ, `network-guard.md` sect
   repeated call within 30 s runs it once; any utterance between the question and the repeated call voids it. The transcript never
   answers a guard card directly in a live session (`VoiceCards::hear` skips it). Card only (the `[SAY]` frame "It is on the screen:
   click Allow to block it, or Deny."): outside `full`, a prefix, an unknown or ambiguous device, a name that is not plain, a target the
-  owner did not name himself this turn. Pipeline and `routed`: card only, read from the card. `guard_pause` takes a plain yes.
+  owner did not name himself in the last 5 minutes. Pipeline and `routed`: card only, read from the card. `guard_pause` takes a plain yes.
 
 ### Amendment 2026-12-15: the outcome of the owner's work (`factory.md` section 6)
 

@@ -8,6 +8,13 @@ use std::time::Duration;
 use super::{ApprovalDecision, ApprovalRequest, ApprovalVia, Origin, PermissionMode};
 use crate::session::SessionOrigin;
 
+/// The changes of the network guard that voice confirms like a root action (network-guard.md section 13.4).
+pub const GUARD_TOOLS: [&str; 4] = ["router_block_ip", "router_unblock_ip", "network_quarantine", "network_release"];
+
+pub fn is_guard(tool: &str) -> bool {
+    GUARD_TOOLS.contains(&tool)
+}
+
 /// A spoken yes counts for a root card only this long after the card appeared.
 pub const ROOT_VOICE_WINDOW: Duration = Duration::from_secs(30);
 

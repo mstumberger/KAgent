@@ -66,6 +66,7 @@ impl Tool for RouterTool {
         let mut a = CallAssessment::from_contract(&self.contract, summary.clone(), summary);
         if matches!(self.contract.name.as_str(), "router_block_ip" | "router_unblock_ip") {
             a.always_ask = true; // containment is never remembered (network-guard.md S-01)
+            super::guard::readback::mark(&mut a, &self.net, &self.contract.name, input);
         }
         a
     }

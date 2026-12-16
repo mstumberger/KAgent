@@ -60,7 +60,7 @@ function ToolCard({ a }: { a: ApprovalRequest }) {  return (
       <div className={`approval-reason${a.rootAction && a.destructive ? " root-banner-destructive" : ""}`}>{a.reason}</div>
       {a.rootAction && (
         <div className="root-banner" role="note">
-          <span className="root-banner-badge">runs as root</span>
+          <span className="root-banner-badge">{a.privileged ? "runs as root" : "changes the router"}</span>
           <span>Asks every time; never remembered.</span>
           <span>{a.voiceOk ? "You may also say \"confirm\" out loud." : "Confirm here: a spoken yes does not answer this card."}</span>
         </div>

@@ -308,8 +308,9 @@ pub struct ApprovalRequest {
     /// An outside agent asks (agent-integration.md section 5): its token's name and its own words. Every surface says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentAsk>,
-    /// An update, upgrade or root shell command (priv-ops.md section 8): never rememberable, allowed only by a click, or by
-    /// voice when `voice_ok`.
+    /// An update, upgrade or root shell command (priv-ops.md section 8), or a change of the network guard asked from voice
+    /// (network-guard.md section 13.4; `privileged` is false then): never rememberable, allowed only by a click, or by voice
+    /// when `voice_ok`.
     #[serde(default)]
     pub root_action: bool,
     /// A root action the owner may confirm by voice: mode `full`, asked from voice, a sayable command.
@@ -390,7 +391,7 @@ impl ApprovalVia {
 type Pending = HashMap<String, (ApprovalRequest, oneshot::Sender<(ApprovalDecision, ApprovalVia)>, std::time::Instant)>;
 
 pub mod root;
-pub use root::{root_confirmation, RootConfirm, ROOT_VOICE_WINDOW};
+pub use root::{is_guard, root_confirmation, RootConfirm, GUARD_TOOLS, ROOT_VOICE_WINDOW};
 
 /// Holds pending approvals. The UI answers through `resolve`; a cancelled turn or a
 /// timeout resolves the wait as a denial so the loop can always finish.
