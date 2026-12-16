@@ -84,7 +84,7 @@ fn the_note_of_a_change_has_the_owners_words_by_file_and_line_and_no_diff_text()
     let b = json!({"comments": [{"path": "src/a.rs", "line": 12, "side": "new", "text": "rename   this"}, {"path": "src/b.rs", "line": 3, "side": "old", "text": "why removed?"}]});
     let (session, note, n) = change_note(&journal, &id, &b).unwrap();
     assert_eq!((session.as_str(), n), ("sess-1", 2));
-    assert_eq!(note, "Review comments from the owner on one of your changes (the owner's own words, by file and line):\n- src/a.rs:12 (new): rename this\n- src/b.rs:3 (old): why removed?");
+    assert_eq!(note, format!("Review comments from the owner on one of your changes (the owner's own words, by file and line):\n{}\n- file \"src/a.rs\" line 12 (new) says: rename this\n- file \"src/b.rs\" line 3 (old) says: why removed?", crate::runs::comments::FILE_NAMES_NOTE));
     // A bad body is a 400 before the change is looked up; an unknown change is a 404.
     assert_eq!(status(change_note(&journal, "chg_nope", &json!({"comments": []}))).0, StatusCode::BAD_REQUEST);
     assert_eq!(status(change_note(&journal, "chg_nope", &body("a", 1, "new", "x"))).0, StatusCode::NOT_FOUND);
@@ -109,7 +109,7 @@ async fn comments_on_a_change_go_to_its_conversation_as_the_owners_message() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(said.contains("Review comments from the owner on one of your changes") && said.contains("- src/a.rs:12 (new): rename this"), "{said}");
+    assert!(said.contains("Review comments from the owner on one of your changes") && said.contains("- file \"src/a.rs\" line 12 (new) says: rename this"), "{said}");
 }
 
 #[tokio::test]
@@ -153,7 +153,7 @@ fn comments_on_a_tickets_diff_become_one_note_of_the_owner() {
     let stored = tickets.list(&Default::default()).tickets.into_iter().find(|x| x.key == t.key).unwrap();
     assert_eq!(stored.notes.len(), 1);
     assert_eq!(stored.notes[0].by, By::Owner);
-    assert_eq!(stored.notes[0].text, "Review comments from the owner on the changes of this ticket (the owner's own words, by file and line):\n- src/a.rs:4 (new): use the helper\n- src/b.rs:9 (old): keep this");
+    assert_eq!(stored.notes[0].text, format!("Review comments from the owner on the changes of this ticket (the owner's own words, by file and line):\n{}\n- file \"src/a.rs\" line 4 (new) says: use the helper\n- file \"src/b.rs\" line 9 (old) says: keep this", crate::runs::comments::FILE_NAMES_NOTE));
     // A refused body stores nothing; an unknown ticket is a 404.
     assert_eq!(status(send_ticket(&tickets, &t.key, &json!({"comments": [{"path": "a", "line": 0, "side": "new", "text": "x"}]}))).0, StatusCode::BAD_REQUEST);
     assert_eq!(status(send_ticket(&tickets, &t.key, &json!({"comments": [], "approve": true}))).0, StatusCode::BAD_REQUEST);
