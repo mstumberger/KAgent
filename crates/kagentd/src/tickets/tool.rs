@@ -17,7 +17,7 @@ pub type TicketsCell = Arc<OnceLock<Arc<Tickets>>>;
 /// Lines `list` writes before it says how many more there are.
 const LIST_LINES: usize = 30;
 
-pub const DESCRIPTION: &str = "The owner's list of tickets for the project of this conversation (or the Inbox when it has none): add, update, list, close. Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' or 'what is on my list' and no multi-step job is running; todo_write is only the working list of a multi-step job you are doing now. Actions: add {title, kind?, project?, description?, state?, priority?, labels?, done_when?, parent?, answers?}; update {key, title?, description?, state?, priority?, labels?, done_when?, parent?, note?, answers?}; list {state?, label?, text?, all_projects?}; close {key, note?} marks it done; out_of_line {key?} reads the marks that say a linked ticket changed (only the owner resolves them). A ticket that is not a note must be ready: a project (by name) and done_when; if it is not, nothing is stored and the result lists what is missing and carries the ask_owner card for the first item: show that card, then add again with his answers (the card's answers are his words). Never send ready or context: the store computes the first and the daemon attaches the second. State is backlog, todo, in_progress, in_review, done or dropped; priority none, low, medium, high or urgent.";
+pub const DESCRIPTION: &str = "The owner's list of tickets for the project of this conversation (or the Inbox when it has none): add, update, list, close. Use it when the owner says 'add to the todo: ...', 'add a ticket', 'remind me to ...' or 'what is on my list' and no multi-step job is running; todo_write is only the working list of a multi-step job you are doing now. Actions: add {title, kind?, project?, description?, state?, priority?, labels?, done_when?, parent?, answers?}; update {key, title?, description?, state?, priority?, labels?, done_when?, parent?, note?, answers?}; list {state?, label?, text?, all_projects?}; close {key, note?} marks it done; out_of_line {key?} reads the marks that say a linked ticket changed (only the owner resolves them). review starts the session review of today's sessions when the owner asks for it ('review today's sessions'); its findings are decided by the owner only, in the window. A ticket that is not a note must be ready: a project (by name) and done_when; if it is not, nothing is stored and the result lists what is missing and carries the ask_owner card for the first item: show that card, then add again with his answers (the card's answers are his words). Never send ready or context: the store computes the first and the daemon attaches the second. State is backlog, todo, in_progress, in_review, done or dropped; priority none, low, medium, high or urgent.";
 
 pub struct TicketsTool {
     contract: ToolContract,
@@ -56,7 +56,7 @@ impl TicketsTool {
             "tickets",
             DESCRIPTION,
             json!({"type":"object","required":["action"],"properties":{
-                "action":{"type":"string","enum":["add","update","list","close","out_of_line"]},
+                "action":{"type":"string","enum":["add","update","list","close","out_of_line","review"]},
                 "key":{"type":"string","description":"The ticket key, like KA-12 (update, close)."},
                 "title":{"type":"string"},
                 "description":{"type":"string","description":"Markdown."},
@@ -218,6 +218,7 @@ impl Tool for TicketsTool {
             "add" => format!("add the ticket \"{}\"", i.title.as_deref().unwrap_or("")),
             "update" => format!("change ticket {}", i.key.as_deref().unwrap_or("?")),
             "close" => format!("close ticket {}", i.key.as_deref().unwrap_or("?")),
+            "review" => "start the session review of today's sessions (Claude Code reads them on your subscription)".to_string(),
             _ => "list the tickets".to_string(),
         };
         let a = CallAssessment::from_contract(&self.contract, what, format!("tickets {}", i.action));
@@ -247,8 +248,20 @@ impl Tool for TicketsTool {
             "out_of_line" => self.out_of_line(hub, project, i),
             // The go is the owner's (factory.md section 5.6): not declared, and refused here by the desk itself.
             "go" => go_refused(hub, i.key.as_deref()).await,
-            other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close, or out_of_line to read the marks (only the owner resolves them)"),
+            // The owner's word starts a review (factory.md section 9.6); a finding is decided only by the owner, on the page.
+            "review" => review_start(hub).await,
+            // `accept`, `drop`, `join` of a finding are not actions of a model (factory.md section 9.5).
+            other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close, out_of_line to read the marks (only the owner resolves them), or review to start the session review (only the owner decides a finding, on the Tickets view's Review)"),
         })
+    }
+}
+
+/// The session review of today's sessions, started by the owner's word (the call asked him first).
+async fn review_start(hub: &Tickets) -> ToolOutput {
+    let Some(review) = hub.review() else { return ToolOutput::error("the session review is not running in this process") };
+    match review.start(None, false).await {
+        Ok(n) => ToolOutput::ok(format!("The session review of {n} sessions started: the findings are on the Tickets view's Review.")),
+        Err(e) => ToolOutput::not_done(&format!("the session review did not start: {}", e.message()), "tell the owner why"),
     }
 }
 

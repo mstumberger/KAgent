@@ -62,6 +62,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "coders",
     // factory.md section 5.2: whether a ready ticket costs a plan run of the owner's subscription at once, and how many a day.
     "desk",
+    // factory.md section 9.6: whether the session review may send sessions to Claude Code on the owner's subscription, and how many a day.
+    "review",
     // mcp-client.md section 1: a server is a command that runs with the owner's rights; the agent can never add, change or switch one.
     "mcp",
     // mcp-client.md section 10.2: the code graph starts a third-party program in every project; the agent can neither switch it on,
@@ -146,6 +148,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("subagents", section::<crate::subagents::SubagentsSection>(s, "subagents")),
         ("coders", section::<crate::coders::CodersSection>(s, "coders")),
         ("desk", section::<crate::tickets::desk::settings::DeskSection>(s, "desk")),
+        ("review", section::<crate::review::settings::ReviewSection>(s, "review")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("media", section::<crate::media::settings::MediaSection>(s, "media")),
