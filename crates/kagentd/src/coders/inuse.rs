@@ -73,9 +73,9 @@ mod tests {
         std::os::unix::fs::symlink(&file, proc.join("41/fd/3")).unwrap();
         std::fs::write(proc.join("41/cmdline"), b"node\0cli.js\0").unwrap();
         std::fs::create_dir_all(proc.join("42")).unwrap();
-        std::fs::write(proc.join("42/cmdline"), b"codex\0resume\01234ABCD-81c0-7800-8aa1-bbab2a035a53\0").unwrap();
+        std::fs::write(proc.join("42/cmdline"), b"codex\0resume\x001234ABCD-81c0-7800-8aa1-bbab2a035a53\0").unwrap();
         std::fs::create_dir_all(proc.join("self")).unwrap();
-        let held = Held::scan(&proc, &[root.clone()]);
+        let held = Held::scan(&proc, std::slice::from_ref(&root));
         assert!(held.holds(&file, "0199a213-81c0-7800-8aa1-bbab2a035a53"), "the open file");
         assert!(held.holds(&root.join("other.jsonl"), "1234abcd-81c0-7800-8aa1-bbab2a035a53"), "the id on a command line, any case");
         assert!(!held.holds(&root.join("other.jsonl"), "ffffffff-81c0-7800-8aa1-bbab2a035a53"));
