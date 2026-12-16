@@ -214,7 +214,7 @@ fn transcribe(st: Arc<AppState>, samples: Vec<i16>, tx: mpsc::UnboundedSender<He
 fn handle(st: &Arc<AppState>, session: &str, text: &str, gate: &Gate, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
     let pending: Vec<Card> = approve::pending(st, session).iter().map(Card::of).collect();
     let answered = cards.answered(Duration::from_secs(8));
-    match gate.decide_with(text, &pending, &answered, Instant::now(), &super::noise::names_of(st)) {
+    match gate.decide_with(text, &pending, &answered, Instant::now(), &super::noise::names_for(st, text, false)) {
         Decision::Ignore(why) => {
             let _ = out.send(json!({"type": "ignored", "text": text, "why": why}));
         }

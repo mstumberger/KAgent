@@ -170,4 +170,16 @@ mod tests {
         g.decide(fragment, &none, &none, t);
         assert_eq!(g.decide("yes", &none, &none, t + VALID_FOR + Duration::from_secs(1)), run("yes"));
     }
+
+    /// The owner's short commands and answers are never held or dropped, said alone, loudly or with a full stop.
+    #[test]
+    fn the_short_commands_and_answers_always_get_through() {
+        let none: [Card; 0] = [];
+        for word in ["da", "dovolj", "nehaj", "stop", "ja", "ne", "potrdi", "confirm"] {
+            for said in [word.to_string(), format!("{}!", word.to_uppercase()), format!("{word}.")] {
+                let d = Gate::default().decide(&said, &none, &none, Instant::now());
+                assert!(matches!(d, Decision::Run(_)), "{said}: {d:?}");
+            }
+        }
+    }
 }
