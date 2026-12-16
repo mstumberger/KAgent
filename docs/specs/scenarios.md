@@ -1592,6 +1592,22 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    `~/.cargo` and `~/.rustup` granted, `npm test` with the node version manager's folder) and note which grants it needed, whether cargo works with a
    read-only `~/.cargo` (an offline build with the registry already downloaded), and that a check which downloads fails without the tick.
 
+## HH9b A worker's commands run in the sandbox (workflows.md section 29)
+
+1. A Sandboxed project, a run with a subagent worker: the run page says "Workers' commands: in a sandbox without network"; the worker's `shell` sees its
+   task's folder (writable), the system read-only, no file of the deny list, a private `/tmp`, no network and no process outside; `git status` and
+   `git diff` work, `git add` and `git commit` fail, no hook or config can be planted; nothing it starts outlives the command or the run.
+2. Settings -> Workflows, Sandbox card: ticking "Workers may use the network" saves at once (no confirm) and the next worker's commands have the network.
+3. A project set to Not sandboxed: the run page says "Workers' commands: not sandboxed: the project is set to Not sandboxed"; the commands run as before.
+4. No sandbox on the machine and a Sandboxed project: the worker's `shell` is refused with what is missing; the run page says once "A worker's command
+   did not run: no sandbox on this machine (<reason>)".
+5. A worker's `write_file`, `edit_file` and `write` change only files in its task's folder: an absolute path outside, `..`, a symlink anywhere on the path,
+   a hard link, `.git` and `.kagent` are refused; `read_file`, `list_dir` and `search_files` never return a file of the deny list, through a symlink either.
+6. A worker changes the script an approved check runs, or a script it calls by a path written in it: the check is `not_approved` ("the approved command's
+   file <path> changed in this task"), a required one fails the task; the same change in the project asks the owner again with a new card.
+7. "Coding agents in a files-only sandbox" ticked: a coder writes only in its task's folder and its own folder, the deny list is hidden, the network stays.
+   The owner (not verified by the agent): run each real coding agent with the tick on and note whether it starts and logs in.
+
 ## HH8b A project's rule also covers its memories (memory.md section 12)
 
 1. In a conversation of project acme (`localOnly`) the agent saves a memory: its file has `project: <acme's canonical folder>`; a memory the owner makes
