@@ -43,6 +43,8 @@ pub(crate) struct Restriction {
     pub answer_schema: Option<serde_json::Value>,
     /// The write-set and actions of a workflow worker's task (workflows.md section 25.6).
     pub write_guard: Option<super::write_guard::WriteGuard>,
+    /// The sandbox box of a workflow worker (workflows.md section 29): its commands, its file tools, a coder's files-only box.
+    pub worker_box: Option<crate::sandbox::worker::WorkerBox>,
 }
 
 impl Restriction {

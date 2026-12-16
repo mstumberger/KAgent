@@ -6,3 +6,4 @@
 
 mod escape;
 mod rig;
+mod worker;

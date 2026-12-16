@@ -43,6 +43,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--link); text-
 .wf-sandbox-grants textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); }
 .wf-sandbox-network { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .wf-sandbox-network label span { overflow-wrap: anywhere; min-width: 0; }
+.wf-sandbox-workers { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.wf-sandbox-workers label span, .wf-sandbox-workers p { overflow-wrap: anywhere; min-width: 0; }
 .wf-sandbox-modes { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .wf-approval-terms[data-terms="unsandboxed"] { color: var(--warn, var(--bad)); }
 

@@ -82,7 +82,7 @@ async fn the_owner_sets_a_projects_sandbox_and_a_denied_grant_is_refused_with_it
     let p = project.to_string_lossy().to_string();
     let view = checks::sandbox_json(&runs.engine).await.unwrap();
     assert!(view["state"]["available"].is_boolean() && view["deny"].as_array().unwrap().iter().any(|d| d.as_str().unwrap().ends_with("/.ssh")));
-    assert!(view["protects"].as_str().unwrap().contains("cannot read your home folder") && view["notProtected"].as_str().unwrap().contains("Workers themselves are not sandboxed"));
+    assert!(view["protects"].as_str().unwrap().contains("cannot read your home folder") && view["notProtected"].as_str().unwrap().contains("A worker's other tools"));
     // Paths of the deny list that are not the owner's files (the real home folder is never touched by a test).
     for (g, why) in [("/", "whole system"), ("/proc", "never sees"), (p.as_str(), "project")] {
         let (s, m) = status(checks::set_policy(&runs.engine, &json!({"project": p, "mode": "sandboxed", "grants": [g]})));
@@ -96,4 +96,10 @@ async fn the_owner_sets_a_projects_sandbox_and_a_denied_grant_is_refused_with_it
     assert_eq!(view["projects"][0]["mode"], "unsandboxed");
     // Stored in KAgent's protected file, never in the project.
     assert!(std::fs::read_to_string(dir.path().join("check-approvals.json")).unwrap().contains("unsandboxed") && !project.join(".kagent").exists());
+    // What the workers may do (workflows.md section 29.3): set on the same route, kept when a later body leaves it out.
+    let row = checks::set_policy(&runs.engine, &json!({"project": p, "mode": "sandboxed", "workerNetwork": true, "coderSandbox": true})).unwrap();
+    assert_eq!((row["workerNetwork"].as_bool(), row["coderSandbox"].as_bool(), row["mode"].as_str()), (Some(true), Some(true), Some("sandboxed")));
+    let row = checks::set_policy(&runs.engine, &json!({"project": p, "mode": "sandboxed", "coderSandbox": false})).unwrap();
+    assert_eq!((row["workerNetwork"].as_bool(), row["coderSandbox"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(status(checks::set_policy(&runs.engine, &json!({"project": p, "mode": "sandboxed", "workerNetwork": "yes"}))).0, StatusCode::BAD_REQUEST);
 }

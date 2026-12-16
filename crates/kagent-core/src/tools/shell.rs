@@ -198,6 +198,10 @@ impl Tool for Shell {
         let Some(command) = args.command.as_deref().filter(|c| !c.trim().is_empty()) else {
             return Ok(ToolOutput::error("command is required"));
         };
+        // A worker of a sandboxed project (workflows.md section 29.4): the command runs in the check sandbox, never as the owner.
+        if let Some(wbox) = crate::sandbox::worker::WorkerBox::current().filter(|b| b.sandboxed()) {
+            return Ok(wbox.shell(command, args.sudo == Some(true), args.background == Some(true), args.cwd.clone().map(expand_tilde), &ctx).await);
+        }
         if args.sudo == Some(true) {
             if args.background == Some(true) {
                 return Ok(ToolOutput::error("not executed: a root command does not run in the background; call it without background"));

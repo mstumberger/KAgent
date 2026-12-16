@@ -445,6 +445,7 @@ impl Engine {
             joined: None,
             self_branch,
             pins: Some(pins),
+            worker_sandbox: None,
             created_at: now,
             updated_at: now,
         };

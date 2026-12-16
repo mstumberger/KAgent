@@ -41,6 +41,16 @@ export default function Overview({ run, onError, onChanged, onOpen }: { run: Run
         {run.state === "parked" && run.parkedUntil && <span> until {when(run.parkedUntil)}</span>}
         {run.reason && <span> ({run.reason})</span>}
       </p>
+      {run.workerSandbox && run.workerSandboxWords && (
+        <p className="rn-worker-sandbox hint" data-mode={run.workerSandbox.mode}>
+          {run.workerSandboxWords}
+        </p>
+      )}
+      {run.workerSandbox?.missing && (
+        <p className="rn-worker-sandbox-missing" role="status">
+          A worker's command did not run: no sandbox on this machine ({run.workerSandbox.missing})
+        </p>
+      )}
       <h3>Goal</h3>
       <p className="rn-goal">{run.goal}</p>
       {run.planSummary && (

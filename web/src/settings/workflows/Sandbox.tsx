@@ -1,6 +1,8 @@
 // The sandbox of the engine's checks on Settings -> Workflows (workflows.md section 23.8): the state on this machine, and per project the
 // mode, the read-only folders the owner types and a network tick per approved command. Saving asks first: the project's commands then ask
-// for approval again. What the sandbox protects and what it does not is said in plain words. Texts from the daemon are shown as text.
+// for approval again. Two ticks say what the project's workers may do (section 29.3): their commands' network, and the coders' files-only
+// sandbox; they make no approval pending. What the sandbox protects and what it does not is said in plain words. Texts from the daemon
+// are shown as text.
 import { useEffect, useState } from "react";
 import { Confirm } from "../ui";
 import { workflowsApi, type CheckApproval, type ProjectSandbox, type SandboxMode, type SandboxView } from "./api";
@@ -10,9 +12,12 @@ interface Draft {
   mode: SandboxMode;
   grants: string;
   network: string[];
+  workerNetwork: boolean;
+  coderSandbox: boolean;
 }
 
-const draftOf = (p: ProjectSandbox): Draft => ({ mode: p.mode, grants: (p.grants ?? []).join("\n"), network: [...(p.network ?? [])] });
+const draftOf = (p: ProjectSandbox): Draft => ({ mode: p.mode, grants: (p.grants ?? []).join("\n"), network: [...(p.network ?? [])], workerNetwork: !!p.workerNetwork, coderSandbox: !!p.coderSandbox });
+const same = (a: string[], b: string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
 
 function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: CheckApproval[]; onSaved: (message: string, bad?: boolean) => void }) {
   const [d, setD] = useState<Draft>(() => draftOf(p));
@@ -26,16 +31,22 @@ function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: Ch
     setAsking(false);
     setBusy(true);
     const grants = d.grants.split("\n").map((g) => g.trim()).filter(Boolean);
+    const checks = checksChange();
     workflowsApi
-      .setSandbox({ project: p.project, mode: d.mode, grants, network: d.mode === "sandboxed" ? d.network : [] })
+      .setSandbox({ project: p.project, mode: d.mode, grants, network: d.mode === "sandboxed" ? d.network : [], workerNetwork: d.workerNetwork, coderSandbox: d.coderSandbox })
       .then(
         () => {
           setError("");
-          onSaved(`Saved the sandbox of ${p.project}: its check commands ask for approval again`);
+          onSaved(checks ? `Saved the sandbox of ${p.project}: its check commands ask for approval again` : `Saved what the workers of ${p.project} may do`);
         },
         (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
       )
       .finally(() => setBusy(false));
+  };
+  // Only the mode, the folders and the ticks per command change a check's terms (section 23.5); the workers' two ticks do not.
+  const checksChange = () => {
+    const grants = d.grants.split("\n").map((g) => g.trim()).filter(Boolean);
+    return d.mode !== p.mode || !same(grants, p.grants ?? []) || !same(d.mode === "sandboxed" ? d.network : [], p.mode === "sandboxed" ? (p.network ?? []) : []);
   };
   const tick = (hash: string, on: boolean) => setD((x) => ({ ...x, network: on ? [...x.network.filter((h) => h !== hash), hash] : x.network.filter((h) => h !== hash) }));
   const name = (m: SandboxMode) => `sandbox-mode-${p.project}-${m}`;
@@ -74,12 +85,28 @@ function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: Ch
           )}
         </>
       )}
+      <div className="wf-sandbox-workers">
+        <span className="hint">Workers of this project:</span>
+        {d.mode === "sandboxed" ? (
+          <label className="ui-toggle-line">
+            <input type="checkbox" aria-label={`Workers may use the network in ${p.project}`} checked={d.workerNetwork} onChange={(e) => setD((x) => ({ ...x, workerNetwork: e.target.checked }))} />
+            <span>Workers may use the network (their shell commands run in the sandbox; off: no network at all)</span>
+          </label>
+        ) : (
+          <p className="hint wf-sandbox-workers-open">Their shell commands run unsandboxed as you, like the checks. Their file tools still write only in their worktree.</p>
+        )}
+        <label className="ui-toggle-line">
+          <input type="checkbox" aria-label={`Coding agents in a files-only sandbox in ${p.project}`} checked={d.coderSandbox} onChange={(e) => setD((x) => ({ ...x, coderSandbox: e.target.checked }))} />
+          <span>Coding agents in a files-only sandbox: they write only in the worktree and their own folder, the network stays on</span>
+        </label>
+        <p className="hint wf-sandbox-coder-note">Not verified with the real coding agents: if one fails to start or to log in, switch this off.</p>
+      </div>
       {error && (
         <p className="sb-error" role="alert" data-error="sandbox">
           {error}
         </p>
       )}
-      <button type="button" disabled={busy} aria-label={`Save the sandbox of ${p.project}`} onClick={() => setAsking(true)}>
+      <button type="button" disabled={busy} aria-label={`Save the sandbox of ${p.project}`} onClick={() => (checksChange() ? setAsking(true) : save())}>
         Save
       </button>
       {asking && (
@@ -122,8 +149,8 @@ export function SandboxCard({ round, onChanged }: { round: number; onChanged: (m
   const st = view?.state;
   const projects = view?.projects ?? [];
   return (
-    <section className="wf-sandbox" aria-label="Sandbox for checks">
-      <h3>Sandbox for checks</h3>
+    <section className="wf-sandbox" aria-label="Sandbox for checks and workers">
+      <h3>Sandbox for checks and workers</h3>
       {error && (
         <p className="sb-error" role="alert">
           {error}
@@ -137,7 +164,7 @@ export function SandboxCard({ round, onChanged }: { round: number; onChanged: (m
               {st.scope ? "" : " (no memory limit: the systemd user manager is not reachable)"}
             </>
           ) : (
-            <>Not available: {st.reason}. A project set to Sandboxed does not run its checks until this is fixed.</>
+            <>Not available: {st.reason}. A project set to Sandboxed does not run its checks, nor its workers' commands, until this is fixed.</>
           )}
         </p>
       )}

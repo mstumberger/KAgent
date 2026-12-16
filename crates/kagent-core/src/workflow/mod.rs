@@ -59,6 +59,7 @@ mod worktree_tests;
 pub mod pins;
 pub mod plan;
 pub mod roles;
+pub mod sandbox_worker;
 pub mod rule;
 pub mod scorecard;
 pub mod shipped;

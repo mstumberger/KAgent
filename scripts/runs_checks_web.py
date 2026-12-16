@@ -48,7 +48,10 @@ STACK = [{"order": 1, "task": "T1", "title": "Task T1", "state": "done", "branch
 GATE_LINES = ["[gate] hygiene    ok           0s  3 added lines", "[gate] clippy     ok         162s  14 findings, 14 known", "[gate] PASSED; left out: format"]
 GATED = [{"round": 1, "report": "r", "verdict": "pass", "findings": [], "checks": [dict(result("gate", "passed", 0, head="[gate] hygiene    ok           0s  3 added lines\n"), lines=GATE_LINES)]}]
 NOGATE = [{"round": 1, "report": "r", "verdict": "pass", "findings": [], "checks": [dict(result("gate", "no_gate", None), reason="the project has no scripts/gate.sh")]}]
-CHECKED = run("run_dddd2", "Checked by KAgent", "done", [task("T1", "done", ROUNDS), task("T2", "done", GATED), task("T3", "done", NOGATE)], stack=STACK, base={"branch": "master", "sha": "0123456789abcdef", "dirty": False})
+# What the workers' commands ran in (workflows.md section 29.8), and a command refused for a missing sandbox.
+WORKERS = {"mode": "sandboxed", "network": False, "coders": True, "legacy": False, "missing": "bubblewrap 0.11.1 did not pass the probe: bwrap: setting up uid map: Permission denied"}
+CHECKED = run("run_dddd2", "Checked by KAgent", "done", [task("T1", "done", ROUNDS), task("T2", "done", GATED), task("T3", "done", NOGATE)], stack=STACK, base={"branch": "master", "sha": "0123456789abcdef", "dirty": False},
+              workerSandbox=WORKERS, workerSandboxWords="Workers' commands: in a sandbox without network; coding agents: files-only sandbox")
 TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
 
 
@@ -79,6 +82,18 @@ async def engine_checks(env, results, theme, cfg):
     worker = await page.js(TXT(".rn-stack-checks"))
     results[f"{t}: the stack shows the checks KAgent ran apart from the worker's words"] = engine.startswith("Checks run by KAgent on 01234567: 1 of 2 passed") and "lint, informational" in engine and worker.startswith("Checks, as the worker reported them:")
     results[f"{t}: the stack says how the checks ran (H9)"] = engine.endswith("; ran in a sandbox without network, ran unsandboxed as the owner")
+    ws = await page.js("({line: document.querySelector('.rn-worker-sandbox') && document.querySelector('.rn-worker-sandbox').textContent.trim(), mode: document.querySelector('.rn-worker-sandbox') && document.querySelector('.rn-worker-sandbox').dataset.mode, missing: document.querySelector('.rn-worker-sandbox-missing') && document.querySelector('.rn-worker-sandbox-missing').textContent.trim()})")
+    results[f"{t}: the run says what its workers' commands run in (section 29.8)"] = ws["line"] == "Workers' commands: in a sandbox without network; coding agents: files-only sandbox" and ws["mode"] == "sandboxed"
+    results[f"{t}: a command refused for a missing sandbox is said once, with the reason"] = ws["missing"] == "A worker's command did not run: no sandbox on this machine (bubblewrap 0.11.1 did not pass the probe: bwrap: setting up uid map: Permission denied)" and await page.js("document.querySelectorAll('.rn-worker-sandbox-missing').length") == 1
+    await page.shot(f"checks-workers-{theme}")
+    await env.size(360, 720)
+    await page.js("window.dispatchEvent(new Event('resize'))")
+    await asyncio.sleep(0.2)
+    results[f"{t.replace('1200x820', '360x720')}: the workers' line fits a phone's width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"checks-workers-360-{theme}")
+    await env.size(1200, 820)
+    await page.js("window.dispatchEvent(new Event('resize'))")
+    await asyncio.sleep(0.2)
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
     await page.until("!!document.querySelector('.rn-check-results')", "the results")
     summary = await page.js(TXT(".rn-check-results summary"))
