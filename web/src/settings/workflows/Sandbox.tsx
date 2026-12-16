@@ -99,7 +99,7 @@ function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: Ch
           </p>
         )}
         {d.mode === "sandboxed" && (
-          <p className="hint wf-sandbox-network-note">With the network a worker reaches every service on this PC, a browser with an open DevTools port included, and gets web_fetch and web_search. Without it a worker has only its files, the shell in the sandbox, its notes and the run.</p>
+          <p className="hint wf-sandbox-network-note">With the network a worker reaches every service on this PC, a browser with an open DevTools port included, and gets web_fetch and web_search. Without it a worker has only its files, the shell in the sandbox, its notes and the run. Either way it can read your memory and your skills through its tools (with the network that can leave this PC), and its report reaches the agent that runs the workflow outside the box.</p>
         )}
         <label className="ui-toggle-line">
           <input type="checkbox" aria-label={`Coding agents in a files-only sandbox in ${p.project}`} checked={d.coderSandbox} onChange={(e) => setD((x) => ({ ...x, coderSandbox: e.target.checked }))} />

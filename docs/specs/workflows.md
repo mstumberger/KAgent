@@ -1836,6 +1836,9 @@ Protected, each by a test of `crates/kagent-core/tests/sandbox/` that runs on th
   token the mask list does not know). They are read-only, so a check that must write there (download crates into `~/.cargo/registry`, `npm
   install` into `~/.npm`, a cache) fails: the owner prefetches outside, or points the tool at the worktree or `/tmp` with an extra variable
   (16.2). A writable toolchain folder would be a way out (a check could replace a compiler the owner runs later); it is never offered.
+  The run's page says it under a sandboxed check that failed with "Read-only file system" in `~/.cargo` or `~/.rustup` (grant `~/.cargo`
+  and `~/.rustup`, `cargo fetch` outside, or `CARGO_HOME` in the worktree) or in `~/.npm` (grant `~/.npm`, install outside, or
+  `npm_config_cache=/tmp/npm-cache`).
 - **With the network tick**: the check shares the machine's network, including every service listening on loopback and abstract Unix sockets
   of the host (an X server's, some desktop services'): it can reach them and the internet. All or nothing per command; no allow-list by host.
 - **Side channels**: CPU and memory timing, `/proc` of its own namespace, the system's `/usr` and the listed `/etc` files (which programs are
@@ -2717,12 +2720,32 @@ with its index, `HEAD` and `config.worktree`) are bound read-only, and the repos
 `git diff`, `git log`, `git show`, `git blame` work; `git add`, `git commit`, `git checkout`, `git stash` fail ("Read-only file system").
 That is intended: KAgent commits each round itself, through its own guarded git (13.6, 13.8), with hooks off.
 
-**KAgent's own git in a worker's tree** (`workflow/gitrun.rs`, every git call of the engine) is checked **before each call**: a folder
-whose `.git` is a file must name `<common>/worktrees/<name>` whose `gitdir` names this `.git` back, outside the worktree, and for a folder
-under a project's `.kagent` the common folder must be that project's own `.git` ("its git folder is not the one KAgent made: KAgent runs no
-git in it"). Every call has hooks off (`core.hooksPath=/dev/null`), no fsmonitor, no submodule entered (`submodule.recurse=false`,
-`diff.ignoreSubmodules=all`, `status.submoduleSummary=false`), and `diff` and `log` run with `--no-ext-diff --no-textconv`
-(`GIT_EXTERNAL_DIFF` removed). A filter driver runs only when the owner's own config (or the repository's, which no worker can write)
+**KAgent's own git in a worker's tree** goes through **one hardened way**, `kagent_core::gitsafe` (`argv`, `command`), and is checked
+**before each call**: a folder whose `.git` is a file must name `<common>/worktrees/<name>` (absolute, or relative to the folder) whose
+`gitdir` names this `.git` back (absolute, or relative to the git folder, as `worktree.useRelativePaths` writes it), outside the worktree;
+for a folder under a project's `.kagent` the shared git folder must be the project's (`checks::git_layout(project).common`, so a project
+that is itself a linked worktree works) ("its git folder is not the one KAgent made: KAgent runs no git in it"). Every call has hooks off
+(`core.hooksPath=/dev/null`), no fsmonitor, no external diff (`diff.external=`, `GIT_EXTERNAL_DIFF` removed), no submodule entered
+(`submodule.recurse=false`, `diff.ignoreSubmodules=all`, `status.submoduleSummary=false`, and `--ignore-submodules=all` on `diff` and
+`status`, which wins over a `.gitmodules` with `ignore = none` that a worker wrote), `diff`, `log` and `show` with `--no-ext-diff
+--no-textconv`, and the variables that move git elsewhere (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG*`, ...) removed. A
+repository a worker makes inside its tree (`sub/.git` with a filter in its config) is never entered.
+
+Every place in the workspace that starts git (`grep 'Command::new("git")'` and argv that begin with `git`), with its verdict:
+
+| Place | Verdict |
+|---|---|
+| `kagent-core` `gitsafe.rs` | the one hardened way |
+| `kagent-core` `workflow/gitrun.rs` (the engine: worktrees, rounds' commits, merges, the join) | through `gitsafe::command_with` |
+| `kagent-core` `workflow/git.rs` (the reviewer's diff) | through `gitsafe::command` |
+| kagentd `diff/git.rs` (the diff view of a run's worktree or a project) | argv from `gitsafe::argv`, run by the exec helper with `gitsafe::env_to_remove` |
+| kagentd `self_queue/bar.rs` (the self queue's view of the project) | through `gitsafe::command` (a planner may have written the project) |
+| kagentd `skills_sources/git.rs` | not a worker's tree: clones and updates a skill source in KAgent's own data folder, hooks off |
+| kagentd `tracker/evidence/git.rs` | not a worker's tree's content: `git log` and `config user.email` read the history of the owner's work folders; a project's `.git` is read-only to workers |
+| test files (`tests/`, `*tests*.rs`) | make the temporary repositories of tests |
+
+`gitsafe::STARTERS` holds the files that start git themselves; a test (`every_file_that_starts_git_is_on_the_list`) walks the sources and
+fails on a file that starts git and is not on it. A filter driver runs only when the owner's own config (or the repository's, which no worker can write)
 defines it; the worker can name one in `.gitattributes`, not define one.
 
 **Why a worker cannot plant a hook or a config that runs outside later**: the hooks folder, the config, `config.worktree` and `info/` are
@@ -2738,7 +2761,9 @@ An approval (16.3) records the files the command names and, from this section on
 
 - **A file that must stay absent**: a name the command or a recorded script gives (by the same rules) that does not exist at approval, inside
   the project, is recorded with the hash `absent`; one that exists in the task's folder at run time makes the approval not hold like a
-  changed file (a check that sources `scripts/skip.sh` when it exists cannot be skipped by creating it).
+  changed file (a check that sources `scripts/skip.sh` when it exists cannot be skipped by creating it). A name git ignores there
+  (`git check-ignore`: `./target/debug/app`, `dist/index.js`, the build's outputs) is left out, so the first build does not end the
+  approval; absent names are counted apart from the 16 files (at most 16 more).
 - **Recorded at approval**: the named files of 16.3 (`argv[0]` with a `/`; a later argument with a `/` or a script suffix), then, in each
   recorded file that is a text script (at most 1 MB, no NUL byte), its words the same way (a word with a `/` or a script suffix, quotes and a
   leading `./` removed, resolved from the script's folder and from the check's folder), to a **depth of 3** and **16 files** in all, each a
@@ -2753,7 +2778,7 @@ An approval (16.3) records the files the command names and, from this section on
   (`./scripts/lib.sh`, `bash tools/run.sh`), to depth 3.
 - **Not covered**: what the command reads without naming it: `cargo test` runs the project's code, tests and `build.rs`; `npm test` runs
   `package.json`'s scripts; `make` reads the `Makefile`; Python's imports; a script reached by a computed path (`"$DIR/lib.sh"`,
-  `$(dirname "$0")/x`); a program found on `PATH`; files beyond the depth or the count; a file over 4 MB changed to another file over 4 MB.
+  `$(dirname "$0")/x`); a program found on `PATH`; files beyond the depth or the count; a file over 4 MB changed to another file over 4 MB; an ignored path the check tests for (`[ -f target/skip ] && exit 0`).
   Those change what the check proves without asking: the sandbox (23) bounds what they can do, and the reviewer sees the check-related
   files (16.5). **An engine-run check still proves the command's exit status, not that the tests are honest.**
 
@@ -2790,6 +2815,10 @@ A worker of a sandboxed project (`Commands::Sandboxed`) is offered, and may call
 model and refused when it runs ("not on the list of a worker of a sandboxed project"). The registry test
 (`a_worker_of_a_sandboxed_project_has_only_the_tools_on_the_list`, kagentd `tool_catalog`) walks every tool the daemon registers, so a
 new tool is refused until it is put on the list. A worker of a project set to Not sandboxed keeps the tools of its profile, as before.
+
+**What the list still lets out**, said plainly (the card says it too): a sandboxed worker **reads the owner's memory and skills** through
+`memory_search`, `memory_get` and `load_skill`, and with the network tick it can send what it read off the PC (`web_fetch`, or its shell);
+its **report reaches the agent that runs the workflow outside the box** (the orchestrator, the reviewer), as data, never as instructions.
 
 | Tool or group | For a worker | Why |
 |---|---|---|

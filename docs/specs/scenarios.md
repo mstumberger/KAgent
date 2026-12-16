@@ -1614,6 +1614,12 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 10. A worker whose task's folder is the project writes `.kagent/worktrees/<other run>/.git`: "Read-only file system"; KAgent's git refuses a worktree
     whose `.git` names a git folder it did not make.
 11. A check sources `scripts/skip.sh` when it exists: a worker creates it, the approval does not hold.
+12. A project that is itself a linked worktree, or a repository with `worktree.useRelativePaths`, runs isolated runs; a worktree whose `.git` a worker
+    pointed elsewhere is refused in each.
+13. A worker turns a tracked submodule's folder into a repository with a clean filter: the reviewer's diff, the diff view and the engine's commit run
+    no filter of it.
+14. A check runs `./target/debug/app` (ignored by git): the approval still holds after the first build.
+15. A sandboxed `cargo build` fails on a read-only `~/.cargo`: the run's page says to grant `~/.cargo` and `~/.rustup` and fetch outside.
 
 ## HH8b A project's rule also covers its memories (memory.md section 12)
 

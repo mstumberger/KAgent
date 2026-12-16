@@ -390,6 +390,11 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   and read-only command files; a file a check names that is absent must stay absent; the gate
   runs the sandbox tests for real. Not verified: `--disable-userns` and the read-only command
   files with the real coding agents.
+  Built (2026-12-16, the second review): one hardened way into a worker's tree
+  (`kagent_core::gitsafe`) for every git call that can touch it, listed with a test; the gitdir
+  check works for linked-worktree projects and relative paths; build outputs do not end an
+  approval; the page names what still leaves the box (memory, skills, the report) and the grant
+  that helps a read-only toolchain folder. Not verified: the hint with real cargo and npm builds.
   Not built: a network allow-list by host; the fork bomb and memory hog tests are described, not
   run on this machine.
 - [x] H10 One task on several models: the owner runs one task once per worker, each in its own
