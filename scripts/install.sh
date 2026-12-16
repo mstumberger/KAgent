@@ -130,7 +130,7 @@ if [ "$uninstall" = 1 ]; then
   nostart=0
   if [ -f "$root/original/unit.file" ]; then
     prog="$(program_of "$root/original/unit.file")"
-    if [ -n "$prog" ] && [ ! -x "$prog" ]; then say "Your original unit starts $prog, which no longer exists: the unit is put back, but the service is not started."; nostart=1; fi
+    if [ -n "$prog" ] && [ ! -x "$prog" ]; then say "Your original unit starts $prog, which no longer exists: the unit is put back, but the service is neither started nor enabled."; nostart=1; fi
   fi
   # The service is asked only when uninstall will touch it: a switch to put back, or the record of the owner's service.
   if running && { [ -d "$root/original" ] || [ -d "$root/.txn" ]; }; then idle_check "Uninstall stops it."; fi
@@ -141,13 +141,14 @@ if [ "$uninstall" = 1 ]; then
     put_back "$root/original" "$nostart" || die "not everything could be put back; run --uninstall again (the record $root/original stays)"
     point "the record of the owner's service is done"
     mvdir "$root/original" "$root/original.gone"
-    say "Your unit, the links, the menu entries and the service are as they were before the first install."
+    if [ "$nostart" = 1 ]; then say "Your unit, the links and the menu entries are as they were before the first install; the service is stopped and disabled, as said above."; else say "Your unit, the links, the menu entries and the service are as they were before the first install."; fi
   elif [ ! -d "$root/original.gone" ]; then
     say "This script never switched your service: the unit, the links, the menu and the service are left as they are."
   fi
   for l in "$root"/manifest/*.list; do if [ -f "$l" ]; then point "remove release $(basename "$l" .list)"; remove_release "$(basename "$l" .list)"; fi; done
   point "remove the records"
   drop_record "$root/original.gone"
+  drop_wrote
   rmf "$state"
   for d in "$root/releases" "$root/manifest"; do if [ -d "$d" ]; then rmd "$d" 2>/dev/null || say "left in place: $d"; fi; done
   if [ -z "$(ls -A "$root" | grep -vx '.kagent-install')" ]; then rmf "$marker"; rmdir -- "$root"; else say "left in place (not made by this install): $root"; fi
@@ -327,12 +328,12 @@ switching=1
 mvdir "$root/.txn.new" "$root/.txn"
 
 say "do: link $bindir/kagentd and $bindir/kagent into $rel/bin"
-point "link kagentd"; ln_put "$rel/bin/kagentd" "$bindir/kagentd"
-point "link kagent"; ln_put "$rel/bin/kagent" "$bindir/kagent"
+point "link kagentd"; note_link "$root/.txn" bin-kagentd "$rel/bin/kagentd"; ln_put "$rel/bin/kagentd" "$bindir/kagentd"
+point "link kagent"; note_link "$root/.txn" bin-kagent "$rel/bin/kagent"; ln_put "$rel/bin/kagent" "$bindir/kagent"
 say "do: record the current release $id (previous: ${prev:-none})"
 point "the state"; put "$state" < <(printf 'current=%s\nprevious=%s\n' "$id" "$prev")
 say "do: write $unit (ExecStart=$exec_pre$rel/bin/kagentd$exec_rest)"
-point "the unit"; put "$unit" < <(unit_text)
+point "the unit"; put "$root/.txn/unit.wrote-file" < <(unit_text); cp_put "$root/.txn/unit.wrote-file" "$unit"
 point "daemon-reload"; sctl daemon-reload
 if [ "$was_running" = 1 ]; then say "do: restart kagentd.service"; point "restart"; sctl restart kagentd.service
 else say "do: enable and start kagentd.service"; point "enable"; sctl enable kagentd.service; point "start"; sctl start kagentd.service; fi
@@ -340,6 +341,7 @@ wait_for_answer || die "kagentd did not come up as commit $id (the process of th
 say "kagentd answers on port $port as commit $id."
 # the switch is done: the record becomes the saved original (the first time) or goes
 point "commit"
+save_wrote
 if [ -d "$root/original" ]; then
   mvdir "$root/.txn" "$root/.txn-done"; switching=0; txn=0; created_release=0
   drop_record "$root/.txn-done"
@@ -354,6 +356,7 @@ if [ -x "$repo/scripts/desktop-integrate.sh" ]; then
   say "do: menu entries through scripts/desktop-integrate.sh"
   point "menu entries"
   KAGENT_WINDOW_BIN="$win_bin" "$repo/scripts/desktop-integrate.sh" || say "the menu entries were not made (the install itself is done)"
+  for l in app-kagent app-kagent-talk app-kagent-window icon-kagent runner-kagent bin-kagent-window; do note_now "$root/wrote" "$l"; done
 fi
 say "do: remove releases other than the current and the previous (by their lists)"
 for l in "$root"/manifest/*.list; do

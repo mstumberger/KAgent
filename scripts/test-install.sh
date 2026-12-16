@@ -174,6 +174,7 @@ check "the real skill names the daemon's apiVersion ($api) and tells an agent wh
 
 # 13. the owner's own service, a killed run at every step, and the faults of the reviews (a file of its own: test-install-kill.sh)
 . "$(dirname "$0")/test-install-kill.sh"
+. "$(dirname "$0")/test-install-edits.sh"
 
 # 14. nothing outside the temporary folder
 after="$(watch)"
