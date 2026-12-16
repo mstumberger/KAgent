@@ -478,7 +478,9 @@ impl Agent {
             preview,
             agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
             root_action: root_card.0,
-            voice_ok: root_card.1,
+            // A rule's card is the owner's click only (routes.md section 12.12.2): no spoken yes, Telegram or stored rule allows it.
+            voice_ok: root_card.1 && rule_ask.is_none(),
+            click_only: rule_ask.is_some(),
         };
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());

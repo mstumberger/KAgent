@@ -174,7 +174,7 @@ async fn no_fork_while_a_turn_runs_or_an_approval_waits() {
     let waiting = tokio::spawn({
         let id = r.id.clone();
         async move {
-            let req = ApprovalRequest { request_id: "r1".into(), session_id: id, call_id: "c".into(), tool: "t".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(), risk: Risk::Low, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false };
+            let req = ApprovalRequest { request_id: "r1".into(), session_id: id, call_id: "c".into(), tool: "t".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(), risk: Risk::Low, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false };
             broker.request(req, &CancellationToken::new()).await
         }
     });

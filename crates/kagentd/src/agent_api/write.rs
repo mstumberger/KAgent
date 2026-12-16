@@ -118,6 +118,7 @@ fn card_of(token: &TokenView, id: &str, reason: &str, calls: &[PCall]) -> Approv
         agent: Some(AgentAsk { name: token.name.clone(), reason: reason.to_string(), token_id: token.id.clone(), proposal_id: id.to_string() }),
         root_action: false,
         voice_ok: false,
+        click_only: false,
     }
 }
 

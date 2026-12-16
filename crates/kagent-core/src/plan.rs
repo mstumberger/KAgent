@@ -276,6 +276,7 @@ impl Tool for PlanExit {
             preview: Some(plan.to_string()), agent: None,
             root_action: false,
             voice_ok: false,
+            click_only: false,
         };
         let request_id = request.request_id.clone();
         let (decision, via) = agent.broker().request_via(request, &ctx.cancel).await;
