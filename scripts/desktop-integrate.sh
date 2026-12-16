@@ -19,11 +19,18 @@ icondir="$HOME/.local/share/icons/hicolor/512x512/apps"
 icons="$repo/assets/icons"
 runners="$HOME/.local/share/krunner/dbusplugins"
 
+# The menu shows the entries at once; without the program, or when it fails, at the next login.
+refresh_menu() {
+  if ! command -v update-desktop-database >/dev/null || ! update-desktop-database "$apps" 2>/dev/null; then
+    echo "The menu entries show at your next login."
+  fi
+}
+
 if [[ "${1:-}" == "--uninstall" ]]; then
   # Only what this script made: the entries, the icon, the KRunner plugin, and the link when it is a link (a real file stays).
   rm -f "$apps/kagent.desktop" "$apps/kagent-talk.desktop" "$apps/kagent-window.desktop" "$icondir/kagent.png" "$runners/kagent.desktop"
   [[ -L "$bindir/kagent-window" ]] && rm -f "$bindir/kagent-window"
-  update-desktop-database "$apps" 2>/dev/null || true
+  refresh_menu
   echo "Removed the KAgent menu entries, the icon, the KRunner plugin and the kagent-window link."
   echo "A GNOME push-to-talk shortcut, if you made one, is in Settings -> Keyboard -> Custom Shortcuts."
   exit 0
@@ -51,7 +58,7 @@ DESK
 host="${KAGENT_WINDOW_BIN:-}"
 if [[ -z "$host" ]]; then
   host="$repo/window/target/release/kagent-window"
-  [[ -f "$host" ]] || host="$(command -v kagent-window 2>/dev/null || true)"
+  [[ -f "$host" ]] || host="$(command -v kagent-window)" || host=""
 fi
 if [[ -n "$host" && -f "$host" && -x "$host" ]]; then
   mkdir -p "$bindir" "$icondir"
@@ -72,7 +79,7 @@ else
   rm -f "$apps/kagent-window.desktop"
   echo "KAgent's own window is not built (see docs/WINDOW.md); the Brave window stays."
 fi
-update-desktop-database "$apps" 2>/dev/null || true
+refresh_menu
 desktop="${XDG_CURRENT_DESKTOP:-}"
 echo "Added KAgent and KAgent Talk to the app menu."
 case "${desktop,,}" in

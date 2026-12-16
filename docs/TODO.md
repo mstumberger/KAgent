@@ -525,4 +525,3 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] Machine research by Claude Code (`coders.md` section 14; plan `plans/claude-code-machine-research.md` parts 1 to 4): the profile `claude-research`, a run token read-only and dead with its run, the desk researches a `machine` ticket.
   Built: on `v003/275-claude-research` (`coders/research.rs`, `agent_api/{run_tokens,research}.rs`, `AgentCaller.no_card`, `tickets/desk/plan.rs`, Settings -> Coding agents -> Machine research, the ticket's Research block). Not verified: part 5, the real `claude` on a harmless question (the subscription's login under `--restricted`, the real limit line); a real chat model picking the profile.
 - [ ] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
-
