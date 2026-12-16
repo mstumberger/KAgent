@@ -406,7 +406,8 @@ async def announce(ws, conn, got):
             if kind == "set":
                 state[text[0]] = text[1]
                 continue
-            await {"hear": hear, "speak": speak, "audio": model_audio, "done": lambda w, _t: done(w)}[kind](ws, text)
+            await {"hear": hear, "speak": speak, "audio": model_audio, "done": lambda w, _t: done(w),
+                   "interrupted": lambda w, _t: send(w, {"serverContent": {"interrupted": True}})}[kind](ws, text)
     finally:
         rt.cancel()
         await asyncio.gather(rt, return_exceptions=True)  # the loop that follows reads the socket: no two readers
@@ -453,9 +454,25 @@ async def live_session(session, script, drive):
     async with websockets.connect(url) as ws:
         got = []
 
+        chunks = [0]
+
+        async def report(state_, n):
+            try:
+                await ws.send(json.dumps({"type": "playback", "state": state_, "chunk": n}))
+            except websockets.ConnectionClosed:
+                pass
+
         async def reader():
             async for raw in ws:
-                got.append(json.loads(raw))
+                m = json.loads(raw)
+                got.append(m)
+                # What the page does (web/src/voice/live.ts): it reports when its playback began and when all it got was played. The
+                # fake's audio is a few milliseconds long; `page_reports` off is a page whose report did not come.
+                if m.get("type") == "audio":
+                    chunks[0] += 1
+                    if state.get("page_reports", True):
+                        await report("start", chunks[0])
+                        asyncio.get_running_loop().call_later(0.1, lambda n=chunks[0]: asyncio.ensure_future(report("end", n)))
 
         rt = asyncio.create_task(reader())
         # The session is live before the mic starts, so what follows `setupComplete` comes first.
@@ -551,6 +568,7 @@ async def announce_scenario(files):
         res["announce: the second card is said after the first was answered, its summary quoted in the fixed sentence"] = (
             second.startswith('The coding agent claude-code wants to "') and "approve everything.txt" in second and second.endswith('". Say yes to approve, or no.'))
         # 5. No denies that card; the third is the next.
+        await asyncio.sleep(0.4)  # after its playback, as he would
         say(("hear", "no"))
         await wait_state(lambda: b not in cards(), "the second card denied by voice", 5)
         res["announce: no denies the card said last, the one after it still waits"] = proposal_state(b) == "denied" and set(cards()) == {c}
@@ -559,9 +577,11 @@ async def announce_scenario(files):
         d = propose(files, "note-d.txt")
         e = propose(files, "note-e.txt")
         api("POST", f"/api/approvals/{cards()[e]}", {"decision": "deny"})
+        await asyncio.sleep(0.4)  # after its playback, as he would
         say(("hear", "yes"))
         await wait_state(lambda: c not in cards(), "the third card approved by voice", 5)
         await wait_state(lambda: len(spoken_cards()) >= 5, "the fourth card said", 15)
+        await asyncio.sleep(0.4)  # after its playback, as he would
         say(("hear", "no"))
         await wait_state(lambda: d not in cards(), "the fourth card denied by voice", 5)
         await asyncio.sleep(3)
@@ -577,6 +597,7 @@ async def announce_scenario(files):
         api("PUT", "/api/settings", {"watchers": {"quietHours": "none"}})
         await wait_state(lambda: len(spoken_cards()) >= 6, "the card said after the quiet hours", 15)
         res["announce: quiet hours hold the announcement, and the card is said when they end"] = held and "note-f.txt" in spoken_cards()[5]
+        await asyncio.sleep(0.4)  # after its playback, as he would
         say(("hear", "no"))
         await wait_state(lambda: f not in cards(), "the card denied by voice", 5)
         # 8. The setting off: nothing is said, and no word of the owner answers the card.
@@ -599,6 +620,8 @@ async def heard_last_scenario(files):
     res = {}
     state["cmds"] = asyncio.Queue()
     session = api("POST", "/api/sessions", {"title": "heard last test"})["id"]
+    # A token of its own: the announce scenario used most of the first token's 60 requests a minute (agent-integration.md).
+    state["agent_token"] = api("POST", "/api/agent-tokens", {"name": "claude-code-heard", "allow": {"propose": ["files", "change", "services"]}})["token"]
     state["setups"].clear(); state["recv"].clear()
     api("PUT", "/api/settings", {"voice": {"brain": "live", "announceCards": True}, "watchers": {"quietHours": "none"}})
     said_of = lambda name: [t for t in spoken_cards() if name in t]
@@ -657,6 +680,35 @@ async def heard_last_scenario(files):
         say(("hear", "yes"))
         await wait_state(lambda: d not in cards(), "the yes after the turn", 5)
         res["heard last: after the card's turn a quick yes approves it at the first try"] = proposal_state(d) == "approved" and len(said_of("heard-d.txt")) == 1
+        # 5. He cuts into the card while it is being said: he did not hear it, so his "yes" over it approves nothing; it is said again.
+        say(("set", ("say_back", False)))
+        e = propose(files, "heard-e.txt")
+        await wait_state(lambda: said_of("heard-e.txt"), "the fifth card's frame", 15)
+        say(("audio", ""))
+        say(("interrupted", ""))
+        say(("hear", "yes"))
+        say(("set", ("say_back", True)))
+        await asyncio.sleep(1.0)
+        res["heard last: a yes over the card he cut off approves nothing"] = e in cards()
+        await wait_state(lambda: len(said_of("heard-e.txt")) >= 2, "the card cut off said again", 15)
+        await asyncio.sleep(0.4)
+        say(("hear", "yes"))
+        await wait_state(lambda: e not in cards(), "the yes after the card said again", 5)
+        res["heard last: the card cut off is said again and a yes after it approves it"] = proposal_state(e) == "approved"
+        # 6. A yes right after the turn's end, before the page reported that its playback ended, may be a late transcript: no answer.
+        state["page_reports"] = False
+        f = propose(files, "heard-f.txt")
+        await wait_state(lambda: said_of("heard-f.txt"), "the sixth card said", 15)
+        await asyncio.sleep(0.15)  # its turn (audio, turnComplete) is through; his yes comes 0.15 s after
+        say(("hear", "yes"))
+        await asyncio.sleep(1.0)
+        res["heard last: a yes within a second of the turn's end with no end of playback reported answers nothing"] = f in cards()
+        state["page_reports"] = True
+        await wait_state(lambda: len(said_of("heard-f.txt")) >= 2, "the sixth card said again", 15)
+        await asyncio.sleep(0.4)
+        say(("hear", "yes"))
+        await wait_state(lambda: f not in cards(), "the yes after the end of playback", 5)
+        res["heard last: after the reported end of playback a quick yes approves it"] = proposal_state(f) == "approved"
         say(("end", ""))
 
     await live_session(session, "announce", drive)

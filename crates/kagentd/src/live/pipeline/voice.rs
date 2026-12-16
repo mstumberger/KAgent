@@ -153,7 +153,7 @@ impl Ctl {
         let mut spoken = self.spoken.lock().unwrap();
         spoken.retain(|s| s.until.elapsed() <= super::gate::ECHO_MEMORY);
         let ends = self.ends.lock().unwrap();
-        spoken.iter().map(|s| Spoken { heard_end: ends.iter().filter(|(n, _)| *n >= s.last_chunk).map(|(_, at)| *at).min(), ..s.clone() }).collect()
+        spoken.iter().map(|s| Spoken { heard_end: heard_end(&ends, s), ..s.clone() }).collect()
     }
 
     /// The page reported its playback (`{"type": "playback", "state": "start"|"end", "chunk": n}`, web/src/voice/live.ts): it began with
@@ -198,6 +198,12 @@ impl Ctl {
     fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::SeqCst)
     }
+}
+
+/// The first end of playback the page reported for piece `s`: one that came with its last audio message or later. A report earlier than
+/// the piece's start is an older piece's (or a wrong clock) and is ignored.
+pub(super) fn heard_end(ends: &[(u64, Instant)], s: &Spoken) -> Option<Instant> {
+    ends.iter().filter(|(n, at)| *n >= s.last_chunk && *at >= s.from).map(|(_, at)| *at).min()
 }
 
 /// A piece KAgent said, and when its audio played.

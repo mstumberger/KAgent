@@ -252,3 +252,14 @@ fn nothing_is_heard_while_the_screen_is_locked() {
     assert_eq!(super::lock_gate(true), Some("the screen is locked"));
     assert_eq!(super::lock_gate(false), None);
 }
+
+/// Review 2026-12-16, SHOULD 4: an end the page reported before the piece began is an older piece's, not this one's.
+#[test]
+fn an_end_reported_before_the_piece_began_is_not_its_end() {
+    let t = std::time::Instant::now();
+    let ms = |n| t + Duration::from_millis(n);
+    let s = super::voice::Spoken { text: "Say yes.".into(), from: ms(1000), until: ms(3000), last_chunk: 4, heard_end: None };
+    assert_eq!(super::voice::heard_end(&[(4, ms(900))], &s), None, "before its start");
+    assert_eq!(super::voice::heard_end(&[(3, ms(2000))], &s), None, "before its last message was played");
+    assert_eq!(super::voice::heard_end(&[(4, ms(900)), (5, ms(2900))], &s), Some(ms(2900)));
+}
