@@ -207,6 +207,11 @@ the owner's visible browser, for acting and testing) and not the `own` window of
   DevTools port needs no authentication and runs scripts: it listens on loopback and
   lives only as long as the browser does. Driven with the daemon's CDP client
   (`browser/cdp.rs`, extended with `send` and `recv` so events are read).
+- **Its own temporary folder.** Chrome makes folders and sockets in `TMPDIR` (`.org.chromium.*`) and leaves them behind after it closes or crashes. Each browser of the reader (headless, and the owner's window of
+  section 9) is started with `TMPDIR` set to a folder of its own, `<XDG_RUNTIME_DIR or the temp folder>/kagr-<daemon pid>-<n>` (mode 0700, `web/reader/scratch.rs`). It is removed whatever the end is: the close, a start that
+  failed, a browser that died and is replaced, a stop of the daemon (`Drop`); a folder a killed daemon left is removed at the next start (a `kagr-<pid>-*` folder whose pid has no `/proc` entry). The path stays under 50
+  bytes: a unix socket path holds at most 108 and Chrome adds `.org.chromium.Chromium.XXXXXX/SingletonSocket`; a base that makes it longer is skipped for the next (`/tmp`). The profile folder is not the temporary
+  folder and is never removed by this. Tests: a stand-in browser that makes a `.org.chromium.*` folder in its `TMPDIR` and ends at once leaves nothing; the sweep removes only dead daemons' folders.
 - **One page at a time.** A read takes the reader's lock; another waits (within the
   tool's timeout). A read opens a tab, closes it after, and reuses the browser.
 - **Close.** After 2 idle minutes, and at daemon shutdown (`Web::shutdown`).

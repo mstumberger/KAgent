@@ -109,6 +109,7 @@ pub async fn sweep(profile: &Path, own: u32, list: impl Fn() -> Vec<Proc> + Clon
 
 /// Daemon start: sweep the reader profile of this data folder.
 pub async fn at_start(data: &Path) {
+    super::scratch::sweep_at_start();
     let profile: PathBuf = super::browser::profile_dir(data);
     sweep(&profile, std::process::id(), read_procs, GRACE).await;
 }
