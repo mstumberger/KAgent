@@ -1835,6 +1835,46 @@ when the group is off; this PC's connection names its program from a fake `/proc
 The owner's: switch the `network` group on in Settings, then ask "what is on my network now" and "who is the laptop talking to": the
 answers start with the untrusted-data line; `GET /api/netguard/connections?device=<this PC>` names the programs of your own processes.
 
+### N8 Lockdown and N9 DNS per device (network-guard.md sections 22 and 23)
+
+Automatic (`cargo test -p kagentd net::guard::tests_lockdown net::guard::tests_dns net::guard::tests_parse net::guard::lockdown
+net::guard::sniff_router net::guard::dnsq`, a fake router on loopback and UDP datagrams sent from 127.0.0.1 and 127.0.0.2 only;
+`scripts/test-network-web.py` with `scripts/network_guard_web.py` against a mock, dark and light, 1200 and 360 px):
+- N8: a lockdown without the owner's `kagent:lockdown` rule, with the router not answering, with blocking off, or for 4 or 61 minutes is
+  refused and the router got no write; a start sends exactly one PUT `0.0.0.0/0` in `kagent-lockdown` with a timeout; the allowlist refuses
+  any other address in that list, a timeout over 1 hour or under 5 minutes, and `0.0.0.0/0` in the block and quarantine lists; a PUT that
+  timed out after it was applied is recorded once and a second start is refused; End now deletes exactly that `.id` and leaves an entry
+  made by hand; a new daemon on the same data folder reads the remaining time from the router (7m30s left: 450 s), and with the router
+  down says the time is not known; journal and audit both ways; the caps hold; `undo_change` ends it; no tool of the daemon's whole
+  registry starts one; an agent token and a run token get 403 on every lockdown route. The page: the red button with the minutes, the
+  sheet (what stops, KAgent's cloud models and Telegram too, what keeps working, the router ends it, End now), the dry run first, one
+  request on Confirm, a running countdown, End now, the time left after a restart, the refusal without the rule.
+- N9: the parser survives 10,000 random datagrams and mutations, every truncation of a valid frame, a pointer to itself, a forward
+  pointer, 17 chained pointers, label types 0x40 and 0x80, a name over 255 bytes, and a name with a newline, a bidi override, a zero-width
+  space and markup (written `\DDD`), in under 10 s and with at most 4 questions of at most 253 visible characters; a session sets the five
+  fields, writes the marker first, keeps only the session device's questions from the router's address (a datagram from 127.0.0.2 is
+  counted and dropped), ends by itself at its time, sends the stop again when the first fails, switches the stream off, removes the
+  marker and closes the port; Stop and the end at exit send the stop; a start beside the owner's running sniffer, with the switch off,
+  out of range or for a public address is refused with no write; a start whose answer failed is looked up (running: it goes on; not:
+  the stop is sent); a stop that fails 4 times raises `guard-sniffer-stuck` and the next poll stops it; a stale KAgent sniffer is
+  stopped at start, one without the marker or with the owner's settings is never touched; retention prunes; `dns_queries` is read only,
+  fenced, one question a line and says how the owner switches it on; agent and run tokens get 403. The page: DNS off with the switch and
+  its sheet, the names as plain text, the watch sheet (FastTrack off, DNS over HTTPS not seen, ends by itself, Stop), one request on
+  Confirm, the countdown and Stop.
+
+The owner's (nothing of it was run by the builder; a real router is needed):
+1. Paste the lockdown line of the setup (`kagentd mikrotik-setup`, "Show the lines" on the Blocking card); the Lockdown card says the
+   rule is found.
+2. Lock the house down for 5 minutes from a phone on the Wi-Fi: websites stop, the router's page and KAgent's window still open; on the
+   router `/ip firewall address-list print where list=kagent-lockdown` shows `0.0.0.0/0` with a timeout near 5m. Press End now: the
+   internet is back and the entry is gone. Check once that a video call already running is cut too (fast-tracked connections, not
+   verified).
+3. Start a lockdown of 5 minutes, restart KAgent: the card shows the time left from the router.
+4. Give `kagent-rw` the sniff policy (the setup line), allow DNS sessions on the DNS card, watch a phone for 2 minutes while it opens a
+   few websites: the names appear; `/tool sniffer print` shows it running, and after the session it is stopped. A browser with secure DNS
+   shows nothing: that is expected.
+5. Start your own sniffer on the router and press Watch: KAgent refuses and leaves it running.
+
 ### N6 The owner's actions on the network
 
 Automatic (`cargo test -p kagentd net::guard::tests_owner`, a fake router on loopback; `scripts/test-network-web.py` against a mock, dark and
