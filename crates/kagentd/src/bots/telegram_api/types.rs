@@ -97,6 +97,11 @@ pub struct Message {
 }
 
 impl Message {
+    /// The service message Telegram makes when a message is pinned (`pinned_message`): no words of anybody.
+    pub fn is_pin_notice(&self) -> bool {
+        self.other.contains_key("pinned_message")
+    }
+
     /// The biggest size of the photo that Telegram lets a bot download.
     pub fn best_photo(&self) -> Option<&PhotoSize> {
         self.photo.iter().filter(|p| p.file_size.is_none_or(|n| n as usize <= MAX_FILE_BYTES)).max_by_key(|p| p.width * p.height)

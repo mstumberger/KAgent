@@ -55,6 +55,8 @@ pub(super) struct RunChat {
     /// The needs that were told, whatever became of them.
     pub told: HashSet<String>,
     pub open: HashMap<String, Open>,
+    /// The message of this run that the bot pinned, and so the only one it unpins (bots.md section 12).
+    pinned: Option<i64>,
     busy: bool,
     dirty: bool,
     last_edit: Option<Instant>,
@@ -119,6 +121,9 @@ impl Bot {
         let Some(view) = self.agent.run(id) else { return };
         self.sync_live(chat, id, view).await;
         let Some(view) = self.agent.run(id) else { return };
+        if view.state.is_final() {
+            self.unpin_live(chat, id).await;
+        }
         self.sync_needs(chat, &view).await;
     }
 
@@ -190,16 +195,44 @@ impl Bot {
         let keyboard = (!keyboard.0.is_empty()).then_some(keyboard);
         match self.api().send_message(chat, &text, Markup::None, keyboard.clone()).await {
             Ok(sent) => {
-                let mut inner = self.inner.lock().unwrap();
-                inner.buttons.attach(group, sent.message_id);
-                let entry = inner.runs.entry(id.to_string()).or_default();
-                entry.last_edit = Some(self.clock.now());
-                entry.live = Some(Live { message: sent.message_id, text, shape, group: keyboard.is_some().then_some(group), keyboard });
+                {
+                    let mut inner = self.inner.lock().unwrap();
+                    inner.buttons.attach(group, sent.message_id);
+                    let entry = inner.runs.entry(id.to_string()).or_default();
+                    entry.last_edit = Some(self.clock.now());
+                    entry.live = Some(Live { message: sent.message_id, text, shape, group: keyboard.is_some().then_some(group), keyboard });
+                }
+                if !view.state.is_final() {
+                    self.pin_live(chat, id, sent.message_id).await;
+                }
             }
             Err(e) => {
                 tracing::warn!("telegram: the live message of a run was not sent: {e}");
                 self.inner.lock().unwrap().buttons.forget(group);
             }
+        }
+    }
+
+    /// The live message is pinned, without a push, when the setting says so. A refusal (no right, a deleted message) is only logged.
+    async fn pin_live(&self, chat: i64, id: &str, message: i64) {
+        if !self.agent.pin_run_message() {
+            return;
+        }
+        match self.api().pin_chat_message(chat, message).await {
+            Ok(_) => {
+                if let Some(entry) = self.inner.lock().unwrap().runs.get_mut(id) {
+                    entry.pinned = Some(message);
+                }
+            }
+            Err(e) => tracing::warn!("telegram: the live message of a run was not pinned: {e}"),
+        }
+    }
+
+    /// The pin the bot made for this run is removed: that message only, never the newest pin and never all of them.
+    pub(super) async fn unpin_live(&self, chat: i64, id: &str) {
+        let Some(message) = self.inner.lock().unwrap().runs.get_mut(id).and_then(|e| e.pinned.take()) else { return };
+        if let Err(e) = self.api().unpin_chat_message(chat, message).await {
+            tracing::warn!("telegram: the live message of a run was not unpinned: {e}");
         }
     }
 
@@ -265,6 +298,7 @@ impl Bot {
 
     /// The live message is sent again as the newest message (`/runs` -> Open); the old one loses its buttons.
     pub(super) async fn reopen(self: &Arc<Self>, chat: i64, id: &str) {
+        self.unpin_live(chat, id).await;
         {
             let mut inner = self.inner.lock().unwrap();
             let old = inner.runs.get_mut(id).and_then(|e| {

@@ -21,6 +21,7 @@ use crate::watch::{AlertManager, Hit, Severity};
 mod markets;
 mod menu;
 mod owner;
+mod pins;
 mod routes;
 mod voice;
 mod runs;

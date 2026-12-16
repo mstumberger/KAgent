@@ -220,6 +220,9 @@ export default function TelegramSection({ title, description }: SectionProps) {
         <Row label="Run progress" hint="A run you start in the chat is always followed there. Turn this on to follow runs started on the board or by the Brain too.">
           <Toggle title="Run progress" checked={telegram.notifyRuns !== false} disabled={!settings} onChange={(checked) => void save({ notifyRuns: checked })} />
         </Row>
+        <Row label="Pin the live message" hint="While a run goes, its live message is pinned in the chat without a sound, and unpinned when the run ends. Only the bot's own pin is ever removed.">
+          <Toggle title="Pin the live message" checked={telegram.pinRunMessage !== false} disabled={!settings} onChange={(checked) => void save({ pinRunMessage: checked })} />
+        </Row>
         <Row label="Push alerts" hint="New alerts of severity review and high. Review waits for the quiet hours to end; high always goes.">
           <Toggle title="Push alerts" checked={telegram.notifyAlerts !== false} disabled={!settings} onChange={(checked) => void save({ notifyAlerts: checked })} />
         </Row>
