@@ -161,6 +161,8 @@ pub(super) async fn commit(net: &Net, plan: &Plan, req: &BlockRequest, kind: &Ki
         }
     }
     let ok = router_id.is_some();
+    // The router's text is data: cleaned before it reaches the log or the journal.
+    let error = super::clean::line(&error, super::clean::LOG);
     let block_id = uuid::Uuid::new_v4().to_string();
     if let Some(reg) = &net.guard.registry {
         // A failed attempt is kept as an ended row: it counts toward the rate limit, not toward the active entries.
@@ -261,7 +263,7 @@ pub(super) async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: 
     let gone = only.is_some_and(|(_, row)| !seen && net.guard.registry.as_ref().is_some_and(|r| r.end(row, "gone", now).is_ok()));
     let ok = errors.is_empty();
     let summary = format!("router {} {target}: removed {removed}", kind.undo_verb);
-    let detail = errors.join("; ");
+    let detail = super::clean::line(&errors.join("; "), super::clean::LOG);
     if !ok {
         tracing::warn!("router {} of {target} failed: {detail}", kind.undo_verb);
     }

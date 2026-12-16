@@ -833,9 +833,9 @@ are refused. Keys arrive with the stage that reads them.
 live voice session, with the same gate (`network-guard.md` section 13.3).
 | `netguard.dns.enabled` | false | bool: the owner may start sessions of the router's sniffer for one device (`network-guard.md` section 23) | N9 |
 | `netguard.dns.retentionHours` | 24 | 1 to 168: how long the DNS questions are kept | N9 |
-| `netguard.dns.sessionMinutes` | 10 | 1 to 60: the longest session | N9 |
+| `netguard.dns.sessionMinutes` | 10 | 1 to 10: the longest session (the owner decided on 10-minute sessions) | N9 |
 
-The marker of a running sniffer session is `<data>/netguard-sniffer.json` (0600, `{device, pc, started, until}`; section 23.3 of
+The marker of a running sniffer session is `<data>/netguard-sniffer.json` (0600, `{device, pc, started, until, saved}`: `saved` is the owner's own sniffer settings, written back at the end; section 23.3 of
 `network-guard.md`); it is removed when the stop succeeded.
 
 ## 29. settings.spend (v0.0.3, `spend.md` section 5)

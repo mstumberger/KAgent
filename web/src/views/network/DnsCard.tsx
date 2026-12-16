@@ -10,7 +10,8 @@ import { Card, type RouterState } from "./Cards";
 import { clockLeft, guard, type DnsRows, type DnsSession } from "./guardApi";
 
 const say = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
-const CHOICES = [1, 2, 5, 10, 15, 30, 60];
+// A session lasts at most 10 minutes (netguard.dns.sessionMinutes is 1 to 10).
+const CHOICES = [1, 2, 5, 10];
 const time = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 export default function DnsCard({ session, devices, state, onAct, reload }: { session: DnsSession | null; devices: Device[]; state: RouterState; onAct: (a: Act) => void; reload: () => void }) {
@@ -103,7 +104,17 @@ export default function DnsCard({ session, devices, state, onAct, reload }: { se
               <button data-act="dns-switch" onClick={() => onAct({ kind: "dnsSwitch", enabled: false })}>Switch off...</button>
             </div>
           )}
-          {session.lastError && <p className="net-state bad" role="alert" data-state="dns-error">The last stop did not reach the router: {session.lastError}</p>}
+          {!running && session.stuck ? (
+            <div className="net-state bad" role="alert" data-state="dns-stuck">
+              <b>The router's sniffer may still be running</b>, or your own sniffer settings were not written back yet. KAgent tries again at each check.
+              {session.lastError ? ` The router said: ${session.lastError}` : ""}
+              <div className="row">
+                <button className="primary" data-act="dns-stop" disabled={busy} onClick={() => void stop()}>{busy ? "Stopping..." : "Stop again"}</button>
+              </div>
+            </div>
+          ) : (
+            session.lastError && <p className="net-state bad" role="alert" data-state="dns-error">The last stop did not reach the router: {session.lastError}</p>
+          )}
           {rows === null ? (
             picked ? <p className="hint">Reading...</p> : <p className="hint" data-state="none">No device seen yet.</p>
           ) : rows.rows.length === 0 ? (

@@ -93,7 +93,7 @@ impl Default for RetentionDays {
 }
 
 /// `netguard.dns` (section 23): the owner's switch for DNS sessions of the router's sniffer, how long the questions are kept, and the
-/// longest session.
+/// longest session (1 to 10 minutes: the owner decided on short sessions, plans/network-guard.md D5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct DnsConfig {
@@ -154,8 +154,8 @@ impl NetguardSection {
         if !(1..=168).contains(&self.dns.retention_hours) {
             return Err(invalid("dns.retentionHours is 1 to 168".into()));
         }
-        if !(1..=60).contains(&self.dns.session_minutes) {
-            return Err(invalid("dns.sessionMinutes is 1 to 60".into()));
+        if !(1..=10).contains(&self.dns.session_minutes) {
+            return Err(invalid("dns.sessionMinutes is 1 to 10".into()));
         }
         Ok(())
     }
@@ -283,9 +283,10 @@ mod tests {
     #[test]
     fn dns_keys_have_defaults_limits_and_a_reader() {
         assert_eq!(detect(&Settings::defaults()).dns, DnsConfig { enabled: false, retention_hours: 24, session_minutes: 10 });
-        assert_eq!(detect(&with(json!({"netguard": {"dns": {"enabled": true, "retentionHours": 168, "sessionMinutes": 60}}}))).dns, DnsConfig { enabled: true, retention_hours: 168, session_minutes: 60 });
+        // The owner decided on sessions of at most 10 minutes (plans/network-guard.md, D5).
+        assert_eq!(detect(&with(json!({"netguard": {"dns": {"enabled": true, "retentionHours": 168, "sessionMinutes": 10}}}))).dns, DnsConfig { enabled: true, retention_hours: 168, session_minutes: 10 });
         let mut s = Settings::defaults();
-        for bad in [json!({"netguard": {"dns": {"retentionHours": 0}}}), json!({"netguard": {"dns": {"retentionHours": 169}}}), json!({"netguard": {"dns": {"sessionMinutes": 61}}}), json!({"netguard": {"dns": {"sessionMinutes": 0}}}), json!({"netguard": {"dns": {"port": 53}}})] {
+        for bad in [json!({"netguard": {"dns": {"retentionHours": 0}}}), json!({"netguard": {"dns": {"retentionHours": 169}}}), json!({"netguard": {"dns": {"sessionMinutes": 11}}}), json!({"netguard": {"dns": {"sessionMinutes": 60}}}), json!({"netguard": {"dns": {"sessionMinutes": 0}}}), json!({"netguard": {"dns": {"port": 53}}})] {
             assert!(s.patch(bad.clone()).is_err(), "{bad}");
         }
     }

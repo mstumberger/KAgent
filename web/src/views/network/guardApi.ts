@@ -28,6 +28,8 @@ export interface DnsSession {
   foreign: number;
   sessionMinutes: number;
   lastError: string;
+  /** A stop or the writing back of the owner's settings did not reach the router: Stop tries again. */
+  stuck?: boolean;
 }
 
 export interface DnsRow {

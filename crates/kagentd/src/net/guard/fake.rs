@@ -49,6 +49,10 @@ pub struct FakeState {
     pub fail_stop: u32,
     /// The start answers 500: `Some(true)` after it started the sniffer anyway, `Some(false)` without starting it.
     pub fail_start: Option<bool>,
+    /// The sniffer's set answers 500: `Some(true)` after it applied the fields anyway, `Some(false)` without applying them.
+    pub fail_set: Option<bool>,
+    /// The `detail` of the sniffer's 500 answers (the router's own text: hostile in a test).
+    pub error_detail: String,
     next_id: u32,
 }
 
@@ -192,9 +196,15 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
         }
         ("GET", "/tool/sniffer") => Json(s.sniffer.clone()).into_response(),
         ("POST", "/tool/sniffer/set") => {
-            let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
-            for (k, val) in v.as_object().into_iter().flatten() {
-                s.sniffer[k] = val.clone();
+            let fail = s.fail_set;
+            if fail != Some(false) {
+                let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+                for (k, val) in v.as_object().into_iter().flatten() {
+                    s.sniffer[k] = val.clone();
+                }
+            }
+            if fail.is_some() {
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error", "detail": s.error_detail}))).into_response();
             }
             Json(json!([])).into_response()
         }
@@ -213,7 +223,7 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
         ("POST", "/tool/sniffer/stop") => {
             if s.fail_stop > 0 {
                 s.fail_stop -= 1;
-                return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error"}))).into_response();
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error", "detail": s.error_detail}))).into_response();
             }
             s.sniffer["running"] = json!("false");
             Json(json!([])).into_response()
