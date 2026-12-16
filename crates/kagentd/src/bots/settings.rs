@@ -145,7 +145,8 @@ impl PairingCode {
 
     /// `true` when `guess` is this code and it is still good at `now`.
     pub fn matches(&self, guess: &str, now: SystemTime) -> bool {
-        !self.expired(now) && self.code == guess.trim()
+        // In constant time, like every secret of the daemon (token-guard.md section 4.3).
+        !self.expired(now) && crate::server::token_eq(&self.code, guess.trim())
     }
 
     pub fn expired(&self, now: SystemTime) -> bool {
