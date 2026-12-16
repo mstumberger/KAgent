@@ -257,6 +257,29 @@ pub struct ToolServices {
     pub undo: std::sync::RwLock<Vec<Arc<dyn UndoHandler>>>,
 }
 
+/// What an undo did. Only a refusal keeps the change as it was: nothing was touched, so a caller who may undo it still can.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoOutcome {
+    /// Reversed: the change is saved as `Undone`.
+    Done(String),
+    /// Tried, and it did not work (it may be half undone): saved as `UndoFailed`.
+    Failed(String),
+    /// Refused before anything was touched: the change stays `Applied`.
+    Refused(String),
+}
+
+impl UndoOutcome {
+    pub fn ok(&self) -> bool {
+        matches!(self, Self::Done(_))
+    }
+
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Done(d) | Self::Failed(d) | Self::Refused(d) => d,
+        }
+    }
+}
+
 /// Reverses a journaled change of one kind (`{"kind":"user","action":"<action>",...}`).
 #[async_trait]
 pub trait UndoHandler: Send + Sync {
@@ -264,10 +287,13 @@ pub trait UndoHandler: Send + Sync {
     fn action(&self) -> &'static str;
     /// Reverse it: whether it worked, and what to tell the owner.
     async fn undo(&self, undo: &Value) -> (bool, String);
-    /// The same, knowing the call that asked (`undo_change` passes its context): a handler that must tell the owner's own window
-    /// from a model's call overrides it.
-    async fn undo_from(&self, undo: &Value, _ctx: &ToolContext) -> (bool, String) {
-        self.undo(undo).await
+    /// The same, knowing the call that asked (`undo_change` passes its context). A handler that must tell the owner's own window
+    /// from a model's call, or that refuses before it touches anything, overrides it and answers `Refused` for such a refusal.
+    async fn undo_from(&self, undo: &Value, _ctx: &ToolContext) -> UndoOutcome {
+        match self.undo(undo).await {
+            (true, d) => UndoOutcome::Done(d),
+            (false, d) => UndoOutcome::Failed(d),
+        }
     }
 }
 
