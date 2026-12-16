@@ -119,6 +119,14 @@ step_clippy() {
   if [ $py = 0 ]; then COUNTS=$(tail -n 1 "$WORK/clippy.out"); else cat "$WORK/clippy.out"; COUNTS="findings that are not allowed"; fi
   return $py
 }
+# The sandbox's escape tests (tests/sandbox) run for real when bubblewrap works here: KAGENT_IT_SANDBOX=1 makes a missing sandbox a
+# failure of those tests instead of a quiet "NOT RUN". Without it they are left out, and the last line says why. KAGENT_GATE_BWRAP
+# (optional) names the program to probe (the gate's own test gives stand-ins).
+sandbox_probe() {
+  local b="${KAGENT_GATE_BWRAP:-bwrap}"
+  command -v "$b" >/dev/null 2>&1 || { echo "bubblewrap (bwrap) is not installed"; return 1; }
+  "$b" --ro-bind / / --unshare-pid --unshare-net true >/dev/null 2>"$WORK/bwrap.err" || { echo "bwrap does not run here: $(head -c 200 "$WORK/bwrap.err" | tr '\n' ' ')"; return 1; }
+}
 step_tests() {
   wrapped cargo test --workspace --no-fail-fast --quiet >"$WORK/tests.out" 2>&1; local rc=$?
   cat "$WORK/tests.out"
@@ -216,6 +224,10 @@ for step in "${STEPS[@]}"; do
   if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
   t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"; rm -f "$WORK/left.reason"
+  SBX=""
+  if [ "$step" = tests ]; then
+    if SBX=$(sandbox_probe); then export KAGENT_IT_SANDBOX=1; SBX=""; else unset KAGENT_IT_SANDBOX; fi
+  fi
   if [ "$step" != format ] && [ -z "${!var:-}" ] && tool=$(missing_tool "$step"); then
     printf 'cannot run here: %s was not found. Install it, or leave this step out by name: scripts/gate.sh --without %s\n' "$tool" "$step" >"$log"; rc=1
   elif [ -n "${!var:-}" ] && [ "$step" != clippy ]; then
@@ -229,6 +241,7 @@ for step in "${STEPS[@]}"; do
   reason=""; [ "$step" = window ] && reason=$(cat "$WORK/left.reason" 2>/dev/null)
   if [ "$step" = format ] && [ $rc = 3 ]; then fmt_line "$step" "left out" "$secs" "no rustfmt configuration keeps the style"; LEFT+=("format (no rustfmt configuration keeps this repository's style)"); continue; fi
   if [ "$step" = window ] && [ $rc = 3 ] && [ -n "$reason" ]; then why=$reason; fmt_line "$step" "left out" "$secs" "$why"; LEFT+=("window ($why)"); continue; fi
+  if [ $rc = 0 ] && [ -n "$SBX" ]; then COUNTS="${COUNTS:+$COUNTS, }the sandbox tests left out"; LEFT+=("the sandbox tests ($SBX)"); fi
   if [ $rc = 0 ]; then fmt_line "$step" ok "$secs" "$COUNTS"; else
     fmt_line "$step" FAIL "$secs" "${COUNTS:-see below}"
     if [ -z "$FAILED" ]; then FAILED=$step; cat "$log"; elif [ "$step" = sweep ]; then cat "$log"; fi
