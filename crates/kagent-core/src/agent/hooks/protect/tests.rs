@@ -346,4 +346,3 @@ fn the_installed_releases_are_protected_like_the_records_of_the_runs() {
     assert!(protected_command(&format!("rm -rf {}", root.display()), None));
     assert!(!is_protected(&home().join(".local/lib/kagent-notes/x").display().to_string()), "a sibling name");
 }
-

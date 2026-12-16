@@ -299,16 +299,23 @@ from GitHub, a captured page or an agent can set off nothing by its words, only 
 |---|---|---|
 | `stale` | state `in_progress` or `in_review` and no change for 7 days (`updatedAt`) | "no change for 9 days" |
 | `reopened` | the last state change took it from `done` or `dropped` to an open state, in the last 7 days | "reopened from done" |
-| `files` | a file named in its `doneWhen` or title as a path inside the project (at most 10 paths, canonical, the project folder only, a symlink that leaves it is not read) has an mtime later than the ticket's `updatedAt`, and the ticket is `todo`, `in_progress` or `in_review` | "src/a.rs changed after this ticket" (at most 3 names) |
+| `files` | a file named in its `doneWhen` or title as a path inside the project (at most 10 paths; every part of the path is looked at under the project's folder one by one and a link on the way means it is not looked at, so nothing outside the project is ever looked at; the project's rule is asked first, see below) has an mtime later than the ticket's `updatedAt`, and the ticket is `todo`, `in_progress` or `in_review` | "src/a.rs changed after this ticket" (at most 3 names) |
 | `plan` | the desk's plan for it is stale (`desk::view().stale`, section 14) and the phase is `planned` | "the plan no longer fits the ticket" |
 
-A signal has an id from its kind and the fact (`KA-3:stale:<updatedAt>`); it is **said once**: the first time the route sees an id it
-is `new: true`, one notice names the keys and the words (never a title or text of a ticket, so no project's content leaves), and the id is
+A signal has an id from its kind and the fact (`KA-3:stale:<updatedAt in microseconds>`; for the files the ticket's `updatedAt`, not the
+file's time: a file that changes again is the same signal until the ticket itself changes); it is **said once**: the first time the route
+sees an id it is `new: true`, one notice names the keys and the words (never a title or text of a ticket; of a ticket of a project that has a
+rule other than `any` only its key and the kind of signal, because the words can carry file names of that project), and the id is
 written to `<data>/ticket-signals.json` (0600, at most 500 ids, the oldest go first); later answers carry it with `new: false` while
 the fact holds. It goes when the fact goes (the ticket changes). There is no timer (footprint.md): a signal is found when the window
 asks (it opens the view and on `ticketChanged`), so a ticket that went stale overnight is said at the next look. Signals are not
 alerts of the watcher. The signals of a **worker** (files outside its task's `files`, a step list unchanged for 10 minutes, a failing
 command three times, over budget) need a worker's live state and are not built here.
+
+**Bounds of the work.** The route does its reading on a blocking thread, not on the async workers, with a limit of 10 seconds, and the looks
+at files stop after 800 ms (`truncated: true`; the files of a project with a rule are not looked at at all). **A record that cannot be
+read** (`<data>/ticket-signals.json` damaged) is not replaced by an empty one: the answer carries `recordBroken: true` (the page says so
+and what to delete), nothing is announced as new, a proposal cannot be refused, and the cap of `do` counts as used (it starts nothing).
 
 **Proposals to change priorities** (same route, `proposals`): a ticket that blocks (section 12) an open ticket of a higher priority is
 proposed that priority ("KA-2 blocks KA-5, which is high: raise KA-2 from low to high"); at most 20, one per ticket. `POST
@@ -317,7 +324,9 @@ proposed that priority ("KA-2 blocks KA-5, which is high: raise KA-2 from low to
 the old and the new priority). Nothing else changes a priority by itself. An unknown id is 404.
 
 **`issues.onChange`** (`settings.issues`, protected: the `settings` tool cannot set it; `config.md`): `{onChange: "off"|"propose"|"do",
-projects: {"<folder>": mode}}`, default `propose`, a project's entry wins. A change is an edit of the description or `doneWhen` of a
+projects: {"<folder>": mode}}`, default `propose`, a project's entry wins. A folder is the same folder however it is written (`/a/`, `/a//`,
+`/b/../a`, a link to it): when two spellings of one folder carry different modes the stricter holds (`off` over `propose` over `do`), so the
+owner's `off` is never ignored for a trailing slash. A change is an edit of the description or `doneWhen` of a
 ticket **by the owner** (his window, his voice; a change by the agent, a run, the desk's own notes or a capture never counts) on a ticket of
 kind `project` or `self` that is ready and `todo`, `in_progress` or `in_review` (never `backlog`, a `note`, a `machine` ticket or a ticket
 with no kind: only the owner gives a kind, so a page from outside has none).
