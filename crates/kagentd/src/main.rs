@@ -964,7 +964,10 @@ async fn run() -> anyhow::Result<()> {
     let local_models_on_exit = state.local_models.clone();
     let mcp_on_exit = state.mcp.clone();
     let code_graph_on_exit = state.code_graph.clone();
+    let net_on_exit = state.net.clone();
     let r = server::serve(state).await;
+    // A DNS session of the router's sniffer ends with KAgent (FastTrack is off while it runs; network-guard.md section 23.4).
+    net_on_exit.dns_shutdown().await;
     // The reader's browser is closed with the daemon (web.md section 8).
     web_on_exit.shutdown().await;
     // Every background task gets TERM, and KILL if it is still there 2 s later (agents.md section 4).

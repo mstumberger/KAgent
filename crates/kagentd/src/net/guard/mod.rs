@@ -7,7 +7,10 @@ pub mod clean;
 pub mod conns;
 pub mod contain;
 pub mod detect;
+pub mod dns_tool;
 pub mod dnsnames;
+pub mod dnsparse;
+pub mod dnsq;
 pub mod http;
 pub mod http_owner;
 pub mod qtools;
@@ -22,8 +25,11 @@ pub mod reconcile;
 pub mod registry;
 pub mod rules;
 pub mod settings;
+pub mod sniff;
+pub mod sniff_router;
 pub mod targets;
 pub mod tools;
+pub mod tzsp;
 pub mod view;
 
 #[cfg(test)]
@@ -34,6 +40,10 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_closed;
+#[cfg(test)]
+mod tests_dns;
+#[cfg(test)]
+mod tests_parse;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
@@ -88,6 +98,8 @@ pub struct Guard {
     pub block_lock: tokio::sync::Mutex<()>,
     /// Entries of KAgent's lists that KAgent did not make, as the last reconcile saw them (section 21.4).
     pub unknown: RwLock<Vec<Value>>,
+    /// The DNS sessions of the router's sniffer and their table (N9, section 23).
+    pub sniff: sniff::Sniffer,
     /// Until when the detection rules are paused (unix seconds, 0 for not paused; section 21.1).
     pub pause_until: std::sync::atomic::AtomicI64,
     /// This PC's addresses and resolvers in tests (the real ones are read from `/proc` and `/etc`).
@@ -132,6 +144,7 @@ impl Guard {
             block_lock: Default::default(),
             unknown: Default::default(),
             pause_until: Default::default(),
+            sniff: sniff::Sniffer::new(data_dir),
             #[cfg(test)]
             local: Default::default(),
         }

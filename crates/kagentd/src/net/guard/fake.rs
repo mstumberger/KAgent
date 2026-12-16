@@ -37,7 +37,18 @@ pub struct FakeState {
     pub ignore_query: bool,
     /// Answer an address-list GET with what the list held when it arrived, but only after this many milliseconds (a slow answer).
     pub late_ms: u64,
+    /// The sniffer's settings (`/tool/sniffer`), with `running`.
+    pub sniffer: Value,
+    /// Answer this many stop requests with 500 before one works.
+    pub fail_stop: u32,
+    /// The start answers 500: `Some(true)` after it started the sniffer anyway, `Some(false)` without starting it.
+    pub fail_start: Option<bool>,
     next_id: u32,
+}
+
+/// From documentation, not recorded: the sniffer's settings with the names of the MikroTik manual, stopped, nothing streamed.
+pub fn idle_sniffer() -> Value {
+    json!({"running": "false", "streaming-enabled": "false", "streaming-server": "0.0.0.0", "filter-port": "", "filter-ip-address": "", "filter-stream": "false", "memory-limit": "100KiB"})
 }
 
 pub struct Fake {
@@ -162,6 +173,34 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
             }
             StatusCode::NO_CONTENT.into_response()
         }
+        ("GET", "/tool/sniffer") => Json(s.sniffer.clone()).into_response(),
+        ("POST", "/tool/sniffer/set") => {
+            let v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+            for (k, val) in v.as_object().into_iter().flatten() {
+                s.sniffer[k] = val.clone();
+            }
+            Json(json!([])).into_response()
+        }
+        ("POST", "/tool/sniffer/start") => match s.fail_start {
+            Some(applied) => {
+                if applied {
+                    s.sniffer["running"] = json!("true");
+                }
+                (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error"}))).into_response()
+            }
+            None => {
+                s.sniffer["running"] = json!("true");
+                Json(json!([])).into_response()
+            }
+        },
+        ("POST", "/tool/sniffer/stop") => {
+            if s.fail_stop > 0 {
+                s.fail_stop -= 1;
+                return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error"}))).into_response();
+            }
+            s.sniffer["running"] = json!("false");
+            Json(json!([])).into_response()
+        }
         ("GET", p) if s.raw.contains_key(p) => s.raw[p].clone().into_response(),
         ("GET", p) => match s.fixtures.get(p) {
             Some(v) => Json(v.clone()).into_response(),
@@ -172,7 +211,7 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
 }
 
 pub async fn start() -> Fake {
-    let state = Arc::new(Mutex::new(FakeState { fixtures: fixtures(), ..Default::default() }));
+    let state = Arc::new(Mutex::new(FakeState { fixtures: fixtures(), sniffer: idle_sniffer(), ..Default::default() }));
     let app = axum::Router::new().fallback(handle).with_state(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
