@@ -77,6 +77,9 @@ check "a file left in the suites' TMPDIR fails the sweep" "$([ $rc = 1 ] && has 
 d=$(mk leak3); out=$(KAGENT_GATE_CMD_TESTS="sleep 120 & disown; true" gate "$d"); rc=$?
 for p in $(awk '/^  [0-9]+ sleep$/{print $1}' <<<"$out"); do kill "$p" 2>/dev/null; done
 check "a process of the gate's tree that outlives its step fails the sweep" "$([ $rc = 1 ] && has "$out" 'still running' && echo 0 || echo 1)" "$out"
+d=$(mk leak5); out=$(KAGENT_GATE_CMD_TESTS="python3 -c 'import socket, time; s = socket.socket(); s.bind((\"127.0.0.1\", 0)); s.listen(); time.sleep(120)' & disown; sleep 1" gate "$d"); rc=$?
+for p in $(awk '/^  [0-9]+ python3$/{print $1}' <<<"$out"); do kill "$p" 2>/dev/null; done
+check "a port still listened on by a process of the gate fails the sweep" "$([ $rc = 1 ] && has "$out" 'listening ports held by processes of the gate' && has "$out" 'still running' && echo 0 || echo 1)" "$out"
 d=$(mk leak4); out=$(KAGENT_GATE_CMD_TESTS="touch scripts/left-behind.txt" gate "$d"); rc=$?
 check "an untracked file the run made fails the sweep" "$([ $rc = 1 ] && has "$out" 'untracked files' && has "$out" 'scripts/left-behind.txt' && echo 0 || echo 1)" "$out"
 

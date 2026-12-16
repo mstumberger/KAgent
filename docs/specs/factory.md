@@ -1239,7 +1239,8 @@ before a merge.
 They run **at most two at once**, each with its own ports (`KAGENT_TEST_PORT`, `KAGENT_TEST_CDP`, `KAGENT_TEST_DAEMON_PORT` derived from the
 gate's pid and the slot), its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
 path; the Rust tests keep the machine's `/tmp`, because some of them test the sandbox's own `/tmp`), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
-themselves (the gate did). A suite that fails when run beside another is named in the script's serial list, with the evidence in the log.
+themselves (the gate did). A suite that fails when run beside another is named in the script's serial list and runs alone after the others: the voice suites `test-live.py` and
+`test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed).
 Each suite has a time limit (15 minutes).
 
 ### 9.7 The leak sweep
