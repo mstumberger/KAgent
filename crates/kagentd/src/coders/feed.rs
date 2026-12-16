@@ -39,11 +39,13 @@ pub struct Feed {
     plain: String,
     /// Events that were counted and not stored (reasoning, usage, unknown lines).
     pub ignored: usize,
+    /// The tool's own conversation id once it is known (a resume knows it from the start): the report names it (coders.md section 7.3).
+    pub session: Option<String>,
 }
 
 impl Feed {
     pub fn new(agent: Arc<Agent>, id: String, redact: Redact, adapter: Arc<dyn Adapter>, model: String) -> Self {
-        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, model, recognised: 0, plain: String::new(), ignored: 0 }
+        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, model, recognised: 0, plain: String::new(), ignored: 0, session: None }
     }
 
     /// One line of stdout.
@@ -66,7 +68,13 @@ impl Feed {
 
     async fn event(&mut self, event: Event) {
         match event {
-            Event::Session(id) => self.agent.coder_session_id(&self.id, &id).await,
+            Event::Session(id) => {
+                // Only an id the index could list is named in the report: the tool's text is data.
+                if kagent_core::agent::children::history::is_session_id(&id) {
+                    self.session = Some(id.to_ascii_lowercase());
+                }
+                self.agent.coder_session_id(&self.id, &id).await
+            }
             Event::Model(model) => self.model = model,
             Event::Text(text) => {
                 let text = (self.redact)(text.trim());
@@ -181,7 +189,10 @@ impl Feed {
         }
         v.text = (self.redact)(&v.text);
         let usage = Reported { model: None, requests: v.turns, input_tokens: v.input_tokens.or(self.tokens_in), output_tokens: v.output_tokens.or(self.tokens_out), cost: v.cost };
-        let detail = report_line(tool, &self.model, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
+        let mut detail = report_line(tool, &self.model, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
+        if let Some(id) = &self.session {
+            detail.push_str(&format!(", resume {id}"));
+        }
         let error = match (&v.limit, &v.error) {
             (Some(said), _) => Some(format!("usage limit reached: {}", (self.redact)(said))),
             (None, e) => e.as_ref().map(|e| (self.redact)(e)),

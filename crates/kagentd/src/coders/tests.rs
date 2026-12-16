@@ -33,6 +33,8 @@ mod codex_run;
 mod boxed;
 #[path = "tests_history.rs"]
 pub(crate) mod history;
+#[path = "tests_resume.rs"]
+mod resume;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;
@@ -85,7 +87,7 @@ impl Rig {
     }
 
     pub fn request(&self, description: &str) -> CoderRequest {
-        CoderRequest { parent: self.parent.clone(), description: description.into(), prompt: "do the job".into(), profile: profile(), project: self.project.clone(), model: None }
+        CoderRequest { parent: self.parent.clone(), description: description.into(), prompt: "do the job".into(), profile: profile(), project: self.project.clone(), model: None, resume: None }
     }
 
     pub async fn start(&self, description: &str) -> kagent_core::agent::children::ChildView {

@@ -18,6 +18,9 @@ pub struct RunSpec<'a> {
     pub deny: &'a [PathBuf],
     /// A research run's MCP configuration (coders.md section 14.2): the daemon's file, never a profile's.
     pub mcp_config: Option<&'a std::path::Path>,
+    /// The tool's conversation this run continues (coders.md section 7.3), a canonical UUID: the command of a new run of the profile
+    /// with the resume in it, so the limits are today's and never the old session's.
+    pub resume: Option<&'a str>,
 }
 
 impl RunSpec<'_> {
@@ -223,7 +226,11 @@ pub mod fake {
             self.result_line
         }
         fn launch(&self, spec: &RunSpec) -> Launch {
-            Launch { args: vec!["run".into(), spec.run_id.into(), spec.profile.mode.id().into(), spec.model().unwrap_or("-").into()], env: vec![("FAKE_EXTRA".into(), "1".into())] }
+            let mut args: Vec<String> = vec!["run".into(), spec.run_id.into(), spec.profile.mode.id().into(), spec.model().unwrap_or("-").into()];
+            if let Some(id) = spec.resume {
+                args.extend(["resume".into(), id.into()]);
+            }
+            Launch { args, env: vec![("FAKE_EXTRA".into(), "1".into())] }
         }
         fn parse_line(&self, line: &str) -> Option<Vec<Event>> {
             let v: Value = serde_json::from_str(line.trim()).ok()?;

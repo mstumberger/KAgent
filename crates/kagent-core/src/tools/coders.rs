@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 
 use super::agents::{lines_of, text_or_lines, wait_for, AgentAccess};
 use crate::agent::children::brief::Brief;
+use super::coder_sessions::{resolve_resume, resume_card};
+use crate::agent::children::history::{find_session, is_session_prefix};
 use crate::agent::children::{self, CoderMode, CoderRequest, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
 use crate::safety::looks_destructive;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
@@ -44,7 +46,8 @@ impl CoderRun {
                 "constraints":{"description":"what must not be touched, and what needs the owner, one per line","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
                 "project":{"type":"string","description":"the project name, as the projects tool lists it; left out: the folder of this conversation. A folder that is not a project needs the owner's explicit approval"},
                 "profile":{"type":"string","description":"claude-plan, claude-edit, claude-research (this machine, no project), agy-plan, agy-edit, opencode-plan or opencode-edit; default the owner's default"},
-                "background":{"type":"boolean","description":"true (default): the report comes later; false: wait up to 120 s for it"}
+                "background":{"type":"boolean","description":"true (default): the report comes later; false: wait up to 120 s for it"},
+                "resume":{"type":"string","description":"continue an earlier conversation of Claude Code or Codex (its id from coder_sessions, or 8 or more of its first characters): it runs in that conversation's own folder, with a profile of its tool"}
             }}),
         )
         .mutating(SideEffect::Workspace, Risk::Medium);
@@ -72,6 +75,8 @@ struct RunArgs {
     profile: Option<String>,
     #[serde(default)]
     background: Option<bool>,
+    #[serde(default)]
+    resume: Option<String>,
 }
 
 /// The assessment of a call (coders.md section 4). Every run asks the first time in a conversation (the tool sees the folder),
@@ -89,10 +94,24 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
     let name = text("profile").map(str::to_string).or_else(|| launcher.map(|l| l.default_profile())).unwrap_or_default();
     let profile = launcher.and_then(|l| l.profiles().into_iter().find(|p| p.name == name));
     let research = profile.as_ref().is_some_and(|p| p.mode == CoderMode::Research);
-    let project = if research { "this machine" } else { text("project").unwrap_or("this conversation's folder") };
+    let resume = text("resume");
+    // A resume (coders.md section 7.3): the card says what it resumes and where; one KAgent did not start is the owner's to choose.
+    let resumed = resume.and_then(|wanted| launcher.and_then(|l| l.coder_sessions(None, &[]).ok()).and_then(|h| find_session(&h.sessions, wanted).ok().cloned()));
+    let project = if research {
+        "this machine"
+    } else if let Some(folder) = resumed.as_ref().and_then(|s| s.folder.as_deref()) {
+        folder
+    } else {
+        text("project").unwrap_or("this conversation's folder")
+    };
     let mut summary = format!("coding agent {name}: {} in {project}", children::cut(description, MAX_DESCRIPTION_CHARS));
     if research {
         summary.push_str(RESEARCH_CARD);
+    }
+    match (resume, resumed.as_ref()) {
+        (Some(_), Some(s)) => summary.push_str(&resume_card(s)),
+        (Some(wanted), None) => summary.push_str(&format!(" - resumes {}", if is_session_prefix(wanted) { wanted } else { "an id that is not valid" })),
+        _ => {}
     }
     let mut a = CallAssessment::from_contract(contract, summary, format!("coder_run {name} {project}"));
     a.ask_first = true;
@@ -104,6 +123,12 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
         // A profile that skips the tool's permission checks, or one that is not known: the highest bar, never remembered.
         _ => {
             a.always_ask = true;
+            a.risk = Risk::High;
+        }
+    }
+    if resume.is_some() && resumed.as_ref().is_none_or(|s| s.kagent.is_none()) {
+        a.always_ask = true;
+        if resumed.is_none() {
             a.risk = Risk::High;
         }
     }
@@ -142,6 +167,9 @@ impl Tool for CoderRun {
             }
             return launcher.available(profile).err();
         }
+        if let Some(wanted) = args.resume.as_deref() {
+            return resolve_resume(&agent, launcher, ctx, wanted, profile, args.project.as_deref()).await.err();
+        }
         let session_folder = agent.project(&ctx.session_id).await.ok().flatten().map(PathBuf::from);
         launcher.resolve_project(args.project.as_deref().unwrap_or("").trim(), session_folder.as_deref()).err()
     }
@@ -165,7 +193,16 @@ impl Tool for CoderRun {
         let Some(profile) = profiles.iter().find(|p| p.name == wanted).cloned() else {
             return Ok(ToolOutput::error(format!("unknown profile '{wanted}': {}", profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "))));
         };
-        let project = if profile.mode == CoderMode::Research {
+        let mut resume = None;
+        let project = if let Some(wanted) = args.resume.as_deref() {
+            match resolve_resume(&agent, launcher.clone(), &ctx, wanted, &profile, args.project.as_deref()).await {
+                Ok((session, folder)) => {
+                    resume = Some(session.id);
+                    folder
+                }
+                Err(reason) => return Ok(ToolOutput::error(reason)),
+            }
+        } else if profile.mode == CoderMode::Research {
             if args.project.as_deref().is_some_and(|p| !p.trim().is_empty()) {
                 return Ok(ToolOutput::error(RESEARCH_NO_PROJECT));
             }
@@ -177,7 +214,7 @@ impl Tool for CoderRun {
                 Err(reason) => return Ok(ToolOutput::error(reason)),
             }
         };
-        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None };
+        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None, resume };
         let started = match agent.start_coder(request).await {
             Ok(view) => view,
             Err(e) => return Ok(ToolOutput::error(format!("the coder run was not started: {e:#}"))),

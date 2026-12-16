@@ -58,7 +58,7 @@ fn profile() -> CoderProfile {
 }
 
 fn req(parent: &str, description: &str) -> CoderRequest {
-    CoderRequest { parent: parent.into(), description: description.into(), prompt: "add a test".into(), profile: profile(), project: "/tmp".into(), model: None }
+    CoderRequest { parent: parent.into(), description: description.into(), prompt: "add a test".into(), profile: profile(), project: "/tmp".into(), model: None, resume: None }
 }
 
 fn done(text: &str) -> CoderEnd {
@@ -366,4 +366,24 @@ async fn a_coder_run_without_what_done_means_is_refused_before_it_starts() {
     assert_eq!(status, kagent_core::protocol::ToolCallStatus::NotDone, "{out}");
     assert!(out.starts_with("not done: the brief lacks what done means (`done_when`)."), "{out}");
     assert!(fake.started.lock().unwrap().is_empty() && children(&r).is_empty(), "nothing started");
+}
+
+#[tokio::test]
+async fn a_resume_keeps_the_id_on_the_meta_and_a_conversation_in_use_by_kagent_is_refused() {
+    // coders.md section 7.3: the strict id, the meta of the child, and `already running`.
+    let (r, fake) = with_launcher(&[("parent", vec![say("noted"), say("noted again")])]).await;
+    let id = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+    let first = r.agent.start_coder(CoderRequest { resume: Some(id.to_uppercase()), ..req(&r.session, "go on") }).await.unwrap();
+    let coder = r.agent.store().meta(&first.id).await.unwrap().coder.unwrap();
+    assert_eq!((coder.resume.as_deref(), coder.session_id.as_deref()), (Some(id), Some(id)), "the whole id, in lower case, from the start");
+    assert_eq!(fake.started.lock().unwrap()[0].resume.as_deref(), Some(id), "the launcher gets it");
+    let again = r.agent.start_coder(CoderRequest { resume: Some(id.into()), ..req(&r.session, "go on twice") }).await.unwrap_err().to_string();
+    assert!(again.starts_with("already running"), "{again}");
+    for bad in ["0199a213", "--dangerously-skip-permissions", "0199a213-81c0-7800-8aa1-bbab2a035a53 ; rm -rf /"] {
+        assert!(r.agent.start_coder(CoderRequest { resume: Some(bad.into()), ..req(&r.session, "bad") }).await.is_err(), "{bad}");
+    }
+    assert_eq!(fake.started.lock().unwrap().len(), 1, "nothing else started");
+    // When the run has ended the conversation is free again.
+    r.agent.coder_ended(&first.id, done("done")).await;
+    assert!(r.agent.start_coder(CoderRequest { resume: Some(id.into()), ..req(&r.session, "go on later") }).await.is_ok());
 }

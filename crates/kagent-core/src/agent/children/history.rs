@@ -67,6 +67,11 @@ pub struct Skipped {
     pub reason: String,
 }
 
+/// The refusal of a conversation a run of KAgent uses now.
+pub const ALREADY_RUNNING: &str = "already running: a run of KAgent uses this conversation now; wait for its report or stop it";
+/// The refusal of a conversation another program has.
+pub const IN_USE: &str = "in use: another program has this conversation open or wrote it a moment ago; close it there first";
+
 /// Whether `id` is a session id: a canonical UUID (`8-4-4-4-12` hexadecimal digits). Only such an id reaches a command line.
 pub fn is_session_id(id: &str) -> bool {
     let groups: Vec<&str> = id.split('-').collect();

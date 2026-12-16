@@ -49,20 +49,26 @@ pub fn write_record(data: &Path, record: &Record) {
 
 /// The command line and environment of a run of `profile` on `project` (nothing is started).
 pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>) -> Result<Prepared, String> {
-    prepare_wrapped(coders, profile, model, run_id, mcp_config, |a| a)
+    prepare_wrapped(coders, profile, model, run_id, mcp_config, None, |a| a)
 }
 
 /// As `prepare`, with `wrap` around the agent's command inside its scope (the files-only box, workflows.md section 29.7).
-pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
+pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, resume: Option<&str>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
     let cfg = coders.settings();
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let research = profile.mode == CoderMode::Research;
     if research && (profile.tool != CoderTool::Claude || mcp_config.is_none()) {
         return Err("only Claude Code researches this machine, with KAgent's MCP configuration".into());
     }
+    // Again where the command is made: only a canonical UUID reaches it, and only for a tool that resumes (coders.md section 7.3).
+    if let Some(id) = resume {
+        if research || !kagent_core::agent::children::history::is_session_id(id) || !matches!(profile.tool, CoderTool::Claude | CoderTool::Codex) {
+            return Err(format!("{} cannot resume this conversation", profile.tool.label()));
+        }
+    }
     let binary = super::probe::find(cfg.binary(profile.tool), adapter.command()).unwrap_or_else(|| PathBuf::from(adapter.command()));
     let deny = [coders.config.clone(), coders.data.clone()];
-    let mut launch = adapter.launch(&RunSpec { profile, model, run_id, deny: &deny, mcp_config });
+    let mut launch = adapter.launch(&RunSpec { profile, model, run_id, deny: &deny, mcp_config, resume });
     // A profile of the owner: the flags of the tool's fixed table, and the daemon's own value of each name the table allows. Never for
     // a research run (coders.md section 14.2): its command is fixed.
     if let Some(own) = coders.owner_profile(&profile.name).filter(|o| o.tool == profile.tool && !research) {
@@ -175,7 +181,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         Some(w) => w(a),
         None => a,
     };
-    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), wrap) {
+    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), job.resume.as_deref(), wrap) {
         Ok(p) => p,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
     };
@@ -194,7 +200,9 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     };
     write_record(&coders.data, &record);
     // Claude Code keeps the conversation under the run's id (a research run keeps none): the index knows it as KAgent's from the start.
-    if job.profile.tool == CoderTool::Claude && job.profile.mode != CoderMode::Research {
+    if let Some(resumed) = job.resume.as_deref() {
+        super::history::note_made(&coders.data, resumed, &job.id, &job.title);
+    } else if job.profile.tool == CoderTool::Claude && job.profile.mode != CoderMode::Research {
         super::history::note_made(&coders.data, &job.id, &job.id, &job.title);
     }
     let mut child = match spawn(&argv, &env, &folder) {
@@ -216,6 +224,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         None => coders.redact.clone(),
     };
     let mut feed = Feed::new(agent.clone(), job.id.clone(), redact, adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
+    feed.session = job.resume.clone();
     feed.job(&job.text).await;
     let mut lines = BoundedLines::new(BufReader::new(child.stdout.take().expect("stdout is piped")));
     let limit = coders.timeout();

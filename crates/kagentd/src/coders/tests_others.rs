@@ -109,7 +109,7 @@ async fn the_built_in_profiles_of_every_tool_never_skip_a_tools_checks() {
             CoderTool::Opencode => Arc::new(super::super::opencode::OpenCode),
             CoderTool::Codex => Arc::new(super::super::codex::Codex),
         };
-        let launch = adapter.launch(&super::super::adapter::RunSpec { profile: p, model: None, run_id: "r", deny: &[], mcp_config: None });
+        let launch = adapter.launch(&super::super::adapter::RunSpec { profile: p, model: None, run_id: "r", deny: &[], mcp_config: None, resume: None });
         let all = launch.args.iter().chain(launch.env.iter().map(|(_, v)| v)).cloned().collect::<Vec<_>>().join(" ");
         for bad in ["dangerously", "bypass", "--mode auto", "\"bash\":\"allow\""] {
             assert!(!all.contains(bad), "{} passes {bad}: {all}", p.name);

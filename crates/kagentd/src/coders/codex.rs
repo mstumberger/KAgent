@@ -47,6 +47,11 @@ impl Adapter for Codex {
         if let Some(model) = spec.model() {
             args.extend(["--model".into(), model.into()]);
         }
+        // A resume (coders.md section 7.3): `--sandbox` and `--ask-for-approval` stand before `resume`, where they override what the
+        // session kept (facts fact 8).
+        if let Some(id) = spec.resume {
+            args.extend(["resume".into(), id.into()]);
+        }
         // `-`: the job is read from stdin, never given on the command line.
         args.push("-".into());
         Launch { args, env: Vec::new() }
@@ -82,7 +87,9 @@ impl Adapter for Codex {
     }
 
     fn with_flags(&self, mut args: Vec<String>, extra: Vec<String>) -> Vec<String> {
-        let at = if args.last().is_some_and(|a| a == "-") { args.len() - 1 } else { args.len() };
+        let n = args.len();
+        // Before `resume <id> -` of a resume, else before `-`: the flags of the profile are flags of `exec`.
+        let at = if n >= 3 && args[n - 3] == "resume" && args[n - 1] == "-" { n - 3 } else if args.last().is_some_and(|a| a == "-") { n - 1 } else { n };
         args.splice(at..at, extra);
         args
     }
@@ -162,7 +169,7 @@ mod tests {
 
     fn launch(mode: CoderMode, skip: bool, model: Option<&str>) -> Launch {
         let p = CoderProfile { name: "x".into(), description: String::new(), tool: CoderTool::Codex, mode, model: String::new(), skip_permissions: skip };
-        Codex.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[], mcp_config: None })
+        Codex.launch(&RunSpec { profile: &p, model, run_id: "r", deny: &[], mcp_config: None, resume: None })
     }
 
     fn events(stream: &str) -> Vec<Event> {

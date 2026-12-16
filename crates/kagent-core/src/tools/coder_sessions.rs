@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::agents::AgentAccess;
-use crate::agent::children::history::{find_session, CoderHistory, CoderSession};
-use crate::agent::children::{CoderLauncher, CoderTool};
+use crate::agent::children::history::{find_session, CoderHistory, CoderSession, SessionState, ALREADY_RUNNING, IN_USE};
+use crate::agent::children::{CoderLauncher, CoderMode, CoderProfile, CoderTool};
 use crate::agent::Agent;
 use crate::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
 
@@ -81,6 +81,43 @@ pub fn may_receive(ctx: &ToolContext, session: &CoderSession) -> bool {
 pub async fn visible(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>, ctx: &ToolContext, tool: Option<CoderTool>) -> Result<Vec<CoderSession>, String> {
     let all = history(agent, launcher, tool).await?;
     Ok(all.sessions.into_iter().filter(|s| may_receive(ctx, s)).collect())
+}
+
+/// The conversation a `coder_run {resume}` continues and the folder it runs in (coders.md section 7.3): one the call may see, of the
+/// profile's tool, not used by a run of KAgent or another program, in its own folder, which passes the checks of a new run. `project`,
+/// when the call names one, must be that folder.
+pub async fn resolve_resume(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>, ctx: &ToolContext, wanted: &str, profile: &CoderProfile, project: Option<&str>) -> Result<(CoderSession, PathBuf), String> {
+    if profile.mode == CoderMode::Research {
+        return Err("a research run resumes nothing: use a -plan or -edit profile of the conversation's tool".into());
+    }
+    let sessions = visible(agent, launcher.clone(), ctx, None).await?;
+    let session = find_session(&sessions, wanted)?.clone();
+    if session.tool != profile.tool {
+        return Err(format!("this conversation is {}'s: use a {}-plan or {}-edit profile", session.tool.label(), session.tool.id(), session.tool.id()));
+    }
+    match session.state {
+        SessionState::Running => return Err(ALREADY_RUNNING.into()),
+        SessionState::InUse => return Err(IN_USE.into()),
+        SessionState::FolderGone => return Err(format!("its folder is gone: {}", session.folder.as_deref().unwrap_or("?"))),
+        SessionState::Idle => {}
+    }
+    let Some(folder) = session.folder.clone().filter(|f| f.starts_with('/')) else { return Err("the folder of this conversation is not known: it cannot be resumed".into()) };
+    let checked = launcher.resolve_project(&folder, None)?;
+    if let Some(named) = project.map(str::trim).filter(|p| !p.is_empty()) {
+        let session_folder = agent.project(&ctx.session_id).await.ok().flatten().map(PathBuf::from);
+        let theirs = launcher.resolve_project(named, session_folder.as_deref())?;
+        let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if canon(&theirs) != canon(&checked) {
+            return Err(format!("a resume works in the folder of its conversation: {folder}"));
+        }
+    }
+    Ok((session, checked))
+}
+
+/// What the card of a resume adds (coders.md section 7.3): what it resumes and where.
+pub fn resume_card(session: &CoderSession) -> String {
+    let title: String = session.title.chars().take(60).collect();
+    format!(" - resumes \"{title}\" ({}) in {}", &session.id[..8], session.folder.as_deref().unwrap_or("an unknown folder"))
 }
 
 fn within(session: &CoderSession, folder: &Path) -> bool {

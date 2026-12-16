@@ -38,7 +38,7 @@ impl Review {
         meta.project = Some(folder.to_string_lossy().to_string());
         store.save_meta(&meta).await.map_err(|e| e.to_string())?;
         let description = cut(&format!("Review: {title}"), kagent_core::agent::children::MAX_DESCRIPTION_CHARS);
-        let req = CoderRequest { parent: meta.id.clone(), description, prompt: job, profile, project: folder, model: None };
+        let req = CoderRequest { parent: meta.id.clone(), description, prompt: job, profile, project: folder, model: None, resume: None };
         match self.agent.start_coder(req).await {
             Ok(view) => Ok((meta.id, view.id)),
             Err(e) => {
