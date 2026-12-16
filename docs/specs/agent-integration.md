@@ -69,8 +69,47 @@ project on its way down.
 | POST `/undo` `{changeId, reason?}` | a proposal of the `undo_change` tool for a change made through this token |
 
 Limits per token (`limits` in `/status`): 60 requests a minute, 4 calls at once, 16 KiB of output for one answer
-(`output_cut` says so), 256 KiB of output a minute; 429 `rate_limited` with `Retry-After` past them. The plan's lock after a flood
-is not built: the counters are the limit.
+(`output_cut` says so), 256 KiB of output a minute; 429 `rate_limited` with `Retry-After` past them. A token that keeps running
+into them, and wrong tokens, are slowed and then locked (section 3.2).
+
+### 3.2 A token that floods is slowed, then locked (2026-12-16, A-flood)
+
+Security work: a local program (or a page that found a way to the port) must not be able to hammer the agent door without end, and
+must never be able to lock the OWNER out. `agent_api/flood.rs`, called by the door (`door.rs`).
+
+- **What is counted**: one count per agent token (a token of the file or a run token, by its id), and ONE shared count for wrong
+  tokens (no bearer value, an unknown, revoked or expired one). Nothing of a wrong value is kept, not even its hash.
+- **A strike**: an answer 429 to a known token (the requests, output or calls-at-once limit, or too many proposals), or a 401 of
+  the door for the wrong count.
+- **Slowed**: 10 strikes within a minute. Each further request of that token (for the wrong count: each wrong request) waits
+  1 second before it is answered. A request that is then within the limits still runs.
+- **Locked**: 30 strikes within a minute. The first lock lasts 1 minute, each further lock of the same count doubles it (2, 4,
+  8 ... at most 60 minutes); a count with no lock for 1 hour starts again at 1 minute. The strikes start again from zero at each
+  lock. While locked, a request of that token answers 429 `{"code": "locked"}` with `Retry-After` and runs nothing. The wrong count
+  locked: every wrong value answers 429 `locked`, and a KNOWN token still passes (somebody's wrong tokens never lock out a real
+  agent).
+- **Told once**: the first lock since the count started (or since the owner unlocked it) raises a notice, with a button Unlock that
+  posts to the unlock route: "Agent token '<name>' kept running into its limits and is locked for 1 minute." / "Wrong agent tokens:
+  30 in a minute. Unknown tokens are refused for 1 minute." A longer lock that follows raises no other notice; Settings -> Agents
+  shows it. Each lock writes ONE audit record (`kind: agent`, `{"token", "tokenId", "lock": true, "secs", "level"}`); the requests
+  refused while locked are not written one by one (a flood does not grow the audit log or the recent list).
+- **Settings -> Agents**: a locked token shows "Locked until HH:MM" and a button Unlock; the wrong-token lock is a line above the
+  list with its own Unlock. `GET /api/agent-tokens` answers `locks: [{tokenId, name, until, secs, level, reason}]` (`reason`
+  `limits` or `wrong`; `tokenId` `wrong` for the wrong count). `POST /api/agent-tokens/:id/unlock` (the owner's bearer) clears that
+  count's lock, strikes and level, and its "told" mark; 404 when nothing is locked. Revoking a token drops its count.
+- **Never the owner**: the owner's token is checked by `server::bearer_auth` on the owner's routes, which reads no counter, and is
+  refused at the agent door without a strike of any count but the wrong one (it is not an agent token). Nothing an agent token, a
+  wrong token or a local page does can lock the owner out of his own KAgent. Wrong values on the owner's routes are not slowed
+  either: the owner's token is 256 random bits and cannot be guessed, and a slow-down there would be a lock that any local page
+  could put on the owner.
+- **Bounded**: at most 64 counts of tokens (when full, the one quiet the longest and not locked is dropped; there are at most 10
+  file tokens and the run tokens of live runs), at most 30 strikes kept per count, one count for wrong tokens. A restart forgets
+  all counts and locks.
+- Constant-time compares: `token-guard.md` section 4.3.
+- Tests: `flood.rs` (slows, locks, grows, forgets after an hour, tells once, unlocks, bounded), `tests_flood.rs` (through the real door
+  on a loopback port: a flood of wrong tokens locks unknown values while a real token still passes, a token over its limit is
+  locked and told once, the owner's routes answer at once during both, unlock through the owner's route), `scripts/test-agents-web.py`
+  (the locked token and the wrong-token line in Settings -> Agents, Unlock).
 
 ### 3.1 The envelope and untrusted output
 
@@ -197,6 +236,11 @@ KAgent; never try to approve yourself or to reach the daemon another way". It is
 
 ## 11. Tests
 
+`route_walk_tests.rs` (next to `server.rs`): every `.route(` of every router file of the daemon is in one table with the credential
+it takes: `owner` (the bearer of the API table), `agent` (an agent token), `agent, not run` (the writes), `capture key`, `window
+ticket`, `socket ticket`, `none` (the calendar callback, which takes a known `state` from a loopback peer). A route in no row fails the
+test, so a new route without a check cannot land unnoticed; each door is then probed with every credential (none, the owner's, an agent
+token, a run token) and must answer as its row says.
 `agent_api/tests*.rs`: the walk (an agent token is refused by every route of the table, the owner's token by every agent route, the
 owner's token is in no agent answer); the door (unknown, expired, revoked; hashed at rest, 0600); limits; the envelope (a log line that
 holds the end marker does not close the block, escapes stripped, the redactor); `call` refuses a mutating tool; propose/apply/undo (apply

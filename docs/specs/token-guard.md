@@ -84,6 +84,57 @@ token nor a ticket, and its error lines never quote a line it was sent. Test: `a
 own `/proc/<pid>/cmdline` and `environ` and finds neither the ticket nor any 64-hex secret; the ticket on its standard input opens the
 window once).
 
+## 4.2 The sockets open with a one-time ticket (2026-12-16, A-ws)
+
+The two WebSockets, `/ws` (the window's events) and `/live` (live and pipeline voice), took the long-lived token in the
+query string (`/ws?token=`, `/live?token=&session=`): an address ends up in histories, in anything that logs addresses and
+in devtools. Now the token is in no address of any socket.
+
+- **The ticket**: `POST /api/socket-ticket {socket: "events"|"live", session?: "<id>"}` with the owner's bearer header (an
+  ordinary `/api` route, so an agent token or a capture key is refused there) answers `{ticket, expiresInSecs: 30}`: 64 hex
+  characters from the system's randomness, good for **30 seconds** and **one use**, kept in memory only, at most 32 at a time
+  (a 33rd drops the oldest). `crates/kagentd/src/socket_ticket.rs`.
+- **Bound to what it was made for**: a ticket opens only the socket it was asked for, and a `live` ticket only the session it
+  named (none named: a new voice session, so `/live` without `session`). A ticket shown on the other socket, or with another
+  session, is refused and used up. A body with another key, or another `socket`, is 400.
+- **The socket**: `/ws?ticket=<t>`, `/live?ticket=<t>&session=<id>`. A missing, malformed, unknown, used, expired or
+  otherwise bound ticket answers 401 before the upgrade. A ticket that matches is used up by that one request; a wrong value
+  uses up nothing else. Every compare is in constant time (`server::token_eq`).
+- **Why a ticket and not `Sec-WebSocket-Protocol`**: a browser's WebSocket can set no header but the subprotocol list.
+  Putting the token there keeps the long-lived secret on every upgrade, in a header the server must echo back in its answer,
+  that devtools and any proxy show, and that the daemon's own code would have to keep out of every log of headers. A ticket in
+  the address is worth nothing once used or 30 seconds later, and the long-lived token then travels only in `Authorization`
+  headers, which are never part of an address. Same pattern as the window's ticket (`shell.md` section 10.4).
+- **Origin**: a browser sends no preflight for a WebSocket, and a page of any site may open one to `127.0.0.1` (the Host check
+  stops DNS rebinding, not a foreign page that names 127.0.0.1 itself). Before this change neither socket looked at `Origin`; the
+  token was the only door. Now both accept a request with no `Origin` (a program: the test suites) or the daemon's own
+  (`http://127.0.0.1:<port>`, `http://localhost:<port>`). Any other (another site, another local port, `null`, an extension's
+  origin) is 403 before the ticket is looked at, and uses no ticket up. `pnpm dev`'s proxy sends the daemon's own `Origin` on
+  the two sockets (`web/vite.config.ts`), as it already sends the daemon's Host.
+- **An old page**: a page loaded before the update still opens `?token=`. When there is no ticket, the daemon accepts that
+  socket only to say why, and closes it at once with code 4001: `/ws` sends a `notice` of level `error`, `/live` a `status`
+  `error`, with "This page is older than KAgent and connects the old way. Reload it (Ctrl+R) to connect again." The token in the
+  address is not compared (it gives no answer about the token) and not logged; the daemon logs "a socket came with the token in
+  its address (an old page): told to reload". The Origin rule applies first. After the reload the page uses tickets.
+- **Reconnect**: the page asks a new ticket for every connection. After a network break or a daemon restart it tries again with
+  the backoff it had (1 s doubling to 15 s), the ticket request included, so the owner does nothing. A refused ticket is the same:
+  the next try asks a new one.
+- **Never logged**: neither a ticket nor the token is written to a log line; a refusal logs its reason without the value.
+- Tests: `socket_ticket.rs` and its tests (once, expiry, binding to the socket and the session, guessed, replayed, malformed,
+  the bound of 32, the gate with foreign origins on both sockets and the old page), `scripts/test-live.py` and `test-pipeline.py`
+  (a real test daemon: a ticket per connection, a replayed ticket and a foreign origin refused, the token in no address, no log
+  line and not in the daemon's command line or environment), `crates/kagentd/tests/no_token_address.rs` (no file opens a socket
+  with `token=` in its address), the web suites (the addresses the page opens carry a ticket and never the token).
+
+## 4.3 Where secrets are compared in constant time
+
+`server::token_eq` (no early exit; lengths are compared first, which tells only the length, fixed for every secret here) is used by:
+the owner's bearer check (`server::bearer_auth`), the window ticket (`appwin/ticket.rs`), the socket ticket (`socket_ticket.rs`),
+the agent tokens and run tokens (`agent_api/tokens.rs`, `run_tokens.rs`: the SHA-256 of the value against every record), the
+capture keys and the extension's pairing code (`capture/keys.rs`), the login marker (`listen_start.rs`), and the Telegram pairing
+code (`bots/settings.rs`, moved to it with A-flood; it was `==`). The calendar's OAuth `state` is a lookup in a map of one-time
+random values from a loopback peer, not a compare; left as it is.
+
 ## 5. Known limits
 
 - A copy of the token that a command transforms before the output (`journalctl ... | sed
