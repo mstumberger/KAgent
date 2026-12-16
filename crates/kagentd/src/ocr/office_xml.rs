@@ -27,7 +27,9 @@ fn decode(text: &str, out: &mut String) {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(end) = rest.find(';').filter(|e| *e <= 10) else {
+        // Only the first 11 bytes are searched (`;` is one byte, so the index is a character boundary): a long run of `&` stays linear.
+        let window = &rest.as_bytes()[..rest.len().min(11)];
+        let Some(end) = window.iter().position(|b| *b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;

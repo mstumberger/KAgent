@@ -131,6 +131,19 @@ fn a_dtd_an_entity_deep_nesting_and_a_cut_are_handled_without_loading_or_expandi
 }
 
 #[test]
+fn thirty_megabytes_of_ampersands_without_a_semicolon_are_read_in_linear_time() {
+    // The search for the `;` looks only at a short window after each `&` (and never splits a character), so a hostile text cannot tie up a thread.
+    let body = "&amp".repeat(30 * 1024 * 1024 / 4);
+    let xml = format!("<w:p><w:t>{body}</w:t></w:p>");
+    let started = std::time::Instant::now();
+    let (text, cut) = extract(&xml, Format::Docx, 1000).unwrap();
+    assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+    assert!(cut && text.starts_with("&amp&amp"));
+    // A multi-byte character in the window does not break it, and a reference past the window stays as written.
+    assert_eq!(extract("<w:p><w:t>&\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}; &amp;</w:t></w:p>", Format::Docx, 100).unwrap().0, "&\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}; &");
+}
+
+#[test]
 fn a_zip_bomb_by_ratio_by_size_by_a_lying_header_by_entries_and_other_odd_zips_are_refused() {
     // 80 MB of zeros inflates 1000 times: refused by the header's own numbers, before anything is inflated.
     let zeros = vec![0u8; 80 * 1024 * 1024];
