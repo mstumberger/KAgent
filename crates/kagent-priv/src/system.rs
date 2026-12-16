@@ -221,8 +221,15 @@ impl System for RealSystem {
         crate::packet::open(iface).map(|s| Box::new(s) as Box<dyn crate::capture::Frames>)
     }
     fn alarm(&mut self, seconds: u64) {
-        // SAFETY: `alarm` has no preconditions; SIGALRM's default action ends the process.
+        // An ignored or blocked SIGALRM is inherited across exec (sudo, pkexec, the daemon): set it back to its default action, which
+        // ends the process, and unblock it before the alarm is set.
+        // SAFETY: `signal` with SIG_DFL, a sigset initialised by `sigemptyset`, and `alarm` have no other preconditions.
         unsafe {
+            libc::signal(libc::SIGALRM, libc::SIG_DFL);
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGALRM);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
             libc::alarm(seconds.min(3600) as libc::c_uint);
         }
     }

@@ -1024,16 +1024,22 @@ whatever the daemon sent, opens an `AF_PACKET` `SOCK_DGRAM` socket bound to that
 added), reads until its own time is up, and answers with metadata only. It ends by itself at `seconds`, whether or not anybody still reads
 its answer; an alarm of `seconds + 5` ends the process if anything hangs.
 
-### 24.2 Only this PC's own traffic
+### 24.2 This PC's own traffic and what it forwards
 A frame counts only when the kernel marks it as this host's (`PACKET_HOST`) or as sent by this host (`PACKET_OUTGOING`); broadcast,
-multicast and frames for other hosts (a switch that floods, a monitor port) are counted as `skipped` and never parsed.
+multicast and frames for other hosts (a switch that floods, a monitor port) are counted as `skipped` and never parsed. A PC that forwards
+(Docker, libvirt, a hotspot, `ip_forward` on) also sends what it forwards, so those frames are in the answer too: the answer says
+`forwards: true | false` (true when `/proc/sys/net/ipv4/ip_forward` or `/proc/sys/net/ipv6/conf/all/forwarding` is on, false when both are
+read and off, null when that is not known), and the tool's head line and the card say it. On a loopback interface (`/sys/class/net/<iface>/type`
+772) the kernel hands every frame over twice, once outgoing and once for the host: only the outgoing copy counts, and a flow is shown once
+with its lower end (address, then port) as `local`, not twice with its ends swapped.
 
 ### 24.3 What comes back
-- `dns`: one record per (question name, type, server address): `{name, qtype, server, count}`. Only queries (QR 0, opcode 0) to UDP port 53,
-  at most 4 questions a message. The name is written as section 23.7 says (letters, digits, `-`, `_`, else `\DDD`; lower case; cut at 253).
+- `dns`: one record per (question name, type, server address): `{name, qtype, server, count}`. Only queries (QR 0, opcode 0) to UDP port 53
+  in frames this PC SENDS (`PACKET_OUTGOING`): a PC that answers DNS for others (libvirt, a hotspot) receives their questions, and those are
+  not its own. At most 4 questions a message. The name is written as section 23.7 says (letters, digits, `-`, `_`, else `\DDD`; lower case; cut at 253).
 - `conns`: one record per 5-tuple seen from this PC's side: `{proto, local, localPort, remote, remotePort, bytesOut, bytesIn, packetsOut,
   packetsIn}`. Bytes are the IP lengths from the headers; ports are read only for TCP and UDP; ICMP and the rest have port 0.
-- At most 5000 records; a record over the limit is counted as `dropped`. Also `frames`, `skipped`, `seconds`, `iface`, `kind`.
+- At most 5000 records; a record over the limit is counted as `dropped`. Also `frames`, `skipped`, `seconds`, `iface`, `kind`, `forwards`.
 - Never a byte of payload: no TCP or UDP data, no DNS answer, no packet bytes in any field, log or journal. Nothing is written to a file.
 
 ### 24.4 The tool `net_capture {kind, seconds?, iface?}`
@@ -1053,11 +1059,20 @@ does not ask the owner to confirm it again. KAgent never runs them.
 
 ### 24.6 The owner's card (Network view, after the DNS card)
 "Capture on this PC": the interface (the default first), what (DNS names or connections), the seconds (5, 10, 30), and "Capture...". The
-sheet says: it runs as root through KAgent's helper for N seconds, only this PC's own traffic, only names or addresses and counts, nothing
+sheet says: it runs as root through KAgent's helper for N seconds, this PC's own traffic and what it forwards, only names or addresses and counts, nothing
 of the content, nothing saved; DNS over HTTPS is not seen. The confirm sends one request and the table shows the answer (names and
-addresses are text). Routes (owner's token only, S-30; relative to `/api`): GET `/netguard/capture` `{interfaces: [{name, default}],
+addresses are text) with a line whether this PC forwards for others (a warning when it does or when that is not known). Routes (owner's token only, S-30; relative to `/api`): GET `/netguard/capture` `{interfaces: [{name, default}],
 helper: {status, supports, note}, commands}`, POST `/netguard/capture` `{iface, seconds, kind}` -> the answer of 24.3 or `{error}`. It does
 not depend on the router: the card works without one.
+
+### 24.6a The helper as `nobody`
+After the socket is bound the helper becomes the shared `nobody` (uid and gid 65534), with `PR_SET_NO_NEW_PRIVS`, no groups, and a check
+that `setuid(0)` fails and that no capability is left in the inheritable, permitted, effective or ambient set (`/proc/self/status`); any
+of it failing ends the op before the first frame. A uid of its own would need another install step for the owner, so the shared one is kept,
+with this consequence: any other process running as `nobody` may signal the helper and so stop a capture early (it cannot read the socket:
+signalling does not give the descriptor). The daemon then gets no answer or a cut one: the call ends at its own timeout (`seconds + 20`) or
+with the helper's error, the tool says the capture failed, and nothing is shown as a result. Before the alarm the helper sets SIGALRM back
+to its default action and unblocks it, because an ignored or blocked signal is inherited from whoever started it.
 
 ### 24.7 What never happens
 The daemon has no packet socket and no CAP_NET_RAW (a test greps the daemon's sources); the shell's allow list refuses capture and firewall
@@ -1066,6 +1081,7 @@ programs (`allow-list.md` class I, enforced from N10); no tool starts a capture 
 ### 24.8 Tests (each fails before N10)
 The helper without root: every bad field refused (an unknown field, a string for `seconds`, 0 and 31, an unknown kind, an interface that does
 not exist, one with a slash, `..`, 16 characters), the record limit, the time limit ends it with frames arriving all the time and with none,
-only host and outgoing frames counted, 10,000 random and every truncated frame without a panic, no payload byte in the answer. The daemon: the
+only host and outgoing frames counted, DNS questions only from frames this PC sends, each frame and each flow once on loopback,
+`forwards` from the two switches, the alarm with SIGALRM ignored or blocked by the parent, no capability left after the drop, 10,000 random and every truncated frame without a panic, no payload byte in the answer. The daemon: the
 grep test, the old helper's sentence (before the card and after the call), refused for workers, agent tokens, Telegram and subagents, a
 click only by voice, the answer fenced and cleaned with a hostile name, class I refused by the allow list. The card in headless Chrome.

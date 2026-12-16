@@ -172,3 +172,19 @@ fn a_bad_request_never_reaches_the_helper_and_the_old_answer_is_known() {
     assert_eq!(c.records(), 0);
     assert!(c.text(10).starts_with(FENCE));
 }
+
+#[test]
+fn the_answer_says_this_pc_also_sees_what_it_forwards() {
+    for (forwards, says) in [
+        (json!(true), "This PC forwards packets for others (Docker, virtual machines, a hotspot): what it forwards is in the list too."),
+        (json!(false), "This PC forwards nothing for others."),
+        (Value::Null, "Whether this PC forwards packets for others is not known: what it forwards would be in the list too."),
+        (json!("yes"), "Whether this PC forwards packets for others is not known: what it forwards would be in the list too."),
+    ] {
+        let c = super::net_capture::read(&json!({"kind": "conns", "iface": "eth0", "seconds": 5, "forwards": forwards, "records": []}));
+        let text = c.text(10);
+        assert!(text.contains("this PC's own traffic and what it forwards"), "{text}");
+        assert!(text.contains(says), "{forwards}: {text}");
+        assert_eq!(c.to_json()["forwards"], if forwards.is_boolean() { forwards.clone() } else { Value::Null }, "{forwards}");
+    }
+}

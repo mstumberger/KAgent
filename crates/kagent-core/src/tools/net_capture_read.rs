@@ -45,6 +45,8 @@ pub struct Capture {
     pub conns: Vec<ConnRec>,
     /// Records the helper sent that could not be read (a bad address): left out.
     pub unreadable: u64,
+    /// Whether this PC forwards packets for others (so the capture also holds what it forwards); `None` when not known.
+    pub forwards: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -102,6 +104,7 @@ pub fn read(v: &Value) -> Capture {
         frames: raw.frames,
         skipped: raw.skipped,
         dropped: raw.dropped,
+        forwards: v.get("forwards").and_then(Value::as_bool),
         ..Default::default()
     };
     for r in raw.records.into_iter().take(MAX_RECORDS) {
@@ -189,9 +192,17 @@ impl Capture {
     pub fn text(&self, max: usize) -> String {
         let what = if self.kind == "dns" { "DNS questions" } else { "connections" };
         let mut lines = vec![format!(
-            "{what} of this PC on {} for {} s (its own traffic only; names, addresses and counts, never content): {} frames, {} records, {} over the limit of 5000, {} frames of other hosts not read.",
+            "{what} of this PC on {} for {} s (this PC's own traffic and what it forwards; names, addresses and counts, never content): {} frames, {} records, {} over the limit of 5000, {} frames of other hosts not read.",
             self.iface, self.seconds, self.frames, self.records(), self.dropped, self.skipped
         )];
+        lines.push(
+            match self.forwards {
+                Some(true) => "This PC forwards packets for others (Docker, virtual machines, a hotspot): what it forwards is in the list too.",
+                Some(false) => "This PC forwards nothing for others.",
+                None => "Whether this PC forwards packets for others is not known: what it forwards would be in the list too.",
+            }
+            .to_string(),
+        );
         let rows: Vec<String> = if self.kind == "dns" {
             self.dns.iter().map(|d| format!("{} {} via {} x{}", d.name, type_name(d.qtype), d.server, d.count)).collect()
         } else {
@@ -232,6 +243,6 @@ impl Capture {
                 .collect()
         };
         json!({"kind": self.kind, "iface": self.iface, "seconds": self.seconds, "frames": self.frames, "skipped": self.skipped, "dropped": self.dropped,
-               "unreadable": self.unreadable, "records": records})
+               "unreadable": self.unreadable, "forwards": self.forwards, "records": records})
     }
 }

@@ -1,4 +1,4 @@
-//! net_capture (network-guard.md section 24, priv-ops.md section 9): this PC's own DNS questions or connections for a few seconds,
+//! net_capture (network-guard.md section 24, priv-ops.md section 9): this PC's own DNS questions or connections (and what it forwards) for a few seconds,
 //! captured by the root helper. The daemon never opens a packet socket (S-28); it asks the helper, reads the answer again as untrusted
 //! (`net_capture_read`) and fences it. A root action that is always `unsayable`: it asks in every mode, by voice only a click answers
 //! it, and from places nobody watches it is refused before any card.
@@ -106,7 +106,7 @@ impl NetCapture {
         Self {
             contract: ToolContract::read_only(
                 NAME,
-                "Capture THIS PC's own network traffic for 1-30 seconds through the root helper (asks every time, only the owner's click answers): kind dns = the DNS names it asks for and which server, kind conns = its connections (addresses, ports, bytes and packets each way). Metadata only, never content; other devices are not seen (use network_device and dns_queries for them).",
+                "Capture THIS PC's own network traffic and what it forwards (Docker, virtual machines, a hotspot) for 1-30 seconds through the root helper (asks every time, only the owner's click answers): kind dns = the DNS names it asks for and which server, kind conns = its connections (addresses, ports, bytes and packets each way). Metadata only, never content; other devices are not seen (use network_device and dns_queries for them).",
                 json!({"type":"object","required":["kind"],"properties":{
                     "kind":{"type":"string","enum":["dns","conns"]},
                     "seconds":{"type":"integer","description":"1-30, default 10"},

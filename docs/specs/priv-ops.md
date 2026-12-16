@@ -458,18 +458,25 @@ CAP_NET_RAW and never opens a packet socket).
 daemon still needs only 2 for update and upgrade, and looks for the op's name in `ops`).
 
 ### 9.1 What it does
-1. `alarm(seconds + 5)`.
+1. Read whether the interface is a loopback (`/sys/class/net/<iface>/type` 772) and whether this PC forwards (`/proc/sys/net/ipv4/ip_forward`,
+   `/proc/sys/net/ipv6/conf/all/forwarding`). Set SIGALRM back to its default action and unblock it (an ignored or blocked signal is
+   inherited from the caller), then `alarm(seconds + 5)`.
 2. `socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, 0)`: protocol 0 receives nothing yet, so no frame of another interface is queued before
    the bind. `bind` with `sll_protocol = ETH_P_ALL` and the interface's index: from then on only that interface. No
    `PACKET_ADD_MEMBERSHIP`: never promiscuous. `SOCK_DGRAM` hands over the network-layer packet and its protocol, so no link header is read.
 3. Drop root at once (fail closed: any step failing closes the socket and answers `failed`): `PR_SET_NO_NEW_PRIVS`, `setgroups(0)`,
-   `setgid(65534)`, `setuid(65534)`, then a check that the uid and gid are 65534 and that `setuid(0)` fails. Reading an open packet socket
-   needs no privilege, and nothing after this needs root.
+   `setgid(65534)`, `setuid(65534)`, then a check that the uid and gid are 65534, that `setuid(0)` fails, and that `CapInh`, `CapPrm`,
+   `CapEff` and `CapAmb` of `/proc/self/status` are all listed and zero. Reading an open packet socket needs no privilege, and nothing
+   after this needs root. The shared `nobody` is kept (a uid of its own needs another install step): a process of `nobody` could signal
+   the helper and stop a capture early; see `network-guard.md` section 24.6a for what the daemon then does.
 4. Read frames into one fixed buffer of 2048 bytes (`MSG_TRUNC` gives the real length), waiting at most 200 ms at a time and never past
-   the end. A frame counts only when the kernel marks it `PACKET_HOST` or `PACKET_OUTGOING` (this PC's own); others are `skipped`.
+   the end. A frame counts only when the kernel marks it `PACKET_HOST` or `PACKET_OUTGOING` (this PC's own and what it forwards); others are
+   `skipped`. On loopback only the outgoing copy of a frame counts and a flow is keyed by its lower end; DNS questions come only from
+   outgoing frames.
 5. Each frame is parsed in memory (9.2) into a record of the kind asked for; the buffer is zeroed at the end. After 50 read errors the
    capture ends early with the last error in `message`.
-6. The answer: `{"ok": true, "op": "net_capture", "capture": {kind, iface, seconds, frames, skipped, dropped, records: [...]}}` with the
+6. The answer: `{"ok": true, "op": "net_capture", "capture": {kind, iface, seconds, forwards, frames, skipped, dropped, records: [...]}}` (`forwards`
+   true, false or null as `network-guard.md` section 24.2 says) with the
    records of `network-guard.md` section 24.3, at most 5000. Nothing is written to a file; no program is run.
 
 ### 9.2 The parser (every byte is hostile)
@@ -487,6 +494,8 @@ daemon still needs only 2 for update and upgrade, and looks for the op's name in
 ### 9.3 Tests (no root: the socket is behind the `System` trait, frames are built in memory from the RFC layouts, "from documentation,
 not recorded")
 Every bad field, the exact interface check, the record limit, the end at `seconds` (frames all the time, and none), host and outgoing only,
+DNS only from outgoing frames, each frame and flow once on loopback, `forwards`, the alarm with SIGALRM ignored or blocked by the parent
+(`tests/alarm.rs`, the test runs itself as a child), the capability check (`packet.rs`),
 10,000 random frames and every truncation of valid ones without a panic, and a payload marker that never appears in the answer. The daemon
 side and the grep test that the daemon has no packet socket are in `network-guard.md` section 24.8. The owner reinstalls the helper
 (section 6.8); with an old helper the daemon says so (`network-guard.md` section 24.5).
