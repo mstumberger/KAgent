@@ -580,7 +580,7 @@ bracketed daemon text, and the frame says it again.
   outcome goes back to the queue and is sent again on the new connection at the next pause. The owner never heard it, so this is no repeat.
 - **No audio within 5 s** (proactive audio may keep the model silent): the fixed sentence is sent once as `[SAY]` (`<done> <open>`, or
   the content-free sentence of 6.2). No audio within 5 s after that either: the outcome is given up for the voice, marked told, and gets
-  its toast.
+  its toast. He never heard it, so it stops waiting for his answer (6.6) and the next outcome is told at the next pause.
 
 ### 6.5 While you were away
 
