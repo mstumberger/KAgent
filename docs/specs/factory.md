@@ -1247,7 +1247,7 @@ Each suite has a time limit (15 minutes).
 
 At its start the gate records: the entries of `/tmp`, the listening ports, the worktrees and the untracked files of the repository. The last
 step lists, and fails on, any that were not there: files under `/tmp` and in the suites' own `TMPDIR`, listening ports, processes that carry
-the gate's marker (`KAGENT_GATE_ID` in their environment, so orphans a step left behind too) and are still alive, worktrees, untracked files. The gate removes its own temporary folder only after the sweep. Names that a browser or a runtime makes in `/tmp` on its own (`com.google.Chrome.*`, `org.chromium.*`, `node-compile-cache`; the owner's own
+the gate's marker (`KAGENT_GATE_ID` in their environment, so orphans a step left behind too) and are still alive, worktrees, untracked files. The gate removes its own temporary folder only after the sweep. Names that a browser or a runtime makes in `/tmp` on its own (`com.google.Chrome.*`, `org.chromium.*`, `node-compile-cache`, and the `gate-run.*` folder of another gate running at the same time; the owner's own
 browser makes them too) are never counted, and the gate sets `NODE_DISABLE_COMPILE_CACHE=1` for what it starts. A name another program made
 meanwhile in a shared `/tmp` (another checkout's suites writing their screenshots there) can be named in `KAGENT_GATE_SWEEP_IGNORE` (a regular
 expression); the failure says so.
