@@ -11,8 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::server::{bad_request, ApiResult, HttpError};
-use crate::skills_import::commands::{self, hash_of_skill, Command};
-use crate::skills_sources::ImportRecord;
+use crate::skills_import::commands::{self, Command};
 use crate::AppState;
 
 use super::sources::Sources;
@@ -29,10 +28,21 @@ fn view(c: &Command, exists: bool) -> Value {
     })
 }
 
+/// The scan, on a blocking thread, for at most this long.
+const SCAN_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+async fn scan_in_time() -> ApiResult<commands::Scan> {
+    let home = Sources::home().home;
+    let work = tokio::task::spawn_blocking(move || commands::scan(&home));
+    match tokio::time::timeout(SCAN_LIMIT, work).await {
+        Ok(done) => done.map_err(internal),
+        Err(_) => Err(HttpError(StatusCode::GATEWAY_TIMEOUT, "timeout", "reading the commands took too long (a folder that does not answer?): nothing was imported".into())),
+    }
+}
+
 /// `GET /api/import/commands`: the commands the files hold. Writes nothing.
 pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    let home = Sources::home().home;
-    let scan = tokio::task::spawn_blocking(move || commands::scan(&home)).await.map_err(internal)?;
+    let scan = scan_in_time().await?;
     let installed = st.skills.installed();
     let root = st.skills.root(kagent_core::skills::SkillSource::Imported);
     let entries: Vec<Value> = scan.commands.iter().map(|c| view(c, crate::skills_import::is_taken(&c.name, &installed, &root))).collect();
@@ -51,9 +61,9 @@ pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> A
     if b.keys.is_empty() {
         return Err(bad_request("keys (the commands to import) must not be empty"));
     }
+    // The files are read BEFORE the lock of the imported skills is taken, in a time limit: a folder on a dead mount blocks nothing else.
+    let found = scan_in_time().await?;
     let _writers = st.skill_sources.lock().await;
-    let home = Sources::home().home;
-    let found = tokio::task::spawn_blocking(move || commands::scan(&home)).await.map_err(internal)?;
     let mut chosen: Vec<Command> = Vec::new();
     let mut skipped = Vec::new();
     for key in &b.keys {
@@ -68,8 +78,8 @@ pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> A
     // Off before the first file is written (skills.md section 10).
     let names: Vec<String> = chosen.iter().filter(|c| !crate::skills_import::is_taken(&c.name, &installed, &root)).map(|c| c.name.clone()).collect();
     crate::skills_sources_api::quarantine(&st, &names).await?;
-    let out = commands::import(&chosen, &installed, &root).await;
-    let records: Vec<ImportRecord> = chosen.iter().filter(|c| out.imported.contains(&c.name)).map(|c| ImportRecord { name: c.name.clone(), source: "Claude Code command".into(), path: c.path.clone(), hash: hash_of_skill(c) }).collect();
+    let (out, written) = commands::import(&chosen, &installed, &root).await;
+    let records = commands::records(&chosen, &written);
     if let Err(e) = st.skill_sources.note_import(&records) {
         tracing::warn!("import: where the commands came from is not recorded: {e}");
     }

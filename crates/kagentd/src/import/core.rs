@@ -197,6 +197,12 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 /// The KAgent project of a folder, and a note when there is none.
 pub fn project_of(env: &Env, folder: Option<&str>, create: bool) -> (Option<String>, &'static str) {
     let Some(folder) = folder.filter(|f| !f.is_empty()) else { return (None, "the source has no folder for it") };
+    // A folder named by another tool's file is read as an absolute path or not at all: never against the folder the daemon runs in, and
+    // never with `..` in it. A link is resolved below: the project it leads to is the one the session belongs to.
+    let given = Path::new(folder);
+    if !given.is_absolute() || given.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return (None, "the folder is not a plain absolute path");
+    }
     let Ok(canon) = std::fs::canonicalize(folder).and_then(|p| if p.is_dir() { Ok(p) } else { Err(std::io::ErrorKind::NotFound.into()) }) else { return (None, "folder not found on this machine") };
     if env.projects.contains(&canon) {
         return (Some(canon.to_string_lossy().to_string()), "");
@@ -241,8 +247,9 @@ fn read_into(env: &Env, source: Source, locator: &Locator, out: &mut dyn Write) 
             claude::parse_claude(BufReader::with_capacity(256 * 1024, file), &mut sink)
         }
         Locator::Copilot(path, _, meta) => {
-            let file = copilot::open_nofollow(path).map_err(|e| format!("cannot read the file: {e}"))?;
-            copilot::parse_copilot(BufReader::with_capacity(256 * 1024, file), meta, &mut sink)
+            // Never more than the limit, whatever the file has grown to since it was looked at.
+            let reader = copilot::open_bounded(path, copilot::MAX_FILE).map_err(|e| format!("cannot read the file: {e}"))?;
+            copilot::parse_copilot(reader, meta, &mut sink)
         }
         Locator::Row(session) => {
             let conn = zcode::open(&env.sources.zcode)?;

@@ -94,6 +94,11 @@ pub fn open_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(path)
 }
 
+/// The file as a reader that ends after `cap` bytes: a file that grew after it was checked is still read only up to the limit.
+pub fn open_bounded(path: &Path, cap: u64) -> std::io::Result<impl BufRead> {
+    Ok(std::io::BufReader::with_capacity(256 * 1024, open_nofollow(path)?.take(cap)))
+}
+
 /// Why `events.jsonl` is not read at all, or `Ok(size)`.
 pub fn check_file(path: &Path) -> Result<u64, &'static str> {
     let meta = std::fs::symlink_metadata(path).map_err(|_| R_NOT_FILE)?;
@@ -218,6 +223,20 @@ not json
         assert_eq!(s.bad_lines, 3, "not JSON, a message without data, the truncated line");
         assert!(s.recognized && s.title.as_deref() == Some("Fix the red test") && s.folder.as_deref() == Some("/home/me/code/app"));
         assert_eq!(s.updated.unwrap().to_rfc3339(), "2026-11-20T10:02:00+00:00");
+    }
+
+    #[test]
+    fn a_file_is_read_only_up_to_the_cap_even_if_it_grew() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        std::fs::write(&path, EVENTS).unwrap();
+        let first = EVENTS.lines().take(2).map(|l| l.len() + 1).sum::<usize>() as u64;
+        let mut n = 0;
+        let s = parse_copilot(open_bounded(&path, first).unwrap(), &Meta::default(), &mut |_| n += 1);
+        assert_eq!((n, s.lines), (1, 2), "the rest of the file is not read");
+        let mut all = 0;
+        parse_copilot(open_bounded(&path, MAX_FILE).unwrap(), &Meta::default(), &mut |_| all += 1);
+        assert!(all > n);
     }
 
     #[test]

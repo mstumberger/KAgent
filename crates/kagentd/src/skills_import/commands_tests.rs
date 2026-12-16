@@ -123,15 +123,62 @@ async fn an_import_writes_one_skill_that_the_library_reads_and_never_over_a_name
     user(h.path(), "mine.md", "taken\n");
     let root = h.path().join("config/skills-imported");
     let cmds = scan(h.path()).commands;
-    let out = import(&cmds, &installed(&["mine"]), &root).await;
+    let (out, _) = import(&cmds, &installed(&["mine"]), &root).await;
     assert_eq!(out.imported, ["review"]);
     assert_eq!(out.skipped, [Skipped { name: "mine".into(), reason: NAME_EXISTS.into() }]);
     let file = std::fs::read_to_string(root.join("review/SKILL.md")).unwrap();
     assert!(file.contains("body the request that follows /review"), "{file}");
     assert!(!root.join("mine").exists());
-    let again = import(&cmds, &installed(&["mine"]), &root).await;
+    let (again, _) = import(&cmds, &installed(&["mine"]), &root).await;
     assert!(again.imported.is_empty() && again.skipped.iter().any(|s| s.name == "review" && s.reason == NAME_EXISTS), "the same file twice is name exists");
     assert!(!super::copy::staging_dir(&root).exists(), "no staging folder is left");
     let read = read_skill(&root.join("review"), SkillSource::Imported).unwrap();
     assert_eq!(read.description, "Review");
+}
+
+#[test]
+fn what_is_beyond_the_limits_is_named_and_a_folder_is_read_only_so_far() {
+    let h = home();
+    let dir = h.path().join(".claude/commands");
+    for i in 0..205 {
+        put(&dir.join(format!("c{i:03}.md")), "x\n");
+    }
+    let s = scan(h.path());
+    assert_eq!(s.commands.len(), 200);
+    let notes: String = s.files.iter().filter_map(|f| f.error.clone()).collect::<Vec<_>>().join("|");
+    assert!(notes.contains("5 commands not read"), "{notes}");
+    let h = home();
+    let many: Vec<String> = (0..53).map(|i| format!("\"/nonexistent/p{i:02}\": {{}}")).collect();
+    put(&h.path().join(".claude.json"), &format!("{{\"projects\": {{{}}}}}", many.join(",")));
+    let notes: String = scan(h.path()).files.iter().filter_map(|f| f.error.clone()).collect::<Vec<_>>().join("|");
+    assert!(notes.contains("3 project folders not read"), "{notes}");
+}
+
+#[test]
+fn a_secret_in_a_command_never_reaches_the_skill_or_the_card() {
+    let h = home();
+    let secret = "sk-ant-FAKEFAKEFAKEFAKEFAKEFAKE1234";
+    user(h.path(), "k.md", &format!("---\ndescription: use {secret}\nmodel: {secret}\n---\nrun with API_KEY={secret}\n!`echo {secret}`\nsee @{secret}\n"));
+    let c = one(h.path());
+    let all = format!("{} {:?} {:?} {:?} {}", skill_text(&c), c.runs, c.refs, c.ignored, c.description);
+    assert!(!all.contains(secret), "{all}");
+}
+
+#[test]
+fn two_commands_with_one_skill_name_write_one_and_record_one() {
+    let h = home();
+    user(h.path(), "deploy.md", "from the user\n");
+    let proj = h.path().join("work/app");
+    put(&proj.join(".claude/commands/deploy.md"), "from the project\n");
+    put(&h.path().join(".claude.json"), &format!("{{\"projects\": {{\"{}\": {{}}}}}}", proj.display()));
+    let cmds = scan(h.path()).commands;
+    assert_eq!(cmds.len(), 2);
+    let root = h.path().join("config/skills-imported");
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let (out, written) = rt.block_on(import(&cmds, &[], &root));
+    assert_eq!((out.imported.len(), out.skipped.len(), written.len()), (1, 1, 1), "{out:?}");
+    assert_eq!(out.skipped[0].reason, NAME_EXISTS);
+    let records = super::commands::records(&cmds, &written);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].path, cmds.iter().find(|c| c.key == written[0]).unwrap().path);
 }
