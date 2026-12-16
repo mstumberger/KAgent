@@ -68,11 +68,27 @@ export class EventStream {
   private closed = false;
   private retryMs = 1000;
 
-  start(wsUrl: () => string) {
+  /** `wsUrl` asks a new one-time ticket for every connection (token-guard.md section 4.2): after a network break or a daemon
+   * restart the next try asks again, with the same backoff, so nobody has to do anything. */
+  start(wsUrl: () => Promise<string>) {
     this.closed = false;
-    const connect = () => {
+    const retry = () => {
+      if (!this.closed) {
+        setTimeout(connect, this.retryMs);
+        this.retryMs = Math.min(this.retryMs * 2, 15000);
+      }
+    };
+    const connect = async () => {
       if (this.closed) return;
-      const ws = new WebSocket(wsUrl());
+      let url: string;
+      try {
+        url = await wsUrl();
+      } catch {
+        retry();
+        return;
+      }
+      if (this.closed) return;
+      const ws = new WebSocket(url);
       this.ws = ws;
       ws.onmessage = (m) => {
         try {
@@ -85,14 +101,9 @@ export class EventStream {
       ws.onopen = () => {
         this.retryMs = 1000;
       };
-      ws.onclose = () => {
-        if (!this.closed) {
-          setTimeout(connect, this.retryMs);
-          this.retryMs = Math.min(this.retryMs * 2, 15000);
-        }
-      };
+      ws.onclose = () => retry();
     };
-    connect();
+    void connect();
   }
 
   stop() {

@@ -25,11 +25,11 @@ echo "== starting daemon (KAGENT_HOME=$KAGENT_HOME)"
 DAEMON_PID=$!
 
 for i in $(seq 1 50); do
-  TOKEN_LINE=$(grep -o "token=[0-9a-f]*" "$KAGENT_HOME/daemon.log" | head -1 || true)
-  [[ -n "$TOKEN_LINE" ]] && break
+  # The daemon prints no token (token-guard.md section 4.1): it is read from the test home's token file.
+  [[ -s "$KAGENT_HOME/config/token" ]] && break
   sleep 0.2
 done
-TOKEN=${TOKEN_LINE#token=}
+TOKEN=$(cat "$KAGENT_HOME/config/token" 2>/dev/null || true)
 [[ -n "$TOKEN" ]] || { echo "daemon did not start:"; cat "$KAGENT_HOME/daemon.log"; exit 1; }
 AUTH="Authorization: Bearer $TOKEN"
 

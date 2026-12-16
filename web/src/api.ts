@@ -95,10 +95,18 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   /** `DELETE`, with a body where a route reads one (`{removeSkills}` of a source). */
   del: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
-  wsUrl(): string {
+  /**
+   * The address of a socket (`/ws` for the events, `/live` for voice) with a one-time ticket asked for with the bearer header:
+   * the token is in no address (token-guard.md section 4.2). A new ticket for every connection; it throws when none is given.
+   */
+  async socketUrl(socket: "events" | "live", session?: string | null): Promise<string> {
+    const body: { socket: string; session?: string } = { socket };
+    if (session) body.session = session;
+    const { ticket } = await request<{ ticket: string }>("POST", "/api/socket-ticket", body);
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const token = localStorage.getItem(TOKEN_KEY) ?? "";
-    return `${proto}://${location.host}/ws?token=${token}`;
+    const q = new URLSearchParams({ ticket });
+    if (socket === "live" && session) q.set("session", session);
+    return `${proto}://${location.host}/${socket === "events" ? "ws" : "live"}?${q}`;
   },
 };
 

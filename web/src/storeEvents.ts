@@ -187,7 +187,7 @@ export function catchUp(idleMs: number) {
 export function init() {
   onResume(catchUp);
   events.on(handleEvent);
-  events.start(api.wsUrl);
+  events.start(() => api.socketUrl("events"));
   void refreshWatch();
   // The tracker is asked only when the settings say it is on: a window of an owner who never switched it on never asks.
   void refreshState().then(() => refreshTracker());

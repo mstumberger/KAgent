@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import websockets
 import daemon_lib
+import socket_ticket_lib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DAEMON_PORT, CHAT_PORT, SPEECH_PORT = daemon_lib.free_port(), daemon_lib.free_port(), daemon_lib.free_port()
@@ -152,7 +153,8 @@ class Page:
 
 
 async def open_session(session):
-    ws = await websockets.connect(f"ws://127.0.0.1:{DAEMON_PORT}/live?token={S['token']}&session={session}")
+    # What the page does: a one-time ticket for this session, asked for with the bearer header (token-guard.md section 4.2).
+    ws = await websockets.connect(socket_ticket_lib.socket_url(S["base"], DAEMON_PORT, S["token"], "live", session))
     return Page(ws)
 
 
@@ -317,6 +319,31 @@ async def main():
         local = next(r for r in usage["speech"] if r["id"] == "local")
         models = {m["model"] for m in local["models"]}
         checks["requests are counted as stt and tts"] = local["today"] >= 10 and any(m.startswith("stt:") for m in models) and any(m.startswith("tts:") for m in models)
+        await page.close()
+
+        # 12. The sockets' doors, and the token in no log line, command line or environment of the daemon (token-guard.md 4.2).
+        checks.update(await socket_ticket_lib.door_checks(S["base"], DAEMON_PORT, S["token"], session))
+        log.flush()
+        checks.update(socket_ticket_lib.token_nowhere(S["token"], daemon.pid, log.name))
+
+        # 13. After a daemon restart the page connects again by itself: the token on disk is the same, a new ticket opens both sockets.
+        daemon.terminate()
+        daemon.wait(timeout=10)
+        daemon = subprocess.Popen([os.path.join(ROOT, "target/debug/kagentd"), "serve"], env=env, stdout=subprocess.DEVNULL, stderr=log)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(S["base"] + "/api/health", timeout=2)
+                break
+            except urllib.error.HTTPError:
+                break
+            except OSError:
+                await asyncio.sleep(0.2)
+        got = await socket_ticket_lib.status_of(socket_ticket_lib.socket_url(S["base"], DAEMON_PORT, S["token"], "events"), f"http://127.0.0.1:{DAEMON_PORT}")
+        checks["after a daemon restart a new ticket opens the events socket"] = got[0] == "open" and json.loads(got[1]).get("type") == "hello"
+        settle_state()
+        page = await open_session(session)
+        await until(lambda: any(g.get("status") == "live" for g in page.got), "the live status after the restart")
+        checks["after a daemon restart a new ticket opens voice"] = True
         await page.close()
     except Exception as e:
         print("FAILED:", repr(e))

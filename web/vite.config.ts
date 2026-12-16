@@ -1,5 +1,9 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
+
+const ownOrigin: ProxyOptions['configure'] = (proxy) => {
+  proxy.on('proxyReqWs', (proxyReq) => proxyReq.setHeader('origin', 'http://127.0.0.1:7878'))
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -11,8 +15,9 @@ export default defineConfig(({ mode }) => ({
   server: {
     proxy: {
       '/api': { target: 'http://127.0.0.1:7878', changeOrigin: true },
-      '/ws': { target: 'http://127.0.0.1:7878', ws: true, changeOrigin: true },
-      '/live': { target: 'http://127.0.0.1:7878', ws: true, changeOrigin: true },
+      // The sockets take no Origin but the daemon's own (token-guard.md section 4.2): the proxy sends it for the page of 5173.
+      '/ws': { target: 'http://127.0.0.1:7878', ws: true, changeOrigin: true, configure: ownOrigin },
+      '/live': { target: 'http://127.0.0.1:7878', ws: true, changeOrigin: true, configure: ownOrigin },
     },
   },
 }))

@@ -1,25 +1,30 @@
-//! WebSocket /ws?token=: streams AgentEvents to UI clients.
+//! WebSocket `/ws?ticket=`: streams AgentEvents to UI clients. The ticket comes from `POST /api/socket-ticket` (token-guard.md section 4.2).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use futures::SinkExt;
 use serde_json::json;
 
-use crate::server::token_eq;
+use crate::socket_ticket::{self, Gate, Purpose};
 use crate::AppState;
 
 pub async fn ws_handler(
     State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
     Query(params): Query<std::collections::HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let token = params.get("token").map(String::as_str).unwrap_or("");
-    if !token_eq(token, &st.token) {
-        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+    let gate = socket_ticket::gate(&st.socket_tickets, &headers, &params, &Purpose::Events, crate::paths::port(), Instant::now());
+    if let Some(refused) = socket_ticket::refusal(&gate) {
+        return refused;
+    }
+    if gate == Gate::OldPage {
+        return socket_ticket::tell_old_page(ws, serde_json::to_value(kagent_core::protocol::AgentEvent::notice("error", socket_ticket::OLD_PAGE)).unwrap_or_default());
     }
     ws.on_upgrade(move |socket| client_loop(st, socket))
 }

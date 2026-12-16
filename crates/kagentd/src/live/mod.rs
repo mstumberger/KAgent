@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use axum::extract::ws::{Message as WsMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -39,7 +39,6 @@ use tokio_tungstenite::tungstenite::Message as UpMsg;
 use tokio_util::sync::CancellationToken;
 
 use crate::sections::{VoiceBrain, VoiceEngine};
-use crate::server::token_eq;
 use crate::voice_levels::Who;
 use crate::AppState;
 use crate::usage::live_meter::{self, LiveMeter};
@@ -50,13 +49,20 @@ const MAX_ROLLS: u32 = 30;
 
 pub async fn ws_live(
     State(st): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
     Query(params): Query<HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if !token_eq(params.get("token").map(String::as_str).unwrap_or(""), &st.token) {
-        return axum::http::StatusCode::UNAUTHORIZED.into_response();
-    }
+    // A ticket of `POST /api/socket-ticket` for this session, and the daemon's own Origin (token-guard.md section 4.2).
     let session = params.get("session").cloned().filter(|s| !s.is_empty());
+    let purpose = crate::socket_ticket::Purpose::Live(session.clone());
+    let gate = crate::socket_ticket::gate(&st.socket_tickets, &headers, &params, &purpose, crate::paths::port(), std::time::Instant::now());
+    if let Some(refused) = crate::socket_ticket::refusal(&gate) {
+        return refused;
+    }
+    if gate == crate::socket_ticket::Gate::OldPage {
+        return crate::socket_ticket::tell_old_page(ws, json!({"type": "status", "status": "error", "detail": crate::socket_ticket::OLD_PAGE}));
+    }
     ws.on_upgrade(move |socket| async move {
         if let Err(e) = run(st, socket, session).await {
             tracing::warn!("live session ended with error: {e:#}");
