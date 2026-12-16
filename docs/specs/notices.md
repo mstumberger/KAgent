@@ -107,6 +107,12 @@ summary.
   - Deny: the card route, once: `broker.resolve(<that card>, Deny {reason: "denied from the desktop notice"}, ApprovalVia::Click)`, as a
     click on Deny in the window. Only the card that notice was made for: the id of the signal is looked up, and the entry is removed at the
     first use, so a second Deny, a Deny for an unknown id and a Deny after the card was answered elsewhere do nothing.
+- **Only the notification server presses a button.** A signal counts only when its sender is the unique bus name that owns
+  `org.freedesktop.Notifications` (`GetNameOwner` at start; `NameOwnerChanged`, sent by the bus itself, when it changes). Any other
+  sender's `ActionInvoked` does nothing. When the owner changes, the ids of the notices the old one showed are forgotten: they are not ours
+  on the new server.
+- **A server that hangs.** Every call to the bus (the connection, `GetNameOwner`, `GetCapabilities`, `Notify`, `CloseNotification`) waits
+  at most 2 s; then the plain notice is sent, and the next card's notice is not held by the server.
 - **No "Allow" button.** Any program of the owner's session can call the notification server or send a signal on the session bus, so
   a button press cannot be told from one that another program imitates. A deny that a program fakes only refuses a card; an allow
   would run a command nobody approved. Allow stays in the window, in voice and on Telegram (`agent-integration.md` section 10 item 3).
@@ -116,4 +122,5 @@ summary.
   plain one of today, through `notify-send`, with no buttons. `KAGENT_NO_NOTIFY` (tests) sends nothing, as before.
 - **Tests** (`appwin/card_notice/`): a fake notification bus, never the real session bus: buttons only with `actions`, the plain notice
   without; Deny denies that card once through the card route and only it; a Deny for another id, a repeated Deny and a Deny after the card
-  was answered do nothing; Open opens the window and answers nothing; no button is "allow"; the notice is closed when the card is answered.
+  was answered do nothing; Open opens the window and answers nothing; no button is "allow"; the notice is closed when the card is answered;
+  a signal of another sender presses nothing and a new owner's ids are forgotten; a server that never answers gets the plain notice.
