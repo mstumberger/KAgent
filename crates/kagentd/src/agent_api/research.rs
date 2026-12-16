@@ -68,6 +68,21 @@ pub fn restricted_project(input: &Value, projects: &[PathBuf], restricts: impl F
     None
 }
 
+/// The project with a rule that lies UNDER the folder a search starts in: searching the home folder would read it too. A search with no
+/// path starts in the home folder (the tool's default).
+pub fn searched_project(tool: &str, input: &Value, home: &Path, projects: &[PathBuf], restricts: impl Fn(&str) -> bool) -> Option<String> {
+    if tool != "search_files" {
+        return None;
+    }
+    let text = input.get("path").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
+    let start = match text {
+        None | Some("~") => home.to_path_buf(),
+        Some(p) => super::allow::lexical_path(p).unwrap_or_else(|| PathBuf::from("/")),
+    };
+    let start = resolved(&start);
+    projects.iter().map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())).find(|f| f.starts_with(&start) && restricts(&f.to_string_lossy())).map(|f| f.to_string_lossy().to_string())
+}
+
 fn projects_of(api: &AgentApi) -> Vec<PathBuf> {
     let roots = api.settings.read().unwrap().desktop_prefs().project_roots;
     kagent_core::tools::xdg::projects(&roots)
@@ -77,7 +92,13 @@ fn projects_of(api: &AgentApi) -> Vec<PathBuf> {
 /// through without a card (the core refuses it again where the card would be raised: `AgentCaller::no_card`).
 pub fn check_call(api: &AgentApi, session: &str, call: &ToolCall, input: &Value, assessment: &CallAssessment) -> AgentResult<()> {
     let restricts = |folder: &str| api.agent.rule_of(folder).is_some();
-    if let Some(project) = restricted_project(input, &projects_of(api), restricts) {
+    let projects = projects_of(api);
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
+    if let Some(project) = searched_project(&call.name, input, &home, &projects, restricts) {
+        let name = Path::new(&project).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(project);
+        return Err(AgentError::refused(format!("the search would go through project {name}, which has a rule about where its content may go: search a folder that does not hold it")));
+    }
+    if let Some(project) = restricted_project(input, &projects, restricts) {
         let name = Path::new(&project).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(project);
         return Err(AgentError::refused(format!("project {name} has a rule about where its content may go: a research run, whose reads go to Anthropic, never reads it")));
     }
@@ -91,6 +112,27 @@ pub fn check_call(api: &AgentApi, session: &str, call: &ToolCall, input: &Value,
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_search_above_a_restricted_project_is_refused_and_one_beside_it_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let (acme, open) = (home.join("code/acme"), home.join("code/open"));
+        std::fs::create_dir_all(&acme).unwrap();
+        std::fs::create_dir_all(&open).unwrap();
+        let real = std::fs::canonicalize(&acme).unwrap().to_string_lossy().to_string();
+        let restricts = |f: &str| f == real;
+        let projects = vec![acme.clone(), open.clone()];
+        let hit = |tool: &str, input: Value| searched_project(tool, &input, home, &projects, restricts);
+        for path in [json!({"pattern": "x"}), json!({"path": "", "pattern": "x"}), json!({"path": "~"}), json!({"path": "/"}), json!({"path": home.join("code").display().to_string()}), json!({"path": format!("{}/code/open/..", home.display())}), json!({"path": acme.display().to_string()})] {
+            assert_eq!(hit("search_files", path.clone()).as_deref(), Some(real.as_str()), "{path}");
+        }
+        std::os::unix::fs::symlink(home.join("code"), home.join("link")).unwrap();
+        assert!(hit("search_files", json!({"path": home.join("link").display().to_string()})).is_some(), "a link to the folder above");
+        assert!(hit("search_files", json!({"path": open.display().to_string()})).is_none());
+        assert!(hit("search_files", json!({"path": "/var/log"})).is_none());
+        assert!(hit("read_file", json!({"path": home.join("code").display().to_string()})).is_none(), "only a search goes down");
+    }
 
     #[test]
     fn a_path_inside_a_restricted_project_is_found_however_it_is_written() {

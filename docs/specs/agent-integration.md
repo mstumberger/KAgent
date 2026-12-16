@@ -51,6 +51,8 @@ A research run of Claude Code gets a token of its own, minted by the daemon when
 - The token reaches `kagentd mcp` only through a 0600 file `<data>/research/<run id>.token` named by `KAGENT_AGENT_TOKEN_FILE` in the
   run's MCP configuration; it is deleted with the run, and every leftover is deleted at daemon start. Its requests are in the audit log
   under its name, like every agent token's.
+A search (`search_files`) that starts in a folder ABOVE such a project, or with no path (the home folder), is refused too: it would read the
+project on its way down.
 
 ## 3. The agent routes (`/api/agent/*`, agent token only)
 
