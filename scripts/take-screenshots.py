@@ -16,6 +16,8 @@ import picker_web_lib as lib
 from picker_web_lib import FAKE_LIVE, Env, report
 
 OUT = os.path.join(os.getcwd(), "docs", "images")
+# KAGENT_SHOTS=tickets-plan,runs takes only these (the other files of docs/images stay as they are).
+ONLY = {n for n in os.environ.get("KAGENT_SHOTS", "").split(",") if n}
 TMP = tempfile.gettempdir() + "/kagent-shots-work"
 NOW = datetime.now(timezone.utc)
 ago = lambda **kw: (NOW - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -61,6 +63,40 @@ SIDEBAR = dict(
     },
     messages={"s1": HISTORY}, dirs=[WEB, API], alerts=0,
     projects=[{"path": WEB, "name": "website", "agentsMd": True}, {"path": API, "name": "api-server", "agentsMd": False}])
+# ---- the guide (docs/GUIDE.md): a ticket with its plan, and a run
+PLAN = "## Plan\n1. Add a test for the contact form with an empty message.\n2. Show the error under the field.\n3. Run the form tests.\n\n- risk: low, only the form changes"
+TICKET = {"key": "WE-7", "project": WEB, "title": "Fix the contact form", "description": "An empty message is sent without an error.", "state": "in_review", "priority": "medium",
+          "labels": [], "parent": None, "links": [], "assignee": None, "doneWhen": ["the form shows an error for an empty message"], "notes": [], "kind": "project", "ready": True,
+          "history": [{"at": ago(hours=2), "by": "owner", "what": "created"}], "createdAt": ago(hours=2), "updatedAt": ago(minutes=5)}
+DESK = {"WE-7": {"key": "WE-7", "kind": "project", "phase": "planned", "round": 1, "reason": "", "planRun": "s1", "buildRun": None, "security": False, "securityPaths": [], "plan": PLAN,
+                 "planHash": "h7", "stale": False, "autoPlan": True, "canPlan": True, "canGo": True, "planBlocked": None, "build": "single", "teamWorkflow": "team-ticket"}}
+TICKETS = dict(tickets=[TICKET], ticket_projects=[{"id": "website-1", "path": WEB, "name": "website", "prefix": "WE", "count": 1}], ticket_desk=DESK,
+               projects=[{"path": WEB, "name": "website", "agentsMd": True}], dirs={WEB}, sessions={"s1": {"title": "Fix the contact form", "updatedAt": ago(minutes=5), "project": WEB}})
+STEPS = [{"id": "plan", "role": "planner", "worker": {"kind": "subagent", "profile": "planner"}, "model": None, "gate": "owner"},
+         {"id": "build", "role": "implementer", "worker": {"kind": "subagent", "profile": "implementer"}, "model": None, "gate": None},
+         {"id": "review", "role": "reviewer", "worker": {"kind": "subagent", "profile": "reviewer"}, "model": None, "gate": None},
+         {"id": "wrap", "role": "orchestrator", "worker": None, "model": None, "gate": None}]
+
+
+def run_task(id, title, state, **kw):
+    t = {"id": id, "title": title, "description": title, "doneWhen": [f"{title} works"], "dependsOn": [], "files": [], "ticket": None, "kaTicket": None, "state": state, "round": 0,
+         "extraRounds": 0, "accepted": False, "error": "", "rounds": [], "workers": [], "progress": [], "changedFiles": [], "startedAt": None, "endedAt": None}
+    t.update(kw)
+    return t
+
+
+RUN = {"id": "run_a1", "title": "Add the health route", "workflow": "plan-implement-review", "project": API, "state": "working", "reason": "", "ticket": None,
+       "goal": "Add the health route\nwith a test", "definition": {"name": "plan-implement-review", "description": "A planner splits the job, an implementer does each task, a reviewer checks it.", "steps": STEPS},
+       "originSession": None, "runSession": "rs1", "planSummary": "Two tasks: the route, then its test.", "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
+       "createdAt": ago(minutes=40), "updatedAt": ago(minutes=2),
+       "tasks": [run_task("T1", "The route", "done", round=1, files=["src/health.rs"], changedFiles=["src/health.rs"],
+                          rounds=[{"round": 1, "report": "Added the route; the build passes.", "verdict": "pass", "findings": []}],
+                          workers=[{"role": "implementer", "session": "w1", "round": 1, "startedAt": ago(minutes=30), "endedAt": ago(minutes=20)}]),
+                 run_task("T2", "Its test", "implementing", dependsOn=["T1"], round=1, workers=[{"role": "implementer", "session": "w2", "round": 1, "startedAt": ago(minutes=8), "endedAt": None}],
+                          progress=[{"title": "write the test", "status": "in_progress"}, {"title": "run the tests", "status": "pending"}])]}
+RUNS = dict(runs=[RUN], workflows=[{"name": "plan-implement-review", "description": RUN["definition"]["description"], "shipped": True, "steps": STEPS}], run_children={}, details={},
+            sessions={"s1": {"title": "Chat", "updatedAt": ago(minutes=1), "project": API}}, projects=[{"path": API, "name": "api-server", "agentsMd": False}], dirs={API})
+
 
 BASE_URLS = {"anthropic": "https://api.anthropic.com/v1", "gemini": "https://generativelanguage.googleapis.com/v1beta"}
 SETTINGS = dict(sessions={"s1": {"title": "Free the disk", "updatedAt": ago(minutes=1)}}, baseUrls=BASE_URLS)
@@ -93,6 +129,21 @@ def daemon(method, path, body=None):
 
 
 lib.daemon = daemon
+
+
+def coders_route(method, path, body):
+    """GET /api/coders for the guide: Claude Code and Codex found on this (invented) machine, the others not (the stand-in has no such route)."""
+    if path != "/api/coders" or method != "GET":
+        return None
+    found = lambda t, label, version: {"tool": t, "label": label, "state": "installed", "installed": True, "path": f"/home/alex/.local/bin/{t}", "version": version, "installLink": "https://example.invalid", "reason": None}
+    missing = lambda t, label: {"tool": t, "label": label, "state": "not_installed", "installed": False, "path": None, "version": None, "installLink": "https://example.invalid", "reason": None}
+    profiles = [{"name": f"{t}-{m}", "description": f"{label}: {what}.", "builtIn": True, "source": "builtin", "tool": t, "mode": m, "model": "", "flags": [], "env": [], "skipPermissions": False}
+                for t, label in (("claude", "Claude Code"), ("codex", "Codex")) for m, what in (("plan", "reads the project and answers; changes nothing"), ("edit", "edits files in the project folder and runs its tests and builds"))]
+    return 200, {"tools": [found("claude", "Claude Code", "2.1.332 (Claude Code)"), missing("agy", "Antigravity"), missing("opencode", "OpenCode"), found("codex", "Codex", "codex-cli 0.1.0")],
+                 "profiles": profiles, "invalid": [], "tables": {}, "skipSentence": "", "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
+
+
+lib.ROUTES.append(coders_route)
 
 
 def local_view():
@@ -147,6 +198,8 @@ async def main():
         await env.size(1200, 820)
 
         async def view(name, expect, hash="", query="", w=1200, h=820, ready=None, init=FAKE_LIVE, after=None, clip=None, **cfg):
+            if ONLY and name not in ONLY:
+                return
             await env.size(w, h)
             await env.open("dark", query=query, hash=hash, ready=ready, init=init, **cfg)
             if after:
@@ -169,6 +222,27 @@ async def main():
         await view("settings-models", "Anthropic", hash="&view=settings&section=models", ready=".settings", after=no_sidebar, **SETTINGS)
         await view("settings-calendar", "Public holidays", hash="&view=settings&section=calendar", ready=".settings", h=1100, after=no_sidebar, **SETTINGS)
         await view("settings-local-models", "RTX 3060", hash="&view=settings&section=local-models", ready=".lm-row", local=local_view(), after=no_sidebar, **SETTINGS)
+        async def open_ticket():
+            await page.until("!!document.querySelector('.tk-item[data-key=WE-7]')", "the ticket row")
+            await page.js("document.querySelector('.tk-item[data-key=WE-7]').click()")
+            await page.until("!!document.querySelector('.tk-plan')", "the plan")
+
+        async def open_run():
+            await page.until("!!document.querySelector('.rn-run[data-run=run_a1]')", "the run row")
+            await page.js("document.querySelector('.rn-run[data-run=run_a1]').click()")
+            await page.until("!!document.querySelector('.rn-state-badge')", "the run")
+
+        await view("tickets-plan", "Ask for changes", hash="&view=tickets", ready=".tickets", after=open_ticket, **TICKETS)
+        await view("runs", "Its test", hash="&view=runs", ready=".sb-list", after=open_run, **RUNS)
+        await view("settings-voice", "Live model", hash="&view=settings&section=voice", ready=".settings", after=no_sidebar, **SETTINGS)
+        await view("settings-coders", "Claude Code", hash="&view=settings&section=coders", ready=".settings", h=700, after=no_sidebar, **SETTINGS)
+
+        async def to_plans():
+            await no_sidebar()
+            await page.js("[...document.querySelectorAll('h3, .card-title, .gc-title, h2')].find(e => e.textContent.trim() === 'Ticket plans')?.scrollIntoView({block: 'start'})")
+            await asyncio.sleep(0.4)
+
+        await view("settings-ticket-plans", "Ticket plans", hash="&view=settings&section=coders", ready=".settings", h=500, after=to_plans, **SETTINGS)
         await view("voice", "Nothing is removed", hash="&view=voice", ready=".sb-list", **VOICE)
         await view("widget", "", query="?compact", w=340, h=460, ready=".widget-status", **CHAT)
 

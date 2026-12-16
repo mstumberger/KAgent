@@ -6,6 +6,9 @@ import { GroupCard, SectionPage } from "../ui";
 import SiMark from "../../brand/SiMark";
 import { readAppliedSkin, subscribeAppliedSkin } from "../../skin";
 
+/** The guide lives in the repository (docs/GUIDE.md); the page is the one on the main line. */
+const GUIDE_URL = "https://github.com/mstumberger/KAgent/blob/master/docs/GUIDE.md";
+
 export default function About({ title, description }: SectionProps) {
   const skin = useSyncExternalStore(subscribeAppliedSkin, readAppliedSkin, readAppliedSkin);
   return (
@@ -23,6 +26,14 @@ export default function About({ title, description }: SectionProps) {
             <span className="about-wordmark">KAgent</span>
           </div>
         )}
+      </GroupCard>
+      <GroupCard title="User guide" description="What KAgent does and how to use it, by task.">
+        <p className="hint">
+          <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer">
+            Open the user guide
+          </a>
+          . To hear what changed in this version, ask KAgent "what is new".
+        </p>
       </GroupCard>
     </SectionPage>
   );
