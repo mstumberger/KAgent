@@ -170,6 +170,15 @@ pub trait CoderLauncher: Send + Sync {
     fn start(&self, job: CoderJob) -> Result<(), String>;
     /// Kill the run (its process group) and drop what it still prints.
     fn stop(&self, id: &str);
+    /// The conversations the coding tools kept on this machine (coders.md section 7.1), of `tool` or of all; `busy` holds the ids a
+    /// run of KAgent uses now. Blocking and bounded: call it off the async threads.
+    fn coder_sessions(&self, _tool: Option<CoderTool>, _busy: &[String]) -> Result<super::history::CoderHistory, String> {
+        Err("the history of coding agents is not available in this process".into())
+    }
+    /// The last messages of one conversation as Markdown, at most `max_chars`, redacted (coders.md section 7.2). Blocking.
+    fn coder_session_text(&self, _session: &super::history::CoderSession, _max_chars: usize) -> Result<String, String> {
+        Err("the history of coding agents is not available in this process".into())
+    }
 }
 
 /// The last paragraph of every job (coders.md section 3): who started the coder and what it must not do.

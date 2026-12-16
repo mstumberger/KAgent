@@ -9,7 +9,7 @@ pub mod copilot;
 pub mod commands_http;
 pub mod core;
 pub mod http;
-mod lines;
+pub mod lines;
 pub mod mcp;
 pub mod mcp_http;
 mod mcp_zcode;

@@ -31,6 +31,8 @@ mod other_tools;
 mod codex_run;
 #[path = "tests_box.rs"]
 mod boxed;
+#[path = "tests_history.rs"]
+pub(crate) mod history;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;

@@ -438,6 +438,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/mcp/servers/{name}/oauth/logout", post(crate::mcp_client::oauth::http::logout))
         .route("/coders", get(crate::coders::http::list))
         .route("/coders/test", post(crate::coders::http::test))
+        .route("/coders/sessions", get(crate::coders::history::sessions))
         .route("/coders/{name}", put(crate::coders::owner_http::put).delete(crate::coders::owner_http::delete))
         .route("/agents", get(crate::subagents::http::list))
         .route("/agents/{id}/message", post(crate::subagents::tell_http::post))

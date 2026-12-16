@@ -30,10 +30,19 @@ TOOLS = [
     {"tool": "opencode", "label": "OpenCode", "state": "not_supported", "installed": False, "path": "/usr/bin/opencode", "version": "0.1.0", "installLink": "https://opencode.ai", "reason": "its help does not print --format"},
     {"tool": "codex", "label": "Codex", "state": "installed", "installed": True, "path": "/home/me/.local/bin/codex", "version": "codex-cli 0.1.0", "installLink": "https://github.com/openai/codex", "reason": None},
 ]
-STATE = {"puts": [], "profile_calls": [], "invalid": [{"file": "typo.json", "reason": "unknown field `flagz`"}], "test": {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}}
+# The index of coders.md section 7.1 as the daemon gives it (titles are the tools' text, redacted; one tries to be markup).
+HISTORY = [
+    {"tool": "claude", "id": "0199a213-81c0-7800-8aa1-bbab2a035a53", "title": "Fix the parser <img src=x onerror=alert(1)>", "folder": "/home/me/code/app", "project": "/home/me/code/app", "updated": "2026-11-28T09:40:00Z", "kagent": "child-1", "state": "idle"},
+    {"tool": "codex", "id": "1234abcd-81c0-7800-8aa1-bbab2a035a53", "title": "Add a health route", "folder": "/home/me/code/a-very-long-folder-name-that-must-wrap-somewhere/api", "project": None, "updated": "2026-11-28T09:30:00Z", "kagent": None, "state": "in use"},
+    {"tool": "claude", "id": "5678abcd-81c0-7800-8aa1-bbab2a035a53", "title": "Running now", "folder": "/home/me/code/app", "project": "/home/me/code/app", "updated": "2026-11-28T09:20:00Z", "kagent": "child-2", "state": "running"},
+    {"tool": "claude", "id": "9999abcd-81c0-7800-8aa1-bbab2a035a53", "title": "Old work", "folder": "/home/me/gone", "project": None, "updated": "2026-11-01T09:00:00Z", "kagent": None, "state": "folder gone"},
+]
+STATE = {"terminal": [], "puts": [], "profile_calls": [], "invalid": [{"file": "typo.json", "reason": "unknown field `flagz`"}], "test": {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}}
 
 
 def route(method, path, body):
+    if path.startswith("/api/coders/sessions") and method == "GET":
+        return 200, {"sessions": HISTORY, "cut": False, "skipped": [{"file": "/home/me/.claude/projects/-p/agent-1.jsonl", "reason": "not a session id"}]}
     if path == "/api/coders" and method == "GET":
         return 200, {"tools": TOOLS, "profiles": PROFILES + OWNER, "invalid": STATE["invalid"], "tables": TABLES, "skipSentence": SENTENCE, "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
     if path.startswith("/api/coders/") and method in ("PUT", "DELETE") and path != "/api/coders/test":
@@ -261,6 +270,27 @@ async def emit(page, ev):
     await asyncio.sleep(0.15)
 
 
+async def history_checks(env, results, theme):
+    """History (coders.md section 7.5): title, tool, folder, time and state of each conversation; a title is text, never markup;
+    dark and light at 1200 and 360 px."""
+    page = env.page
+    for w, h in ((1200, 820), (360, 740)):
+        t = f"{w}x{h} {theme} history"
+        await env.size(w, h)
+        await env.open(theme, hash=HASH)
+        await page.until("!!document.querySelector('.cd-session')", "the history")
+        rows = await page.js("[...document.querySelectorAll('.cd-session')].map(r => [r.dataset.session, r.dataset.state, r.querySelector('.ui-badge').textContent])")
+        results[f"{t}: one row per conversation with its state"] = rows == [[x["id"], x["state"], x["state"]] for x in HISTORY]
+        first = "document.querySelector('.cd-session[data-session=\"0199a213-81c0-7800-8aa1-bbab2a035a53\"]')"
+        facts = await page.js(f"(() => {{ const r = {first}; return [r.querySelector('[data-fact=tool]').textContent, r.querySelector('[data-fact=folder]').textContent, !!r.querySelector('[data-fact=time]').textContent, !!r.querySelector('[data-fact=kagent]')]; }})()")
+        results[f"{t}: a row shows the tool, the folder, the time and whether KAgent made it"] = facts == ["Claude Code", "/home/me/code/app", True, True]
+        results[f"{t}: a title is shown as text, never as markup"] = await page.js(f"{first}.querySelector('.cd-session-title').textContent") == HISTORY[0]["title"] and await page.js("!document.querySelector('.cd-session img')")
+        results[f"{t}: what was skipped is listed with its reason"] = "not a session id" in await page.js("document.querySelector('.cd-skipped').textContent")
+        results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await page.js("document.querySelector('.cd-sessions').scrollIntoView({block: 'start'})")
+        await page.shot(f"history-{theme}-{w}")
+
+
 async def card_checks(env, results, theme):
     page = env.page
     t = f"1200x820 {theme}"
@@ -352,6 +382,7 @@ async def main():
             await profile_checks(env, results, theme)
             await narrow_checks(env, results, theme)
             await research_checks(env, results, theme)
+            await history_checks(env, results, theme)
             await card_checks(env, results, theme)
             await pane_checks(env, results, theme)
             await board_checks(env, results, theme)

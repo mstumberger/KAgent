@@ -5,6 +5,7 @@ pub mod agents;
 pub mod apps;
 pub mod background;
 pub mod change;
+pub mod coder_sessions;
 pub mod coders;
 pub mod desktop;
 pub mod discover;
@@ -90,7 +91,7 @@ pub fn group_of(name: &str) -> &'static str {
         // The agent's own tools (tools.md sections 19 and 21): its lists and plans, and
         // the subagents and background tasks it starts.
         "todo_write" | "todo_read" | "plan_enter" | "plan_exit" | "ask_owner" => "agent",
-        "coder_run" => "coders",
+        "coder_run" | "coder_sessions" => "coders",
         "agent_run" | "agent_wait" | "agent_stop" | "agent_list" | "agent_tell" | "task_output" | "task_stop" => "agent",
         // Settings by chat or voice (tools.md section 19a, voice-control.md).
         "settings" | "local_models" | "usage" | "tickets" | "tool_search" | "time" | "market" => "agent",

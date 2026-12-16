@@ -11,6 +11,9 @@ pub mod env;
 mod codex;
 mod feed;
 pub mod folder;
+pub mod history;
+pub mod index;
+mod inuse;
 mod lines;
 pub mod owner;
 pub mod owner_http;
@@ -22,6 +25,7 @@ pub mod research;
 pub mod runner;
 pub mod settings;
 mod test_run;
+mod transcript;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -90,6 +94,8 @@ pub struct Coders {
     pub(crate) run_tokens: OnceLock<Arc<dyn research::RunTokens>>,
     /// Where research runs get their empty folders, the MCP server's binary and the environment of its entry (a test sets them).
     research_place: RwLock<ResearchPlace>,
+    /// The conversations the coding tools keep in their own folders (coders.md section 7.1).
+    pub(crate) index: index::Index,
     #[cfg(test)]
     /// A test fires a run's timeout itself (no clock): the run waits on this instead of its deadline.
     pub(crate) timeout_now: Mutex<Option<Arc<tokio::sync::Notify>>>,
@@ -99,7 +105,9 @@ impl Coders {
     pub fn new(settings: Arc<RwLock<Settings>>, config: PathBuf, data: PathBuf, redact: Redact) -> Arc<Self> {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
         let research_place = RwLock::new(ResearchPlace::default_for(&data));
-        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, #[cfg(test)] timeout_now: Mutex::new(None) });
+        // A test never reads the owner's folders of the tools.
+        let index = index::Index::new(if cfg!(test) { index::Roots { claude: data.join("no-claude"), codex: data.join("no-codex") } } else { index::Roots::from_env() });
+        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -340,6 +348,14 @@ impl CoderLauncher for Coders {
         }
         tokio::spawn(runner::run(me, job));
         Ok(())
+    }
+
+    fn coder_sessions(&self, tool: Option<CoderTool>, busy: &[String]) -> Result<kagent_core::agent::children::history::CoderHistory, String> {
+        Ok(self.history(tool, busy))
+    }
+
+    fn coder_session_text(&self, session: &kagent_core::agent::children::history::CoderSession, max_chars: usize) -> Result<String, String> {
+        self.session_text(session, max_chars)
     }
 
     fn stop(&self, id: &str) {
