@@ -313,9 +313,15 @@ alerts of the watcher. The signals of a **worker** (files outside its task's `fi
 command three times, over budget) need a worker's live state and are not built here.
 
 **Bounds of the work.** The route does its reading on a blocking thread, not on the async workers, with a limit of 10 seconds, and the looks
-at files stop after 800 ms (`truncated: true`; the files of a project with a rule are not looked at at all). **A record that cannot be
-read** (`<data>/ticket-signals.json` damaged) is not replaced by an empty one: the answer carries `recordBroken: true` (the page says so
-and what to delete), nothing is announced as new, a proposal cannot be refused, and the cap of `do` counts as used (it starts nothing).
+at files stop after 800 ms (`truncated: true`; the files of a project with a rule are not looked at at all); the time is asked before every
+look at the disk, before each part of a path too, so one long path cannot pass the limit. **Only one look at the files runs at a time**:
+a look that hangs on a folder that does not answer (a dead mount) keeps its one thread, and every answer while it hangs goes without
+looking at files (`truncated: true`) instead of leaving one more stuck thread behind it; the look is free again when that thread ends.
+**A record that cannot be read** (`<data>/ticket-signals.json` damaged) is not replaced by an empty one: the answer carries
+`recordBroken: true`, nothing is announced as new, a proposal cannot be refused, and the cap of `do` counts as used (it starts nothing).
+The page says so and offers **Set it aside** (the owner's click, `POST /api/tickets/signals/set-aside {}`, owner only): the file is moved
+to `ticket-signals.json.damaged-<time>` beside it (kept, never deleted), and the next look starts a new record; a record that can be read,
+or none, is not moved (409).
 
 **Proposals to change priorities** (same route, `proposals`): a ticket that blocks (section 12) an open ticket of a higher priority is
 proposed that priority ("KA-2 blocks KA-5, which is high: raise KA-2 from low to high"); at most 20, one per ticket. `POST
