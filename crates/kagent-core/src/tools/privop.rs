@@ -28,6 +28,8 @@ pub struct PrivResponse {
     pub message: Option<String>,
     /// The answer of `info` (priv-ops.md section 6.7).
     pub info: Option<Value>,
+    /// The answer of `net_capture` (priv-ops.md section 9), read again by `net_capture_read`.
+    pub capture: Option<Value>,
 }
 
 pub struct PrivClient {

@@ -62,6 +62,15 @@ fn classes_b_c_d_shells_interpreters_starters_and_builders_are_refused() {
     }
 }
 
+/// Class I (network-guard.md S-28): capture and firewall programs, by name and by any ending, from N10 on.
+#[test]
+fn class_i_capture_and_firewall_programs_are_refused() {
+    for p in ["tcpdump", "tshark", "dumpcap", "tcpflow", "ngrep", "nft", "iptables", "iptables-save", "ip6tables", "ip6tables-nft", "ebtables", "arptables", "ufw", "firewall-cmd", "/usr/bin/tcpdump"] {
+        let why = refused(p, vec![lit("-i"), lit("any")]);
+        assert!(why.contains("class I"), "{p}: {why}");
+    }
+}
+
 #[test]
 fn class_e_options_that_run_code_are_refused_in_every_form() {
     let cases: &[(&str, &[&str])] = &[

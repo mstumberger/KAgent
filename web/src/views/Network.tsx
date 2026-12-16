@@ -7,6 +7,7 @@ import { Page, PageHeader } from "../components/page/Page";
 import ActSheet from "./network/ActSheet";
 import { Devices, Threats } from "./network/ActionCards";
 import { Blocks, BlockingCard, ListsCard } from "./network/BlockCards";
+import CaptureCard from "./network/CaptureCard";
 import Connections from "./network/Connections";
 import DnsCard from "./network/DnsCard";
 import Lockdown from "./network/Lockdown";
@@ -125,6 +126,7 @@ export default function Network() {
       <Lockdown status={lock?.s ?? null} readAt={lock?.at ?? 0} state={state} onAct={setAct} reload={again} />
       <ListsCard lists={lists} state={state} onAct={setAct} />
       <DnsCard session={dns} devices={devices ?? []} state={state} onAct={setAct} reload={again} />
+      <CaptureCard />
       <TopCard top={top} />
       {act && (
         <ActSheet
