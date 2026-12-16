@@ -41,8 +41,8 @@ pub fn list_json(engine: &Arc<Engine>) -> Result<Value, HttpError> {
 }
 
 /// What the sandbox protects and what it does not, in the page's words (section 23.9).
-pub const PROTECTS: &str = "A sandboxed check cannot read your home folder (only the folders you grant, read-only), KAgent's config and token, your keys, browser profiles or session sockets; cannot write outside the task's worktree and its own temporary folder; cannot reach the network unless you tick it for that command; cannot see or signal your processes, and nothing it starts outlives it.";
-pub const NOT_PROTECTED: &str = "It does not protect against a kernel or bubblewrap bug; it can change anything in the task's worktree, including build outputs you may run later; it can read the repository's history (read-only); granted folders are readable; with the network ticked it reaches the internet and services on this machine. Workers themselves are not sandboxed: only the checks KAgent runs.";
+pub const PROTECTS: &str = "A sandboxed check cannot read your home folder (only the folders you grant, read-only), KAgent's config and token, your keys, browser profiles or session sockets; cannot write outside the task's worktree and its own temporary folder; cannot reach the network unless you tick it for that command; cannot see or signal your processes, and nothing it starts outlives it. The same holds for a workflow worker's shell commands in a sandboxed project, and a worker's file tools write only in its worktree and never read the deny list.";
+pub const NOT_PROTECTED: &str = "It does not protect against a kernel or bubblewrap bug; it can change anything in the task's worktree, including build outputs you may run later; it can read the repository's history (read-only); granted folders are readable; with the network ticked it reaches the internet and services on this machine. A worker's other tools (systemd, packages, the desktop, MCP servers) run outside the sandbox under your approvals; a worker can read what the deny list does not name; a coding agent is sandboxed only when you switch on its files-only box, and then it still has the network and reads the whole system but the deny list.";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -53,6 +53,12 @@ struct PolicyBody {
     grants: Vec<String>,
     #[serde(default)]
     network: Vec<String>,
+    /// The workers' commands may reach the network (workflows.md section 29.3); absent: as it was.
+    #[serde(default)]
+    worker_network: Option<bool>,
+    /// The coders run in the files-only box (section 29.7); absent: as it was.
+    #[serde(default)]
+    coder_sandbox: Option<bool>,
 }
 
 /// `GET /api/checks/sandbox`: the state on this machine, each project's policy, the deny list and the limits.
@@ -76,10 +82,14 @@ pub async fn sandbox_json(engine: &Arc<Engine>) -> Result<Value, HttpError> {
 
 /// `PUT /api/checks/sandbox {project, mode, grants, network}`: the owner sets a project's policy; 400 names the grant and the rule.
 pub fn set_policy(engine: &Arc<Engine>, body: &Value) -> Result<Value, HttpError> {
-    let b: PolicyBody = serde_json::from_value(body.clone()).map_err(|e| bad_request(format!("expected {{project, mode: sandboxed | unsandboxed, grants: [folders], network: [command hashes]}}: {e}")))?;
+    let b: PolicyBody = serde_json::from_value(body.clone()).map_err(|e| bad_request(format!("expected {{project, mode: sandboxed | unsandboxed, grants: [folders], network: [command hashes], workerNetwork?, coderSandbox?}}: {e}")))?;
     let project = std::fs::canonicalize(b.project.trim()).map_err(|_| bad_request(format!("project: '{}' is not a folder on this machine", b.project)))?.to_string_lossy().to_string();
     let st = store(engine)?;
-    st.set_policy(&project, b.mode, &b.grants, &b.network, chrono::Utc::now()).map_err(bad_request)?;
+    let now = chrono::Utc::now();
+    let policy = st.set_policy(&project, b.mode, &b.grants, &b.network, now).map_err(bad_request)?;
+    if b.worker_network.is_some() || b.coder_sandbox.is_some() {
+        st.set_workers(&project, b.worker_network.unwrap_or(policy.worker_network), b.coder_sandbox.unwrap_or(policy.coder_sandbox), now).map_err(bad_request)?;
+    }
     Ok(serde_json::to_value(st.effective(&project)).unwrap_or(Value::Null))
 }
 

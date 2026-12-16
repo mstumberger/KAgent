@@ -205,11 +205,16 @@ pub fn bwrap_line(program: &Path, job: &CheckJob) -> Result<Vec<String>, String>
 
 /// The whole command to start: `bwrap_line` inside a systemd user scope when the state has one (its unit name is `unit`).
 pub fn outer_line(state: &State, job: &CheckJob, unit: &str) -> Result<Vec<String>, String> {
+    outer_line_as(state, job, unit, "KAgent workflow check")
+}
+
+/// The same with the scope's own description (a worker's command, workflows.md section 29.4).
+pub fn outer_line_as(state: &State, job: &CheckJob, unit: &str, description: &str) -> Result<Vec<String>, String> {
     if !state.available {
         return Err(state.reason.clone());
     }
     let line = bwrap_line(&state.program, job)?;
-    Ok(if state.scope { scoped_as(line, unit, "KAgent workflow check", job.memory_mb, job.tasks_max) } else { line })
+    Ok(if state.scope { scoped_as(line, unit, description, job.memory_mb, job.tasks_max) } else { line })
 }
 
 /// A unit name for one check's scope.

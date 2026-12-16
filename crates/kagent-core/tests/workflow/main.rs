@@ -39,6 +39,7 @@ mod team_rig;
 mod relay;
 mod writeset;
 mod usage;
+mod worker_box;
 
 use std::sync::Arc;
 

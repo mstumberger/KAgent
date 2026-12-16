@@ -152,6 +152,10 @@ pub(super) fn run_json(run: &Run) -> Value {
         o.insert("hasClasses".into(), Value::Bool(run.definition.has_classes()));
         // What it ran with, without the recorded prompts (section 28).
         o.insert("pins".into(), super::pins::pins_json(run));
+        // What the workers' commands run in, in the page's words (workflows.md section 29.8).
+        if let Some(ws) = &run.worker_sandbox {
+            o.insert("workerSandboxWords".into(), Value::String(kagent_core::workflow::sandbox_worker::words(ws)));
+        }
     }
     if let Some(tasks) = v.get_mut("tasks").and_then(Value::as_array_mut) {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {

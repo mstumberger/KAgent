@@ -81,11 +81,14 @@ impl Engine {
         }
         let description = cut(what, MAX_DESCRIPTION_CHARS).to_string();
         let mut resumed = None;
+        // The worker's box (workflows.md section 29): its commands in the project's sandbox, its file tools confined.
+        let wbox = self.worker_box(&run, task);
         // The guard takes the worker out of the engine's list of running workers however this function ends.
         let live = super::gate::LiveGuard::new(self);
         // A coding agent cannot go on with a second message (coders.md section 12): a new run with the first one's text.
         if let Some((session, text)) = prompt.resume.as_ref().filter(|_| !coder) {
             self.register_worker(run_id, task, role, session, false, &live.slot);
+            self.agent.set_worker_box(session, Some(wbox.clone()));
             if self.agent.resume_child(&run.run_session, session, text).await.is_ok() {
                 resumed = Some(session.clone());
             } else {
@@ -95,9 +98,11 @@ impl Engine {
         }
         // The worker is registered before its first turn can ask for a request, so the budget is checked from the first one.
         let created = {
-            let (this, run_id, task, slot) = (self.clone(), run_id.to_string(), task.to_string(), live.slot.clone());
+            let (this, run_id, task, slot, wbox) = (self.clone(), run_id.to_string(), task.to_string(), live.slot.clone(), wbox.clone());
             Box::new(move |id: &str| {
                 this.register_worker(&run_id, &task, role, id, coder, &slot);
+                // Before its first call, or before a coder's process starts: the box.
+                this.agent.set_worker_box(id, Some(wbox));
                 // Before its first call: the task's write-set (workflows.md section 25.6).
                 this.guard_worker(&run_id, &task, role, id);
             }) as Box<dyn FnOnce(&str) + Send>
@@ -117,6 +122,7 @@ impl Engine {
         // A worker that goes on in its session (after a restart too) keeps the write-set of its task.
         if !coder {
             self.guard_worker(run_id, task, role, &session);
+            self.agent.set_worker_box(&session, Some(wbox));
         }
         let attempt = run.task(task).and_then(|t| t.attempts.last()).map_or(0, |a| a.n);
         let record_start = Utc::now();

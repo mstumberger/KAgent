@@ -86,6 +86,10 @@ export interface ProjectSandbox {
   mode: SandboxMode;
   grants: string[];
   network: string[];
+  /** The workers' commands may reach the network (workflows.md section 29.3). */
+  workerNetwork?: boolean;
+  /** The coders run in the files-only sandbox (section 29.7). */
+  coderSandbox?: boolean;
   setAt: string | null;
   set: boolean;
   legacy: boolean;
@@ -230,7 +234,7 @@ export const workflowsApi = {
   approvals: () => api.get<{ approvals: CheckApproval[] }>("/api/checks/approvals"),
   revokeApproval: (id: string) => api.del<unknown>(`/api/checks/approvals/${enc(id)}`),
   sandbox: () => api.get<SandboxView>("/api/checks/sandbox"),
-  setSandbox: (body: { project: string; mode: SandboxMode; grants: string[]; network: string[] }) => api.put<ProjectSandbox>("/api/checks/sandbox", body),
+  setSandbox: (body: { project: string; mode: SandboxMode; grants: string[]; network: string[]; workerNetwork?: boolean; coderSandbox?: boolean }) => api.put<ProjectSandbox>("/api/checks/sandbox", body),
 };
 
 export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,63}$/;

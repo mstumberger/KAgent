@@ -173,6 +173,10 @@ impl Agent {
         if let Some(reason) = self.write_refusal(session_id, &call.name, &call.input, assessment.read_only) {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, format!("not executed: {reason}"), started, assessment.summary, origin);
         }
+        // A workflow worker's box (workflows.md section 29): root and the background in the sandbox, or no sandbox at all, end here.
+        if let Some(reason) = self.box_refusal(session_id, &call.name, &call.input).await {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, reason, started, assessment.summary, origin);
+        }
         let _ = self.events.send(AgentEvent::ToolCallStarted {
             session_id: session_id.into(),
             turn_id: turn_id.into(),
@@ -280,7 +284,9 @@ impl Agent {
         // lets into it is decided without a scope (routes.md section 12.11), never with the session's last turn's.
         let unscoped = turn_id == "live" || origin == Origin::Agent;
         // A run the allow list allowed goes to the shell tool in a task-local: the model's input cannot set it.
-        let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, tool.call(call.input.clone(), ctx.clone())));
+        // A workflow worker's box goes with the call (workflows.md section 29): the shell runs in it, the file tools are confined by it.
+        let wbox = self.worker_box(session_id);
+        let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, tool.call(call.input.clone(), ctx.clone()))));
         let outcome = tokio::select! {
             r = run => Some(r),
             _ = tokio::time::sleep(Duration::from_millis(timeout_ms + 2_000)) => None,

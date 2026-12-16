@@ -127,22 +127,46 @@ async def sandbox_checks(env, results, t, theme):
     results[f"{t}: approvals from before the sandbox are said and run unsandboxed"] = legacy
     web = '.wf-sandbox-project[data-project="/home/me/code/web-ui"]'
     grants = await page.js(f"document.querySelector({json.dumps(web + ' textarea')}).value")
-    ticked = await page.js(f"[...document.querySelectorAll({json.dumps(web + ' input[type=checkbox]')})].map(c => c.checked)")
+    ticked = await page.js(f"[...document.querySelectorAll({json.dumps(web + ' .wf-sandbox-network input[type=checkbox]')})].map(c => c.checked)")
     results[f"{t}: a sandboxed project shows its folders and network ticks"] = grants == "/home/me/.nvm" and ticked == [True]
     terms = await page.js("[...document.querySelectorAll('.wf-approval-terms')].map(d => d.textContent.trim())")
     results[f"{t}: each approval says how it runs"] = terms == ["Approved before the sandbox existed: runs without a sandbox, as you", "Runs in a sandbox with network, reading /home/me/.nvm"]
     results[f"{t}: a command name from the file is text in the ticks too"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.wf-sandbox img').length === 0")
+    # What the project's workers may do (workflows.md section 29.3): two ticks, off by default, saved without the confirm (no approval
+    # becomes pending); the coders' box says it is not verified with the real programs.
+    workers = await page.js(f"[...document.querySelectorAll({json.dumps(web + ' .wf-sandbox-workers input[type=checkbox]')})].map(c => c.getAttribute('aria-label') + '|' + c.checked)")
+    results[f"{t}: the workers' network and the coders' box are two ticks, off by default"] = workers == ["Workers may use the network in /home/me/code/web-ui|false", "Coding agents in a files-only sandbox in /home/me/code/web-ui|false"]
+    results[f"{t}: the coders' box says it is not verified with the real programs"] = "Not verified with the real coding agents" in await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-coder-note')}).textContent")
+    results[f"{t}: a project set to not sandboxed says its workers run as you"] = "run unsandboxed as you" in await page.js("document.querySelector('.wf-sandbox-project[data-project=\"/home/me/code/kagent\"] .wf-sandbox-workers-open').textContent")
+    await page.js(f"document.querySelector({json.dumps(web + ' input[aria-label^="Workers may use the network"]')}).click()")
+    await page.js("document.querySelector('button[aria-label=\"Save the sandbox of /home/me/code/web-ui\"]').click()")
+    await asyncio.sleep(0.3)
+    sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/checks/sandbox ")), {})
+    results[f"{t}: the workers' tick is saved at once, without the confirm"] = not await page.js("!!document.querySelector('.ui-confirm')") and sent == {"project": "/home/me/code/web-ui", "mode": "sandboxed", "grants": ["/home/me/.nvm"], "network": ["2" * 64], "workerNetwork": True, "coderSandbox": False}
+    await page.until(f"document.querySelector({json.dumps(web + ' input[aria-label^="Workers may use the network"]')}).checked", "the saved tick")
+    await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-workers')}).scrollIntoView({{block: 'center'}})")
+    await page.shot(f"sandbox-workers-{theme}")
+    await env.size(360, 720)
+    await page.js("window.dispatchEvent(new Event('resize'))")
+    await asyncio.sleep(0.3)
+    await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-workers')}).scrollIntoView({{block: 'center'}})")
+    results[f"{t.replace('1200x820', '360x720')}: the workers' ticks fit a phone's width"] = await page.js(f"(() => {{ const r = document.querySelector({json.dumps(web + ' .wf-sandbox-workers')}).getBoundingClientRect(); return r.right <= innerWidth + 1 && r.width > 0; }})()")
+    await page.shot(f"sandbox-workers-360-{theme}")
+    await env.size(1200, 820)
+    await page.js("window.dispatchEvent(new Event('resize'))")
+    await asyncio.sleep(0.3)
     # A refused grant: the daemon's sentence under the field, after the confirm.
     SANDBOX_FAIL["message"] = "'~/.ssh' is, holds or lies in /home/me/.ssh, which a check never sees"
     await page.js(f"(() => {{ const t = document.querySelector({json.dumps(web + ' textarea')}); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, '/home/me/.nvm\\n~/.ssh'); t.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
-    await page.js(f"document.querySelector({json.dumps(web + ' input[type=checkbox]')}).click()")
+    await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-network input[type=checkbox]')}).click()")
+    puts = sum(1 for c in calls() if c.startswith("PUT /api/checks/sandbox"))
     await page.js("document.querySelector('button[aria-label=\"Save the sandbox of /home/me/code/web-ui\"]').click()")
     await page.until("!!document.querySelector('.ui-confirm')", "the confirm")
-    results[f"{t}: Save asks first and says the commands ask again"] = "ask for your approval again" in await page.js("document.querySelector('.ui-confirm').textContent") and not any(c.startswith("PUT /api/checks/sandbox") for c in calls())
+    results[f"{t}: Save asks first and says the commands ask again"] = "ask for your approval again" in await page.js("document.querySelector('.ui-confirm').textContent") and sum(1 for c in calls() if c.startswith("PUT /api/checks/sandbox")) == puts
     await page.js("[...document.querySelectorAll('.ui-confirm button')].find(b => b.textContent.trim() === 'Save').click()")
     await page.until(f"!!document.querySelector({json.dumps(web + ' [data-error=sandbox]')})", "the refusal")
     sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/checks/sandbox ")), {})
-    results[f"{t}: Save sends the mode, the typed folders and the ticks"] = sent == {"project": "/home/me/code/web-ui", "mode": "sandboxed", "grants": ["/home/me/.nvm", "~/.ssh"], "network": []}
+    results[f"{t}: Save sends the mode, the typed folders and the ticks"] = sent == {"project": "/home/me/code/web-ui", "mode": "sandboxed", "grants": ["/home/me/.nvm", "~/.ssh"], "network": [], "workerNetwork": True, "coderSandbox": False}
     results[f"{t}: a refused folder is said under the field"] = "never sees" in await page.js(f"document.querySelector({json.dumps(web + ' [data-error=sandbox]')}).textContent")
     await page.shot(f"checks-sandbox-{theme}")
     # Switching a legacy project to Sandboxed.
