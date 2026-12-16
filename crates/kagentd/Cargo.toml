@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 kagent-core = { path = "../kagent-core" }
 kagent-providers = { path = "../kagent-providers" }
+# Inflates the parts of a docx or an odt (ocr/office_zip.rs); already in the lock through other crates, no new package.
+flate2 = "1"
 anyhow.workspace = true
 async-trait.workspace = true
 regex.workspace = true
