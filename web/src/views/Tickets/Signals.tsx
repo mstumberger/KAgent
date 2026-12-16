@@ -13,6 +13,7 @@ interface Props {
 export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
+  const [asideName, setAsideName] = useState("");
   useEffect(() => {
     let live = true;
     ticketsApi.signals().then(
@@ -27,13 +28,23 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
       live = false;
     };
   }, [tick]);
-  if (!data || (data.signals.length === 0 && data.proposals.length === 0 && !data.recordBroken)) return null;
+  if (!data || (data.signals.length === 0 && data.proposals.length === 0 && !data.recordBroken && !asideName)) return null;
   const answer = (id: string, action: "accept" | "refuse") => {
     ticketsApi.answerProposal(id, action).then(
       () => {
         setError("");
         setData((d) => (d ? { ...d, proposals: d.proposals.filter((p) => p.id !== id) } : d));
         onChanged();
+      },
+      (e) => setError(errorMessage(e)),
+    );
+  };
+  const setAside = () => {
+    ticketsApi.setAsideRecord().then(
+      (r) => {
+        setError("");
+        setAsideName(r.setAside ?? "a new name");
+        setData((d) => (d ? { ...d, recordBroken: false } : d));
       },
       (e) => setError(errorMessage(e)),
     );
@@ -47,9 +58,12 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
       {error && <div className="tk-error" role="alert">{error}</div>}
       {data.recordBroken && (
         <div className="tk-error" role="alert" data-broken="record">
-          The record of what was said once cannot be read, so nothing new is announced and `do` starts nothing. Delete ticket-signals.json in KAgent's data folder to start it again.
+          The record of what was said once cannot be read, so nothing new is announced and `do` starts nothing. Set it aside to start a
+          new one: ticket-signals.json is kept beside it in KAgent's data folder under a new name, nothing is deleted.{" "}
+          <button type="button" onClick={setAside}>Set it aside</button>
         </div>
       )}
+      {asideName && <div className="tk-none" data-aside="record">The damaged record was set aside as {asideName}.</div>}
       <ul>
         {data.signals.map((s) => (
           <li key={s.id} data-signal={s.kind}>

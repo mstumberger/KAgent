@@ -98,6 +98,23 @@ pub struct Answer {
     pub record_broken: bool,
 }
 
+/// The one look at the files that may run: taken by `compare_exchange`, given back when dropped (also when the thread that holds it
+/// was given up by the route's time limit and ends later).
+pub(crate) struct Look<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl<'a> Look<'a> {
+    pub(crate) fn take(flag: &'a std::sync::atomic::AtomicBool) -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| Self(flag))
+    }
+}
+
+impl Drop for Look<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// A ticket that is not closed.
 pub(crate) fn open(t: &Ticket) -> bool {
     !matches!(t.state, State::Done | State::Dropped)

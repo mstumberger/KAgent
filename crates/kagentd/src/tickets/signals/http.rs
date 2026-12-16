@@ -47,6 +47,15 @@ pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     Ok(Json(answer_of(&st.tickets).await?).into_response())
 }
 
+/// `POST /api/tickets/signals/set-aside {}`: the owner's click on a damaged record (tickets.md section 15). The answer names where it went.
+pub async fn post_set_aside(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    if body.as_object().is_none_or(|o| !o.is_empty()) {
+        return Err(HttpError(StatusCode::BAD_REQUEST, "invalid_input", "expected {}".into()));
+    }
+    let aside = st.tickets.set_aside_record(Utc::now())?;
+    Ok(Json(json!({"ok": true, "setAside": aside.file_name().map(|n| n.to_string_lossy().to_string())})).into_response())
+}
+
 /// `POST /api/tickets/proposals {id, action}`.
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let b: Body = serde_json::from_value(body).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("expected {{id, action: accept or refuse}}: {e}")))?;

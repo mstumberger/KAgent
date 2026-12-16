@@ -77,14 +77,14 @@ impl Paths {
     }
 }
 
-/// The web files of the binary `exe`: in the repo when run from `target/<profile>/` (two levels up), or in an installed release
-/// (`<release>/bin/kagentd` with `<release>/web/dist`, install.md section 2), then the working directory's `web/dist`.
+/// The web files of the binary `exe`. An installed release (`<release>/bin/kagentd` with its marker, install.md section 2) has only
+/// one place: `<release>/web/dist`; no other folder counts for it, not even when that place is missing. Otherwise the repo's when run
+/// from `target/<profile>/` (two levels up), then the working directory's `web/dist`.
 pub fn web_dist_of(exe: &std::path::Path) -> PathBuf {
-    let candidates = [
-        exe.parent().map(|p| p.join("../../web/dist")).map(canonical_opt).unwrap_or(None),
-        installed_release(exe).map(|r| r.join("web/dist")).and_then(canonical_opt),
-        canonical_opt(PathBuf::from("web/dist")),
-    ];
+    if let Some(release) = installed_release(exe) {
+        return release.join("web/dist");
+    }
+    let candidates = [exe.parent().map(|p| p.join("../../web/dist")).map(canonical_opt).unwrap_or(None), canonical_opt(PathBuf::from("web/dist"))];
     candidates.into_iter().flatten().next().unwrap_or_else(|| PathBuf::from("web/dist"))
 }
 
@@ -100,13 +100,19 @@ pub fn installed_release(exe: &std::path::Path) -> Option<PathBuf> {
     (marker.is_file() && tight(&marker) && tight(release) && tight(bin)).then(|| release.to_path_buf())
 }
 
-/// The bundled skills: repo `skills/` in dev (next to the binary, or the working
-/// directory), `/usr/share/kagent/skills` when installed. The first that exists.
+/// The bundled skills of the running binary (`bundled_skills_of`).
 fn bundled_skills() -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
+    bundled_skills_of(&std::env::current_exe().unwrap_or_else(|_| PathBuf::from(".")))
+}
+
+/// The bundled skills of `exe`. An installed release has only `<release>/skills` (no other folder counts for it). Otherwise repo
+/// `skills/` in dev (next to the binary, or the working directory), then `/usr/share/kagent/skills`: the first that exists.
+pub fn bundled_skills_of(exe: &std::path::Path) -> PathBuf {
+    if let Some(release) = installed_release(exe) {
+        return release.join("skills");
+    }
     [
         exe.parent().map(|p| p.join("../../skills")).map(canonical_opt).unwrap_or(None),
-        installed_release(&exe).map(|r| r.join("skills")).and_then(canonical_opt),
         canonical_opt(PathBuf::from("skills")),
         canonical_opt(PathBuf::from("/usr/share/kagent/skills")),
     ]
@@ -171,8 +177,23 @@ mod tests {
     #[test]
     fn an_installed_release_finds_its_web_files_next_to_its_bin_folder() {
         let (_d, rel) = release(true);
-        assert_eq!(web_dist_of(&rel.join("bin/kagentd")), rel.join("web/dist").canonicalize().unwrap());
+        assert_eq!(web_dist_of(&rel.join("bin/kagentd")), rel.join("web/dist"));
         assert_eq!(installed_release(&rel.join("bin/kagentd")), Some(rel));
+    }
+
+    /// With an installed release only the places with the marker count: a `web/dist` and a `skills` two levels above `bin/` (here
+    /// `<root>/releases/web/dist` and `<root>/releases/skills`, folders without the marker) are never used for it.
+    #[test]
+    fn an_installed_release_uses_only_its_own_places() {
+        let (d, rel) = release(true);
+        std::fs::create_dir_all(d.path().join("releases/web/dist")).unwrap();
+        std::fs::create_dir_all(d.path().join("releases/skills")).unwrap();
+        let exe = rel.join("bin/kagentd");
+        assert_eq!(exe.parent().unwrap().join("../../web/dist").canonicalize().unwrap(), d.path().join("releases/web/dist").canonicalize().unwrap(), "the old first place exists");
+        assert_eq!(web_dist_of(&exe), rel.join("web/dist"));
+        assert_eq!(bundled_skills_of(&exe), rel.join("skills"));
+        std::fs::remove_dir_all(rel.join("web/dist")).unwrap();
+        assert_eq!(web_dist_of(&exe), rel.join("web/dist"), "a missing place of the release is not replaced by another folder");
     }
 
     #[test]

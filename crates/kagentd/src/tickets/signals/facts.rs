@@ -46,18 +46,26 @@ pub fn paths_in(t: &Ticket) -> Vec<String> {
 
 /// The files of `paths` inside `project` that changed after `since`: regular files, reached without a link on the way (every part of
 /// the path is looked at under the project's folder, one by one, so nothing outside it is ever looked at). Names, the newest time, and
-/// whether every path was looked at before `deadline`.
+/// whether every path was looked at before `deadline`. The deadline is asked before every look, inside a path too.
 pub fn changed_files(project: &Path, paths: &[String], since: DateTime<Utc>, deadline: Instant) -> Option<(Vec<String>, DateTime<Utc>, bool)> {
+    changed_files_until(project, paths, since, &mut || Instant::now() >= deadline)
+}
+
+/// `changed_files` with the clock as a question: `expired()` is asked before each look at the disk.
+pub(super) fn changed_files_until(project: &Path, paths: &[String], since: DateTime<Utc>, expired: &mut dyn FnMut() -> bool) -> Option<(Vec<String>, DateTime<Utc>, bool)> {
+    if expired() {
+        return None;
+    }
     let root = project.canonicalize().ok()?;
     let mut names = Vec::new();
     let mut newest: Option<DateTime<Utc>> = None;
     for p in paths {
-        if Instant::now() >= deadline {
-            return newest.map(|n| (names, n, false));
-        }
         let mut cur = root.clone();
         let mut ok = true;
         for part in Path::new(p).components() {
+            if expired() {
+                return newest.map(|n| (names, n, false));
+            }
             let Component::Normal(name) = part else { ok = false; break };
             cur.push(name);
             match std::fs::symlink_metadata(&cur) {
@@ -71,6 +79,7 @@ pub fn changed_files(project: &Path, paths: &[String], since: DateTime<Utc>, dea
         if !ok {
             continue;
         }
+        // The last part was looked at above without following a link: its metadata is the file's.
         let Ok(meta) = std::fs::symlink_metadata(&cur) else { continue };
         if !meta.is_file() {
             continue;

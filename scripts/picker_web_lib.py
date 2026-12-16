@@ -636,6 +636,13 @@ def tickets_route(method, path, body):
     if path == "/api/tickets/signals" and method == "GET":
         CALLS.append("GET /api/tickets/signals")
         return 200, CFG.get("ticket_signals", {"signals": [], "proposals": [], "truncated": False})
+    if path == "/api/tickets/signals/set-aside" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        sig = CFG.get("ticket_signals", {})
+        if not sig.get("recordBroken"):
+            return err(409, "the record of the signals can be read: nothing was set aside")
+        sig["recordBroken"] = False
+        return 200, {"ok": True, "setAside": "ticket-signals.json.damaged-20261216T090000.000000Z"}
     if path == "/api/tickets/proposals" and method == "POST":
         CALLS.append(f"POST {path} {json.dumps(body)}")
         sig = CFG.get("ticket_signals", {})
