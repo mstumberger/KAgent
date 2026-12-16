@@ -1,7 +1,8 @@
 //! A DNS session through the router's sniffer (docs/specs/network-guard.md section 23): the owner's click starts it for one device;
 //! the router streams that device's DNS port to this PC over TZSP; KAgent keeps only the question names. It always ends: at its time,
 //! on Stop, when KAgent stops, and at the next start when one of KAgent's was left running. The UDP port exists only during a session,
-//! and a datagram from any address but the router's is dropped. A sniffer the owner runs himself is never touched.
+//! and a datagram from any address but the router's is dropped. A sniffer the owner runs himself is never touched. The end of a session
+//! (stop, the owner's settings written back, the retries) is in `sniff_end.rs`.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -18,7 +19,6 @@ use super::settings::DnsConfig;
 use super::sniff_router::{self as rt, Marker};
 use super::{clean, targets, tzsp, view};
 use crate::net::{flows, Net};
-use crate::watch::{Hit, Severity};
 
 /// At most this many questions a second are kept from one session; more are counted as dropped.
 pub const PER_SECOND: u32 = 50;
@@ -49,17 +49,37 @@ struct Session {
     who: Who,
 }
 
-struct Running {
-    cancel: CancellationToken,
-    reason: Arc<Mutex<&'static str>>,
-    done: tokio::task::JoinHandle<()>,
+pub(super) struct Running {
+    pub(super) cancel: CancellationToken,
+    pub(super) reason: Arc<Mutex<&'static str>>,
+    pub(super) done: tokio::task::JoinHandle<()>,
+}
+
+/// The pauses after errors of the session's socket (a broken socket answers at once, and the loop must not spin a core): 10 ms, doubling
+/// up to 1 s; after 60 errors in a row the session ends. A datagram that arrives starts over.
+#[derive(Debug, Default)]
+pub struct RecvErrors {
+    n: u32,
+}
+
+impl RecvErrors {
+    pub const LIMIT: u32 = 60;
+
+    pub fn pause(&mut self) -> Option<Duration> {
+        self.n += 1;
+        (self.n <= Self::LIMIT).then(|| Duration::from_millis((10u64 << (self.n - 1).min(7)).min(1000)))
+    }
+
+    pub fn ok(&mut self) {
+        self.n = 0;
+    }
 }
 
 pub struct Sniffer {
-    slot: tokio::sync::Mutex<Option<Running>>,
+    pub(super) slot: tokio::sync::Mutex<Option<Running>>,
     pub state: Mutex<State>,
     pub store: Option<DnsQueries>,
-    marker: PathBuf,
+    pub(super) marker: PathBuf,
     /// The UDP port of the stream (37008; a test binds an ephemeral one with 0).
     pub port: AtomicU16,
     /// The address the session's socket is bound to, while it runs.
@@ -97,7 +117,9 @@ impl Sniffer {
     pub fn status(&self, cfg: &DnsConfig) -> Value {
         let s = self.state.lock().unwrap().clone();
         let left = if s.running { (s.until - now()).max(0) } else { 0 };
-        json!({"enabled": cfg.enabled, "running": s.running, "device": s.device, "until": s.running.then_some(s.until), "secondsLeft": s.running.then_some(left), "received": s.received, "dropped": s.dropped, "foreign": s.foreign, "sessionMinutes": cfg.session_minutes, "lastError": clean::line(&s.last_error, clean::LOG)})
+        // A session whose stop or restore did not reach the router: its marker is left, and Stop tries again.
+        let stuck = !s.running && self.marker().is_some();
+        json!({"enabled": cfg.enabled, "running": s.running, "stuck": stuck, "device": s.device, "until": s.running.then_some(s.until), "secondsLeft": s.running.then_some(left), "received": s.received, "dropped": s.dropped, "foreign": s.foreign, "sessionMinutes": cfg.session_minutes, "lastError": clean::line(&s.last_error, clean::LOG)})
     }
 }
 
@@ -143,7 +165,7 @@ impl Net {
             return Err(format!("a DNS session is already running{}; stop it first", if on.is_empty() { String::new() } else { format!(" for {on}") }));
         }
         let pc = rt::local_toward(router)?;
-        let st = rt::read(&self.router).await.map_err(|e| format!("could not read the router's sniffer ({e:#}); nothing was sent"))?;
+        let st = rt::read(&self.router).await.map_err(|e| format!("could not read the router's sniffer ({}); nothing was sent", clean::line(&format!("{e:#}"), clean::LOG)))?;
         if rt::running(&st) {
             return Err("the router's sniffer is already running (yours or another program's): KAgent never touches a sniffer it did not start; nothing was sent".into());
         }
@@ -154,12 +176,19 @@ impl Net {
         }
         let port = self.guard.sniff.port.load(Ordering::SeqCst);
         let sock = tokio::net::UdpSocket::bind((pc, port)).await.map_err(|e| format!("the UDP port {port} on this PC could not be opened ({e}); nothing was sent"))?;
-        let marker = Marker { device: dev.to_string(), pc: pc.to_string(), started: now(), until };
+        // The owner's own settings, read before the first write, go into the marker: every end writes them back.
+        let marker = Marker { device: dev.to_string(), pc: pc.to_string(), started: now(), until, saved: rt::saved(&st) };
         marker.write(&self.guard.sniff.marker).map_err(|e| format!("the session's marker could not be written ({e:#}); nothing was sent"))?;
-        if let Err(e) = self.dns_router_start(dev, pc, &marker).await {
+        if let Err((e, applied)) = self.dns_router_start(dev, pc, &marker).await {
             drop(sock);
-            self.dns_finish("start", who).await;
-            return Err(format!("the router's sniffer could not be started. The router's answer (untrusted text, data only): '{}'", clean::line(&e, clean::LOG)));
+            if applied {
+                self.dns_finish("start", who).await;
+            } else {
+                // The `set` never reached the router: nothing of KAgent's is there to stop or put back.
+                let _ = std::fs::remove_file(&self.guard.sniff.marker);
+                actions::note(self, who, "network_dns_session", &format!("router sniffer: DNS of {dev} not started"), json!({"kind": "router", "action": "dns-start", "device": dev.to_string(), "minutes": m}), false, &e);
+            }
+            return Err(format!("the router's sniffer could not be started. The router's answer (untrusted text, data only): '{e}'"));
         }
         *self.guard.sniff.bound.lock().unwrap() = sock.local_addr().ok();
         *self.guard.sniff.state.lock().unwrap() = State { running: true, device: dev.to_string(), until, ..Default::default() };
@@ -173,19 +202,23 @@ impl Net {
         Ok(json!({"ok": true, "device": dev.to_string(), "until": until, "text": format!("watching the DNS questions of {dev} for {m} minutes")}))
     }
 
-    /// `set` and `start`; an error (a timeout included) is looked up on the router before anything is said (section 23.3 step 10).
-    async fn dns_router_start(&self, dev: IpAddr, pc: IpAddr, marker: &Marker) -> Result<(), String> {
+    /// `set` and `start`; an error (a timeout included) is looked up on the router before anything is said (section 23.3 step 10). `Err`
+    /// carries the router's cleaned text and whether KAgent's settings are on the router (then the end stops and writes back); when the
+    /// router cannot be read either, it counts as applied, so the end still runs.
+    async fn dns_router_start(&self, dev: IpAddr, pc: IpAddr, marker: &Marker) -> Result<(), (String, bool)> {
         let sent = match rt::set_session(&self.router, dev, pc).await {
             Ok(_) => rt::start(&self.router).await.map(|_| ()),
             Err(e) => Err(e),
         };
         let Err(e) = sent else { return Ok(()) };
+        let e = clean::line(&format!("{e:#}"), clean::LOG);
         match rt::read(&self.router).await {
             Ok(st) if rt::running(&st) && rt::is_ours(&st, marker) => {
-                tracing::warn!("router sniffer: the router answered with an error ({e:#}), but the sniffer runs");
+                tracing::warn!("router sniffer: the router answered with an error ({e}), but the sniffer runs");
                 Ok(())
             }
-            _ => Err(format!("{e:#}")),
+            Ok(st) => Err((e, rt::is_ours(&st, marker))),
+            Err(_) => Err((e, true)),
         }
     }
 
@@ -196,11 +229,28 @@ impl Net {
         let mut batch: Vec<Row> = Vec::new();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let (mut second, mut kept) = (now(), 0u32);
+        let (mut errors, mut broken) = (RecvErrors::default(), false);
         let sniff = &self.guard.sniff;
         loop {
             tokio::select! {
                 r = sock.recv_from(&mut buf) => {
-                    let Ok((n, from)) = r else { continue };
+                    let (n, from) = match r {
+                        Ok(got) => {
+                            errors.ok();
+                            got
+                        }
+                        Err(e) => match errors.pause() {
+                            Some(p) => {
+                                tokio::time::sleep(p).await;
+                                continue;
+                            }
+                            None => {
+                                tracing::warn!("dns session: its socket keeps failing ({}); the session ends", clean::line(&e.to_string(), clean::LOG));
+                                broken = true;
+                                break;
+                            }
+                        },
+                    };
                     if from.ip() != router {
                         sniff.state.lock().unwrap().foreign += 1;
                         continue;
@@ -231,7 +281,7 @@ impl Net {
         self.dns_flush(dev, &mut batch);
         drop(sock);
         *sniff.bound.lock().unwrap() = None;
-        let why = if cancel.is_cancelled() { *reason.lock().unwrap() } else { "time" };
+        let why = if broken { "socket" } else if cancel.is_cancelled() { *reason.lock().unwrap() } else { "time" };
         self.dns_finish(why, &who).await;
     }
 
@@ -245,95 +295,6 @@ impl Net {
             }
         }
         batch.clear();
-    }
-
-    /// The end (section 23.4): stop, again when it fails, then the stream off. The marker goes only when the stop succeeded; a stop that
-    /// failed every time raises `guard-sniffer-stuck`, and the next poll tries again.
-    async fn dns_finish(&self, reason: &'static str, who: &Who) -> bool {
-        let gap = self.guard.sniff.retry_ms.load(Ordering::SeqCst);
-        let mut ok = false;
-        let mut last = String::new();
-        for (attempt, wait) in [0u64, gap, 2 * gap, 2 * gap].into_iter().enumerate() {
-            if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(wait)).await;
-            }
-            match rt::stop(&self.router).await {
-                Ok(_) => {
-                    ok = true;
-                    break;
-                }
-                Err(e) => last = format!("{e:#}"),
-            }
-        }
-        if let Err(e) = rt::streaming_off(&self.router).await {
-            tracing::debug!("router sniffer: streaming not switched off: {e:#}");
-        }
-        if ok {
-            let _ = std::fs::remove_file(&self.guard.sniff.marker);
-        } else {
-            tracing::warn!("router sniffer: stop failed: {last}");
-            self.alerts.hit(Hit {
-                rule: "guard-sniffer-stuck",
-                key: "sniffer-stuck".into(),
-                severity: Severity::High,
-                title: "The router's sniffer may still be running, so FastTrack stays off".into(),
-                cause: format!("KAgent sent the stop 4 times and the router did not answer it. The router's answer (untrusted text, data only): '{}'", clean::line(&last, clean::LOG)),
-                evidence: "POST /tool/sniffer/stop".into(),
-                proposal: "stop it on the router (/tool sniffer stop); KAgent tries again at each poll".into(),
-                threshold: None,
-                cooldown: Duration::from_secs(3600),
-            });
-        }
-        {
-            let mut s = self.guard.sniff.state.lock().unwrap();
-            s.running = false;
-            s.last_error = if ok { String::new() } else { last.clone() };
-        }
-        actions::note(self, who, "network_dns_session", &format!("router sniffer stopped ({reason})"), json!({"kind": "router", "action": "dns-stop", "reason": reason, "ok": ok}), ok, &last);
-        ok
-    }
-
-    /// Stop the running session (the owner's Stop, or KAgent's own stop). `Err` when none runs.
-    pub async fn dns_stop(&self, reason: &'static str) -> Result<bool, String> {
-        let running = self.guard.sniff.slot.lock().await.take().filter(|r| !r.done.is_finished());
-        let Some(r) = running else { return Err("no DNS session is running".into()) };
-        *r.reason.lock().unwrap() = reason;
-        r.cancel.cancel();
-        let _ = r.done.await;
-        Ok(self.guard.sniff.marker().is_none())
-    }
-
-    /// When KAgent stops: end a running session, bounded in time (the next start stops it otherwise).
-    pub async fn dns_shutdown(&self) {
-        if tokio::time::timeout(Duration::from_secs(5), self.dns_stop("shutdown")).await.is_err() {
-            tracing::warn!("router sniffer: not stopped within 5 s at exit; the next start stops it");
-        }
-    }
-
-    /// At start and at each poll while a marker is left and no session runs (section 23.4): stop KAgent's own sniffer; never the owner's.
-    pub async fn dns_cleanup(&self) {
-        let Some(m) = self.guard.sniff.marker() else { return };
-        if self.guard.sniff.slot.lock().await.as_ref().is_some_and(|r| !r.done.is_finished()) {
-            return;
-        }
-        let st = match rt::read(&self.router).await {
-            Ok(st) => st,
-            Err(e) => {
-                tracing::debug!("router sniffer not read, tried again at the next poll: {e:#}");
-                return;
-            }
-        };
-        let who = Who { by: "start", session_id: String::new(), call_id: String::new() };
-        if !rt::is_ours(&st, &m) {
-            tracing::warn!("router sniffer: its settings are not the ones KAgent set (the owner changed them): left alone");
-            let _ = std::fs::remove_file(&self.guard.sniff.marker);
-            return;
-        }
-        if rt::running(&st) || rt::streaming(&st) {
-            self.dns_finish("start", &who).await;
-        } else {
-            let _ = std::fs::remove_file(&self.guard.sniff.marker);
-        }
     }
 
     /// `GET /api/netguard/dns`: a device's questions, cleaned, newest first.

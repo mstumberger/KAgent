@@ -26,6 +26,7 @@ pub mod registry;
 pub mod rules;
 pub mod settings;
 pub mod sniff;
+mod sniff_end;
 pub mod sniff_router;
 pub mod targets;
 pub mod tools;
@@ -42,6 +43,8 @@ mod tests_actions;
 mod tests_closed;
 #[cfg(test)]
 mod tests_dns;
+#[cfg(test)]
+mod tests_dns2;
 #[cfg(test)]
 mod tests_parse;
 #[cfg(test)]

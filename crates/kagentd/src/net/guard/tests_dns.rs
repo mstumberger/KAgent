@@ -137,7 +137,7 @@ async fn a_stale_kagent_sniffer_is_stopped_at_start_and_the_owners_never() {
     r.net.dns_cleanup().await;
     assert!(r.fake.writes().is_empty());
     // KAgent's marker and its settings: stopped.
-    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2 }.write(&path).unwrap();
+    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2, ..Default::default() }.write(&path).unwrap();
     r.net.dns_cleanup().await;
     assert_eq!(posts(&r, "/tool/sniffer/stop"), 1);
     assert_eq!(sniffer(&r)["running"], "false");
@@ -146,13 +146,13 @@ async fn a_stale_kagent_sniffer_is_stopped_at_start_and_the_owners_never() {
     // The marker, but the owner changed the settings since: never touched, the marker goes.
     let n = r.fake.writes().len();
     r.fake.state.lock().unwrap().sniffer = json!({"running": "true", "streaming-enabled": "true", "streaming-server": "192.168.88.99", "filter-port": "dns", "filter-ip-address": "192.168.88.20/32"});
-    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2 }.write(&path).unwrap();
+    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2, ..Default::default() }.write(&path).unwrap();
     r.net.dns_cleanup().await;
     assert_eq!(r.fake.writes().len(), n, "the owner's sniffer is his");
     assert!(!path.exists());
     // The poll runs the same check.
     r.fake.state.lock().unwrap().sniffer = ours;
-    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2 }.write(&path).unwrap();
+    Marker { device: DEV.into(), pc: "127.0.0.1".into(), started: 1, until: 2, ..Default::default() }.write(&path).unwrap();
     r.net.guard_poll().await;
     assert_eq!(sniffer(&r)["running"], "false");
 }

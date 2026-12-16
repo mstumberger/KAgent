@@ -74,22 +74,51 @@ fn lan_v4(s: &str) -> bool {
     s.parse::<Ipv4Addr>().is_ok_and(|a| a.to_string() == s && (super::flows::is_lan(&IpAddr::V4(a)) || a.is_loopback()))
 }
 
-/// `POST /tool/sniffer/set` (section 23.2): either exactly the five fields of a session, or only the stream switched off.
+/// The five sniffer fields a session sets and writes back at its end.
+pub const SNIFF_FIELDS: [&str; 5] = ["filter-ip-address", "filter-port", "streaming-enabled", "streaming-server", "filter-stream"];
+
+/// One field of the owner's own sniffer settings, written back at the end of a session (section 23.4): a switch `yes` or `no`, a filter
+/// of at most 16 addresses or prefixes, ports by number, range or name, and a stream server of the LAN (or none). Nothing wider: a
+/// stream to an address outside the LAN is never written.
+pub fn restore_field(k: &str, v: &str) -> bool {
+    fn list(v: &str, item: impl Fn(&str) -> bool) -> bool {
+        v.is_empty() || (v.split(',').count() <= 16 && v.split(',').all(item))
+    }
+    match k {
+        "streaming-enabled" | "filter-stream" => v == "yes" || v == "no",
+        "streaming-server" => {
+            let ip = match v.rsplit_once(':') {
+                Some((ip, port)) if !port.is_empty() && port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit()) => ip,
+                _ => v,
+            };
+            v.is_empty() || ip == "0.0.0.0" || lan_v4(ip)
+        }
+        "filter-ip-address" => list(v, |x| {
+            let (a, len) = x.split_once('/').map_or((x, None), |(a, l)| (a, Some(l)));
+            a.parse::<IpAddr>().is_ok_and(|ip| len.is_none_or(|l| l.parse::<u8>().is_ok_and(|n| n <= if ip.is_ipv4() { 32 } else { 128 })))
+        }),
+        "filter-port" => list(v, |x| !x.is_empty() && x.len() <= 20 && x.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')),
+        _ => false,
+    }
+}
+
+/// `POST /tool/sniffer/set` (section 23.2): either exactly the five fields of a session, or the owner's own settings written back at its
+/// end (some of the same five fields, each as `restore_field` allows).
 fn sniffer_set(body: &Value) -> Result<(), String> {
     let Some(obj) = body.as_object() else { return Err("the sniffer's settings are a JSON object".into()) };
     let text = |k: &str| obj.get(k).and_then(Value::as_str).unwrap_or("");
-    if obj.len() == 1 && text("streaming-enabled") == "no" {
+    let session = obj.len() == SNIFF_FIELDS.len()
+        && obj.keys().all(|k| SNIFF_FIELDS.contains(&k.as_str()))
+        && text("filter-ip-address").strip_suffix("/32").is_some_and(|d| lan_v4(d) && !d.starts_with("127."))
+        && text("filter-port") == "53"
+        && text("streaming-enabled") == "yes"
+        && text("filter-stream") == "yes"
+        && lan_v4(text("streaming-server"));
+    let restore = !obj.is_empty() && obj.iter().all(|(k, v)| v.as_str().is_some_and(|s| restore_field(k, s)));
+    if session || restore {
         return Ok(());
     }
-    const FIVE: [&str; 5] = ["filter-ip-address", "filter-port", "streaming-enabled", "streaming-server", "filter-stream"];
-    if obj.len() != FIVE.len() || obj.keys().any(|k| !FIVE.contains(&k.as_str())) {
-        return Err("the sniffer is set with exactly filter-ip-address, filter-port, streaming-enabled, streaming-server and filter-stream".into());
-    }
-    let device = text("filter-ip-address").strip_suffix("/32").is_some_and(|d| lan_v4(d) && !d.starts_with("127."));
-    if !device || text("filter-port") != "53" || text("streaming-enabled") != "yes" || text("filter-stream") != "yes" || !lan_v4(text("streaming-server")) {
-        return Err("the sniffer is set only for one LAN device's DNS port, streamed to this PC".into());
-    }
-    Ok(())
+    Err("the sniffer is set only for one LAN device's DNS port streamed to this PC, or back to the owner's own settings (switches, a filter of at most 16 addresses, ports, a stream server of the LAN)".into())
 }
 
 /// The write allowlist (S-16): PUT an entry into a KAgent list (in the IPv6 menu only the lockdown's `::/0`), DELETE an entry by the

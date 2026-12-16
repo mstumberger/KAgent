@@ -20,7 +20,7 @@ def lock(**kw):
 
 def reset(**kw):
     L.clear()
-    L.update(lock=lock(), lock_refuse=None, running=False, device="", until=None, rows=[], writes=[])
+    L.update(lock=lock(), lock_refuse=None, running=False, device="", until=None, rows=[], writes=[], stuck=False)
     lib.STUB["settings"].setdefault("netguard", {})["dns"] = {"enabled": False}
     L.update(kw)
 
@@ -28,7 +28,8 @@ def reset(**kw):
 def session():
     left = max(0, L["until"] - int(time.time())) if L["running"] else None
     return {"enabled": bool(lib.STUB["settings"].get("netguard", {}).get("dns", {}).get("enabled")), "running": L["running"], "device": L["device"], "until": L["until"] if L["running"] else None,
-            "secondsLeft": left, "received": 12 if L["running"] else 0, "dropped": 0, "foreign": 1 if L["running"] else 0, "sessionMinutes": 10, "lastError": ""}
+            "secondsLeft": left, "received": 12 if L["running"] else 0, "dropped": 0, "foreign": 1 if L["running"] else 0, "sessionMinutes": 10,
+            "lastError": "router 500: Internal Server Error" if L["stuck"] else "", "stuck": L["stuck"]}
 
 
 def route(method, path, body, router_ok=True):
@@ -69,7 +70,7 @@ def route(method, path, body, router_ok=True):
             return 200, {"ok": True, "device": L["device"], "until": L["until"], "text": "watching"}
         if method == "DELETE":
             L["writes"].append("dns stop")
-            L["running"] = False
+            L.update(running=False, stuck=False)
             return 200, {"ok": True, "text": "the router's sniffer is stopped"}
     if path == "/api/netguard/dns" and method == "GET":
         lib.CALLS.append(f"GET {path}")
@@ -167,12 +168,15 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=dns] [data-act=dns-watch]')", "DNS on")
     results[f"{t} dns: confirming saves netguard.dns.enabled"] = lib.STUB["settings"]["netguard"]["dns"]["enabled"] is True
+    minutes = await lib.dd_values(page, ".dd-trigger[aria-label='DNS minutes']")
+    results[f"{t} dns: a session lasts at most 10 minutes (choices {','.join(minutes)})"] = minutes == ["1", "2", "5", "10"]
     results[f"{t} dns: the names already kept are plain text"] = await page.js("""(() => { const c = document.querySelector('[data-card=dns]'); return c.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)') && !c.querySelector('a, b, strong, img') && !window.__xss && c.innerText.includes('www.example.com'); })()""")
     await click(page, "[data-card=dns] [data-act=dns-watch]")
     await page.until("!!document.querySelector('[data-sheet=dnsWatch]')", "the watch sheet")
     await asyncio.sleep(0.3)
     ws = await page.js("document.querySelector('[data-sheet=dnsWatch]').innerText")
     results[f"{t} dns: the watch sheet says the cost (FastTrack), what it cannot see (DNS over HTTPS), that it ends by itself, and Stop"] = all(x in ws for x in ("FastTrack", "DNS over HTTPS", "ends by itself", "Stop"))
+    results[f"{t} dns: the watch sheet says the owner's settings come back and that the sniffer runs until KAgent starts again if KAgent dies"] = all(x in ws for x in ("written back", "If KAgent stops", "until KAgent starts again"))
     results[f"{t} dns: the hostile host name is text in the sheet, and a dry run ran first"] = await page.js("!document.querySelector('[data-sheet=dnsWatch]').querySelector('a, b, img')") and any(x.startswith("dry dns 192.168.88.5") for x in L["writes"]) and not writes()
     await page.shot(f"sheet-dns-{theme}-{w}")
     await click(page, "[data-act=confirm]")
@@ -184,3 +188,15 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await click(page, "[data-act=dns-stop]")
     await page.until("!document.querySelector('[data-state=dns-running]')", "the stop")
     results[f"{t} dns: Stop sends one request"] = writes()[-1] == "dns stop"
+    # --- a stop that did not reach the router: the card says so and Stop tries again
+    reset(stuck=True)
+    lib.STUB["settings"]["netguard"]["dns"]["enabled"] = True
+    await open_net(env, theme, w, h, devices=devices)
+    await page.until("!!document.querySelector('[data-card=dns] [data-state=dns-stuck]')", "the stuck state")
+    results[f"{t} dns: a stop that failed says the sniffer may still run, with Stop again"] = await page.js("document.querySelector('[data-state=dns-stuck]').innerText.includes('may still be running') && !!document.querySelector('[data-state=dns-stuck] [data-act=dns-stop]')")
+    results[f"{t} dns: the stuck state has no horizontal overflow"] = await no_overflow(page)
+    await page.js("document.querySelector('[data-card=dns]').scrollIntoView()")
+    await page.shot(f"dns-stuck-{theme}-{w}")
+    await click(page, "[data-state=dns-stuck] [data-act=dns-stop]")
+    await page.until("!document.querySelector('[data-state=dns-stuck]')", "the stop sent again")
+    results[f"{t} dns: Stop again sends one stop"] = writes() == ["dns stop"]

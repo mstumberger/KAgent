@@ -400,7 +400,7 @@ The whole section is a protected key of the `settings` tool (S-31). Keys arrive 
 | `spokenPer10Min` | 3 | 1 to 10 | N5 |
 | `dns.enabled` | false | bool | N9 |
 | `dns.retentionHours` | 24 | 1 to 168 | N9 |
-| `dns.sessionMinutes` | 10 | 1 to 60 | N9 |
+| `dns.sessionMinutes` | 10 | 1 to 10 (the owner decided on 10-minute sessions) | N9 |
 | `retentionDays.names` | 7 | 1 to 30 | N2 |
 
 `mikrotik.containment` is no longer documented; it is read only as the default of `blocking.enabled`. Unknown keys are refused
@@ -703,7 +703,8 @@ Every RouterOS path and field as the owner's router answers it; that a dynamic e
 clears it; the raw and filter lines with his FastTrack and offload settings; the time to read a full connection table; Traffic Flow
 lateness; the sniffer's CPU cost and that stopping it restores FastTrack; DNS over HTTPS devices; whether `dumpcap` on this machine has
 file capabilities; the format of a dynamic entry's remaining `timeout` and of `/tool/sniffer` in a REST answer, which policies the sniffer
-needs, that the forward rule of a lockdown cuts fast-tracked connections, the IPv6 half of a lockdown (the REST paths
+needs, whether the sniffer has a time limit of its own (if KAgent dies and does not come back it runs until KAgent starts again), that
+`set` takes the owner's fields back in the form they were read, that the forward rule of a lockdown cuts fast-tracked connections, the IPv6 half of a lockdown (the REST paths
 `/ipv6/firewall/address-list` and `/ipv6/firewall/filter`, that an IPv6 list takes `::/0` with a timeout, that the IPv6 menu numbers its
 `.id`s apart, and that the IPv6 forward rule cuts IPv6 traffic: the facts file does not say), that TZSP arrives as Wikipedia describes it; live voice against the real model (that it calls the network tools and says `[SAY]` word for word); the pool list's
 false positives on real traffic.
@@ -889,7 +890,11 @@ parser), `guard/dnsq.rs` (the table), `guard/dns_tool.rs` (`dns_queries`), `web/
 
 ### 23.1 What it costs and what it cannot see
 - Cost: while the sniffer runs, the router turns IPv4 fast path off, and with it FastTrack: forwarded traffic of the whole house takes more
-  CPU (facts B.5). So a session is short (1 to `dns.sessionMinutes`, default 10, at most 60), on the owner's click only, and always ended.
+  CPU (facts B.5). So a session is short (1 to `dns.sessionMinutes`, default 10, at most 10: the owner's decision, plan D5), on the
+  owner's click only, and always ended.
+- If KAgent dies during a session and does not come back, nothing stops the sniffer: the facts file names no time limit on the router's
+  side that KAgent could set to the session's length (facts B.5: "whether the sniffer has a duration limit that stops it by itself" is
+  not verified). It runs until KAgent starts again and stops it (23.4). The watch sheet says so; not verified (section 20).
 - It cannot see: DNS over HTTPS or over TLS (browsers with secure DNS, many phones, private DNS on port 853), traffic the router's switch
   chip forwards in hardware, and names a device answers from its own cache.
 - The stream is plain UDP on the LAN (as the DNS questions themselves). The names are kept 24 hours (`dns.retentionHours`) on this PC
@@ -898,8 +903,10 @@ parser), `guard/dnsq.rs` (the table), `guard/dns_tool.rs` (`dns_queries`), `web/
 ### 23.2 The writes (S-16, exact)
 `POST /tool/sniffer/set` with either exactly the five fields `filter-ip-address` (`<device>/32`, one IPv4 address of the LAN),
 `filter-port` (`53`), `streaming-enabled` (`yes`), `streaming-server` (an IPv4 address of the LAN: this PC) and `filter-stream`
-(`yes`), or only `{streaming-enabled: "no"}`; `POST /tool/sniffer/start` and `POST /tool/sniffer/stop` with an empty body. Anything
-else is refused before any request. From the MikroTik manual (packet sniffer page): the port of the stream defaults to 37008;
+(`yes`), or the owner's own settings written back at the end: some of the same five fields, each a switch `yes` or `no`, a filter of at
+most 16 IPv4 or IPv6 addresses or prefixes, ports by number, range or lowercase name, or a stream server that is an IPv4 address of the
+LAN, `0.0.0.0` or empty (with or without a port). A stream to an address outside the LAN is never written. `POST /tool/sniffer/start` and
+`POST /tool/sniffer/stop` with an empty body. Anything else is refused before any request. From the MikroTik manual (packet sniffer page): the port of the stream defaults to 37008;
 `filter-stream=yes` keeps the sniffer from capturing its own stream; `filter-port` takes numbers or names; a REST answer of `/tool/sniffer`
 is not verified (fields read: `running`, `streaming-enabled`, `streaming-server`, `filter-port`, `filter-ip-address`).
 
@@ -914,10 +921,13 @@ is not verified (fields read: `running`, `streaming-enabled`, `streaming-server`
 7. `GET /tool/sniffer`: `running` true refuses ("the router's sniffer is already running; KAgent never touches a sniffer it did not
    start"); a failed read refuses.
 8. The UDP port 37008 is bound on this PC's address; a busy port refuses. The port exists only during a session.
-9. A marker file `<data>/netguard-sniffer.json` (`{device, pc, started, until}`, 0600) is written before the first write.
+9. A marker file `<data>/netguard-sniffer.json` (`{device, pc, started, until, saved}`, 0600) is written before the first write.
+   `saved` is the owner's own five fields as step 7 read them (switches as `yes` and `no`; a field the allowlist would not write back is
+   left out, and a stream server left out switches the stream off).
 10. `set` (the five fields), then `start`. An error or a timeout is looked up before anything is said: `GET /tool/sniffer`; running with
-    KAgent's settings, the session goes on ("the router answered with an error, but the sniffer runs"); otherwise the end of 23.4 runs
-    and the start is refused with the router's answer, cleaned.
+    KAgent's settings, the session goes on ("the router answered with an error, but the sniffer runs"); KAgent's settings there but not
+    running (or the read failed too), the end of 23.4 runs; the owner's settings still there (the `set` never applied), no stop and no
+    write back is sent, the marker goes. The start is refused with the router's answer, cleaned.
 11. Journal (`network_dns_session`, no undo: it ends by itself) and audit `containment` `{action: "dns-start", device, minutes}`.
 
 While it runs: a datagram whose source address is not the router's is dropped and counted (`foreign`); every other one is parsed
@@ -926,14 +936,21 @@ While it runs: a datagram whose source address is not the router's is dropped an
 
 ### 23.4 The end (always)
 At its time, on Stop, when KAgent stops (bounded to 5 s at exit), and at the next start:
-- `POST /tool/sniffer/stop`; when it fails, again up to 3 more times (1 and 2 s apart); then `set {streaming-enabled: "no"}`. The UDP
-  socket is closed at once. The marker is removed only when the stop succeeded.
+- `POST /tool/sniffer/stop`; when it fails, again up to 3 more times (1 and 2 s apart); then, only after a stop that worked (so a sniffer that may still run keeps KAgent's settings and is still
+  known as KAgent's at the next try), the owner's `saved` settings are set back
+  (an old marker without them: `set {streaming-enabled: "no"}`). The UDP socket is closed at once. The marker is removed only when the
+  stop and the write back both reached the router; until then the card shows "the sniffer may still be running" with Stop again, and
+  Stop (`DELETE /netguard/dns/session`) and each poll try again instead of answering that no session runs.
 - A stop that failed every time raises `guard-sniffer-stuck` (high): "the router's sniffer may still run, so FastTrack stays off: stop it
   on the router (`/tool sniffer stop`)"; at each poll the marker makes KAgent try again.
-- Journal and audit `{action: "dns-stop", reason: "time" | "stop" | "shutdown" | "start", ok}`.
+- Journal and audit `{action: "dns-stop", reason: "time" | "stop" | "shutdown" | "start" | "socket", ok, restored}`. The router's text is
+  cleaned (`clean::line`, the log form) before the log, the journal's `after` and the card, here and in `actions.rs`.
+- A socket that keeps failing does not spin a core: after an error the loop pauses 10 ms, doubling to 1 s; after 60 errors in a row the
+  session ends with the reason `socket`.
 - At start (the first poll, and each poll while the marker exists and no session runs): `GET /tool/sniffer`. It is KAgent's only when the
   marker exists AND `streaming-server` is the marker's PC (with or without `:37008`) AND `filter-port` holds `53` or `dns` AND
-  `filter-ip-address` is the marker's device (with or without `/32`). Then a running sniffer is stopped and streaming switched off.
+  `filter-ip-address` is the marker's device (with or without `/32`). Then a running sniffer is stopped and the owner's settings set
+  back; a stopped one only gets the settings back.
   Settings that differ (the owner changed them) are never touched: the marker is removed and the fact logged. Without a marker nothing is
   touched, ever: a sniffer the owner runs himself is his.
 
@@ -941,7 +958,7 @@ At its time, on Stop, when KAgent stops (bounded to 5 s at exit), and at the nex
 | Route | Body | Answer |
 |---|---|---|
 | GET `/netguard/dns?device=&minutes=` | | `{device, rows: [{ts, name, type, qtype}], session}`: cleaned, newest first, at most 1000 rows |
-| GET `/netguard/dns/session` | | `{enabled, running, device, until, secondsLeft, received, dropped, foreign, sessionMinutes, lastError}` |
+| GET `/netguard/dns/session` | | `{enabled, running, stuck, device, until, secondsLeft, received, dropped, foreign, sessionMinutes, lastError}` (`stuck`: a marker is left, Stop tries again) |
 | POST `/netguard/dns/session` | `{device, minutes, dryRun?}` | `{ok, device, until, text}`; the owner's token only |
 | DELETE `/netguard/dns/session` | | Stop: `{ok, text}`; the owner's token only |
 
