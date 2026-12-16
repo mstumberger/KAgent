@@ -183,6 +183,14 @@ class Generator(unittest.TestCase):
         self.assertIn("- A clean list of things that run.\n", text)
         self.assertNotIn("Not built yet", text)
 
+    def test_the_todo_can_be_read_from_the_disk_before_it_is_committed(self):
+        r = self.repo(["Voice: a"], todo="- [x] An old item.\n  Built: done.\n")
+        pathlib.Path(r.dir, "docs/TODO.md").write_text("- [x] An old item.\n  Built: done.\n- [x] A new item on disk.\n  Built: done. Not verified: a real one.\n")
+        self.assertEqual(r.make().returncode, 0)
+        self.assertNotIn("A new item on disk", r.read(), "the head commit does not hold it yet")
+        self.assertEqual(r.make("--todo-worktree").returncode, 0)
+        self.assertIn("A new item on disk (not tried for real yet).", r.read())
+
     def test_the_skill_holds_the_text_of_the_file_and_names_its_triggers(self):
         r = self.repo(["Voice: a", "Window: b"], corrections={"summary": {"Voice": "S."}})
         r.make()
@@ -228,14 +236,26 @@ class Shipped(unittest.TestCase):
     def test_every_link_and_image_of_the_pages_exists(self):
         for page in ("docs/GUIDE.md", "docs/WHATS-NEW.md", "README.md"):
             path = os.path.join(ROOT, page)
-            if not os.path.exists(path):
-                continue  # the guide has its own test of existing
+            self.assertTrue(os.path.exists(path), f"{page} is missing")
             text = self.read(page)
             for target in re.findall(r"!?\[[^\]]*\]\(([^)\s]+)\)", text):
                 if re.match(r"[a-z]+:", target) or target.startswith("#"):
                     continue
                 file = os.path.normpath(os.path.join(os.path.dirname(path), target.split("#")[0]))
                 self.assertTrue(os.path.exists(file), f"{page}: {target}")
+
+
+class Guide(unittest.TestCase):
+    def test_the_guide_is_linked_from_the_readme_and_the_about_page_and_uses_screenshots_that_exist(self):
+        guide = pathlib.Path(ROOT, "docs/GUIDE.md").read_text(encoding="utf-8")
+        self.assertIn("(docs/GUIDE.md)", pathlib.Path(ROOT, "README.md").read_text(encoding="utf-8"))
+        self.assertIn("docs/GUIDE.md", pathlib.Path(ROOT, "web/src/settings/sections/About.tsx").read_text(encoding="utf-8"))
+        images = re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", guide)
+        self.assertGreaterEqual(len(images), 8)
+        for name in ("tickets-plan.png", "runs.png", "settings-voice.png", "settings-coders.png", "settings-ticket-plans.png"):
+            self.assertIn(f"images/{name}", images, "a page without a screenshot of its own got one")
+        self.assertNotIn("\u2014", guide)
+        self.assertIn("WHATS-NEW.md", guide)
 
 
 if __name__ == "__main__":

@@ -5944,3 +5944,31 @@ Security work: a second agent, on its own provider, reads this machine.
   print-mode line of a usage limit (the parser reads the documented text and an SDK-shaped `rate_limit_event`, both from documentation),
   whether `--restricted` skips `~/.claude/CLAUDE.md`, whether an older Claude Code without `--restricted` or `--tools` fails at once (its own
   error is what the run reports); a real chat model choosing `claude-research` (only the rule's text is tested); the gated Ollama scenario.
+
+### The factory flow, part 9: what is new, answered from a file, and the user guide (2026-12-16; `specs/whats-new.md`, `specs/skills.md` section 4)
+
+- `scripts/whats-new.py` writes `docs/WHATS-NEW.md` and the bundled skill `skills/whats-new/SKILL.md` (the same text under a few lines of
+  instruction) from the commit subjects between two refs (default `master` and `HEAD`) and the Built lines of `docs/TODO.md` that are new
+  between them. Deterministic, no model, no network, no clock. The areas are a fixed order by the prefix of a subject; documents, specs and
+  tests are left out; a sentence that would hold a file, a path, a hash, a stage code or a tool name is not written (listed, and `--strict`
+  fails). `docs/whats-new-corrections.json` (`version`, `summary`, `skip`, `words`, `area`, `group`, `merge`, `todo`) corrects it and the script
+  fails when it names a subject, an area or a prefix that is gone.
+- Answered from the file: the skill's description is its line of the skills index (the version, "kaj je novega", the areas); `load_skill` gives
+  the whole list; one working rule in the prompt (`WHATS_NEW_RULE`, while `load_skill` is offered) sends the question there, names the
+  version and says "not in my list" for the rest. The voice model has the same prompt and the `skills` group by default.
+- `docs/GUIDE.md`: the user guide by task, with the screenshots of `docs/images` and five new ones (`tickets-plan`, `runs`, `settings-voice`,
+  `settings-coders`, `settings-ticket-plans`) made by `scripts/take-screenshots.py` (`KAGENT_SHOTS=a,b` takes only those) against the mock.
+  Linked from the README and Settings -> About. "Block something by a click" is not in the guide: there is no such page (the network view is
+  not built).
+- Decisions: a bundled skill and not an embedded string (the way bundled skills already ship); the list is made on the owner's command after a
+  merge (nothing runs at a merge); a subject is one sentence with its prefix kept ("Settings: ..."), and the many small steps of one area are
+  merged into one plain sentence by the corrections file, so the list is about 80 lines and not 500; a to-do item that says Not verified is the only
+  source of "not tried for real yet" besides the sentences the corrections mark by hand; the About link goes to the repository's page on the main
+  line (the daemon serves no docs).
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3691 passed, 0 failed (3 of them new: `kagent-core` `whats_new` 2, `kagentd` prompt 1);
+  `scripts/test-whats-new.py` 18 (new); `test-shell-web.py` 167/167 on a fresh `web/dist`. `scripts/whats-new.py` also takes `--todo-worktree`
+  (the to-do file as it is on disk), used once so the list holds this part's own line before the commit that ticks it.
+- Not verified: a real model (English, Slovenian, voice) choosing the skill and keeping to it; the gated Ollama scenario; the wording for a reader
+  who does not program (read by the builder only); the guide's steps were checked against the pages and the code, not clicked through on the
+  owner's machine.
+
