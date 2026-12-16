@@ -88,7 +88,7 @@ pub async fn get_scan(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 /// `POST /api/import/jobs`.
 pub async fn start(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let b: StartBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{source, since?, projects?, dryRun?, createProjects?}}: {e}")))?;
-    let source = Source::parse(&b.source).ok_or_else(|| bad_request("source is claude or zcode"))?;
+    let source = Source::parse(&b.source).ok_or_else(|| bad_request("source is claude, zcode or copilot"))?;
     let days = match b.since.as_deref() {
         Some(s) => parse_since(s).map_err(bad_request)?,
         None => None,

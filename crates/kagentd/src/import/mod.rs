@@ -5,6 +5,7 @@
 mod build;
 pub mod claude;
 pub mod cli;
+pub mod copilot;
 pub mod commands_http;
 pub mod core;
 pub mod http;
@@ -20,6 +21,8 @@ pub mod sources;
 mod tests;
 #[cfg(test)]
 mod tests_big;
+#[cfg(test)]
+mod tests_copilot;
 #[cfg(test)]
 pub mod testing;
 pub mod zcode;

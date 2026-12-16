@@ -84,7 +84,9 @@ def scan_of(found=True):
                            {"key": "-home-me-code-other", "folder": "/home/me/code/other", "exact": False, "sessions": 4, "bytes": 1_300_000, "first": "2026-10-01T08:00:00Z", "last": "2026-10-20T08:00:00Z", "isProject": False}] if found else []}
     zcode = {"source": "zcode", "label": "ZCode", "found": found, "error": None, "sessions": 3 if found else 0, "bytes": 1_300_000_000 if found else 0, "first": "2026-11-01T08:00:00Z", "last": "2026-11-26T08:00:00Z",
              "projects": [{"key": "/home/me/code/parser", "folder": "/home/me/code/parser", "exact": True, "sessions": 3, "bytes": 0, "first": "2026-11-01T08:00:00Z", "last": "2026-11-26T08:00:00Z", "isProject": False}] if found else []}
-    return {"sources": [claude, zcode]}
+    copilot = {"source": "copilot", "label": "Copilot CLI", "found": found, "error": None, "sessions": 2 if found else 0, "bytes": 90_000 if found else 0, "first": "2026-11-20T08:00:00Z", "last": "2026-11-21T08:00:00Z",
+               "projects": [{"key": "/home/me/code/cop", "folder": "/home/me/code/cop", "exact": True, "sessions": 2, "bytes": 90_000, "first": "2026-11-20T08:00:00Z", "last": "2026-11-21T08:00:00Z", "isProject": False}] if found else []}
+    return {"sources": [claude, zcode, copilot]}
 
 
 def result(sid, title, status, reason="", messages=10, folder="/home/me/code/app", project=True, bad=0):
@@ -126,6 +128,7 @@ BASE = {
     "claude:user:Old Style": {"original": "Old Style", "url": "https://old.example/sse", "headers": ["X-Api-Key"], "where": "Claude Code, for all projects (.claude.json)", "default": "old-style"},
     "claude:user:viaenv": {"original": "viaenv", "url": "https://env.example/mcp", "headers": ["Authorization"], "where": "Claude Code, project /home/me/code/app (.mcp.json)", "var": "GOZD_TOKEN"},
     "claude:user:lan": {"original": "lan", "url": "https://10.0.0.5/mcp", "headers": [], "where": "Claude Code, for all projects (.claude.json)", "lan": True},
+    "zcode:config:files": {"original": "files", "url": "", "headers": [], "where": "ZCode (cli/config.json)", "prog": True},
     "claude:user:leaky": {"original": "leaky", "url": "https://leak.example/mcp?api_key=...&page=...", "headers": [], "where": "Claude Code, for all projects (.claude.json)", "bad": "the query parameter 'api_key' looks like a secret, and an address is shown and logged: put it in a header"},
 }
 
@@ -142,9 +145,30 @@ def offer_of(key, body=None):
     if b.get("bad"):
         problems.append(b["bad"])
     placeholders = [] if (not b.get("var") or values.get("Authorization")) else [{"header": "Authorization", "vars": [b["var"]]}]
-    return {"key": key, "agent": "Claude Code", "where": b["where"], "original": b["original"], "name": name, "renamed": name != b["original"], "suggestedName": None, "url": b["url"],
+    prog = {"type": "stdio", "command": "sh", "args": ["-c", "run-files", "--api-key=..."], "env": ["FILES_TOKEN"], "off": True} if b.get("prog") else {"type": "http", "command": "", "args": [], "env": [], "off": False}
+    return {**prog, "key": key, "agent": "ZCode" if b.get("prog") else "Claude Code", "where": b["where"], "original": b["original"], "name": name, "renamed": name != b["original"], "suggestedName": None, "url": b["url"],
             "headers": b["headers"], "placeholders": placeholders, "local": local, "needsLocal": bool(b.get("lan")), "ignored": ["timeout"] if key.endswith("gozd") else [], "problems": problems,
             "ok": not problems and not placeholders}
+
+
+COMMANDS = [
+    {"key": "user:review.md", "name": "review", "agent": "Claude Code", "where": "Claude Code, for all projects", "description": "Review the diff", "exists": False, "problems": [],
+     "runs": ["!`git status`"], "refs": ["@src/main.rs"], "args": "mapped", "ignored": [{"key": "allowed-tools", "value": "Bash(git diff:*)"}, {"key": "model", "value": "opus"}]},
+    {"key": "user:mine.md", "name": "mine", "agent": "Claude Code", "where": "Claude Code, for all projects", "description": "Already here", "exists": True, "problems": [], "runs": [], "refs": [], "args": "positional", "ignored": []},
+]
+IMPORTED = []
+
+
+def import_commands_route(method, path, body):
+    if path != "/api/import/commands":
+        return None
+    if method == "GET":
+        return 200, {"files": [{"path": "/home/me/.claude/commands", "entries": 2, "error": None}, {"path": "/home/me/.claude/commands/link.md", "entries": 0, "error": "is a link: not followed"}],
+                     "commands": [dict(c, exists=c["exists"] or c["name"] in IMPORTED) for c in COMMANDS]}
+    lib.CALLS.append(f"POST {path} {json.dumps(body, sort_keys=True)}")
+    names = [c["name"] for c in COMMANDS if c["key"] in body["keys"] and not c["exists"]]
+    IMPORTED.extend(names)
+    return 200, {"imported": names, "skipped": [], "disabled": names}
 
 
 def import_mcp_route(method, path, body):
@@ -165,6 +189,7 @@ def import_mcp_route(method, path, body):
     return 200, {"added": [o["name"]], "view": MCP}
 
 
+lib.ROUTES.append(import_commands_route)
 lib.ROUTES.append(import_mcp_route)
 lib.ROUTES.append(import_route)
 IMPORT = "&view=settings&section=import"
@@ -185,6 +210,13 @@ IBTN = lambda label: f"[...document.querySelectorAll('.imp-actions button')].fin
 CARD = lambda name: f"document.querySelector('[data-server={js_str(name)}]')"
 TOOL = lambda name, t: f"{CARD(name)}.querySelector('[data-tool={js_str(t)}]')"
 SWITCH = lambda name, t, which: f"{TOOL(name, t)}.querySelectorAll('.mcp-switches input')[{which}]"
+
+
+async def scroll_to(page, expr):
+    """Bring an element to the top of the page's scroll area, so the screenshot shows it."""
+    await page.js(f"(() => {{ const el = {expr}; let box = el.parentElement; while (box && !(box.scrollHeight > box.clientHeight + 5 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement; (box || document.scrollingElement).scrollTop += el.getBoundingClientRect().top - 90; }})()")
+    await page.until(f"{expr}.getBoundingClientRect().top < window.innerHeight - 200", "the element is scrolled into view")
+    await page.js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
 def posted(prefix):
@@ -305,7 +337,7 @@ async def import_checks(env, results, theme, w, h):
     imported = {"source": "claude", "sourceId": "a1", "label": "Claude Code", "messages": 3, "importedAt": "2026-11-28T10:00:00Z"}
     msgs = {"imp-claude-a1": [{"role": "user", "content": "Why does the build fail?"}, {"role": "assistant", "content": "[tool call claude:Bash] {\"command\":\"cargo build\"}"}, {"role": "user", "content": "thanks"}]}
     await env.open(theme, ready=".ui-section-scroll", hash=IMPORT, sessions={"imp-claude-a1": {"title": "Fix the build", "createdAt": "2026-11-10T09:00:00Z", "imported": imported, "renamed": True}}, messages=msgs)
-    await page.until("document.querySelectorAll('[data-source]').length === 2 && !document.body.textContent.includes('Counting')", "step 1")
+    await page.until("document.querySelectorAll('[data-source]').length === 3 && !document.body.textContent.includes('Counting')", "step 1")
 
     # Step 1: counted, nothing read.
     claude = "document.querySelector('[data-source=claude]')"
@@ -376,7 +408,7 @@ async def import_checks(env, results, theme, w, h):
     SCAN.update(scan_of(True))
     LOCKED["on"] = True
     await env.open(theme, ready=".ui-section-scroll", hash=IMPORT)
-    await page.until("document.querySelectorAll('[data-source]').length === 2 && !document.body.textContent.includes('Counting')", "step 1 again")
+    await page.until("document.querySelectorAll('[data-source]').length === 3 && !document.body.textContent.includes('Counting')", "step 1 again")
     await page.js(f"{IBTN('Continue')}.click()")
     await page.until("!!document.querySelector('.imp-folders')", "step 2 again")
     await page.js(f"{IBTN('Preview')}.click()")
@@ -393,13 +425,13 @@ async def import_mcp_checks(env, results, theme, w, h):
     ADDED.clear()
     SCAN.update(scan_of(True))
     await env.open(theme, ready=".ui-section-scroll", hash=IMPORT)
-    await page.until("document.querySelectorAll('[data-source]').length === 2 && !document.body.textContent.includes('Counting')", "the guide")
+    await page.until("document.querySelectorAll('[data-source]').length === 3 && !document.body.textContent.includes('Counting')", "the guide")
     results[f"{t}: nothing of another agent's MCP configuration is read before the button is pressed"] = not [c for c in calls() if "/api/import/mcp" in c]
     await page.js(f"{BTN('Look for MCP servers')}.click()")
     await page.until("!!document.querySelector('[data-mcp-offer]')", "the offers")
     offer = lambda key: f"document.querySelector('[data-mcp-offer={js_str(key)}]')"
-    results[f"{t}: the step lists the servers at an address and counts the programs, which it does not offer"] = await page.js(
-        "document.querySelectorAll('[data-mcp-offer]').length === 5 && document.body.textContent.includes('2 more start a program')")
+    results[f"{t}: the step lists the servers at an address and ZCode's program, and counts the programs of Claude Code"] = await page.js(
+        "document.querySelectorAll('[data-mcp-offer]').length === 6 && document.body.textContent.includes('2 more start a program')")
     results[f"{t}: an entry shows its address, the header NAMES and that the value will be copied"] = await page.js(
         f"{offer('claude:user:gozd')}.textContent.includes('https://gozd.example/mcp') && {offer('claude:user:gozd')}.textContent.includes('Headers: Authorization') && "
         f"{offer('claude:user:gozd')}.textContent.includes('will be copied from the other agent') && {offer('claude:user:gozd')}.textContent.includes('ignored: timeout')")
@@ -407,7 +439,15 @@ async def import_mcp_checks(env, results, theme, w, h):
         f"{offer('claude:user:Old Style')}.querySelector('input[type=text]').value === 'old-style' && {offer('claude:user:Old Style')}.textContent.includes('called Old Style there')")
     results[f"{t}: a secret in an address is never shown and the entry cannot be confirmed"] = await page.js(
         f"{offer('claude:user:leaky')}.textContent.includes('api_key=...') && {offer('claude:user:leaky')}.textContent.includes('put it in a header') && {offer('claude:user:leaky')}.querySelector('button.primary').disabled")
+    prog = offer("zcode:config:files")
+    results[f"{t}: a program of ZCode shows its command and the variable NAMES, says it is added off and shows no value"] = await page.js(
+        f"{prog}.textContent.includes('sh -c run-files --api-key=...') && {prog}.textContent.includes('Variables: FILES_TOKEN') && {prog}.querySelector('[data-warning=program]').textContent.includes('added OFF') && "
+        f"{prog}.querySelector('button.primary').textContent.includes('(off)') && !{prog}.textContent.includes('Headers:') && !{prog}.querySelector('input[type=checkbox]')")
+    await scroll_to(page, prog)
     await page.shot(f"import-mcp-{theme}-{w}")
+    await page.js(f"{prog}.querySelector('button.primary').click()")
+    await page.until("!!document.querySelector('[data-added=files]')", "the program added")
+    results[f"{t}: confirming the program adds that one server and says to switch it on in the MCP page"] = await page.js("document.querySelector('[data-added=files]').textContent.includes('Switch it and its tools on')") and any('"key": "zcode:config:files"' in c and '"confirm": true' in c for c in calls())
 
     # A placeholder: named, and no confirm until a value is typed (in a masked field).
     results[f"{t}: a placeholder is named and Confirm waits"] = await page.js(
@@ -418,9 +458,9 @@ async def import_mcp_checks(env, results, theme, w, h):
     await page.until(f"!{offer('claude:user:viaenv')}.querySelector('button.primary').disabled", "confirm enabled after the value")
     results[f"{t}: the value typed is checked by the daemon and never shown"] = await page.js(f"!document.body.textContent.includes({js_str(SECRET_WORD)})")
     await page.js(f"{offer('claude:user:viaenv')}.querySelector('button.primary').click()")
-    await page.until("!!document.querySelector('[data-added]')", "the server added")
+    await page.until("!!document.querySelector('[data-added=viaenv]')", "the server added")
     sent = [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("POST /api/import/mcp")]
-    confirm = [b for b in sent if b.get("confirm")]
+    confirm = [b for b in sent if b.get("confirm") and b["key"] == "claude:user:viaenv"]
     results[f"{t}: Confirm adds ONE server: key, name, tick and the typed value, nothing for the others"] = len(confirm) == 1 and confirm[0]["key"] == "claude:user:viaenv" and confirm[0]["values"] == {"Authorization": "Bearer " + SECRET_WORD} and confirm[0]["name"] == "viaenv"
     results[f"{t}: it says the server is added with every tool off and the offer is gone"] = await page.js(
         f"document.querySelector('[data-added=viaenv]').textContent.includes('every tool off') && !{offer('claude:user:viaenv')} && !document.body.textContent.includes({js_str(SECRET_WORD)})")
@@ -433,7 +473,41 @@ async def import_mcp_checks(env, results, theme, w, h):
     await page.until("!!document.querySelector('[data-added=lan]')", "lan added")
     lan = [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("POST /api/import/mcp")][-1]
     results[f"{t}: the tick is sent with the confirm"] = lan["key"] == "claude:user:lan" and lan["local"] is True and lan["confirm"] is True
-    results[f"{t}: no server was added before its own confirm"] = len([c for c in calls() if '"confirm": true' in c]) == 2 and not [c for c in calls() if c.startswith("POST /api/mcp")]
+    results[f"{t}: no server was added before its own confirm"] = len([c for c in calls() if '"confirm": true' in c]) == 3 and not [c for c in calls() if c.startswith("POST /api/mcp")]
+
+
+async def import_commands_checks(env, results, theme, w, h):
+    """The commands step (import.md section 9): read on the press, text only, off until switched on."""
+    page = env.page
+    t = f"import commands {theme} {w}x{h}"
+    await env.size(w, h)
+    lib.CALLS.clear()
+    IMPORTED.clear()
+    SCAN.update(scan_of(True))
+    await env.open(theme, ready=".ui-section-scroll", hash=IMPORT)
+    await page.until("document.querySelectorAll('[data-source]').length === 3 && !document.body.textContent.includes('Counting')", "the guide with three sources")
+    results[f"{t}: Copilot CLI is the third source of the guide"] = await page.js("!!document.querySelector('[data-source=copilot]') && document.querySelector('[data-source=copilot]').textContent.includes('Copilot CLI')")
+    results[f"{t}: no command file is read before the button is pressed"] = not [c for c in calls() if "/api/import/commands" in c]
+    await page.js(f"{BTN('Look for commands')}.click()")
+    await page.until("!!document.querySelector('[data-command-offer]')", "the commands")
+    card = lambda key: f"document.querySelector('[data-command-offer={js_str(key)}]')"
+    results[f"{t}: a command shows its name, its `!` lines and `@` references as text and the settings it ignores"] = await page.js(
+        f"{card('user:review.md')}.textContent.includes('/review') && {card('user:review.md')}.querySelector('[data-runs]').textContent.includes('!`git status`') && "
+        f"{card('user:review.md')}.querySelector('[data-runs]').textContent.includes('will not be run') && {card('user:review.md')}.querySelector('[data-refs]').textContent.includes('@src/main.rs') && "
+        f"{card('user:review.md')}.querySelector('[data-ignored]').textContent.includes('allowed-tools: Bash(git diff:*)') && {card('user:review.md')}.querySelector('[data-ignored]').textContent.includes('no permission')")
+    results[f"{t}: $ARGUMENTS and $1 are explained and a link is said"] = await page.js(
+        f"{card('user:review.md')}.textContent.includes('follows /name') && {card('user:mine.md')}.textContent.includes('not supported') && document.body.textContent.includes('is a link: not followed')")
+    results[f"{t}: a name that exists cannot be picked and Import is off until one is"] = await page.js(
+        f"{card('user:mine.md')}.querySelector('input[type=checkbox]').disabled && {card('user:mine.md')}.textContent.includes('name exists') && [...document.querySelectorAll('.imp-actions button.primary')].some(b => b.textContent.includes('Import 0') && b.disabled)")
+    await scroll_to(page, card('user:review.md'))
+    await page.shot(f"import-commands-{theme}-{w}")
+    await page.js(f"{card('user:review.md')}.querySelector('input[type=checkbox]').click()")
+    await page.until("[...document.querySelectorAll('.imp-actions button.primary')].some(b => b.textContent.includes('Import 1') && !b.disabled)", "one picked")
+    await page.js("[...document.querySelectorAll('.imp-actions button.primary')].find(b => b.textContent.includes('Import 1')).click()")
+    await page.until("!!document.querySelector('[data-imported]')", "the result")
+    sent = [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("POST /api/import/commands")]
+    results[f"{t}: Import sends only the picked key"] = sent == [{"keys": ["user:review.md"]}]
+    results[f"{t}: the result says they are off until switched on"] = await page.js("document.querySelector('[data-imported]').textContent.includes('off until you switch them on') && document.querySelector('[data-imported]').dataset.imported === 'review'")
 
 
 async def main():
@@ -442,6 +516,10 @@ async def main():
         for theme in ("dark", "light"):
             await import_mcp_checks(env, results, theme, 1200, 820)
         await import_mcp_checks(env, results, "dark", 700, 500)
+        for theme in ("dark", "light"):
+            await import_mcp_checks(env, results, theme, 360, 760)
+            await import_commands_checks(env, results, theme, 1200, 820)
+            await import_commands_checks(env, results, theme, 360, 760)
         for theme in ("dark", "light"):
             await mcp_checks(env, results, theme, 1200, 820)
         await mcp_checks(env, results, "dark", 700, 500)
