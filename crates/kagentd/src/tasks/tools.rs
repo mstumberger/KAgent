@@ -117,6 +117,10 @@ impl Tool for TasksTool {
         let now = (self.now)();
         // A workflow schedule is the owner's (workflows.md section 12.1): the agent may look at it, pause it and cancel its run.
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+        // The self queue spends the owner's subscription (factory.md section 10.1): the agent may look at it, pause it and cancel its run.
+        if !matches!(action, "list" | "add" | "pause" | "cancel" | "history") && self.store.get(&id()).is_some_and(|t| t.builtin.as_deref() == Some(crate::tasks::store::SELF_QUEUE)) {
+            return Ok(ToolOutput::error(format!("{}: the self queue is the owner's (Settings -> Coding agents -> Self queue); here you can only list it, read its history, pause it or cancel its run", id())));
+        }
         if !matches!(action, "list" | "add" | "pause" | "cancel" | "history") && self.store.get(&id()).is_some_and(|t| t.workflow.is_some()) {
             return Ok(ToolOutput::error(format!("{}: a workflow schedule is changed by the owner on Settings -> Workflows; here you can only list it, read its history, pause it or cancel its run", id())));
         }

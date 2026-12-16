@@ -134,9 +134,14 @@ impl Review {
     /// Today's sessions (factory.md section 9.6): top-level, not imported, last changed today, not reviewed before; newest first.
     pub async fn todays_sessions(&self) -> Vec<String> {
         let today = self.today();
+        self.sessions_between(today, today).await
+    }
+
+    /// The same sessions, last changed from `from` to `to` (local dates, both included): the week of the self queue (factory.md 10.2).
+    pub async fn sessions_between(&self, from: chrono::NaiveDate, to: chrono::NaiveDate) -> Vec<String> {
         let reviewed = self.files.reviewed();
         let Ok(mut all) = self.agent.store().list().await else { return Vec::new() };
-        all.retain(|m| m.updated_at.with_timezone(&chrono::Local).date_naive() == today && !reviewed.contains_key(&m.id) && m.imported.is_none() && !matches!(m.origin, SessionOrigin::Subagent | SessionOrigin::Run));
+        all.retain(|m| (from..=to).contains(&m.updated_at.with_timezone(&chrono::Local).date_naive()) && !reviewed.contains_key(&m.id) && m.imported.is_none() && !matches!(m.origin, SessionOrigin::Subagent | SessionOrigin::Run));
         all.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         all.into_iter().map(|m| m.id).collect()
     }

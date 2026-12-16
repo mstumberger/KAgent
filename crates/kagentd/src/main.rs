@@ -21,6 +21,7 @@ mod diff;
 mod gitref;
 mod tickets;
 mod review;
+mod self_queue;
 #[cfg(test)]
 mod tool_catalog;
 mod background_api;
@@ -163,6 +164,8 @@ pub struct AppState {
     pub desk: Arc<tickets::desk::Desk>,
     /// The session review (factory.md section 9): findings of finished sessions, the owner decides.
     pub review: Arc<review::Review>,
+    /// The self queue (factory.md section 10): the weekend plans of KAgent's own tickets, and the bar of a self build.
+    pub self_queue: Arc<self_queue::SelfQueue>,
     /// What the owner waits for and how he hears it (factory.md section 6): notes, toasts, the live voice.
     pub outcomes: Arc<tickets::outcome::Outcomes>,
     /// The browser extension's capture keys and routes (extension.md).
@@ -690,6 +693,10 @@ async fn run() -> anyhow::Result<()> {
         });
         review::Review::new(agent.clone(), tickets.clone(), settings_arc.clone(), paths.data.join("review"), paths.data.join("audit.jsonl"), redact)
     };
+    // The self queue (factory.md section 10): plans on the weekend, builds nothing; the bar of every self build the owner starts.
+    let self_queue = self_queue::SelfQueue::new(desk.clone(), review.clone(), tickets.clone(), settings_arc.clone(), paths.data.join("self"), Arc::new(chrono::Local::now), Arc::new(self_queue::bar::this_daemon));
+    self_queue.attach_outcomes(outcomes.clone());
+    self_queue.attach_engine(runs.engine.clone());
     let left = desk.recover().await;
     if left > 0 {
         tracing::info!("{left} plan run(s) of the desk were cut off by the restart");
@@ -861,6 +868,7 @@ async fn run() -> anyhow::Result<()> {
         tickets,
         desk,
         review,
+        self_queue,
         outcomes,
         runs,
         screen_watch,
