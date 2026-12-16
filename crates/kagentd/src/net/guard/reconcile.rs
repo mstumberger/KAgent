@@ -18,6 +18,9 @@ impl Net {
     /// One reconcile. Returns how many rows ended.
     pub async fn reconcile(&self) -> usize {
         let Some(reg) = &self.guard.registry else { return 0 };
+        // The rows are taken BEFORE the router is read: a block committed while the request waits is newer than the read and is never
+        // judged by it (it would be ended as "gone" although it is on the router).
+        let rows = reg.unended();
         let mut on_router: Vec<(String, Value)> = Vec::new();
         for list in [BLOCK_LIST, QUARANTINE_LIST] {
             match self.router.get_where("/ip/firewall/address-list", &[("list", list)]).await {
@@ -31,7 +34,7 @@ impl Net {
         let ids: HashSet<&str> = on_router.iter().filter_map(|(_, e)| e.get(".id").and_then(Value::as_str)).collect();
         let t = now();
         let mut ended = 0;
-        for row in reg.unended() {
+        for row in rows {
             if row.router_id.is_empty() || ids.contains(row.router_id.as_str()) {
                 continue;
             }
