@@ -148,6 +148,8 @@ async fn the_router_password_appears_in_no_output_log_or_record() {
     let logs = Capture::default();
     let sub = tracing_subscriber::fmt().with_writer(logs.clone()).with_max_level(tracing::Level::TRACE).with_ansi(false).finish();
     let _guard = tracing::subscriber::set_default(sub);
+    // A log line that another test reached first, with no subscriber, is remembered as "nobody listens": ask every line again.
+    tracing::callsite::rebuild_interest_cache();
     let r = rig(true).await;
     let basic = base64::engine::general_purpose::STANDARD.encode(format!("kagent-rw:{FAKE_PASSWORD}"));
     // A router (or something in between) that echoes the credential in its error.
