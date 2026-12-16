@@ -411,6 +411,7 @@ The broker keeps a card and its turn waits whether or not a window exists (`GET 
 While the window is hidden or closed the daemon sends one desktop notification per card (`appwin/card_notice.rs`: critical urgency,
 "KAgent is waiting for you", the tool's name or "a plan", never the command, the path or the summary) and does not open the window by itself. The
 approval timeout (`approvalTimeoutSec`) is as before: a card nobody answers in time is denied, with or without a window; closing a window answers nothing.
+Where the notification server shows buttons, the notice has "Open" and "Deny" (never "Allow": `notices.md` section 7).
 
 ### 8.7 Tests and numbers
 

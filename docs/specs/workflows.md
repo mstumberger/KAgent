@@ -1874,7 +1874,10 @@ approval cards nobody answered.
   (`AwaitingApproval`, `AwaitingChecks`, a task in `NeedsOwner`, an escalated question, a held task); a run `Parked` for a usage limit is not the owner's.
 - **What is never in it.** A run's failure reason, a check command, a card's command, path, tool input, summary or preview, a worker's report. The block names the
   kind of card (`tool request`, `plan`, `root action`, `request from an outside agent`) and where to answer (the Runs page for a run, the chat window for a card).
-- **The spoken announcement of a run's end** while a voice session is open (and a spoken morning report that names runs by voice) is not built here.
+- **The spoken announcement of a run's end** while a voice session is open is the outcome of `factory.md` section 6 (a build run of a ticket),
+  told in live and in pipeline voice (`voice.md` section 12, amendment 2026-12-16). The morning report is spoken in either engine at the first
+  session of its day, with this block in it: pipeline voice speaks it piece by piece through `util::speakable` (the list dashes are not read,
+  nothing is cut at 1200 characters), and it names the runs by their title and counts only, never a worker's text.
 - **Tests.** Pure text for a finished, a stopped and a failed run, a waiting run per cause, no parked-for-limit run, no reason, a title cut to one line,
   more than 5 runs, counts of cards by kind with a root card whose command is not in the text, nothing to say gives no block, Slovenian; and the report of the
   calendar with the block in its place (after the tasks, before the market block) and the time of the last report as the lower bound.

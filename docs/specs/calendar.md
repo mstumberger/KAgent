@@ -154,8 +154,8 @@ The owner can say "just add it" at any point: the model fills the defaults and c
      10:00 or is the only one.
   4. Tasks (with `tasks`): KAgent's own reminders and scheduled tasks due today.
   5. Work (today's report only; v0.0.3, `workflows.md` section 24): a block after the tasks and before market watch's block, built by code from the
-     runs and the cards, with no model. It is left out when there is nothing to say. Text only: the spoken announcement of a run's end, while it happens,
-     is not part of this block (not built).
+     runs and the cards, with no model. It is left out when there is nothing to say. The block is in the spoken report too (both engines); the announcement of a
+     run's end while it happens is the outcome of `factory.md` section 6, not part of this block.
      - **Runs that ended since the last report**: every run in `done`, `stopped` or `failed` whose `updatedAt` is later than the time of the last report
        (the last 24 hours when there was none): `- Run "<title>" finished: 5 of 5 tasks done.` / `was stopped: 3 of 5 tasks done.` / `failed: 3 of 5 tasks done.`
        The reason of a failure is not in the report (it can hold program output); the line ends with "Reason on the Runs page.". The title is the run's first
@@ -175,7 +175,9 @@ The owner can say "just add it" at any point: the model fills the defaults and c
     the report time and before midnight, the daemon sends it as a `[SAY]` text turn
     after the greeting (`voice.md` section 2; the `SAY` sentence is added to the `live`
     instruction too). It is spoken once; "repeat the morning report" asks the model to
-    call `calendar_report`.
+    call `calendar_report`. A pipeline session (`voice.md` section 15) speaks it with
+    text to speech at its start, piece by piece through `util::speakable` (no list dashes,
+    no cut), the greeting first.
   - The page shows the last report's text and when and where it went.
 - Tool `calendar_report` (RO, group `calendar`): `{day?: "today"|"tomorrow"}`, the
   report's text for the model ("what's on today?").

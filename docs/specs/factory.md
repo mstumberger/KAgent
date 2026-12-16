@@ -547,8 +547,9 @@ window.` (the others). The toast and the note are local and keep the three sente
 ### 6.3 Where it goes
 
 - **Always a note** on the ticket (`by: agent`): `Outcome: <the three sentences>`. The note, the toast and the voice say the same.
-- **A live voice session is open** (a Gemini `live` or `auto` session of this daemon; `routed` and pipeline sessions do not tell outcomes):
-  the outcome waits in the daemon's queue for the session (6.4). No toast.
+- **A voice session is open** (a Gemini `live` or `auto` session of this daemon, or a pipeline session since 2026-12-16; `routed` does not
+  tell outcomes): the outcome waits in the daemon's queue for the session (6.4). No toast. A pipeline session has no model to word it: it
+  speaks the fixed sentence with text to speech (`voice.md` section 12, amendment 2026-12-16).
 - **No live session**: a toast (`notices.md`; level `info`, key `outcome:<key>`, it stays 10 minutes), and the outcome waits for the next
   live session's "while you were away" (6.5).
 - A live session that closes with an outcome it did not tell: the outcome gets its toast then and waits for the next session.
@@ -642,7 +643,10 @@ read back again.
 3. "While you were away" lets the owner answer only when it holds one outcome.
 4. A model-worded turn first, the fixed `[SAY]` only when the model stayed silent (the facts file, section 7); `interactionStatus` is not
    read (3.8 Live without thinking is the tested model).
-5. Pipeline voice and `routed` do not tell outcomes yet: they get the toast and the away block waits for a live session.
+5. `routed` does not tell outcomes: it gets the toast and the away block waits for a live or pipeline session. Pipeline voice tells them
+   (2026-12-16): the fixed sentence by text to speech, told when its audio begins, given up with its toast when no audio began within 5 s
+   (text to speech failed, or a barge-in cut it first), the away block first, and the owner's next words offered to the subject before
+   the Brain with the same read-back and go of 6.6.
 
 ### 6.8 Tests
 
