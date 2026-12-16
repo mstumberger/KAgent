@@ -6,10 +6,11 @@ each chip and two chips together, Recent, the keyboard, and the four places (the
 subagent profile form, the widget's sheet; the task form has no model field). Dark and light, 1200x820 and 340x460.
 Screenshots go to /tmp/kagent-v003-chooser-shots/. Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a
 build elsewhere, so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import Env, calls, model, report, setting_puts
 
-SHOTS = "/tmp/kagent-v003-chooser-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-chooser-shots"
 M = [
     model("anthropic", "Anthropic", "claude-opus-4-6", ["low", "medium", "high"], True, local=False, free=False, ctx=200000),
     model("anthropic", "Anthropic", "claude-haiku-4-5", local=False, free=False, ctx=200000),

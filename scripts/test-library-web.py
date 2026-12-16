@@ -5,11 +5,12 @@ size, search of the Hub, the model dialog with the card as plain text, the token
 with their refusals removed, registration with Ollama, llama-server on demand (installed or not) and the measured speed; dark and
 light. The mock and the page driver are picker_web_lib.py. Screenshots go to /tmp/kagent-library-shots/. Run from the repo root
 after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import Env, calls, configure, local, report
 from library_web_lib import CARDS, HASH, build, got, place, press
 
-SHOTS = "/tmp/kagent-library-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-library-shots"
 
 
 async def main():

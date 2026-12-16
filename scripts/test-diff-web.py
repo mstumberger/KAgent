@@ -3,6 +3,7 @@
 
 The mock and the page driver are picker_web_lib.py (its diff and tickets routes). Dark and light at 1200x820; screenshots go to
 /tmp/kagent-v003-diff-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report, ticket
@@ -188,7 +189,7 @@ async def error_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-diff", "/tmp/kagent-v003-diff-shots") as env:
+    async with Env("kagent-diff", tempfile.gettempdir() + "/kagent-v003-diff-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await view_checks(env, results, theme)

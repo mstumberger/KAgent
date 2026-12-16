@@ -5,12 +5,13 @@ dialog, the OpenCode card (the group "Not used by KAgent", a free model that is 
 The mock and the page driver are picker_web_lib.py; this suite adds `GET /api/providers` and the `PUT` of a provider to it (its `ROUTES`
 hook) so a check can say what the daemon holds. Every wait is an `until`. Screenshots go to /tmp/kagent-providers-shots/. Run from the
 repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, re, sys
 import picker_web_lib as lib
 import models_test_checks as mtc
 from picker_web_lib import Env, calls, dd_set, dd_values, report
 
-SHOTS = "/tmp/kagent-providers-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-providers-shots"
 HASH = "&view=settings&section=models"
 STATE = {"providers": [], "puts": [], "embedding": {}, "settings_puts": [], "tests": []}
 

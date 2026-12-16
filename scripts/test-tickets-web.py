@@ -5,6 +5,7 @@ desk's plan with Plan, Go, Ask for changes and Drop (factory.md section 5.9) in 
 The mock and the page driver are picker_web_lib.py (its tickets routes). Dark and light at 1200x820, and 700x500 for the narrow
 layout; screenshots go to /tmp/kagent-v003-tickets-shots/. Run from the repo root with KAGENT_DIST set to a build of web/
 (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import dd_set, dd_values, Env, calls, report, ticket
@@ -416,7 +417,7 @@ async def desk(env, results, theme, w, h):
 
 async def main():
     results = {}
-    async with Env("kagent-tickets", "/tmp/kagent-v003-tickets-shots") as env:
+    async with Env("kagent-tickets", tempfile.gettempdir() + "/kagent-v003-tickets-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await aligning(env, results, theme)

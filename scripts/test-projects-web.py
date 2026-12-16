@@ -4,6 +4,7 @@
 Added projects (also one with no session), Other folders, This machine, Archived; the row's marks, New session here, its menu
 (Tickets, Open in editor, Hide), "Show n more" and Hide with its PATCH. Dark and light at 1200x820. Screenshots go to
 /tmp/kagent-projects-shots/. Run from the repo root after `cargo build` and `npm run build` in web/."""
+import tempfile
 import asyncio, json, sys
 from datetime import datetime, timedelta, timezone
 import picker_web_lib as lib
@@ -37,7 +38,7 @@ group = lambda name: f"[...document.querySelectorAll('.sb-group')].find(g => g.q
 
 async def main():
     results = {}
-    async with Env("kagent-projects", "/tmp/kagent-projects-shots") as env:
+    async with Env("kagent-projects", tempfile.gettempdir() + "/kagent-projects-shots") as env:
         page = env.page
         init = {"id": None, "n": 0}
 

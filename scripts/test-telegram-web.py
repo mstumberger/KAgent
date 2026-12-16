@@ -5,6 +5,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds the `/api/te
 host is ever reached and no token is read. The window's event stream is its FAKE_WS: a check feeds the page a `telegramStatus` event
 (`window.__emit`). Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-telegram-shots/. Run from the repo root
 with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -128,7 +129,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-telegram", "/tmp/kagent-v003-telegram-shots") as env:
+    async with Env("kagent-telegram", tempfile.gettempdir() + "/kagent-v003-telegram-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)

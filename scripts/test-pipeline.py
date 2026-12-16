@@ -166,7 +166,8 @@ def chat_texts():
 
 
 async def main():
-    subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], cwd=ROOT, check=True)
+    if not os.environ.get("KAGENT_NO_BUILD"):  # the gate (scripts/gate.sh) built the daemon already
+        subprocess.run(["cargo", "build", "-q", "-p", "kagentd"], cwd=ROOT, check=True)
     listening = subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
     taken = [p for p in (DAEMON_PORT, CHAT_PORT, SPEECH_PORT) if f":{p} " in listening]
     if taken:

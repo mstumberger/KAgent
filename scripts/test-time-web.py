@@ -7,6 +7,7 @@ edited and saved with the version and with fields the page does not know, Plan t
 stale file shows the conflict); what Jira has (not connected, refused, an error, rows and total); the Month (per day, Jira hours, a click opens the day);
 empty, loading and error states; no request that could write to Jira; dark and light at 1200x820 and the page at 700x500 (no sideways scroll).
 Run from the repo root with KAGENT_DIST set to a build of web/ and KAGENT_TEST_PORT / KAGENT_TEST_CDP."""
+import tempfile
 import asyncio, json, sys, time
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -286,7 +287,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-time", "/tmp/kagent-v003-time-web-shots") as env:
+    async with Env("kagent-time", tempfile.gettempdir() + "/kagent-v003-time-web-shots") as env:
         for theme in ("dark", "light"):
             await day_checks(env, results, theme)
             await jira_checks(env, results, theme)

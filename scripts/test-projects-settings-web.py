@@ -5,6 +5,7 @@ Added and Available lists with counts, Add, Add a folder (refused and accepted),
 (a taken name is refused), Hide and Unhide, the provider-rule link, Sessions (open and archived, search, Open, Unarchive, Delete), the tickets
 link and the project's memory folder (the memory tree). Dark and light at 1200x820. Screenshots go to /tmp/kagent-projects-settings-shots/. Run from the repo root
 after `cargo build -p kagentd` and `npm run build` in web/ (KAGENT_DIST=<worktree>/web/dist)."""
+import tempfile
 import asyncio, json, re, sys
 import picker_web_lib as lib
 from picker_web_lib import ROUTES, Env, calls, opened, report
@@ -101,7 +102,7 @@ async def fill(page, sel, value):
 
 async def main():
     results = {}
-    async with Env("kagent-projects-settings", "/tmp/kagent-projects-settings-shots") as env:
+    async with Env("kagent-projects-settings", tempfile.gettempdir() + "/kagent-projects-settings-shots") as env:
         page = env.page
         ROUTES.append(projects_route)
         await env.size(1200, 820)

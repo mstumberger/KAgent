@@ -6,13 +6,14 @@ window's ready (section 10.8) and the main window's own bar (section 10.9).
 
 Dark and light; screenshots in /tmp/kagent-v003-shell-shots/test/. Run from the repo root with KAGENT_DIST set to a build of web/
 (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, os, sys
 import picker_web_lib as lib
 import shell_matrix_lib as M
 from picker_web_lib import Env, calls, opened, report
 
 DATA = M.data()
-SHOTS = "/tmp/kagent-v003-shell-shots/test"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-shell-shots/test"
 
 PATH = "location.pathname"
 NAV = "[...document.querySelectorAll('.sb-nav-item[aria-current=page] .sb-nav-label')].map(b => b.textContent.trim()).join()"
@@ -433,7 +434,7 @@ async def until_call(page, call, count=1, seconds=10):
 
 async def matrix(env, results):
     """The matrix of every page at every size, dark and light: any finding fails (shell.md section 3)."""
-    found = await M.run_matrix(env, "/tmp/kagent-v003-shell-shots/after")
+    found = await M.run_matrix(env, tempfile.gettempdir() + "/kagent-v003-shell-shots/after")
     bad = {k: v for k, v in found.items() if v}
     for (theme, page, size), fs in sorted(bad.items()):
         for f in fs[:3]:

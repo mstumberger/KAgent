@@ -1173,7 +1173,7 @@ again": the gate tries again up to 20 times). Output, in this form and no other:
 
 One line per step: `[gate]`, the name, `ok`, `FAIL`, `skip` or `left out`, the time, the counts. The full output is printed for the **first**
 failure only, then the gate stops (`--keep-going` runs the rest, still printing only the first failure's output); the leak sweep always runs
-last. The exit status is 0 when every step passed, 1 on any failure, 2 for a wrong call. The last line says what was left out and why.
+last, and its own report is printed when it fails even after another failure (it is short, and says what to remove). The exit status is 0 when every step passed, 1 on any failure, 2 for a wrong call. The last line says what was left out and why.
 
 ### 9.2 The steps, in order
 
@@ -1207,6 +1207,10 @@ or `ignore` attribute, `ts-ignore`, `ts-expect-error`, `ts-nocheck`, `eslint-dis
 
 The script's own patterns are written in pieces so the script does not contain the words it forbids.
 
+The base of "added" is `--base REF`, else `KAGENT_GATE_BASE`, else the merge base of `HEAD` with `origin/HEAD`, `origin/master`, `origin/main`,
+`master` or `main` (the first that exists); with none the step fails and says to pass `--base`. On a branch stacked on another feature that is
+not merged yet, name the branch below as the base, or the lines of the whole stack are counted.
+
 ### 9.4 Old findings: `scripts/gate-known.txt`
 
 A finding that cannot be fixed without risk is listed in `scripts/gate-known.txt`, one line `path<TAB>lint<TAB>reason`, checked in, with the
@@ -1233,17 +1237,19 @@ before a merge.
 ### 9.6 The suites
 
 They run **at most two at once**, each with its own ports (`KAGENT_TEST_PORT`, `KAGENT_TEST_CDP`, `KAGENT_TEST_DAEMON_PORT` derived from the
-gate's pid and the slot), its own temporary folder (the gate sets `TMPDIR`, and the suites write screenshots and profiles there, not to a fixed
-path), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
+gate's pid and the slot), its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
+path; the Rust tests keep the machine's `/tmp`, because some of them test the sandbox's own `/tmp`), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
 themselves (the gate did). A suite that fails when run beside another is named in the script's serial list, with the evidence in the log.
 Each suite has a time limit (15 minutes).
 
 ### 9.7 The leak sweep
 
-At its start the gate records: the entries of `/tmp` and of its own temporary folder, the listening ports, the worktrees and the untracked
-files of the repository. The last step lists, and fails on, any that were not there: files, listening ports, processes of the gate's own tree
-that are still alive, worktrees, untracked files. The gate removes its own temporary folder only after the sweep. A name another program made
-meanwhile in a shared `/tmp` can be named in `KAGENT_GATE_SWEEP_IGNORE` (a regular expression); the failure says so.
+At its start the gate records: the entries of `/tmp`, the listening ports, the worktrees and the untracked files of the repository. The last
+step lists, and fails on, any that were not there: files under `/tmp` and in the suites' own `TMPDIR`, listening ports, processes that carry
+the gate's marker (`KAGENT_GATE_ID` in their environment, so orphans a step left behind too) and are still alive, worktrees, untracked files. The gate removes its own temporary folder only after the sweep. Names that a browser or a runtime makes in `/tmp` on its own (`com.google.Chrome.*`, `org.chromium.*`, `node-compile-cache`; the owner's own
+browser makes them too) are never counted, and the gate sets `NODE_DISABLE_COMPILE_CACHE=1` for what it starts. A name another program made
+meanwhile in a shared `/tmp` (another checkout's suites writing their screenshots there) can be named in `KAGENT_GATE_SWEEP_IGNORE` (a regular
+expression); the failure says so.
 
 ### 9.8 Tests
 

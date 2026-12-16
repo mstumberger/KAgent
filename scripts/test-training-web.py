@@ -7,6 +7,7 @@ steps of a new run (the teacher with the terms line for a hosted one only, the b
 estimate and its refusals), Start, a run's page (live counts and reasons, the loss curve, Pause, Resume, Cancel, the before and after table, the offer, "Use this model
 for..."), and the first-use path "Try the pipeline". Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-training-web-shots/. Run from the repo
 root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
+import tempfile
 import asyncio, copy, json, re, sys, urllib.parse
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -356,7 +357,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-training", "/tmp/kagent-v003-training-web-shots") as env:
+    async with Env("kagent-training", tempfile.gettempdir() + "/kagent-v003-training-web-shots") as env:
         for theme in ("dark", "light"):
             await machine(env, results, theme)
             await runs_list(env, results, theme)

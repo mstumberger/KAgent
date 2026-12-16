@@ -6,6 +6,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds `GET /api/co
 hook). The window's event stream is its FAKE_WS, so a check feeds the page the events the daemon would send (`window.__emit`).
 Dark and light at 1200x820, and 700x500 for the settings page; screenshots go to /tmp/kagent-v003-coders-shots/. Run from the repo
 root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`). No real tool is started: everything is the mock's."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -316,7 +317,7 @@ async def board_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-coders", "/tmp/kagent-v003-coders-shots") as env:
+    async with Env("kagent-coders", tempfile.gettempdir() + "/kagent-v003-coders-shots") as env:
         for theme in ("dark", "light"):
             await settings_checks(env, results, theme)
             await profile_checks(env, results, theme)

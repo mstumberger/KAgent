@@ -6,6 +6,7 @@ pastes, drops and attaches generated pictures, removes one, sends, and reads the
 view; the line "Images are sent to ..." appears once per session and not for a provider on this machine. Dark and light
 at 1200x820 and 340x460; screenshots go to /tmp/kagent-s46-shots/. Run from the repo root after `npm run build` in web/
 (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, base64, json, struct, sys, zlib
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, configure, report, uploads
@@ -63,7 +64,7 @@ async def toasts(page):
 async def composer_checks(env, results, theme, label):
     page = env.page
     t = f"{label} {theme}"
-    open("/tmp/kagent-s46-green.png", "wb").write(GREEN)
+    open(tempfile.gettempdir() + "/kagent-s46-green.png", "wb").write(GREEN)
     await env.open(theme, messages={"s1": HISTORY}, images={"s1": {"im9": B64(RED)}}, vision="", **CFG)
     await page.until("!!document.querySelector('.msg-image')", "the message with its image")
     # --- an image of a stored message: at most 320 px, a click opens the full view
@@ -101,8 +102,8 @@ async def composer_checks(env, results, theme, label):
     results[f"{t}: the remove button takes that thumbnail away and keeps the other"] = names == ["shot.png", "other.png"] and await page.js("[...document.querySelectorAll('.pics-item')].map(i => i.dataset.name)") == ["other.png"]
     results[f"{t}: the remove button is named for its picture"] = await page.js("document.querySelector('.pics-remove').getAttribute('aria-label')") == "Remove other.png"
     # --- the attach button
-    results[f"{t}: the attach button has a name and a file input for PNG, JPEG and WebP"] = await page.js("(() => { const b = document.querySelector('.pics-btn'); const f = document.querySelector('input[type=file]'); return b.getAttribute('aria-label') === 'Attach an image' && f.accept === 'image/png,image/jpeg,image/webp' && f.multiple; })()")
-    await choose(page, "/tmp/kagent-s46-green.png")
+    results[f"{t}: the attach button has a name and a file input for PNG, JPEG and WebP"] = await page.js("(() => { const b = document.querySelector('.pics-btn[aria-label=\"Attach an image\"]'); const f = document.querySelector('input[type=file]'); return !!b && b.getAttribute('aria-label') === 'Attach an image' && f.accept === 'image/png,image/jpeg,image/webp' && f.multiple; })()")
+    await choose(page, tempfile.gettempdir() + "/kagent-s46-green.png")
     results[f"{t}: a file chosen with the attach button is added"] = await page.js(THUMBS) == 2
     # --- limits are checks in the composer too: the fifth, a type that is not an image type
     await paste(page, "c.png", RED)
@@ -195,7 +196,7 @@ async def documents_checks(env, results, theme, label):
     """A PDF on a message (ocr.md section 12.8): chips, the body sent, the folded cards of a stored message."""
     page = env.page
     t = f"{label} {theme}"
-    open("/tmp/kagent-s46-doc.pdf", "wb").write(PDF)
+    open(tempfile.gettempdir() + "/kagent-s46-doc.pdf", "wb").write(PDF)
     hist = [{"role": "user", "content": READ_BLOCK}, {"role": "assistant", "content": "The total is 1234 euro."}]
     await env.open(theme, messages={"s1": hist}, vision="", **CFG)
     await page.until("!!document.querySelector('.doc-card')", "the stored message with its documents")
@@ -209,7 +210,7 @@ async def documents_checks(env, results, theme, label):
     await env.open(theme, messages={"s1": []}, vision="", **CFG)
     await page.until("!!document.querySelector('.cmd textarea')", "the composer")
     results[f"{t}: Send is off with nothing to send, and no chips"] = await page.js("document.querySelector('.composer .primary').disabled && !document.querySelector('.docs-chip')")
-    await choose_pdf(page, "/tmp/kagent-s46-doc.pdf")
+    await choose_pdf(page, tempfile.gettempdir() + "/kagent-s46-doc.pdf")
     results[f"{t}: a chosen PDF is a chip with its name and size, uploaded to the session once"] = await page.js("[...document.querySelectorAll('.docs-chip')].map(c => [c.dataset.name, c.querySelector('.docs-size').textContent])") == [["kagent-s46-doc.pdf", "1 KB"]] and lib.DOCS == [["s1", "kagent-s46-doc.pdf", len(PDF)]]
     results[f"{t}: with only a PDF Send is on"] = await page.js("!document.querySelector('.composer .primary').disabled")
     handled = await paste(page, "pasted.pdf", PDF, "application/pdf")
@@ -230,7 +231,7 @@ async def documents_checks(env, results, theme, label):
 
 async def main():
     results = {}
-    async with Env("kagent-s46", "/tmp/kagent-s46-shots") as env:
+    async with Env("kagent-s46", tempfile.gettempdir() + "/kagent-s46-shots") as env:
         for w, h, label in ((1200, 820, "1200x820"), (340, 460, "340x460")):
             await env.size(w, h)
             for theme in ("dark", "light"):

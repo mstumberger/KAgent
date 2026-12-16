@@ -8,6 +8,7 @@ Resume, Forget), the page Settings -> Time tracker (the switch, the state and th
 after a confirmation) and Today (blocks, their activities, deleting one). Dark and light at 1200x820, the widget at 340x460, the page at 700x500;
 screenshots go to /tmp/kagent-v003-tracker-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and
 the two port variables."""
+import tempfile
 import asyncio, json, sys, time
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report, ticket
@@ -420,7 +421,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-tracker", "/tmp/kagent-v003-tracker-web-shots") as env:
+    async with Env("kagent-tracker", tempfile.gettempdir() + "/kagent-v003-tracker-web-shots") as env:
         for theme in ("dark", "light"):
             await chip_checks(env, results, theme)
             await page_checks(env, results, theme)

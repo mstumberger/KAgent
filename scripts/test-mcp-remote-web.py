@@ -4,11 +4,12 @@ masked header values and the tick, Test, Paste a config with its preview, the tw
 are unit-tested in Rust; here the page is: what it shows, what it sends, what it refuses before sending. Screenshots: /tmp/kagent-mcp-remote-shots/.
 The sign-in (section 9.11): the card's states, the confirmation with both origins, the tick, the client form, Sign out, Cancel, the add
 form's sign-in way. Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, re, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
-SHOTS = "/tmp/kagent-mcp-remote-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-mcp-remote-shots"
 MCP = {"enabled": True, "error": None, "servers": []}
 TOKEN = "Bearer s3cr3t-token"
 

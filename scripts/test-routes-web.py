@@ -7,10 +7,11 @@ state of each with its reason, move, remove, a key by name, add a model, delete,
 dialog (the rule in one sentence, a key sent once and never shown again, a refusal that says why, a credential a route names cannot be removed),
 and a known limit that is changed and left is saved in place. Dark and light, 1200x820 and 340x460. Screenshots go to
 /tmp/kagent-v003-routes-shots/. Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, sys, urllib.request
 from picker_web_lib import Env, PORT, calls, dd_set, model, report, setting_puts
 
-SHOTS = "/tmp/kagent-v003-routes-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-routes-shots"
 HASH_MODELS = "&view=settings&section=models"
 G, A = "gemini::models/gemini-3.8-flash", "anthropic::claude-haiku-4-5"
 M = [model("anthropic", "Anthropic", "claude-opus-4-6", ["low", "medium", "high"], True), model("anthropic", "Anthropic", "claude-haiku-4-5"), model("gemini", "Google Gemini", "models/gemini-3.8-flash", [], True)]

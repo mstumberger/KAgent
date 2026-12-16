@@ -6,6 +6,7 @@
 
 Prints the findings per page and size, and the table of docs/specs/shell.md section 8 (pages ordered by their findings). Run from the repo
 root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`). Exit code 1 when there is a finding."""
+import tempfile
 import argparse, asyncio, json, os, sys
 import picker_web_lib as lib
 import shell_matrix_lib as M
@@ -19,13 +20,13 @@ args = ap.parse_args()
 
 
 async def main():
-    root = f"/tmp/kagent-v003-shell-shots/{args.out}"
+    root = f"{tempfile.gettempdir()}/kagent-v003-shell-shots/{args.out}"
     os.makedirs(root, exist_ok=True)
     only = [p for p in args.pages.split(",") if p]
     pages = [p for p in M.PAGES if not only or p[0] in only]
     async with lib.Env("kagent-shell", root) as env:
         result = await M.run_matrix(env, root, tuple(args.themes.split(",")), pages, shots=not args.no_shots)
-    json.dump({"|".join(k): v for k, v in result.items()}, open(f"/tmp/kagent-v003-shell-{args.out}.json", "w"), indent=1)
+    json.dump({"|".join(k): v for k, v in result.items()}, open(f"{tempfile.gettempdir()}/kagent-v003-shell-{args.out}.json", "w"), indent=1)
     # One line per page: the sizes and kinds that have findings (a theme only when it differs).
     rows = {}
     for (theme, page, size), found in sorted(result.items()):

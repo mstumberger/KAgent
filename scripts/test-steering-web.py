@@ -5,6 +5,7 @@ under its transcript, in headless Chrome against the mocked API.
 The mock and the page driver are picker_web_lib.py (its worker detail and message routes); the window's event stream is its
 FAKE_WS, so a check feeds the page the events the daemon would send (`window.__emit`). Dark and light at 1200x820; screenshots go
 to /tmp/kagent-v003-steer-shots/. Run from the repo root with KAGENT_DIST set to a build of web/."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report, set_detail
@@ -50,8 +51,8 @@ async def see_checks(env, results, theme):
     await page.until("!!document.querySelector('.agent-row[data-child=c1] .agent-doing')", "the doing line")
     row = await page.js("(() => { const r = document.querySelector('.agent-row[data-child=c1] .agent-doing'); return [r.textContent, r.dataset.actionStatus, !!r.querySelector('.agent-files')]; })()")
     results[f"{t}: the Agents line of a running worker shows what it is doing and how many files it touched"] = row[0] == "Doing: edit /work/a.rs2 files" and row[1] == "running" and row[2]
-    other = await page.js("(() => { const r = document.querySelector('.agent-row[data-child=c2] .agent-doing'); return [r.textContent, !!r.querySelector('.agent-files')]; })()")
-    results[f"{t}: a worker that ended shows its last action and no file count when it touched none"] = other == ["Last: read /proc/meminfo", False]
+    # A worker that ended is not a line of the Agents section: it stays in the transcript's cards (AgentsSection.tsx, work-windows.md 5.2).
+    results[f"{t}: a worker that ended has no line in the Agents section"] = await page.js("document.querySelector('.agent-row[data-child=c2]') === null")
     await page.shot(f"agents-doing-{theme}")
     await child(page, "c1", "Disk usage", "explore", "running", lastAction={"tool": "shell", "summary": "run cargo test", "status": "running", "at": NOW}, files=FILES + [{"path": "/work/c.rs", "changed": False}])
     await page.until("document.querySelector('.agent-row[data-child=c1] .agent-doing').textContent.startsWith('Doing: run cargo test')", "the line follows the events")
@@ -157,7 +158,7 @@ async def tell_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-steer", "/tmp/kagent-v003-steer-shots") as env:
+    async with Env("kagent-steer", tempfile.gettempdir() + "/kagent-v003-steer-shots") as env:
         for theme in ("dark", "light"):
             await see_checks(env, results, theme)
             await tell_checks(env, results, theme)

@@ -7,6 +7,7 @@ not an error text; a ticket with no kind works as before and can be given one; a
 The rule of "ready" is a STAND-IN in the mock (picker_web_lib.mock_missing): the suite tests what the page does with the daemon's answer.
 Dark and light, 1200x820 and 360x740, the keyboard alone where it says so; screenshots go to /tmp/kagent-v003-interview-shots/.
 Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import dd_set, Env, calls, report, ticket
 
@@ -28,7 +29,7 @@ DESK = {t["key"]: {"key": t["key"], "kind": t.get("kind"), "phase": "waiting", "
                    "stale": False, "autoPlan": True, "canPlan": False, "canGo": False, "planBlocked": None, "build": "single", "teamWorkflow": "team-ticket"} for t in TICKETS}
 CFG["ticket_desk"] = DESK
 HASH = "&view=tickets"
-SHOTS = "/tmp/kagent-v003-interview-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-interview-shots"
 ROWS = "[...document.querySelectorAll('.tk-item')].map(r => r.dataset.key)"
 REASON = "document.querySelector('.tk-new-reason').textContent"
 NO_OVERFLOW = "(() => { const e = document.documentElement; const n = document.querySelector('.tk-new'); return e.scrollWidth <= e.clientWidth && (!n || n.scrollWidth <= n.clientWidth); })()"

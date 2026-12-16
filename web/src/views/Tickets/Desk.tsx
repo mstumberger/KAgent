@@ -104,7 +104,7 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
             {v.phase === "planned" && (
               <div className="tk-desk-build">
                 <span>Build</span>
-{v.security ? (
+                {v.security ? (
                   <span className="tk-desk-alone" title="A ticket marked security is built by Claude Code alone, on your click">Claude Code alone (security)</span>
                 ) : (
                   <Select
