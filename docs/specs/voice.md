@@ -490,12 +490,19 @@ the rule of pipeline voice (section 15.7), in `live/heard_last.rs`:
 - **Said.** A card of another origin or an outcome is said by the first audio of the model's turn after its frame. When the frame went
   out while a turn of the model was still open (its audio came, its `turnComplete` or `interrupted` not yet), the audio that follows may
   be that turn's tail: only the audio after that turn's end says it. Only then is an outcome told and made his subject.
-- **Answerable.** Once the turn that says it ended (`turnComplete`), or he cut into it (`interrupted`: he began to speak after its audio
-  began). Words that arrive before its audio lose it: he did not hear it over them (it may be a late transcript of words begun before),
+- **Answerable.** Once the turn that says it ended (`turnComplete`). A turn he cut into (`interrupted`) did not end: he spoke over the
+  question and did not hear it, so the question is lost like one never said (a card is said again, within the three times; an outcome
+  takes no words and is no longer his subject), and a "yes" he said over it answers nothing. Words that arrive before its audio lose it: he did not hear it over them (it may be a late transcript of words begun before),
   so a card is said again at a later pause and an outcome falls back to its `[SAY]` sentence and its toast as before (factory.md 6.4).
-  Words that arrive while it is being said (a late transcript) count for nothing. A turn that ends with no audio after the frame (the
+  Words that arrive while it is being said (a late transcript) count for nothing. Words within a second of the turn's end
+  (`heard_last::LATE_WORDS`) may still be a late transcript of words begun over it: they lose it the same way, unless the page reported
+  that it played all the audio it got to its end (`{"type": "playback", "state": "end", "chunk": n}`, `n` the count of audio messages
+  of the socket, web/src/voice/live.ts). `turnComplete` comes well before the audio has played to its end, so an ordinary quick "yes"
+  comes after that report and counts at the first try. A turn that ends with no audio after the frame (the
   model stayed silent), a reconnect before the question was open, or no audio within 5 s: not said, said again later. Only the card that is
-  open in this sense is offered to his words (`announce::announced`, read by `approve::pending`, so also by a `think` call).
+  open in this sense is offered to his words (`announce::announced`, read by `approve::pending`, so also by a `think` call). An outcome
+  is told by the first audio of the turn after its frame even when it lost its place as the question before that (his words, a newer
+  question): the model says it anyway, so `returns.rs` does not say its `[SAY]` sentence a second time; it is only not his subject.
 - **One utterance.** What a card heard of his words is one utterance: it starts again empty at every `turnComplete` and `interrupted`, so
   words of two utterances never add up. (A root card that heard other words is still spent then, priv-ops.md section 8.)
 - **The question said last.** A newer question (another card, an outcome, an alert, a spoken confirmation) ends the one before it, and
@@ -507,12 +514,16 @@ the rule of pipeline voice (section 15.7), in `live/heard_last.rs`:
 - **Unchanged.** The strong words, the "not" that makes a no, the 8-word limit, a click-only card, the network guard (a guard card is
   never answered by the transcript; the `armed` rule of network-guard.md 13.4) and the look question of vision.md section 3 are as before;
   the spoken confirmation of `confirm.rs` keeps its own first-utterance rules.
-- **Gaps.** A transcript that arrives later than the whole turn that says the question counts as his answer (no time on it to tell); one
-  that arrives after the model's reply to it is lost, and the card is said again. A turn the model starts by itself right after the
+- **Gaps.** A transcript of words begun over the question that arrives more than a second after the turn's end, or after the page's
+  report of the end of playback, still counts as his answer (no time on it to tell); one that arrives after the model's reply to it is
+  lost, and the card is said again. A page that does not report its playback (an older page, a lost message) only ever gets the second:
+  a quick "yes" within it is taken as late, and the card is said again (at most three times, then a click). A turn cut by something other
+  than his voice (a `clientContent` of the daemon) also loses the question, which is said again. A turn the model starts by itself right after the
   frame cannot be told from the turn that says it.
 - Tests: `heard_last.rs` (each rule), `announce/tests.rs` (three times), `scripts/test-live.py` (a yes before the card's audio, a yes to a
-  newer turn, words that add up, a transcript while the card is said answer nothing; an ordinary quick yes after its turn approves it at
-  the first try), `scripts/live_return.py` (a go after the tail of an earlier reply is no answer to the outcome, which is told only by the
+  newer turn, words that add up, a transcript while the card is said, a yes over a card he cut off, a yes within a second of the turn's
+  end with no report of the end of playback answer nothing; an ordinary quick yes after its turn and that report approves it at the
+  first try), `scripts/live_return.py` (a go after the tail of an earlier reply is no answer to the outcome, which is told only by the
   audio of its own turn).
 
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
