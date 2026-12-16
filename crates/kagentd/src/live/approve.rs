@@ -107,7 +107,7 @@ pub const ANSWER_WORDS: usize = 3;
 
 /// The approval cards of one live session, answered from the user's own speech.
 pub struct VoiceCards {
-    /// The user's speech since each waiting card appeared.
+    /// The user's speech of the utterance in progress, for each waiting card.
     heard: Mutex<HashMap<String, String>>,
     /// Cards the voice answered, oldest first, with when.
     answered: Mutex<Vec<(Card, Instant)>>,
@@ -123,15 +123,17 @@ impl VoiceCards {
         pending(st, session)
     }
 
-    /// An utterance ended: a root card that heard words which did not answer it is no longer answered by voice
-    /// (priv-ops.md section 8).
+    /// An utterance ended (the live model's turn ended, or he cut into it): a root card that heard words which did not answer it is no
+    /// longer answered by voice (priv-ops.md section 8). What each card heard is one utterance: it starts again empty, so words of two
+    /// utterances never add up to an answer ("what should I do" ... "it is raining" is no "do it").
     pub fn utterance_end(&self, st: &AppState, session: &str) {
-        let heard = self.heard.lock().unwrap();
+        let mut heard = self.heard.lock().unwrap();
         for p in self.pending(st, session).into_iter().filter(|p| p.root_action) {
             if heard.get(&p.request_id).is_some_and(|h| !h.trim().is_empty()) {
                 spend(&p.request_id);
             }
         }
+        heard.clear();
     }
 
     /// Offer the user's latest words to the waiting cards; the first one they answer is resolved.
@@ -208,7 +210,8 @@ pub fn action_of(request: &ApprovalRequest) -> &str {
 }
 
 /// The cards the owner's words may answer in a session: its own, and the one card of another origin that the session said last
-/// (`announce.rs`). A card of another origin that was not said is never offered the owner's words: not by "yes", not by "approve".
+/// (`announce.rs`), in live voice only once the turn that says it is over (`heard_last.rs`). A card of another origin that was not said
+/// is never offered the owner's words: not by "yes", not by "approve".
 /// A pipeline session answers the card it said itself (`pipeline/pause.rs`, with the rules of `card_voice.rs`): it is not offered here.
 pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
     let said = super::announce::announced(session).filter(|(_, engine)| *engine == super::card_voice::Engine::Live).map(|(id, _)| id);
