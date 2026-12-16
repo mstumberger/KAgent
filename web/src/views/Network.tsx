@@ -8,6 +8,9 @@ import ActSheet from "./network/ActSheet";
 import { Devices, Threats } from "./network/ActionCards";
 import { Blocks, BlockingCard, ListsCard } from "./network/BlockCards";
 import Connections from "./network/Connections";
+import DnsCard from "./network/DnsCard";
+import Lockdown from "./network/Lockdown";
+import { guard, type DnsSession, type LockStatus } from "./network/guardApi";
 import { Interfaces, Status, TopCard, routerState } from "./network/Cards";
 import type { Act } from "./network/actions";
 import { pollMs, read, type Block, type Device, type Lists, type Overview, type Rate, type Top } from "./network/api";
@@ -26,6 +29,8 @@ export default function Network() {
   const [lists, setLists] = useState<Lists | null>(null);
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [top, setTop] = useState<Top[] | null>(null);
+  const [lock, setLock] = useState<{ s: LockStatus; at: number } | null>(null);
+  const [dns, setDns] = useState<DnsSession | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [act, setAct] = useState<Act | null>(null);
@@ -54,7 +59,7 @@ export default function Network() {
       }
       // Without a router nothing else is asked: the cards say "not set up" (no request, no empty list that looks like "all clear").
       if (!configured) return;
-      const [ov, dv, bl, ls, al, tp] = await Promise.allSettled([read.overview(), read.devices(), read.blocks(), read.lists(), read.alerts(), read.top()]);
+      const [ov, dv, bl, ls, al, tp, lk, dn] = await Promise.allSettled([read.overview(), read.devices(), read.blocks(), read.lists(), read.alerts(), read.top(), guard.lockdown(), guard.dnsSession()]);
       if (!alive.current) return;
       if (ov.status === "fulfilled") {
         keep(setO)(ov.value);
@@ -65,6 +70,8 @@ export default function Network() {
       if (ls.status === "fulfilled") keep(setLists)(ls.value);
       if (al.status === "fulfilled") keep(setAlerts)(al.value);
       if (tp.status === "fulfilled") keep(setTop)(tp.value);
+      if (lk.status === "fulfilled") keep(setLock)({ s: lk.value, at: Date.now() });
+      if (dn.status === "fulfilled") keep(setDns)(dn.value);
       if (ov.status === "fulfilled" && ov.value.router.ok) {
         try {
           keep(setRates)(await read.rates());
@@ -115,7 +122,9 @@ export default function Network() {
       <Connections devices={devices ?? []} state={state} onAct={setAct} />
       <Interfaces rates={rates} state={state} error={ratesError} />
       <Blocks blocks={state === "unset" ? [] : blocks} devices={devices} state={state} reload={again} />
+      <Lockdown status={lock?.s ?? null} readAt={lock?.at ?? 0} state={state} onAct={setAct} reload={again} />
       <ListsCard lists={lists} state={state} onAct={setAct} />
+      <DnsCard session={dns} devices={devices ?? []} state={state} onAct={setAct} reload={again} />
       <TopCard top={top} />
       {act && (
         <ActSheet
