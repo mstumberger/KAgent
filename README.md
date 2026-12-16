@@ -117,6 +117,8 @@ What is not verified: parts of it were tested only against fakes. The Google Cal
 
 ## Documentation
 
+- [`docs/GUIDE.md`](docs/GUIDE.md): the user guide: what KAgent does and how to use it, by task.
+- [`docs/WHATS-NEW.md`](docs/WHATS-NEW.md): what is new, by area (KAgent answers "what is new" from it).
 - `docs/IMPLEMENTATION.md`: the stages, the rules, the decisions log and the owner actions.
 - `docs/specs/`: one spec per area (tools, API, config, the root helper, alerts, platform, voice, calendar, and more).
 - `docs/milestones/v0.0.2.md`: the current milestone.
