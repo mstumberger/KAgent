@@ -48,6 +48,8 @@ pub struct FakeAgent {
     pub desk: Desk,
     /// The runs (`BotRuns`).
     pub flows: Flows,
+    /// The sessions whose project's rule keeps them off Telegram.
+    pub withheld: Mutex<Vec<String>>,
 }
 
 /// The runs as the bot sees them: scripted, and changed as the engine would change them.
@@ -241,6 +243,10 @@ impl BotAgent for FakeAgent {
 
     fn pin_run_message(&self) -> bool {
         !self.no_pin.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    async fn withheld(&self, session: &str) -> bool {
+        self.withheld.lock().unwrap().iter().any(|s| s == session)
     }
 }
 

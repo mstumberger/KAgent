@@ -69,7 +69,16 @@ pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     fn voice_replies(&self) -> VoiceReplies;
     /// `telegram.pinRunMessage`: the live message of a run is pinned while it goes.
     fn pin_run_message(&self) -> bool;
+    /// Whether the session is a conversation of a project whose rule keeps it off Telegram (routes.md section 12.12.5).
+    async fn withheld(&self, _session: &str) -> bool {
+        false
+    }
 }
+
+/// What the chat gets instead of a card of a ruled conversation (routes.md section 12.12.5).
+pub const CARD_IN_WINDOW: &str = "A request waits for you in the window: a project's rule keeps it off Telegram.";
+/// What the chat gets instead of the answer of a ruled conversation.
+pub const ANSWER_IN_WINDOW: &str = "The answer is in the window: a project's rule keeps it off Telegram.";
 
 /// The agent of the daemon.
 pub struct DaemonAgent {
@@ -80,6 +89,13 @@ pub struct DaemonAgent {
     pub tickets: Arc<crate::tickets::Tickets>,
     pub runs: Arc<crate::runs::Runs>,
     pub speech: Arc<crate::speech::Speech>,
+}
+
+impl DaemonAgent {
+    /// Whether `project` has a rule that keeps its content off Telegram (routes.md section 12.12.5).
+    pub fn project_withheld(&self, project: Option<&str>) -> bool {
+        project.filter(|p| !p.trim().is_empty()).is_some_and(|p| self.agent.rule_of(p).is_some())
+    }
 }
 
 #[async_trait]
@@ -114,6 +130,10 @@ impl BotAgent for DaemonAgent {
         let last = messages.iter().rev().find(|m| m.role == Role::Assistant && !m.content.trim().is_empty()).map(|m| m.content.trim().to_string()).unwrap_or_default();
         let streamed = result.text.trim().to_string();
         let text = if streamed.is_empty() || last.is_empty() || !streamed.ends_with(&last) { streamed } else { last };
+        // A conversation of a ruled project answers in the window only (routes.md section 12.12.5).
+        if self.withheld(session).await {
+            return TurnEnd { status: result.status, error: result.error.map(|_| ANSWER_IN_WINDOW.to_string()), text: ANSWER_IN_WINDOW.into() };
+        }
         TurnEnd { status: result.status, error: result.error, text }
     }
 
@@ -153,6 +173,10 @@ impl BotAgent for DaemonAgent {
 
     fn voice_replies(&self) -> VoiceReplies {
         self.settings.read().unwrap().telegram_config().voice_replies
+    }
+
+    async fn withheld(&self, session: &str) -> bool {
+        self.agent.conversation_rule(session).await.is_some()
     }
 
     fn pin_run_message(&self) -> bool {

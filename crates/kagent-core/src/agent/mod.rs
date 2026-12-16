@@ -44,6 +44,7 @@ pub mod project;
 pub mod recalled;
 pub mod restore;
 pub mod project_rules;
+mod rule_doors;
 mod recording;
 pub mod results;
 mod root_calls;

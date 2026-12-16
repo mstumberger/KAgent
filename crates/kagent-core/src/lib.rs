@@ -7,6 +7,7 @@ pub mod atomic;
 pub mod audit;
 pub mod compact;
 pub mod content_rule;
+pub mod doors;
 pub mod context;
 pub mod footprint;
 pub mod gitsafe;

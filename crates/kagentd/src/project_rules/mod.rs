@@ -3,6 +3,7 @@
 //! subagent, a coder or a workflow worker starts).
 
 pub mod http;
+pub mod outside;
 pub mod view;
 
 use std::collections::BTreeMap;
