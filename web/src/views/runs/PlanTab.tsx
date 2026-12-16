@@ -12,6 +12,7 @@ import { ClassCell, ClassPicker } from "./Class";
 import { RuleCard } from "./Rule";
 import { TeamGate, WhoCell } from "./Team";
 import { TaskFindings, findingState } from "./Findings";
+import { TaskLadder, hasLadder } from "./Ladder";
 
 interface Props {
   run: Run;
@@ -280,9 +281,10 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
           </tbody>
         </table>
       )}
-      {run.tasks.filter((t) => t.rounds.some((r) => r.findings.length > 0 || r.axes)).map((t) => (
-        <section key={t.id} className="rn-task-more" data-task-more={t.id} aria-label={`Findings of ${t.id}`}>
+      {run.tasks.filter((t) => hasLadder(t) || t.rounds.some((r) => r.findings.length > 0 || r.axes)).map((t) => (
+        <section key={t.id} className="rn-task-more" data-task-more={t.id} aria-label={`What ${t.id} reached and its findings`}>
           <h4><span className="rn-id">{t.id}</span> {t.title}</h4>
+          <TaskLadder task={t} />
           <TaskFindings run={run} task={t} onChanged={onChanged} onError={onError} />
         </section>
       ))}

@@ -268,6 +268,28 @@ export interface Assigned {
   byClass: boolean;
 }
 
+export type Rung = "none" | "edited" | "checked" | "committed" | "joined" | "pushed" | "merged_by_owner";
+
+/** One command whose exit is known: a check KAgent ran, or a test command of the worker. `name` of a worker's command is its words. */
+export interface CheckFact {
+  name: string;
+  by: "kagent" | "worker";
+  passed: boolean;
+  exit?: number | null;
+  counts?: string | null;
+  round: number;
+}
+
+export interface Ladder {
+  rung: Rung;
+  edited: string[];
+  editedCount: number;
+  checks: CheckFact[];
+  commit?: string | null;
+  joined?: string | null;
+  waiting: boolean;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -302,6 +324,8 @@ export interface Task {
   classFixed?: boolean;
   /** What the task will get, computed by the daemon from the definition. */
   assigned?: Assigned | null;
+  /** What the task reached, from the engine's records (workflows.md section 27.7); computed by the daemon. */
+  ladder?: Ladder | null;
   /** The paths the task may change, relative to its folder (workflows.md section 25.6); absent: not limited. */
   mayChange?: string[] | null;
   /** What its worker may do: edit, test, commit (absent with a write-set: edit and test). */

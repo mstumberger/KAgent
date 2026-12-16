@@ -158,13 +158,15 @@ impl Engine {
             Answered::Kept(out, answers) => (out, answers),
             Answered::Missing(out, gone) => return self.unanswered(run, task, round, out.text, gone, cancel),
         };
+        // The worker's own test commands, from its tool log (section 27.7).
+        let ran = self.ran_in(task, &out.session).await;
         // The diff check before the round is accepted: a shell command can write too. Nothing is committed or checked then.
         let outside = self.outside(run, &task.id, head.as_deref()).await;
         if !outside.is_empty() {
             return self.refuse_round(run, task, round, out.text, outside, cancel);
         }
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
-        self.commit_round(run, task, round).await?;
+        let commit = self.commit_round(run, task, round).await?;
         // Which branches its work would not merge cleanly with: facts for the reviewer and the owner (workflows.md section 20).
         self.check_conflicts(&run.id, Some(task.id.clone()), Some(cancel)).await;
         // The project's checks, run by the engine itself, before any reviewer (workflows.md section 16).
@@ -179,7 +181,7 @@ impl Engine {
             t.after_limit = false;
             t.resume_line = None;
             super::findings::record_answers(t, &answers, round);
-            after_checks(t, Round { checks: checks.clone(), ..Round::new(round, out.text.clone()) }, limit);
+            after_checks(t, Round { checks: checks.clone(), commit: commit.clone(), ran: ran.clone(), ..Round::new(round, out.text.clone()) }, limit);
         });
         if !applied {
             return Err(Stop::Interrupted);

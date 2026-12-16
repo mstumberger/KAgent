@@ -21,6 +21,7 @@ mod compare_facts;
 mod conflict;
 mod findings;
 mod foreign;
+mod ladder;
 mod mailbox;
 mod park;
 mod rig;
@@ -87,7 +88,7 @@ async fn a_plan_is_approved_and_every_task_is_done_at_round_one() {
     // Four workers plus the planner, each a child of the run's session; T2 started after T1 was reviewed.
     assert_eq!(w.workers(&id).len(), 5);
     assert!(w.updates(&id) >= 8);
-    assert!(w.notices().iter().any(|n| n.contains("is done")), "the end is announced");
+    assert!(w.notices().iter().any(|n| n.contains("ended: 2 of 2 tasks done (reviewed or accepted)") && n.contains("Nothing was pushed or merged")), "the end is announced from the records: {:?}", w.notices());
     // The run is stored and the run's session is not in the list of conversations.
     assert!(w.dir.path().join(format!("runs/{id}/run.json")).is_file());
     let all = w.store.list().await.unwrap();

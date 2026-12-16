@@ -254,3 +254,15 @@
 .rn-task-more { margin: 10px 0; min-width: 0; }
 .rn-task-more h4 { margin: 0 0 4px; overflow-wrap: anywhere; }
 .rn-findings > summary { padding: 2px 0; }
+
+/* The ladder of a task (workflows.md section 27.9): each rung recorded, missing or not reached. */
+.rn-ladder { font-size: 12.5px; margin: 2px 0 6px; }
+.rn-ladder-waiting { color: var(--warn, var(--bad)); }
+.rn-rungs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.rn-rungs li { border: 1px solid var(--rim); border-radius: 6px; padding: 2px 6px; display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: baseline; min-width: 0; }
+.rn-rungs li[data-state="recorded"] { border-color: var(--signal); }
+.rn-rungs li[data-state="missing"] { border-style: dashed; border-color: var(--warn, var(--bad)); }
+.rn-rungs li[data-state="not reached"] { color: var(--dim); }
+.rn-rungs li[data-failed="yes"] .rn-rung-detail { color: var(--bad); }
+.rn-rung-name { font-weight: 600; }
+.rn-rung-state, .rn-rung-detail { color: var(--dim); overflow-wrap: anywhere; }

@@ -132,7 +132,11 @@ fn the_sentences_of_every_event_come_from_recorded_facts_and_hold_no_workers_tex
     let done = make::of_run(&t, &run(&t.key, RunState::Done, vec![task("t1", TaskState::Done, Some(Verdict::Pass), &["passed", "failed"]), task("t2", TaskState::Done, Some(Verdict::Changes), &[])])).unwrap();
     assert_eq!(done.event, Event::BuildDone);
     assert_eq!(done.sentences[1], "1 of 2 tasks were accepted by the reviewer; KAgent's checks: 1 of 2 passed.");
-    assert_eq!(done.sentences[2], "Read the diff and merge it yourself.");
+    assert_eq!(done.sentences[2], "Nothing was pushed or merged: read the diff and merge it yourself.");
+    // The done sentence says what the tasks reached from the records, no word above it (workflows.md section 27.8).
+    assert!(done.sentences[0].ends_with("ended in run run_ab12: 2 of 2 tasks done: 2 with nothing edited."), "{}", done.sentences[0]);
+    let bare = make::of_run(&t, &run(&t.key, RunState::Done, vec![task("t1", TaskState::Done, Some(Verdict::Pass), &[])])).unwrap();
+    assert_eq!(bare.sentences[1], "1 of 1 tasks were accepted by the reviewer; KAgent ran no checks: tests not run.");
     let failed = make::of_run(&t, &run(&t.key, RunState::Stopped, vec![task("t1", TaskState::Done, None, &[]), task("t2", TaskState::Stopped, None, &[])])).unwrap();
     assert_eq!((failed.event, failed.sentences[1].as_str()), (Event::BuildFailed, "1 of 2 tasks were done; nothing was merged."));
     let mut asking = run(&t.key, RunState::Working, vec![task("t1", TaskState::Implementing, None, &[])]);

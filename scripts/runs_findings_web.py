@@ -1,4 +1,5 @@
-"""Findings with their answers on the runs board (workflows.md section 27.9), a part of test-runs-web.py: each finding with its id, where, what,
+"""Findings with their answers and the ladder on the runs board (workflows.md section 27.9), a part of test-runs-web.py: the ladder of each
+task (recorded, missing, not reached; a waiting worker is not finished); each finding with its id, where, what,
 the implementer's answer and its state; a declined one shows as resolved with the reason and has Reopen (it posts); a repeat held without
 evidence says so; the reviewer's three axes; the decision card lists the open and the declined findings. Worker words are text. Dark,
 light, 1200 and 360 px."""
@@ -50,7 +51,9 @@ def run(id, title, state, tasks, **kw):
     return r
 
 
-FIND = run("run_ffff1", "Fix the client", "working", [task("T1", "The client", "needs_owner", ROUNDS)])
+LADDER1 = {"rung": "committed", "edited": ["src/client.rs", "src/cache.rs"], "editedCount": 2, "checks": [], "commit": "abcdef1234567890abcdef1234567890abcdef12", "joined": None, "waiting": False}
+LADDER2 = {"rung": "checked", "edited": ["src/retry.rs"], "editedCount": 1, "checks": [{"name": f"cargo test {HOSTILE}", "by": "worker", "passed": False, "counts": "3 passed, 1 failed", "round": 1}], "waiting": True}
+FIND = run("run_ffff1", "Fix the client", "working", [task("T1", "The client", "needs_owner", ROUNDS, ladder=LADDER1), task("T2", "The retry", "implementing", [], round=1, ladder=LADDER2)])
 
 
 def install():
@@ -102,8 +105,14 @@ async def findings_checks(env, results, theme, cfg):
         results[f"{t}: only the declined finding has Reopen"] = reopen == ["Reopen f2 of T1"]
         card = await page.js("[...document.querySelectorAll('.rn-decision li')].map(l => l.dataset.state + '|' + l.textContent.slice(0, 40))")
         results[f"{t}: the decision card lists the declined finding with its reason and the open one"] = len(card) == 2 and card[0].startswith("declined (resolved)|f2 must: rename the cache") and card[1].startswith("open|f5 must")
+        rungs = await page.js("[...document.querySelectorAll('[data-ladder=T1] [data-rung-item]')].map(r => r.dataset.rungItem + ':' + r.dataset.state)")
+        results[f"{t}: the ladder says each rung from the records: committed, not checked, nothing pushed"] = rungs == ["edited:recorded", "checked:missing", "committed:recorded", "joined:not reached", "pushed:not reached", "merged_by_owner:not reached"]
+        results[f"{t}: a missing check says tests not run, and the commit is named"] = "tests not run" in await page.js("document.querySelector('[data-ladder=T1] [data-rung-item=checked]').textContent") and "abcdef1" in await page.js("document.querySelector('[data-ladder=T1] [data-rung-item=committed]').textContent")
+        results[f"{t}: a worker that ended without its return is waiting, not finished"] = await page.js("!!document.querySelector('[data-waiting=T2]') && !document.querySelector('[data-waiting=T1]')")
+        failed = await page.js("document.querySelector('[data-ladder=T2] [data-rung-item=checked]').textContent")
+        results[f"{t}: a failed test command of the worker is shown as failed, its words as text"] = "failed (3 passed, 1 failed), the worker's" in failed and HOSTILE in failed and await page.js("document.querySelector('[data-ladder=T2] [data-rung-item=checked]').dataset.failed === 'yes' && !document.querySelector('.rn-ladder img')")
         results[f"{t}: the findings fit the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
-        await page.js("document.querySelector('[data-findings=T1]').scrollIntoView()")
+        await page.js("document.querySelector('[data-task-more=T1]').scrollIntoView()")
         await page.shot(f"findings-{w}-{theme}")
         if w == 1200:
             await page.js("document.querySelector('button[aria-label=\"Reopen f2 of T1\"]').click()")
