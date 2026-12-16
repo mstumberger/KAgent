@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use kagent_core::audit::AuditKind;
 use kagent_core::journal::{Change, ChangeJournal, ChangeStatus};
+use kagent_core::tool::UndoOutcome;
 
 use super::registry::BlockRow;
 use super::targets::Prefix;
@@ -307,18 +308,18 @@ impl Net {
     /// `undo_change` of one record: only the registry row the record names, and only while that row has not ended (a newer entry of
     /// the same address is another record's). A lockdown is ended only from the owner's own window, and its Undo ends both halves
     /// (the record names the other half's row), or says which half is still on (section 22.5). A refusal touches nothing.
-    async fn undo_record(&self, undo: &Value, owner: bool) -> (bool, String) {
+    async fn undo_record(&self, undo: &Value, owner: bool) -> UndoOutcome {
         let step = undo.get("step").and_then(Value::as_str);
         let Some(named) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
-            return (false, "this record has no network guard undo".into());
+            return UndoOutcome::Refused("this record has no network guard undo".into());
         };
         if named.step == LOCKDOWN.step && !owner {
-            return (false, "refused: only the owner ends a lockdown, with End now on the Lockdown card or Undo in the Changes list of his own window; a model's call never does. Nothing was removed".into());
+            return UndoOutcome::Refused("refused: only the owner ends a lockdown, with End now on the Lockdown card or Undo in the Changes list of his own window; a model's call never does. Nothing was removed".into());
         }
         let Some(block_id) = undo.get("blockId").and_then(Value::as_str) else {
-            return (false, "refused: this record names no registry row, so it cannot say which entry it made; nothing was removed".into());
+            return UndoOutcome::Refused("refused: this record names no registry row, so it cannot say which entry it made; nothing was removed".into());
         };
-        let ended = || (false, format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", named.noun));
+        let ended = || UndoOutcome::Refused(format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", named.noun));
         let who = Who { by: "undo", session_id: String::new(), call_id: String::new() };
         let row = |id: &str| self.guard.registry.as_ref().and_then(|r| r.row(id)).and_then(|row| kind_of(&row.list, &row.target).filter(|k| k.step == named.step).map(|k| (row, k)));
         if named.step == LOCKDOWN.step {
@@ -328,16 +329,16 @@ impl Net {
                 return ended();
             }
             return match super::lockdown::end_rows(self, rows, &who).await {
-                Ok(d) if d.ok => (true, d.text),
-                Ok(d) => (false, d.text),
-                Err(e) => (false, format!("refused: {e}")),
+                Ok(d) if d.ok => UndoOutcome::Done(d.text),
+                Ok(d) => UndoOutcome::Failed(d.text),
+                Err(e) => UndoOutcome::Refused(format!("refused: {e}")),
             };
         }
         let Some((row, kind)) = row(block_id) else { return ended() };
         match remove(self, kind, &row.target, false, Some((&row.router_id, &row.id)), &who).await {
-            Ok(d) if d.ok && d.removed > 0 => (true, d.text),
-            Ok(d) => (false, d.text),
-            Err(e) => (false, format!("refused: {e}")),
+            Ok(d) if d.ok && d.removed > 0 => UndoOutcome::Done(d.text),
+            Ok(d) => UndoOutcome::Failed(d.text),
+            Err(e) => UndoOutcome::Refused(format!("refused: {e}")),
         }
     }
 }
@@ -351,10 +352,11 @@ impl kagent_core::tool::UndoHandler for Net {
 
     /// Without a caller: never the owner's window.
     async fn undo(&self, undo: &Value) -> (bool, String) {
-        self.undo_record(undo, false).await
+        let o = self.undo_record(undo, false).await;
+        (o.ok(), o.detail().to_string())
     }
 
-    async fn undo_from(&self, undo: &Value, ctx: &kagent_core::tool::ToolContext) -> (bool, String) {
+    async fn undo_from(&self, undo: &Value, ctx: &kagent_core::tool::ToolContext) -> UndoOutcome {
         self.undo_record(undo, owner_window(&ctx.session_id, &ctx.call_id)).await
     }
 }

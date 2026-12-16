@@ -93,7 +93,8 @@ async fn end_now_and_the_owners_undo_end_both_halves_or_say_which_is_still_on() 
     let journal = r.net.guard.journal().unwrap();
     let records: Vec<Value> = journal.list(50).into_iter().filter(|c| c.tool == "network_lockdown").filter_map(|c| c.undo).collect();
     let v4 = records.iter().find(|u| u["address"] == "0.0.0.0/0").unwrap().clone();
-    let (ok, text) = r.net.undo_from(&v4, &owner()).await;
+    let o = r.net.undo_from(&v4, &owner()).await;
+    let (ok, text) = (o.ok(), o.detail().to_string());
     assert!(ok, "{text}");
     assert_eq!(counts(&r), (0, 0), "{text}");
     // The Undo of the IPv6 record while the IPv4 delete fails: it says IPv4 is still on (a new rig: the caps allow five a minute).
@@ -104,7 +105,8 @@ async fn end_now_and_the_owners_undo_end_both_halves_or_say_which_is_still_on() 
     let records: Vec<Value> = journal.list(50).into_iter().filter(|c| c.tool == "network_lockdown").filter_map(|c| c.undo).collect();
     let v6 = records.iter().find(|u| u["address"] == "::/0").unwrap().clone();
     r.fake.state.lock().unwrap().fail_delete = true;
-    let (ok, text) = r.net.undo_from(&v6, &owner()).await;
+    let o = r.net.undo_from(&v6, &owner()).await;
+    let (ok, text) = (o.ok(), o.detail().to_string());
     assert!(!ok && text.contains("STILL ON") && text.contains("IPv4"), "{text}");
     assert_eq!(counts(&r), (1, 0));
 }
