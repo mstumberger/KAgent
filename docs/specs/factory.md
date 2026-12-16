@@ -1150,14 +1150,14 @@ Files: `crates/kagentd/src/self_queue/`, `crates/kagentd/src/tickets/desk/` (go,
 `crates/kagentd/src/tasks/` (kind `self`), `crates/kagent-core/src/workflow/` (`self_branch`), `web/src/settings/coders/SelfQueueCard.tsx`,
 `web/src/views/Tickets/Desk.tsx`.
 
-## 9. Part 6: one gate for the repository, and the engine runs it
+## 11. Part 6: one gate for the repository, and the engine runs it
 
 Why: "which commands do I run?" drifted between a brief, an agent and the reviewer, and a failing check was sometimes made to pass by
 silencing it. One command, `scripts/gate.sh`, runs every check of the repository in a fixed order and is what AGENTS.md names as the way to
-check a change. A build of the desk is `in_review` only when it passed (9.5). Source of the practice: `plans/opensoftwarefactory-practices.md`
+check a change. A build of the desk is `in_review` only when it passed (11.5). Source of the practice: `plans/opensoftwarefactory-practices.md`
 section 3, items 1 to 3.
 
-### 9.1 The command
+### 11.1 The command
 
 `scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list]`. It works on any clone: it
 finds the repository from its own path, names no folder of a machine and no owner. The caller may set `KAGENT_GATE_WRAP`, a command that every
@@ -1175,28 +1175,28 @@ One line per step: `[gate]`, the name, `ok`, `FAIL`, `skip` or `left out`, the t
 failure only, then the gate stops (`--keep-going` runs the rest, still printing only the first failure's output); the leak sweep always runs
 last, and its own report is printed when it fails even after another failure (it is short, and says what to remove). The exit status is 0 when every step passed, 1 on any failure, 2 for a wrong call. The last line says what was left out and why.
 
-### 9.2 The steps, in order
+### 11.2 The steps, in order
 
 | Step | What | Counts on its line |
 |---|---|---|
 | `hygiene` | `git diff --check` against the base; no em dash in an added line (any file) | files looked at |
-| `silenced` | no silenced check in an added line of code (9.3) | files looked at |
+| `silenced` | no silenced check in an added line of code (11.3) | files looked at |
 | `format` | **left out**: the repository's style is long lines that `rustfmt` cannot keep (every configuration tried, `max_width` up to 1000 and `use_small_heuristics = "Max"`, still rewrites more than a thousand places); the line says so | |
-| `clippy` | `cargo clippy --workspace --all-targets` with every finding an error: the findings of all crates are listed once (`--cap-lints warn`, because a crate that fails to lint hides the ones behind it) and compared with `scripts/gate-known.txt` (9.4) | findings, known |
+| `clippy` | `cargo clippy --workspace --all-targets` with every finding an error: the findings of all crates are listed once (`--cap-lints warn`, because a crate that fails to lint hides the ones behind it) and compared with `scripts/gate-known.txt` (11.4) | findings, known |
 | `tests` | `cargo test --workspace --no-fail-fast` | tests passed |
 | `web-types` | `tsc -b` in `web/` | |
 | `web-build` | `vite build` (a fresh `web/dist`) | |
 | `daemon` | `cargo build -p kagentd`, the debug daemon the suites start | |
-| `suites` | every `scripts/test-*-web.py` and the voice suites `test-live.py` and `test-pipeline.py`, against that build and that daemon (9.6) | suites, checks |
+| `suites` | every `scripts/test-*-web.py` and the voice suites `test-live.py` and `test-pipeline.py`, against that build and that daemon (11.6) | suites, checks |
 | `release` | `cargo build --release --workspace` (test builds hide release-only errors) | |
-| `sweep` | the leak sweep (9.7) | |
+| `sweep` | the leak sweep (11.7) | |
 
-The commands are fixed in the script. For the script's own test (9.8) `KAGENT_GATE_CMD_<STEP>` replaces the command of a step with a
+The commands are fixed in the script. For the script's own test (11.8) `KAGENT_GATE_CMD_<STEP>` replaces the command of a step with a
 stand-in; it is read from the gate's own environment, which a check's scrubbed environment never carries (`workflows.md` section 16.4).
 A step that cannot run here (no `cargo`, no `node` or `pnpm`, no `google-chrome`, no `python3`, no `ss`) **fails** with the reason and what to
 pass to leave it out; only `--without suites,release,...` (or a step's name) leaves it out, and the last line then says so.
 
-### 9.3 Silenced checks
+### 11.3 Silenced checks
 
 A **silenced check** in an added line (lines added against the base, committed or not, new files included) fails the gate: a Rust `allow`
 or `ignore` attribute, `ts-ignore`, `ts-expect-error`, `ts-nocheck`, `eslint-disable`, `oxlint-disable`, `.skip(`, `xit(`, `xdescribe(`,
@@ -1211,13 +1211,13 @@ The base of "added" is `--base REF`, else `KAGENT_GATE_BASE`, else the merge bas
 `master` or `main` (the first that exists); with none the step fails and says to pass `--base`. On a branch stacked on another feature that is
 not merged yet, name the branch below as the base, or the lines of the whole stack are counted.
 
-### 9.4 Old findings: `scripts/gate-known.txt`
+### 11.4 Old findings: `scripts/gate-known.txt`
 
 A finding that cannot be fixed without risk is listed in `scripts/gate-known.txt`, one line `path<TAB>lint<TAB>reason`, checked in, with the
 reason. The gate fails on a finding that is not in the file and on an entry that no longer occurs ("remove it": a fixed finding must leave the
 file). A line has no line number, so a finding that moves stays known; two findings of one lint in one file are two lines.
 
-### 9.5 The engine runs it (`workflows.md` section 16.9)
+### 11.5 The engine runs it (`workflows.md` section 16.9)
 
 A definition's `checks` can name the gate: a check called `gate` whose command is `scripts/gate.sh --fast` (the shipped `implement-review-ticket`
 and `team-ticket` do). Approval, running and the fail-closed rules are those of section 16. On top of them:
@@ -1234,7 +1234,7 @@ and `team-ticket` do). Approval, running and the fail-closed rules are those of 
 file, a library it imports, or a name of the changed `web/src` path found in the suite). The owner and the reviewer run the whole gate
 before a merge.
 
-### 9.6 The suites
+### 11.6 The suites
 
 They run **at most two at once**, each with its own ports (`KAGENT_TEST_PORT`, `KAGENT_TEST_CDP`, `KAGENT_TEST_DAEMON_PORT` derived from the
 gate's pid and the slot), its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
@@ -1243,7 +1243,7 @@ themselves (the gate did). A suite that fails when run beside another is named i
 `test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed).
 Each suite has a time limit (15 minutes).
 
-### 9.7 The leak sweep
+### 11.7 The leak sweep
 
 At its start the gate records: the entries of `/tmp`, the listening ports, the worktrees and the untracked files of the repository. The last
 step lists, and fails on, any that were not there: files under `/tmp` and in the suites' own `TMPDIR`, listening ports, processes that carry
@@ -1252,7 +1252,7 @@ browser makes them too) are never counted, and the gate sets `NODE_DISABLE_COMPI
 meanwhile in a shared `/tmp` (another checkout's suites writing their screenshots there) can be named in `KAGENT_GATE_SWEEP_IGNORE` (a regular
 expression); the failure says so.
 
-### 9.8 Tests
+### 11.8 Tests
 
 `scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a leftover file under `/tmp` - each

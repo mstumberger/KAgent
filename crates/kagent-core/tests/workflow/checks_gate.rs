@@ -1,4 +1,4 @@
-//! The gate as a check (workflows.md section 16.9, factory.md section 9.5): a check named `gate` runs the project's `scripts/gate.sh`;
+//! The gate as a check (workflows.md section 16.9, factory.md section 11.5): a check named `gate` runs the project's `scripts/gate.sh`;
 //! a project without it has no gate; the gate's line per step is recorded as facts; the verdict of a run follows the last round.
 
 use kagent_core::workflow::checks::gate::{self, Verdict};

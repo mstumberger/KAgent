@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate: ONE command that runs every check of the repository in a fixed order (docs/specs/factory.md section 9).
+# The gate: ONE command that runs every check of the repository in a fixed order (docs/specs/factory.md section 11).
 #
 #   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list]
 #

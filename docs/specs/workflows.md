@@ -937,7 +937,7 @@ does not; results in the reviewer's brief (fenced), the attempt, the report and 
 validator and emitter round trip; the protected file; no surface of the agent approves (the `settings` tool, the workflow tools, the agent API,
 MCP). Web: the form's checks, the approval card, the results, the approvals list with Revoke, dark, light and 700 px.
 
-### 16.9 The gate (factory flow part 6, `factory.md` section 9)
+### 16.9 The gate (factory flow part 6, `factory.md` section 11)
 
 A check named `gate` is the repository's own `scripts/gate.sh` (the shipped build workflows run `scripts/gate.sh --fast`). It is an ordinary
 check (16.2 to 16.6: approved once per project, run by `SandboxRunner`, fail closed) with these additions:

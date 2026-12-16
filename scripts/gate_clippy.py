@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The clippy step of scripts/gate.sh (docs/specs/factory.md section 9.4): the findings of `cargo clippy --message-format=json`, compared
+"""The clippy step of scripts/gate.sh (docs/specs/factory.md section 11.4): the findings of `cargo clippy --message-format=json`, compared
 with scripts/gate-known.txt. Usage: gate_clippy.py <cargo json> <known file> <cargo exit status>
 
 A finding is one line `path<TAB>lint`; the known file has `path<TAB>lint<TAB>reason`, one line per finding (two of one lint in one file are

@@ -15,7 +15,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
    the files under `Read:`. Nothing else. Do not explore ZCode or ReelGen beyond the
    exact references given.
 4. Run the stage's `Check:` and the scenarios for it in `docs/specs/scenarios.md`.
-   **The way to check a change is `scripts/gate.sh`** (`docs/specs/factory.md` section 9): one command, a fixed order (hygiene and
+   **The way to check a change is `scripts/gate.sh`** (`docs/specs/factory.md` section 11): one command, a fixed order (hygiene and
    silenced-check scan of the added lines, clippy, workspace tests, `tsc -b`, the web build, every UI and voice suite, the release build, the
    leak sweep), one line per step and the whole output of the first failure only. `--fast` is for a round of work (no release build, only
    the suites your change touches); the whole gate runs before a pull request. A brief says "the gate passes", not a list of commands.

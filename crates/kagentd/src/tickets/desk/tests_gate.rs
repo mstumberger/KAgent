@@ -1,4 +1,4 @@
-//! The gate in the desk's build (factory.md section 9.5, workflows.md section 16.9): a project with `scripts/gate.sh` has its command
+//! The gate in the desk's build (factory.md section 11.5, workflows.md section 16.9): a project with `scripts/gate.sh` has its command
 //! approved once and the ticket is `in_review` when the build is done and the gate passed (the note says so); until it is approved the
 //! ticket is not in review; a gate that did not pass keeps a finished run out of review; a project without one says "no gate".
 

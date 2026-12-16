@@ -5880,7 +5880,7 @@ Three items, one commit each (the first two with their spec first).
   machine; Claude Code's real limit messages for the reserve; `plan_todo` said to a real live model; the model of a security build is the
   profile's (not the "stronger model" of the plan's decision 3).
 
-### The factory flow, part 6: one gate for the repository, and the engine runs it (2026-12-16; `specs/factory.md` section 9, `workflows.md` section 16.9)
+### The factory flow, part 6: one gate for the repository, and the engine runs it (2026-12-16; `specs/factory.md` section 11, `workflows.md` section 16.9)
 
 - `scripts/gate.sh`: one command, fixed order (`hygiene`, `silenced`, `format` left out, `clippy`, `tests`, `web-types`, `web-build`, `daemon`, `suites`,
   `release`, `sweep`), one line per step (name, result, time, counts), the whole output of the first failure only, status 1 on any failure, a last line

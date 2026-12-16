@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The suites step of scripts/gate.sh (docs/specs/factory.md section 9.6): every UI and voice suite, at most two at once, each with ports of
+"""The suites step of scripts/gate.sh (docs/specs/factory.md section 11.6): every UI and voice suite, at most two at once, each with ports of
 its own, against the fresh web/dist and the debug daemon the gate built.
 
 Usage: gate_suites.py --root DIR --work DIR [--jobs 2] [--timeout 900] [--changed FILE] [--serial a.py,b.py]

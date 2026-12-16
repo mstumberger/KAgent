@@ -2063,7 +2063,7 @@ folders, never the owner's sessions, service or folders; `scripts/test-self-queu
 The owner's (nothing of it was run by the builder): turn the self queue on for a weekend with a few accepted self tickets, read the one
 message and each plan, and build one with Go; read `self/<key>-<slug>` with `git log` before merging it yourself.
 
-## S-factory-6 One gate for the repository, and the engine runs it (factory.md section 9, workflows.md section 16.9)
+## S-factory-6 One gate for the repository, and the engine runs it (factory.md section 11, workflows.md section 16.9)
 
 Automated (`scripts/test-gate.sh`, seconds: a temporary repository with a copy of the gate and stand-in commands, no cargo, no browser;
 `kagent-core` `tests/workflow/checks_gate.rs`; `kagentd` `tickets/desk/tests_gate.rs`; `scripts/test-runs-web.py` for the page):
