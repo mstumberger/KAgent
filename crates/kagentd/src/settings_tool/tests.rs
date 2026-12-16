@@ -247,6 +247,18 @@ async fn the_desks_switch_and_cap_are_the_owners() {
     assert_eq!(h.settings().desk_config().plans_per_day, 10);
 }
 
+/// factory.md section 9.6: whether the session review sends sessions to Claude Code, and how many a day, is the owner's.
+#[tokio::test]
+async fn the_reviews_switch_and_cap_are_the_owners() {
+    let h = host();
+    let t = tool(&h);
+    for (key, value) in [("review.enabled", json!(true)), ("review.sessionsPerDay", json!(100)), ("review", json!({"sessionsPerDay": 100}))] {
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
+    }
+    assert_eq!(h.settings().review_config().sessions_per_day, 10);
+}
+
 #[tokio::test]
 async fn what_lets_a_frame_leave_the_machine_is_changed_on_the_screen_only() {
     let h = host();

@@ -365,6 +365,7 @@ impl Settings {
         self.section::<crate::subagents::SubagentsSection>("subagents")?.validate()?;
         self.section::<crate::coders::CodersSection>("coders")?.validate()?;
         self.section::<crate::tickets::desk::settings::DeskSection>("desk")?.validate()?;
+        self.section::<crate::review::settings::ReviewSection>("review")?.validate()?;
         self.section::<crate::hooks::config::HooksSection>("hooks")?.validate()?;
         self.section::<crate::runs::WorkflowsSection>("workflows")?.validate()?;
         self.section::<crate::capture::settings::ExtensionSection>("extension")?.validate()?;
