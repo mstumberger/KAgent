@@ -6349,3 +6349,11 @@ Security work: a second agent, on its own provider, reads this machine.
 - **Must stay absent**: a name a check or its script gives that does not exist is recorded as `absent`; created in the task, the approval does not hold.
 - **The gate** sets `KAGENT_IT_SANDBOX=1` when `bwrap` works, else leaves the sandbox tests out with the reason.
 - **Not verified**: `--disable-userns` and the read-only command files with the real coding agents (a tool whose own sandbox needs user namespaces cannot start it); name resolution of a coder through the empty `/run` on other distributions.
+
+### The second review of the worker sandbox (2026-12-16; `v003/285-worker-sandbox`; `workflows.md` sections 29.9, 29.10, 29.12, 23.9; security work)
+
+- **One hardened way into a worker's tree**: `kagent_core::gitsafe` (the gitdir check, hooks, fsmonitor, external diff, text conversion and submodules off, `--ignore-submodules=all` on `diff` and `status` because a worker's `.gitmodules` with `ignore = none` beats the configuration flag, git's variables removed). The engine, the reviewer's diff, the diff view and the self queue's bar go through it; `gitsafe::STARTERS` lists the other files that start git (skill sources, the tracker's `git log`), and a test walks the sources.
+- **The gitdir check** takes the shared folder from `checks::git_layout(project).common` (a project that is itself a linked worktree) and resolves a relative `gitdir` from the git folder (`worktree.useRelativePaths`).
+- **Build outputs**: names `git check-ignore` matches are no files that must stay absent; absent names are counted apart from the 16 files.
+- **Said plainly**: a sandboxed worker reads the owner's memory and skills, with the network that can leave the PC, and its report reaches the agent outside the box (spec 29.12 and the card). A sandboxed check that failed writing `~/.cargo` or `~/.npm` gets a hint on the run's page with the grant that helps.
+- **Not verified**: the hint's advice with a real cargo and npm build in the sandbox (the page is tested with recorded-looking output written from the tools' messages, not recorded).
