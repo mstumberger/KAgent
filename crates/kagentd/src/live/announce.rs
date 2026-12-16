@@ -21,6 +21,9 @@ use crate::AppState;
 pub const QUIET_FOR: Duration = Duration::from_millis(1500);
 /// A card said and not answered in this long stays on the screen, no longer answerable by voice, and the next one is said.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
+/// A card that lost its place before his answer (not heard to its end, a newer question) is said again, at most this many times in all;
+/// then it waits on the screen only.
+pub const MOST_SAID: u32 = 3;
 const SUMMARY_MAX: usize = 160;
 const NAME_MAX: usize = 40;
 
@@ -136,6 +139,8 @@ pub struct Queue {
     waiting: VecDeque<Waiting>,
     seen: HashSet<String>,
     said: Option<(Waiting, Instant)>,
+    /// How often each card was said.
+    times: HashMap<String, u32>,
 }
 
 impl Queue {
@@ -162,10 +167,12 @@ impl Queue {
         }
         // A card answered on the screen, expired or cancelled before its turn is never said.
         self.waiting.retain(|w| pending.contains(&w.request_id));
+        self.times.retain(|id, _| pending.contains(id));
         if !gates.enabled || !gates.quiet || gates.quiet_hours || gates.own_waiting {
             return None;
         }
         let w = self.waiting.pop_front()?;
+        *self.times.entry(w.request_id.clone()).or_default() += 1;
         // A card only a click answers waits for no spoken answer: the next one may follow at the next pause.
         if !w.click {
             self.said = Some((w.clone(), now));
@@ -174,11 +181,14 @@ impl Queue {
     }
 
     /// The card said last was not heard to its end, or a newer question came before his answer (`pipeline/asked.rs`, `heard_last.rs`):
-    /// it waits again at the front, to be said at a later pause. False: it is not the card said last.
+    /// it waits again at the front, to be said at a later pause; said `MOST_SAID` times, it waits on the screen only. False: it is not
+    /// the card said last.
     pub fn put_back(&mut self, id: &str) -> bool {
         match self.said.take() {
             Some((w, _)) if w.request_id == id => {
-                self.waiting.push_front(w);
+                if self.times.get(id).copied().unwrap_or_default() < MOST_SAID {
+                    self.waiting.push_front(w);
+                }
                 true
             }
             other => {

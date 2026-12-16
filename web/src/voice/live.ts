@@ -69,6 +69,8 @@ export class LiveClient {
   private stream: MediaStream | null = null;
   private sources: AudioBufferSourceNode[] = [];
   private nextAt = 0;
+  /** Audio messages got on this socket: the daemon counts the ones it sent, and a report of playback names one (voice.md 15.7). */
+  private chunks = 0;
   private playGain: GainNode | null = null;
   private volume = 0.6;
   /** settings.voice.volume (0..1): KAgent's speech level, on top of this page's own volume. */
@@ -112,6 +114,7 @@ export class LiveClient {
     }
     const ws = new WebSocket(url);
     this.ws = ws;
+    this.chunks = 0;
     ws.onopen = () => ws.send(JSON.stringify({ type: "start", voice: voice ?? "" }));
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)));
     ws.onclose = () => this.teardown();
@@ -162,6 +165,7 @@ export class LiveClient {
         if (msg.status === "idle" || (msg.status === "error" && msg.detail === "busy")) this.teardown();
         break;
       case "audio":
+        this.chunks += 1;
         this.playChunk(String(msg.data), Number(msg.rate) || 24000);
         break;
       case "interrupted":
@@ -220,14 +224,25 @@ export class LiveClient {
     const t = Math.max(ctx.currentTime + 0.03, this.nextAt);
     src.start(t);
     this.nextAt = t + buf.duration;
+    // Playback begins after silence with this message: the daemon measures the start of a question by it (pipeline voice).
+    if (this.sources.length === 0) this.report("start", this.chunks);
     this.sources.push(src);
+    const n = this.chunks;
     src.onended = () => {
       this.sources = this.sources.filter((s) => s !== src);
+      // Everything got so far was played: the daemon's end of KAgent's speech, for the echo rule (a stopped source reports nothing).
+      if (this.sources.length === 0) this.report("end", n);
     };
+  }
+
+  /** Tell the daemon when playback began or ended; live voice ignores it. */
+  private report(state: "start" | "end", chunk: number) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "playback", state, chunk }));
   }
 
   private flush() {
     for (const s of this.sources) {
+      s.onended = null;
       try {
         s.stop();
       } catch {

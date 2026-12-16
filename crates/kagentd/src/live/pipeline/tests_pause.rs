@@ -162,3 +162,18 @@ fn a_stop_word_while_a_turn_runs_stops_it_and_answers_nothing_else() {
     }
     assert!(!stopping(true, "yes") && !stopping(true, "approve") && !stopping(true, "wait for the build to finish"));
 }
+
+/// Review item 6: the outcome's audio began, but a newer question was said before the tick saw it: it is told, and his words are not
+/// about it (its subject is not set).
+#[tokio::test]
+async fn an_outcome_overtaken_before_the_tick_is_told_but_is_no_subject() {
+    let r = rig(&[outcome("KA-1", false)], 0);
+    let telling = Telling::start(r.hub.clone(), "pause-overtaken".into());
+    telling.step(Gate::open(), &r.ctl);
+    wait_for(|| r.mouth.said.lock().unwrap().len() == 1).await;
+    wait_for(|| r.ctl.answers(None) == Some(Question::Outcome) && r.ctl.spoken().len() == 1).await;
+    r.ctl.say("A newer question?".into());
+    let told = telling.heard(&r.ctl).expect("its audio began: told");
+    assert!(told.is_none(), "overtaken: no subject");
+    r.cancel.cancel();
+}

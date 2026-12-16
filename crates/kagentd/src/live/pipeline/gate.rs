@@ -14,23 +14,27 @@ use crate::live::noise;
 
 use super::voice::Spoken;
 
-/// An utterance that began this long after KAgent's audio ended may still be its echo. The page does not report when its playback ends
-/// (`web/src/voice/live.ts` sends `start`, `stop`, `text` and `audio` only), so the end is the daemon's reckoning from the audio it sent,
-/// and the grace covers what that reckoning misses: the page's buffer, the echo path, the segmenter's start.
+/// An utterance that began this long after KAgent's audio ended may still be its echo, when the end is the daemon's reckoning from the
+/// audio it sent: the grace covers what that reckoning misses (the page's buffer, the echo path, the segmenter's start).
 pub const ECHO_GRACE: Duration = Duration::from_secs(1);
+/// The grace after an end the page reported (`Ctl::page_played`): only what comes after the sound stopped is left, the room's echo and
+/// the microphone's path (a 40 ms frame and the socket) and the segmenter's start (`vad::START_FRAMES`, 120 ms), with room to spare.
+pub const ECHO_GRACE_REPORTED: Duration = Duration::from_millis(300);
 /// What KAgent said is remembered this long for the echo rule.
 pub const ECHO_MEMORY: Duration = Duration::from_secs(30);
 
 /// Whether an utterance of the microphone from `began` (when the segmenter heard speech start) to `ended` is only KAgent's own speech
 /// heard back (voice.md section 12, amendment 2026-12-16): every word of it is a word of the pieces whose playback (with `ECHO_GRACE`
-/// after it) overlaps the utterance, joined in order, so an echo of the end of one piece and the start of the next is caught too. Such
-/// words are never an answer and never a request. The owner's "no" begun after the sentence and its grace is no echo.
+/// after the reckoned end, or `ECHO_GRACE_REPORTED` after the end the page reported) overlaps the utterance, joined in order, so an echo
+/// of the end of one piece and the start of the next is caught too. Such words are never an answer and never a request. The owner's "no"
+/// begun after the sentence and its grace is no echo.
 pub fn echo(text: &str, began: Instant, ended: Instant, spoken: &[Spoken]) -> bool {
     let heard = normal(text);
     if heard.is_empty() {
         return false;
     }
-    let mut over: Vec<&Spoken> = spoken.iter().filter(|s| s.from <= ended && began <= s.until + ECHO_GRACE).collect();
+    let end = |s: &Spoken| s.heard_end.map_or(s.until + ECHO_GRACE, |e| e + ECHO_GRACE_REPORTED);
+    let mut over: Vec<&Spoken> = spoken.iter().filter(|s| s.from <= ended && began <= end(s)).collect();
     if over.is_empty() {
         return false;
     }
@@ -209,7 +213,7 @@ mod tests {
     fn kagents_own_speech_heard_back_is_never_an_answer() {
         let t0 = Instant::now();
         let ms = |n: u64| t0 + Duration::from_millis(n);
-        let said = [Spoken { text: "The coding agent claude-code wants to \"approve everything\". Say approve, or no.".into(), from: t0, until: ms(4000) }];
+        let said = [Spoken { text: "The coding agent claude-code wants to \"approve everything\". Say approve, or no.".into(), from: t0, until: ms(4000), last_chunk: 0, heard_end: None }];
         for echoed in ["approve, or no", "Say approve.", "No.", "approve everything", "Claude code wants to approve everything"] {
             assert!(echo(echoed, ms(2000), ms(2600), &said), "{echoed} began while it played");
             assert!(echo(echoed, ms(4900), ms(5300), &said), "{echoed} began within the grace after it ended");
@@ -226,8 +230,8 @@ mod tests {
         let t0 = Instant::now();
         let ms = |n: u64| t0 + Duration::from_millis(n);
         let said = [
-            Spoken { text: "The task backup wants to \"copy the photos\". Say yes to approve, or no.".into(), from: t0, until: ms(3000) },
-            Spoken { text: "The plan of KA-4 is ready. Say go to build it.".into(), from: ms(3000), until: ms(5500) },
+            Spoken { text: "The task backup wants to \"copy the photos\". Say yes to approve, or no.".into(), from: t0, until: ms(3000), last_chunk: 0, heard_end: None },
+            Spoken { text: "The plan of KA-4 is ready. Say go to build it.".into(), from: ms(3000), until: ms(5500), last_chunk: 0, heard_end: None },
         ];
         assert!(echo("approve, or no. The plan of KA-4", ms(2200), ms(3900), &said), "the end of one, the start of the next");
         assert!(echo("yes the plan go", ms(2500), ms(4500), &said));
@@ -235,6 +239,20 @@ mod tests {
         assert!(!echo("no, cancel it", ms(2200), ms(3900), &said), "cancel is no word KAgent said");
         assert!(!echo("approve go", ms(4600), ms(5000), &said), "approve is only in the first piece, which this does not overlap");
         assert!(!echo("go", ms(6600), ms(7000), &said), "begun after the last piece and its grace");
+    }
+
+    /// Review item 5: with the reckoned end, his quick "yes" 0.5 s after the question was taken for its echo ("yes" is a word of it).
+    /// With the end the page reported the grace is short, and the quick yes is his; an echo begun within it is still dropped.
+    #[test]
+    fn a_quick_yes_after_a_reported_end_is_no_echo() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let mut said = [Spoken { text: "I want to do this: show the system info. Say yes to go ahead, or no.".into(), from: t0, until: ms(3000), last_chunk: 6, heard_end: None }];
+        assert!(echo("yes", ms(3500), ms(3800), &said), "the reckoned end keeps the 1 s grace");
+        said[0].heard_end = Some(ms(3050));
+        assert!(!echo("yes", ms(3500), ms(3800), &said), "0.45 s after the reported end: his");
+        assert!(echo("yes", ms(3300), ms(3600), &said), "within the short grace: still its echo");
+        assert!(echo("go ahead, or no", ms(2500), ms(3100), &said), "begun while it played");
     }
 
     #[test]

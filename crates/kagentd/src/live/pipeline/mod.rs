@@ -178,6 +178,11 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                             // Typed words are never an echo.
                             handle(&st, &session, &text, None, &gate, &cards, &calls, &ctl, &out);
                         }
+                        // The page's playback began after silence, or ended (web/src/voice/live.ts): measured, not reckoned.
+                        Some("playback") => {
+                            let chunk = v.get("chunk").and_then(Value::as_u64).unwrap_or(0);
+                            ctl.page_played(v.get("state").and_then(Value::as_str) == Some("start"), chunk, Instant::now());
+                        }
                         Some("stop") => break,
                         _ => {}
                     }
