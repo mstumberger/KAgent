@@ -416,6 +416,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/import/scan", get(crate::import::http::get_scan))
         .route("/import/jobs", post(crate::import::http::start))
         .route("/import/jobs/{id}", get(crate::import::http::get_job))
+        .route("/import/commands", get(crate::import::commands_http::get).post(crate::import::commands_http::post))
         .route("/import/mcp", get(crate::import::mcp_http::get).post(crate::import::mcp_http::post))
         .route("/mcp", get(crate::mcp_client::http::get))
         .route("/code-graph", get(crate::code_graph::route::get))

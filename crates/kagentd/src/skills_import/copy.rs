@@ -58,7 +58,7 @@ pub async fn stage(from: &Path, dest: &Path, imported_root: &Path, replace: bool
 
 /// Rename `from` onto `dest`, which must be free: an empty folder is made there first
 /// (that fails when the name is taken) and takes the copy in one step.
-async fn move_in(from: &Path, dest: &Path) -> io::Result<()> {
+pub(super) async fn move_in(from: &Path, dest: &Path) -> io::Result<()> {
     if let Err(e) = tokio::fs::create_dir(dest).await {
         return Err(if e.kind() == io::ErrorKind::AlreadyExists { exists() } else { e });
     }
