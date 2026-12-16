@@ -4132,6 +4132,31 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard: the review of the capture (`specs/network-guard.md` sections 24.2, 24.3 and 24.6a, `specs/priv-ops.md` section 9, `specs/allow-list.md` class I; fakes only)
+
+A security review of N10 found nothing that had to be fixed and five points to improve; each got a test that failed on the old code first
+where one could (the capability check's parser did not exist before).
+- DNS questions only from frames this PC sends (`capture.rs`): a PC that answers DNS for others (libvirt, a hotspot) listed their names as
+  its own. On loopback (`/sys/class/net/<iface>/type` 772) each frame counts once (the kernel hands it over outgoing and again for the host)
+  and a flow shows once, keyed by its lower end, not twice with the ends swapped.
+- A PC that forwards (Docker, libvirt, a hotspot) also sees what it forwards: the helper's answer has `forwards` (true when the IPv4 or the
+  IPv6 forwarding switch is on, false when both are read and off, null when not known); the tool's head line, its description, the card
+  (a warning line unless it is false), its sheet and the spec say "this PC's own traffic and what it forwards".
+- `RealSystem::alarm` sets SIGALRM back to its default and unblocks it before `alarm`: an ignored or blocked signal is inherited across
+  exec. `tests/alarm.rs` runs the test binary again as a child with the signal ignored, and blocked before an `execve` (Rust's `Command`
+  resets the mask of a child), and the child must die of SIGALRM.
+- After the drop the helper checks that `CapInh`, `CapPrm`, `CapEff` and `CapAmb` of `/proc/self/status` are listed and zero, and fails
+  closed otherwise. The shared `nobody` is kept (a uid of its own needs another install step); the spec says a process of `nobody` could
+  signal the helper and stop a capture early, and that the daemon then ends at its timeout or with the helper's error and shows no result.
+- Class I adds `xtables-nft-multi`, `xtables-legacy-multi`, `xtables-multi` and `firewall-offline-cmd`, and `file_refusal` judges the file a
+  link ends at by its own name too, so `fw -> xtables-nft-multi` is refused whatever the link is called.
+- **Checks**: `cargo test -p kagent-priv` 35 -> 40; `cargo test -p kagent-core` `tools::net_capture`, `allowlist` and `permission::root`
+  29 of 29; `cargo test -p kagentd` `net::guard::capture_http`, `skills::tests_incident`, `allow_list`; `scripts/test-network-web.py`
+  481 -> 489 checks (dark and light, 1200 and 360 px, screenshots looked at); the gate's `--only` steps `clippy`, `silenced` and `hygiene`
+  with `--base v003/282-network-lockdown`.
+- **Not verified**: as before, nothing ran as root: the capability check and the signal reset on a real helper, the loopback double copy as
+  a real kernel hands it over, the forwarding switches on a machine with Docker.
+
 ### 2026-12-16 - The network guard, N10 and N11: a short capture on this PC, and the incident skill (`specs/network-guard.md` section 24, `specs/priv-ops.md` section 9; fakes only)
 
 - N10, the helper: `kagent-priv` `capture.rs` (the op: every field checked again in the helper, the interface compared with each name of
