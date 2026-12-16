@@ -145,6 +145,13 @@ impl Subjects {
         self.map.lock().unwrap().insert(session.to_string(), Subject { o, mark, phase: Phase::Asked, called: false, read_back: false, at: Instant::now() });
     }
 
+    /// The turn that told the outcome is over: his answer is what he says after `mark` (live voice, `returns::told_turn_over`).
+    pub fn remark(&self, session: &str, mark: Mark) {
+        if let Some(s) = self.map.lock().unwrap().get_mut(session) {
+            s.mark = mark;
+        }
+    }
+
     /// Another question was asked (a spoken confirmation, a card): the outcome is no longer what his words answer.
     pub fn end(&self, session: &str) {
         self.map.lock().unwrap().remove(session);

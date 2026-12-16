@@ -1,7 +1,8 @@
 //! An outcome told in an open live session (factory.md sections 6.4 and 6.5): at a pause, never over the owner or the model, never
 //! while a call is open or a question waits; one completed user turn with the data frame, the fixed `[SAY]` only when the model stays
-//! silent. Told when the model's audio begins: a reconnect before that sends it again, after that never. `Teller` is the logic with no
-//! daemon in it (tested below); `Returns` is the session's side on the outcome hub.
+//! silent. Told when the audio of the model's turn that says it begins (`heard_last.rs`), and his subject from then on: a reconnect before
+//! that sends it again, after that never. `Teller` is the logic with no daemon in it (tested below); `Returns` is the session's side on the
+//! outcome hub.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -107,12 +108,14 @@ pub struct Returns {
     teller: Mutex<Teller>,
     /// The "while you were away" block is still to be told.
     away: Mutex<bool>,
+    /// Live voice: the subject of the outcome on its way, set when its audio begins (`Some(None)`: a block, no subject).
+    subject: Mutex<Option<Option<Box<Outcome>>>>,
 }
 
 impl Returns {
     pub fn start(hub: Arc<Outcomes>, session: String) -> Self {
         hub.open(&session);
-        Self { hub, session, teller: Mutex::default(), away: Mutex::new(true) }
+        Self { hub, session, teller: Mutex::default(), away: Mutex::new(true), subject: Mutex::default() }
     }
 
     /// The side of a pipeline session: the fixed sentences are spoken by text to speech (voice.md section 12, amendment 2026-12-16).
@@ -146,10 +149,11 @@ impl Returns {
         self.teller.lock().unwrap().flight.is_some()
     }
 
-    pub fn audio(&self) {
-        if let Some(ids) = self.teller.lock().unwrap().audio() {
-            self.hub.told(&ids);
-        }
+    /// The audio of the turn that says the outcome on its way began: it is told. `Some`: told now, with the subject it brings (live voice).
+    pub fn audio(&self) -> Option<Option<Box<Outcome>>> {
+        let ids = self.teller.lock().unwrap().audio()?;
+        self.hub.told(&ids);
+        Some(self.subject.lock().unwrap().take().flatten())
     }
 
     pub fn connected(&self, conn: u32) {
@@ -180,20 +184,29 @@ pub(super) struct Pause<'a> {
     pub announce: &'a super::announce::Announce,
     pub calls: &'a super::brain::Calls,
     pub confirm: &'a super::confirm::VoiceConfirm,
-    /// The owner's words of the turn in progress.
-    pub heard: String,
     /// The alerts said in this session (network-guard.md section 13.3); none in `routed`.
     pub alerts: Option<&'a super::alert_voice::AlertVoice>,
+    /// The question his words answer (`heard_last.rs`).
+    pub asked: &'a Mutex<super::heard_last::HeardLast>,
 }
 
 /// The frames of one tick: a card of another origin said at the pause (voice.md section 12), then an outcome when nothing holds it.
 pub(super) async fn at_pause(p: Pause<'_>, r: Option<&Returns>) -> Vec<Value> {
+    use super::heard_last::{settle, Question};
     let mut out = Vec::new();
-    let card = p.announce.next_say(p.st, p.quiet);
-    if let Some(text) = &card {
+    p.asked.lock().unwrap().tick(Instant::now());
+    settle(p.asked, p.announce, p.session);
+    let card = p.announce.next_card(p.st, p.quiet);
+    if let Some(w) = &card {
         // A card is another question: the outcome is no longer what his answer is about.
         super::hand_off::subject::global().end(p.session);
-        out.push(super::protocol::say_frame(text));
+        out.push(super::protocol::say_frame(&super::announce::sentence(w)));
+        let mut asked = p.asked.lock().unwrap();
+        if w.click {
+            asked.other();
+        } else {
+            asked.sent(Question::Card(w.request_id.clone()), Instant::now());
+        }
     }
     let question_open = question_open(p.st, p.session, card.is_some(), p.announce, p.confirm.asking());
     let mut gate = Gate { quiet: p.quiet, call_open: p.calls.open(), question_open };
@@ -204,10 +217,12 @@ pub(super) async fn at_pause(p: Pause<'_>, r: Option<&Returns>) -> Vec<Value> {
         let open = gate.quiet && !gate.call_open && !gate.question_open && !own_card && !r.is_some_and(Returns::on_its_way);
         if let Some(text) = alerts.next_say(p.st, open) {
             out.push(super::protocol::say_frame(&text));
+            p.asked.lock().unwrap().other();
             gate.quiet = false;
         }
     }
-    out.extend(step(r, p.st, p.session, p.conn, gate, &p.heard).await);
+    out.extend(step(r, p.st, p.session, p.conn, gate, p.asked).await);
+    settle(p.asked, p.announce, p.session);
     out
 }
 
@@ -217,8 +232,8 @@ pub(super) fn question_open(st: &crate::AppState, session: &str, card_said: bool
     card_said || announce.waiting() || asking || super::hand_off::waits(session) || st.agent.broker().pending().iter().any(|a| a.session_id == session)
 }
 
-/// The outcome sent now is the session's subject (factory.md section 6.6), with the owner's words of this moment as the mark; a block of
-/// several has none.
+/// The outcome whose audio began now is the session's subject (factory.md section 6.6), with the owner's words of this moment as the mark;
+/// a block of several has none.
 pub(super) async fn set_subject(st: &crate::AppState, session: &str, subject: Option<Box<Outcome>>, heard: &str) {
     let subjects = super::hand_off::subject::global();
     match subject {
@@ -227,19 +242,37 @@ pub(super) async fn set_subject(st: &crate::AppState, session: &str, subject: Op
     }
 }
 
-/// One tick of the session: the frame to send now, if any. The subject of a single outcome is set with the owner's utterances of
-/// this moment, so only what he says after it answers it (factory.md section 6.6).
-async fn step(r: Option<&Returns>, st: &crate::AppState, session: &str, conn: u32, mut gate: Gate, heard: &str) -> Option<Value> {
+/// One tick of the session: the frame to send now, if any. The subject of a single outcome waits for the audio of the turn that says
+/// it (`heard_last.rs`): an outcome nobody heard is nobody's subject (factory.md section 6.6).
+async fn step(r: Option<&Returns>, st: &crate::AppState, session: &str, conn: u32, mut gate: Gate, asked: &Mutex<super::heard_last::HeardLast>) -> Option<Value> {
+    use super::heard_last::Question;
     let r = r?;
     gate.question_open |= st.agent.broker().pending().iter().any(|a| a.session_id == session);
     match r.tick(conn, gate) {
         Step::Send { text, subject } => {
-            set_subject(st, session, subject, heard).await;
+            // A frame on its way is no subject yet; one told before is not what his words are about any more.
+            super::hand_off::subject::global().end(session);
+            *r.subject.lock().unwrap() = Some(subject);
+            asked.lock().unwrap().sent(Question::Outcome, Instant::now());
             Some(super::protocol::client_content("user", &text, true))
         }
-        Step::Say(text) => Some(super::protocol::say_frame(&text)),
-        _ => None,
+        Step::Say(text) => {
+            asked.lock().unwrap().sent(Question::Outcome, Instant::now());
+            Some(super::protocol::say_frame(&text))
+        }
+        Step::GiveUp(_) => {
+            asked.lock().unwrap().end(&Question::Outcome);
+            None
+        }
+        Step::Nothing => None,
     }
+}
+
+/// The turn that told the outcome is over (or he cut into it): his answer is what he says from now on, so the subject's mark moves here
+/// and words that came while it was being said (a late transcript of words begun before) count for nothing.
+pub(super) async fn told_turn_over(st: &crate::AppState, session: &str, heard: &str) {
+    let mark = super::hand_off::subject::snapshot(&st.tickets, session, heard).await;
+    super::hand_off::subject::global().remark(session, mark);
 }
 
 /// Whether a frame for the live model asks the owner something (a spoken confirmation): the outcome is no longer his subject.

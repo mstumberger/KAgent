@@ -14,6 +14,7 @@ pub mod brain;
 mod card_voice;
 mod confirm;
 pub mod hand_off;
+mod heard_last;
 mod returns;
 mod root_runs;
 mod net_voice;
@@ -136,6 +137,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     let returns_side = (!routed).then(|| returns::Returns::start(st.outcomes.clone(), session.clone()));
     // Alerts are said at a pause too (network-guard.md section 13.3): in `live` and `auto`, never `routed`.
     let alert_side = (!routed).then(|| alert_voice::AlertVoice::start(st.clone()));
+    // The card or outcome his words answer: only once the turn that says it is over, and only the one said last (heard_last.rs).
+    let asked = std::sync::Mutex::new(heard_last::HeardLast::default());
+    let settle = || heard_last::settle(&asked, &announce, &session);
     let mut conn = 0u32;
     let mut last_audio = std::time::Instant::now() - announce::QUIET_FOR;
     // Calls the engine would ask about are asked out loud first (voice.md section 12).
@@ -243,7 +247,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                 }
                 _ = announce_tick.tick(), if set_up => {
                     let quiet = last_speech.elapsed() >= announce::QUIET_FOR && last_audio.elapsed() >= announce::QUIET_FOR;
-                    let pause = returns::Pause { st: &st, session: &session, quiet, conn, announce: &announce, calls: &calls, confirm: &voice_confirm, heard: heard.text(), alerts: alert_side.as_deref() };
+                    let pause = returns::Pause { st: &st, session: &session, quiet, conn, announce: &announce, calls: &calls, confirm: &voice_confirm, alerts: alert_side.as_deref(), asked: &asked };
                     for frame in returns::at_pause(pause, returns_side.as_ref()).await {
                         if !send_up(&mut up_tx, UpMsg::Text(frame.to_string().into())).await {
                             continue 'conn;
@@ -267,6 +271,8 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 heard.push(text);
                                 if !text.trim().is_empty() {
                                     hand_off::heard(&session);
+                                    asked.lock().unwrap().words();
+                                    settle();
                                 }
                                 last_speech = std::time::Instant::now();
                                 kagent_core::tools::message::owner_turn(&session);
@@ -341,6 +347,8 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 if let Some(r) = &returns_side {
                                     r.connected(conn);
                                 }
+                                asked.lock().unwrap().connected();
+                                settle();
                                 if paused.is_none() && st.settings.read().unwrap().voice_pauses_media() {
                                     paused = Some(kagent_core::tools::media::pause_playing(&media_ctx).await);
                                 }
@@ -363,8 +371,14 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                             }
                             ServerEvent::Audio { data, rate } => {
                                 last_audio = std::time::Instant::now();
-                                if let Some(r) = &returns_side {
-                                    r.audio();
+                                // Only the audio of the turn that says the outcome tells it (and makes it his subject), never the tail of an
+                                // earlier reply.
+                                let began = asked.lock().unwrap().audio();
+                                settle();
+                                if let (Some(heard_last::Question::Outcome), Some(r)) = (began, &returns_side) {
+                                    if let Some(subject) = r.audio() {
+                                        returns::set_subject(&st, &session, subject, &heard.text()).await;
+                                    }
                                 }
                                 st.levels.feed_pcm16(Who::Assistant, &protocol::decode_pcm16(&data));
                                 let _ = out.send(json!({"type": "audio", "data": data, "rate": rate}));
@@ -376,6 +390,10 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                     hand_off::heard(&session);
                                     last_speech = std::time::Instant::now();
                                     kagent_core::tools::message::owner_turn(&session);
+                                }
+                                if t.chars().any(char::is_alphanumeric) {
+                                    asked.lock().unwrap().words();
+                                    settle();
                                 }
                                 st.calendar.hear(&t);
                                 if login.is_some() && crate::listen_start::stop::hear(&mut said_tail, &t) {
@@ -400,9 +418,21 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 let _ = out.send(json!({"type": "transcript", "who": "assistant", "text": t, "final": false}));
                             }
                             ServerEvent::Interrupted => {
+                                // He cut into the model's turn: what he says now is a new utterance.
+                                let ended = asked.lock().unwrap().boundary();
+                                settle();
+                                voice_cards.utterance_end(&st, &session);
+                                if ended == Some(heard_last::Question::Outcome) {
+                                    returns::told_turn_over(&st, &session, &heard.text()).await;
+                                }
                                 let _ = out.send(json!({"type": "interrupted"}));
                             }
                             ServerEvent::TurnComplete => {
+                                let ended = asked.lock().unwrap().boundary();
+                                settle();
+                                if ended == Some(heard_last::Question::Outcome) {
+                                    returns::told_turn_over(&st, &session, &heard.text()).await;
+                                }
                                 // A root action's question is answered in the first utterance after it, or it is void.
                                 voice_confirm.utterance_end();
                                 voice_cards.utterance_end(&st, &session);
@@ -460,6 +490,8 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                         // A spoken confirmation is another question: the outcome is no longer what his answer is about.
                         if returns::asks_owner(&r) {
                             hand_off::subject::global().end(&session);
+                            asked.lock().unwrap().other();
+                            settle();
                         }
                         if !send_up(&mut up_tx, UpMsg::Text(r.to_string().into())).await {
                             continue 'conn;
