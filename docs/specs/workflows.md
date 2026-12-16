@@ -2480,9 +2480,26 @@ hash and `withheld: "the prompt holds <what>: only its hash is recorded"`, and t
 approves checks) carries the pins **without any recorded prompt** (`pins_json`: names, hashes, models, the size of each prompt in characters); the text is read only on the owner's
 click, `GET /api/runs/:id/pins`, through the daemon's redactor. No tool, agent route or message to a model carries it.
 
-**Workers use the record.** A worker of a run that has pins starts with the recorded profile (prompt, model, iterations, tool groups) and not with the file as it is today; a profile
-whose content was withheld is looked up today as before. A coder step uses the recorded coder profile, with the same rules as ever (no `skip_permissions`, no research profile, `plan` for a planner and a reviewer).
-(A run that was started before this section has no pins and keeps looking profiles up.)
+**Workers use today's permissions and the record's prompt and model.** A pin never grants or limits anything: what a worker may do is the profile as it is when the worker starts, so a profile the owner
+narrowed meanwhile narrows the next worker, a run that is in progress or parked included, and a re-run. From the record a worker takes only its **prompt** and its **model** (`Pins::subagent_today`,
+`Pins::coder_today`; a profile whose content was withheld is today's as a whole). A profile that is gone today stops the worker with `the profile '<name>' no longer exists: a worker never runs with a
+recorded copy of one that is gone` (a coder: `no coding agent profile '<name>'`). The decision per field:
+
+| Struct | Field | From | Why |
+|---|---|---|---|
+| `Profile` (subagent) | `prompt` | the record | what the run was started with; the owner reads it on the page |
+| | `model` | the record | the run's models were fixed and checked (provider rule, `model_usable`) when it started |
+| | `tool_groups`, `read_only`, `max_iterations` | today | they limit what the worker can do |
+| | `name` | today (the same: the record is found by it) | |
+| | `description` | today | a label; it reaches no prompt of the worker |
+| `CoderProfile` | `model` | the record | as above (a coding agent profile has no prompt) |
+| | `tool`, `mode` | today | which program runs, and whether it may edit (`plan` for a planner and a reviewer is checked on today's) |
+| | `skip_permissions` | today | a profile that skips the tool's own checks is refused whatever the record says |
+| | `name`, `description` | today | |
+
+Also today's: a planner's and a reviewer's `read_only` (forced), the rules of 28.2 for coders, and the provider rule (see 28.5). (A run that was started before this section has no pins and looks profiles up.)
+
+**What is recorded.** A secret in any text field of a profile (a subagent's prompt, description, name, model; a coder's description, name, model) keeps the content out of the record (hash only).
 
 ### 28.2 Re-run with the same pins
 
@@ -2499,7 +2516,7 @@ and every check of a start apply as to any new run.
 **What is checked first, and refuses with the first thing that is missing, named** (400, nothing is started, no substitute is tried):
 
 1. the old run has no pins: `run run_x has no recorded pins (it was made before runs recorded them): it cannot be re-run with the same pins`;
-2. the record does not match itself: a hash of the definition, of the checks or of a recorded profile that is not the hash of its content (the file was edited by hand), a version of pins this program does not read, a profile whose prompt was withheld;
+2. the record is not the daemon's (28.5), or does not match itself: a hash of the definition, of the checks or of a recorded profile that is not the hash of its content (the file was edited by hand), a version of pins this program does not read, a profile whose prompt was withheld;
 3. the project folder is not a folder any more: `the project folder <path> no longer exists`;
 4. a pinned profile no longer exists (a subagent profile or a coding agent profile): `the profile '<name>' no longer exists`;
 5. a pinned model cannot be used now (`Agent::model_usable`: the provider is gone or off): `the model <ref> (<who>) cannot be used now: <why>. Nothing is started with another model`.
@@ -2512,8 +2529,18 @@ On the Overview tab, a **Pins** card: the short hash of the workflow and of the 
 the size of its prompt (or "not recorded: <why>"), "A re-run of <id> with its pins" on a re-run, **Re-run with the same pins** (off with the reason under it) and **Show the recorded prompts** (reads `GET /api/runs/:id/pins`).
 A run without pins shows only "This run was made before runs recorded what they ran with. It has no pins and cannot be run again with the same ones." and no button. After a re-run the page opens the new run.
 
+### 28.5 The record is the daemon's
+
+- **Protected.** `<data>/runs` (every `run.json`, plan and long message) is among the protected paths (`hooks/protect.rs`): no write tool and no shell command changes it without a card, in every mode. A run's
+  worktree is in the project (`<project>/.kagent/worktrees`) and stays writable; nothing a worker has to write lives under `<data>/runs`.
+- **Signed.** `pins.mac` is HMAC-SHA256 (hex) over the pins and over the run's id, workflow, project and goal, keyed with `<config>/runs.secret` (32 random bytes, 0600, made at the first start by
+  `runs/key.rs`, never replaced; a credential file: no tool reads it). A plain hash that stands next to the content can be recomputed by whoever changed the content; this cannot. A re-run checks it **first**
+  and refuses with `the run's record does not carry the daemon's signature: its file was changed since the daemon wrote it`, `the run's record is not signed (...)` or, on a daemon without a key, `this daemon has no key to check the
+  run's record with`. A rerun is signed for its own id. Runs written before this have no signature and cannot be re-run. A deleted or damaged key file is an error at the start, not a new key.
+- **The project's provider rule** judges the model a worker will really run: the pinned one (`rule.rs`, at the start, at the plan gate, at a team's review worker).
+
 ### 28.4 Not built, and not verified
 
 Not built: pins of the engine's own brief texts (only the program's version names them); pins of the skills a worker may read or of the project's rules at the time; a diff between the pins of two runs;
 a re-run that takes a new model on purpose (a new run with models is a new run). A recorded coder profile is checked for the tool's availability today, not recorded as installed. Tests: the core's `tests/workflow/pins.rs`
-(record, re-run with a profile edited and a model changed meanwhile, what is gone, a run without pins), `workflow/pins/tests.rs` (hash, secret, tamper), the daemon's `runs/pins_tests.rs` (no prompt in the run's JSON, the button's reasons), the agent walk (no agent route), `scripts/test-runs-web.py` (the card).
+(record, re-run with a profile edited and a model changed meanwhile, what is gone, a run without pins, a record changed with its hashes made to match, another key), `pins_today.rs` (a profile narrowed between two workers and before a re-run, for a subagent and a coder, a profile that is gone, the provider rule on the pinned model), `workflow/pins/tests.rs` (hash, secret, tamper), the daemon's `runs/pins_tests.rs` (no prompt in the run's JSON, the button's reasons), the agent walk (no agent route), `scripts/test-runs-web.py` (the card).

@@ -169,14 +169,21 @@ mod tests {
 
     /// A window that outlives the daemon: `sh` with the window's class on its command line stands in for the browser.
     fn window() -> std::process::Child {
-        let child = std::process::Command::new("sh").args(["-c", "sleep 60", "--class=KAgentReader"]).spawn().unwrap();
+        let mut child = std::process::Command::new("sh").args(["-c", "while :; do sleep 1; done", "--class=KAgentReader"]).spawn().unwrap();
+        let mut up = false;
         for _ in 0..100 {
-            if window_alive(child.id()) {
-                return child;
+            up = window_alive(child.id());
+            if up {
+                break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        panic!("the stand-in window did not start");
+        if !up {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the stand-in window did not start");
+        }
+        child
     }
 
     #[test]
