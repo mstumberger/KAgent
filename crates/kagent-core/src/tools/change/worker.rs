@@ -21,7 +21,7 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
     if mode != "create" && super::super::seen::stale(&ctx.session_id, &shown) {
         return Ok(changed_on_disk(&shown));
     }
-    let prev = match confine::read_in(&wbox.root, &rel) {
+    let prev = match blocking(&wbox.root, &rel, |root, rel| confine::read_in(root, rel)).await {
         Ok(p) => p,
         Err(why) => return Ok(ToolOutput::error(format!("not written: {why}"))),
     };
@@ -36,7 +36,8 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
         ("append", Some(p)) => format!("{p}{content}"),
         _ => content.to_string(),
     };
-    if let Err(why) = confine::write_in(&wbox.root, &rel, &new_content, mode == "create") {
+    let (text, create) = (new_content.clone(), mode == "create");
+    if let Err(why) = blocking(&wbox.root, &rel, move |root, rel| confine::write_in(root, rel, &text, create)).await {
         return Ok(ToolOutput::error(format!("not written: {why}")));
     }
     super::super::seen::remember(&ctx.session_id, &shown);
@@ -53,7 +54,7 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     };
     let path = wbox.root.join(&rel);
     let shown = path.display().to_string();
-    let content = match confine::read_in(&wbox.root, &rel) {
+    let content = match blocking(&wbox.root, &rel, |root, rel| confine::read_in(root, rel)).await {
         Ok(Some(c)) => c,
         Ok(None) => return Ok(ToolOutput::error(format!("{shown}: not found"))),
         Err(why) => return Ok(ToolOutput::error(format!("not edited: {why}"))),
@@ -68,11 +69,18 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     let updated = content.replacen(old, new, 1);
     let diff = replacement_diff(&content, old, new);
     let backup = backup_file(ctx, &content)?;
-    if let Err(why) = confine::write_in(&wbox.root, &rel, &updated, false) {
+    let text = updated.clone();
+    if let Err(why) = blocking(&wbox.root, &rel, move |root, rel| confine::write_in(root, rel, &text, false)).await {
         return Ok(ToolOutput::error(format!("not edited: {why}")));
     }
     super::super::seen::remember(&ctx.session_id, &shown);
     let undo = json!({"kind": "user", "action": "restore_file", "path": path, "backup": backup});
     let after_backup = backup_file(ctx, &updated)?;
     record_user(ctx, "edit_file", &format!("edit {shown}"), json!({"kind": "user", "action": "edit_file", "path": path, "afterBackup": after_backup}), true, Some(undo), None, None, &diff)
+}
+
+/// Run a file operation of `confine` on a blocking thread: an open or a read never holds a thread of the runtime.
+async fn blocking<T: Send + 'static>(root: &std::path::Path, rel: &std::path::Path, op: impl FnOnce(&std::path::Path, &std::path::Path) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (root, rel) = (root.to_path_buf(), rel.to_path_buf());
+    tokio::task::spawn_blocking(move || op(&root, &rel)).await.map_err(|e| format!("the file operation did not finish: {e}"))?
 }

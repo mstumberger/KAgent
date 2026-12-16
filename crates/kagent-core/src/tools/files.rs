@@ -87,7 +87,7 @@ impl Tool for ReadFile {
         // A workflow worker never reads what the deny list hides, checked on what was opened (workflows.md section 29.6).
         let wbox = crate::sandbox::worker::WorkerBox::current();
         let read = match &wbox {
-            Some(b) => match worker::read(b, typed) {
+            Some(b) => match worker::read(b, typed).await {
                 Ok((real, bytes)) => {
                     path = real;
                     Ok(bytes)
@@ -190,9 +190,11 @@ impl Tool for ListDir {
             return Ok(ToolOutput::error("path is required"));
         };
         let wbox = crate::sandbox::worker::WorkerBox::current();
-        let opened = match wbox.as_ref().map(|b| worker::open(b, path, false)) {
-            Some(Ok(o)) => Some(o),
-            Some(Err(why)) => return Ok(ToolOutput::error(why)),
+        let opened = match &wbox {
+            Some(b) => match worker::open(b, path, false).await {
+                Ok(o) => Some(o),
+                Err(why) => return Ok(ToolOutput::error(why)),
+            },
             None => None,
         };
         let path = opened.as_ref().map_or_else(|| expand(path), |o| o.real.display().to_string());
@@ -301,9 +303,11 @@ impl Tool for SearchFiles {
         };
         let wbox = crate::sandbox::worker::WorkerBox::current();
         // A worker searches its task's folder by default; a folder that holds the deny list (the home folder) is refused (section 29.6).
-        let opened = match wbox.as_ref().map(|b| worker::open(b, args.path.as_deref().unwrap_or("."), true)) {
-            Some(Ok(o)) => Some(o),
-            Some(Err(why)) => return Ok(ToolOutput::error(why)),
+        let opened = match &wbox {
+            Some(b) => match worker::open(b, args.path.as_deref().unwrap_or("."), true).await {
+                Ok(o) => Some(o),
+                Err(why) => return Ok(ToolOutput::error(why)),
+            },
             None => None,
         };
         let path = opened.as_ref().map_or_else(|| expand(args.path.as_deref().unwrap_or("~")), |o| o.real.display().to_string());
