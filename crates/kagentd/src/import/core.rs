@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use super::build::{Builder, Built, LIMITS};
 use super::model::{unknown_format, Entry, Source, Summary};
 use super::sources::Sources;
-use super::{claude, redact, zcode};
+use super::{claude, copilot, redact, zcode};
 
 pub type TokenRedactor = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
@@ -84,6 +84,8 @@ pub struct Candidate {
     pub title: String,
     pub updated: DateTime<Utc>,
     pub subagent: bool,
+    /// Why the session is not read at all (a link, a file over the limit): it is a skipped result with this reason.
+    pub problem: Option<&'static str>,
     locator: Locator,
 }
 
@@ -91,7 +93,7 @@ impl Candidate {
     /// The size of a file session (a database row has none of its own).
     pub fn size(&self) -> u64 {
         match &self.locator {
-            Locator::File(_, size) => *size,
+            Locator::File(_, size) | Locator::Copilot(_, size, _) => *size,
             Locator::Row(_) => 0,
         }
     }
@@ -99,6 +101,8 @@ impl Candidate {
 
 enum Locator {
     File(PathBuf, u64),
+    /// `events.jsonl` of a Copilot session folder, its size, and what `workspace.yaml` says.
+    Copilot(PathBuf, u64, copilot::Meta),
     Row(zcode::ZSession),
 }
 
@@ -134,7 +138,7 @@ pub fn candidates(env: &Env, source: Source) -> Result<Vec<Candidate>, String> {
                     if !meta.is_file() {
                         continue;
                     }
-                    out.push(Candidate { subagent: stem.starts_with("agent-"), title: stem.clone(), id: stem, key: key.clone(), updated: mtime(&meta), locator: Locator::File(path, meta.len()) });
+                    out.push(Candidate { problem: None, subagent: stem.starts_with("agent-"), title: stem.clone(), id: stem, key: key.clone(), updated: mtime(&meta), locator: Locator::File(path, meta.len()) });
                 }
             }
             out.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.id.cmp(&b.id)));
@@ -145,10 +149,41 @@ pub fn candidates(env: &Env, source: Source) -> Result<Vec<Candidate>, String> {
             Ok(zcode::sessions(&conn)?
                 .into_iter()
                 .filter(|s| !s.deleted)
-                .map(|s| Candidate { id: s.id.clone(), key: s.directory.clone(), title: s.title.clone(), updated: zcode::time_ms(s.updated).unwrap_or_default(), subagent: s.subagent, locator: Locator::Row(s) })
+                .map(|s| Candidate { problem: None, id: s.id.clone(), key: s.directory.clone(), title: s.title.clone(), updated: zcode::time_ms(s.updated).unwrap_or_default(), subagent: s.subagent, locator: Locator::Row(s) })
                 .collect())
         }
+        Source::Copilot => copilot_candidates(&env.sources.copilot),
     }
+}
+
+/// The session folders of Copilot CLI: a folder (never a link) with an `events.jsonl` (never a link, at most 1 GiB), read without opening
+/// a session. A folder that is a link, or a file that is not usable, is a candidate with the reason it will be skipped for.
+fn copilot_candidates(root: &Path) -> Result<Vec<Candidate>, String> {
+    let dirs = std::fs::read_dir(root).map_err(|_| format!("{} is not there", root.display()))?;
+    let mut out = Vec::new();
+    for dir in dirs.flatten() {
+        let path = dir.path();
+        let id = dir.file_name().to_string_lossy().to_string();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let events = path.join("events.jsonl");
+        let bad = |why: &'static str| Candidate { problem: Some(why), subagent: false, title: id.clone(), id: id.clone(), key: String::new(), updated: DateTime::<Utc>::default(), locator: Locator::Copilot(events.clone(), 0, copilot::Meta::default()) };
+        if meta.file_type().is_symlink() {
+            out.push(bad(copilot::R_LINK));
+            continue;
+        }
+        if !meta.is_dir() || std::fs::symlink_metadata(&events).is_err() {
+            continue;
+        }
+        let ws = copilot::read_meta(&path);
+        let (size, problem) = match copilot::check_file(&events) {
+            Ok(n) => (n, None),
+            Err(why) => (0, Some(why)),
+        };
+        let updated = std::fs::symlink_metadata(&events).map(|m| mtime(&m)).unwrap_or_default();
+        out.push(Candidate { problem, subagent: false, title: ws.name.clone().unwrap_or_else(|| id.clone()), key: ws.cwd.clone().unwrap_or_default(), id, updated, locator: Locator::Copilot(events, size, ws) });
+    }
+    out.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.id.cmp(&b.id)));
+    Ok(out)
 }
 
 fn read_meta(path: &Path) -> Option<SessionMeta> {
@@ -205,6 +240,10 @@ fn read_into(env: &Env, source: Source, locator: &Locator, out: &mut dyn Write) 
             let file = File::open(path).map_err(|e| format!("cannot read the file: {e}"))?;
             claude::parse_claude(BufReader::with_capacity(256 * 1024, file), &mut sink)
         }
+        Locator::Copilot(path, _, meta) => {
+            let file = copilot::open_nofollow(path).map_err(|e| format!("cannot read the file: {e}"))?;
+            copilot::parse_copilot(BufReader::with_capacity(256 * 1024, file), meta, &mut sink)
+        }
         Locator::Row(session) => {
             let conn = zcode::open(&env.sources.zcode)?;
             zcode::read_session(&conn, session, &mut sink)?
@@ -219,7 +258,7 @@ fn read_into(env: &Env, source: Source, locator: &Locator, out: &mut dyn Write) 
 
 fn stamp_of(env: &Env, c: &Candidate) -> Result<String, String> {
     match &c.locator {
-        Locator::File(_, size) => Ok(format!("{size}:{}", c.updated.timestamp_millis())),
+        Locator::File(_, size) | Locator::Copilot(_, size, _) => Ok(format!("{size}:{}", c.updated.timestamp_millis())),
         Locator::Row(s) => {
             let conn = zcode::open(&env.sources.zcode)?;
             Ok(format!("{}:{}", s.updated, zcode::message_count(&conn, &s.id)?))
@@ -235,6 +274,10 @@ fn result(source: Source, c: &Candidate, status: Status, reason: &str) -> Sessio
 fn import_one(env: &Env, req: &Request, c: &Candidate) -> SessionResult {
     let source = req.source;
     let mut r = result(source, c, Status::Skipped, "");
+    if let Some(why) = c.problem {
+        r.reason = why.into();
+        return r;
+    }
     if c.subagent {
         r.reason = R_SUBAGENT.into();
         return r;

@@ -1,7 +1,7 @@
 // Import from other agents (import.md; api.md section 14): the types and the client of Settings -> Import.
 import { api } from "../../api";
 
-export type SourceId = "claude" | "zcode";
+export type SourceId = "claude" | "zcode" | "copilot";
 
 export interface ProjectScan {
   /** What a request names to choose this folder. */

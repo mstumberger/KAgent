@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 pub enum Source {
     Claude,
     Zcode,
+    Copilot,
 }
 
 impl Source {
@@ -14,6 +15,7 @@ impl Source {
         match self {
             Self::Claude => "claude",
             Self::Zcode => "zcode",
+            Self::Copilot => "copilot",
         }
     }
 
@@ -21,6 +23,7 @@ impl Source {
         match self {
             Self::Claude => "Claude Code",
             Self::Zcode => "ZCode",
+            Self::Copilot => "Copilot CLI",
         }
     }
 
@@ -28,11 +31,12 @@ impl Source {
         match word {
             "claude" => Some(Self::Claude),
             "zcode" => Some(Self::Zcode),
+            "copilot" => Some(Self::Copilot),
             _ => None,
         }
     }
 
-    pub const ALL: [Source; 2] = [Self::Claude, Self::Zcode];
+    pub const ALL: [Source; 3] = [Self::Claude, Self::Zcode, Self::Copilot];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

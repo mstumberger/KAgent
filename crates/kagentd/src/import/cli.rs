@@ -1,4 +1,4 @@
-//! `kagentd import --from claude|zcode [--since 30d] [--project <path>] [--dry-run] [--create-projects]` (import.md section 5).
+//! `kagentd import --from claude|zcode|copilot [--since 30d] [--project <path>] [--dry-run] [--create-projects]` (import.md section 5).
 
 use chrono::{Duration, Utc};
 
@@ -15,7 +15,7 @@ pub struct Args {
     pub create_projects: bool,
 }
 
-const USAGE: &str = "usage: kagentd import --from claude|zcode [--since 30d|8w|all] [--project <folder>] [--dry-run] [--create-projects]";
+const USAGE: &str = "usage: kagentd import --from claude|zcode|copilot [--since 30d|8w|all] [--project <folder>] [--dry-run] [--create-projects]";
 
 /// `30d`, `8w` or `all`.
 pub fn parse_since(text: &str) -> Result<Option<i64>, String> {
@@ -39,7 +39,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         match a.as_str() {
             "--from" => {
                 let v = value("--from")?;
-                source = Some(Source::parse(&v).ok_or_else(|| format!("--from is claude or zcode, not '{v}'"))?);
+                source = Some(Source::parse(&v).ok_or_else(|| format!("--from is claude, zcode or copilot, not '{v}'"))?);
             }
             "--since" => since_days = parse_since(&value("--since")?)?,
             "--project" => project = Some(value("--project")?),

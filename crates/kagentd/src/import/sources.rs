@@ -13,11 +13,13 @@ pub struct Sources {
     pub claude: PathBuf,
     /// `<home>/.zcode/cli/db/db.sqlite`.
     pub zcode: PathBuf,
+    /// `<home>/.copilot/session-state`: a folder per session.
+    pub copilot: PathBuf,
 }
 
 impl Sources {
     pub fn under(home: &std::path::Path) -> Self {
-        Self { home: home.to_path_buf(), claude: home.join(".claude/projects"), zcode: home.join(".zcode/cli/db/db.sqlite") }
+        Self { home: home.to_path_buf(), claude: home.join(".claude/projects"), zcode: home.join(".zcode/cli/db/db.sqlite"), copilot: home.join(".copilot/session-state") }
     }
 
     pub fn home() -> Self {
@@ -29,6 +31,7 @@ impl Sources {
         match source {
             Source::Claude => &self.claude,
             Source::Zcode => &self.zcode,
+            Source::Copilot => &self.copilot,
         }
     }
 }
