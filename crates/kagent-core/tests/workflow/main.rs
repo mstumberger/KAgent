@@ -13,6 +13,7 @@ mod checks;
 mod checks_gate;
 mod checks_run;
 mod checks_sandbox;
+mod checks_files;
 mod class;
 mod coder;
 mod compare;

@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::policy::{approved_terms, effective_of, terms_of, ProjectPolicy, Terms};
-use super::{file_hash, CheckCommand};
+use super::CheckCommand;
 use crate::sandbox::grants::Forbidden;
 
 /// A file the command names, as it was when the owner approved it.
@@ -110,12 +110,25 @@ impl ApprovalStore {
         })
     }
 
-    /// The approval of `check` for `project` (canonical) that holds now: the same hash, given under the terms that apply now.
+    /// The approval of `check` for `project` (canonical) that holds now: the same hash, given under the terms that apply now, and the
+    /// files it covers as they were in the project (workflows.md section 29.10).
     pub fn find(&self, project: &str, check: &CheckCommand) -> Option<Approval> {
         let f = self.load();
         let terms = terms_of(&effective_of(project, &f.approvals, &f.sandbox).policy, check);
         let hash = check.hash();
-        f.approvals.into_iter().find(|a| a.project == project && a.hash == hash && approved_terms(a) == terms)
+        f.approvals.into_iter().find(|a| a.project == project && a.hash == hash && approved_terms(a) == terms && files_hold(a, project))
+    }
+
+    /// Why `check` has no approval that holds for `project`: its files changed, its terms changed, or it was never approved or revoked.
+    pub fn why_not(&self, project: &str, check: &CheckCommand) -> String {
+        let f = self.load();
+        let terms = terms_of(&effective_of(project, &f.approvals, &f.sandbox).policy, check);
+        let hash = check.hash();
+        let same: Vec<&Approval> = f.approvals.iter().filter(|a| a.project == project && a.hash == hash).collect();
+        if let Some(a) = same.iter().find(|a| approved_terms(a) == terms) {
+            return super::files::reason(&super::files::changed(&a.files, Path::new(project))).replace("in this task", "in the project");
+        }
+        if same.is_empty() { "not approved for this project (revoked or changed)".into() } else { "the sandbox terms changed since the approval".into() }
     }
 
     /// An approval of the same command under any terms (to say "the terms changed" rather than "revoked").
@@ -130,7 +143,7 @@ impl ApprovalStore {
         let policy = effective_of(project, &f.approvals, &f.sandbox).policy;
         checks.iter().filter(|c| {
             let (hash, terms) = (c.hash(), terms_of(&policy, c));
-            !f.approvals.iter().any(|a| a.project == project && a.hash == hash && approved_terms(a) == terms)
+            !f.approvals.iter().any(|a| a.project == project && a.hash == hash && approved_terms(a) == terms && files_hold(a, project))
         }).collect()
     }
 
@@ -143,7 +156,7 @@ impl ApprovalStore {
         let mut made = Vec::new();
         for c in checks {
             let (hash, terms) = (c.hash(), terms_of(&policy.policy, c));
-            if f.approvals.iter().any(|a| a.project == project && a.hash == hash && approved_terms(a) == terms) {
+            if f.approvals.iter().any(|a| a.project == project && a.hash == hash && approved_terms(a) == terms && files_hold(a, project)) {
                 continue;
             }
             // A project that ran on approvals from before the sandbox keeps its mode once it approves anything new.
@@ -151,7 +164,8 @@ impl ApprovalStore {
                 f.sandbox.push(policy.policy.clone());
             }
             f.approvals.retain(|a| !(a.project == project && a.hash == hash));
-            let files = c.named_files(Path::new(project)).into_iter().map(|rel| NamedFile { sha256: file_hash(&Path::new(project).join(&rel)).unwrap_or_default(), path: rel }).collect();
+            // The named files and the scripts they reach, hashed now (section 29.10).
+            let files = c.covered_hashed(Path::new(project));
             let id = format!("ca_{}", &super::hex(&<sha2::Sha256 as sha2::Digest>::digest(format!("{project}\n{hash}").as_bytes()))[..12]);
             let a = Approval { id, project: project.to_string(), hash, name: c.name.clone(), argv: c.argv.clone(), cwd: c.cwd.clone(), timeout: c.timeout, env: c.env.clone(), files, approved_at: now, sandbox: Some(terms) };
             f.approvals.push(a.clone());
@@ -173,4 +187,9 @@ impl ApprovalStore {
         self.save(&f)?;
         Ok(true)
     }
+}
+
+/// Whether the files an approval covers are as they were, in the project folder.
+fn files_hold(a: &Approval, project: &str) -> bool {
+    super::files::changed(&a.files, Path::new(project)).is_empty()
 }
