@@ -35,6 +35,8 @@ mod boxed;
 pub(crate) mod history;
 #[path = "tests_resume.rs"]
 mod resume;
+#[path = "tests_terminal.rs"]
+mod terminal;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;

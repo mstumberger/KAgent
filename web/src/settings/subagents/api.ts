@@ -87,7 +87,7 @@ export interface SubagentsSettings {
 export type SessionRow = SessionMeta & { origin?: string; parent?: string | null; agents?: number };
 
 /** The meta of one session: `origin` and `parent` tell the session of a subagent. */
-export type SessionInfo = SessionMeta & { origin?: string; parent?: string | null; coder?: { tool: string; sessionId?: string | null; profile: string; project: string } };
+export type SessionInfo = SessionMeta & { origin?: string; parent?: string | null; coder?: { tool: string; sessionId?: string | null; profile: string; project: string; resume?: string | null } };
 
 export const agentsApi = {
   list: () => api.get<AgentList>("/api/agents"),

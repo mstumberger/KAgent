@@ -44,3 +44,10 @@
   .cd-session { flex-direction: column; align-items: stretch; }
   .cd-session-side { flex-direction: row; align-items: center; justify-content: space-between; }
 }
+.cd-open-terminal { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.cd-terminal-said { font-size: 0.85em; max-width: 260px; overflow-wrap: anywhere; text-align: right; }
+.cd-terminal-said[data-ok="false"] { color: var(--danger); }
+@media (max-width: 520px) {
+  .cd-open-terminal { align-items: flex-start; }
+  .cd-terminal-said { text-align: left; }
+}

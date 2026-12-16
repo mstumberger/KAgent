@@ -122,6 +122,8 @@ export interface CoderHistoryView {
 export const codersApi = {
   list: () => api.get<CodersView>("/api/coders"),
   sessions: () => api.get<CoderHistoryView>("/api/coders/sessions"),
+  /** The owner's click only (coders.md section 7.4). */
+  terminal: (tool: string, sessionId: string) => api.post<{ ok: boolean; terminal: string }>("/api/coders/terminal", { tool, sessionId }),
   test: (tool: string, run: boolean) => api.post<CoderTestResult>("/api/coders/test", { tool, run }),
   save: (name: string, body: CoderProfileBody) => api.put<CoderProfileView>(`/api/coders/${encodeURIComponent(name)}`, body),
   remove: (name: string) => api.del<{ deleted: string }>(`/api/coders/${encodeURIComponent(name)}`),

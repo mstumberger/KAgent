@@ -3,9 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, EmptyState, GroupCard, type BadgeTone } from "../ui";
 import { codersApi, type CoderHistoryView, type CoderSessionView } from "./api";
+import OpenTerminal from "./OpenTerminal";
 
 const TONE: Record<CoderSessionView["state"], BadgeTone> = { running: "accent", "in use": "warn", "folder gone": "bad", idle: "neutral" };
 const LABEL: Record<CoderSessionView["tool"], string> = { claude: "Claude Code", codex: "Codex" };
+const WHY: Record<CoderSessionView["state"], string> = { running: "A run of KAgent uses it now", "in use": "Another program has it open", "folder gone": "Its folder is gone", idle: "" };
 
 function when(iso: string | null): string {
   if (!iso) return "";
@@ -39,7 +41,7 @@ export function SessionRow({ s, action }: { s: CoderSessionView; action?: ReactN
   );
 }
 
-export default function HistoryCard({ action }: { action?: (s: CoderSessionView) => ReactNode }) {
+export default function HistoryCard() {
   const [view, setView] = useState<CoderHistoryView | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function HistoryCard({ action }: { action?: (s: CoderSessionView)
       {view && view.sessions.length > 0 && (
         <ul className="cd-sessions" aria-label="Conversations of coding agents">
           {view.sessions.map((s) => (
-            <SessionRow key={`${s.tool}:${s.id}`} s={s} action={action?.(s)} />
+            <SessionRow key={`${s.tool}:${s.id}`} s={s} action={<OpenTerminal tool={s.tool} sessionId={s.id} disabled={s.state !== "idle"} reason={WHY[s.state]} />} />
           ))}
         </ul>
       )}

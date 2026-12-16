@@ -24,6 +24,7 @@ mod recovery;
 pub mod research;
 pub mod runner;
 pub mod settings;
+pub mod terminal;
 mod test_run;
 mod transcript;
 
@@ -96,6 +97,8 @@ pub struct Coders {
     research_place: RwLock<ResearchPlace>,
     /// The conversations the coding tools keep in their own folders (coders.md section 7.1).
     pub(crate) index: index::Index,
+    /// Where the terminals are looked for: `None` is `PATH` (a test names its own folder of fakes).
+    terminal_dir: RwLock<Option<PathBuf>>,
     #[cfg(test)]
     /// A test fires a run's timeout itself (no clock): the run waits on this instead of its deadline.
     pub(crate) timeout_now: Mutex<Option<Arc<tokio::sync::Notify>>>,
@@ -107,7 +110,7 @@ impl Coders {
         let research_place = RwLock::new(ResearchPlace::default_for(&data));
         // A test never reads the owner's folders of the tools.
         let index = index::Index::new(if cfg!(test) { index::Roots { claude: data.join("no-claude"), codex: data.join("no-codex") } } else { index::Roots::from_env() });
-        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, #[cfg(test)] timeout_now: Mutex::new(None) });
+        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), run_tokens: OnceLock::new(), research_place, index, terminal_dir: RwLock::new(None), #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -148,6 +151,11 @@ impl Coders {
 
     pub(crate) fn research_server_env(&self) -> Vec<(String, String)> {
         self.research_place.read().unwrap().env.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_terminal_dir(&self, dir: PathBuf) {
+        *self.terminal_dir.write().unwrap() = Some(dir);
     }
 
     #[cfg(test)]
