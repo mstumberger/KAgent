@@ -329,7 +329,7 @@ async fn run(api: &Arc<AgentApi>, token: &TokenView, p: Proposal) {
         }
         let call = ToolCall { id: pc.id.clone(), name: pc.tool.clone(), input: pc.input.clone() };
         let privilege = api.settings.read().unwrap().privilege_method();
-        let who = AgentCaller { name: token.name.clone(), reason: p.reason.clone(), preapproved: true };
+        let who = AgentCaller { name: token.name.clone(), reason: p.reason.clone(), preapproved: true, no_card: false };
         let (msg, status) = api.agent.execute_agent_call_as(&session, &call, &CancellationToken::new(), privilege, who).await;
         results.push(CallResult { tool: pc.tool.clone(), status: format!("{status:?}").to_lowercase(), output: msg.content });
         if status.is_failure() {

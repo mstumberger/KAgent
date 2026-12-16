@@ -49,9 +49,26 @@ pub fn tool_defs() -> Vec<Value> {
     ]
 }
 
+/// The most characters of one result's text: under the 50,000 at which Claude Code writes a result to a file of its own
+/// (coders.md section 14.4), so no machine data lands in its folders.
+pub const RESULT_MAX: usize = 48_000;
+
+/// A result's text, cut at `RESULT_MAX` characters and saying so.
+pub fn capped(text: String) -> String {
+    let n = text.chars().count();
+    if n <= RESULT_MAX {
+        return text;
+    }
+    let note = format!("\n[cut by KAgent: the answer had {n} characters; each result is kept under {RESULT_MAX}. Ask for less (a narrower area, fewer lines).]");
+    let keep = RESULT_MAX - note.chars().count();
+    let mut out: String = text.chars().take(keep).collect();
+    out.push_str(&note);
+    out
+}
+
 fn text_result(reply: &Reply, waited: bool) -> Value {
     let code = exit::of_reply(reply.status, &reply.body, waited);
-    json!({"content": [{"type": "text", "text": reply.body.to_string()}], "isError": code != exit::OK})
+    json!({"content": [{"type": "text", "text": capped(reply.body.to_string())}], "isError": code != exit::OK})
 }
 
 fn wait_of(args: &Value) -> u64 {
@@ -164,6 +181,14 @@ mod tests {
         let apply = tool_defs().into_iter().find(|t| t["name"] == "kagent_apply").unwrap();
         assert_eq!(apply["inputSchema"]["required"], json!(["proposalId"]), "apply takes the id and nothing else");
         assert!(apply["inputSchema"]["properties"].get("input").is_none() && apply["inputSchema"]["properties"].get("calls").is_none());
+    }
+
+    #[test]
+    fn a_result_over_the_cap_is_cut_and_says_so() {
+        assert_eq!(capped("short".into()), "short");
+        let long = capped("é".repeat(60_000));
+        assert_eq!(long.chars().count(), RESULT_MAX);
+        assert!(long.ends_with("Ask for less (a narrower area, fewer lines).]") && long.contains("the answer had 60000 characters"), "{}", &long[long.len() - 200..]);
     }
 
     #[tokio::test]

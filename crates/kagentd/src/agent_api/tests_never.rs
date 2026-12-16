@@ -10,7 +10,7 @@ use crate::settings::Settings;
 /// A token that lists every group that can be listed, in both lists: the widest an owner can make it.
 fn widest() -> Policy {
     let all: Vec<String> = ELIGIBLE.iter().map(|g| g.to_string()).collect();
-    let t = TokenView { id: "a_1".into(), name: "w".into(), created_at: chrono::Utc::now(), expires_at: None, last_used_at: None, allow: TokenAllow { read: Some(all.clone()), propose: Some(all) } };
+    let t = TokenView { id: "a_1".into(), name: "w".into(), created_at: chrono::Utc::now(), expires_at: None, last_used_at: None, allow: TokenAllow { read: Some(all.clone()), propose: Some(all) }, run: None };
     Policy::of(&Settings::defaults(), &t)
 }
 
