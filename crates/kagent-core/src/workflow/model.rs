@@ -642,6 +642,10 @@ pub struct Run {
     /// The run's branch of a team and the tasks joined into it, in order (workflows.md section 26.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joined: Option<super::join::RunJoined>,
+    /// The branch of a self build of the desk (factory.md section 10.7): its first task's worktree is on it. Checked by
+    /// `worktree::valid_self_branch` when the run starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_branch: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

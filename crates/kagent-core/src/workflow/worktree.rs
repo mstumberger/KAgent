@@ -41,6 +41,38 @@ pub fn names(project: &str, run: &str, n: u32) -> Result<(PathBuf, String), Stri
 /// As `names`; a candidate of a comparison has its neutral label in place of the position (`cand-A`), so nothing in the folder or the
 /// branch tells the reviewer who made it (workflows.md section 22.4). The label is one of `A` to `D`, nothing else.
 pub fn names_for(project: &str, run: &str, n: u32, label: Option<&str>) -> Result<(PathBuf, String), String> {
+    names_in(project, run, n, label, None)
+}
+
+/// The longest name of a self build's branch.
+pub const SELF_BRANCH_MAX: usize = 80;
+
+/// Whether `name` is the branch of a self build (factory.md section 10.7): `self/<KEY>-<N>-<slug>`, the slug lower case letters and
+/// digits in words joined by single `-`, at most 80 characters. Nothing else is accepted as a branch name from outside the engine.
+pub fn valid_self_branch(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("self/") else { return false };
+    if name.len() > SELF_BRANCH_MAX {
+        return false;
+    }
+    let mut parts = rest.split('-');
+    let prefix_ok = parts.next().is_some_and(|p| (1..=12).contains(&p.len()) && p.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+    let number_ok = parts.next().is_some_and(|n| (1..=9).contains(&n.len()) && n.chars().all(|c| c.is_ascii_digit()));
+    let words: Vec<&str> = parts.collect();
+    prefix_ok && number_ok && !words.is_empty() && words.iter().all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+}
+
+/// As `names_for`; a self build (`self_branch`, checked by `valid_self_branch`) has its task 1 on that branch and task N on
+/// `<name>-t<N>`. The folder is the same as for any run.
+pub fn names_in(project: &str, run: &str, n: u32, label: Option<&str>, self_branch: Option<&str>) -> Result<(PathBuf, String), String> {
+    let (path, branch) = names_plain(project, run, n, label)?;
+    match self_branch {
+        None => Ok((path, branch)),
+        Some(name) if valid_self_branch(name) && label.is_none() => Ok((path, if n == 1 { name.to_string() } else { format!("{name}-t{n}") })),
+        Some(name) => Err(format!("'{name}' is not the branch of a self build")),
+    }
+}
+
+fn names_plain(project: &str, run: &str, n: u32, label: Option<&str>) -> Result<(PathBuf, String), String> {
     let ok = run.strip_prefix("run_").is_some_and(|h| h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     if !ok || n == 0 || n > 999 {
         return Err(format!("'{run}' is not a run id of KAgent"));
@@ -78,7 +110,12 @@ pub fn create(project: &str, run: &str, n: u32, base: &str) -> Result<(String, S
 
 /// As `create`, for a candidate of a comparison when `label` is given.
 pub fn create_for(project: &str, run: &str, n: u32, base: &str, label: Option<&str>) -> Result<(String, String), String> {
-    let (path, branch) = names_for(project, run, n, label)?;
+    create_in(project, run, n, base, label, None)
+}
+
+/// As `create_for`, on the branch of a self build when `self_branch` is given.
+pub fn create_in(project: &str, run: &str, n: u32, base: &str, label: Option<&str>, self_branch: Option<&str>) -> Result<(String, String), String> {
+    let (path, branch) = names_in(project, run, n, label, self_branch)?;
     if base.is_empty() || !base.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("the base is not a commit id".into());
     }
@@ -161,8 +198,13 @@ pub fn cleanup(project: &str, run: &str, n: u32, branch: &str) -> Cleanup {
 
 /// As `cleanup`, for a candidate of a comparison when `label` is given.
 pub fn cleanup_for(project: &str, run: &str, n: u32, branch: &str, label: Option<&str>) -> Cleanup {
+    cleanup_in(project, run, n, branch, label, None)
+}
+
+/// As `cleanup_for`, for a self build's branch when `self_branch` is given.
+pub fn cleanup_in(project: &str, run: &str, n: u32, branch: &str, label: Option<&str>, self_branch: Option<&str>) -> Cleanup {
     let keep = |why: &str| Cleanup::Kept(why.to_string());
-    let Ok((path, expected)) = names_for(project, run, n, label) else { return keep("not a worktree KAgent made") };
+    let Ok((path, expected)) = names_in(project, run, n, label, self_branch) else { return keep("not a worktree KAgent made") };
     if expected != branch {
         return keep("the branch is not the one KAgent made for it");
     }
@@ -188,5 +230,28 @@ pub fn cleanup_for(project: &str, run: &str, n: u32, branch: &str, label: Option
     match main.ok("worktree", &["remove", &path_s]) {
         Ok(_) => Cleanup::Removed,
         Err(e) => Cleanup::Kept(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_self_branch_has_one_shape_and_names_its_tasks_after_it() {
+        for ok in ["self/KA-14-fix-the-loop", "self/KA2-7-x", "self/IN-1-work"] {
+            assert!(valid_self_branch(ok), "{ok}");
+        }
+        let long = format!("self/KA-1-{}", "a".repeat(80));
+        for bad in ["", "self/", "self/KA-14", "self/KA-14-", "self/KA-14--x", "self/ka-14-x", "self/KA-14-Fix", "self/KA-14-x/..", "kagent/KA-14-x", "self/KA-14-x y", "self/KA-14-x;rm", "self/-1-x", long.as_str()] {
+            assert!(!valid_self_branch(bad), "{bad}");
+        }
+        let (p1, b1) = names_in("/p", "run_0a1b2c3d", 1, None, Some("self/KA-14-fix")).unwrap();
+        let (p2, b2) = names_in("/p", "run_0a1b2c3d", 2, None, Some("self/KA-14-fix")).unwrap();
+        assert_eq!((b1.as_str(), b2.as_str()), ("self/KA-14-fix", "self/KA-14-fix-t2"));
+        assert_eq!((p1, p2), (PathBuf::from("/p/.kagent/worktrees/run_0a1b2c3d-t1"), PathBuf::from("/p/.kagent/worktrees/run_0a1b2c3d-t2")), "the folders are the run's as always");
+        assert!(names_in("/p", "run_0a1b2c3d", 1, None, Some("self/../x")).is_err());
+        assert!(names_in("/p", "run_0a1b2c3d", 1, Some("A"), Some("self/KA-14-fix")).is_err(), "a candidate of a comparison is never a self build");
+        assert_eq!(names_in("/p", "run_0a1b2c3d", 3, None, None).unwrap().1, "kagent/run_0a1b2c3d/t3");
     }
 }

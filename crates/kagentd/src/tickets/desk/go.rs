@@ -36,7 +36,14 @@ pub enum Caller {
     Worker,
     /// An outside agent (`/api/agent/*`, its MCP server).
     OutsideAgent,
+    /// The self queue's schedule (factory.md section 10.2): it plans and never builds.
+    Schedule,
 }
+
+/// A ticket marked security is built by Claude Code alone, on the owner's click (factory.md section 10.6).
+pub const SECURITY_ALONE: &str = "a ticket marked security is built by Claude Code alone, on your click";
+/// Without the self queue's bar a self ticket is not built (factory.md section 10.7).
+pub const NO_BAR: &str = "the bar of a self build is not running in this process: a self ticket is not built";
 
 impl Desk {
     /// The engine a go starts the build in.
@@ -79,27 +86,49 @@ impl Desk {
             let engine = self.engine.get().ok_or_else(|| DeskError::Failed("the workflow engine is not running".into()))?;
             let project = t.project.clone().ok_or_else(|| DeskError::Invalid("the ticket has no project".into()))?;
             let config = self.config();
-            let build = if caller == Caller::OwnerVoice { config.build } else { build.unwrap_or(config.build) };
-            let workflow = match build {
-                Build::Single => BUILD_WORKFLOW.to_string(),
+            // The choice sent with the go, then the ticket's, then the setting; by voice the ticket's, then the setting (section 10.6).
+            let chosen = if caller == Caller::OwnerVoice { None } else { build };
+            let build = chosen.or(e.build).unwrap_or(config.build);
+            if security && build == Build::Team {
+                return Err(DeskError::Conflict(SECURITY_ALONE.into()));
+            }
+            let (workflow, def) = match build {
+                Build::Single => (BUILD_WORKFLOW.to_string(), engine.definition(BUILD_WORKFLOW).ok()),
                 Build::Team => {
                     let name = config.team_workflow.clone();
                     let def = engine.definition(&name).map_err(|e| DeskError::Invalid(format!("desk.teamWorkflow '{name}': {e}")))?;
                     if !def.has_team() {
                         return Err(DeskError::Invalid(format!("desk.teamWorkflow '{name}' has no team: pick a workflow with a roster, or build with Claude Code alone")));
                     }
-                    name
+                    (name, Some(def))
                 }
             };
+            // A self ticket goes through the bar of factory.md section 10.7: one at a time, the day's cap, worktrees only, the daemon's checkout.
+            let self_bar = if t.kind == Some(Kind::SelfWork) {
+                let bar = self.self_bar.get().cloned().ok_or_else(|| DeskError::Conflict(NO_BAR.into()))?;
+                let def = def.ok_or_else(|| DeskError::Invalid(format!("workflow {workflow} cannot be read")))?;
+                let branch = bar.before(&t, &def)?;
+                Some((bar, branch))
+            } else {
+                None
+            };
             let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true };
-            let run = engine.start_run(req).await.map_err(|err| match err {
+            let started = match &self_bar {
+                Some((_, branch)) => engine.start_self_run(req, branch).await,
+                None => engine.start_run(req).await,
+            };
+            let run = started.map_err(|err| match err {
                 EngineError::Invalid(m) => DeskError::Invalid(m),
                 EngineError::NotFound(m) => DeskError::NotFound(m),
                 EngineError::Conflict(m) => DeskError::Conflict(m),
                 EngineError::Failed(m) => DeskError::Failed(m),
             })?;
+            if let Some((bar, _)) = &self_bar {
+                bar.started(key, &run);
+            }
             e.phase = Phase::Building;
             e.build_run = Some(run.id.clone());
+            e.after_build = None;
             e.reason.clear();
             self.save(&mut e, None)?;
             let how = if caller == Caller::OwnerVoice { "by voice" } else { "in the window" };
@@ -108,6 +137,18 @@ impl Desk {
             if let Err(err) = self.tickets.update(key, Update { note: Some(note), ..Default::default() }, By::Owner) {
                 tracing::warn!(key, "the go's note was not written: {}", err.message());
             }
+        }
+        self.view(key)
+    }
+
+    /// Who builds this ticket (factory.md section 10.6): the owner's choice, kept on the ticket's desk state.
+    pub async fn set_build(&self, key: &str, build: Build) -> Result<View, DeskError> {
+        {
+            let _guard = self.lock.lock().await;
+            self.tickets.get(key)?;
+            let mut e = self.entry(key);
+            e.build = Some(build);
+            self.save(&mut e, None)?;
         }
         self.view(key)
     }
