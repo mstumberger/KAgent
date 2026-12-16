@@ -45,7 +45,10 @@ ROUNDS = [
 STACK = [{"order": 1, "task": "T1", "title": "Task T1", "state": "done", "branch": "kagent/run_dddd2/t1", "baseBranch": "master", "baseSha": "0123456789abcdef", "baseKind": "project", "commits": [], "commitCount": 1,
           "worktree": "/w/t1", "worktreeState": "present", "verified": "cargo test passes", "notVerified": "", "alsoDepends": [],
           "engineChecks": {"run": 2, "passed": 1, "failed": 1, "commit": "0123456789abcdef", "lines": [{"name": "unit", "required": True, "outcome": "passed", "ran": "ran in a sandbox without network"}, {"name": "lint", "required": False, "outcome": "failed", "ran": "ran unsandboxed as the owner"}]}}]
-CHECKED = run("run_dddd2", "Checked by KAgent", "done", [task("T1", "done", ROUNDS)], stack=STACK, base={"branch": "master", "sha": "0123456789abcdef", "dirty": False})
+GATE_LINES = ["[gate] hygiene    ok           0s  3 added lines", "[gate] clippy     ok         162s  14 findings, 14 known", "[gate] PASSED; left out: format"]
+GATED = [{"round": 1, "report": "r", "verdict": "pass", "findings": [], "checks": [dict(result("gate", "passed", 0, head="[gate] hygiene    ok           0s  3 added lines\n"), lines=GATE_LINES)]}]
+NOGATE = [{"round": 1, "report": "r", "verdict": "pass", "findings": [], "checks": [dict(result("gate", "no_gate", None), reason="the project has no scripts/gate.sh")]}]
+CHECKED = run("run_dddd2", "Checked by KAgent", "done", [task("T1", "done", ROUNDS), task("T2", "done", GATED), task("T3", "done", NOGATE)], stack=STACK, base={"branch": "master", "sha": "0123456789abcdef", "dirty": False})
 TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
 
 
@@ -81,14 +84,23 @@ async def engine_checks(env, results, theme, cfg):
     summary = await page.js(TXT(".rn-check-results summary"))
     results[f"{t}: the results of the last round with checks are collapsed under the task"] = summary == "Checks run by KAgent, round 2: 1 of 2 passed" and not await page.js("document.querySelector('.rn-check-results').open")
     await page.js("document.querySelector('.rn-check-results summary').click()")
-    rows = await page.js("[...document.querySelectorAll('.rn-check-row')].map(l => l.dataset.check + '|' + l.dataset.outcome + '|' + l.querySelector('div').textContent.trim())")
+    rows = await page.js("[...document.querySelectorAll('[data-task-checks=T1] .rn-check-row')].map(l => l.dataset.check + '|' + l.dataset.outcome + '|' + l.querySelector('div').textContent.trim())")
     results[f"{t}: each check says its outcome, kind, exit status and time"] = rows == ["unit|passed|unit passed (required, exit status 0, 1.3 s)", "lint|failed|lint failed (informational, exit status 1, 1.3 s)"]
-    ran = await page.js("[...document.querySelectorAll('.rn-check-ran')].map(d => d.dataset.ran + '|' + d.textContent.trim())")
+    ran = await page.js("[...document.querySelectorAll('[data-task-checks=T1] .rn-check-ran')].map(d => d.dataset.ran + '|' + d.textContent.trim())")
     results[f"{t}: each check says how it ran (H9)"] = ran == ["sandbox|ran in a sandbox without network, reading /home/me/.cargo (bubblewrap 0.11.1)", "owner|ran unsandboxed as the owner"]
     results[f"{t}: a changed check script is said"] = await page.js(TXT(".rn-check-changed")) == "The check script check.sh changed in this task."
     await page.js("document.querySelector('.rn-check-out summary').click()")
     results[f"{t}: the output is text in a pre"] = (await page.js(TXT(".rn-check-out pre"))) == "all good"
     await page.shot(f"checks-results-{theme}")
+    # The gate (workflows.md section 16.9): its own lines as a list, and a project without one says so and is not a failure.
+    await page.js("document.querySelector('[data-task-checks=T2] summary').click()")
+    gate_lines = await page.js("[...document.querySelectorAll('[data-task-checks=T2] .rn-check-lines li')].map(l => l.textContent)")
+    results[f"{t}: the gate's lines are listed, one per step, without the marker"] = gate_lines == [l[len("[gate] "):] for l in GATE_LINES]
+    results[f"{t}: a gate that passed is counted as a pass"] = await page.js(TXT("[data-task-checks=T2] summary")) == "Checks run by KAgent, round 1: 1 of 1 passed"
+    results[f"{t}: a project without a gate says no gate and is not counted as a pass or a failure"] = await page.js(TXT("[data-task-checks=T3] summary")) == "Checks run by KAgent, round 1: no gate"
+    await page.js("document.querySelector('[data-task-checks=T3] summary').click()")
+    results[f"{t}: and its row says so in words"] = (await page.js(TXT("[data-task-checks=T3] .rn-check-row"))).startswith("gate no gate (required, the project has no scripts/gate.sh")
+    results[f"{t}: and how it did not run"] = await page.js(TXT("[data-task-checks=T3] .rn-check-ran")) == "did not run: the project has no gate"
     results[f"{t}: output from the project is never markup"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.rn-check-results img').length === 0")
     unnamed = await page.js("[...document.querySelectorAll('.rn-plan button, .rn-check-results summary')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
     results[f"{t}: every control of the checks has a name"] = unnamed == 0
