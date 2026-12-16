@@ -303,6 +303,65 @@ Two helpers keep the wording of a cut result the same: `util::more_note(total, s
 | `windows` | ok | ok | ok | fixed | a list over 80 windows says so |
 | `write_file` | ok | ok | ok | ok | - |
 
+### B.4 An action that may have worked is looked up before it is repeated (OH-8, v0.0.3)
+
+B.1 says a result never reads as success before the effect exists. This says what happens when nobody knows whether the effect exists:
+a call that creates something outside the conversation timed out, or its answer was lost after the request went out.
+
+**Two result kinds** (`ResultKind`, `ToolCallStatus`; additions only; `is_error` for the model true for the first, false for the second):
+
+| Constructor | Kind | Wire | Text |
+|---|---|---|---|
+| `unknown_outcome(what, lookup, key)` | unknown outcome | `unknownOutcome` | `outcome unknown: <what> may or may not have happened. Do not repeat it yet. Next: look it up with <lookup>. Idempotency key: <key>.` |
+| `incomplete(found, missing, next)` | incomplete | `incomplete` | `incomplete: <found>. Not read: <missing>. This is not "none found". Next: <next>.` |
+
+The web card shows them with their own label (`outcome unknown`, `incomplete`), not as success and not as an error; a stored message is
+told apart by its beginning, as the other kinds are.
+
+**Which tools, and how** (`Tool::outcome(input)`: for a call that creates something outside the conversation it names the lookup tool,
+the lookup in words and the values that identify the thing; the engine makes the key from them):
+
+| Tool (call) | The lookup that settles it | The key is made from |
+|---|---|---|
+| `tickets` `add` | `tickets` `list` with `text` = the title | project, kind, title |
+| `calendar_change` `add` | `calendar_events` around the start with `query` = the title | calendar, title, start |
+| `router_block_ip` | `router_lists` with `list` = `kagent-block` | the address |
+| an MCP tool the owner did not mark read-only | any read-only tool of the same server (`mcp__<server>__...`) | the tool and its whole input |
+
+Not listed, and why:
+- **Telegram**: no tool of the model sends to Telegram; the bot's replies are the daemon's own (`bots.md`). The `message` tool types into a
+  chat app and `send` only presses Enter: a repeat on an empty composer sends nothing.
+- **Jira**: no tool or route writes to Jira (`time-tracker.md`; a test asserts it). **GitHub**: KAgent has no GitHub tool.
+- **Media jobs** (`create_image`, `create_audio`, `recipe_run`): KAgent keeps a picture or a sound only when the provider's answer
+  arrived, so when the answer is lost there is nothing of KAgent's a lookup could find and no tool that settles it; every call has the
+  owner's card with its estimate and counts against the media budget, so a repeat is the owner's visible choice.
+- `router_unblock_ip`, `calendar_change` `update` and `delete`, `tickets` `update` and `close`: a repeat changes nothing more (the same
+  values are set again; a deleted event answers "already deleted"; a missing block is not removed twice).
+- Every local tool (files, settings, shell, packages, services, memory, skills, tasks, todo, runs and subagents): the effect is on this
+  machine or in this daemon, and the result the engine sees is the outcome; after a time-out the model reads the state with the
+  matching read tool, as before.
+
+**The engine** (`agent/outcome_guard.rs`, in `execute_call_from`):
+
+1. A call of a listed tool whose run ends by the engine's time-out (`timed out after N ms`), or whose tool returns `unknown_outcome`
+   itself, is answered `unknown_outcome` with the tool's lookup and the key: `ik_` and the first 12 hex characters of SHA-256 of the
+   tool's name, a newline and the identifying values. The session keeps it as pending (at most 20 per session; the oldest goes).
+2. A later call with the same key in the same session is **refused before anything is asked or run**, as `not_done`: `not done: this
+   repeats <tool> with idempotency key <key>, whose outcome is unknown. Next: call <lookup> first, in this turn; if it shows the
+   <thing>, do not create it again.` The refusal holds until the lookup ran **in the current turn** after the unknown outcome and
+   answered (status `ok` or `incomplete`); a lookup of an earlier turn does not count. After a lookup the repeat runs (the thing may
+   really not exist) and the pending entry is dropped; if that run is unknown again, a new pending entry starts.
+3. A read that stopped part way is `incomplete`, never an empty or complete list: `calendar_events` when Google had more pages than KAgent
+   reads (10 per calendar) or a page after the first failed; the events read are listed, and what was not read is named.
+4. A tool the model does not see is searched by its exact name before it is called unavailable: an unknown tool answers `no tool named
+   '<name>' exists in this daemon (looked up by its exact name)`, and the core prompt says to call `tool_search` with the exact name before
+   telling the owner a tool does not exist.
+
+The key is KAgent's own; no outside service receives it in this version. Tests: `tests/unknown_outcome.rs` (scripted model and a scripted
+tool that times out after creating: `unknown_outcome`, the repeat refused, after the lookup the model does not create a duplicate, a
+lookup of an earlier turn does not count, a new key is not refused), the unit tests of the kinds and of the key, `calendar` tests of an
+incomplete list (more pages than read, a failing second page: never "no events").
+
 ## C. Notes from the daemon into a running turn
 
 ### C.1 What a note is
