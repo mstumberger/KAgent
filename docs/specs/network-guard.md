@@ -125,7 +125,8 @@ Router access:
 - **S-16** The write allowlist in KAgent's client (RouterOS cannot limit `write` to one menu, facts B.6): PUT only on
   `/ip/firewall/address-list` with `list` one of `kagent-block`, `kagent-quarantine`, `kagent-lockdown`; DELETE only on
   `/ip/firewall/address-list/<id>` with an id the router gave (`*` and hex digits); from N9 POST only on `/tool/sniffer/start`,
-  `/tool/sniffer/stop` and `/tool/sniffer/set`. Nothing else is ever written; a unit test enumerates. (N1 for PUT and DELETE)
+  `/tool/sniffer/stop` and `/tool/sniffer/set`. Nothing else is ever written; a unit test enumerates. (N1 for PUT and DELETE; N8 narrows
+  `kagent-lockdown` to its one entry, N9 adds the three POSTs with exact fields: sections 22.2 and 23.2)
 - **S-17** Every value in a REST path or query is validated and percent-encoded; ids are taken from the router's own answer and sent as
   they are (facts B.1). (N1)
 - **S-18** The router password never reaches a model, a log line, a tool result, the live context, an alert, an error or test output;
@@ -429,7 +430,7 @@ The whole section is a protected key of the `settings` tool (S-31). Keys arrive 
 | `network_threats` | RO | `{hours?}` | N3 |
 | `network_device` | RO | `{device}` (IP, MAC or a name that resolves to exactly one device) | N3 |
 | `network_blocks` | RO | `{}` | N3 |
-| `dns_queries` | RO | `{device, minutes?}`; without D5 set up it says how to enable it | N9 |
+| `dns_queries` | RO, fenced | `{device, minutes?}` (minutes 1 to 1440, default 60); with `dns.enabled` off it says how the owner switches it on (section 23.6) | N9 |
 | `router_block_ip` | MUT, risk high, `always_ask` | `{address, minutes?, timeout?, reason?}` | N1 |
 | `router_unblock_ip` | MUT, risk medium, `always_ask` | `{address}` | N1 |
 | `network_quarantine`, `network_release` | MUT, `always_ask` | `{device, minutes}` / `{device}` | N6 |
@@ -447,7 +448,8 @@ No tool exists for lockdown, remove-all or the lists (S-14, S-26, S-31).
 | POST `/api/netguard/blocks` | `{target, minutes, reason, alertId?}` | the block or the refusal | N6 |
 | DELETE `/api/netguard/blocks/:id` | | unblock of exactly that entry | N6 |
 | POST `/api/netguard/quarantine` | `{device, minutes}` (IP or MAC; section 21.1) | | N6 |
-| POST, DELETE `/api/netguard/lockdown` | `{minutes}` (5 to 60, default 10) | | N8 |
+| GET, POST, DELETE `/api/netguard/lockdown` | `{minutes, dryRun?}` (5 to 60, default 10) | section 22.4 | N8 |
+| GET `/api/netguard/dns`, GET, POST, DELETE `/api/netguard/dns/session` | `{device, minutes, dryRun?}` | section 23.5 | N9 |
 | POST `/api/netguard/remove-all` | | | N6 |
 | PUT `/api/netguard/lists/:kind` | `{values: [{value, note}]}` | | N6 |
 | POST `/api/netguard/pause` | `{minutes}` | | N6 |
@@ -632,7 +634,7 @@ address with an active block asks to unblock first.
 ### 15.3 Lockdown (N8)
 A dynamic entry `0.0.0.0/0` in `kagent-lockdown` with a timeout of 5 to 60 minutes (default 10), matched by the owner-pasted rule; card and
 click only in every mode; the countdown is read back from the router after a daemon restart; journal and audit both ways. A router reboot
-clears it (dynamic entry).
+clears it (dynamic entry). Made exact in section 22.
 
 ## 16. Per-device DNS through the sniffer stream (N9, D5)
 
@@ -640,7 +642,7 @@ On demand for one device: KAgent sets the sniffer (`filter-ip-address=<device>`,
 `streaming-server=<this PC>`, `filter-stream=yes`) and starts it, through the write allowlist; accepts TZSP on UDP 37008 only from the
 router's address; parses only the DNS question (name, type) of each frame; stops the sniffer at the session limit (`dns.sessionMinutes`,
 default 10, max 60) and again at daemon start if KAgent's own stream is still configured (a crash must not leave FastTrack off). The parser
-is fuzzed with 10,000 random datagrams and truncated frames. Rows are kept `dns.retentionHours`.
+is fuzzed with 10,000 random datagrams and truncated frames. Rows are kept `dns.retentionHours`. Made exact in section 23.
 
 ## 17. Capture on this PC (N10, D3; `priv-ops.md` section 9)
 
@@ -672,6 +674,8 @@ file: the owner checks them in the RouterOS manual before pasting.
 /ip firewall raw add chain=prerouting src-address-list=kagent-quarantine dst-address-type=!local action=drop comment=kagent:quarantine   (plan)
 # Lockdown (N8): drop forwarded traffic of the LAN toward the internet while the entry lives.
 /ip firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   (plan)
+# DNS per device (N9, only when you switch netguard.dns.enabled on): the write user may also run the sniffer.
+/user group set kagent-rw policy=read,write,api,rest-api,sniff,!policy,!sensitive,!reboot,!test   (plan)
 ```
 - The lockdown list holds `0.0.0.0/0`; the rule matches it as a source list. FastTracked connections bypass filter rules (facts B.3), so a
   lockdown may not cut connections that are already fast-tracked: not verified; the owner tests it once.
@@ -695,7 +699,8 @@ file: the owner checks them in the RouterOS manual before pasting.
 Every RouterOS path and field as the owner's router answers it; that a dynamic entry with a timeout expires as documented and a reboot
 clears it; the raw and filter lines with his FastTrack and offload settings; the time to read a full connection table; Traffic Flow
 lateness; the sniffer's CPU cost and that stopping it restores FastTrack; DNS over HTTPS devices; whether `dumpcap` on this machine has
-file capabilities; live voice against the real model (that it calls the network tools and says `[SAY]` word for word); the pool list's
+file capabilities; the format of a dynamic entry's remaining `timeout` and of `/tool/sniffer` in a REST answer, which policies the sniffer
+needs, that the forward rule of a lockdown cuts fast-tracked connections, that TZSP arrives as Wikipedia describes it; live voice against the real model (that it calls the network tools and says `[SAY]` word for word); the pool list's
 false positives on real traffic.
 
 ## 21. The owner's actions (N6)
@@ -777,3 +782,176 @@ gateway, a DNS server, a too wide range or an address on the never lists is refu
 switch off refuses before any request; a PUT that times out after it was applied does not block twice; an agent token and a worker are
 refused on every route and tool; a hostile host name is text everywhere, in the confirm sheet too; `scripts/test-network-web.py` covers
 the buttons, the sheet, undo and the switch, dark and light, 1200 and 360 px.
+
+## 22. Lockdown (N8)
+
+The owner's emergency cut: the whole house is off the internet for 5 to 60 minutes, and the router ends it by itself. Code:
+`guard/lockdown.rs` (start, end, status), `guard/http_owner.rs` (the routes), `web/src/views/network/Lockdown.tsx` (the card).
+
+### 22.1 What it does
+One dynamic entry `0.0.0.0/0` in `kagent-lockdown` with a timeout of 5 to 60 minutes (default 10). The owner's rule `kagent:lockdown`
+(section 18: `chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop`) matches every source while the entry
+lives, so only traffic FORWARDED toward the WAN is dropped. Traffic between devices of the LAN, traffic to the router itself (chain
+`input`) and KAgent's window (served on this PC) keep working. The router ends the entry at its timeout, also when KAgent is not
+running; a router reboot ends it too (a dynamic entry is not saved, facts B.2). No in-process timer cuts or restores anything.
+
+### 22.2 Start: the checks in order (under the guard's block lock, as section 5.1)
+1. Kill switch (S-07): off refuses before any request.
+2. HTTPS and a pinned certificate (S-19).
+3. Minutes: a whole number from 5 to 60; absent is 10. Anything else (0, 4, 61, text, a fraction) is refused, never replaced.
+4. Caps (S-06): the entry counts as one active entry and one creation, as a block.
+5. The owner's rule: `/ip/firewall/raw` and `/ip/firewall/filter` are read (`contain::read`). A failed read refuses: "the router does not
+   answer, so a lockdown cannot be made or checked; nothing was sent". No enabled `kagent:lockdown` rule refuses: a lockdown would cut
+   nothing (unlike a block, where a missing rule only warns, section 21.3: here the owner relies on the cut in an emergency).
+6. Already on: the router's `kagent-lockdown` list is read; any entry refuses ("a lockdown is already on, 7m left; End now first").
+7. The PUT through the write allowlist: `{list: "kagent-lockdown", address: "0.0.0.0/0", timeout: "<n>m", comment: "kagent: lockdown by
+   the owner"}`. The allowlist takes, for `kagent-lockdown`, only the address `0.0.0.0/0` and a timeout from 5 minutes to 1 hour; it
+   refuses `0.0.0.0/0` in every other list (S-04).
+8. A PUT that fails or times out is looked up before anything is said or repeated (as section 5.1 step 9): the list is read again and an
+   entry with KAgent's comment is recorded as the lockdown; a read that fails too says so and records nothing as done.
+9. The registry row (list `kagent-lockdown`, `by` `click`), the journal (`network_lockdown`, undo step `end`) and the audit record
+   `containment` `{action: "lockdown", minutes, ok, blockId}`.
+
+End now (`lockdown::end`): the registry's active lockdown row; the router's `kagent-lockdown` list is read; exactly that row's `.id` is
+deleted and nothing else; an entry already gone ends the row as `gone`. The kill switch does not stop an end (it only lowers the risk).
+Journal and audit `{action: "lockdown-end", removed, ok}`. An entry of `kagent-lockdown` the registry does not know is "not made by
+KAgent": shown on the card, never deleted by KAgent (S-11). `undo_change` of a lockdown record ends it the same way.
+
+### 22.3 Who can start one (S-01, S-14, S-26)
+Only the owner, by the Lockdown card: `POST /api/netguard/lockdown` with the session token. There is no tool (so no agent, worker,
+subagent, skill or voice session can reach it: a live model is declared tools only), no agent-token route (an agent or run token gets
+403 on every lockdown route), no `settings` key (`netguard` is protected, S-31) and no command of `kagentd`. A test enumerates every
+tool the daemon registers and asserts that none starts a lockdown, and that the routes refuse agent and run tokens.
+
+### 22.4 Routes (owner's token only; relative to `/api`)
+| Route | Body | Answer |
+|---|---|---|
+| GET `/netguard/lockdown` | | `{active, secondsLeft, until, blockId, madeByKAgent, rule, routerOk, blockingEnabled, minutes: {min, max, default}}` |
+| POST `/netguard/lockdown` | `{minutes, dryRun?}` | `{ok, blockId, until, text}`; `dryRun` runs every check and the reads and sends no write: `{ok, minutes, timeout, until}` |
+| DELETE `/netguard/lockdown` | | `{ok, removed, text}`; 400 when no lockdown of KAgent's is on |
+
+`secondsLeft` comes from the router: the `timeout` field of the dynamic entry is its remaining time (a RouterOS duration such as `9m48s`,
+or `hh:mm:ss`; which one the REST API sends is not verified, both are read). So after a restart of KAgent the countdown goes on from the
+router's own time. When the router does not answer, `routerOk` is false, `active` comes from the registry and `secondsLeft` is null ("not
+known now"). `rule` is true, false or null (not read). Errors as section 21.1: 400 `refused`, 502 `router`.
+
+### 22.5 The sheet (plain words)
+- What stops: every device in the house loses the internet: websites, streaming, video calls, games, apps on phones on the Wi-Fi, smart
+  speakers, cloud cameras and updates. KAgent's own cloud models and the Telegram bot stop too: only a local model keeps answering.
+- What keeps working: the network inside the house (devices reach each other, printers, a NAS), the router and its settings, and KAgent's
+  window on this PC.
+- Until when: the router ends it by itself after N minutes, also when KAgent stops; a router reboot ends it too.
+- How to end it sooner: End now on the Lockdown card.
+- Not verified: connections the router already fast-tracks may not be cut (facts B.3); test once.
+
+### 22.6 The card
+A red "Lock down the house" button with the minutes (5, 10, 15, 30, 60; 10 chosen), the state of the rule, and, while a lockdown is on, a
+countdown (minutes and seconds, from `secondsLeft` at the time of the read) and "End now". A refusal (switch off, rule missing, router not
+answering) is said on the card and on the sheet (a dry run) before the owner confirms; the confirm button is then disabled.
+
+### 22.7 Reconcile and rules
+`kagent-lockdown` is read with the other two lists at each poll (section 21.4): an entry that ended ends its row (`expired`, `gone`). The
+leak rule (`guard-block-leak`) does not count the lockdown entry (it would match every address).
+
+### 22.8 Tests (each fails before N8)
+Start without the rule, with the router not answering, with the switch off, with minutes 4 and 61 is refused and the fake router got no
+write; a start sends exactly one PUT with `0.0.0.0/0` and a timeout; the allowlist refuses a lockdown entry with another address or a
+timeout over 1 h and `0.0.0.0/0` in `kagent-block`; a PUT that times out after it was applied is recorded once and a second start is
+refused; End now deletes exactly that `.id` (another entry of the list made by hand stays); a new `Net` on the same data folder (a restart)
+reads the remaining time from the router; journal and audit both ways; no tool starts a lockdown; agent and run tokens get 403.
+
+## 23. DNS per device (N9, D5)
+
+Which device asked for which name: the owner's click starts a short session of the router's sniffer for one device, streamed to this PC.
+Code: `guard/sniff.rs` (the session), `guard/sniff_router.rs` (its router requests), `guard/tzsp.rs` and `guard/dnsparse.rs` (the
+parser), `guard/dnsq.rs` (the table), `guard/dns_tool.rs` (`dns_queries`), `web/src/views/network/DnsCard.tsx` (the card).
+
+### 23.1 What it costs and what it cannot see
+- Cost: while the sniffer runs, the router turns IPv4 fast path off, and with it FastTrack: forwarded traffic of the whole house takes more
+  CPU (facts B.5). So a session is short (1 to `dns.sessionMinutes`, default 10, at most 60), on the owner's click only, and always ended.
+- It cannot see: DNS over HTTPS or over TLS (browsers with secure DNS, many phones, private DNS on port 853), traffic the router's switch
+  chip forwards in hardware, and names a device answers from its own cache.
+- The stream is plain UDP on the LAN (as the DNS questions themselves). The names are kept 24 hours (`dns.retentionHours`) on this PC
+  only (S-20).
+
+### 23.2 The writes (S-16, exact)
+`POST /tool/sniffer/set` with either exactly the five fields `filter-ip-address` (`<device>/32`, one IPv4 address of the LAN),
+`filter-port` (`53`), `streaming-enabled` (`yes`), `streaming-server` (an IPv4 address of the LAN: this PC) and `filter-stream`
+(`yes`), or only `{streaming-enabled: "no"}`; `POST /tool/sniffer/start` and `POST /tool/sniffer/stop` with an empty body. Anything
+else is refused before any request. From the MikroTik manual (packet sniffer page): the port of the stream defaults to 37008;
+`filter-stream=yes` keeps the sniffer from capturing its own stream; `filter-port` takes numbers or names; a REST answer of `/tool/sniffer`
+is not verified (fields read: `running`, `streaming-enabled`, `streaming-server`, `filter-port`, `filter-ip-address`).
+
+### 23.3 Start: the checks in order (`sniff::start`)
+1. `dns.enabled` (the DNS switch, the owner's): off refuses before any request; the answer says where the owner switches it on.
+2. HTTPS and a pinned certificate (S-19).
+3. The device: an IP, a MAC or a host name that is exactly one device; an IPv4 address of the LAN (`flows::is_lan`); not the router's host.
+4. Minutes: a whole number from 1 to `dns.sessionMinutes`; absent is `dns.sessionMinutes`.
+5. One session at a time.
+6. The router's host is an IP address (the stream is accepted from that address only). This PC's address toward the router is the local
+   address the system picks for a UDP socket connected to the router (no packet is sent).
+7. `GET /tool/sniffer`: `running` true refuses ("the router's sniffer is already running; KAgent never touches a sniffer it did not
+   start"); a failed read refuses.
+8. The UDP port 37008 is bound on this PC's address; a busy port refuses. The port exists only during a session.
+9. A marker file `<data>/netguard-sniffer.json` (`{device, pc, started, until}`, 0600) is written before the first write.
+10. `set` (the five fields), then `start`. An error or a timeout is looked up before anything is said: `GET /tool/sniffer`; running with
+    KAgent's settings, the session goes on ("the router answered with an error, but the sniffer runs"); otherwise the end of 23.4 runs
+    and the start is refused with the router's answer, cleaned.
+11. Journal (`network_dns_session`, no undo: it ends by itself) and audit `containment` `{action: "dns-start", device, minutes}`.
+
+While it runs: a datagram whose source address is not the router's is dropped and counted (`foreign`); every other one is parsed
+(23.7); a question is kept when its source address is the session's device; at most 50 questions a second are kept (more are counted as
+`dropped`). Nothing else is read from the stream.
+
+### 23.4 The end (always)
+At its time, on Stop, when KAgent stops (bounded to 5 s at exit), and at the next start:
+- `POST /tool/sniffer/stop`; when it fails, again up to 3 more times (1 and 2 s apart); then `set {streaming-enabled: "no"}`. The UDP
+  socket is closed at once. The marker is removed only when the stop succeeded.
+- A stop that failed every time raises `guard-sniffer-stuck` (high): "the router's sniffer may still run, so FastTrack stays off: stop it
+  on the router (`/tool sniffer stop`)"; at each poll the marker makes KAgent try again.
+- Journal and audit `{action: "dns-stop", reason: "time" | "stop" | "shutdown" | "start", ok}`.
+- At start (the first poll, and each poll while the marker exists and no session runs): `GET /tool/sniffer`. It is KAgent's only when the
+  marker exists AND `streaming-server` is the marker's PC (with or without `:37008`) AND `filter-port` holds `53` or `dns` AND
+  `filter-ip-address` is the marker's device (with or without `/32`). Then a running sniffer is stopped and streaming switched off.
+  Settings that differ (the owner changed them) are never touched: the marker is removed and the fact logged. Without a marker nothing is
+  touched, ever: a sniffer the owner runs himself is his.
+
+### 23.5 Routes (relative to `/api`)
+| Route | Body | Answer |
+|---|---|---|
+| GET `/netguard/dns?device=&minutes=` | | `{device, rows: [{ts, name, type, qtype}], session}`: cleaned, newest first, at most 1000 rows |
+| GET `/netguard/dns/session` | | `{enabled, running, device, until, secondsLeft, received, dropped, foreign, sessionMinutes, lastError}` |
+| POST `/netguard/dns/session` | `{device, minutes, dryRun?}` | `{ok, device, until, text}`; the owner's token only |
+| DELETE `/netguard/dns/session` | | Stop: `{ok, text}`; the owner's token only |
+
+### 23.6 The tool `dns_queries {device, minutes?}`
+Group `network`, read only, fenced (S-21). `minutes` 1 to 1440, default 60. One question a line (`HH:MM:SS name TYPE`), at most 200 lines
+and "and N more". With `dns.enabled` off and no rows it says: "Per-device DNS is off. Only the owner switches it on and starts a session,
+on the DNS card of the Network view; KAgent never starts one by itself." No tool starts or stops a session.
+
+### 23.7 The parser (every byte is hostile)
+- TZSP (Wikipedia, TZSP): a 4-byte header, version 1, type 0 (received tag list), encapsulation 1 (Ethernet); tags: 0 (padding) and 1
+  (end) have no length, every other tag is type, length, data; at most 64 tags. Anything else is dropped.
+- The frame: Ethernet II with at most two VLAN tags (0x8100, 0x88a8); IPv4 (header length at least 20 bytes, not a fragment, protocol
+  17) or IPv6 (next header 17 directly; extension headers are dropped); UDP with destination port 53 and a length that fits.
+- DNS: the header's QR bit 0 and opcode 0; at most the first 4 questions. A name: labels of at most 63 bytes, at most 255 bytes, pointers
+  only backwards, at most 16 jumps, label types 0x40 and 0x80 refused. Bytes other than letters, digits, `-` and `_` are written `\DDD`
+  (as `dig` does), then lower case, then the cleaning of section 7, cut at 253. No hidden character, control or markup can survive.
+- No recursion, no allocation larger than one name, time linear in the datagram.
+
+### 23.8 Store
+`dns_queries(device, name, qtype, ts)` with an index on `(device, ts)`; pruned at each poll to `dns.retentionHours`, and to at most 200,000
+rows (oldest first).
+
+### 23.9 The card
+A device picker (the Devices), the minutes, "Watch DNS for N minutes" (a sheet with what it does, the cost, what it cannot see, how long the
+names are kept and that it ends by itself). While it runs: the device, a countdown, Stop, and the names read again every 3 s while the page
+is shown. Off: the switch with its sheet (`netguard.dns.enabled`); KAgent never starts a session by itself.
+
+### 23.10 Tests (each fails before N9)
+The parser survives 10,000 random datagrams, every truncation of a valid frame, compression loops and forward pointers, and a name with
+hidden characters, newlines and markup, with no panic, bounded output and bounded time; a datagram from another address is dropped; a
+session ends by itself at its time and sends the stop even when the first stop fails; Stop and the end at exit send it; a stale KAgent
+sniffer found at start is stopped, one with other settings (the owner's) is not touched; a running sniffer refuses a start; the writes
+outside 23.2 are refused; with `dns.enabled` off a start is refused with no request; the UDP port is closed after the session;
+retention prunes; `dns_queries` is fenced and read only; agent and run tokens get 403 on the session routes.

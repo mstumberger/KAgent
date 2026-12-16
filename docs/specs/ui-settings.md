@@ -479,6 +479,13 @@ The owner's four requests of 2026-12-05.
   the blocking switch `netguard.blocking.enabled`, the caps and, from N9, the DNS sessions. Turning blocking on shows a confirm sheet
   with the setup lines the router needs (`kagent-rw` user and the raw rules).
 - Remove-all, lockdown and list changes open a confirm sheet; no tool reaches them.
+- **Lockdown (N8)**: a card after Blocks with a red "Lock down the house" button, the minutes (5, 10, 15, 30, 60; 10 chosen), the state of
+  the `kagent:lockdown` rule, and while one is on a countdown from the router's remaining time and "End now". The sheet says what stops
+  (the internet of every device, KAgent's cloud models and Telegram too), what keeps working (the LAN, the router, KAgent's window), that
+  the router ends it by itself, and the daemon's refusal before the confirm (`network-guard.md` sections 22.5, 22.6).
+- **DNS (N9)**: a card with a device picker, the minutes and "Watch DNS for N minutes"; the sheet says the cost (FastTrack off while it
+  runs) and what it cannot see (DNS over HTTPS); while it runs a countdown, Stop and the names (read every 3 s while shown); off, the switch
+  `netguard.dns.enabled` with its sheet (`network-guard.md` section 23.9).
 - **Stage N4 (read-only) builds** (`web/src/views/Network.tsx`, `web/src/views/network/`, `web/src/settings/sections/Network.tsx`):
   - Sources: `GET /api/net` (configured, the router's error; read on open and on "Check again"), `GET /api/netguard`, `/devices`, `/rates`,
     `/blocks`, `/lists`, `GET /api/alerts` (rules `guard-`, `flow-`, `router-`, `lan-`: no route of its own), and `GET /api/netguard/connections`
