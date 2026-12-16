@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import DiffView from "../../components/diff/DiffView";
 import type { Diff } from "../../components/diff/model";
+import type { ReviewConfig } from "../../components/diff/review";
 import { errorMessage, type Link, type Ticket } from "./api";
 import { rangeOf } from "./model";
 import Select from "../../settings/Select";
@@ -40,6 +41,16 @@ export default function TicketChanges({ ticket, onAddLink }: Props) {
     };
   }, [ticket.project, from, to, ticket.updatedAt]);
 
+  // The owner's line comments become one note of the ticket (diff.md section 10).
+  const review: ReviewConfig = {
+    sendLabel: "Send to ticket",
+    sendTitle: "Add your comments to the ticket as one note",
+    send: (comments) =>
+      api.post<{ comments: number; notes: number }>(`/api/tickets/${encodeURIComponent(ticket.key)}/comments`, { comments }).then(
+        (r) => `Added ${r.comments} ${r.comments === 1 ? "comment" : "comments"} to ${ticket.key} as one note.`,
+        (e) => Promise.reject(new Error(errorMessage(e))),
+      ),
+  };
   if (!ticket.project) return <div className="tk-changes tk-none">A ticket of the Inbox has no project, so there is no repository to compare.</div>;
   const add = () => {
     const v = value.trim();
@@ -50,7 +61,7 @@ export default function TicketChanges({ ticket, onAddLink }: Props) {
       {!range && <p className="tk-none">Link a branch or commit range to see its changes.</p>}
       {range && <p className="tk-none">Comparing <code>{range.to ? `${range.from}..${range.to}` : `${range.from} and the working tree`}</code></p>}
       {error && <div className="tk-error" role="alert">{error}</div>}
-      {diff && <DiffView diff={diff} label={`Changes of ${ticket.key}`} />}
+      {diff && <DiffView diff={diff} label={`Changes of ${ticket.key}`} review={review} />}
       {!range && (
         <div className="tk-addlink">
           <Select aria-label="Link kind for the changes" value={kind} onChange={(e) => setKind(e.target.value as "range" | "commit")}>

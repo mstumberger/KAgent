@@ -11,11 +11,14 @@ export interface ReviewComment {
 
 /** What the page that owns the diff does with the comments. */
 export interface ReviewConfig {
-  /** Why Approve is off, or "" when it is on. */
-  approveOff: string;
-  /** Send the comments to the worker; the answer is the line the bar says. */
+  /** Why Approve is off, or "" when it is on. Without `approve` there is no Approve button. */
+  approveOff?: string;
+  /** Send the comments (to the worker, the conversation or the ticket); the answer is the line the bar says. */
   send: (comments: ReviewComment[]) => Promise<string>;
-  approve: () => Promise<void>;
+  approve?: () => Promise<void>;
+  /** The label of the Send button (default "Send to worker") and what it says it does. */
+  sendLabel?: string;
+  sendTitle?: string;
 }
 
 export const MAX_COMMENT = 300;

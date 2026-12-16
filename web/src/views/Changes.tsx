@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type Change } from "../api";
 import DiffView from "../components/diff/DiffView";
+import type { ReviewConfig } from "../components/diff/review";
 import type { Diff, Texts } from "../components/diff/model";
 import { useStore } from "../store";
 import { Page, PageHeader } from "../components/page/Page";
@@ -54,6 +55,19 @@ export default function Changes() {
       (e) => setDiffs((all) => ({ ...all, [c.id]: e instanceof Error ? e.message : String(e) })),
     );
   };
+  // The owner's line comments go to the conversation that made the change, as his message there (diff.md section 10).
+  const reviewOf = (id: string): ReviewConfig => ({
+    sendLabel: "Send to conversation",
+    sendTitle: "Send your comments to the conversation that made this change, as your message",
+    send: (comments) =>
+      api.post<{ via: string; state: string; comments: number }>(`/api/changes/${id}/comments`, { comments }).then(
+        (r) => {
+          const n = `${r.comments} ${r.comments === 1 ? "comment" : "comments"}`;
+          return r.state === "queued" ? `Sent ${n}: they wait behind the turn that runs.` : `Sent ${n} to the conversation that made the change.`;
+        },
+        (e) => Promise.reject(new Error(e instanceof Error ? e.message : String(e))),
+      ),
+  });
   const openInEditor = (path: string, line: number) => {
     void api.post("/api/ui/tools/open_in_editor/call", { input: { path, line } }).catch((e) => setMsg(String(e)));
   };
@@ -106,7 +120,7 @@ export default function Changes() {
                       {!d && <div className="sub">Reading the diff...</div>}
                       {typeof d === "string" && <div className="banner" role="alert">{d}</div>}
                       {d && typeof d !== "string" && (
-                        <DiffView diff={d.diff} texts={texts} label={`Diff of ${c.summary}`} onOpenEditor={openInEditor} onRevert={c.status === "applied" && c.undo ? () => void undo(c) : undefined} />
+                        <DiffView diff={d.diff} texts={texts} label={`Diff of ${c.summary}`} review={reviewOf(c.id)} onOpenEditor={openInEditor} onRevert={c.status === "applied" && c.undo ? () => void undo(c) : undefined} />
                       )}
                       {d && typeof d !== "string" && d.after === "now" && <div className="sub">Recorded before the diff view: the right side is the file as it is now.</div>}
                     </td>

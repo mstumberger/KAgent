@@ -175,6 +175,55 @@ async def view_checks(env, results, theme):
     results[f"{t}: a ticket of the Inbox says it has no repository"] = "no project" in await page.js("document.querySelector('.tk-changes').textContent")
 
 
+async def comment_checks(env, results, theme):
+    """Line comments on the diff of a journal change and of a ticket (diff.md section 10): a Comment button on each line, Send with its own label, no Approve."""
+    page = env.page
+    t = f"{theme} comments"
+    await env.size(1200, 820)
+    await env.open(theme, hash="&view=changes", **CFG)
+    await page.until("document.querySelectorAll('table tbody tr').length >= 3", "the changes")
+    await page.js("document.querySelector('button[aria-label^=\"Diff of edit\"]').click()")
+    await page.until("!!document.querySelector('.diffview .dv-filebox')", "the diff view")
+    results[f"{t}: a journal change has a Comment button on its lines and Send to conversation, and no Approve"] = await page.js("(() => { const bar = [...document.querySelectorAll('.dv-bar button')].map(b => b.textContent); return document.querySelectorAll('.dv-add-comment').length >= 2 && bar.includes('Send to conversation') && !bar.includes('Approve') && !bar.includes('Send to worker'); })()")
+    async def comment(line, text):
+        await page.js(f"document.querySelector('.dv-add-comment[aria-label=\"Comment on {FILE} line {line}\"]').click()")
+        await page.until("!!document.querySelector('.dv-comment textarea')", "the editor")
+        await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, " + json.dumps(text) + "); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        await page.key("Enter", "Enter", 13)
+        await page.until("!!document.querySelector('.dv-comment .dv-comment-text')", "the saved comment")
+    await comment(3, "use a constant here")
+    results[f"{t}: a saved comment is counted and Send is on"] = "1 comment, not saved until sent" in await page.js("document.querySelector('.dv-review-note').textContent") and await page.js("![...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to conversation').disabled")
+    await page.shot(f"changes-comment-{theme}")
+    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to conversation').click()")
+    await page.until("document.querySelector('.dv-review-note').textContent.startsWith('Sent')", "the answer")
+    body = [c for c in calls() if c.startswith("POST /api/changes/chg_1/comments ")]
+    results[f"{t}: Send posts the comments of that change by path, line and side, and the page says where they went"] = bool(body) and json.loads(body[-1].split(" ", 2)[2]) == {"comments": [{"path": FILE, "line": 3, "side": "new", "text": "use a constant here"}]} and "to the conversation that made the change" in await page.js("document.querySelector('.dv-review-note').textContent") and await page.js("!document.querySelector('.dv-comment')")
+    # A ticket
+    await env.open(theme, hash="&view=tickets", **CFG)
+    await page.until("document.querySelectorAll('.tk-item').length >= 3", "the tickets")
+    await page.js("document.querySelector('.tk-item[data-key=KA-1]').click()")
+    await page.until("!!document.querySelector('aside.tk-detail')", "the pane")
+    await page.js("[...document.querySelectorAll('.tk-tabs [role=tab]')].find(b => b.textContent === 'Changes').click()")
+    await page.until("!!document.querySelector('.diffview .dv-filebox')", "the ticket's diff")
+    results[f"{t}: a ticket's diff has the Comment buttons and Send to ticket, and no Approve"] = await page.js("(() => { const bar = [...document.querySelectorAll('.dv-bar button')].map(b => b.textContent); return document.querySelectorAll('.dv-add-comment').length >= 2 && bar.includes('Send to ticket') && !bar.includes('Approve'); })()")
+    await page.js("document.querySelector('.dv-add-comment').click()")
+    await page.until("!!document.querySelector('.dv-comment textarea')", "the editor")
+    await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'why this?'); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.key("Enter", "Enter", 13)
+    await page.until("!!document.querySelector('.dv-comment .dv-comment-text')", "the saved comment")
+    await page.shot(f"ticket-comment-{theme}")
+    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to ticket').click()")
+    await page.until("document.querySelector('.dv-review-note').textContent.startsWith('Added')", "the answer")
+    body = [c for c in calls() if c.startswith("POST /api/tickets/KA-1/comments ")]
+    results[f"{t}: Send to ticket posts the comments to the ticket's own route and the page says it became one note"] = bool(body) and len(json.loads(body[-1].split(" ", 2)[2])["comments"]) == 1 and "as one note" in await page.js("document.querySelector('.dv-review-note').textContent")
+    for w, h in ((700, 500), (360, 600)):
+        await env.size(w, h)
+        await asyncio.sleep(0.2)
+        results[f"{theme} {w}x{h}: the ticket's diff with its comment bar does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await page.shot(f"ticket-comment-narrow-{theme}")
+    await env.size(1200, 820)
+
+
 async def error_checks(env, results, theme):
     page = env.page
     t = f"{theme} error"
@@ -194,6 +243,7 @@ async def main():
             await checks(env, results, theme)
             await view_checks(env, results, theme)
             await error_checks(env, results, theme)
+            await comment_checks(env, results, theme)
         errors = [e for e in env.page.errors if not ("status of 400" in e or "status of 409" in e)]
         results["no console errors"] = not errors
         if errors:
