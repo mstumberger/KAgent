@@ -300,3 +300,5 @@ pub fn named_skill(text: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_incident;
