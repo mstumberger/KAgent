@@ -46,9 +46,27 @@ pub struct Running {
 }
 
 impl Drop for Running {
+    /// The browser is killed and waited for (a short time) before its folder is removed: a browser that is still ending would make
+    /// the folder again, or fail the removal.
     fn drop(&mut self) {
         let _ = self.child.start_kill();
+        reap(&mut self.child, Duration::from_secs(2));
         self.scratch.take();
+    }
+}
+
+/// Wait for a killed child to be gone, for at most `limit`. A kill cannot be refused, so this is the time the system takes to end it.
+fn reap(child: &mut Child, limit: Duration) -> bool {
+    let end = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(None) => {}
+            _ => return true,
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -107,6 +125,8 @@ pub async fn start_headless(bin: &str, profile: &Path) -> Result<Running, String
         }
     }
     let _ = child.kill().await;
+    // `kill` returned after the browser was waited for: the folder goes with `scratch` below, not before.
+    drop(scratch);
     Err("the browser started but its DevTools port did not open".into())
 }
 
@@ -116,6 +136,10 @@ pub fn start_window(bin: &str, profile: &Path, url: &str) -> Result<(Child, Scra
     std::fs::create_dir_all(profile).map_err(|e| format!("the profile folder could not be made: {e}"))?;
     let scratch = Scratch::new()?;
     let child = command(bin, args(profile, false, Some(url)), "KAgent reader window", &scratch).spawn().map_err(|e| format!("{bin} did not start: {e}"))?;
+    // The folder stays while this window runs, whatever happens to the daemon (reader/scratch.rs).
+    if let Some(pid) = child.id() {
+        scratch.in_use_by(pid);
+    }
     Ok((child, scratch))
 }
 
@@ -142,6 +166,27 @@ mod tests {
                 assert!(!lower.contains(stealth), "{flag}");
             }
         }
+    }
+
+    /// The folder of a browser that is dropped (not closed) goes only after the process is gone: the process is reaped when the drop ends,
+    /// not left as a zombie that may still write into it.
+    #[tokio::test]
+    async fn a_dropped_browser_is_gone_before_its_folder_is_removed() {
+        let child = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = child.id().unwrap();
+        let scratch = Scratch::new().unwrap();
+        let folder = scratch.path().to_path_buf();
+        drop(Running { child, port: 0, scratch: Some(scratch) });
+        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "the process was waited for, not left to the next reap");
+        assert!(!folder.exists());
+    }
+
+    #[tokio::test]
+    async fn the_wait_for_a_killed_browser_is_short_and_says_whether_it_ended() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        assert!(!reap(&mut child, Duration::from_millis(50)), "a browser that was not killed is not waited for longer than the limit");
+        child.start_kill().unwrap();
+        assert!(reap(&mut child, Duration::from_secs(2)));
     }
 
     /// A stand-in browser that makes a folder in its `TMPDIR`, as Chrome does, and ends at once.

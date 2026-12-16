@@ -2,6 +2,8 @@
 //! and the like) and does not always remove them, a crash included. The reader gives each browser a folder of its
 //! own as `TMPDIR` and removes it at every end: `Drop`, so a closed browser, a start that failed, a replaced dead
 //! browser and a daemon that stops all clean it. A folder that a killed daemon left is swept at the next start.
+//! A folder that a VISIBLE window still uses (its marker names the window's process, `.in-use-by`) is neither removed when the daemon
+//! stops nor swept when the next one starts: it goes when the window is gone.
 //! The path stays short: a unix socket path holds at most 108 bytes and Chrome adds `.org.chromium.Chromium.XXXXXX/SingletonSocket`.
 
 use std::path::{Path, PathBuf};
@@ -58,23 +60,44 @@ impl Scratch {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// The visible window `pid` uses this folder: while that process lives, neither a drop nor a sweep removes it.
+    pub fn in_use_by(&self, pid: u32) {
+        let _ = std::fs::write(self.path.join(MARKER), pid.to_string());
+    }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
+        if !held_by_window(&self.path, window_alive) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
     }
 }
 
+/// The marker a window leaves in its folder.
+const MARKER: &str = ".in-use-by";
+
+/// Whether the folder's marker names a window that `alive` says still runs.
+fn held_by_window(folder: &Path, alive: impl Fn(u32) -> bool) -> bool {
+    std::fs::read_to_string(folder.join(MARKER)).ok().and_then(|t| t.trim().parse::<u32>().ok()).is_some_and(alive)
+}
+
+/// A window of the reader runs as `pid`: the process is there and is one that was started with the reader window's class (a pid
+/// that something else took over is not it).
+pub fn window_alive(pid: u32) -> bool {
+    std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|raw| String::from_utf8_lossy(&raw).contains("--class=KAgentReader"))
+}
+
 /// Remove the folders of daemons that no longer run (`alive` says whether a pid does). Returns how many.
-pub fn sweep_stale(base: &Path, alive: impl Fn(u32) -> bool) -> usize {
+pub fn sweep_stale(base: &Path, alive: impl Fn(u32) -> bool, window: impl Fn(u32) -> bool) -> usize {
     let Ok(entries) = std::fs::read_dir(base) else { return 0 };
     let mut removed = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         let Some(rest) = name.strip_prefix(PREFIX) else { continue };
         let Some(pid) = rest.split('-').next().and_then(|p| p.parse::<u32>().ok()) else { continue };
-        if pid != std::process::id() && !alive(pid) && entry.file_type().is_ok_and(|t| t.is_dir()) && std::fs::remove_dir_all(entry.path()).is_ok() {
+        if pid != std::process::id() && !alive(pid) && entry.file_type().is_ok_and(|t| t.is_dir()) && !held_by_window(&entry.path(), &window) && std::fs::remove_dir_all(entry.path()).is_ok() {
             removed += 1;
         }
     }
@@ -89,10 +112,10 @@ pub fn pid_alive(pid: u32) -> bool {
 /// The folders at the start of the daemon: the places `Scratch::new` may have used.
 pub fn sweep_at_start() {
     if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        sweep_stale(&run, pid_alive);
+        sweep_stale(&run, pid_alive, window_alive);
     }
-    sweep_stale(&std::env::temp_dir(), pid_alive);
-    sweep_stale(Path::new("/tmp"), pid_alive);
+    sweep_stale(&std::env::temp_dir(), pid_alive, window_alive);
+    sweep_stale(Path::new("/tmp"), pid_alive, window_alive);
 }
 
 #[cfg(test)]
@@ -136,11 +159,55 @@ mod tests {
             std::fs::create_dir(base.path().join(name)).unwrap();
         }
         let own = Scratch::in_base(base.path()).unwrap();
-        let n = sweep_stale(base.path(), |pid| pid == 4000001);
+        let n = sweep_stale(base.path(), |pid| pid == 4000001, |_| false);
         assert_eq!(n, 1);
         assert!(!base.path().join("kagr-4000000-0").exists());
         assert!(base.path().join("kagr-4000001-3").exists(), "a live daemon's folder stays");
         assert!(base.path().join("kagr-notapid-1").exists() && base.path().join("other-folder").exists());
         assert!(own.path().exists(), "this daemon's own folder stays");
+    }
+
+    /// A window that outlives the daemon: `sh` with the window's class on its command line stands in for the browser.
+    fn window() -> std::process::Child {
+        let child = std::process::Command::new("sh").args(["-c", "sleep 60", "--class=KAgentReader"]).spawn().unwrap();
+        for _ in 0..100 {
+            if window_alive(child.id()) {
+                return child;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("the stand-in window did not start");
+    }
+
+    #[test]
+    fn a_folder_a_visible_window_still_uses_stays_when_the_daemon_stops_and_goes_when_the_window_does() {
+        let base = tempfile::tempdir().unwrap();
+        let mut win = window();
+        let s = Scratch::in_base(base.path()).unwrap();
+        let path = s.path().to_path_buf();
+        s.in_use_by(win.id());
+        drop(s);
+        assert!(path.is_dir(), "the daemon stopped (the folder was dropped), the window is still there");
+        // The next daemon's sweep: the folder is named for a daemon that is gone, the window is not.
+        let old = base.path().join("kagr-4000000-0");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join(MARKER), win.id().to_string()).unwrap();
+        assert_eq!(sweep_stale(base.path(), |_| false, window_alive), 0, "a folder in use is not swept");
+        assert!(old.is_dir());
+        // The window closes: the sweep takes both, and a drop would.
+        let _ = win.kill();
+        let _ = win.wait();
+        assert_eq!(sweep_stale(base.path(), |_| false, window_alive), 1);
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn a_marker_of_a_window_that_is_gone_or_a_pid_that_is_something_else_does_not_hold_a_folder() {
+        let base = tempfile::tempdir().unwrap();
+        let s = Scratch::in_base(base.path()).unwrap();
+        let path = s.path().to_path_buf();
+        s.in_use_by(std::process::id());
+        drop(s);
+        assert!(!path.exists(), "this process is alive but is not a reader window");
     }
 }
