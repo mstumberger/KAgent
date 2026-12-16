@@ -1607,6 +1607,13 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    file <path> changed in this task"), a required one fails the task; the same change in the project asks the owner again with a new card.
 7. "Coding agents in a files-only sandbox" ticked: a coder writes only in its task's folder and its own folder, the deny list is hidden, the network stays.
    The owner (not verified by the agent): run each real coding agent with the tick on and note whether it starts and logs in.
+8. A worker of a Sandboxed project calls `process_list`, `settings` or an MCP tool: it is not offered, and a call is refused ("not on the list of a
+   worker of a sandboxed project"); `web_fetch` is refused without the network tick and works with it.
+9. A worker makes a FIFO in its folder and reads it with `read_file`: "is not a regular file" at once, the daemon stays responsive; `read_file` of
+   `/proc/self/environ` is refused; an edit of a 17 MiB file is refused, the file unchanged.
+10. A worker whose task's folder is the project writes `.kagent/worktrees/<other run>/.git`: "Read-only file system"; KAgent's git refuses a worktree
+    whose `.git` names a git folder it did not make.
+11. A check sources `scripts/skip.sh` when it exists: a worker creates it, the approval does not hold.
 
 ## HH8b A project's rule also covers its memories (memory.md section 12)
 
