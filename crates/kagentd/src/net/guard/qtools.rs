@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
+use kagent_core::tool::{CallAssessment, OutcomeLookup, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 use super::actions::{self, Who};
 use super::clean::{line, HOST};
@@ -41,6 +41,16 @@ impl Tool for QuarantineTool {
         a.always_ask = true; // containment is never remembered (network-guard.md S-01)
         a
     }
+    /// A quarantine whose answer was lost is looked up in the router's list before it is asked again (agent-loop.md B.4). A release is
+    /// not: a repeat removes nothing more.
+    fn outcome(&self, input: &Value) -> Option<OutcomeLookup> {
+        if self.contract.name != "network_quarantine" {
+            return None;
+        }
+        let device = input.get("device").and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+        Some(OutcomeLookup { what: format!("the quarantine of {}", line(&device, HOST)), lookup: "router_lists with list kagent-quarantine".into(), tools: vec!["router_lists".into(), "network_blocks".into()], identity: device })
+    }
+
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let net = &self.net;
         let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -67,5 +77,19 @@ impl Tool for QuarantineTool {
             Ok(d) => ToolOutput::error(d.text),
             Err(why) => refused(&why),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_quarantine_names_its_lookup_and_a_release_has_none() {
+        let r = crate::net::guard::tests::rig(true).await;
+        let tools = all(r.net.clone());
+        let l = tools[0].outcome(&json!({"device": " Laptop\u{202e} "})).unwrap();
+        assert!(l.tools.contains(&"router_lists".to_string()) && l.lookup.contains("kagent-quarantine") && !l.what.contains('\u{202e}'), "{l:?}");
+        assert!(tools[1].outcome(&json!({"device": "laptop"})).is_none(), "a second release removes nothing more");
     }
 }
