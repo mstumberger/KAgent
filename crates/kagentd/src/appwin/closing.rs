@@ -124,6 +124,8 @@ pub struct Live {
     pub ui: Arc<crate::ui::UiHub>,
     /// How many approval cards wait for the owner (the broker's).
     pub cards: Arc<dyn Fn() -> usize + Send + Sync>,
+    /// Whether a voice connection of a page is open in the daemon now (`AppState::live_sessions`).
+    pub voice_open: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Host for Live {
@@ -131,7 +133,7 @@ impl Host for Live {
         self.windows.hidden_since()
     }
     fn voice_active(&self) -> bool {
-        page_needed(&self.ui.voice(), self.windows.tauri_running(), (self.cards)())
+        page_needed((self.voice_open)(), &self.ui.voice(), self.windows.tauri_running(), (self.cards)())
     }
     fn policy(&self) -> Policy {
         self.windows.policy()
@@ -157,13 +159,15 @@ pub fn voice_is_active(voice: &serde_json::Value) -> bool {
 /// Whether a hidden window must be left alone because the page is needed (pure, tested): a voice session lives in it (its microphone
 /// and its playback are the page's), or, with the Tauri host, an approval card waits and its page is where the owner answers it
 /// (shell.md section 10.13). The browser's window is closed with a card waiting, as before (`card_notice.rs`).
-pub fn page_needed(voice: &serde_json::Value, tauri_host: bool, cards_waiting: usize) -> bool {
-    voice_is_active(voice) || (tauri_host && cards_waiting > 0)
+/// `voice_open` is the daemon's own knowledge: the page reports its voice state only every few seconds, so a window hidden right after a
+/// session started would be closed with the owner talking in it.
+pub fn page_needed(voice_open: bool, voice: &serde_json::Value, tauri_host: bool, cards_waiting: usize) -> bool {
+    voice_open || voice_is_active(voice) || (tauri_host && cards_waiting > 0)
 }
 
 /// Start the loop: the window is closed when it has been hidden.
-pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>, cards: Arc<dyn Fn() -> usize + Send + Sync>) {
-    tokio::spawn(async move { lifecycle::run(&Live { windows, ui, cards }).await });
+pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>, cards: Arc<dyn Fn() -> usize + Send + Sync>, voice_open: Arc<dyn Fn() -> bool + Send + Sync>) {
+    tokio::spawn(async move { lifecycle::run(&Live { windows, ui, cards, voice_open }).await });
 }
 
 #[cfg(test)]
@@ -175,14 +179,16 @@ mod tests {
     fn the_page_is_needed_for_a_voice_session_and_for_a_waiting_card_of_the_tauri_host_only() {
         let idle = json!({"status": "idle"});
         let live = json!({"status": "live"});
-        assert!(!page_needed(&idle, true, 0));
-        assert!(!page_needed(&serde_json::Value::Null, true, 0), "no report: no session");
-        assert!(!page_needed(&json!({"status": "error"}), true, 0));
+        assert!(!page_needed(false, &idle, true, 0));
+        assert!(page_needed(true, &idle, true, 0), "the connection is open and the page has not reported it yet");
+        assert!(page_needed(true, &serde_json::Value::Null, false, 0), "the same for the browser's window");
+        assert!(!page_needed(false, &serde_json::Value::Null, true, 0), "no report: no session");
+        assert!(!page_needed(false, &json!({"status": "error"}), true, 0));
         for status in ["live", "connecting", "listening"] {
-            assert!(page_needed(&json!({"status": status}), false, 0), "{status}");
+            assert!(page_needed(false, &json!({"status": status}), false, 0), "{status}");
         }
-        assert!(page_needed(&live, true, 3));
-        assert!(page_needed(&idle, true, 1), "a card waits: the owner answers it in the page");
-        assert!(!page_needed(&idle, false, 1), "the browser's window is closed as before: the card is the daemon's");
+        assert!(page_needed(false, &live, true, 3));
+        assert!(page_needed(false, &idle, true, 1), "a card waits: the owner answers it in the page");
+        assert!(!page_needed(false, &idle, false, 1), "the browser's window is closed as before: the card is the daemon's");
     }
 }

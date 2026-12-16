@@ -322,9 +322,10 @@ def run(root, tmp, results, shots, xwd_png):
         before = (d.fake.conns, d.fake.open)
         d.tool(action="voice_start", target="app")
         for _ in range(100):
+            # Hidden at once, before the page's next report of its state (every few seconds): the daemon must know by itself.
             if d.fake.open == 1 and d.fake.uplink > 5:
                 break
-            time.sleep(0.2)
+            time.sleep(0.02)
         results[f"a voice session runs in the host's page (fake Gemini: {d.fake.open} open, {d.fake.uplink} frames up)"] = d.fake.open == 1 and d.fake.uplink > 5
         pid = d.host_pids()[0]
         d.api("POST", "/api/ui/window", {"mode": "hidden"})
