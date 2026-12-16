@@ -40,6 +40,10 @@ fn mcp_main(argv: &[String]) -> ! {
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.len() == 1 && (argv[0] == "--version" || argv[0] == "-V") {
+        println!("kagent {} commit {} {}", env!("CARGO_PKG_VERSION"), env!("KAGENT_COMMIT"), env!("KAGENT_TREE"));
+        return;
+    }
     if argv.first().is_some_and(|a| a == "mcp") {
         mcp_main(&argv[1..]);
     }

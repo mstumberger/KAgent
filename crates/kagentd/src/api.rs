@@ -46,6 +46,8 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     let chat_valid = providers::chat_model_valid(&st.providers, &st.settings.read().unwrap().chat_model);
     Ok(ok_json(json!({
         "version": st.version,
+        "buildCommit": crate::build_info::COMMIT,
+        "buildTree": crate::build_info::TREE,
         "settings": *st.settings.read().unwrap(),
         "pendingApprovals": st.agent.broker().pending(),
         "running": running,

@@ -6,6 +6,7 @@ mod agent_api;
 #[allow(dead_code)]
 mod agent_cli;
 mod api;
+mod build_info;
 mod cli;
 mod code_graph;
 mod bots;
@@ -232,6 +233,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        "--version" | "-V" | "version" => println!("{}", build_info::line("kagentd")),
         "replay" => replay_cli::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         // The helper that opens a PDF with its password, read from standard input (ocr.md section 12.10).
         "pdf-unlock" => std::process::exit(ocr::unlock::main(&std::env::args().skip(2).collect::<Vec<_>>())),
