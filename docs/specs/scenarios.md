@@ -2369,3 +2369,19 @@ Unlock frees it.
    bot's own), `workflow::compare::estimate::tests` (no model, another model, an overflow, a step without a worker).
 
 The owner's (not run by the builder): a real Telegram chat pins and unpins and shows the service line; a real Word document and a password-protected one; a Fedora and an Arch machine for the kernel list.
+
+## Re-run with the same pins, the reader's temporary folder, the gate's window step, comments on a journal change and a ticket, totals in one currency (workflows.md 28, web.md 8, factory.md 11.2, diff.md 10, markets.md 14.11)
+
+1. **[auto]** `tests/workflow/pins.rs`: a run records the hashes, the profiles with their prompts and the models; a re-run on another day's engine, with a profile edited and its model changed meanwhile, runs with the recorded
+   prompt and model (the worker's request has the old text and the old model) and takes only the goal and the project; a profile, a folder and a model that are gone are named and nothing is made; a run without pins refuses with
+   its sentence. `workflow::pins::tests`: the hash follows the content, a secret is not recorded, a changed definition or a hand-edited profile is refused. `runs::pins_tests`: no recorded prompt in the run's JSON, the button's reasons.
+2. **[auto]** `scripts/test-runs-web.py` (`runs_pins_web.py`), dark and light, 1200, 700 and 360 px: the Pins card, the button and its reason, a run without pins, the recorded prompts read on a click and shown as text, a re-run opening the new run.
+3. **[auto]** `web::reader::scratch::tests` and `web::reader::browser::tests`: a stand-in browser that makes a `.org.chromium.*` folder in its `TMPDIR` and ends at once leaves nothing; a dropped folder takes what the browser put in it; the sweep removes only a dead daemon's folders; the path leaves room for a socket.
+4. **[auto]** `scripts/test-gate.sh`: the `window` step is left out with its reason when `pkg-config` finds no headers, and the last line says so; `scripts/gate.sh --only window` on this machine ran 16 tests and clippy clean.
+5. **[auto]** `diff::tests_comments`: the note of a journal change (exact text, no diff line, each refusal, 404), a chat conversation gets it as the owner's message (the model's request holds it), a running turn queues the next, a conversation that is gone, a running subagent (steering) and an ended one (409), a ticket's comments become one `by: owner` note and a bad body stores nothing.
+   `scripts/test-diff-web.py`: the Comment buttons, Send to conversation and Send to ticket, no Approve, the posted bodies, 360 px, dark and light.
+6. **[auto]** `markets::tests::fx` (a fixture from documentation, not recorded; no network): the parser and each refusal, the conversion through the euro with exact cents and sign, off means nothing fetched, no rate yet means unknown, a fetched rate gives the total with its date, a rate of 6 days gives unknown and 5 gives a total,
+   a currency the ECB does not list, the same currency needs no rate, an oversize file is dropped and the next try waits. `scripts/test-markets-web.py`: the line, unknown, the switch and the currency box.
+7. **[auto]** the agent walk: `/api/runs/:id/rerun`, `/api/runs/:id/pins`, `/api/changes/:id/comments` and `/api/tickets/:key/comments` are owner routes (an agent token is refused, `server::route_walk`).
+
+The owner's (not run by the builder): Re-run on a real finished run after editing one of its profiles; the real ECB file (fetch once, look at the date and the total); a comment on a real journal change that starts a turn in the conversation that made it; a real Chrome crash leaves nothing in `/tmp`.
