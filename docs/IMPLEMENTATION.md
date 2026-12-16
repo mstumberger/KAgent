@@ -4132,6 +4132,39 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard, N8 and N9: the lockdown, and which device asked for which name (`specs/network-guard.md` sections 22 and 23; fakes only)
+
+- N8: `net/guard/lockdown.rs` (the checks, start through the shared `actions::commit`, End now through `actions::remove` with exactly the
+  registry's `.id`, the status with the router's remaining time), `net/allow.rs` (the write allowlist moved out of `mikrotik.rs`;
+  `kagent-lockdown` takes only `0.0.0.0/0` for 5 to 60 minutes, `0.0.0.0/0` nowhere else), `http_owner.rs` (GET, POST with a dry run,
+  DELETE `/api/netguard/lockdown`), `reconcile.rs` (the third list), `detect.rs` (the leak rule ignores the lockdown entry); web:
+  `views/network/Lockdown.tsx`, the sheet's words in `guardWords.ts`.
+- N9: `net/guard/tzsp.rs` and `dnsparse.rs` (the parser: TZSP, Ethernet with two VLAN tags, IPv4 without fragments, IPv6 without
+  extension headers, UDP to 53, the questions of a query; pointers only backwards and at most 16, `\DDD` for every byte but letters,
+  digits, `-` and `_`), `sniff.rs` (the session: the checks, the marker before the first write, the receive loop that drops every other
+  sender, the end with the stop sent up to 4 times and the stream off, Stop, the end at exit, the clean-up at the poll),
+  `sniff_router.rs` (the router's side, KAgent's own sniffer told from the owner's), `dnsq.rs` (the table, 24 hours, 200,000 rows),
+  `dns_tool.rs` (`dns_queries`), `settings.rs` (`netguard.dns`), `allow.rs` (the three POSTs with exact fields), `main.rs` (the stop at
+  exit); web: `views/network/DnsCard.tsx`.
+- **Decisions**: the lockdown counts toward the caps like any entry and needs the blocking switch; unlike a block it is REFUSED without the
+  owner's `kagent:lockdown` rule (it would cut nothing in an emergency) and while the router does not answer. End now is one click (it
+  only lowers the risk); `undo_change` of the lockdown record ends it too. The journal names `network_lockdown` and
+  `network_lockdown_end` are not tools; a test walks the daemon's whole registry (`tool_catalog::full_registry`) and finds no tool that
+  starts a lockdown. The DNS switch is `netguard.dns.enabled` (its own, not the blocking switch); a session is 1 to
+  `dns.sessionMinutes` (default 10, the owner may raise it to 60 as section 9 allows); HTTPS and a pinned certificate are needed as for
+  every write. KAgent's sniffer is the one with the marker file AND the settings KAgent set; a running sniffer refuses a start, and
+  without the marker nothing is ever touched. After the stop the stream is switched off (`streaming-enabled=no`). A start whose answer
+  failed is looked up before anything is said. The stream port is bound on the address the system uses toward the router, only during a
+  session. Fixtures: TZSP from Wikipedia ("TZSP") and the sniffer's fields from the MikroTik manual (packet sniffer page), read
+  2026-12-16, from documentation, not recorded.
+- **Checks**: `cargo test -p kagentd net::` 90 -> 114 (8 for N8, 16 for N9); `scripts/test-network-web.py` 237 -> 313 checks (the cards in `scripts/network_guard_web.py`), `scripts/test-shell-web.py` 173 of 173; the gate
+  (`--fast`): clippy, 4108 workspace tests, web types and build, daemon and 18 of 19 suites passed; `test-live.py` failed twice at its
+  `return` scenario ("the outcome frame"), which this work does not touch: `41ecd805` on the base fixes `live/returns.rs` and came
+  after this branch was made from `aae04aed` (not run with it here). Three gate findings were fixed at their cause in their own commit.
+- **Not verified**: the real router: the REST shape of `/tool/sniffer` and of a dynamic entry's remaining `timeout`, which policies the
+  sniffer needs (`sniff` and probably `write`), that the forward rule of a lockdown cuts fast-tracked connections, that TZSP arrives as
+  documented, the sniffer's CPU cost, and that stopping it brings FastTrack back; DNS over HTTPS devices show nothing (by design).
+
 ### 2026-12-16 - The network guard, N5 and N7: the network by voice (`specs/network-guard.md` section 13; fakes only)
 
 - N5: `live/alert_voice.rs` (the queue, the caps and the fold, the policy of `netguard.spoken` and `watchers.spoken`, the fixed sentences),
@@ -4293,7 +4326,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N6 owner actions: block, quarantine, undo, lists, reconcile, the switch (section E, 2026-12-16; against a fake router only)
 - [x] N5 voice, read-only: the tools, the context line, spoken alerts, `watchers.spoken` (section E, 2026-12-16; fakes only)
 - [x] N7 voice actions with KAgent's read-back, `guard_pause` (section E, 2026-12-16; fakes only)
-- [ ] N8 to N11 (N12 dropped; N13 and N14 get their own specs)
+- [x] N8 lockdown: a click, an end, the router's own timeout (section E, 2026-12-16; against a fake router and a mock only)
+- [x] N9 DNS per device through the router's sniffer stream (section E, 2026-12-16; against a fake router, loopback and a mock only)
+- [ ] N10, N11 (N12 dropped; N13 and N14 get their own specs)
 
 ## G. Owner actions (things KAgent prints, you run)
 
