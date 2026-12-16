@@ -6132,3 +6132,21 @@ Security work: a second agent, on its own provider, reads this machine.
   `test-live.py`'s clock-bound `return` scenario beside the other suites, which passed 77/77 run alone right after.
 - Not verified: a real browser window of the owner reconnecting after the update (an old page in his running window was not opened); the
   real Plasma widget; a real outside agent hitting the lock; `pnpm dev`'s Origin rewrite (no dev server was started).
+
+### The fourth batch of small items (2026-12-16; A-tg-pin, A-cost, A-stt, A-kernels, A-ocr-docs; section C of `plans/open-items-2026-12-15.md`)
+
+- **A-tg-pin** (`bots.md` section 12): the live message of a run is pinned when it is sent (`pinChatMessage`, `disable_notification`) and unpinned by its id at the run's end or when `/runs` -> Open
+  moves it; `telegram.pinRunMessage`, default on, in `PUT /api/telegram` and Settings -> Telegram. Only the id the bot pinned is unpinned (never the newest pin, never all); a refusal is
+  logged and the run goes on. The service message a pin makes (`pinned_message`) is dropped in the owner's private chat before the owner check, so it is no stranger and no attachment.
+- **A-cost** (`workflows.md` 22.5a): `POST /api/compare/estimate`, mean tokens of recorded scorecard rows (implementer and reviewer) at the model's price; `unknown {reason}` for a missing
+  price, no recorded run, a profile with no model, a coder, or two currencies; never a partial sum. A button in the Compare form.
+- **A-stt** (`voice.md` section 13): fillers are dropped as `ignored: noise` (pipeline) or asked about before a changing call (live); a lone word of the foreign list is held like a fragment; `SAFE`
+  commands and the owner's project names and address always get through. `live/confirm.rs` and `live/hand_off/` untouched. The speech provider is still not told to prefer Slovenian and English
+  (no provider parameter was added), so the milestone line is ticked for the code check only.
+- **A-kernels** (`health.md` 4): `disk:kernels`, per backend; apt sample recorded on this machine, dnf and pacman from documentation (Docker had no fedora or archlinux image, none pulled).
+- **A-ocr-docs** (`ocr.md` 12.9): docx and odt in the daemon with a small zip reader over `flate2` (now a direct dependency of `kagentd`, no new package in the lock) instead of the `zip` crate, which is not in
+  the offline registry; limits and no external entity as listed there.
+- **Section C**: ticked S35, S36, the native `<select>` and `TokenStore` lines of the milestone, and the TODO lines for the request counter and JSON schema switch, T2, R5 battery, the
+  Flatpak and snap group, the morning-report line and the media budget per conversation, each after its evidence was looked at again (commits and files). **Not changed:** `ocr.md` lines about the Slovenian
+  second read: `ocr/mod.rs:222` is the second read of an IMAGE (already documented as built in section 10.2); a per-page second read of a PDF does not exist (`ocr/pdf.rs` has no Tesseract path), so
+  the lines are right.
