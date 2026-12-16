@@ -35,6 +35,8 @@ pub struct FakeState {
     pub delay_ms: HashMap<String, u64>,
     /// Answer an address-list GET with every entry, ignoring the query.
     pub ignore_query: bool,
+    /// Answer an address-list GET with what the list held when it arrived, but only after this many milliseconds (a slow answer).
+    pub late_ms: u64,
     next_id: u32,
 }
 
@@ -117,14 +119,23 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
     if let Some(ms) = delay {
         tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
     }
+    if method == Method::GET && path == "/ip/firewall/address-list" {
+        // The list as it is when the request arrives; `late_ms` delays only the answer.
+        let (rows, late) = {
+            let mut s = st.lock().unwrap();
+            s.requests.push(Req { method: method.to_string(), path: path.clone(), query: q.clone(), body: body.clone() });
+            let want = if s.ignore_query { vec![] } else { query(&q) };
+            let rows: Vec<Value> = s.lists.iter().filter(|e| want.iter().all(|(k, v)| e.get(k).and_then(Value::as_str) == Some(v.as_str()))).cloned().collect();
+            (rows, s.late_ms)
+        };
+        if late > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(late)).await;
+        }
+        return Json(Value::Array(rows)).into_response();
+    }
     let mut s = st.lock().unwrap();
     s.requests.push(Req { method: method.to_string(), path: path.clone(), query: q.clone(), body: body.clone() });
     match (method.as_str(), path.as_str()) {
-        ("GET", "/ip/firewall/address-list") => {
-            let want = if s.ignore_query { vec![] } else { query(&q) };
-            let rows: Vec<Value> = s.lists.iter().filter(|e| want.iter().all(|(k, v)| e.get(k).and_then(Value::as_str) == Some(v.as_str()))).cloned().collect();
-            Json(Value::Array(rows)).into_response()
-        }
         ("PUT", "/ip/firewall/address-list") => {
             if let Some((code, b)) = s.fail_put.clone() {
                 return (StatusCode::from_u16(code).unwrap(), Json(b)).into_response();

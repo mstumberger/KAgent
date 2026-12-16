@@ -301,3 +301,20 @@ async fn the_routes_take_the_owners_token_and_refuse_an_agent_token_and_a_run_to
     assert!(r.net.guard.paused(chrono::Utc::now().timestamp()));
     server.abort();
 }
+
+#[tokio::test]
+async fn a_block_made_while_the_router_is_read_is_not_taken_for_gone() {
+    let r = rig(true).await;
+    // The router's answer is the list as it was when the request arrived, and it comes late.
+    r.fake.state.lock().unwrap().late_ms = 700;
+    let net = r.net.clone();
+    let slow = tokio::spawn(async move { net.reconcile().await });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    r.fake.state.lock().unwrap().late_ms = 0;
+    let d = actions::block(&r.net, &req("203.0.113.9", 60), &Who::owner()).await.unwrap();
+    assert!(d.ok, "{}", d.text);
+    assert_eq!(slow.await.unwrap(), 0, "nothing ended");
+    let reg = r.net.guard.registry.as_ref().unwrap();
+    assert!(reg.row(&d.block_id).is_some(), "the new block is still active");
+    assert!(r.net.guard.unknown.read().unwrap().is_empty(), "and it is not listed as made by someone else");
+}
