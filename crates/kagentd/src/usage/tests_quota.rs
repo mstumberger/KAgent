@@ -263,6 +263,8 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
 async fn the_key_is_in_no_log_no_error_and_no_view() {
     let log = Log::default();
     let _guard = tracing::subscriber::set_default(tracing_subscriber::fmt().with_writer(log.clone()).with_max_level(tracing::Level::TRACE).finish());
+    // With one subscriber alive another thread can switch a log line off for all (see net/guard/tests_actions.rs).
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     tracing::callsite::rebuild_interest_cache();
     let good = rig(KEY_ANSWER).await;
     let bad = rig_with_response(format!("HTTP/1.1 500 Oops\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{KEY}", KEY.len())).await;

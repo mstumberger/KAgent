@@ -41,6 +41,8 @@ async fn no_token_and_no_key_is_in_a_tool_result_a_view_an_error_or_a_log_line()
     let log = Log::default();
     let _guard = tracing::subscriber::set_default(tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_ansi(false).with_writer(log.clone()).finish());
     // Other tests run in other threads: callsites they hit first may have cached "no subscriber".
+    // With one subscriber alive another thread can switch a log line off for all (see net/guard/tests_actions.rs).
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     tracing::callsite::rebuild_interest_cache();
     tracing::info!("marker of the secrets test");
     let mut shown: Vec<String> = Vec::new();
