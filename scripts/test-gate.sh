@@ -34,6 +34,9 @@ mk() { # a fresh repository with the gate copied in and one commit on master
 # Stand-ins: every step that needs a toolchain passes.
 export KAGENT_GATE_CMD_CLIPPY="true" KAGENT_GATE_CMD_TESTS="echo 'test result: ok. 7 passed'" KAGENT_GATE_CMD_WINDOW=true KAGENT_GATE_CMD_WEB_TYPES=true KAGENT_GATE_CMD_WEB_BUILD=true KAGENT_GATE_CMD_DAEMON=true KAGENT_GATE_CMD_SUITES=true KAGENT_GATE_CMD_RELEASE=true
 export KAGENT_GATE_SWEEP_IGNORE="$ignore"
+# A bubblewrap stand-in that works: the sandbox tests "run" (section 9b changes it).
+mkdir -p "$work/sbx"; printf '#!/bin/sh\nexit 0\n' >"$work/sbx/bwrap-ok"; printf '#!/bin/sh\necho "setting up uid map: Permission denied" >&2; exit 1\n' >"$work/sbx/bwrap-broken"; chmod +x "$work/sbx/bwrap-ok" "$work/sbx/bwrap-broken"
+export KAGENT_GATE_BWRAP="$work/sbx/bwrap-ok"
 gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
 
 # 1. A clean tree passes; one line per step; the last line says what was left out.
@@ -128,6 +131,15 @@ chmod +x "$work/wrap.sh"
 d=$(mk wrap)
 out=$(cd "$d" && env -u KAGENT_GATE_CMD_DAEMON KAGENT_GATE_WRAP="$work/wrap.sh" PATH="$work/fakebin:$PATH" bash -c 'mkdir -p '"$work"'/fakebin; printf "#!/bin/sh\necho built\n" >'"$work"'/fakebin/cargo; chmod +x '"$work"'/fakebin/cargo; bash scripts/gate.sh --only daemon' 2>&1); rc=$?
 check "a wrapper that answers 75 is asked again" "$([ $rc = 0 ] && [ "$(cat "$work/wrapcount")" = 3 ] && echo 0 || echo 1)" "$out (count $(cat "$work/wrapcount" 2>/dev/null))"
+
+# 9b. The sandbox tests: with a bubblewrap that works they run with KAGENT_IT_SANDBOX=1; without one they are left out with the reason.
+d=$(mk sbx)
+out=$(KAGENT_GATE_CMD_TESTS='[ "$KAGENT_IT_SANDBOX" = 1 ] && echo "test result: ok. 3 passed"' gate "$d" --only tests); rc=$?
+check "with bubblewrap the sandbox tests run for real (KAGENT_IT_SANDBOX=1)" "$([ $rc = 0 ] && ! has "$out" 'left out' && echo 0 || echo 1)" "$out"
+out=$(KAGENT_GATE_BWRAP="$work/sbx/none" KAGENT_GATE_CMD_TESTS='[ -z "$KAGENT_IT_SANDBOX" ] && echo "test result: ok. 3 passed"' gate "$d" --only tests); rc=$?
+check "without bubblewrap the sandbox tests are left out, and the last line says why" "$([ $rc = 0 ] && has "$out" 'PASSED; left out: the sandbox tests (bubblewrap (bwrap) is not installed)' && echo 0 || echo 1)" "$out"
+out=$(KAGENT_GATE_BWRAP="$work/sbx/bwrap-broken" gate "$d" --only tests); rc=$?
+check "a bubblewrap that does not run is left out with its own words" "$([ $rc = 0 ] && has "$out" 'left out: the sandbox tests (bwrap does not run here: setting up uid map: Permission denied' && echo 0 || echo 1)" "$out"
 
 echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
 [ $fail = 0 ]
