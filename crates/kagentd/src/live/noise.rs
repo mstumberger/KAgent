@@ -58,6 +58,16 @@ const KNOWN: &[&str] = &[
     "so", "bi", "pa", "to", "ni", "ste", "smo", "kaj", "kako", "prosim", "ja", "jaz", "mi", "ti", "ga", "jo", "od", "do", "po", "pri", "kot", "ker",
 ];
 
+/// Words the owner says as commands and answers, in Slovenian and English: never a fragment, whatever other list they are in.
+const SAFE: &[&str] = &[
+    "stop", "go", "confirm", "approve", "yes", "no", "ja", "ne", "da", "ya", "yeah", "yep", "nope", "ok", "okay", "cancel", "pause", "continue", "next",
+    "back", "done", "enough", "again", "repeat", "listen", "hej", "hi", "hello", "zdravo", "živjo", "hvala", "thanks", "prosim", "dobro", "super", "nehaj",
+    "naprej", "potrdi", "ustavi", "preklic", "počakaj", "ponovi", "stoj", "odobri", "reboot", "restart", "open", "close",
+];
+
+/// Sounds that are not words: a filler, a hum, a breath. A line made only of these is never a request.
+const FILLERS: &[&str] = &["uh", "um", "uhm", "ehm", "eh", "er", "erm", "ah", "aha", "oh", "ooh", "huh", "ugh", "hm", "hmm", "hmmm", "mhm", "mm", "mmm", "mmhm", "pff", "pf", "tsk", "aah", "eee", "aaa", "ooo", "mja", "aja"];
+
 /// Letters that are in neither Slovenian (which has č š ž) nor English.
 const FOREIGN_LETTERS: &str = "ñßäöüøåãõçàèìòùâêîôûœæéíóúáë¿¡";
 
@@ -65,10 +75,34 @@ fn is_latin(c: char) -> bool {
     c <= '\u{024F}' || ('\u{1E00}'..='\u{1EFF}').contains(&c)
 }
 
+/// The words of `text` in lower case, apostrophes kept.
+fn words_of(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !(c.is_alphabetic() || c == '\'')).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// The words of the owner's own names (projects, how he is addressed): a word of one is never foreign, whatever list it is in.
+fn own_words(names: &[String]) -> Vec<String> {
+    names.iter().flat_map(|n| words_of(n)).collect()
+}
+
+/// A line made only of fillers and hums ("hmm", "uh", "mhm"): a sound, never a request.
+pub fn filler_only(text: &str) -> bool {
+    let words = words_of(text);
+    !words.is_empty() && words.iter().all(|w| FILLERS.contains(&w.as_str()) || (w.chars().count() >= 2 && w.chars().all(|c| c == 'h' || c == 'm')))
+}
+
 /// True only when `text` is surely neither Slovenian nor English. Conservative: when unsure it
 /// is false, so normal speech is never held. A word list never decides alone: foreign words must
 /// be at least half of the words and more than the common Slovenian and English ones.
+#[cfg(test)]
 pub fn not_sl_en(text: &str) -> bool {
+    not_sl_en_with(text, &[])
+}
+
+/// As `not_sl_en`, knowing the owner's own names: a word of a project name, or of how he is addressed, is his, not foreign.
+/// One word counts too (a lone "danke"), but only a word of the foreign list: a lone word with an accent is not judged. A command
+/// or an answer of the owner's (`SAFE`: "stop", "ja", "ne", "go", "confirm") never is.
+pub fn not_sl_en_with(text: &str, names: &[String]) -> bool {
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
     if letters.len() < 2 {
         return false;
@@ -77,21 +111,40 @@ pub fn not_sl_en(text: &str) -> bool {
     if outside * 2 > letters.len() {
         return true;
     }
-    let lower = text.to_lowercase();
-    let words: Vec<&str> = lower.split(|c: char| !(c.is_alphabetic() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let own = own_words(names);
+    let words = words_of(text);
+    let mine = |w: &str| own.iter().any(|o| o == w) || SAFE.contains(&w);
+    if words.len() == 1 {
+        let w = words[0].as_str();
+        return !mine(w) && !KNOWN.contains(&w) && FOREIGN.contains(&w);
+    }
     if words.len() < 2 {
         return false;
     }
-    let foreign = words.iter().filter(|w| FOREIGN.contains(w) || w.chars().any(|c| FOREIGN_LETTERS.contains(c))).count();
-    let known = words.iter().filter(|w| KNOWN.contains(w)).count();
+    let foreign = words.iter().filter(|w| !mine(w) && (FOREIGN.contains(&w.as_str()) || w.chars().any(|c| FOREIGN_LETTERS.contains(c)))).count();
+    let known = words.iter().filter(|w| mine(w) || KNOWN.contains(&w.as_str())).count();
     foreign * 2 >= words.len() && known < foreign
+}
+
+/// What the daemon takes as the owner's names: the project folders and how the persona addresses him.
+pub fn names_of(st: &crate::AppState) -> Vec<String> {
+    let settings = st.settings.read().unwrap();
+    let mut names = vec![settings.persona.address.clone()];
+    names.extend(kagent_core::tools::xdg::projects(&settings.desktop_prefs().project_roots).iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())));
+    names
 }
 
 /// What the live session says when a changing call follows only a noise fragment; `None` when
 /// the call may go on (a read-only call, nothing heard, or speech in Slovenian or English).
+#[cfg(test)]
 pub fn question(heard: &str, a: &CallAssessment) -> Option<String> {
+    question_with(heard, a, &[])
+}
+
+/// As `question`, knowing the owner's names; a line of fillers only counts as a fragment too.
+pub fn question_with(heard: &str, a: &CallAssessment, names: &[String]) -> Option<String> {
     let heard = heard.trim();
-    if a.read_only || !not_sl_en(heard) {
+    if a.read_only || !(not_sl_en_with(heard, names) || filler_only(heard)) {
         return None;
     }
     let what = a.summary.trim().trim_end_matches('.');
@@ -159,6 +212,29 @@ mod tests {
         ] {
             assert!(!not_sl_en(speech), "{speech}");
         }
+    }
+
+    /// A lone word of another language is noise too; the owner's commands and his names never are, a hum is a sound and not a request.
+    #[test]
+    fn one_foreign_word_and_a_hum_are_noise_but_commands_and_names_are_not() {
+        for noise in ["Danke.", "gracias", "bonjour", "Oui", "Hola"] {
+            assert!(not_sl_en(noise), "{noise}");
+        }
+        for speech in ["stop", "Stop!", "ja", "Ne", "go", "confirm", "approve", "da", "yes", "OK", "kagent", "hello", "hvala", "Zapri", "café", "Müller"] {
+            assert!(!not_sl_en(speech), "{speech}");
+        }
+        let names = vec!["hola-site".to_string(), "Marko".to_string()];
+        assert!(not_sl_en("hola") && !not_sl_en_with("hola", &names), "a project named hola is the owner's word");
+        assert!(!not_sl_en_with("open hola site", &names));
+        for hum in ["hm", "Hmm.", "mhm", "mmmm", "uh", "um uh", "ugh", "huh"] {
+            assert!(filler_only(hum), "{hum}");
+        }
+        for word in ["", "...", "hum", "ma", "ok", "yes", "mhm yes", "m", "home"] {
+            assert!(!filler_only(word), "{word}");
+        }
+        // A changing call after only a hum is asked about, like one after a foreign fragment; after a command it is not.
+        assert!(question("hmm", &call(false)).is_some());
+        assert!(question("stop", &call(false)).is_none() && question("ja", &call(false)).is_none());
     }
 
     /// A line that is half noise and half the owner's words (invented) is not held as a whole: the owner's half is not lost,

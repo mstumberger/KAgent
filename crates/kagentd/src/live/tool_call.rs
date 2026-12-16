@@ -74,7 +74,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": state}));
                 let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, response)]));
             };
-            let noise_question = if is_screen { None } else { noise::question(&heard, &assessment) };
+            let noise_question = if is_screen { None } else { noise::question_with(&heard, &assessment, &noise::names_of(&st)) };
             // A change of the network guard (network-guard.md section 13.4): refused before asking when a click would be refused
             // before any request; a card only when it cannot be read back exactly or the owner did not name the target himself.
             let guard = assessment.guard_action;
