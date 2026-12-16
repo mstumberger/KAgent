@@ -35,7 +35,7 @@ fn model_of(w: &WorkerSpec) -> Result<String, String> {
 fn reviewer() -> (String, String) {
     let d = def();
     let step = d.step(Role::Reviewer).unwrap();
-    (worker_word(step.worker.as_ref().unwrap()), String::new())
+    (worker_word(step.worker.as_ref().unwrap()), "local::small".into())
 }
 
 #[test]
@@ -81,13 +81,43 @@ fn rows_that_are_not_the_workers_or_do_not_know_their_tokens_are_not_used() {
         row("implementer", "subagent:general", "cloud::other", Some((7_000_000, 7_000_000))),
         row("reviewer", "subagent:general", "cloud::big", Some((7_000_000, 7_000_000))),
     ];
-    let (runs, i, o) = mean(&rows, Role::Implementer, &WorkerRef { kind: Kind::Subagent, profile: "general".into() }, "cloud::big", false);
+    let (runs, i, o) = mean(&rows, Role::Implementer, &WorkerRef { kind: Kind::Subagent, profile: "general".into() }, "cloud::big");
     assert_eq!((runs, i, o), (1, Some(1_000), Some(100)));
-    // A row of "the profile's own model" counts only for a worker that names no model.
+    // A row with no model ("the profile's own", whatever it was then) never counts, whichever model is priced now.
     let own = vec![row("implementer", "subagent:general", "", Some((5, 5)))];
     let w = WorkerRef { kind: Kind::Subagent, profile: "general".into() };
-    assert_eq!(mean(&own, Role::Implementer, &w, "cloud::big", true).0, 1);
-    assert_eq!(mean(&own, Role::Implementer, &w, "cloud::big", false).0, 0);
+    assert_eq!(mean(&own, Role::Implementer, &w, "cloud::big").0, 0);
+    assert_eq!(mean(&own, Role::Implementer, &w, "").0, 0, "nor for a model that cannot be named");
+}
+
+#[test]
+fn rows_without_a_model_or_of_another_model_are_never_a_known_cost() {
+    let rows = vec![row("implementer", "subagent:general", "", Some((100_000, 10_000))), row("implementer", "subagent:general", "cloud::eur", Some((100_000, 10_000)))];
+    let e = estimate(&def(), &[spec("general", Some("cloud::big")), spec("general", Some("cloud::big"))], &rows, &model_of, &billing);
+    assert!(matches!(&e.candidates[0].parts[0].cost, Amount::Unknown { reason } if reason.contains("no recorded run")), "{:?}", e.candidates[0].parts[0]);
+    assert_eq!(e.candidates[0].parts[0].runs, 0);
+}
+
+#[test]
+fn an_overflow_is_unknown_and_a_step_without_a_worker_is_an_unknown_part() {
+    // The tokens times the price do not fit a number: unknown, not a clamped amount.
+    let rows = vec![row("implementer", "subagent:general", "cloud::big", Some((u64::MAX, u64::MAX)))];
+    let huge = |_: &str| Billing::Priced { input: i64::MAX, output: i64::MAX, currency: "USD".into() };
+    let e = estimate(&def(), &[spec("general", Some("cloud::big")), spec("general", Some("cloud::big"))], &rows, &model_of, &huge);
+    assert!(matches!(&e.candidates[0].parts[0].cost, Amount::Unknown { reason } if reason.contains("too large")), "{:?}", e.candidates[0].parts[0]);
+    // A sum that overflows is unknown too.
+    let big = Amount::Known { micro: i64::MAX, currency: "USD".into() };
+    assert!(matches!(sum(&[&big, &Amount::Known { micro: 1, currency: "USD".into() }]), Amount::Unknown { .. }));
+    // A reviewer step with no worker: a part of unknown cost, so the candidate's total is unknown, though the implementer's cost is known.
+    let mut d = def();
+    d.steps.iter_mut().find(|s| s.role == Role::Reviewer).unwrap().worker = None;
+    let rows = vec![row("implementer", "subagent:general", "cloud::big", Some((1_000, 100)))];
+    let e = estimate(&d, &[spec("general", Some("cloud::big")), spec("general", Some("cloud::big"))], &rows, &model_of, &billing);
+    let c = &e.candidates[0];
+    assert!(matches!(c.parts[0].cost, Amount::Known { .. }));
+    assert_eq!(c.parts.len(), 2, "{c:?}");
+    assert!(matches!(&c.parts[1].cost, Amount::Unknown { reason } if reason.contains("names no worker")));
+    assert!(matches!(c.total, Amount::Unknown { .. }) && matches!(e.total, Amount::Unknown { .. }));
 }
 
 #[test]
