@@ -137,8 +137,11 @@ async fn a_spoken_go_is_for_project_and_self_and_never_for_a_security_ticket() {
     let err = r.desk.go(&t.key, e.plan_hash.as_deref().unwrap(), Caller::OwnerVoice).await.unwrap_err();
     assert_eq!(err, DeskError::Forbidden(NEEDS_CLICK.into()));
     let m = r.create(Kind::Machine, None);
-    r.phase(&m.key, Phase::Waiting).await;
-    assert!(matches!(r.desk.go(&m.key, "x", Caller::OwnerVoice).await, Err(DeskError::Conflict(_))));
+    // A machine ticket is researched, never built: its report has no go, by voice or by the window (factory.md section 5.12).
+    let me = r.phase(&m.key, Phase::Planned).await;
+    for caller in [Caller::OwnerVoice, Caller::OwnerWindow] {
+        assert!(matches!(r.desk.go(&m.key, me.plan_hash.as_deref().unwrap(), caller).await, Err(DeskError::Conflict(_) | DeskError::Forbidden(_))));
+    }
     // Without an engine (this rig) a go that passes every check of the owner fails only at the start of the build.
     r.plan_says("Add a test.");
     let p = r.create(Kind::Project, None);

@@ -258,3 +258,21 @@ async fn an_outcome_the_model_never_said_is_given_up_with_a_toast() {
     assert_eq!(r.toasts().len(), 1);
     assert!(r.out.all()[0].told && r.out.next("voice-1").is_none());
 }
+
+#[test]
+fn a_machine_tickets_research_gives_its_own_outcome_from_recorded_facts() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = Tickets::new(dir.path().join("tickets"), tokio::sync::broadcast::channel(8).0);
+    let create = Create { title: "Why is it slow since yesterday".into(), description: "why is it slow".into(), done_when: vec!["the cause is named".into()], kind: Some(Kind::Machine), ..Default::default() };
+    let t = hub.create(create, By::Owner).unwrap();
+    let ready = make::of_plan(&t, &entry(&t.key, Phase::Planned, "")).unwrap();
+    assert_eq!((ready.event, ready.id.clone()), (Event::ResearchReady, format!("{}:research_ready:2", t.key)));
+    assert!(ready.sentences[0].starts_with("Claude Code researched") && ready.sentences[1].contains("changed nothing") && ready.sentences[2].contains("KAgent's own tools"), "{:?}", ready.sentences);
+    assert!(ready.plan_hash.is_none(), "no go is bound to a research");
+    assert!(make::frame(&ready).contains("show it, or later") && !make::frame(&ready).contains("go,"));
+    for (reason, how) in [("The research run stopped: Claude Code's usage limit is reached (usage limit reached: resets 3pm).", "hit Claude Code's usage limit"), (crate::tickets::desk::RESEARCH_STOPPED, "was stopped"), (RESTARTED, "was cut off by a restart"), (LEAK, "failed")] {
+        let o = make::of_plan(&t, &entry(&t.key, Phase::Failed, reason)).unwrap();
+        assert_eq!(o.event, Event::ResearchFailed);
+        assert!(o.sentences[0].ends_with(&format!("{how}.")) && !o.text().contains(LEAK), "{:?}", o.sentences);
+    }
+}

@@ -29,8 +29,11 @@ pub use store::{Entry, Phase};
 
 /// The coder profile of a plan run (coders.md section 3: reads and answers, changes nothing).
 pub const PLAN_PROFILE: &str = "claude-plan";
+/// The coder profile of a `machine` ticket's research run (factory.md section 5.12, coders.md section 14).
+pub const RESEARCH_PROFILE: &str = crate::coders::research::PROFILE;
 
-pub const MACHINE_WAITS: &str = "A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started.";
+pub const RESEARCH_OFF: &str = "Machine research by Claude Code is off (coders.research): switch it on in Settings -> Coding agents, then click Research.";
+pub const RESEARCH_STOPPED: &str = "The research run was stopped.";
 pub const AUTO_OFF: &str = "Planning waits for your click (desk.autoPlan is off).";
 pub const RESTARTED: &str = "KAgent was stopped while the plan was made: plan again.";
 pub const PLAN_AGAIN: &str = "Plan again when you want: the Plan button.";
@@ -124,6 +127,8 @@ pub struct View {
     pub can_go: bool,
     /// Why Plan cannot be used now (a rule, the kind), when it cannot.
     pub plan_blocked: Option<String>,
+    /// A `machine` ticket: its "plan" is the report of a research run, with no Go (factory.md section 5.12).
+    pub research: bool,
     /// What Go starts when the owner does not pick, and the team's workflow (factory.md section 7.1).
     pub build: settings::Build,
     pub team_workflow: String,
@@ -222,8 +227,9 @@ impl Desk {
     pub(super) fn blocked(&self, t: &Ticket) -> Option<String> {
         match t.kind {
             Some(Kind::Project | Kind::SelfWork) => {}
-            Some(Kind::Machine) => return Some(MACHINE_WAITS.into()),
-            _ => return Some("the desk plans tickets of kind project or self only".into()),
+            // A machine ticket is researched, not planned; the switch is the owner's (coders.md section 14.5).
+            Some(Kind::Machine) => return (!self.settings.read().unwrap().coders_config().research).then(|| RESEARCH_OFF.to_string()),
+            _ => return Some("the desk plans tickets of kind project, self or machine only".into()),
         }
         let project = t.project.as_deref()?;
         self.agent.rule_refuses_coder(project, PLAN_PROFILE).map(|why| format!("{why}. Allow {PLAN_PROFILE} for this project in Settings -> Projects, then plan."))
@@ -266,6 +272,7 @@ impl Desk {
             can_plan: blocked.is_none() && !busy && t.ready,
             can_go: e.phase == Phase::Planned && !stale && matches!(t.kind, Some(Kind::Project | Kind::SelfWork)),
             plan_blocked: blocked,
+            research: t.kind == Some(Kind::Machine),
         })
     }
 }

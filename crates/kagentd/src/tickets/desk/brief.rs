@@ -64,6 +64,17 @@ const CONSTRAINTS: &str = "Constraints:\n- The plan is built by Claude Code (cla
 
 const RETURN: &str = "Return the plan in markdown: a summary, the steps in order, the files each step changes, how each done-when line will be checked, the risks, and what cannot be verified.";
 
+const RESEARCH_RETURN: &str = "Return a report in markdown: what you found, the evidence (which tool showed it), the likely cause, and the changes you recommend. KAgent's own tools make any change, each with the owner's card; you cannot.";
+
+/// The prompt of a `machine` ticket's research run (factory.md section 5.12): the ticket, and that it only reads this machine.
+pub fn research_prompt(t: &Ticket) -> String {
+    let mut out = String::from("Find out, on this computer, what the owner asks. You research only: you read the machine through KAgent's read-only tools and change nothing.
+");
+    out.push_str(&of_ticket(t));
+    out.push_str(RESEARCH_RETURN);
+    cut(&out, BRIEF_CHARS)
+}
+
 /// The prompt of the plan run of round `round`; `changes` is the previous plan and the owner's words for a round of changes.
 pub fn plan_prompt(t: &Ticket, changes: Option<(&str, &str)>) -> String {
     let mut out = format!("Plan the work of ticket {} in this project. You plan only: read the project and change nothing.\n", t.key);

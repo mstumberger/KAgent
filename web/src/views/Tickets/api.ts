@@ -97,6 +97,8 @@ export interface DeskView {
   canPlan: boolean;
   canGo: boolean;
   planBlocked: string | null;
+  /** A ticket for this computer: its "plan" is the report of a research run, with no Go (factory.md section 5.12). */
+  research?: boolean;
   /** What Go starts when the owner does not pick (desk.build), and the team's workflow (factory.md section 7.1). */
   build?: DeskBuild;
   teamWorkflow?: string;
