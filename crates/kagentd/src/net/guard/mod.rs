@@ -58,6 +58,8 @@ mod tests_rules;
 mod tests_text;
 #[cfg(test)]
 mod tests_tls;
+#[cfg(test)]
+mod tests_undo;
 
 use std::net::IpAddr;
 use std::path::Path;

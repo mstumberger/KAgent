@@ -269,23 +269,51 @@ pub(super) async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: 
     Ok(Done { ok, text, removed, left_unknown: left, ..Default::default() })
 }
 
-/// `undo_change` of a block: the guard's unblock of that address (the registry allows one active entry per address).
+/// The owner's own window: the Changes route and the window's direct tool calls run as session `ui` with a call id `ui_...`
+/// (api.rs). Every other caller is a model's call: a chat turn in any mode, voice, a worker, an agent token's proposal.
+fn owner_window(session_id: &str, call_id: &str) -> bool {
+    session_id == crate::api::UI_SESSION && call_id.starts_with("ui_")
+}
+
+impl Net {
+    /// `undo_change` of one record: only the registry row the record names, and only while that row has not ended (a newer entry of
+    /// the same address is another record's). A lockdown is ended only from the owner's own window (section 22.5).
+    async fn undo_record(&self, undo: &Value, owner: bool) -> (bool, String) {
+        let step = undo.get("step").and_then(Value::as_str);
+        let Some(kind) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
+            return (false, "this record has no network guard undo".into());
+        };
+        if kind.step == LOCKDOWN.step && !owner {
+            return (false, "refused: only the owner ends a lockdown, with End now on the Lockdown card or Undo in the Changes list of his own window; a model's call never does. Nothing was removed".into());
+        }
+        let Some(block_id) = undo.get("blockId").and_then(Value::as_str) else {
+            return (false, "refused: this record names no registry row, so it cannot say which entry it made; nothing was removed".into());
+        };
+        let row = self.guard.registry.as_ref().and_then(|r| r.row(block_id)).filter(|row| row.list == kind.list);
+        let Some(row) = row else {
+            return (false, format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", kind.noun));
+        };
+        let who = Who { by: "undo", session_id: String::new(), call_id: String::new() };
+        match remove(self, kind, &row.target, false, Some((&row.router_id, &row.id)), &who).await {
+            Ok(d) => (d.ok && d.removed > 0, d.text),
+            Err(e) => (false, format!("refused: {e}")),
+        }
+    }
+}
+
+/// `undo_change` of a block, a quarantine or a lockdown: exactly the registry row of that record.
 #[async_trait::async_trait]
 impl kagent_core::tool::UndoHandler for Net {
     fn action(&self) -> &'static str {
         "netguard"
     }
 
+    /// Without a caller: never the owner's window.
     async fn undo(&self, undo: &Value) -> (bool, String) {
-        let step = undo.get("step").and_then(Value::as_str);
-        let Some(kind) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
-            return (false, "this record has no network guard undo".into());
-        };
-        let address = undo.get("address").and_then(Value::as_str).unwrap_or("");
-        let who = Who { by: "undo", session_id: String::new(), call_id: String::new() };
-        match remove(self, kind, address, false, None, &who).await {
-            Ok(d) => (d.ok && d.removed > 0, d.text),
-            Err(e) => (false, format!("refused: {e}")),
-        }
+        self.undo_record(undo, false).await
+    }
+
+    async fn undo_from(&self, undo: &Value, ctx: &kagent_core::tool::ToolContext) -> (bool, String) {
+        self.undo_record(undo, owner_window(&ctx.session_id, &ctx.call_id)).await
     }
 }

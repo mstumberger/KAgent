@@ -119,7 +119,7 @@ pub async fn run_undo(ctx: &ToolContext, change_id: &str) -> anyhow::Result<Tool
         let r = services.priv_client.call(ctx, &undo).await?;
         (r.ok, format!("{}{}", r.stdout.trim(), r.message.map(|m| format!("\n{m}")).unwrap_or_default()))
     } else if let Some(handler) = handler {
-        handler.undo(&undo).await
+        handler.undo_from(&undo, ctx).await
     } else {
         match undo.get("action").and_then(Value::as_str) {
             Some("restore_file") => {

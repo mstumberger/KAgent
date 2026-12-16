@@ -125,7 +125,7 @@ async fn after_a_restart_the_remaining_time_is_read_from_the_router() {
 }
 
 #[tokio::test]
-async fn the_caps_hold_and_undo_change_ends_a_lockdown() {
+async fn the_caps_hold_for_a_lockdown() {
     let r = rig(true).await;
     with_rule(&r);
     r.net.set_blocking(BlockingConfig { enabled: true, max_entries: 1, ..Default::default() });
@@ -136,9 +136,10 @@ async fn the_caps_hold_and_undo_change_ends_a_lockdown() {
     assert_eq!(entries(&r).len(), 0);
     r.net.set_blocking(BlockingConfig { enabled: true, ..Default::default() });
     assert!(lockdown::start(&r.net, None, &Who::owner()).await.unwrap().ok);
+    // A record without its registry row and without a caller ends nothing (tests_undo.rs has the owner's undo).
     let (ok, text) = kagent_core::tool::UndoHandler::undo(&*r.net, &json!({"kind": "user", "action": "netguard", "step": "end", "address": "0.0.0.0/0"})).await;
-    assert!(ok, "{text}");
-    assert!(entries(&r).is_empty());
+    assert!(!ok, "{text}");
+    assert_eq!(entries(&r).len(), 1);
 }
 
 #[test]
