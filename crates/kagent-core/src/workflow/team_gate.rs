@@ -86,7 +86,7 @@ impl Engine {
         let Some(writer) = run.definition.member_of(task) else { return Vec::new() };
         let tool = self.member_tool(writer);
         // A member whose review worker the project's provider rule refuses does not review there (workflows.md section 21).
-        let allowed = |m: &Member| self.review_worker(m).is_ok_and(|(w, model)| self.worker_refusal(&run.project, &w, model.as_deref()).is_none());
+        let allowed = |m: &Member| self.review_worker(m).is_ok_and(|(w, model)| self.worker_refusal(&run.project, &w, model.as_deref(), run.pins.as_ref()).is_none());
         run.definition.team.iter().filter(|m| self.member_tool(m) != tool && allowed(m)).collect()
     }
 

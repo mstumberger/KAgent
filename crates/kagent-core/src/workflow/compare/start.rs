@@ -91,7 +91,7 @@ impl Engine {
             })
             .map_err(at)?;
             self.check_coders(&cd).map_err(|e| at(e.to_string()))?;
-            self.check_rule_at_start(&cd, &project).map_err(|e| at(e.to_string()))?;
+            self.check_rule_at_start(&cd, &project, None).map_err(|e| at(e.to_string()))?;
             if !has_limit(&cd) {
                 return Err(EngineError::Invalid("a comparison needs a limit for each candidate in at least one unit (requests, tokens or minutes): a comparison cannot run away".into()));
             }

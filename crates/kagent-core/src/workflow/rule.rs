@@ -8,6 +8,7 @@ use super::class::TaskClass;
 use super::definition::{Definition, Kind, Role, WorkerRef};
 use super::engine::{Engine, EngineError};
 use super::model::Run;
+use super::pins::Pins;
 
 /// A worker the rule refuses: for which task (empty: the run), in which role, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,12 +20,14 @@ pub struct Refused {
 }
 
 impl Engine {
-    /// Why `worker` with `model` (the task's or the step's; none: the profile's, else the chat model) may not work in `project`.
-    pub(super) fn worker_refusal(&self, project: &str, worker: &WorkerRef, model: Option<&str>) -> Option<String> {
+    /// Why `worker` with `model` (the task's or the step's; none: the profile's, else the chat model) may not work in `project`. The
+    /// profile's model is the one the run recorded (`pins`): that is the model the worker will really run with.
+    pub(super) fn worker_refusal(&self, project: &str, worker: &WorkerRef, model: Option<&str>, pins: Option<&Pins>) -> Option<String> {
         match worker.kind {
             Kind::Coder => self.agent.rule_refuses_coder(project, &worker.profile),
             Kind::Subagent => {
-                let profile = (self.profiles)(&worker.profile).map(|p| p.model).unwrap_or_default();
+                let today = (self.profiles)(&worker.profile).map(|p| p.model).unwrap_or_default();
+                let profile = pins.map_or(today.clone(), |p| p.model_of_subagent(&worker.profile, &today));
                 let model = model.map(str::trim).filter(|m| !m.is_empty()).unwrap_or(profile.trim());
                 self.agent.rule_refuses_model(Some(project), model)
             }
@@ -33,6 +36,10 @@ impl Engine {
 
     /// The workers that run whatever the plan says: the planner, the reviewer, the implementer of the default class.
     pub fn refused_at_start(&self, def: &Definition, project: &str) -> Vec<Refused> {
+        self.refused_at_start_pinned(def, project, None)
+    }
+
+    fn refused_at_start_pinned(&self, def: &Definition, project: &str, pins: Option<&Pins>) -> Vec<Refused> {
         let mut out = Vec::new();
         for role in [Role::Planner, Role::Reviewer, Role::Implementer] {
             let picked = match role {
@@ -40,7 +47,7 @@ impl Engine {
                 _ => def.step(role).and_then(|s| s.worker.clone().map(|w| (w, s.model.clone()))),
             };
             if let Some((worker, model)) = picked {
-                if let Some(why) = self.worker_refusal(project, &worker, model.as_deref()) {
+                if let Some(why) = self.worker_refusal(project, &worker, model.as_deref(), pins) {
                     out.push(Refused { task: String::new(), role, worker: worker.profile.clone(), why });
                 }
             }
@@ -49,8 +56,8 @@ impl Engine {
     }
 
     /// Refuse a start whose fixed workers the project's rule refuses.
-    pub(super) fn check_rule_at_start(&self, def: &Definition, project: &str) -> Result<(), EngineError> {
-        match self.refused_at_start(def, project).first() {
+    pub(super) fn check_rule_at_start(&self, def: &Definition, project: &str, pins: Option<&Pins>) -> Result<(), EngineError> {
+        match self.refused_at_start_pinned(def, project, pins).first() {
             Some(r) => Err(EngineError::Invalid(format!("the {} ({}): {}", r.role.word(), r.worker, r.why))),
             None => Ok(()),
         }
@@ -67,7 +74,7 @@ impl Engine {
                 };
                 let Some((worker, step_model)) = picked else { continue };
                 let model = t.models.get(role.word()).cloned().or(step_model);
-                if let Some(why) = self.worker_refusal(&run.project, &worker, model.as_deref()) {
+                if let Some(why) = self.worker_refusal(&run.project, &worker, model.as_deref(), run.pins.as_ref()) {
                     out.push(Refused { task: t.id.clone(), role, worker: worker.profile.clone(), why });
                 }
             }

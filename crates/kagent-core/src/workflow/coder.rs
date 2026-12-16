@@ -20,7 +20,9 @@ impl Engine {
 
     /// The same, from the profile a run recorded when there is one (workflows.md section 28).
     pub(super) fn coder_profile_pinned(&self, role: Role, worker: &WorkerRef, pins: Option<&super::pins::Pins>) -> Result<CoderProfile, String> {
-        let profile = pins.and_then(|p| p.coder(&worker.profile)).or_else(|| self.agent.coder_profile(&worker.profile)).ok_or_else(|| format!("no coding agent profile '{}'", worker.profile))?;
+        // Today's profile decides what the coder may do; a run's pins give only its model (workflows.md section 28).
+        let today = self.agent.coder_profile(&worker.profile).ok_or_else(|| format!("no coding agent profile '{}'", worker.profile))?;
+        let profile = pins.map_or(today.clone(), |p| p.coder_today(today));
         if profile.skip_permissions {
             return Err(format!("the profile '{}' skips the tool's own permission checks: a workflow never runs one", profile.name));
         }

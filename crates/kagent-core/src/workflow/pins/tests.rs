@@ -81,3 +81,42 @@ fn the_workers_and_models_of_a_definition_are_listed_once_each() {
     let pins = pins_of(&def, vec![]);
     assert!(pins.model_refs().iter().all(|(_, m)| !m.is_empty()));
 }
+
+#[test]
+fn a_subagent_worker_takes_only_the_prompt_and_the_model_from_the_pin() {
+    let was = Profile { name: "w".into(), description: "was".into(), model: "p::old".into(), tool_groups: vec!["files".into(), "shell".into()], max_iterations: 60, prompt: "OLD PROMPT".into(), read_only: false };
+    let pins = pins_of(&definition(), vec![PinnedProfile::of_subagent("w", Some(&was))]);
+    let today = Profile { name: "w".into(), description: "today".into(), model: "p::new".into(), tool_groups: vec!["files".into()], max_iterations: 5, prompt: "NEW PROMPT".into(), read_only: true };
+    let got = pins.subagent_today(today.clone());
+    assert_eq!((got.prompt.as_str(), got.model.as_str()), ("OLD PROMPT", "p::old"), "the record's");
+    assert_eq!((got.tool_groups, got.max_iterations, got.read_only, got.description.as_str(), got.name.as_str()), (vec!["files".to_string()], 5, true, "today", "w"), "today's");
+    // A profile the record has nothing for, or whose content was withheld, is today's as a whole.
+    assert_eq!(pins_of(&definition(), vec![]).subagent_today(today.clone()), today);
+    let secret = Profile { prompt: "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF".into(), ..was };
+    assert_eq!(pins_of(&definition(), vec![PinnedProfile::of_subagent("w", Some(&secret))]).subagent_today(today.clone()), today);
+}
+
+#[test]
+fn a_coder_takes_only_the_model_from_the_pin() {
+    use crate::agent::children::{CoderMode, CoderTool};
+    let was = CoderProfile { name: "c".into(), description: "was".into(), tool: CoderTool::Claude, mode: CoderMode::Edit, model: "m-old".into(), skip_permissions: false };
+    let pins = pins_of(&definition(), vec![PinnedProfile::of_coder("c", Some(&was))]);
+    let today = CoderProfile { name: "c".into(), description: "today".into(), tool: CoderTool::Codex, mode: CoderMode::Plan, model: "m-new".into(), skip_permissions: true };
+    let got = pins.coder_today(today.clone());
+    assert_eq!(got.model, "m-old");
+    assert_eq!((got.tool, got.mode, got.skip_permissions, got.description.as_str()), (CoderTool::Codex, CoderMode::Plan, true, "today"));
+}
+
+#[test]
+fn a_secret_in_any_text_field_of_a_coder_profile_keeps_its_content_out_of_the_record() {
+    use crate::agent::children::{CoderMode, CoderTool};
+    let key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF";
+    let base = CoderProfile { name: "c".into(), description: String::new(), tool: CoderTool::Claude, mode: CoderMode::Edit, model: String::new(), skip_permissions: false };
+    for p in [CoderProfile { description: format!("uses {key}"), ..base.clone() }, CoderProfile { model: key.into(), ..base.clone() }, CoderProfile { name: key.into(), ..base.clone() }] {
+        let pin = PinnedProfile::of_coder("c", Some(&p));
+        assert!(pin.coder.is_none() && pin.withheld.is_some(), "{p:?}");
+        assert!(!serde_json::to_string(&pin).unwrap().contains("sk-ant"), "the secret is nowhere in what is written");
+        assert_eq!(pin.hash, hash_of(&p));
+    }
+    assert!(PinnedProfile::of_coder("c", Some(&base)).coder.is_some());
+}

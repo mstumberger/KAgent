@@ -89,8 +89,13 @@ impl Engine {
         self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins })).await
     }
 
-    /// The recorded subagent profile of a run's worker, else today's: a run with pins runs with what it recorded.
+    /// The profile of a run's subagent worker: today's, with the prompt and the model the run recorded (workflows.md section 28). `None`: the
+    /// profile is gone today, and nothing is started with a recorded copy of it.
     pub(super) fn profile_for_run(&self, run: &Run, name: &str) -> Option<crate::agent::children::Profile> {
-        run.pins.as_ref().and_then(|p| p.subagent(name)).or_else(|| (self.profiles)(name))
+        let today = (self.profiles)(name)?;
+        Some(match &run.pins {
+            Some(pins) => pins.subagent_today(today),
+            None => today,
+        })
     }
 }
