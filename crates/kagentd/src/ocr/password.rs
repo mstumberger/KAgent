@@ -48,8 +48,9 @@ pub enum Answer {
     Cancel,
 }
 
+/// A card that waits: where its answer goes. A card lives only while the window that showed it is open (ocr.md section 12.10): after
+/// a reload it is gone and the call ends at its time limit.
 struct Waiting {
-    session: String,
     tx: oneshot::Sender<Answer>,
 }
 
@@ -86,7 +87,7 @@ impl Passwords {
     pub async fn ask(&self, session: &str, name: &str, attempt: u32, cancel: &CancellationToken) -> Option<Secret> {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (tx, rx) = oneshot::channel();
-        self.waiting.lock().unwrap().insert(id.clone(), Waiting { session: session.into(), tx });
+        self.waiting.lock().unwrap().insert(id.clone(), Waiting { tx });
         self.send(session, &id, name, attempt, "asked");
         let wait = *self.wait.get().unwrap_or(&WAIT);
         let answer = tokio::select! {
@@ -100,11 +101,6 @@ impl Passwords {
             Some(Answer::Password(secret)) => Some(secret),
             _ => None,
         }
-    }
-
-    /// The ids that wait, with their session (the window shows a card for each after a reload).
-    pub fn open(&self) -> Vec<(String, String)> {
-        self.waiting.lock().unwrap().iter().map(|(id, w)| (id.clone(), w.session.clone())).collect()
     }
 
     /// `POST /api/document-password/:id` with `{"password": "..."}` or `{"cancel": true}`. The body is parsed here so that no error
@@ -182,6 +178,6 @@ mod tests {
         let quiet = Passwords::default();
         quiet.set_wait(Duration::from_millis(50));
         assert!(quiet.ask("s1", "r.pdf", 1, &CancellationToken::new()).await.is_none(), "no answer in time");
-        assert!(quiet.open().is_empty(), "a card that ended waits no more");
+        assert!(quiet.waiting.lock().unwrap().is_empty(), "a card that ended waits no more");
     }
 }

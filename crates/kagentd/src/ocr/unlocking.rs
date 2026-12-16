@@ -56,3 +56,15 @@ impl Ocr {
         }
     }
 }
+
+/// Removes what a call left in `<data>/ocr/tmp` when KAgent stopped in the middle of it: the locked and the unlocked copies of a PDF
+/// with a password, and the document bytes written for the reader. Called at the start, before any call runs.
+pub fn clean_leftovers(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root.join("tmp")) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if ["open-", "locked-", "read-"].iter().any(|p| name.starts_with(p)) && name.ends_with(".pdf") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}

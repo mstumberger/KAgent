@@ -51,7 +51,8 @@ async def checks(env, results, theme, w, h):
     await emit(page, card("p1"))
     await page.until(f"!!{CARD}", "the card")
     text = await page.js(f"{CARD}.innerText")
-    results[f"{t}: the card names the document and says the password is kept nowhere and the model never sees it"] = NAME in text and "kept nowhere" in text and "The model never sees it" in text
+    results[f"{t}: the card names the document and says the password is kept nowhere and the model never sees it"] = NAME in text and "kept nowhere" in text and "the model never sees it" in text
+    results[f"{t}: the card says the text is kept in the conversation and goes to its model, and the reader runs with the owner's rights"] = "The text of the document is kept in this conversation and sent to its model like any other document." in text and "runs on this machine with your rights" in text
     results[f"{t}: the field is a password field with no autocomplete or spell check"] = await page.js("(() => { const i = document.querySelector('.password-card input'); return i.type === 'password' && i.autocomplete === 'off' && i.spellcheck === false; })()")
     results[f"{t}: a name with markup is text"] = await page.js("!document.querySelector('.password-card img') && window.__pwned === undefined")
     results[f"{t}: the card fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")

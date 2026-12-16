@@ -62,7 +62,7 @@ function PasswordCard({ card }: { card: Card }) {
     >
       <div className="approval-title">Password for {card.name}</div>
       <div className="approval-reason">
-        This PDF has a password. Type it here to read it: it goes to the reader on this machine for this one read, and is kept nowhere. The model never sees it.
+        This PDF has a password. Type it here to read it: the password goes to the reader on this machine for this one read and is kept nowhere; the model never sees it. The text of the document is kept in this conversation and sent to its model like any other document. The reader runs on this machine with your rights.
       </div>
       {card.attempt > 1 && (
         <div className="password-wrong" role="alert">

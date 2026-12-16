@@ -108,7 +108,9 @@ impl ReadText {
     /// The PDF needs its password (ocr.md section 12.10): in a conversation of the window the owner types it on a card, at most three
     /// tries; the password goes from the card to the unlock helper and is dropped when this call ends.
     async fn with_password(&self, deps: &Deps, doc: &Doc, wanted: &[u32], markdown: bool, ctx: &ToolContext) -> Result<PdfRead, ToolOutput> {
-        let in_window = matches!(deps.sessions.meta(&ctx.session_id).await, Ok(m) if m.origin == kagent_core::session::SessionOrigin::Chat && m.parent.is_none());
+        // A call of the live voice model (or of an outside agent) runs unscoped: no card from there either.
+        let in_window = !kagent_core::content_rule::unscoped()
+            && matches!(deps.sessions.meta(&ctx.session_id).await, Ok(m) if m.origin == kagent_core::session::SessionOrigin::Chat && m.parent.is_none());
         if !in_window {
             return Err(ToolOutput::not_done(IN_THE_WINDOW, "do not ask for the password and do not try to read the document another way"));
         }
@@ -125,6 +127,7 @@ impl ReadText {
             }
         };
         let stop = || ToolOutput::not_done("the owner stopped the call", "ask what to do instead");
+        tracing::info!("read_text: the PDF needs its password; the owner is asked on a card in the window");
         for attempt in 1..=TRIES {
             let Some(secret) = deps.ocr.passwords.ask(&ctx.session_id, &name, attempt, &ctx.cancel).await else {
                 return Err(if ctx.cancel.is_cancelled() { stop() } else { ToolOutput::not_done(NOT_GIVEN, "do not ask for the password in the chat; the owner can ask again for the document to be read") });
