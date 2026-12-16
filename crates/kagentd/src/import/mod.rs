@@ -5,6 +5,7 @@
 mod build;
 pub mod claude;
 pub mod cli;
+pub mod commands_http;
 pub mod core;
 pub mod http;
 mod lines;
