@@ -66,17 +66,22 @@ impl Tickets {
         let mut open_project: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
         let mut cut = false;
         let mut signals: Vec<Signal> = Vec::new();
+        // One look at the files at a time: a look that hangs on a folder that does not answer (a dead mount) keeps its thread, and every
+        // later answer goes without looking (`truncated`) instead of leaving one more thread behind it.
+        let look = super::Look::take(&self.files_look);
+        cut |= look.is_none();
         for t in &tickets {
             let plan_stale = works(t) && desk.as_ref().and_then(|d| d.view(&t.key).ok()).is_some_and(|v| v.phase == Phase::Planned && v.stale);
             signals.extend(facts::of_ticket(t, now, plan_stale));
             let shown = *open_project.entry(t.key.clone()).or_insert_with(|| self.project_open(t.project.as_deref()));
             // The rule comes before the look: the files of a project with a rule are not even looked at.
-            if shown {
+            if shown && look.is_some() {
                 let (found, complete) = facts::of_files(t, deadline);
                 cut |= !complete;
                 signals.extend(found);
             }
         }
+        drop(look);
         signals.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
         let truncated = cut || signals.len() > MAX_SIGNALS;
         signals.truncate(MAX_SIGNALS);

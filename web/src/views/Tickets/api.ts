@@ -186,6 +186,7 @@ export const ticketsApi = {
   align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),
   signals: () => api.get<Signals>("/api/tickets/signals"),
   answerProposal: (id: string, action: "accept" | "refuse") => api.post<{ ok: boolean }>("/api/tickets/proposals", { id, action }),
+  setAsideRecord: () => api.post<{ ok: boolean; setAside?: string }>("/api/tickets/signals/set-aside", {}),
   related: (key: string) => api.get<RelatedWork>(`/api/tickets/${encodeURIComponent(key)}/related`),
   remove: (key: string) => api.del<void>(`/api/tickets/${encodeURIComponent(key)}`),
   desk: (key: string) => api.get<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk`),

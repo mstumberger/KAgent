@@ -275,8 +275,12 @@ async def broken_record(env, results, theme):
     await env.size(1200, 820)
     await env.open(theme, hash=HASH, **dict(CFG, ticket_signals={"signals": [], "proposals": [], "truncated": False, "recordBroken": True}))
     await page.until("!!document.querySelector('.tk-went')", "the block with only the damaged record")
-    results[f"{t}: the page says the record cannot be read, what that means and what to delete"] = await page.js("(() => { const e = document.querySelector('.tk-went [data-broken=record]'); return !!e && e.textContent.includes('cannot be read') && e.textContent.includes('`do` starts nothing') && e.textContent.includes('ticket-signals.json'); })()")
+    results[f"{t}: the page says the record cannot be read, what that means, and that setting it aside deletes nothing"] = await page.js("(() => { const e = document.querySelector('.tk-went [data-broken=record]'); return !!e && e.textContent.includes('cannot be read') && e.textContent.includes('`do` starts nothing') && e.textContent.includes('ticket-signals.json') && e.textContent.includes('nothing is deleted'); })()")
     await page.shot(f"went-off-broken-{theme}")
+    await page.js("[...document.querySelectorAll('.tk-went [data-broken=record] button')].find(b => b.textContent === 'Set it aside').click()")
+    await page.until("!document.querySelector('.tk-went [data-broken=record]')", "the damaged record is set aside")
+    said = await page.js("(document.querySelector('.tk-went [data-aside=record]') || {}).textContent || ''")
+    results[f"{t}: Set it aside posts once, the warning goes and the new name is said"] = calls().count('POST /api/tickets/signals/set-aside {}') == 1 and 'ticket-signals.json.damaged-' in said
 
 
 async def narrow(env, results, theme):

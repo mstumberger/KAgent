@@ -62,6 +62,22 @@ impl Tickets {
 }
 
 impl Tickets {
+    /// The owner's click on a damaged record: `ticket-signals.json` is moved aside to `ticket-signals.json.damaged-<time>` (kept, never
+    /// deleted), and the next look starts a new record. A record that can be read, or none, is not moved (409).
+    pub(super) fn set_aside_record(&self, now: DateTime<Utc>) -> Result<std::path::PathBuf, TicketError> {
+        let _guard = self.lock.lock().unwrap();
+        let path = self.record_path();
+        if !path.exists() || self.record().is_ok() {
+            return Err(TicketError::Limit("the record of the signals can be read: nothing was set aside".into()));
+        }
+        let aside = path.with_file_name(format!("ticket-signals.json.damaged-{}", now.format("%Y%m%dT%H%M%S%.6fZ")));
+        if aside.exists() {
+            return Err(TicketError::Limit(format!("{} exists already: try again", aside.display())));
+        }
+        std::fs::rename(&path, &aside).map_err(|e| TicketError::Failed(format!("cannot set {} aside: {e}", path.display())))?;
+        Ok(aside)
+    }
+
     /// Give back a start the desk then refused.
     pub(super) fn refund_start(&self, at: DateTime<Utc>) {
         let _guard = self.lock.lock().unwrap();

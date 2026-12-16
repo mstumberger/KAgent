@@ -313,6 +313,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tickets", get(crate::tickets::http::get).post(crate::tickets::http::post))
         .route("/tickets/check", post(crate::tickets::http::post_check))
         .route("/tickets/signals", get(crate::tickets::signals::http::get))
+        .route("/tickets/signals/set-aside", post(crate::tickets::signals::http::post_set_aside))
         .route("/tickets/proposals", post(crate::tickets::signals::http::post))
         .route("/tickets/{key}", put(crate::tickets::http::put).delete(crate::tickets::http::delete))
         .route("/tickets/{key}/related", get(crate::tickets::http::related))

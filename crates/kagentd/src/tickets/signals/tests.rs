@@ -267,3 +267,67 @@ fn a_link_on_the_way_is_not_followed_and_the_looks_stop_at_the_time_limit() {
     let none = h.signals_within(Utc::now(), std::time::Duration::ZERO);
     assert!(none.truncated && none.signals.iter().all(|s| s.kind.word() != "files"), "no time: no look, and the answer says it was cut: {none:?}");
 }
+
+/// A project with a file named by a ticket that changed after it (an hour in the future), and the ticket.
+fn changed_file(h: &Tickets, d: &tempfile::TempDir, rel: &str) -> Ticket {
+    let project = d.path().join("project");
+    std::fs::create_dir_all(project.join(rel).parent().unwrap()).unwrap();
+    std::fs::write(project.join(rel), "x").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(project.join(rel)).unwrap().set_modified(later).unwrap();
+    h.attach_rules(open_rules());
+    let p = std::fs::canonicalize(&project).unwrap().to_string_lossy().to_string();
+    add(h, "Fix it", Some(&p), &[&format!("{rel} is fixed")])
+}
+
+#[test]
+fn the_time_limit_is_asked_before_every_part_of_a_path() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("a/b/c")).unwrap();
+    std::fs::write(d.path().join("a/b/c/d.rs"), "x").unwrap();
+    let paths = vec!["a/b/c/d.rs".to_string()];
+    let since = Utc::now() - Duration::days(1);
+    let mut asked = 0;
+    let found = facts::changed_files_until(d.path(), &paths, since, &mut || false);
+    assert_eq!(found.map(|(names, _, complete)| (names, complete)), Some((paths.clone(), true)), "with time the file is found");
+    // The time runs out after the second part of the only path: nothing more of it is looked at, and it is not counted.
+    let cut = facts::changed_files_until(d.path(), &paths, since, &mut || {
+        asked += 1;
+        asked > 3
+    });
+    assert_eq!(cut, None, "the path was left in the middle");
+    assert_eq!(asked, 4, "asked before the start and before each part, until it ran out");
+}
+
+#[test]
+fn only_one_look_at_the_files_runs_and_a_later_answer_goes_without_it() {
+    let (h, _rx, d) = rig();
+    let t = changed_file(&h, &d, "src/a.rs");
+    let held = Look::take(&h.files_look).expect("no look runs");
+    let without = h.signals(Utc::now());
+    assert!(without.truncated && kinds(&without, &t.key).is_empty(), "a look runs (or hangs): this answer does not look again: {without:?}");
+    assert!(Look::take(&h.files_look).is_none(), "and the running look is still the only one");
+    drop(held);
+    let with = h.signals(Utc::now());
+    assert_eq!(kinds(&with, &t.key), vec!["files"], "the look is free again when the first one ends");
+    assert!(Look::take(&h.files_look).is_some(), "an answer gives its look back");
+}
+
+#[test]
+fn a_damaged_record_is_set_aside_by_the_owners_click_and_a_readable_one_is_not() {
+    let (h, _rx, d) = rig();
+    let record = d.path().join("ticket-signals.json");
+    std::fs::write(&record, "{ this is not json").unwrap();
+    assert!(h.signals(Utc::now()).record_broken);
+    let aside = h.set_aside_record(Utc::now()).unwrap();
+    assert_eq!(aside.parent(), record.parent(), "beside it, in the data folder (not in tickets/)");
+    assert!(aside.file_name().unwrap().to_string_lossy().starts_with("ticket-signals.json.damaged-"));
+    assert_eq!(std::fs::read_to_string(&aside).unwrap(), "{ this is not json", "kept as it was, never deleted");
+    assert!(!record.exists());
+    assert!(!h.signals(Utc::now()).record_broken, "the next look starts a new record");
+    std::fs::write(&record, r#"{"said": [], "refused": [], "starts": []}"#).unwrap();
+    assert!(matches!(h.set_aside_record(Utc::now()), Err(crate::tickets::TicketError::Limit(_))), "a record that can be read is not set aside");
+    assert!(record.exists());
+    std::fs::remove_file(&record).unwrap();
+    assert!(matches!(h.set_aside_record(Utc::now()), Err(crate::tickets::TicketError::Limit(_))), "nor is a missing one");
+}
