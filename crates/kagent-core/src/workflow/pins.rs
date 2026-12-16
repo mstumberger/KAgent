@@ -68,16 +68,21 @@ pub fn short(hash: &str) -> &str {
 }
 
 impl PinnedProfile {
+    /// Whether the content (or only the hash) of a profile that was found is recorded: what a worker may take from the pin.
+    fn recorded(&self) -> bool {
+        self.subagent.is_some() || self.coder.is_some()
+    }
+
     pub fn of_subagent(name: &str, found: Option<&Profile>) -> Self {
         match found {
             None => Self { kind: Kind::Subagent, name: name.into(), hash: String::new(), model: String::new(), subagent: None, coder: None, withheld: Some("the profile was not found".into()) },
             Some(p) => {
-                let secret = crate::secrets::find_secret(&p.prompt).or_else(|| crate::secrets::find_secret(&p.description));
+                let secret = [&p.prompt, &p.description, &p.name, &p.model].into_iter().find_map(|t| crate::secrets::find_secret(t));
                 Self {
                     kind: Kind::Subagent,
                     name: name.into(),
                     hash: hash_of(p),
-                    model: p.model.clone(),
+                    model: if secret.is_some() { String::new() } else { p.model.clone() },
                     subagent: secret.is_none().then(|| p.clone()),
                     coder: None,
                     withheld: secret.map(|what| format!("the prompt holds {what}: only its hash is recorded")),
@@ -89,7 +94,19 @@ impl PinnedProfile {
     pub fn of_coder(name: &str, found: Option<&CoderProfile>) -> Self {
         match found {
             None => Self { kind: Kind::Coder, name: name.into(), hash: String::new(), model: String::new(), subagent: None, coder: None, withheld: Some("the profile was not found".into()) },
-            Some(p) => Self { kind: Kind::Coder, name: name.into(), hash: hash_of(p), model: p.model.clone(), subagent: None, coder: Some(p.clone()), withheld: None },
+            Some(p) => {
+                // Every text field of the profile, as for a subagent's: a recording must not carry a secret to a place it was not in before.
+                let secret = [&p.name, &p.description, &p.model].into_iter().find_map(|t| crate::secrets::find_secret(t));
+                Self {
+                    kind: Kind::Coder,
+                    name: name.into(),
+                    hash: hash_of(p),
+                    model: if secret.is_some() { String::new() } else { p.model.clone() },
+                    subagent: None,
+                    coder: secret.is_none().then(|| p.clone()),
+                    withheld: secret.map(|what| format!("a field of the profile holds {what}: only its hash is recorded")),
+                }
+            }
         }
     }
 
@@ -108,13 +125,28 @@ impl Pins {
         self.profiles.iter().find(|p| p.kind == kind && p.name == name)
     }
 
-    /// The recorded subagent profile of `name`, when its content was recorded.
-    pub fn subagent(&self, name: &str) -> Option<Profile> {
-        self.profile(Kind::Subagent, name).and_then(|p| p.subagent.clone())
+    /// The profile a subagent worker runs with: TODAY's (its tool groups, read-only, iterations, name, description: what it may do is
+    /// what the owner allows now), with only the prompt and the model taken from the record. A profile whose content was not
+    /// recorded (a secret) is today's as a whole.
+    pub fn subagent_today(&self, today: Profile) -> Profile {
+        match self.profile(Kind::Subagent, &today.name).filter(|p| p.recorded()) {
+            Some(PinnedProfile { subagent: Some(rec), model, .. }) => Profile { prompt: rec.prompt.clone(), model: model.clone(), ..today },
+            _ => today,
+        }
     }
 
-    pub fn coder(&self, name: &str) -> Option<CoderProfile> {
-        self.profile(Kind::Coder, name).and_then(|p| p.coder.clone())
+    /// The same for a coder: a coding agent profile has no prompt, so only the model is the record's; the tool, the mode and the
+    /// skipping of the tool's own checks are today's.
+    pub fn coder_today(&self, today: CoderProfile) -> CoderProfile {
+        match self.profile(Kind::Coder, &today.name).filter(|p| p.recorded()) {
+            Some(pin) => CoderProfile { model: pin.model.clone(), ..today },
+            None => today,
+        }
+    }
+
+    /// The model a subagent worker of `name` will run with when it has none of its own: the recorded one, else today's `fallback`.
+    pub fn model_of_subagent(&self, name: &str, fallback: &str) -> String {
+        self.profile(Kind::Subagent, name).filter(|p| p.recorded()).map_or_else(|| fallback.to_string(), |p| p.model.clone())
     }
 
     /// Every model ref the run named: the workers' and the profiles'.

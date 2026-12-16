@@ -65,7 +65,7 @@ impl Engine {
                 return Err(Stop::Budget(hold));
             }
         }
-        let mut profile = if coder { None } else { Some(self.profile_for_run(&run, &worker.profile).ok_or_else(|| Stop::Failed(format!("no profile '{}'", worker.profile)))?) };
+        let mut profile = if coder { None } else { Some(self.profile_for_run(&run, &worker.profile).ok_or_else(|| Stop::Failed(format!("the profile '{}' no longer exists: a worker never runs with a recorded copy of one that is gone", worker.profile)))?) };
         // A planner and a reviewer cannot change anything, whatever their profile says (workflows.md section 3.1).
         if matches!(role, Role::Planner | Role::Reviewer) {
             if let Some(p) = profile.as_mut() {

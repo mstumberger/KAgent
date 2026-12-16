@@ -385,7 +385,7 @@ impl Engine {
         }
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
-        self.check_rule_at_start(&def, &project)?;
+        self.check_rule_at_start(&def, &project, Some(&pins))?;
         // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
         if def.isolated() {
             let p = project.clone();
