@@ -63,7 +63,7 @@ pub fn refusal(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf,
     let allowed = if let Some(id) = at.strip_prefix(&sessions).ok().and_then(session_of) {
         match rules.project_of_session(&id) {
             Ok(project) => rules.may_receive(scope, project.as_deref()),
-            Err(()) => rules.may_receive_all(scope),
+            Err(crate::content_rule::Untold) => rules.may_receive_all(scope),
         }
     } else if at.starts_with(&data) || at.starts_with(&config) || (search && (search_enters(&at, &data, rg) || search_enters(&at, &config, rg))) {
         rules.may_receive_all(scope)
