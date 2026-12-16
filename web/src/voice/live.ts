@@ -5,6 +5,7 @@
 // the visualizers.
 
 import { RESAMPLER_SRC } from "./resample";
+import { api } from "../api";
 
 export type LiveStatus = "idle" | "connecting" | "live" | "rolling" | "error";
 
@@ -24,7 +25,6 @@ export type LiveEvent =
   /** A notice for the status line (a speech provider failed). */
   | { type: "notice"; text: string };
 
-const TOKEN_KEY = "kagent.token";
 
 // The worklet resamples by the real ratio of the context's rate to 16 kHz (resample.ts) and sends 40 ms frames of 640 samples.
 const WORKLET = `${RESAMPLER_SRC}
@@ -100,11 +100,17 @@ export class LiveClient {
       this.emitStatus("error", "microphone unavailable (permission denied?)");
       return;
     }
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const token = localStorage.getItem(TOKEN_KEY) ?? "";
-    const q = new URLSearchParams({ token });
-    if (sessionId) q.set("session", sessionId);
-    const ws = new WebSocket(`${proto}://${location.host}/live?${q}`);
+    // A one-time ticket for this session: the token is in no address (token-guard.md section 4.2).
+    let url: string;
+    try {
+      url = await api.socketUrl("live", sessionId);
+    } catch {
+      this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = null;
+      this.emitStatus("error", "connection to kagentd failed");
+      return;
+    }
+    const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: "start", voice: voice ?? "" }));
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)));

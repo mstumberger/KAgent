@@ -803,6 +803,9 @@ def stub(method, path, body):
         return j(200, {"templates": []})
     if path == "/api/ui/report":
         return j(200, {"ok": True})
+    if path == "/api/socket-ticket" and method == "POST":
+        # The page asks a ticket before it opens a socket (token-guard.md section 4.2); the stand-in's socket is faked in the page.
+        return j(200, {"ticket": "0" * 64, "expiresInSecs": 30})
     # What views and settings pages read when they open: the stand-in has nothing, which is an empty answer, not a 404 (the browser logs a 404 as a console error).
     if method == "GET" and path == "/api/agents":
         return j(200, {"agents": [], "invalid": []})

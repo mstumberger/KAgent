@@ -1,6 +1,7 @@
 //! The API token is in no address (token-guard.md section 4.1, shell.md sections 10.4 and 10.14): nothing in the repository opens an
 //! address with `#token=`, and the Plasma widget's Open asks the daemon to show its window. Tests, specs and docs may quote the old
-//! address (to refuse it); a comment may name it; code may not make one.
+//! address (to refuse it); a comment may name it; code may not make one. The same for the sockets (token-guard.md section 4.2): no
+//! code opens `/ws` or `/live` with `token=` in the address; they open with a one-time ticket.
 
 use std::path::{Path, PathBuf};
 
@@ -57,6 +58,68 @@ fn offenders(root: &Path) -> Vec<String> {
         }
     }
     bad
+}
+
+/// The one file outside tests that opens a socket the old way on purpose: the test library that proves an old page is told to reload.
+const OLD_PAGE_PROBES: [&str; 1] = ["scripts/socket_ticket_lib.py"];
+
+/// Whether a line makes the address of a socket with the token in it.
+fn socket_with_token(line: &str) -> bool {
+    let socket = ["/ws?", "/live?", "ws://", "wss://", "new WebSocket", "websockets.connect"].iter().any(|w| line.contains(w));
+    let token = ["token=", "{ token }", "({ token", "\"token\":"].iter().any(|w| line.contains(w));
+    socket && token
+}
+
+/// `(file, line)` of every socket address with the token, outside comments, test files and test modules.
+fn socket_offenders(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for d in ["crates", "web/src", "scripts", "plasmoid", "extension", "integrations", "window/src"] {
+        walk(&root.join(d), &mut files);
+    }
+    let mut bad = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(root).unwrap().display().to_string();
+        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        if OLD_PAGE_PROBES.contains(&rel.as_str()) {
+            continue;
+        }
+        // A file that opens a socket and puts the token in query parameters (the old voice client) is caught at the parameters.
+        let opens = text.contains("new WebSocket") || text.contains("websockets.connect");
+        let mut in_tests = false;
+        for (i, line) in text.lines().enumerate() {
+            if line.contains("#[cfg(test)]") {
+                in_tests = true;
+            }
+            let t = line.trim_start();
+            let comment = t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") || t.starts_with('#');
+            let params = opens && line.contains("URLSearchParams({ token");
+            if (socket_with_token(line) || params) && !in_tests && !comment {
+                bad.push(format!("{rel}:{}", i + 1));
+            }
+        }
+    }
+    bad.sort();
+    bad
+}
+
+#[test]
+fn no_socket_is_opened_with_the_token_in_its_address() {
+    let bad = socket_offenders(&root());
+    assert!(bad.is_empty(), "a socket is opened with the token in its address here: {bad:?}");
+}
+
+#[test]
+fn the_socket_scan_finds_the_old_openings() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("web/src")).unwrap();
+    std::fs::write(
+        d.path().join("web/src/old.ts"),
+        "// the old /ws?token= address\nreturn `${proto}://${location.host}/ws?token=${token}`;\nconst q = new URLSearchParams({ token });\nconst ws = new WebSocket(`${proto}://${location.host}/live?${q}`);\nnew WebSocket(await api.socketUrl(\"events\"));\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(d.path().join("scripts")).unwrap();
+    std::fs::write(d.path().join("scripts/live.py"), "url = f\"ws://127.0.0.1:{P}/live?token={T}&session={s}\"\n").unwrap();
+    assert_eq!(socket_offenders(d.path()), ["scripts/live.py:1", "web/src/old.ts:2", "web/src/old.ts:3"], "the comment and the ticket are allowed");
 }
 
 #[test]

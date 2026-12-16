@@ -440,6 +440,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/extension", get(crate::capture::http::get))
         .route("/extension/pairing-code", post(crate::capture::http::pairing_code))
         .route("/extension/keys/{id}", delete(crate::capture::http::delete_key))
+        // The ticket that opens `/ws` or `/live` (token-guard.md section 4.2): the token is in no address.
+        .route("/socket-ticket", post(crate::socket_ticket::issue_route))
         .route("/agent-tokens", get(crate::agent_api::owner::get).post(crate::agent_api::owner::post))
         .route("/agent-tokens/{id}", put(crate::agent_api::owner::put).delete(crate::agent_api::owner::delete))
         // The allow list of commands (allow-list.md section 6): the owner's routes, with the store as their state.
@@ -466,7 +468,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/live", any(crate::live::ws_live));
 
     // Static web UI when web/dist exists (SPA fallback to index.html, no auth: the app
-    // reads the token from the URL fragment). Added before the layers below so the Host
+    // gets the token for a one-time window ticket). Added before the layers below so the Host
     // check covers static files too (DNS rebinding).
     let dist = crate::paths::Paths::resolve().web_dist();
     let app = if dist.is_dir() { with_web(app, &dist) } else { app };
