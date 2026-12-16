@@ -459,6 +459,8 @@ Session meta: the session of a coder run carries `coder`; every other session ha
 "coder": {"tool": "claude", "sessionId": "<the tool's own conversation id>",
   "profile": "claude-edit", "project": "/home/me/code/app", "resume": null}
 ```
+`resume` (S37): the whole id of the conversation the run continues (`coders.md` section 7.3), else null; a resumed run has that id as
+`sessionId` from its start.
 S38 adds `branch` (string or null), `worktree` (the folder, or null) and `files` (the
 files the tool edited).
 
