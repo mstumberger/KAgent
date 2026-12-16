@@ -142,7 +142,7 @@ impl Review {
         let reviewed = self.files.reviewed();
         let Ok(mut all) = self.agent.store().list().await else { return Vec::new() };
         all.retain(|m| (from..=to).contains(&m.updated_at.with_timezone(&chrono::Local).date_naive()) && !reviewed.contains_key(&m.id) && m.imported.is_none() && !matches!(m.origin, SessionOrigin::Subagent | SessionOrigin::Run));
-        all.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        all.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
         all.into_iter().map(|m| m.id).collect()
     }
 

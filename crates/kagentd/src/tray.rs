@@ -316,13 +316,16 @@ pub async fn set_window_with(st: &AppState, mode: Mode, extra: Option<&str>) {
     }
 }
 
+/// The window's toggle, one switch at a time.
+async fn toggled(st: &Arc<AppState>) -> Result<Mode, String> {
+    let _one_at_a_time = st.windows.switching().await;
+    st.windows.toggle().await
+}
+
 async fn run_action(st: &Arc<AppState>, a: Action) {
     let voice = st.ui.voice();
     match a {
-        Action::Toggle => match {
-            let _one_at_a_time = st.windows.switching().await;
-            st.windows.toggle().await
-        } {
+        Action::Toggle => match toggled(st).await {
             Ok(m) if m != Mode::Hidden => {
                 st.ui.command("layout", layout(m));
                 st.windows.spawn_show();
