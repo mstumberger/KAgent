@@ -42,11 +42,17 @@ fn codex_auth() -> PathBuf {
     std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".codex")).join("auth.json")
 }
 
+/// The folder `scripts/install.sh` puts releases in (`KAGENT_INSTALL_ROOT`, else `~/.local/lib/kagent`): the programs and web files the
+/// service runs from. A write there is a program the owner starts next (docs/specs/install.md section 2).
+fn install_root() -> PathBuf {
+    std::env::var_os("KAGENT_INSTALL_ROOT").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".local/lib/kagent"))
+}
+
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions")].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), install_root()].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("runs.secret"), config.join("agent-tokens.json"), config.join("projects.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
     }
