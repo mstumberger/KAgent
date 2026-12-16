@@ -122,7 +122,11 @@ pub fn names(net: &Net, addr: &str) -> Result<Value, String> {
 /// that KAgent did not make. `state` tells them apart; every string is cleaned.
 pub fn blocks(net: &Net) -> Value {
     let t = now();
-    let kind = |list: &str| if list == super::QUARANTINE_LIST { "quarantine" } else { "block" };
+    let kind = |list: &str| match list {
+        super::QUARANTINE_LIST => "quarantine",
+        super::LOCKDOWN_LIST => "lockdown",
+        _ => "block",
+    };
     let mut out: Vec<Value> = Vec::new();
     if let Some(r) = &net.guard.registry {
         for b in r.active_rows(t) {

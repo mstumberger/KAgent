@@ -37,39 +37,7 @@ pub struct Router {
     pub test_plain_http: AtomicBool,
 }
 
-/// The address lists KAgent may write (S-16, O13).
-pub const KAGENT_LISTS: [&str; 3] = ["kagent-block", "kagent-quarantine", "kagent-lockdown"];
-
-/// A router `.id` as the router gives it: `*` and hex digits.
-pub fn valid_id(id: &str) -> bool {
-    id.len() >= 2 && id.len() <= 17 && id.starts_with('*') && id[1..].chars().all(|c| c.is_ascii_hexdigit())
-}
-
-/// The write allowlist (S-16): PUT an entry into a KAgent list, DELETE an entry by the router's id. Nothing else, ever (the sniffer's
-/// three POSTs come with N9).
-pub fn allowed_write(method: &str, path: &str, body: &Value) -> Result<(), String> {
-    match method {
-        "PUT" if path == "/ip/firewall/address-list" => {
-            let Some(obj) = body.as_object() else { return Err("an address-list entry is a JSON object".into()) };
-            if let Some(k) = obj.keys().find(|k| !["list", "address", "timeout", "comment"].contains(&k.as_str())) {
-                return Err(format!("the field '{k}' is not written to the router"));
-            }
-            let list = obj.get("list").and_then(Value::as_str).unwrap_or("");
-            if !KAGENT_LISTS.contains(&list) {
-                return Err(format!("only KAgent's lists are written, not '{list}'"));
-            }
-            if obj.get("timeout").and_then(Value::as_str).is_none_or(str::is_empty) {
-                return Err("an entry without a timeout would be permanent".into());
-            }
-            Ok(())
-        }
-        "DELETE" => match path.strip_prefix("/ip/firewall/address-list/") {
-            Some(id) if valid_id(id) => Ok(()),
-            _ => Err(format!("DELETE {path} is not allowed")),
-        },
-        _ => Err(format!("{method} {path} is not allowed: KAgent writes only its own address-list entries")),
-    }
-}
+use super::allow::allowed_write;
 
 pub fn fingerprint(der: &[u8]) -> String {
     Sha256::digest(der).iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":")
@@ -246,6 +214,7 @@ impl Router {
         let http = self.http();
         let req = match method {
             "PUT" => http.put(url).json(&body),
+            "POST" => http.post(url).json(&body),
             _ => http.delete(url),
         };
         self.send(req).await

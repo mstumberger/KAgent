@@ -25,7 +25,8 @@ impl Net {
             return;
         }
         let trusted = Trusted::new(&registry.list("trusted"));
-        let blocks: Vec<(Prefix, i64)> = registry.active_rows(now()).iter().filter_map(|r| Prefix::parse(&r.target).ok().map(|p| (p, r.created))).collect();
+        // The lockdown's `0.0.0.0/0` is no block: it would make every address a leak (section 22.7).
+        let blocks: Vec<(Prefix, i64)> = registry.active_rows(now()).iter().filter(|r| r.list != super::LOCKDOWN_LIST).filter_map(|r| Prefix::parse(&r.target).ok().map(|p| (p, r.created))).collect();
         let hosts: HashMap<String, String> = store.devices().iter().map(|v| (v["ip"].as_str().unwrap_or("").to_string(), clean::line(v["hostname"].as_str().unwrap_or(""), clean::HOST))).collect();
         let names = |addr: &str| self.guard.names.as_ref().map(|n| n.names(addr)).unwrap_or_default();
         let first = |dev: &str, net: &str| store.first_seen_dest(dev, net, bucket);

@@ -12,6 +12,7 @@ pub mod http;
 pub mod http_owner;
 pub mod qtools;
 pub mod limits;
+pub mod lockdown;
 pub mod owner;
 pub mod procs;
 pub mod quarantine;
@@ -35,6 +36,8 @@ mod tests_actions;
 mod tests_closed;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_lockdown;
 #[cfg(test)]
 mod tests_names;
 #[cfg(test)]
@@ -65,6 +68,8 @@ use targets::{Facts, Prefix};
 pub const BLOCK_LIST: &str = "kagent-block";
 /// The list of quarantined devices (network-guard.md section 15.1, 21.2).
 pub const QUARANTINE_LIST: &str = "kagent-quarantine";
+/// The lockdown's list: one entry `0.0.0.0/0` that the owner's forward rule matches (network-guard.md section 22).
+pub const LOCKDOWN_LIST: &str = "kagent-lockdown";
 
 pub struct Guard {
     cfg: RwLock<BlockingConfig>,
