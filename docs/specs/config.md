@@ -904,11 +904,11 @@ over restarts.
 | Key | Rule |
 |---|---|
 | `issues.onChange` | `off`, `propose` (default) or `do`: what an owner's edit of a ticket's description or doneWhen may lead to; `do` starts only the desk's plan, never a build |
-| `issues.projects` | `{folder: mode}`, at most 100, absolute folders; an entry wins over `onChange` for that project |
+| `issues.projects` | `{folder: mode}`, at most 100, absolute folders; an entry wins over `onChange` for that project; `/a/`, `/a//`, `/b/../a` and a link are the folder `/a`, and the stricter mode of two spellings holds |
 
 Typed (`deny_unknown_fields`) and PROTECTED: `issues` is in `PROTECTED_KEYS`, so the agent cannot turn `do` on. `<data>/ticket-signals.json`
 (0600, atomic): `{said: [id], refused: [id], starts: [time]}`, each list bounded (500, 500, the starts of the last hour): what the
-window was told once, which proposals the owner refused, and the plans `do` started in the last hour (the cap of 3).
+window was told once, which proposals the owner refused, and the plans `do` started in the last hour (the cap of 3). A file that cannot be read is never replaced by an empty one: the page says so, nothing new is announced and `do` starts nothing.
 
 ## 32. settings.review and `<data>/review/` (v0.0.3, `factory.md` section 9)
 
