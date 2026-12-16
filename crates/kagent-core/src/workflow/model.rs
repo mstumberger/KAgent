@@ -172,12 +172,18 @@ pub struct Round {
     /// The finding ids the implementer did not answer, when its return was refused (section 27.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers_missing: Vec<String>,
+    /// KAgent's commit of this round in the task's worktree (section 27.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The test commands of the worker's own tool log in this round (section 27.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran: Vec<super::ladder::Ran>,
 }
 
 impl Round {
     /// A round with only its number and the implementer's report.
     pub fn new(round: u32, report: String) -> Self {
-        Self { round, report, verdict: None, findings: Vec::new(), checks: Vec::new(), axes: None, answers_missing: Vec::new() }
+        Self { round, report, verdict: None, findings: Vec::new(), checks: Vec::new(), axes: None, answers_missing: Vec::new(), commit: None, ran: Vec::new() }
     }
 }
 

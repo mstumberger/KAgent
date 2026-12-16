@@ -155,6 +155,8 @@ pub(super) fn run_json(run: &Run) -> Value {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {
             if let Some(o) = json.as_object_mut() {
                 o.insert("assigned".into(), serde_json::to_value(run.definition.assigned_to(task)).unwrap_or(Value::Null));
+                // What the task reached, from the records (workflows.md section 27.7).
+                o.insert("ladder".into(), serde_json::to_value(kagent_core::workflow::ladder::of(run, task)).unwrap_or(Value::Null));
             }
         }
     }

@@ -118,10 +118,10 @@ impl TicketSync {
             let verdict = gate::verdict(run);
             if let gate::Verdict::Failed(why) = &verdict {
                 let lines = gate::lines_of_run(run);
-                let note = cut(&format!("The build is done, but {}: it is not in review. {}", gate::words(&verdict), if lines.is_empty() { why.clone() } else { lines.join("\n") }), 2000);
+                let note = cut(&format!("The build is done, but {}: it is not in review. Recorded: {} {}", gate::words(&verdict), kagent_core::workflow::ladder_words::outcome(run), if lines.is_empty() { why.clone() } else { lines.join("\n") }), 2000);
                 self.follow(&run_key, run.state.word(), State::Backlog, Some(note), false);
             } else {
-                self.follow(&run_key, run.state.word(), State::InReview, Some(format!("The build is done: read the diff and merge it yourself. Gate: {}.", gate::words(&verdict).trim_start_matches("the gate "))), false);
+                self.follow(&run_key, run.state.word(), State::InReview, Some(format!("The build is done: read the diff and merge it yourself. Gate: {}. Recorded: {}", gate::words(&verdict).trim_start_matches("the gate "), kagent_core::workflow::ladder_words::outcome(run))), false);
             }
         } else if desk_build && run.state == RunState::AwaitingChecks {
             // The run waits for the owner to approve the gate's command: nothing has passed yet, so it is not in review.

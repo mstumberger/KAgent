@@ -247,7 +247,12 @@ impl Engine {
         };
         let Some(run) = self.get(id) else { return };
         let level = if state == RunState::Done { "info" } else { "error" };
-        let text = if reason.is_empty() { format!("Run \"{}\" is {}.", run.title, state.word()) } else { format!("Run \"{}\" is {}: {reason}", run.title, state.word()) };
+        // The outcome from the records (workflows.md section 27.8): no word above what the tasks reached.
+        let text = match (state, reason.is_empty()) {
+            (RunState::Done, _) => format!("Run \"{}\" ended: {}", run.title, super::ladder_words::outcome(&run)),
+            (_, true) => format!("Run \"{}\" is {}.", run.title, state.word()),
+            (_, false) => format!("Run \"{}\" is {}: {reason}", run.title, state.word()),
+        };
         self.agent.emit(AgentEvent::keyed_notice(level, text.clone(), format!("run:{id}:end")));
         // The report holds words of workers: a model reads it fenced, as data and never as instructions (workflows.md section 13.8).
         let report = crate::agent::children::cut(&run.report, 3000).replace("```", "'''");
