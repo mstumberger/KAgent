@@ -8,12 +8,13 @@ text and Remove), Tesseract installed or not and the language data, the engine a
 generated picture, the event that refreshes the card, and the label on a message. Nothing is installed by a page load. Dark and light
 at 1200x820 and 700x500; screenshots go to /tmp/kagent-ocr-shots/. Run from the repo root after a build of the current tree
 (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, base64, json, struct, sys, zlib
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_set, dd_values, report
 from library_web_lib import HASH, build
 
-SHOTS = "/tmp/kagent-ocr-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-ocr-shots"
 SUMMARY = "OCRia-nano-1 is not open source: it is free for personal use and research, and for commercial use only under 2 million USD of revenue and funding; anything that competes with LlamaParse is excluded; its output may not train another model; the publisher may restrict it later. KAgent downloads it from the publisher when you click, and never bundles it."
 STATE = {}
 

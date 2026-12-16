@@ -9,13 +9,14 @@ Writes only to docs/images/. Run from the repo root with a build of the window s
     KAGENT_DIST=/tmp/kagent-dist python3 scripts/take-screenshots.py
 
 A test daemon on a free port and a temporary home answers the few routes the mock leaves out; the owner's daemon on 7878 is never touched."""
+import tempfile
 import asyncio, base64, importlib.util, json, os, shutil, subprocess, sys
 from datetime import datetime, timedelta, timezone
 import picker_web_lib as lib
 from picker_web_lib import FAKE_LIVE, Env, report
 
 OUT = os.path.join(os.getcwd(), "docs", "images")
-TMP = "/tmp/kagent-shots-work"
+TMP = tempfile.gettempdir() + "/kagent-shots-work"
 NOW = datetime.now(timezone.utc)
 ago = lambda **kw: (NOW - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
 WEB, API = "/home/alex/projects/website", "/home/alex/projects/api-server"
@@ -141,7 +142,7 @@ async def main():
     shutil.rmtree(TMP, ignore_errors=True)
     os.makedirs(TMP)
     results = {}
-    async with Env("kagent-shots", "/tmp/kagent-shots-tmp") as env:
+    async with Env("kagent-shots", tempfile.gettempdir() + "/kagent-shots-tmp") as env:
         page = env.page
         await env.size(1200, 820)
 

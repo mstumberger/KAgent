@@ -15,6 +15,13 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
    the files under `Read:`. Nothing else. Do not explore ZCode or ReelGen beyond the
    exact references given.
 4. Run the stage's `Check:` and the scenarios for it in `docs/specs/scenarios.md`.
+   **The way to check a change is `scripts/gate.sh`** (`docs/specs/factory.md` section 9): one command, a fixed order (hygiene and
+   silenced-check scan of the added lines, clippy, workspace tests, `tsc -b`, the web build, every UI and voice suite, the release build, the
+   leak sweep), one line per step and the whole output of the first failure only. `--fast` is for a round of work (no release build, only
+   the suites your change touches); the whole gate runs before a pull request. A brief says "the gate passes", not a list of commands.
+   A failing step is fixed at its cause: never add an `allow`, `ignore`, `ts-ignore`, `noqa` or a skip, and never `|| true`; after 3 tries
+   stop and ask the owner with the exact error and 2 or 3 options. `scripts/gate-known.txt` lists the old clippy findings that are left, each
+   with its reason: it only shrinks.
 5. Tick the stage in section F and add any decision you made to section E. Stop.
 
 ## Docs map

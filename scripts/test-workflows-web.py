@@ -7,6 +7,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds the routes o
 hook), with state: a write changes what the next read answers. Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-workflows-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`).
 Nothing real is touched: the definitions, the tasks and the daemon are the mock's."""
+import tempfile
 import asyncio, copy, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -315,7 +316,7 @@ async def tasks_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-workflows", "/tmp/kagent-v003-workflows-shots") as env:
+    async with Env("kagent-workflows", tempfile.gettempdir() + "/kagent-v003-workflows-shots") as env:
         for theme in ("dark", "light"):
             await settings_checks(env, results, theme)
             await schedule_checks(env, results, theme)

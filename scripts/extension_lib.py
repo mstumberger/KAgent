@@ -11,7 +11,7 @@ ROOT = os.getcwd()
 BASE = int(os.environ.get("KAGENT_TEST_PORT", "18902"))
 DAEMON_PORT, FIXTURE_PORT, CDP = BASE, BASE + 1, int(os.environ.get("KAGENT_TEST_CDP", "9434"))
 EXT_ID = "fgpnachakbdlgiicefchelmchkodhplg"
-SHOTS = "/tmp/kagent-v003-extension-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-extension-shots"
 ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else None
 FIXTURES = os.path.join(ROOT, "extension")
 

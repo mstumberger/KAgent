@@ -7,11 +7,12 @@ accepts starts a voice session (the voice chip of the title bar), and one with n
 bare flag (`autostart`) does not; the marker is out of the address at once, so a reload does nothing; a refused microphone is one notice
 and no second try. Part two is the card "At start" of Settings -> Voice. Every wait is an `until`. Screenshots go to
 /tmp/kagent-listen-shots/. Run from the repo root after a build of the current tree (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, FAKE_LIVE, calls, report
 
-SHOTS = "/tmp/kagent-listen-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-listen-shots"
 VALID = "ab12" * 16
 STATE = {"used": False}
 

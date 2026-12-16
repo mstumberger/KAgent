@@ -5,6 +5,7 @@ destructive root shell command (never "Always", a spoken yes does not answer it)
 while downloading, "cannot be stopped safely" while installing, the package manager's text shown as text). Dark and light at 1200x820
 and 360x640. The mock answers /api/root and /api/package/stop itself (picker_web_lib.py), so nothing reaches a root helper.
 Screenshots go to /tmp/kagent-root-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -124,7 +125,7 @@ async def progress(env, results, theme, t):
 
 async def main():
     results = {}
-    async with Env("kagent-root", "/tmp/kagent-root-web-shots") as env:
+    async with Env("kagent-root", tempfile.gettempdir() + "/kagent-root-web-shots") as env:
         for w, h, label in ((1200, 820, "1200x820"), (360, 640, "360x640")):
             for theme in ("dark", "light"):
                 await env.size(w, h)

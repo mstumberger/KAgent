@@ -7,11 +7,12 @@ the model dialog, the Media card (budgets with bars per currency, speech prices)
 The mock and the page driver are picker_web_lib.py; this suite adds the providers, the models, the artifacts and Telegram to it (its `ROUTES`
 hook). Every wait is an `until`. Dark and light at 1200x820 and 340x460; screenshots go to /tmp/kagent-media-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, base64, json, struct, sys, zlib
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report, setting_puts
 
-SHOTS = "/tmp/kagent-media-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-media-shots"
 HASH = "&view=settings&section=models"
 
 
@@ -250,12 +251,12 @@ async def composer_checks(env, results, theme):
     page = env.page
     t = f"{theme} composer"
     fresh()
-    open("/tmp/kagent-media-note.wav", "wb").write(wav())
+    open(tempfile.gettempdir() + "/kagent-media-note.wav", "wb").write(wav())
     await env.open(theme, ready=".bubble", **CFG)
-    results[f"{t}: the composer has a button for an audio file, beside the one for images"] = await page.js("(() => { const b = document.querySelector('button[aria-label=\"Attach an audio file\"]'); const f = [...document.querySelectorAll('input[type=file]')]; return !!b && f.length === 2 && f[0].accept === 'image/png,image/jpeg,image/webp' && f[1].accept.includes('audio/wav'); })()")
+    results[f"{t}: the composer has a button for an audio file, beside the one for images"] = await page.js("(() => { const b = document.querySelector('button[aria-label=\"Attach an audio file\"]'); const f = [...document.querySelectorAll('input[type=file]')]; return !!b && f.length === 3 && f[0].accept === 'image/png,image/jpeg,image/webp' && f[1].accept.includes('audio/wav') && f[2].accept === 'application/pdf'; })()")
     doc = await page.send("DOM.getDocument")
     node = await page.send("DOM.querySelector", nodeId=doc["root"]["nodeId"], selector="input[aria-label='Attach audio files']")
-    await page.send("DOM.setFileInputFiles", files=["/tmp/kagent-media-note.wav"], nodeId=node["nodeId"])
+    await page.send("DOM.setFileInputFiles", files=[tempfile.gettempdir() + "/kagent-media-note.wav"], nodeId=node["nodeId"])
     await page.until("document.querySelector('.cmd textarea').value.includes('[audio file up1')", "the audio line in the composer")
     results[f"{t}: a chosen audio file is uploaded as an artifact and the message names its id"] = STATE["uploads"] == 1 and await page.js("document.querySelector('.cmd textarea').value") == "[audio file up1, 1.0 s: note.wav]"
 
@@ -293,7 +294,8 @@ async def price_checks(env, results, theme):
     results[f"{t}: Save sends the price as the owner's, in capital letters, with no kinds that did not change"] = m.get("capabilities") == {"price": {"unit": "image", "amount": "0.05", "currency": "EUR"}} and "roles" not in m
     await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit llama').click()")
     await page.until("!!document.querySelector('.md-form')", "the dialog of llama")
-    results[f"{t}: a text model has no price block"] = await page.js("document.querySelector('.md-price') === null")
+    # The per-token price block (TokenPriceBlock) is on every model; the media price block (data-field=price) only on a model that makes media.
+    results[f"{t}: a text model has no price block of media"] = await page.js("document.querySelector('.md-price[data-field=price]') === null")
     await page.js("document.querySelector('.md-caps [role=group][aria-label=Makes]').querySelectorAll('input[type=checkbox], [role=switch]')[1].click()")
     results[f"{t}: switching Makes image on shows it"] = await page.js("!!document.querySelector('.md-price')")
 

@@ -7,10 +7,11 @@ the last note and the looks and Stop ends it; it cannot be hidden (every view, n
 widget shows it too; the card on the Desktop and apps page names the model, saves each setting and says what is missing. Dark and
 light at 1200x820 and 340x460; screenshots go to /tmp/kagent-s48-shots/. Run from the repo root after a build of the current tree
 (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, datetime, json, sys
 from picker_web_lib import Env, calls, dd_set, report, watch
 
-SHOTS = "/tmp/kagent-s48-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-s48-shots"
 
 
 def until(minutes):

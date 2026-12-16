@@ -4,6 +4,7 @@
 The mock and the page driver are picker_web_lib.py; the window's event stream is its FAKE_WS, so a check feeds the page
 the events the daemon would send (`window.__emit`). Dark and light at 1200x820 and 340x460 (the widget); screenshots go to
 /tmp/kagent-s43-shots/. Run from the repo root after `cargo build` and `npm run build` in web/."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import FAKE_LIVE, Env, calls, configure, opened, reads, report, set_task
@@ -509,7 +510,7 @@ async def widget_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-s43", "/tmp/kagent-s43-shots") as env:
+    async with Env("kagent-s43", tempfile.gettempdir() + "/kagent-s43-shots") as env:
         for w, h, label, compact in ((1200, 820, "1200x820", False), (340, 460, "340x460", True)):
             await env.size(w, h)
             for theme in ("dark", "light"):

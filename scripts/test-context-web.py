@@ -7,10 +7,11 @@ rows (plan, session, tokens with the cache parts and reasoning), the bar's segme
 the number format), the compaction line and the estimate line, an event that updates the open card, "Compact conversation" (its
 POST and the read after it), Escape. Dark and light, 1200x820. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere; KAGENT_TEST_STUB=1 answers the daemon routes with the stand-in)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import ROUTES, Env, report
 
-SHOTS = "/tmp/kagent-context-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-context-shots"
 STATE = {"view": None, "compacts": 0, "reads": 0}
 
 

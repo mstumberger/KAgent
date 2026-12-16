@@ -3,6 +3,7 @@
 
 The mock and the page driver are picker_web_lib.py (its health routes). The Disk tab and the footprint card of Overview (health.md section 7, footprint.md) are in the same file. Dark and light at 1200x820, and 700x500; screenshots go to
 /tmp/kagent-v003-health-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
+import tempfile
 import asyncio, json, sys
 from picker_web_lib import Env, calls, dd_set, report
 import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
@@ -255,7 +256,7 @@ async def narrow(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-health", "/tmp/kagent-v003-health-shots") as env:
+    async with Env("kagent-health", tempfile.gettempdir() + "/kagent-v003-health-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
             await narrow(env, results, theme)

@@ -7,11 +7,12 @@ a limit, the card (bars, "resets at", source), the ring in the chooser and in th
 Settings -> Models, the Usage block with the known-limit fields (their save), a local provider, the 90 % line shown once.
 Dark and light, 1200x820 and 340x460. Screenshots go to /tmp/kagent-v003-chooser-shots/. Run from the repo root after a build of
 web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib
 from picker_web_lib import CALLS, CFG, MODELS, Env, dd_set, model, report, setting_puts, usage_set
 
-SHOTS = "/tmp/kagent-v003-chooser-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-chooser-shots"
 HASH_MODELS = "&view=settings&section=models"
 TOTALS = {"requests": 0, "inputTokens": 0, "outputTokens": 0}
 

@@ -5,6 +5,7 @@ shown word for word, Try a command (a match and a command with an operator), edi
 load and the old rules not carried over (a mocked view) shown as text, a hostile reason never as markup; the Always-allow rules card
 lists no rule of the shell tool. Dark and light at 1200x820 and 360x640; nothing wider than the page.
 Screenshots go to /tmp/kagent-allowlist-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, report
@@ -127,7 +128,7 @@ async def carried(env, results, theme, t):
 
 async def main():
     results = {}
-    async with Env("kagent-allowlist", "/tmp/kagent-allowlist-web-shots") as env:
+    async with Env("kagent-allowlist", tempfile.gettempdir() + "/kagent-allowlist-web-shots") as env:
         for w, h, label in ((1200, 820, "1200x820"), (360, 640, "360x640")):
             for theme in ("dark", "light"):
                 await env.size(w, h)

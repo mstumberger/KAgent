@@ -143,7 +143,7 @@ impl ProfileHub {
 /// `project` keeps the sessions of that folder (sidebar.md section 3).
 pub fn listed(all: Vec<SessionMeta>, parent: Option<&str>, project: Option<&str>) -> Vec<SessionMeta> {
     let visible = SessionStore::visible(all.clone(), parent);
-    
+
     match project {
         Some(path) => crate::project_api::in_project(visible, path),
         None => visible,

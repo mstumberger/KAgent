@@ -7,12 +7,13 @@ forks drawn under their original in the side menu.
 The fork route is the mock's own (the daemon's rules are tested in crates/kagentd/src/fork_api/tests.rs). Dark and light;
 screenshots in /tmp/kagent-v003-fork-shots/. Run from the repo root with KAGENT_DIST set to a fresh build of web/
 (`npx vite build --outDir <dir>`), KAGENT_TEST_STUB=1 when no test daemon is built."""
+import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
 KA = "/home/me/code/kagent"
-SHOTS = "/tmp/kagent-v003-fork-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-v003-fork-shots"
 MSGS = [{"role": "user", "content": "first question"}, {"role": "assistant", "content": "first answer"},
         {"role": "user", "content": "second question"}, {"role": "assistant", "content": "second answer"}]
 SESSIONS = {

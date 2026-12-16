@@ -6,6 +6,7 @@ character answer streamed in 300 pieces, the switch to another view and back. Pr
 
 --dist names a build made with `vite build --mode perf` (it has the render counter); without it one is built in a temporary
 directory. Run from the repo root. Several runs print each and the best of them for the timings."""
+import tempfile
 import argparse
 import asyncio
 import json
@@ -14,7 +15,7 @@ import perf_web_lib as pl
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--runs", type=int, default=1)
-ap.add_argument("--out", default="/tmp/kagent-perf.json")
+ap.add_argument("--out", default=tempfile.gettempdir() + "/kagent-perf.json")
 ap.add_argument("--dist")
 args = ap.parse_args()
 dist = args.dist or pl.build_perf()

@@ -8,11 +8,12 @@ the warmed list with Forget, "Clear the reader's profile" behind a confirmation,
 "Open it" button that posts to the daemon (and shows a refusal). Dark and light at 1200x820, dark at 700x500. Every wait is an
 `until`. Screenshots go to /tmp/kagent-webreader-shots/. Run from the repo root after a build of the current tree (KAGENT_DIST=<dir>
 names a build elsewhere, so the owner's web/dist is left alone)."""
+import tempfile
 import asyncio, json, re, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
-SHOTS = "/tmp/kagent-webreader-shots"
+SHOTS = tempfile.gettempdir() + "/kagent-webreader-shots"
 HASH = "&view=settings&section=web"
 READER = {}
 NOTICE = {"type": "notice", "level": "warn", "text": "news.example.com asks for a human check. Open it, pass the check once and close the window.", "key": "reader:check:news.example.com",
