@@ -48,6 +48,8 @@ pub struct Context {
     pub todo: Option<(usize, usize)>,
     /// `(open, high)` while alerts are open.
     pub alerts: Option<(usize, usize)>,
+    /// `(open, high)` while network guard alerts are open (network-guard.md section 13.2): counts only, no names.
+    pub network: Option<(usize, usize)>,
 }
 
 impl Context {
@@ -71,7 +73,9 @@ impl Context {
         let todo = st.agent.todo(session).await.ok().filter(|t| !t.is_empty()).map(|t| (t.iter().filter(|i| i.status == TodoStatus::Completed).count(), t.len()));
         let open = st.alerts.list(true, MAX_ALERTS);
         let alerts = (!open.is_empty()).then(|| (open.len(), open.iter().filter(|a| a.severity == Severity::High).count()));
-        Self { summary: st.agent.store().digest(session, ROLL_CAP / 2).await.unwrap_or_default(), memory_core, memory_map, related, todo, alerts }
+        let net: Vec<_> = open.iter().filter(|a| crate::net::guard::view::is_network_rule(&a.rule)).collect();
+        let network = (!net.is_empty()).then(|| (net.len(), net.iter().filter(|a| a.severity == Severity::High).count()));
+        Self { summary: st.agent.store().digest(session, ROLL_CAP / 2).await.unwrap_or_default(), memory_core, memory_map, related, todo, alerts, network }
     }
 }
 
@@ -90,6 +94,12 @@ pub fn message(c: &Context, cap: usize, roll: bool) -> String {
                 foot.push('\n');
             }
             foot.push_str(&format!("Open alerts: {open}, high: {high}"));
+        }
+        if let Some((open, high)) = c.network {
+            if !foot.is_empty() {
+                foot.push('\n');
+            }
+            foot.push_str(&network_line(open, high));
         }
     }
     let mut left = cap.saturating_sub(HEAD.chars().count() + foot.chars().count() + 66);
@@ -141,6 +151,12 @@ fn related(list: &[(String, String)], left: usize) -> String {
 }
 
 /// The first lines of `text` that fit whole in `max_chars` characters.
+/// The line of the network guard (network-guard.md section 13.2): numbers only, never a name, an address or a title.
+pub fn network_line(open: usize, high: usize) -> String {
+    let s = if open == 1 { "" } else { "s" };
+    format!("Network guard: {open} open alert{s}, {high} high")
+}
+
 fn whole_lines(text: &str, max_chars: usize) -> String {
     let mut out = String::new();
     for line in text.lines() {
@@ -307,6 +323,7 @@ mod tests {
             related: (0..10).map(|i| (format!("memory-{i}"), format!("body{i} ").repeat(60))).collect(),
             todo: Some((2, 5)),
             alerts: Some((3, 1)),
+            network: None,
         }
     }
 
@@ -332,6 +349,11 @@ mod tests {
         assert_eq!(message(&Context::default(), FIRST_CAP, false), "", "nothing to say");
         let lines = message(&Context { todo: Some((1, 1)), alerts: Some((1, 0)), ..Default::default() }, FIRST_CAP, false);
         assert!(lines.ends_with("Todo: 1 of 1 done\nOpen alerts: 1, high: 0"), "{lines}");
+        // The network guard's line: counts only (network-guard.md section 13.2).
+        let lines = message(&Context { alerts: Some((4, 1)), network: Some((3, 1)), ..Default::default() }, FIRST_CAP, false);
+        assert!(lines.ends_with("Open alerts: 4, high: 1\nNetwork guard: 3 open alerts, 1 high"), "{lines}");
+        assert_eq!(network_line(1, 0), "Network guard: 1 open alert, 0 high");
+        assert!(!message(&Context { network: Some((1, 1)), ..Default::default() }, FIRST_CAP, true).contains("Network guard"), "not after a roll");
     }
 
     #[test]

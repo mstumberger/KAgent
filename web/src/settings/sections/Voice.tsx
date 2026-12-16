@@ -17,7 +17,7 @@ const ORB = "kagent.orb";
 const EXTENDED = "extended-thinking";
 const EXTENDED_HINT = "slower, more thorough";
 /** The daemon's defaults, shown until the settings say otherwise. */
-const DEFAULT_GROUPS = ["desktop", "tasks", "system"];
+const DEFAULT_GROUPS = ["desktop", "tasks", "system", "network"];
 const THINKING: { id: VoiceBrain; label: string; hint: string }[] = [
   { id: "live", label: "Live model (fastest)", hint: "The live model thinks by itself, with the tools picked below." },
   { id: "auto", label: "Live model decides", hint: "The live model answers small talk and direct commands itself and hands everything else to the chat model." },

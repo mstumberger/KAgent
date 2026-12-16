@@ -269,6 +269,17 @@ async def settings(env, results, theme):
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Save and connect')).click()")
     await asyncio.sleep(0.5)
     results[f"{t}: a save with the field empty sends no password key"] = len(S["saved"]) == 2 and "password" not in S["saved"][1]
+    # Spoken network alerts (network-guard.md section 13.3): the themed dropdown, saved as netguard.spoken; Off disables the cap.
+    spoken = ".dd-trigger[aria-label='Spoken network alerts']"
+    choices = await lib.dd_values(page, spoken)
+    await lib.dd_set(page, spoken, "off")
+    await asyncio.sleep(0.5)
+    saved_off = lib.STUB["settings"].get("netguard", {}).get("spoken") == "off"
+    cap_off = await page.js("document.querySelector(\".dd-trigger[aria-label='Spoken network alerts in 10 minutes']\").disabled")
+    await lib.dd_set(page, spoken, "high")
+    await asyncio.sleep(0.5)
+    results[f"{t}: spoken network alerts are a dropdown (off, high, review), saved as netguard.spoken, and Off disables the cap"] = (
+        choices == ["off", "high", "review"] and saved_off and cap_off and lib.STUB["settings"]["netguard"]["spoken"] == "high")
     await page.shot(f"settings-{theme}")
     await env.size(360, 740)
     await asyncio.sleep(0.3)

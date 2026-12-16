@@ -1,7 +1,7 @@
 // Watchers: when they hold back notifications that can wait.
 import { useStore } from "../../store";
 import type { SectionProps } from "../registry";
-import { Field, GroupCard, SectionPage } from "../ui";
+import { Field, GroupCard, SectionPage, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 
@@ -27,6 +27,13 @@ export default function Watchers({ title, description }: SectionProps) {
           </button>
           {!valid && dirty && <span className="ui-inline-bad">Write the hours as HH:MM-HH:MM, for example {DEFAULT}.</span>}
         </div>
+      </GroupCard>
+      <GroupCard title="Spoken alerts" description="Said in an open voice session, at a pause, at most 3 in 10 minutes. Network alerts have their own switch in Settings -> Network.">
+        <Toggle
+          checked={settings?.watchers?.spoken ?? false}
+          onChange={(v) => void save("watchers", { spoken: v })}
+          label="Say review and high alerts out loud (quiet hours keep review alerts silent)"
+        />
       </GroupCard>
     </SectionPage>
   );
