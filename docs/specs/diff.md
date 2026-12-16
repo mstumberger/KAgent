@@ -165,7 +165,7 @@ words and the path and line only, **never a line of the diff**), in the two view
 sent, as there. Nothing here changes a file; neither route answers an approval card.
 
 - **A journal change** (the Changes view, a file edit with its Diff): **Send to conversation**, `POST /api/changes/:id/comments`, the body of section 9. The note starts
-  `Review comments from the owner on one of your changes (the owner's own words, by file and line):`. It goes to the conversation that made the change (`Change.sessionId`) as **the owner's message there**, as if he typed it:
+  `Review comments from the owner on one of your changes (the owner's own words, by file and line):`. The second line and each comment line are those of section 9 (`- file "<name>" line N (side) says: <his text>`: the file name is quoted data, never his word). It goes to the conversation that made the change (`Change.sessionId`) as **the owner's message there**, as if he typed it:
   it starts a turn, or waits behind the turn that runs (`Agent::send_with`, `via: text`). `202 {via: "conversation", state: "started" | "queued", comments}`. If that conversation was a **subagent**, its session is read-only:
   a running one is told by steering (`{via: "steering", id, state, comments}`), an ended one is refused with 409 and its words (steering.md). 404 for an unknown change, 404 `the conversation that made this change no longer exists`, 400 for a bad body (before anything is looked up).
   The page says what happened ("Sent 2 comments to the conversation that made the change." / "... they wait behind its running turn.").
