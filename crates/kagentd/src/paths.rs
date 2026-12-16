@@ -72,14 +72,20 @@ impl Paths {
         self.data.join("skill-usage.json")
     }
     pub fn web_dist(&self) -> PathBuf {
-        // Next to the binary, or in the repo when run from target/.
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
-        let candidates = [
-            exe.parent().map(|p| p.join("../../web/dist")).map(canonical_opt).unwrap_or(None),
-            canonical_opt(PathBuf::from("web/dist")),
-        ];
-        candidates.into_iter().flatten().next().unwrap_or_else(|| PathBuf::from("web/dist"))
+        web_dist_of(&exe)
     }
+}
+
+/// The web files of the binary `exe`: in the repo when run from `target/<profile>/` (two levels up), or in an installed release
+/// (`<release>/bin/kagentd` with `<release>/web/dist`, install.md section 2), then the working directory's `web/dist`.
+pub fn web_dist_of(exe: &std::path::Path) -> PathBuf {
+    let candidates = [
+        exe.parent().map(|p| p.join("../../web/dist")).map(canonical_opt).unwrap_or(None),
+        exe.parent().map(|p| p.join("../web/dist")).map(canonical_opt).unwrap_or(None),
+        canonical_opt(PathBuf::from("web/dist")),
+    ];
+    candidates.into_iter().flatten().next().unwrap_or_else(|| PathBuf::from("web/dist"))
 }
 
 /// The bundled skills: repo `skills/` in dev (next to the binary, or the working
@@ -88,6 +94,7 @@ fn bundled_skills() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
     [
         exe.parent().map(|p| p.join("../../skills")).map(canonical_opt).unwrap_or(None),
+        exe.parent().map(|p| p.join("../skills")).map(canonical_opt).unwrap_or(None),
         canonical_opt(PathBuf::from("skills")),
         canonical_opt(PathBuf::from("/usr/share/kagent/skills")),
     ]
@@ -127,5 +134,15 @@ mod tests {
             assert!(d.starts_with(std::env::temp_dir()), "{}", d.display());
             assert!(owner.iter().flatten().all(|o| !d.starts_with(o)), "{}", d.display());
         }
+    }
+
+    #[test]
+    fn an_installed_release_finds_its_web_files_next_to_its_bin_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("releases/abc/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(d.path().join("releases/abc/web/dist")).unwrap();
+        let found = web_dist_of(&bin.join("kagentd"));
+        assert_eq!(found, d.path().join("releases/abc/web/dist").canonicalize().unwrap());
     }
 }

@@ -60,4 +60,9 @@ your own changes). KAgent's own settings, other tokens, permissions, hooks, MCP 
 If KAgent is registered as an MCP server (`kagentd mcp`, with the same token file) the tools are `kagent_status`, `kagent_diagnose`,
 `kagent_tools`, `kagent_call`, `kagent_propose`, `kagent_apply`, `kagent_undo` and `kagent_changes`, with the same rules and the same answers.
 
-Requires: KAgent with agent API version 1 (`kagent status` shows `apiVersion`).
+## Check the version
+
+Requires: KAgent with agent API version 1 (`kagent status` shows `apiVersion`). After `kagent status`, read `apiVersion` in its answer.
+If it is not 1 (higher, lower, or missing), say so plainly to the user: "This skill is written for KAgent agent API version 1; this
+KAgent speaks version N, so some commands may not fit." Then stop: do not propose, apply or undo anything, and do not guess at
+commands. Ask the user to update the skill or KAgent (`scripts/install.sh` in the KAgent checkout puts both in place).
