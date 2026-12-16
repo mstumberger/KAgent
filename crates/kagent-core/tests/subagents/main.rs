@@ -92,7 +92,8 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
     assert!(mine[0].last_user.contains("What to return:\nEnd your final answer with these five parts") && mine[0].last_user.ends_with("You know nothing else about this project: read what you need."), "{}", mine[0].last_user);
     let mut offered = mine[0].tools.clone();
     offered.sort();
-    assert_eq!(offered, ["probe_a", "probe_b", "probe_c", "shell", "task_output", "task_stop"], "every tool but those over subagents");
+    // `coder_sessions` (S37) is read-only and starts nothing: a child keeps it, as it keeps `session_search`.
+    assert_eq!(offered, ["coder_sessions", "probe_a", "probe_b", "probe_c", "shell", "task_output", "task_stop"], "every tool but those over subagents");
 }
 
 #[tokio::test]
