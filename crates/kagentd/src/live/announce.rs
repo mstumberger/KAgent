@@ -14,6 +14,7 @@ use kagent_core::permission::ApprovalRequest;
 use kagent_core::protocol::AgentEvent;
 use kagent_core::session::SessionOrigin;
 
+use super::card_voice::{voice_of, Engine, Voice};
 use crate::AppState;
 
 /// No speech of the owner and no audio of the model for this long: a pause.
@@ -23,15 +24,15 @@ pub const ANSWER_WAIT: Duration = Duration::from_secs(60);
 const SUMMARY_MAX: usize = 160;
 const NAME_MAX: usize = 40;
 
-/// The card said last in each open session: the one the owner's words answer.
-static SAID: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+/// The card said last in each open session, and the session's engine: the one the owner's words answer.
+static SAID: OnceLock<Mutex<HashMap<String, (String, Engine)>>> = OnceLock::new();
 
-fn said() -> &'static Mutex<HashMap<String, String>> {
+fn said() -> &'static Mutex<HashMap<String, (String, Engine)>> {
     SAID.get_or_init(Default::default)
 }
 
-/// The id of the card of another origin that `session` said last and that waits for its answer.
-pub fn announced_card(session: &str) -> Option<String> {
+/// The id of the card of another origin that `session` said last and that waits for its answer, and the engine that said it.
+pub fn announced(session: &str) -> Option<(String, Engine)> {
     said().lock().unwrap().get(session).cloned()
 }
 
@@ -45,6 +46,8 @@ pub struct Waiting {
     pub summary: String,
     /// Root or destructive: only an explicit approve counts as yes.
     pub strong: bool,
+    /// No spoken word answers it (pipeline voice: root, destructive, a guard action): said, and answered on the screen.
+    pub click: bool,
 }
 
 /// One line, no quotes, cut: text of another program that goes inside a fixed sentence.
@@ -60,7 +63,13 @@ pub fn clean(text: &str, max: usize) -> String {
 
 /// What is said (voice.md section 12): the fixed sentence around the quoted summary. The model reads it as `[SAY]`, word for word.
 pub fn sentence(w: &Waiting) -> String {
-    let answer = if w.strong { "Say approve, or no." } else { "Say yes to approve, or no." };
+    let answer = if w.click {
+        "It is on the screen: a spoken answer does not count for this one. Click Allow or Deny there."
+    } else if w.strong {
+        "Say approve, or no."
+    } else {
+        "Say yes to approve, or no."
+    };
     format!("{} wants to \"{}\". {answer}", w.who, w.summary)
 }
 
@@ -84,14 +93,15 @@ fn owners_own(origin: SessionOrigin) -> bool {
 }
 
 /// `Some` for a card of another origin. `None`: the owner's own card (or a session nobody knows).
-async fn waiting_of(st: &AppState, voice_session: &str, request: &ApprovalRequest) -> Option<Waiting> {
+async fn waiting_of(st: &AppState, voice_session: &str, request: &ApprovalRequest, engine: Engine) -> Option<Waiting> {
     if request.session_id == voice_session {
         return None;
     }
-    let strong = request.privileged || request.destructive;
+    let voice = voice_of(engine, request);
+    let (strong, click) = (voice == Voice::Strong, voice == Voice::Click);
     let summary = clean(plain_summary(request), SUMMARY_MAX);
     if let Some(agent) = &request.agent {
-        return Some(Waiting { request_id: request.request_id.clone(), who: format!("The coding agent {}", clean(&agent.name, NAME_MAX)), summary, strong });
+        return Some(Waiting { request_id: request.request_id.clone(), who: format!("The coding agent {}", clean(&agent.name, NAME_MAX)), summary, strong, click });
     }
     let meta = st.agent.store().meta(&request.session_id).await.ok()?;
     if owners_own(meta.origin) {
@@ -104,7 +114,7 @@ async fn waiting_of(st: &AppState, voice_session: &str, request: &ApprovalReques
             None => format!("The subagent {}", clean(&meta.title, NAME_MAX)),
         },
     };
-    Some(Waiting { request_id: request.request_id.clone(), who, summary, strong })
+    Some(Waiting { request_id: request.request_id.clone(), who, summary, strong, click })
 }
 
 /// What may keep a card from being said now.
@@ -156,7 +166,10 @@ impl Queue {
             return None;
         }
         let w = self.waiting.pop_front()?;
-        self.said = Some((w.clone(), now));
+        // A card only a click answers waits for no spoken answer: the next one may follow at the next pause.
+        if !w.click {
+            self.said = Some((w.clone(), now));
+        }
         Some(w)
     }
 }
@@ -164,16 +177,22 @@ impl Queue {
 /// The open session's announcer: the queue and the task that fills it.
 pub struct Announce {
     session: String,
+    engine: Engine,
     queue: Arc<Mutex<Queue>>,
     listener: tokio::task::JoinHandle<()>,
 }
 
 impl Announce {
     pub fn start(st: Arc<AppState>, session: String) -> Arc<Self> {
+        Self::start_for(st, session, Engine::Live)
+    }
+
+    /// The announcer of a session of `engine`: the rules of `card_voice.rs` say who may answer each card.
+    pub fn start_for(st: Arc<AppState>, session: String, engine: Engine) -> Arc<Self> {
         let queue = Arc::new(Mutex::new(Queue::default()));
         let events = st.events.subscribe();
-        let listener = tokio::spawn(listen(st, session.clone(), queue.clone(), events));
-        Arc::new(Self { session, queue, listener })
+        let listener = tokio::spawn(listen(st, session.clone(), engine, queue.clone(), events));
+        Arc::new(Self { session, engine, queue, listener })
     }
 
     /// The sentence to say now, when there is one: called by the live loop on every tick of the session.
@@ -184,10 +203,10 @@ impl Announce {
         let mut q = self.queue.lock().unwrap();
         let next = q.next(&pending, gates, Instant::now());
         match (&next, q.current()) {
-            (Some(w), _) => {
-                said().lock().unwrap().insert(self.session.clone(), w.request_id.clone());
+            (Some(w), _) if !w.click => {
+                said().lock().unwrap().insert(self.session.clone(), (w.request_id.clone(), self.engine));
             }
-            (None, None) => {
+            (_, None) => {
                 said().lock().unwrap().remove(&self.session);
             }
             _ => {}
@@ -210,7 +229,7 @@ impl Drop for Announce {
     }
 }
 
-async fn listen(st: Arc<AppState>, session: String, queue: Arc<Mutex<Queue>>, mut events: tokio::sync::broadcast::Receiver<AgentEvent>) {
+async fn listen(st: Arc<AppState>, session: String, engine: Engine, queue: Arc<Mutex<Queue>>, mut events: tokio::sync::broadcast::Receiver<AgentEvent>) {
     let offer = |waiting: Option<Waiting>| {
         if let Some(w) = waiting {
             queue.lock().unwrap().push(w);
@@ -218,16 +237,16 @@ async fn listen(st: Arc<AppState>, session: String, queue: Arc<Mutex<Queue>>, mu
     };
     // Cards that wait when the session opens are said too.
     for request in st.agent.broker().pending() {
-        offer(waiting_of(&st, &session, &request).await);
+        offer(waiting_of(&st, &session, &request, engine).await);
     }
     loop {
         match events.recv().await {
-            Ok(AgentEvent::ApprovalRequested(request)) => offer(waiting_of(&st, &session, &request).await),
+            Ok(AgentEvent::ApprovalRequested(request)) => offer(waiting_of(&st, &session, &request, engine).await),
             Ok(_) => {}
             // Events were missed: what waits now is read again (a card already queued is not queued twice).
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                 for request in st.agent.broker().pending() {
-                    offer(waiting_of(&st, &session, &request).await);
+                    offer(waiting_of(&st, &session, &request, engine).await);
                 }
             }
             Err(_) => return,
@@ -240,7 +259,7 @@ mod tests {
     use super::*;
 
     fn w(id: &str) -> Waiting {
-        Waiting { request_id: id.into(), who: "The coding agent claude-code".into(), summary: "restart nginx".into(), strong: false }
+        Waiting { request_id: id.into(), who: "The coding agent claude-code".into(), summary: "restart nginx".into(), strong: false, click: false }
     }
 
     fn open() -> Gates {
@@ -315,6 +334,21 @@ mod tests {
         assert!(q.next(&pending, open(), t0 + Duration::from_secs(59)).is_none());
         assert_eq!(q.next(&pending, open(), t0 + ANSWER_WAIT).unwrap().request_id, "b");
         assert_eq!(q.current(), Some("b"), "a stays on the screen but the voice no longer answers it");
+    }
+
+    /// Pipeline voice: a card only a click answers is said with the screen sentence and holds no spoken answer, so the next one follows.
+    #[test]
+    fn a_card_only_a_click_answers_says_so_and_does_not_hold_the_next() {
+        let click = Waiting { click: true, ..w("a") };
+        assert_eq!(sentence(&click), "The coding agent claude-code wants to \"restart nginx\". It is on the screen: a spoken answer does not count for this one. Click Allow or Deny there.");
+        let mut q = Queue::default();
+        q.push(click);
+        q.push(w("b"));
+        let (now, pending) = (Instant::now(), ids(&["a", "b"]));
+        assert_eq!(q.next(&pending, open(), now).unwrap().request_id, "a");
+        assert_eq!(q.current(), None, "nothing waits for a spoken answer to it");
+        assert_eq!(q.next(&pending, open(), now).unwrap().request_id, "b", "the next one is said at the next pause");
+        assert_eq!(q.current(), Some("b"));
     }
 
     #[test]

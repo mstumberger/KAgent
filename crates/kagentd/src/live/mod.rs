@@ -11,6 +11,7 @@ mod alert_voice;
 mod announce;
 pub mod approve;
 pub mod brain;
+mod card_voice;
 mod confirm;
 pub mod hand_off;
 mod returns;
