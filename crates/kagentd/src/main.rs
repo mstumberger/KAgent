@@ -233,6 +233,8 @@ fn main() {
             }
         }
         "replay" => replay_cli::run(&std::env::args().skip(2).collect::<Vec<_>>()),
+        // The helper that opens a PDF with its password, read from standard input (ocr.md section 12.10).
+        "pdf-unlock" => std::process::exit(ocr::unlock::main(&std::env::args().skip(2).collect::<Vec<_>>())),
         other => cli::run(other),
     }
 }
@@ -802,6 +804,7 @@ async fn run() -> anyhow::Result<()> {
     disk_cleanup_api::install(settings_arc.clone(), paths.clone());
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
+    ocr.passwords.connect(events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
     let open_cards: Arc<dyn Fn(&str) -> usize + Send + Sync> = {
         let agent = agent.clone();

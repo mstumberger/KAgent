@@ -17,6 +17,8 @@ pub struct Locations {
     pub tessdata: PathBuf,
     /// The `tesseract` program, found on the PATH.
     pub tesseract: Option<PathBuf>,
+    /// The helper that opens a PDF with its password (`kagentd pdf-unlock`, ocr.md section 12.10): this program itself.
+    pub unlocker: PathBuf,
     pub fake: bool,
     /// What is downloaded and how it is checked.
     pub pins: Arc<pins::Pins>,
@@ -30,6 +32,7 @@ impl Locations {
             models: root.join("models"),
             tessdata: root.join("tessdata"),
             tesseract: kagent_core::tools::xdg::which("tesseract"),
+            unlocker: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("kagentd")),
             fake: false,
             pins: Arc::new(pins::Pins::real()),
         }
@@ -45,7 +48,7 @@ impl Locations {
 
     /// `lit` and `tesseract` are the programs in `dir`; nothing is looked up on the machine.
     pub fn fake(dir: &Path) -> Self {
-        Self { root: dir.to_path_buf(), lit: dir.join("lit"), models: dir.join("models"), tessdata: dir.join("tessdata"), tesseract: Some(dir.join("tesseract")).filter(|p| p.is_file()), fake: true, pins: Arc::new(pins::Pins::real()) }
+        Self { root: dir.to_path_buf(), lit: dir.join("lit"), models: dir.join("models"), tessdata: dir.join("tessdata"), tesseract: Some(dir.join("tesseract")).filter(|p| p.is_file()), unlocker: dir.join("unlock"), fake: true, pins: Arc::new(pins::Pins::real()) }
     }
 
     pub fn model_dir(&self) -> PathBuf {

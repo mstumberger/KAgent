@@ -1,5 +1,6 @@
 import { loadDraft, saveDraft } from "../draft";
 import Approvals from "../components/Approvals";
+import DocumentPasswords from "../components/DocumentPasswords";
 import RootProgress from "../components/RootProgress";
 import CommandInput from "../components/CommandInput";
 import ModelMenu from "../components/ModelMenu";
@@ -204,6 +205,7 @@ export default function Chat() {
       >
         <ForkHost />
         <Approvals />
+        <DocumentPasswords />
         <RootProgress sessionId={s.activeSession} />
 
         <div

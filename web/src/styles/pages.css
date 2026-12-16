@@ -29,6 +29,18 @@
   display: flex;
   gap: 8px;
 }
+.password-card .password-field {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  box-sizing: border-box;
+  margin: 6px 0 8px;
+}
+.password-card .password-wrong {
+  color: var(--danger);
+  font-size: 12px;
+  margin: 4px 0;
+}
 .risk {
   font-size: 11px;
   padding: 1px 8px;

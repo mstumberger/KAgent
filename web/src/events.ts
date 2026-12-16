@@ -47,6 +47,8 @@ export type AgentEvent =
   | { type: "screenWatchChanged"; watch: import("./screenWatch").Watch }
   /** The time tracker started, stopped, paused, or its current ticket or question changed (time-tracker.md). */
   | { type: "trackerChanged" }
+  /** A PDF needs its password (ocr.md section 12.10): a card in the conversation while `state` is `asked`. Never carries the password. */
+  | { type: "documentPassword"; sessionId: string; id: string; name: string; attempt: number; tries: number; state: "asked" | "closed" }
   /** The downloads of local models changed (local-models.md section 3). */
   | { type: "localModelsChanged"; pulls: import("./settings/local-models/api").Pull[] }
   /** The downloads of model files from the Hub changed (local-models.md section 11). */
