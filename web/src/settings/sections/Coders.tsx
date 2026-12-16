@@ -11,6 +11,7 @@ import { useSettingPatch } from "../useSettingPatch";
 import { codersApi, type CoderProfileView, type CoderTestResult, type CoderToolView, type CodersSettings, type CodersView, type ToolStateWord } from "../coders/api";
 import ProfileEditor, { type EditorStart } from "../coders/ProfileEditor";
 import DeskCard from "../coders/DeskCard";
+import ReviewCard from "../coders/ReviewCard";
 import Select from "../Select";
 import "../coders/coders.css";
 
@@ -271,6 +272,7 @@ export default function Coders({ title, description }: SectionProps) {
         </Row>
       </GroupCard>
       <DeskCard />
+      <ReviewCard />
     </SectionPage>
   );
 }
