@@ -252,6 +252,12 @@ impl Agent {
         if turn_id == "live" && assessment.kagent_says {
             assessment.unsayable = true;
         }
+        // A change of the network guard is confirmed by voice only in a live call, after KAgent's read-back and the owner's own
+        // naming of the target (network-guard.md sections 13.4, 13.7): from a Brain turn of voice, or marked by the live path,
+        // its card takes a click.
+        if assessment.guard_action && (turn_id != "live" || self.take_click_only(&call.id)) {
+            assessment.unsayable = true;
+        }
         let listed = match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, origin, listed.as_ref()).await {
             Ok(true) => listed,
             Ok(false) => None,

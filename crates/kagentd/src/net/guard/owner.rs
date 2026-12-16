@@ -29,12 +29,17 @@ impl Guard {
 
 /// Pause the detection rules for 1 to 480 minutes (S-08). It never touches the router. 0 minutes ends the pause.
 pub fn pause(net: &Net, minutes: i64) -> Result<i64, String> {
+    pause_by(net, minutes, "click")
+}
+
+/// `pause`, recorded as done by `by` (`click`, or `agent` for the `guard_pause` tool).
+pub fn pause_by(net: &Net, minutes: i64, by: &str) -> Result<i64, String> {
     if !(0..=MAX_PAUSE_MINUTES).contains(&minutes) {
         return Err(format!("the pause is 1 to {MAX_PAUSE_MINUTES} minutes"));
     }
     let until = if minutes == 0 { 0 } else { now() + minutes * 60 };
     net.guard.pause_until.store(until, Ordering::SeqCst);
-    audit(net, json!({"action": "pause", "minutes": minutes, "by": "click"}));
+    audit(net, json!({"action": "pause", "minutes": minutes, "by": by}));
     Ok(until)
 }
 

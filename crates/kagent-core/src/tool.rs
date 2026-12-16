@@ -156,6 +156,11 @@ pub struct CallAssessment {
     /// live model, read it out (priv-ops.md section 8). In a live session it is a card and a click.
     #[serde(default)]
     pub kagent_says: bool,
+    /// A change of the network guard at the router (network-guard.md section 13.4, S-25): from voice it is confirmed like a root
+    /// action (its card is `rootAction`; the owner's spoken "confirm" counts only in `full` from a live call and when `unsayable`
+    /// is false), elsewhere it is the plain card of an `always_ask` call. It is not refused where root actions are.
+    #[serde(default)]
+    pub guard_action: bool,
     /// This call's own time limit, when it needs more than the tool's (an upgrade: 31 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
@@ -180,6 +185,7 @@ impl CallAssessment {
             root_action: false,
             unsayable: false,
             kagent_says: false,
+            guard_action: false,
             timeout_ms: None,
         }
     }

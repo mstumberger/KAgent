@@ -15,6 +15,7 @@ mod confirm;
 pub mod hand_off;
 mod returns;
 mod root_runs;
+mod net_voice;
 mod noise;
 mod pipeline;
 pub mod context;
@@ -435,7 +436,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                     } else {
                                         let own = cancel.child_token();
                                         calls.start_tool(id.clone(), own.clone());
-                                        tool_call::spawn_tool(st.clone(), session.clone(), c, id, own, out.clone(), tool_tx.clone(), cancel.clone(), calls.clone(), voice_confirm.clone(), repeats.clone(), heard.text());
+                                        tool_call::spawn_tool(st.clone(), session.clone(), c, id, own, out.clone(), tool_tx.clone(), cancel.clone(), calls.clone(), voice_confirm.clone(), repeats.clone(), (heard.text(), heard.recent()));
                                     }
                                 }
                             }

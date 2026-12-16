@@ -1,6 +1,7 @@
 //! `network_quarantine` and `network_release` (docs/specs/network-guard.md sections 11 and 21.6): the same functions as the owner's
 //! routes, asked by a model. Both always ask with a card (never rememberable), are refused when the switch is off before any request,
-//! and are not read back by voice yet (N7). The device is untrusted text: it appears in answers only cleaned.
+//! and are read back by voice (section 13.4). The device is untrusted text: it appears in answers only cleaned. `guard_pause` (N7,
+//! S-08) pauses the detection rules: it never touches the router and asks with a plain question.
 
 use std::sync::Arc;
 
@@ -22,7 +23,8 @@ pub struct QuarantineTool {
 pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
     let q = ToolContract::read_only("network_quarantine", "Quarantine one device of the home network at the router for a limited time: the router drops its traffic to everything but itself. Always asks; undoable. Refused for this PC, the router, its gateway and DNS, public addresses, and while the owner has blocking switched off.", json!({"type":"object","required":["device"],"properties":{"device":{"type":"string","description":"IP, MAC or a host name that is exactly one device"},"minutes":{"type":"integer","description":"how long, default 60; at most the owner's maxDays"},"reason":{"type":"string","description":"short reason, stored on the router entry"}}})).mutating(SideEffect::Network, Risk::High);
     let r = ToolContract::read_only("network_release", "Release a quarantined device: remove KAgent's quarantine entry for it (entries KAgent did not make are left). Always asks.", json!({"type":"object","required":["device"],"properties":{"device":{"type":"string","description":"IP, MAC or a host name that is exactly one device"}}})).mutating(SideEffect::Network, Risk::Medium);
-    vec![Arc::new(QuarantineTool { contract: q, net: net.clone() }) as Arc<dyn Tool>, Arc::new(QuarantineTool { contract: r, net })]
+    let p = ToolContract::read_only("guard_pause", "Pause the network guard's detection rules (no new network alerts) for 1 to 480 minutes. It never touches the router and blocks nothing. Always asks.", json!({"type":"object","required":["minutes"],"properties":{"minutes":{"type":"integer","description":"1 to 480"}}})).mutating(SideEffect::System, Risk::Low);
+    vec![Arc::new(QuarantineTool { contract: q, net: net.clone() }) as Arc<dyn Tool>, Arc::new(QuarantineTool { contract: r, net: net.clone() }), Arc::new(QuarantineTool { contract: p, net })]
 }
 
 fn refused(why: &str) -> ToolOutput {
@@ -35,10 +37,18 @@ impl Tool for QuarantineTool {
         &self.contract
     }
     fn assess(&self, input: &Value) -> CallAssessment {
+        if self.contract.name == "guard_pause" {
+            let minutes = input.get("minutes").and_then(Value::as_i64).unwrap_or(0);
+            let summary = format!("pause the network guard's alerts for {}", super::readback::spoken(minutes.max(0) as u64 * 60));
+            let mut a = CallAssessment::from_contract(&self.contract, summary, "guard_pause".into());
+            a.always_ask = true; // a plain question, never remembered (S-08)
+            return a;
+        }
         let who = line(input.get("device").and_then(Value::as_str).unwrap_or(""), HOST);
         let summary = format!("{} {who}", self.contract.name).trim().to_string();
         let mut a = CallAssessment::from_contract(&self.contract, summary.clone(), summary);
         a.always_ask = true; // containment is never remembered (network-guard.md S-01)
+        super::readback::mark(&mut a, &self.net, &self.contract.name, input);
         a
     }
     /// A quarantine whose answer was lost is looked up in the router's list before it is asked again (agent-loop.md B.4). A release is
@@ -56,6 +66,15 @@ impl Tool for QuarantineTool {
         let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let who = Who { by: "agent", session_id: ctx.session_id.clone(), call_id: ctx.call_id.clone() };
         let device = text("device");
+        if self.contract.name == "guard_pause" {
+            let Some(minutes) = input.get("minutes").and_then(Value::as_i64).filter(|m| (1..=super::owner::MAX_PAUSE_MINUTES).contains(m)) else {
+                return Ok(refused("minutes is a whole number from 1 to 480"));
+            };
+            return Ok(match super::owner::pause_by(net, minutes, "agent") {
+                Ok(_) => ToolOutput::ok(format!("the network guard's alerts are paused for {}; the router is not changed", super::readback::spoken(minutes as u64 * 60))),
+                Err(why) => refused(&why),
+            });
+        }
         let out = if self.contract.name == "network_quarantine" {
             let minutes = match input.get("minutes") {
                 None | Some(Value::Null) => None,

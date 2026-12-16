@@ -134,6 +134,8 @@ pub struct Agent {
     child_memory: Mutex<Option<Arc<dyn children::ChildMemory>>>,
     /// The folder of each loaded session, read without waiting (`folders.rs`).
     pub(crate) folders: folders::Folders,
+    /// Calls whose card only a click answers (`root_calls.rs`, network-guard.md section 13.5).
+    click_only: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Agent {
@@ -174,6 +176,7 @@ impl Agent {
             results: Default::default(),
             recall: Mutex::new(None),
             child_memory: Mutex::new(None),
+            click_only: Mutex::new(std::collections::HashSet::new()),
             folders: Default::default(),
         })
     }
