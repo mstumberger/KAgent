@@ -5727,3 +5727,30 @@ Three items, one commit each (the first two with their spec first).
 - **Not verified:** a real model following the card text of the refusal (a scripted model copies it); the chat card in a real window; the check route
   behind the real token (the UI suite uses the mock, whose rule of "ready" is a stand-in); Telegram (a card is never forwarded there: the refusal says to ask
   in plain words and the plain reply is not checked as a card answer, only as his own message).
+
+### The factory flow, part 7: the session review, findings the owner decides (2026-12-16; `specs/factory.md` section 9, `config.md` section 32, `api.md` section 12, `tools.md` `tickets`)
+
+- `crates/kagentd/src/review/`: plain code first (`detect.rs`, no tokens): a failed subagent, a looping one (a start 3 times or more, or again
+  after a failed start), the same call 3 times, an approval asked twice for the same tool and summary (from the audit records of the session),
+  an error after the card allowed the call, the owner's "I said ..." (English and Slovenian) after an answer, a turn with no answer. A session
+  with no signal is "clean": no run, not counted. Otherwise one `claude-plan` run in the project KAgent under a `run` session (stored, never a
+  turn) reads an excerpt the daemon made (`excerpt.rs`: numbered lines, audit lines after their call, redacted before the cut, at most 9000
+  characters, the signals' messages kept first) and answers a fixed JSON (`findings.rs`): a finding of another shape, an evidence number not
+  in the excerpt or a quote the message does not hold is dropped and counted. Every signal is a finding by itself; the run's finding of the
+  same cause replaces its text. A cause already in the store (any state) is not proposed again.
+- The owner decides (`decide.rs`, `/api/review/*`, owner routes only): Accept makes one `self` ticket of KAgent in `backlog` with label
+  `from-review` through the normal `create`; Drop stays dropped; Same as KA-n notes the ticket. The `tickets` tool has `review` (asks, starts
+  today's review without `force`) and refuses `accept`, `drop`, `join`. `Review::review_sessions(ids, budget, force)` is the one entry part 8's
+  schedule calls.
+- `settings.review` {enabled, sessionsPerDay} is protected; the count is kept over restarts. The page is the Tickets view's fourth mode,
+  Review (`Review.tsx`), and Settings -> Coding agents -> Session review (`ReviewCard.tsx`).
+- Decisions: signals are findings by themselves (a failed run loses nothing, and the fixture's findings do not depend on a model); `cause` is
+  `<kind>:<subject>` (a correction's subject is its first words); a ticket made in `backlog` does not go to the desk (`desk::ticket_ready`,
+  factory.md 5.1 amended) for every caller; a reviewed session is not read again and `force` is only about a session with no signal; the whole
+  source is redacted before detection, so a secret cannot reach a signal's subject either; the start answers at once and the page polls.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3642 passed, 0 failed (3616 before; 25 new in `review/`, 1 in
+  `settings_tool/tests.rs`; `tickets/tests_align.rs` still finds `accept` an unknown action). `scripts/test-review-web.py` 85/85,
+  `scripts/test-shell-web.py` 167/167 (its matrix has the page `tickets-review` at every size, dark and light), `test-tickets-web.py` 173/173, all
+  on a fresh `web/dist`.
+- Not verified: the real `claude` reading an excerpt and answering the JSON (only the fake script ran); a review of the owner's real sessions;
+  how often a real model's quotes match the excerpt closely enough to pass the check.

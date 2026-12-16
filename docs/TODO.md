@@ -499,7 +499,8 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] 5 The outcome message and the return to voice, toast and "while you were away" (needs part 0, the facts file on injecting context into a live session).
   Built: on `v003/268-factory-return` (`factory.md` section 6; `tickets/outcome/`, `live/returns.rs`, `live/hand_off/subject.rs`, test-live scenario `return` in `scripts/live_return.py`). Not verified: a real Gemini live model (whether it says the outcome in its own words at the pause or stays silent, whether a resumed connection keeps a frame sent before a roll, `interactionStatus` of the thinking models), real speech for the spoken go, the toast seen in the window.
 - [ ] 6 `scripts/gate.sh` and the engine running it (fails on a planted `#[allow]`).
-- [ ] 7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).
+- [x] 7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).
+  Built: on `v003/273-session-review` (`factory.md` section 9; `crates/kagentd/src/review/`, `tickets` tool `review`, `settings.review`, the Tickets view's Review mode, Settings -> Coding agents -> Session review, `scripts/test-review-web.py`). Not verified: the real `claude` reading an excerpt and answering the JSON (a fake script only), a review of real sessions; the weekend schedule is part 8 (`Review::review_sessions`).
 - [ ] 8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word).
 - [ ] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
 
