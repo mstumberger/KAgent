@@ -1908,6 +1908,29 @@ The owner's (not run by the builder; a real model):
 3. Ask the chat to thank the worker: the answer says the message was not sent.
 4. Ask a worker (through its brief) to edit a file outside its set: the refusal shows in its transcript and the Plan tab counts it.
 
+## OH-4, OH-5 and OH-8 Findings answered one by one, states from facts, unknown outcomes (workflows.md section 27, agent-loop.md B.4)
+
+Automated (scripted model, fake coders, no network): `tests/workflow/findings.rs` (a reviewer that repeats a declined finding ends the loop
+without a second change, the repeat is held and the engine passes the round; the second reviewer is told the earlier finding, its answer and
+its state; a return that skips an id is sent back once and a second miss waits for the owner with `answersMissing`, one more round answers
+it; a coder that skips an id gets a new run with the problem; the owner reopens a declined finding and it goes back, a fixed or unknown one
+is refused, a done task is refused; the team's reviewer is held to the same rule), `tests/workflow/ladder.rs` (a worker that says "tests
+pass" with no test command is `edited` and the report says "tests not run" and that the worker's claim has no record; a test command in the
+worker's tool log is recorded with its exit; a run of ten tasks tells the owner one outcome besides the plan's question), unit tests of
+`findings.rs`, `answers.rs`, `verdict.rs` (no verdict, three axes, a vague why refused, the engine's fields not settable), `ladder.rs` (test
+words, counts, an idle worker is waiting and never done), `tests/unknown_outcome.rs` (a scripted tool that times out after creating gives
+`unknown_outcome`, the repeat is refused, a lookup of an earlier turn does not count, after the lookup the model does not create a
+duplicate), the calendar test of an incomplete list, `scripts/test-runs-web.py` (findings with their answers, Reopen, the axes and the
+ladder, dark and light, 1200 and 360 px).
+
+The owner's (not run by the builder; a real model and real tools):
+1. Run `plan-implement-review` on a small job whose reviewer will nitpick. On the Plan tab each finding has an id, the implementer's answer
+   and its state; a declined one shows its reason and Reopen.
+2. Reopen a declined finding while the task waits for you: the next round's brief names it.
+3. When the run ends, the notice and the report say what each task reached (edited, committed, tests run or not); nothing says "pushed".
+4. With a slow MCP server that creates things, let a call time out: the chat shows "outcome unknown" with the lookup; ask the model to try
+   again and it looks first.
+
 ## S-factory-1 A ticket that is ready (factory.md section 3)
 
 Automated (`tickets/tests_kind.rs`, `tests_conv.rs`, `context.rs`):

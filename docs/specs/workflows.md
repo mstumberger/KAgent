@@ -2429,7 +2429,8 @@ that starts, a round, a review) makes no notice: a run of 10 tasks gives the own
 
 ### 27.10 Files and tests
 
-`workflow/{findings, answers, review_json, ladder, ladder_words}.rs`, `task.rs` (the answer check and the engine's verdict), `control.rs`
+`workflow/{findings, answers, review, verdict, ladder, ladder_words}.rs` (`verdict.rs` reads the review JSON into the reviewer's own types,
+`review.rs` is the review stage), `task.rs` (the answer check), `control.rs`
 (reopen), `report.rs`, `drive.rs` (the end notice), kagentd `runs/http.rs` (the route, `ladder`), `tickets/outcome/make.rs`,
 `runs/tickets.rs`, `web/src/views/runs/{Findings, Ladder}.tsx`. Tests: `tests/workflow/{findings, ladder}.rs` with a scripted model and a
 fake coder (a loop where the reviewer repeats a declined finding ends without a second change; a return that skips an id is refused for a
