@@ -12,10 +12,13 @@ use tokio_util::sync::CancellationToken;
 use super::buttons::{deny, Buttons, NoticeBus, Press, Shown, Signal, ACTIONS, DENIED, DENY, OPEN};
 use super::*;
 
+/// A notice the fake bus showed: its text and its buttons (key, label).
+type ShownNotice = (String, Vec<(String, String)>);
+
 #[derive(Default)]
 struct FakeBus {
     actions: bool,
-    shown: Mutex<Vec<(String, Vec<(String, String)>)>>,
+    shown: Mutex<Vec<ShownNotice>>,
     closed: Mutex<Vec<u32>>,
 }
 
