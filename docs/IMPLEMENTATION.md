@@ -4132,6 +4132,32 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard: the second review of the lockdown (`specs/network-guard.md` sections 22 and 23; fakes only)
+
+The second review left four points; each got a test that failed on the old code first (the undo ones failed to compile there).
+- Halves (`lockdown.rs`, `Lockdown.tsx`): the status reports each half on its own (`ipv4`, `ipv6`: `active`, `rule`, `cut`) and `cut`
+  from both (`all`, `ipv4`, `ipv6`, `none`); a half whose rule is missing or disabled is not cut. Before, with only the IPv6 entry left
+  (End now removed IPv4 and the IPv6 delete failed) the card said "The house is off the internet" while IPv4 was open. The card builds
+  its headline from `cut` and names the half that is not cut and why. End now always tries both halves and says which one is STILL ON;
+  each half's undo record names the other half's row (`pairId`), so the owner's Undo of either ends both, never a newer lockdown.
+- Undo (`kagent-core/src/tool.rs`, `tools/undo.rs`): `UndoHandler::undo_from` returns `UndoOutcome` (`Done`, `Failed`, `Refused`); a
+  refusal touched nothing, so `run_undo` saves nothing and the record stays `Applied` (the owner's Undo still works); a real failure is
+  still saved as `UndoFailed`. Handlers with only `undo` map to `Done` or `Failed` as before.
+- DNS restore (`allow.rs`, `sniff_router.rs`): a restore never writes `streaming-enabled=yes` (the allowlist refuses it, `saved` keeps
+  the stream off, the watch sheet says the owner switches a stream on again); each field has an exact form (an address as the router
+  prints it, no leading zeros, ports 1 to 65535, ranges low to high, names from a letter), and a map that fails any field writes only
+  `streaming-enabled=no`.
+- Orphan IPv6 entry (`reconcile.rs`, `registry.rs`): an entry of `kagent-lockdown` (either menu) that no row ever named, with a failed
+  row's exact target and KAgent's comment, while the row has not expired, is taken over by that row, so End now removes it; an entry made
+  by hand is never adopted. The caps count both entries (`limits::check_caps_n`) after the rules are read and before the first write.
+- **Checks**: `cargo test -p kagentd net::` 128 -> 133 (4 in `tests_halves`, 1 DNS restore; the allowlist, `saved`, caps and undo
+  tests extended; each new one failed on the old code first), `kagent-core` `tools::undo::tests` 2 new; `cargo test -p kagent-core -p
+  kagentd --no-fail-fast` 3919 passed, 0 failed; `scripts/test-network-web.py` 361 -> 409 checks (six headline cases, dark and light,
+  1200 and 360 px, screenshots looked at; one earlier run hit a countdown read during a re-render and passed on the rerun); the gate's
+  `--only` steps `hygiene`, `silenced` and `clippy` with `--base v003/281-small-items-4`.
+- **Not verified**: the real router, as the entries below list; that a failed IPv6 write the router applied keeps KAgent's comment as
+  sent (the adoption relies on it).
+
 ### 2026-12-16 - The network guard: the review of N8 and N9 (`specs/network-guard.md` sections 5, 22 and 23; fakes only)
 
 A security review of N8 and N9 found eight faults; each got a test that failed on the old code first (the ones of the DNS end failed to

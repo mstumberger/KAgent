@@ -432,6 +432,9 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   After the review: IPv6 is cut too (`::/0` in the IPv6 list, with the owner's IPv6 rule; without it the sheet and the card say IPv6 is
   not cut, and a failed IPv6 write says only IPv4 is cut); `undo_change` acts only on its own record's row, and a lockdown ends only by the
   owner's click (End now, or Undo in the Changes list of his window).
+  After the second review: the card's headline comes from both halves (cut, over IPv4 only, over IPv6 only, not cut); End now and Undo
+  end both halves or say which is still on; a model's refused undo leaves the record as it was; an IPv6 entry applied after a failed
+  answer is taken over; the caps count both entries; the DNS restore never turns a stream on.
   Not verified: the real router (the forward rules are from the plan; the IPv6 menu's REST paths; whether fast-tracked connections are cut;
   the format of the remaining time in a REST answer).
 - [x] N9 Per-device DNS through the router's sniffer stream.
