@@ -96,7 +96,7 @@ The answer is `{"project", "from", "to", "diff": Diff}`. A single `range` link `
   global `nav` style is the sidebar's pill).
 - Actions: **Open in editor** on a line (the `open_in_editor` path, `POST /api/ui/tools/open_in_editor/call {path, line}`), and
   **Revert file** on a journal change (the existing undo, `POST /api/changes/:id/undo`, which asks). Comments and Approve are section 9
-  and exist only where the view is given a `review` (a workflow task's Changes tab).
+  and exist only where the view is given a `review` (a workflow task's Changes tab, a journal change, a ticket: sections 9 and 10).
 
 ## 6. Where it is used
 
@@ -149,8 +149,26 @@ Where: the **Changes** tab of a task of a run (`workflows.md` section 8, `web/sr
 - **Approve**: the existing decision of a task that waits for the owner, `POST /api/runs/:id/tasks/:task/decision {choice: "accept"}` (`workflows.md` section 4: "Accept as is"), with a
   confirmation line in the button's title. It is on only while the task is `needs_owner`; in any other state it is off with the reason ("the task is <state>: nothing waits for
   your approval"). It never sends the pending comments (the page asks first when there are some: "Approve without sending your N comments?").
-- **Not built**: comments on a diff of a journal change or a ticket; a comment that survives a reload; a comment on the unchanged lines between hunks; a reply thread;
+- **Not built**: a comment that survives a reload; a comment on the unchanged lines between hunks; a reply thread;
   asking the worker to resolve a comment and checking it did.
 - **Tests.** The route: the note's exact text, each limit and refusal, steering with a running worker, mailbox with none, 404s, the composed note never contains diff text,
-  an agent token is refused at the route. Web (`scripts/test-runs-web.py`, `review_checks`; `scripts/test-diff-web.py` still has no comment buttons): the Comment button on a line (and not without `review`), saving, editing, removing, the count, Send
+  an agent token is refused at the route. Web (`scripts/test-runs-web.py`, `review_checks`; `scripts/test-diff-web.py` has the buttons of the journal change and the ticket, section 10): the Comment button on a line (and not without `review`), saving, editing, removing, the count, Send
   posting the body, the cleared comments, Approve on and off by state, the confirmation with comments waiting.
+
+## 10. Line comments on the diff of a journal change and of a ticket (A-diff-j, v0.0.3)
+
+The same Comment button, the same boxes, the same bar and the same limits as section 9 (1 to 20 comments, `path`, `line`, `side`, 1 to 300 characters each, the note at most 1500 characters, the owner's
+words and the path and line only, **never a line of the diff**), in the two views that had none. The bar of these has **Send** and **no Approve** (`ReviewConfig.approve` is optional). Comments live in the page until
+sent, as there. Nothing here changes a file; neither route answers an approval card.
+
+- **A journal change** (the Changes view, a file edit with its Diff): **Send to conversation**, `POST /api/changes/:id/comments`, the body of section 9. The note starts
+  `Review comments from the owner on one of your changes (the owner's own words, by file and line):`. It goes to the conversation that made the change (`Change.sessionId`) as **the owner's message there**, as if he typed it:
+  it starts a turn, or waits behind the turn that runs (`Agent::send_with`, `via: text`). `202 {via: "conversation", state: "started" | "queued", comments}`. If that conversation was a **subagent**, its session is read-only:
+  a running one is told by steering (`{via: "steering", id, state, comments}`), an ended one is refused with 409 and its words (steering.md). 404 for an unknown change, 404 `the conversation that made this change no longer exists`, 400 for a bad body (before anything is looked up).
+  The page says what happened ("Sent 2 comments to the conversation that made the change." / "... they wait behind its running turn.").
+- **A ticket** (the ticket's Changes tab): **Send to ticket**, `POST /api/tickets/:key/comments`. The note starts `Review comments from the owner on the changes of this ticket (the owner's own words, by file and line):` and is appended to the ticket as
+  **one note, `by: owner`** (the ticket's `note`, `tickets.md` section 4: at most 200 notes, so the 409 of a full ticket is the answer then). `202 {via: "ticket", state: "noted", comments, notes}`; 404 for an unknown key; 400 as above and nothing is stored on a bad body. The note is what the ticket's
+  worker or the next conversation that reads the ticket sees; no worker is started by it.
+- **The owner's routes**: under the API token like every route, **not under `/api/agent/*`**; no tool, no MCP tool and no schedule reaches them (the agent walk of `agent_api/tests_walk.rs` lists them).
+- **Not built**: a comment that survives a reload; a reply thread; a comment on the unchanged lines between hunks; asking the conversation to resolve a comment and checking it did; a comment on a diff of a git range with no ticket.
+- **Tests.** `diff/tests_comments.rs`: the note's exact text for a change, each refusal, a chat conversation (started, then queued, the note in its messages), a conversation that is gone, a running subagent (steering) and an ended one (409), a ticket note (the exact text, `by: owner`, a bad body stores nothing, 404). Web: `scripts/test-diff-web.py` (the Comment button and the bar in the ticket view and in the journal view, Send posting the body, Approve absent) and `scripts/test-changes-web.py` if it exists for the journal.

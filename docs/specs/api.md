@@ -94,6 +94,7 @@ type AuditRecord = /* config.md section 6 */;
 | GET `/api/audit/verify` | | `{ok: true, count}` or `{ok: false, brokenAt: seq, reason}` |
 | GET `/api/changes?limit=50` | | `Change[]` |
 | POST `/api/changes/:id/undo` | | `Change` (status updated); goes through approval like a tool call (undo_change) |
+| POST `/api/changes/:id/comments` | `{comments: [{path, line, side: "new" \| "old", text}]}` (the limits of `diff.md` section 9; owner only, no agent route) | `202 {via: "conversation" \| "steering", state, comments}`: one note with the owner's words by file and line, sent as his message to the conversation that made the change (a turn starts, or `queued` behind the running one); a running subagent is told by steering; 400 for a bad comment, 404 for an unknown change or a conversation that is gone, 409 for an ended subagent (`diff.md` section 10) |
 | GET `/api/alerts?status=open` | | `Alert[]` |
 | POST `/api/alerts/:id/ack` | `{note?}` | `Alert` |
 | POST `/api/alerts/:id/investigate` | | `{sessionId}`: new session seeded with the alert evidence, turn started |
@@ -604,6 +605,7 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 |---|---|---|
 | GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every Ticket the routes send carries `missing: [{item, question}]` while it is not ready (`factory.md` section 8.3) |
 | POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
+| POST `/api/tickets/:key/comments` | the same body (owner only, no agent route) | `202 {via: "ticket", state: "noted", comments, notes}`: the comments on the ticket's diff become one note `by: owner` of the ticket; 400, 404, 409 when the ticket holds 200 notes (`diff.md` section 10) |
 | PUT `/api/tickets/:key` | any of those but `project`, and `note?` | Ticket; 404 unknown key |
 | DELETE `/api/tickets/:key` | | `204`; 404 |
 | GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why, score}], truncated}`: related work from local stores, `tickets.md` section 11; 404 |

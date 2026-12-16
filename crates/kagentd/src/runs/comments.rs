@@ -48,13 +48,21 @@ fn invalid(why: impl Into<String>) -> HttpError {
     bad_request(why.into())
 }
 
+/// The first line of the note a task's worker gets.
+pub const TASK_HEADER: &str = "Review comments from the owner on your changes (the owner's own words, by file and line):";
+
 /// The note for a body, or the 400 that says what is wrong.
 pub fn note(body: &Value) -> Result<(String, usize), HttpError> {
+    note_with(body, TASK_HEADER)
+}
+
+/// The same under another first line (the comments on a journal change and on a ticket, diff.md section 10).
+pub fn note_with(body: &Value, header: &str) -> Result<(String, usize), HttpError> {
     let b: Body = serde_json::from_value(body.clone()).map_err(|e| invalid(format!("expected {{comments: [{{path, line, side: new|old, text}}]}}: {e}")))?;
     if b.comments.is_empty() || b.comments.len() > MAX_COMMENTS {
         return Err(invalid(format!("send 1 to {MAX_COMMENTS} comments at a time")));
     }
-    let mut lines = vec!["Review comments from the owner on your changes (the owner's own words, by file and line):".to_string()];
+    let mut lines = vec![header.to_string()];
     for c in &b.comments {
         let path = c.path.trim();
         if path.is_empty() || path.chars().count() > 300 || path.chars().any(char::is_control) {

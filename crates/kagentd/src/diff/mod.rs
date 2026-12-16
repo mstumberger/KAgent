@@ -1,12 +1,15 @@
 //! The diff the daemon computes (diff.md): for two texts (a journal change) and for a git repository. The web part only
 //! renders it. `lines.rs` is the line diff, `git.rs` the repository, `http.rs` the routes.
 
+pub mod comments;
 pub mod git;
 pub mod http;
 pub mod lines;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_comments;
 #[cfg(test)]
 mod tests_git;
 
