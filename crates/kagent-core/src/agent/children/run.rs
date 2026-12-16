@@ -178,6 +178,10 @@ impl Agent {
             self.store.save_meta(&meta).await?;
         }
         let id = meta.id;
+        // The restriction is complete before anything can run in the session: first the profile's, then what the caller adds to it
+        // (a workflow worker's box and write-set, workflows.md section 29.2), which keeps the rest.
+        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER, answer_schema: None, write_guard: None, worker_box: None };
+        self.children.restrict(&id, restriction);
         if let Some(created) = created {
             created(&id);
         }
@@ -185,8 +189,6 @@ impl Agent {
         // the engine's flag for its own session id, without the prompt block of plan mode.
         self.state(&id).await?;
         self.permissions.set_planning(&id, parent.planning);
-        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER, answer_schema: None, write_guard: None, worker_box: None };
-        self.children.restrict(&id, restriction);
         let view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         // The owner's memory for the brief (memory.md section 12.7): the core files and the project's map, gated by the child's
         // model (its window decides the caps). The daemon gates it by the project rule, so a model the rule refuses gets no project
