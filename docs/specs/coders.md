@@ -577,7 +577,9 @@ written as `U+XXXX`, on the card, for a model and on the page; only the read tex
   and reads only what the lookup found. The card says what it resumes and where:
   `coding agent claude-edit: <description> in <folder> - resumes "<title>" (<id8>) in <folder>`; one the lookup did not place says
   `- resumes <id> in folder unknown` with a high risk. The folder judged is the folder the run really goes to (the conversation's,
-  whatever `project` says): one outside the projects is a destructive card, as for a new run.
+  whatever `project` says): one outside the projects is a destructive card, as for a new run. When the card said `folder unknown`
+  and the conversation resolves at the call to a folder outside the projects, the call is refused ("ask again, the folder is known
+  now"). The records keep the real folder (the run, the checks and the terminal use it); every place that shows it escapes it.
 - **A conversation KAgent did not start, or one that does not resolve** (the owner's decision of 2026-12-16): it asks in every
   mode, `full` included, and no stored rule, allowance or override answers it (`CallAssessment.full_asks`, checked right after the
   destructive check). Its card is a plain one: no click-only, no strong word. In a voice session KAgent asks out loud with the card's
@@ -589,11 +591,12 @@ written as `U+XXXX`, on the card, for a model and on the page; only the read tex
 - **Codex**: `-C <checked folder>` and today's `--sandbox` stand before `resume`, so the session's old folder and roots do not come
   back: `codex exec --json --sandbox <s> --ask-for-approval never [--model m] [flags] -C <folder> resume <id> -`. A rollout whose
   sandbox policy recorded extra `writable_roots` (`session_meta` or `turn_context`; the field is from the source, not the facts) is
-  refused with the reason: the facts say no way to clear them.
+  refused with the reason: the facts say no way to clear them. Not verified, not in the official pages: the field `writable_roots`.
 - **Checked again right before the start** (the runner): the conversation is not in use, its file has the length and time the owner
   approved, its folder is the same folder (device and inode) and the run's folder; else the run fails with the reason
   (`changed since you approved it`), and nothing starts.
-- **Model and cost**: a resume passes today's profile's model every time (Claude Code `--model default` when the profile names none;
+- **Model and cost**: a resume passes today's profile's model every time (Claude Code `--model default` when the profile names none,
+  not verified, not in the official pages;
   Codex has no such word, so no model is passed). A resume books no cost: the tool reports the whole conversation's cost, earlier
   runs included (the facts), so the report line says `cost unknown`.
 - **KAgent's own list** (`made.jsonl`) gets only what a run made: a new conversation or a copy; a resumed id is never written to it.

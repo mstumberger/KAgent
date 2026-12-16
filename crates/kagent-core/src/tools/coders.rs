@@ -257,6 +257,10 @@ impl Tool for CoderRun {
                 Ok((session, folder)) => {
                     // What the owner approved (the lookup before the card) is what the start compares with.
                     let approved = self.primed(&json!({"resume": wanted})).filter(|p| p.session.id == session.id).map(|p| p.session.stamp);
+                    // The card said "folder unknown": a folder outside the projects found only now was never shown to the owner.
+                    if approved.is_none() && launcher.outside_projects(&folder.to_string_lossy()) {
+                        return Ok(ToolOutput::error(format!("not started: the card did not know the folder of this conversation, and it is outside the projects ({}); ask again, the folder is known now", crate::safety::shown(&folder.to_string_lossy(), false))));
+                    }
                     resume = Some(Resume { stamp: approved.unwrap_or(session.stamp), id: session.id });
                     folder
                 }

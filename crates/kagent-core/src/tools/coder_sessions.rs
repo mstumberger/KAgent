@@ -99,7 +99,7 @@ pub async fn resolve_resume(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>
     match session.state {
         SessionState::Running => return Err(ALREADY_RUNNING.into()),
         SessionState::InUse => return Err(IN_USE.into()),
-        SessionState::FolderGone => return Err(format!("its folder is gone: {}", session.folder.as_deref().unwrap_or("?"))),
+        SessionState::FolderGone => return Err(format!("its folder is gone: {}", shown(session.folder.as_deref().unwrap_or("?"), false))),
         SessionState::Idle => {}
     }
     if let Some(why) = &session.refusal {
@@ -112,7 +112,7 @@ pub async fn resolve_resume(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>
         let theirs = launcher.resolve_project(named, session_folder.as_deref())?;
         let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         if canon(&theirs) != canon(&checked) {
-            return Err(format!("a resume works in the folder of its conversation: {folder}"));
+            return Err(format!("a resume works in the folder of its conversation: {}", shown(&folder, false)));
         }
     }
     Ok((session, checked))

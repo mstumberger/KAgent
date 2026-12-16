@@ -80,10 +80,9 @@ impl Coders {
             .iter()
             .map(|f| {
                 let mut r = record(f, &known);
-                // Shown as text everywhere (the page, a model, a card): hidden characters become visible, never kept.
+                // The title is only ever shown: its hidden characters become visible. The folder stays the real path (the run, the checks and
+                // the terminal use it); every place that shows it escapes it.
                 r.title = shown(&self.clean(&r.title), false);
-                r.folder = r.folder.map(|d| shown(&d, false));
-                r.project = r.project.map(|d| shown(&d, false));
                 r
             })
             .collect();
@@ -132,5 +131,10 @@ pub async fn sessions_view(coders: &Arc<Coders>, tool: Option<CoderTool>, projec
         history.sessions.retain(|s| folder.as_ref().is_some_and(|f| s.project.as_deref().is_some_and(|p| Path::new(p) == f) || s.folder.as_deref().is_some_and(|d| Path::new(d).starts_with(f))));
     }
     history.sessions.truncate(limit);
+    // The page shows the folders: escaped here, never in the records.
+    for s in &mut history.sessions {
+        s.folder = s.folder.as_deref().map(|d| shown(d, false));
+        s.project = s.project.as_deref().map(|d| shown(d, false));
+    }
     json!(history)
 }

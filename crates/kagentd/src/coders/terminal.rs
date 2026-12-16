@@ -69,14 +69,14 @@ impl Coders {
         match session.state {
             SessionState::Running => return Err(refuse(StatusCode::CONFLICT, ALREADY_RUNNING)),
             SessionState::InUse => return Err(refuse(StatusCode::CONFLICT, IN_USE)),
-            SessionState::FolderGone => return Err(refuse(StatusCode::CONFLICT, format!("its folder is gone: {}", session.folder.as_deref().unwrap_or("?")))),
+            SessionState::FolderGone => return Err(refuse(StatusCode::CONFLICT, format!("its folder is gone: {}", kagent_core::safety::shown(session.folder.as_deref().unwrap_or("?"), false)))),
             SessionState::Idle => {}
         }
         let folder = session.folder.as_deref().map(PathBuf::from).filter(|f| f.is_absolute() && f.is_dir()).ok_or_else(|| refuse(StatusCode::CONFLICT, "the folder of this conversation is not known"))?;
         if let Some(named) = body.project.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
             let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
             if canon(Path::new(named)) != canon(&folder) {
-                return Err(refuse(StatusCode::BAD_REQUEST, format!("project is not the folder of this conversation: {}", folder.display())));
+                return Err(refuse(StatusCode::BAD_REQUEST, format!("project is not the folder of this conversation: {}", kagent_core::safety::shown(&folder.to_string_lossy(), false))));
             }
         }
         let adapter = self.adapter(tool).ok_or_else(|| refuse(StatusCode::BAD_REQUEST, format!("{} has no adapter in this build", tool.label())))?;

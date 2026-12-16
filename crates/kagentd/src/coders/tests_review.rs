@@ -271,3 +271,37 @@ fn a_fifo_in_the_tools_folder_is_never_waited_on() {
     let got = rx.recv_timeout(Duration::from_secs(3)).expect("the open returns at once");
     assert!(got.is_err(), "a FIFO is not a regular file");
 }
+
+#[tokio::test]
+async fn a_folder_the_card_did_not_know_is_not_run_without_asking_again() {
+    // The lookup before the card did not place it (here: no lookup at all), and it resolves to a folder outside the projects.
+    let (r, tool) = resume_rig().await;
+    project(&r, "app");
+    let elsewhere = folder(&r, "elsewhere");
+    conversation(&r, &elsewhere, ID_A, CLAUDE);
+    note_made(&r.dir.path().join("data"), ID_A, "child-old", "Fix the build");
+    let out = tool.call(call(ID_A, "claude-edit"), ctx(&r)).await.unwrap();
+    assert!(out.is_error && out.content.contains("ask again"), "{}", out.content);
+    assert!(!r.out("args").exists(), "nothing started");
+}
+
+#[tokio::test]
+async fn a_folder_with_a_hidden_character_stays_real_for_the_run_and_is_shown_escaped() {
+    let (r, tool) = resume_rig().await;
+    let root = r.dir.path().join("code");
+    let odd = root.join("app\u{200b}x");
+    std::fs::create_dir_all(odd.join(".git")).unwrap();
+    r.settings.write().unwrap().patch(json!({"desktop": {"projectRoots": [root.display().to_string()]}})).unwrap();
+    let odd = std::fs::canonicalize(odd).unwrap();
+    conversation(&r, &odd, ID_A, CLAUDE);
+    note_made(&r.dir.path().join("data"), ID_A, "child-old", "Fix the build");
+    let page = super::super::history::sessions_view(&r.coders, None, None, 10).await.to_string();
+    assert!(page.contains("appU+200Bx") && !page.contains('\u{200b}'), "the page shows it escaped: {page}");
+    tool.prime_with(&call(ID_A, "claude-edit"), &ctx(&r)).await;
+    assert!(tool.assess(&call(ID_A, "claude-edit")).summary.contains("appU+200Bx"));
+    let out = tool.call(call(ID_A, "claude-edit"), ctx(&r)).await.unwrap();
+    assert!(!out.is_error, "the real folder resolves: {}", out.content);
+    let child = serde_json::from_str::<serde_json::Value>(&out.content).unwrap()["agentId"].as_str().unwrap().to_string();
+    r.wait(&child, kagent_core::agent::children::ChildStatus::Done).await;
+    assert_eq!(std::fs::read_to_string(r.out("pwd")).unwrap().trim(), odd.display().to_string(), "the run works in the real folder");
+}

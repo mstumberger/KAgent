@@ -18,7 +18,7 @@ pub async fn recheck(coders: &Arc<Coders>, tool: CoderTool, resume: &Resume, fol
     let session = history.sessions.into_iter().find(|s| s.id == id).ok_or_else(|| format!("no conversation '{id}' of {} on this machine", tool.label()))?;
     match session.state {
         SessionState::InUse => return Err(IN_USE.into()),
-        SessionState::FolderGone => return Err(format!("its folder is gone: {}", session.folder.as_deref().unwrap_or("?"))),
+        SessionState::FolderGone => return Err(format!("its folder is gone: {}", kagent_core::safety::shown(session.folder.as_deref().unwrap_or("?"), false))),
         SessionState::Running | SessionState::Idle => {}
     }
     if let Some(why) = session.refusal.clone() {
@@ -26,7 +26,7 @@ pub async fn recheck(coders: &Arc<Coders>, tool: CoderTool, resume: &Resume, fol
     }
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     if session.folder.as_deref().is_none_or(|f| canon(Path::new(f)) != canon(folder)) {
-        return Err(format!("a resume works in the folder of its conversation: {}", session.folder.as_deref().unwrap_or("folder unknown")));
+        return Err(format!("a resume works in the folder of its conversation: {}", kagent_core::safety::shown(session.folder.as_deref().unwrap_or("folder unknown"), false)));
     }
     if let (Some(then), Some(now)) = (resume.stamp, session.stamp) {
         if then != now {

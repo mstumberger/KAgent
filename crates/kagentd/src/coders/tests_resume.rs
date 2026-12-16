@@ -122,6 +122,7 @@ async fn a_resume_is_refused_with_a_plain_reason_before_anything_starts() {
     assert!(out.is_error && !r.out("args").exists(), "the call refuses too, and nothing started: {}", out.content);
     // A conversation a run of KAgent uses now.
     claude_script(&r, "while [ ! -f $OUT/go ]; do sleep 0.05; done\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"x\"}'\n");
+    tool.prime_with(&call(ID_A, "claude-edit"), &ctx(&r)).await;
     let first = tool.call(call(ID_A, "claude-edit"), ctx(&r)).await.unwrap();
     let child = serde_json::from_str::<Value>(&first.content).unwrap()["agentId"].as_str().unwrap().to_string();
     assert!(pre(call(ID_A, "claude-edit")).await.starts_with("already running"));
