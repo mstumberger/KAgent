@@ -132,6 +132,7 @@ async fn broker_resolves_and_cancels() {
         preview: None, agent: None,
         root_action: false,
         voice_ok: false,
+        click_only: false,
     };
     let b2 = broker.clone();
     let waiter = tokio::spawn({

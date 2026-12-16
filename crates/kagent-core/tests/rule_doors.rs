@@ -210,3 +210,40 @@ async fn the_file_tools_do_not_read_a_ruled_projects_conversation_into_another()
     let (_, results) = turn_with(&r, None, Some(&["local::m"])).await;
     assert!(results[0].0.contains(QUERY), "{results:?}");
 }
+
+/// A rule's card is answered by a click only (routes.md section 12.12.2): in full mode a spoken yes, either voice, Telegram or a stored
+/// rule does not allow it; a no from any of them denies it.
+#[tokio::test]
+async fn a_rules_card_is_allowed_by_a_click_only_and_denied_from_anywhere() {
+    let r = rig(vec![calls("web_search", json!({"query": QUERY})), calls("web_search", json!({"query": QUERY})), says("done")]).await;
+    let mut events = r.events.resubscribe();
+    let broker = r.broker.clone();
+    let side = tokio::spawn(async move {
+        let mut seen = Vec::new();
+        for round in 0..2 {
+            let card = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    if let Ok(AgentEvent::ApprovalRequested(c)) = events.recv().await {
+                        break c;
+                    }
+                }
+            })
+            .await
+            .expect("a card");
+            for via in [ApprovalVia::Voice, ApprovalVia::Telegram, ApprovalVia::Rule, ApprovalVia::Timeout] {
+                for yes in [ApprovalDecision::AllowOnce, ApprovalDecision::AllowSession, ApprovalDecision::AllowAlways] {
+                    seen.push((format!("{via:?} {yes:?}"), broker.resolve(&card.request_id, yes, via)));
+                }
+            }
+            let deny_via = if round == 0 { ApprovalVia::Voice } else { ApprovalVia::Telegram };
+            assert!(broker.resolve(&card.request_id, ApprovalDecision::Deny { reason: None }, deny_via), "a no from {deny_via:?} denies");
+        }
+        seen
+    });
+    let (_, results) = turn(&r, Some(ACME)).await;
+    let seen = side.await.unwrap();
+    let allowed: Vec<_> = seen.iter().filter(|(_, ok)| *ok).map(|(w, _)| w.clone()).collect();
+    assert!(allowed.is_empty(), "allowed without a click: {allowed:?}");
+    assert!(ran(&r).is_empty(), "nothing ran");
+    assert!(results.iter().all(|(c, e)| *e && c.starts_with("not executed: ")), "{results:?}");
+}

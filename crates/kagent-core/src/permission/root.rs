@@ -56,9 +56,17 @@ pub fn unattended_session(origin: SessionOrigin) -> Option<&'static str> {
 }
 
 /// May `decision` answer the card `request` when it came `via`, `age` after the card appeared, with `root_cards` root cards
-/// waiting? A denial always may; allowing a root action needs the click, or the voice where the card says so.
+/// waiting? A denial always may; allowing a root action needs the click, or the voice where the card says so; allowing a card of a
+/// project's rule needs the click.
 pub(super) fn may_allow(request: &ApprovalRequest, decision: &ApprovalDecision, via: ApprovalVia, age: Duration, root_cards: usize) -> bool {
-    if !request.root_action || matches!(decision, ApprovalDecision::Deny { .. }) {
+    if matches!(decision, ApprovalDecision::Deny { .. }) {
+        return true;
+    }
+    // A card of a project's rule (routes.md section 12.12.2): only the click allows it.
+    if request.click_only && via != ApprovalVia::Click {
+        return false;
+    }
+    if !request.root_action {
         return true;
     }
     match via {
@@ -120,6 +128,7 @@ mod tests {
             agent: None,
             root_action: true,
             voice_ok,
+            click_only: false,
         }
     }
 
