@@ -139,7 +139,7 @@ fn compression_loops_forward_pointers_and_long_names_are_refused() {
     assert!(dnsparse::name(&long, 12).is_none(), "over 255 bytes on the wire");
     let mut root = vec![0u8; 12];
     root.push(0);
-    assert_eq!(dnsparse::name(&root, 12).map(|(n, next)| (n, next)), Some((".".into(), 13)));
+    assert_eq!(dnsparse::name(&root, 12), Some((".".into(), 13)));
 }
 
 #[test]

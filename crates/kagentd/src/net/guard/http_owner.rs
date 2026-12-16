@@ -152,11 +152,12 @@ async fn targets(State(n): State<Arc<Net>>, Path(id): Path<String>) -> Response 
     }
 }
 
-/// `minutes` of a body: absent or null is none; anything but a whole number is a 400.
-fn whole_minutes(body: &Value) -> Result<Option<i64>, Response> {
+/// `minutes` of a body: absent or null is none; anything but a whole number is the
+/// message of a 400.
+fn whole_minutes(body: &Value) -> Result<Option<i64>, &'static str> {
     match body.get("minutes") {
         None | Some(Value::Null) => Ok(None),
-        Some(m) => m.as_i64().map(Some).ok_or_else(|| fail(StatusCode::BAD_REQUEST, "bad_request", "minutes must be a whole number")),
+        Some(m) => m.as_i64().map(Some).ok_or("minutes must be a whole number"),
     }
 }
 
@@ -169,7 +170,7 @@ async fn lockdown_start(State(n): State<Arc<Net>>, body: Option<Json<Value>>) ->
     let body = body.map(|Json(b)| b).unwrap_or(Value::Null);
     let minutes = match whole_minutes(&body) {
         Ok(m) => m,
-        Err(r) => return r,
+        Err(e) => return fail(StatusCode::BAD_REQUEST, "bad_request", e),
     };
     if body.get("dryRun").and_then(Value::as_bool) == Some(true) {
         let _one = n.guard.block_lock.lock().await;
@@ -197,7 +198,7 @@ async fn lockdown_end(State(n): State<Arc<Net>>) -> Response {
 async fn dns_start(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
     let minutes = match whole_minutes(&body) {
         Ok(m) => m,
-        Err(r) => return r,
+        Err(e) => return fail(StatusCode::BAD_REQUEST, "bad_request", e),
     };
     let device = body.get("device").and_then(Value::as_str).unwrap_or("");
     let dry = body.get("dryRun").and_then(Value::as_bool) == Some(true);

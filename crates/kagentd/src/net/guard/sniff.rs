@@ -38,6 +38,17 @@ pub struct State {
     pub last_error: String,
 }
 
+/// What the receive loop of one session holds.
+struct Session {
+    sock: tokio::net::UdpSocket,
+    router: IpAddr,
+    dev: IpAddr,
+    secs: u64,
+    cancel: CancellationToken,
+    reason: Arc<Mutex<&'static str>>,
+    who: Who,
+}
+
 struct Running {
     cancel: CancellationToken,
     reason: Arc<Mutex<&'static str>>,
@@ -155,8 +166,9 @@ impl Net {
         actions::note(self, who, "network_dns_session", &format!("router sniffer: DNS of {dev} for {m} minutes"), json!({"kind": "router", "action": "dns-start", "device": dev.to_string(), "minutes": m}), true, "");
         let cancel = CancellationToken::new();
         let reason = Arc::new(Mutex::new("time"));
-        let (net, c, r, w) = (self.clone(), cancel.clone(), reason.clone(), who.clone());
-        let done = tokio::spawn(async move { net.dns_receive(sock, router, dev, secs, c, r, w).await });
+        let session = Session { sock, router, dev, secs, cancel: cancel.clone(), reason: reason.clone(), who: who.clone() };
+        let net = self.clone();
+        let done = tokio::spawn(async move { net.dns_receive(session).await });
         *slot = Some(Running { cancel, reason, done });
         Ok(json!({"ok": true, "device": dev.to_string(), "until": until, "text": format!("watching the DNS questions of {dev} for {m} minutes")}))
     }
@@ -177,8 +189,8 @@ impl Net {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn dns_receive(self: Arc<Self>, sock: tokio::net::UdpSocket, router: IpAddr, dev: IpAddr, secs: u64, cancel: CancellationToken, reason: Arc<Mutex<&'static str>>, who: Who) {
+    async fn dns_receive(self: Arc<Self>, s: Session) {
+        let Session { sock, router, dev, secs, cancel, reason, who } = s;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
         let mut buf = vec![0u8; 65_535];
         let mut batch: Vec<Row> = Vec::new();
