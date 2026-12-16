@@ -82,6 +82,9 @@ export interface McpOffer {
   type?: "stdio" | "http";
   command?: string;
   args?: string[];
+  /** Why an argument may hold a secret that is shown in full, and what a variable that changes loading holds. */
+  argWarnings?: string[];
+  loadEnv?: { name: string; value: string; warning: string }[];
   env?: string[];
   cwd?: string;
   off?: boolean;

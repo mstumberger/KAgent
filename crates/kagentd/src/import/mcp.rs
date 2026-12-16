@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::mcp_client::args;
 use crate::mcp_client::config::Kind;
 use crate::mcp_client::paste::{corrected_name, from_entry, Pasted};
 use crate::mcp_client::{remote, Mcp};
@@ -143,21 +144,6 @@ pub fn shown_url(raw: &str) -> String {
     format!("{}://{host}{port}{}{query}", url.scheme(), url.path())
 }
 
-/// An argument as it is shown: the value of a `--name=value` whose name says secret (key, token, secret, password, auth) is dropped; a
-/// `user:password@` part of an address is dropped too.
-pub fn shown_arg(arg: &str) -> String {
-    let t: String = arg.chars().take(200).collect();
-    let secret_name = |k: &str| {
-        let k = k.to_ascii_lowercase();
-        ["key", "token", "secret", "passw", "auth", "credential"].iter().any(|w| k.contains(w))
-    };
-    match t.split_once('=') {
-        Some((k, _)) if secret_name(k) => format!("{k}=..."),
-        _ if t.contains("://") && t.contains('@') => t.split("://").next().map(|scheme| format!("{scheme}://...")).unwrap_or_default(),
-        _ => t,
-    }
-}
-
 fn free_name(base: &str, taken: &dyn Fn(&str) -> bool) -> String {
     for n in 2..100 {
         let tail = format!("-{n}");
@@ -205,6 +191,9 @@ pub fn prepare(found: &Found, mcp: &Mcp, choice: &Choice) -> Result<Pasted, Stri
     };
     p.suggested = None;
     mcp.check_pasted(&mut p);
+    if let Some(why) = args::shown_args(&p.args).too_long.filter(|_| program) {
+        p.problems.push(why);
+    }
     if p.problems.iter().any(|m| m.contains("exists")) {
         p.suggested = Some(free_name(&p.name, &taken));
     }
@@ -215,12 +204,15 @@ pub fn prepare(found: &Found, mcp: &Mcp, choice: &Choice) -> Result<Pasted, Stri
 pub fn view(found: &Found, p: &Pasted) -> Value {
     let host_local = reqwest::Url::parse(&p.url).ok().and_then(|u| crate::web::guard::host_of(&u)).is_some_and(|h| remote::is_local_host(&h));
     let program = p.kind == Kind::Stdio;
+    let shown = args::shown_args(&p.args);
+    // A variable that changes what the program loads is shown with its value: it is not a secret, it is a command.
+    let load_env: Vec<Value> = p.env.iter().filter(|(k, _)| args::loads_code(k)).map(|(k, v)| json!({"name": k, "value": v.chars().take(500).collect::<String>(), "warning": format!("{k} changes what the program loads")})).collect();
     let source = if program { &p.env } else { &p.headers };
     let placeholders: Vec<Value> = p.placeholders.iter().map(|h| json!({"header": h, "vars": variables(source.get(h).map(String::as_str).unwrap_or(""))})).collect();
     json!({
         "key": found.key, "agent": found.agent, "where": found.place, "original": p.original, "name": p.name, "renamed": p.name != p.original,
         "suggestedName": p.suggested, "url": if program { String::new() } else { shown_url(&p.url) }, "headers": p.headers.keys().collect::<Vec<_>>(), "placeholders": placeholders,
-        "type": p.kind.word(), "command": p.command, "args": p.args.iter().map(|a| shown_arg(a)).collect::<Vec<_>>(), "env": p.env.keys().collect::<Vec<_>>(), "cwd": p.cwd, "off": p.off,
+        "type": p.kind.word(), "command": p.command, "args": shown.items, "argWarnings": shown.warnings, "env": p.env.keys().collect::<Vec<_>>(), "loadEnv": load_env, "cwd": p.cwd, "off": p.off,
         "local": p.local, "needsLocal": host_local, "ignored": p.ignored, "problems": p.problems,
         "ok": p.problems.is_empty() && p.placeholders.is_empty(),
     })
