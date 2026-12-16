@@ -7,6 +7,7 @@ import Select from "../../settings/Select";
 import { bytes } from "./format";
 import { read, type Conns, type Device } from "./api";
 import type { RouterState } from "./Cards";
+import type { Act } from "./actions";
 
 export const ROW_H = 30;
 const VIEW_H = 360;
@@ -21,7 +22,15 @@ export function windowOf(scrollTop: number, viewH: number, count: number): [numb
   return [first, Math.max(first, last)];
 }
 
-function Table({ data }: { data: Conns }) {
+/** An IPv4 address that is not of the home network or reserved: the only kind that is blocked (the daemon checks again). */
+export function isPublic(ip: string): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(ip);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168));
+}
+
+function Table({ data, devices, onAct }: { data: Conns; devices: Device[]; onAct: (a: Act) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<[number, number]>(() => windowOf(0, VIEW_H, data.rows.length));
   const frame = useRef(0);
@@ -47,6 +56,7 @@ function Table({ data }: { data: Conns }) {
         <span role="columnheader">State</span>
         <span role="columnheader">Bytes</span>
         <span role="columnheader" className="cn-sm">Program</span>
+        <span role="columnheader">Actions</span>
       </div>
       <div
         className="cn-scroll"
@@ -68,6 +78,10 @@ function Table({ data }: { data: Conns }) {
             <span role="cell">{c.state}</span>
             <span role="cell">{bytes(c.origBytes + c.replBytes)}</span>
             <span role="cell" className="cn-sm" title={c.process ? `pid ${c.process.pid}` : undefined}>{c.process ? c.process.name : ""}</span>
+            <span role="cell" className="net-actions">
+              {isPublic(c.dst) && <button data-act="block-1h" title={`Block ${c.dst} for 1 hour`} onClick={() => onAct({ kind: "block", target: c.dst, minutes: 60, who: c.name || undefined })}>Block 1 h</button>}
+              {!data.thisPc && devices.some((d) => d.ip === c.src) && <button data-act="quarantine-1h" title={`Quarantine ${c.src} for 1 hour`} onClick={() => { const d = devices.find((x) => x.ip === c.src); onAct({ kind: "quarantine", device: c.src, name: d ? d.name || d.hostname : "", minutes: 60 }); }}>Quarantine</button>}
+            </span>
           </div>
         ))}
         <div style={{ height: Math.max(0, data.rows.length - last) * ROW_H }} aria-hidden="true" />
@@ -76,7 +90,7 @@ function Table({ data }: { data: Conns }) {
   );
 }
 
-export default function Connections({ devices, state }: { devices: Device[]; state: RouterState }) {
+export default function Connections({ devices, state, onAct }: { devices: Device[]; state: RouterState; onAct: (a: Act) => void }) {
   const [device, setDevice] = useState("");
   const [auto, setAuto] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -144,7 +158,7 @@ export default function Connections({ devices, state }: { devices: Device[]; sta
             </p>
           )}
           {phase.data.unreadable > 0 && <p className="net-state warn">{phase.data.unreadable} entries of the table could not be read.</p>}
-          {phase.data.rows.length === 0 ? <p className="hint" data-state="none">No connection matches{device ? " this device" : ""}.</p> : <Table data={phase.data} />}
+          {phase.data.rows.length === 0 ? <p className="hint" data-state="none">No connection matches{device ? " this device" : ""}.</p> : <Table data={phase.data} devices={devices} onAct={onAct} />}
           <p className="hint net-foot">
             {phase.data.rows.length.toLocaleString()} rows read {new Date(phase.at).toLocaleTimeString()}.
             {phase.data.processNote ? ` ${phase.data.processNote}.` : ""}

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The Network view and Settings -> Network (network-guard.md section 14, ui-settings.md section 23; stage N4), in headless Chrome against a mock.
+"""The Network view and Settings -> Network (network-guard.md sections 14 and 21, ui-settings.md section 23; stages N4 and N6), in headless Chrome against a mock.
 
 The mock and the page driver are picker_web_lib.py; this suite adds the `/api/net` and `/api/netguard` routes (its `ROUTES` hook) and runs with the
 stand-in for the daemon (KAGENT_TEST_STUB=1), so no daemon, no router and no network are touched. Three states of the router (not set up, unreachable,
 reachable), plain text, a cut table, 5000 rows, refresh that stops, the router form and its old links. Dark and light at 1200x820 and 360x740;
-screenshots go to /tmp/kagent-v003-network-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ and the port variables:
+the owner's buttons, the confirm sheet, undo and the switch (N6) are in `actions`; screenshots go to /tmp/kagent-n6-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ and the port variables:
   KAGENT_TEST_STUB=1 KAGENT_TEST_PORT=18861 KAGENT_TEST_CDP=9361 python3 scripts/test-network-web.py"""
-import asyncio, json, os, sys, time
+import asyncio, json, os, sys, time, urllib.parse
 os.environ.setdefault("KAGENT_TEST_STUB", "1")
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
@@ -21,7 +21,9 @@ S = {}
 
 def fresh(**kw):
     S.clear()
-    S.update(configured=True, ok=True, error="", devices=[], alerts=[], rates=[], blocks=[], lists={"trusted": [], "neverBlock": [], "neverQuarantine": []}, conns=None, conn_error=None, saved=[], cfg=dict(CFG))
+    S.update(configured=True, ok=True, error="", devices=[], alerts=[], rates=[], blocks=[], lists={"trusted": [], "neverBlock": [], "neverQuarantine": []}, conns=None, conn_error=None, saved=[], cfg=dict(CFG),
+             refuse=None, unblock_first=None, targets={}, writes=[], rules={"block": True, "quarantine": False}, paused=None)
+    lib.STUB["settings"].setdefault("netguard", {})["blocking"] = {"enabled": False}
     S.update(kw)
 
 
@@ -39,6 +41,55 @@ def conns(n, cut=False):
     return {"rows": rows, "total": n + (1000 if cut else 0), "cut": cut, "max": 5000, "unreadable": 0, "thisPc": True, "processNote": "programs of other users are not visible without root"}
 
 
+def netguard_writes(method, path, body):
+    """The owner's routes of N6 (network-guard.md section 21.1) in the mock: a dry run, a block, a quarantine, an undo, the lists, a name, the pause."""
+    if not path.startswith("/api/netguard"):
+        return None
+    if path == "/api/netguard/setup" and method == "GET":
+        return 200, {"pc": "192.168.88.10", "lines": ["# From documentation, not verified on the router.", "/export file=before-kagent", "/ip firewall raw add chain=prerouting src-address-list=kagent-block action=drop comment=kagent:block-in"]}
+    if path.startswith("/api/netguard/alerts/") and path.endswith("/targets") and method == "GET":
+        return 200, S["targets"].get(path.split("/")[4], {"device": None, "remote": None, "deviceName": None, "rule": ""})
+    if path in ("/api/netguard/blocks", "/api/netguard/quarantine") and method == "POST":
+        if S["ok"] is False:
+            return 502, {"error": {"code": "router", "message": "could not read the router's own addresses (error sending request); nothing was sent"}}
+        if S["refuse"]:
+            return 400, {"error": {"code": "refused", "message": S["refuse"]}}
+        kind = "quarantine" if path.endswith("quarantine") else "block"
+        target = body.get("target") or body.get("device")
+        if body.get("dryRun"):
+            S["writes"].append(f"dry {kind} {target}")
+            return 200, {"ok": True, "target": target, "timeout": f"{body['minutes']}m", "until": NOW + body["minutes"] * 60, "comment": "kagent: x", "containment": S["rules"][kind]}
+        S["writes"].append(f"{kind} {target} {body['minutes']} {body.get('alertId')}")
+        S["blocks"].append({"id": f"n{len(S['blocks'])}", "state": "active", "kind": kind, "list": f"kagent-{kind}", "target": target, "reason": "kagent: from the Network view", "by": "click", "created": NOW, "expires": NOW + body["minutes"] * 60, "secondsLeft": body["minutes"] * 60})
+        return 200, {"ok": True, "blockId": S["blocks"][-1]["id"], "until": NOW + body["minutes"] * 60, "containment": S["rules"][kind]}
+    if path.startswith("/api/netguard/blocks/") and method == "DELETE":
+        bid = path.split("/")[4]
+        S["writes"].append(f"undo {bid}")
+        S["blocks"][:] = [b for b in S["blocks"] if b["id"] != bid]
+        return 200, {"ok": True, "removed": 1, "text": "removed 1 block entries"}
+    if path.startswith("/api/netguard/lists/") and method in ("POST", "DELETE"):
+        kind = path.split("/")[4]
+        value = body.get("value") if method == "POST" else urllib.parse.parse_qs(lib.QUERY["v"]).get("value", [""])[0]
+        if method == "POST" and S["unblock_first"]:
+            return 409, {"error": {"code": "unblock_first", "message": f"{S['unblock_first']} has an active block or quarantine: unblock it first, then change the list", "targets": [S["unblock_first"]]}}
+        key = {"trusted": "trusted", "never_block": "neverBlock", "never_quarantine": "neverQuarantine"}[kind]
+        S["writes"].append(f"list {method} {kind} {value}")
+        S["lists"][key] = [e for e in S["lists"][key] if e["value"] != value] + ([{"value": value, "note": body.get("note", "")}] if method == "POST" else [])
+        return 200, {"ok": True}
+    if path.startswith("/api/netguard/devices/") and path.endswith("/name") and method == "PUT":
+        mac = urllib.parse.unquote(path.split("/")[4])
+        S["writes"].append(f"name {mac} {body['name']}")
+        for d in S["devices"]:
+            if d["mac"] == mac:
+                d["name"] = body["name"]
+        return 200, {"ok": True, "name": body["name"]}
+    if path == "/api/netguard/pause" and method in ("POST", "DELETE"):
+        S["writes"].append(f"pause {body.get('minutes') if body else 0}")
+        S["paused"] = NOW + 3600 if method == "POST" else None
+        return 200, {"ok": True}
+    return None
+
+
 def route(method, path, body):
     q = lib.QUERY["v"]
     if path == "/api/net" and method == "GET":
@@ -54,11 +105,21 @@ def route(method, path, body):
         return 200, [] if not S["configured"] else [{"device": "192.168.88.5", "remote": "203.0.113.9", "port": 443, "proto": 6, "bytes": 5_000_000}]
     if path == "/api/alerts" and method == "GET":
         return 200, S["alerts"]
+    mine = netguard_writes(method, path, body)
+    if mine is not None:
+        return mine
+    if path.startswith("/api/alerts/") and path.endswith("/ack") and method == "POST":
+        aid = path.split("/")[3]
+        S["writes"].append(f"ack {aid}")
+        for a in S["alerts"]:
+            if a["id"] == aid:
+                a["status"] = "acked"
+        return 200, {}
     if path.startswith("/api/netguard") and method == "GET":
         lib.CALLS.append(f"GET {path}{'?' + q if q else ''}")
         if path == "/api/netguard":
-            return 200, {"blocking": {"enabled": False, "caps": {"entries": 200, "perMinute": 5, "perHour": 30}, "used": {"entries": 1, "lastMinute": 0, "lastHour": 1}}, "router": {"ok": S["ok"]},
-                         "containmentReady": True if S["ok"] else None, "pauseUntil": None, "counts": {"devices": len(S["devices"]), "names": 3, "openGuardAlerts": len(S["alerts"]), "openHighGuardAlerts": 1}}
+            return 200, {"containment": {**S["rules"]}, "blocking": {"enabled": bool(lib.STUB["settings"].get("netguard", {}).get("blocking", {}).get("enabled")), "caps": {"entries": 200, "perMinute": 5, "perHour": 30}, "used": {"entries": 1, "lastMinute": 0, "lastHour": 1}}, "router": {"ok": S["ok"]},
+                         "containmentReady": True if S["ok"] else None, "pauseUntil": S["paused"], "counts": {"devices": len(S["devices"]), "names": 3, "openGuardAlerts": len(S["alerts"]), "openHighGuardAlerts": 1}}
         if path == "/api/netguard/devices":
             return 200, S["devices"]
         if path == "/api/netguard/rates":
@@ -128,12 +189,12 @@ async def reachable(env, results, theme, w, h):
     t = f"{theme} {w}x{h} reachable"
     await open_net(env, theme, w, h, devices=DEVICES, alerts=ALERTS, rates=RATES, blocks=BLOCKS, lists=LISTS, conns=conns(5000, cut=True))
     await page.until("document.querySelectorAll('[data-card=interfaces] [role=row]').length === 3", "the interfaces")
-    results[f"{t}: every card is there in order"] = await page.js("[...document.querySelectorAll('.network [data-card]')].map(c => c.dataset.card).join() === 'status,threats,devices,connections,interfaces,blocks,lists,top'")
+    results[f"{t}: every card is there in order"] = await page.js("[...document.querySelectorAll('.network [data-card]')].map(c => c.dataset.card).join() === 'status,blocking,threats,devices,connections,interfaces,blocks,lists,top'")
     results[f"{t}: Status shows router, blocking, containment, caps, pause"] = await page.js("""(() => { const s = document.querySelector('[data-card=status]').innerText; return s.includes('reachable') && s.includes('RB5009') && s.includes('kill switch') && s.includes('ready') && s.includes('1 of 200') && s.includes('Pause'); })()""")
     results[f"{t}: Threats lists the network rules only, with their evidence"] = await page.js("""(() => { const c = document.querySelector('[data-card=threats]'); return c.querySelectorAll('li').length === 2 && c.innerText.includes('Big upload') && !c.innerText.includes('Not a network rule') && c.innerText.includes('203.0.113.9:3333'); })()""")
     results[f"{t}: a host name, an alert title and a block reason with markdown, HTML and a link are plain text"] = await page.js("""(() => { const ok = (card) => { const c = document.querySelector(`[data-card=${card}]`); return !c.querySelector('a, b, strong, em, img, code') && c.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)'); }; return ok('devices') && ok('threats') && ok('blocks') && !window.__xss; })()""")
     results[f"{t}: Interfaces show rates, a down interface and an unknown rate"] = await page.js("(() => { const c = document.querySelector('[data-card=interfaces]').innerText; return c.includes('12.5 Mbit/s') && c.includes('wlan1 (down)') && c.includes('n/a'); })()")
-    results[f"{t}: Blocks and Lists are listed with no button that changes them"] = await page.js("""(() => { const l = document.querySelector('[data-card=lists]'); return l.innerText.includes('192.168.88.2') && l.innerText.includes('empty') && document.querySelector('[data-card=blocks]').innerText.includes('203.0.113.9') && ['blocks','lists','devices','threats','interfaces'].every(c => !document.querySelector(`[data-card=${c}] button`)); })()""")
+    results[f"{t}: Blocks and Lists are listed, and opening the page changed nothing"] = await page.js("""(() => { const l = document.querySelector('[data-card=lists]'); return l.innerText.includes('192.168.88.2') && l.innerText.includes('empty') && document.querySelector('[data-card=blocks]').innerText.includes('203.0.113.9'); })()""") and not S["writes"]
     results[f"{t}: no connection is read until the button is pressed"] = not [c for c in calls() if "connections" in c]
     # --- the read of 5000 rows
     start = time.time()
@@ -230,16 +291,172 @@ async def settings(env, results, theme):
     results[f"{t}: the sidebar reaches Network, its address is /network"] = await page.js("location.pathname === '/network' && !![...document.querySelectorAll('.sb-nav-item')].find(b => b.textContent.includes('Network') && b.classList.contains('active'))")
 
 
+SETV = """(sel, v) => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; const i = document.querySelector(sel); set.call(i, v); i.dispatchEvent(new Event('input', {bubbles: true})); }"""
+
+
+async def click(page, sel):
+    await page.js(f"document.querySelector({json.dumps(sel)}).click()")
+    await asyncio.sleep(0.35)
+
+
+async def sheet(page, kind):
+    await page.until(f"!!document.querySelector('[data-sheet={kind}]')", f"the {kind} sheet")
+    await asyncio.sleep(0.3)
+
+
+def writes():
+    return [w for w in S["writes"] if not w.startswith("dry ")]
+
+
+async def actions(env, results, theme, w, h):
+    """The owner's buttons (network-guard.md section 21): each opens a sheet that says what, to whom, until when and how to undo; nothing is
+    written before the one confirm button; undo removes that entry; the switch asks; a refusal and an unreachable router are said."""
+    page = env.page
+    t = f"{theme} {w}x{h} actions"
+    targets = {"a1": {"device": "192.168.88.5", "remote": "203.0.113.9", "deviceName": EVIL, "rule": "guard-mining-port"}, "a2": {"device": None, "remote": None, "deviceName": None, "rule": "flow-upload"},
+               "a4": {"device": "192.168.88.6", "remote": "203.0.113.12", "deviceName": "laptop", "rule": "guard-pool-dns"}, "a5": {"device": "192.168.88.6", "remote": "203.0.113.9", "deviceName": "laptop", "rule": "guard-mining-port"}}
+    await open_net(env, theme, w, h, devices=DEVICES, alerts=[dict(a) for a in ALERTS] + [alert(4, "guard-pool-dns", "Pool traffic"), alert(5, "guard-mining-port", "Second miner")], rates=RATES, blocks=[dict(b, state="active", kind="block") for b in BLOCKS] + [
+        {"id": "e1", "state": "ended", "kind": "block", "list": "kagent-block", "target": "203.0.113.20", "reason": "kagent: old", "by": "click", "created": NOW - 7200, "expires": NOW - 10, "secondsLeft": 0, "ended": NOW - 60, "endReason": "gone"},
+        {"id": "*7", "state": "unknown", "kind": "block", "list": "kagent-block", "target": "203.0.113.77", "reason": "<b>by hand</b>", "by": "not made by KAgent", "created": 0, "expires": 0, "secondsLeft": 0}], lists=LISTS, targets=targets)
+    results[f"{t}: a threat has Block 1 hour, Block 1 day, Quarantine 1 hour, Trust and Ignore"] = await page.js("""(() => { const a = document.querySelector('[data-actions=a1]'); return [...a.querySelectorAll('button')].map(b => b.textContent).join('|') === 'Block 1 hour|Block 1 day|Quarantine 1 hour|Trust|Ignore'; })()""")
+    results[f"{t}: Blocks shows an ended row as 'ended: gone' and a hand-made entry as 'not made by KAgent', each with no Undo"] = await page.js("""(() => { const b = document.querySelector('[data-card=blocks]'); const e = b.querySelector('[data-state=ended]'); const u = b.querySelector('[data-state=unknown]'); return !!e && e.innerText.includes('ended: gone') && !e.querySelector('button') && !!u && u.innerText.includes('not made by KAgent') && u.innerText.includes('<b>by hand</b>') && !u.querySelector('button, b') && b.querySelectorAll('[data-act=undo]').length === 1; })()""")
+    results[f"{t}: opening the page wrote nothing"] = not S["writes"]
+    await page.js("document.querySelector('[data-card=threats]').scrollIntoView()")
+    await page.shot(f"threats-{theme}-{w}")
+    await page.js("document.querySelector('[data-card=devices]').scrollIntoView()")
+    await page.shot(f"devices-{theme}-{w}")
+    await page.js("document.querySelector('[data-card=blocks]').scrollIntoView()")
+    await page.shot(f"blocks-before-{theme}-{w}")
+    await page.js("window.scrollTo(0, 0); document.querySelector('.network').parentElement.scrollTop = 0")
+    # --- Block 1 hour from the alert: the sheet, cancel, then confirm
+    await click(page, "[data-actions=a1] [data-act=block-1h]")
+    await sheet(page, "block")
+    body = await page.js("document.querySelector('[data-sheet=block]').innerText")
+    results[f"{t}: the sheet says what happens, to whom, until when and how to undo, in words"] = all(x in body for x in ("What happens", "drop all traffic to and from 203.0.113.9", "To whom", "Until when", "ends it by itself", "How to undo", "Undo"))
+    results[f"{t}: the hostile host name is text in the sheet"] = await page.js("""(() => { const s = document.querySelector('[data-sheet=block]'); return s.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)') && !s.querySelector('a, b, strong, em, img, code') && !window.__xss; })()""")
+    results[f"{t}: the daemon's checks ran first (a dry run) and nothing was written"] = "dry block 203.0.113.9" in S["writes"] and not writes()
+    await page.shot(f"sheet-block-{theme}-{w}")
+    results[f"{t}: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: Cancel writes nothing and closes the sheet"] = not writes() and await page.js("!document.querySelector('.ui-dialog')")
+    await click(page, "[data-actions=a1] [data-act=block-1h]")
+    await sheet(page, "block")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-state=done]')", "the done line")
+    results[f"{t}: Confirm sends exactly one block of 60 minutes with the alert, and the alert is acknowledged"] = writes() == ["block 203.0.113.9 60 a1", "ack a1"]
+    await page.until("document.querySelectorAll('[data-card=blocks] [data-act=undo]').length === 2", "the new block")
+    results[f"{t}: the new block is on the Blocks card with Undo"] = await page.js("document.querySelector('[data-card=blocks]').innerText.includes('203.0.113.9')")
+    await page.js("document.querySelector('[data-card=blocks]').scrollIntoView()")
+    await page.shot(f"blocks-{theme}-{w}")
+    # --- undo removes exactly that entry
+    await page.js("[...document.querySelectorAll('[data-card=blocks] [data-block=\"203.0.113.9\"]')].find(r => r.innerText.includes('from the Network view')).querySelector('[data-act=undo]').click()")
+    await asyncio.sleep(0.35)
+    await page.until("document.querySelectorAll('[data-card=blocks] [data-act=undo]').length === 1", "the undo")
+    results[f"{t}: Undo sends one delete for that block and the other block stays"] = len([x for x in writes() if x.startswith("undo n")]) == 1 and await page.js("document.querySelector('[data-card=blocks]').innerText.includes('203.0.113.9')")
+    # --- a refusal is shown before the confirm and the confirm is disabled
+    n = len(writes())
+    S["refuse"] = "203.0.113.9 is or holds 203.0.113.53, a DNS server of the router: it is never blocked"
+    await click(page, "[data-actions=a4] [data-act=block-1d]")
+    await sheet(page, "block")
+    await page.until("!!document.querySelector('[data-state=refused]')", "the refusal")
+    results[f"{t}: a refusal shows the daemon's reason, disables Confirm and writes nothing"] = await page.js("document.querySelector('[data-state=refused]').innerText.includes('never blocked') && document.querySelector('[data-act=confirm]').disabled") and len(writes()) == n
+    await page.shot(f"sheet-refused-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    S["refuse"] = None
+    # --- an unreachable router is said, and nothing is done
+    S["ok"] = False
+    await click(page, "[data-actions=a4] [data-act=block-1h]")
+    await sheet(page, "block")
+    await page.until("!!document.querySelector('[data-state=refused]')", "the unreachable answer")
+    results[f"{t}: an unreachable router is said on the sheet, Confirm is disabled, nothing is recorded as done"] = await page.js("document.querySelector('[data-state=refused]').innerText.includes('could not read the router') && document.querySelector('[data-act=confirm]').disabled") and len(writes()) == n
+    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    S["ok"] = True
+    # --- a threat without an address says so
+    await click(page, "[data-actions=a2] [data-act=block-1h]")
+    results[f"{t}: an alert that names no address says so, with no sheet"] = await page.js("!!document.querySelector('[data-actions=a2] [data-state=no-target]') && !document.querySelector('.ui-dialog')")
+    # --- quarantine from a device row
+    await click(page, "[data-device='192.168.88.6'] [data-act=quarantine-1h]")
+    await sheet(page, "quarantine")
+    q = await page.js("document.querySelector('[data-sheet=quarantine]').innerText")
+    results[f"{t}: the quarantine sheet names the device and what it can still reach"] = "laptop (192.168.88.6)" in q and "still reach the router" in q and "Release" in q
+    await page.shot(f"sheet-quarantine-{theme}-{w}")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-state=done]') && document.querySelector('[data-state=done]').innerText.includes('Quarantined')", "the quarantine")
+    results[f"{t}: Confirm quarantines that device for 60 minutes"] = writes()[-1] == "quarantine 192.168.88.6 60 None"
+    results[f"{t}: a quarantine shows Release on the Blocks card"] = await page.js("document.querySelector('[data-card=blocks] [data-block=\"192.168.88.6\"] [data-act=undo]').textContent === 'Release'")
+    # --- trust asks, and a conflict is said
+    S["unblock_first"] = "203.0.113.9"
+    await click(page, "[data-actions=a5] [data-act=trust]")
+    await sheet(page, "trust")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-state=failed]')", "the conflict")
+    results[f"{t}: Trust on an address with an active block asks to unblock first"] = await page.js("document.querySelector('[data-state=failed]').innerText.includes('unblock it first')") and not [x for x in writes() if x.startswith("list")]
+    await page.js("[...document.querySelectorAll('.ui-dialog button')].find(b => b.textContent === 'Cancel').click()")
+    S["unblock_first"] = None
+    # --- ignore is one click and changes nothing on the router
+    before = len(writes())
+    await click(page, "[data-actions=a2] [data-act=ignore]")
+    await asyncio.sleep(0.5)
+    results[f"{t}: Ignore acknowledges the alert and writes nothing to the router"] = writes()[before:] == ["ack a2"]
+    # --- the lists
+    await page.js(f"({SETV})('[data-list=Trusted] input', '203.0.113.50')")
+    await page.js("document.querySelector('[data-list=Trusted] button[type=submit]').click()")
+    await sheet(page, "listAdd")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-state=done]') && document.querySelector('[data-state=done]').innerText.includes('203.0.113.50')", "the list add")
+    results[f"{t}: a list value is added after its sheet, and removed after its sheet"] = "list POST trusted 203.0.113.50" in S["writes"]
+    await click(page, "[data-list=Trusted] [aria-label='Remove 203.0.113.50']")
+    await sheet(page, "listRemove")
+    await click(page, "[data-act=confirm]")
+    await page.until("document.querySelector('[data-state=done]').innerText.includes('removed')", "the list remove")
+    results[f"{t}: the removal was sent"] = "list DELETE trusted 203.0.113.50" in S["writes"]
+    # --- a device name
+    await click(page, "[data-device='192.168.88.7'] [data-act=name]")
+    await page.js(f"({SETV})('[data-device=\"192.168.88.7\"] input', 'kitchen tv')")
+    await click(page, "[data-device='192.168.88.7'] [data-act=name-save]")
+    await page.until("document.querySelector('[data-device=\"192.168.88.7\"]').innerText.includes('kitchen tv')", "the name")
+    results[f"{t}: naming a device sends the name for its MAC and shows it"] = "name AA:BB:CC:00:00:07 kitchen tv" in S["writes"]
+    # --- the switch
+    results[f"{t}: Blocking says it is off, what the rules on the router are, and the caps"] = await page.js("""(() => { const c = document.querySelector('[data-card=blocking]').innerText; return c.includes('off') && c.includes('Block rule on the router') && c.includes('found') && c.includes('missing: a quarantine would cut nothing') && c.includes('200 at a time'); })()""")
+    await click(page, "[data-card=blocking] [data-act=switch]")
+    await sheet(page, "switch")
+    sw = await page.js("document.querySelector('[data-sheet=switch]').innerText")
+    results[f"{t}: the switch sheet says what it does, the caps, and that KAgent never pastes the lines"] = all(x in sw for x in ("kagent-block", "Caps: 200 entries", "never blocks by itself", "KAgent never pastes them", "Switch it off here"))
+    await page.shot(f"sheet-switch-{theme}-{w}")
+    await click(page, "[data-act=confirm]")
+    await page.until("document.querySelector('[data-card=blocking]').innerText.includes('Switch') && document.querySelector('[data-card=blocking] [data-act=switch]').textContent === 'Switch blocking off'", "the switch on")
+    results[f"{t}: confirming turns blocking on through the settings, and the button becomes 'Switch blocking off'"] = lib.STUB["settings"]["netguard"]["blocking"]["enabled"] is True
+    await click(page, "[data-card=blocking] [data-act=show-setup]")
+    await page.until("!!document.querySelector('[data-state=setup]')", "the setup lines")
+    results[f"{t}: the setup lines are shown for the owner to paste, with the sentence that KAgent never pastes them"] = await page.js("(() => { const s = document.querySelector('[data-state=setup]'); return s.innerText.includes('/export file=before-kagent') && s.innerText.includes('KAgent never pastes them'); })()")
+    await click(page, "[data-card=blocking] [data-act=pause]")
+    await page.until("!!document.querySelector('[data-card=blocking] [data-act=resume]')", "the pause")
+    results[f"{t}: Pause detection sends the pause and offers Resume"] = "pause 60" in S["writes"]
+    await page.js("document.querySelector('[data-card=blocking]').scrollIntoView()")
+    await page.shot(f"blocking-{theme}-{w}")
+    results[f"{t}: no horizontal overflow after the actions"] = await no_overflow(page)
+    # --- a live connection has Block 1 h for a public far end
+    await open_net(env, theme, w, h, devices=DEVICES, alerts=[], conns=conns(5))
+    await page.js("document.querySelector('[data-card=connections] .primary').click()")
+    await page.until("document.querySelectorAll('.cn-scroll .cn-row').length > 0", "rows")
+    await click(page, ".cn-scroll .cn-row [data-act=block-1h]")
+    await sheet(page, "block")
+    results[f"{t}: a live connection to a public address has Block 1 h and opens the same sheet"] = await page.js("document.querySelector('[data-sheet=block]').innerText.includes('203.0.113.0')")
+
+
 async def main():
     results = {}
-    async with Env("kagent-network", "/tmp/kagent-v003-network-shots") as env:
+    async with Env("kagent-network", "/tmp/kagent-n6-shots") as env:
         for theme in ("dark", "light"):
             await states(env, results, theme)
             await reachable(env, results, theme, 1200, 820)
             await reachable(env, results, theme, 360, 740)
+            await actions(env, results, theme, 1200, 820)
+            await actions(env, results, theme, 360, 740)
             await refresh_and_errors(env, results, theme)
             await settings(env, results, theme)
-        errors = [e for e in env.page.errors if "502" not in e]
+        errors = [e for e in env.page.errors if "502" not in e and not ("/api/netguard/" in e and ("400 (Bad" in e or "409" in e))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:6])
