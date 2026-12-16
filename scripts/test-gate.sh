@@ -110,6 +110,13 @@ d=$(mk window)
 out=$(cd "$d" && env -u KAGENT_GATE_CMD_WINDOW PATH="$work/pk:$PATH" bash scripts/gate.sh --only window 2>&1); rc=$?
 check "the window step is left out, with the reason, when the headers are missing" "$([ $rc = 0 ] && has "$out" '[gate] window' && has "$out" 'left out' && has "$out" 'development headers of gtk+-3.0 are missing' && has "$out" 'PASSED; left out: window (' && echo 0 || echo 1)" "$out"
 
+# 8c. Exit code 3 of the window step is "left out" only when the step wrote its reason: a stand-in or a tool that exits 3 for another reason fails.
+d=$(mk window3)
+out=$(cd "$d" && KAGENT_GATE_CMD_WINDOW='exit 3' bash scripts/gate.sh --only window 2>&1); rc=$?
+check "an exit code 3 of the window step without its own reason is a failure" "$([ $rc = 1 ] && has "$out" 'FAIL' && ! has "$out" 'left out' && echo 0 || echo 1)" "$out"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_WINDOW PATH="$work/pk:$PATH" bash scripts/gate.sh --only window 2>&1); rc=$?
+check "the same step, run for real without the headers, is still left out with its reason" "$([ $rc = 0 ] && has "$out" 'PASSED; left out: window (the development headers' && echo 0 || echo 1)" "$out"
+
 # 9. The wrapper: exit status 75 is tried again; the wrapped command runs.
 cat >"$work/wrap.sh" <<EOF
 #!/bin/bash

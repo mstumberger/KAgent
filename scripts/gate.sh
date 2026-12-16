@@ -215,7 +215,7 @@ for step in "${STEPS[@]}"; do
   if [ "$FAST" = 1 ] && [ "$step" = release ]; then fmt_line "$step" "left out" 0 "--fast"; LEFT+=("release (--fast)"); continue; fi
   if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
-  t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"
+  t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"; rm -f "$WORK/left.reason"
   if [ "$step" != format ] && [ -z "${!var:-}" ] && tool=$(missing_tool "$step"); then
     printf 'cannot run here: %s was not found. Install it, or leave this step out by name: scripts/gate.sh --without %s\n' "$tool" "$step" >"$log"; rc=1
   elif [ -n "${!var:-}" ] && [ "$step" != clippy ]; then
@@ -225,8 +225,10 @@ for step in "${STEPS[@]}"; do
     "step_${step//-/_}" >"$log" 2>&1; rc=$?
   fi
   secs=$((SECONDS - t0))
+  # "Left out" needs the reason of this very run of the step: another command that happens to exit 3 (a stand-in, a failing tool) is a failure.
+  reason=""; [ "$step" = window ] && reason=$(cat "$WORK/left.reason" 2>/dev/null)
   if [ "$step" = format ] && [ $rc = 3 ]; then fmt_line "$step" "left out" "$secs" "no rustfmt configuration keeps the style"; LEFT+=("format (no rustfmt configuration keeps this repository's style)"); continue; fi
-  if [ "$step" = window ] && [ $rc = 3 ]; then why=$(cat "$WORK/left.reason" 2>/dev/null); fmt_line "$step" "left out" "$secs" "$why"; LEFT+=("window ($why)"); continue; fi
+  if [ "$step" = window ] && [ $rc = 3 ] && [ -n "$reason" ]; then why=$reason; fmt_line "$step" "left out" "$secs" "$why"; LEFT+=("window ($why)"); continue; fi
   if [ $rc = 0 ]; then fmt_line "$step" ok "$secs" "$COUNTS"; else
     fmt_line "$step" FAIL "$secs" "${COUNTS:-see below}"
     if [ -z "$FAILED" ]; then FAILED=$step; cat "$log"; elif [ "$step" = sweep ]; then cat "$log"; fi
