@@ -26,3 +26,8 @@ steps:
   - id: wrap
     role: orchestrator
     do: summary
+# The repository's own gate (scripts/gate.sh, factory.md section 9), run after each round of each task; no script, no gate.
+checks:
+  - name: gate
+    argv: [scripts/gate.sh, --fast]
+    timeout: 3600

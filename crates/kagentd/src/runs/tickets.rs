@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kagent_core::protocol::AgentEvent;
+use kagent_core::workflow::checks::gate;
 use kagent_core::workflow::{Engine, Run, RunState, TaskState};
 use tokio::sync::broadcast;
 
@@ -111,9 +112,20 @@ impl TicketSync {
             }
         };
         // The build of a ticket the owner said go to ends in review, not done: he reads the diff and merges (factory.md section 5.6).
-        let desk_build = crate::tickets::desk::go::is_build(&run);
+        let desk_build = crate::tickets::desk::go::is_build(run);
         if desk_build && run.state == RunState::Done {
-            self.follow(&run_key, run.state.word(), State::InReview, Some("The build is done: read the diff and merge it yourself.".into()), false);
+            // ... and only when the gate passed, or the project has none (factory.md section 9.5): a gate that did not pass keeps it out.
+            let verdict = gate::verdict(run);
+            if let gate::Verdict::Failed(why) = &verdict {
+                let lines = gate::lines_of_run(run);
+                let note = cut(&format!("The build is done, but {}: it is not in review. {}", gate::words(&verdict), if lines.is_empty() { why.clone() } else { lines.join("\n") }), 2000);
+                self.follow(&run_key, run.state.word(), State::Backlog, Some(note), false);
+            } else {
+                self.follow(&run_key, run.state.word(), State::InReview, Some(format!("The build is done: read the diff and merge it yourself. Gate: {}.", gate::words(&verdict).trim_start_matches("the gate "))), false);
+            }
+        } else if desk_build && run.state == RunState::AwaitingChecks {
+            // The run waits for the owner to approve the gate's command: nothing has passed yet, so it is not in review.
+            self.follow(&run_key, run.state.word(), State::InProgress, Some("The build waits for you to approve its check commands (the gate) on the run page.".into()), false);
         } else {
             self.follow(&run_key, run.state.word(), run_state(run.state), matches!(run.state, RunState::Failed | RunState::Stopped).then(|| format!("the run {} {}{}", run.id, run.state.word(), if run.reason.is_empty() { String::new() } else { format!(": {}", run.reason) })), run.state == RunState::Stopped);
         }

@@ -34,7 +34,7 @@ export interface Finding {
   why: string;
 }
 
-export type CheckOutcome = "passed" | "failed" | "timed_out" | "signalled" | "cancelled" | "refused" | "not_approved" | "no_sandbox" | "error";
+export type CheckOutcome = "passed" | "failed" | "timed_out" | "signalled" | "cancelled" | "refused" | "not_approved" | "no_sandbox" | "no_gate" | "error";
 
 /** The sandbox terms a check runs under (workflows.md section 23.5): for `unsandboxed` only the mode. */
 export interface CheckTerms {
@@ -68,6 +68,8 @@ export interface CheckResult {
   truncated: boolean;
   scriptsChanged: string[];
   reason: string;
+  /** The gate's own line per step (workflows.md section 16.9); empty for every other check. */
+  lines?: string[];
   sandbox?: SandboxFacts | null;
 }
 
