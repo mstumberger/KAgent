@@ -94,6 +94,8 @@ struct Inner {
     cards: HashMap<String, Card>,
     /// The next update Telegram may send: the last one's id plus one.
     offset: Option<i64>,
+    /// The messages the bot pinned, kept over a restart.
+    pins: pinned::Pins,
 }
 
 /// What the daemon wires into the bot after it is made: the audit log, the events (toasts), the redactor.
@@ -119,13 +121,14 @@ impl Bot {
     pub fn new(api: Arc<dyn TelegramApi>, agent: Arc<dyn BotAgent>, clock: Arc<dyn Clock>, config_dir: impl Into<PathBuf>) -> Arc<Self> {
         let config_dir = config_dir.into();
         let strangers = Strangers::load(&config_dir);
+        let pins = pinned::Pins::load(&config_dir);
         Arc::new(Self {
             api: RwLock::new(api),
             wiring: RwLock::new(Wiring::default()),
             agent,
             clock,
             config_dir,
-            inner: Mutex::new(Inner { turns: RateLimiter::new(TURNS_PER_MINUTE, Duration::from_secs(60)), strangers: Some(strangers), ..Default::default() }),
+            inner: Mutex::new(Inner { turns: RateLimiter::new(TURNS_PER_MINUTE, Duration::from_secs(60)), strangers: Some(strangers), pins, ..Default::default() }),
             markets: OnceLock::new(),
         })
     }
@@ -298,6 +301,9 @@ mod menu;
 mod hear;
 mod owner;
 mod pairing;
+mod pinned;
+#[cfg(test)]
+mod pinned_tests;
 mod press;
 mod run_press;
 mod runs;

@@ -92,6 +92,7 @@ impl Bots {
                 continue;
             }
             self.bot.publish_commands().await;
+            self.bot.sweep_pins().await;
             let (api, offset) = (self.bot.api(), self.bot.offset());
             let polled = tokio::select! {
                 result = api.get_updates(offset, POLL_SEC) => Some(result),

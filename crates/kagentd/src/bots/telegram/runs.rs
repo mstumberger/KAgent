@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use kagent_core::workflow::model::QuestionState;
 use kagent_core::workflow::{RunState, TaskState};
 
-use super::Bot;
+use super::{pinned, Bot};
 use crate::bots::buttons::{Action, CARD_TTL};
 use crate::bots::runs_api::RunView;
 use crate::bots::runs_tg::{self, RunAction, EDIT_GAP};
@@ -55,8 +55,6 @@ pub(super) struct RunChat {
     /// The needs that were told, whatever became of them.
     pub told: HashSet<String>,
     pub open: HashMap<String, Open>,
-    /// The message of this run that the bot pinned, and so the only one it unpins (bots.md section 12).
-    pinned: Option<i64>,
     busy: bool,
     dirty: bool,
     last_edit: Option<Instant>,
@@ -219,20 +217,43 @@ impl Bot {
             return;
         }
         match self.api().pin_chat_message(chat, message).await {
-            Ok(_) => {
-                if let Some(entry) = self.inner.lock().unwrap().runs.get_mut(id) {
-                    entry.pinned = Some(message);
-                }
-            }
+            // Written down at once: the bot's own pin, the only kind it unpins, even after a restart.
+            Ok(_) => self.inner.lock().unwrap().pins.add(id, chat, message),
             Err(e) => tracing::warn!("telegram: the live message of a run was not pinned: {e}"),
         }
     }
 
-    /// The pin the bot made for this run is removed: that message only, never the newest pin and never all of them.
+    /// The pins the bot made for this run are removed: those messages only, by id, never the newest pin and never all of them.
     pub(super) async fn unpin_live(&self, chat: i64, id: &str) {
-        let Some(message) = self.inner.lock().unwrap().runs.get_mut(id).and_then(|e| e.pinned.take()) else { return };
-        if let Err(e) = self.api().unpin_chat_message(chat, message).await {
-            tracing::warn!("telegram: the live message of a run was not unpinned: {e}");
+        let pins = self.inner.lock().unwrap().pins.of(id);
+        for pin in pins {
+            self.unpin_one(chat, &pin).await;
+        }
+    }
+
+    /// One pin of the bot's own: forgotten when it is gone, kept for another try when Telegram refuses (`pinned::MAX_TRIES` in all).
+    async fn unpin_one(&self, chat: i64, pin: &pinned::Pin) {
+        // A pin in another chat than the paired one is not reachable (the send layer has no other chat): it is only forgotten.
+        if pin.chat != chat {
+            return self.inner.lock().unwrap().pins.done(pin);
+        }
+        match self.api().unpin_chat_message(chat, pin.message).await {
+            Ok(_) => self.inner.lock().unwrap().pins.done(pin),
+            Err(e) => {
+                let gave_up = self.inner.lock().unwrap().pins.failed(pin);
+                tracing::warn!("telegram: the live message of a run was not unpinned{}: {e}", if gave_up { ", given up" } else { " (tried again later)" });
+            }
+        }
+    }
+
+    /// Every pin of the bot whose run is over or gone is taken away: after a restart, and the retry of an unpin that failed.
+    pub async fn sweep_pins(&self) {
+        let Some(chat) = self.paired().map(|p| p.chat_id) else { return };
+        let pins = self.inner.lock().unwrap().pins.all();
+        for pin in pins {
+            if self.agent.run(&pin.run).is_none_or(|v| v.state.is_final()) {
+                self.unpin_one(chat, &pin).await;
+            }
         }
     }
 

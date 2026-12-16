@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -58,6 +58,9 @@ pub struct FakeApi {
     pub pins: Mutex<Vec<(i64, i64, bool)>>,
     /// Pinning is refused as Telegram refuses it without the right.
     pub refuse_pin: AtomicBool,
+    /// The next this many unpins are refused (a network error, a limit); how many unpins were asked in all.
+    pub fail_unpins: AtomicU32,
+    pub unpin_calls: AtomicU32,
     /// The voice notes the bot sent: (chat, the size of the file, its type).
     pub voices: Mutex<Vec<(i64, usize, String)>>,
     /// The files the owner sent from the page: (chat, field, name, type, the size of the file).
@@ -193,6 +196,10 @@ impl TelegramApi for FakeApi {
     }
 
     async fn unpin_chat_message(&self, chat_id: i64, message_id: i64) -> Result<bool, ApiError> {
+        self.unpin_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_unpins.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+            return Err(ApiError::Api { status: 429, description: "Too Many Requests: retry later".into() });
+        }
         self.pins.lock().unwrap().push((chat_id, message_id, false));
         Ok(true)
     }
