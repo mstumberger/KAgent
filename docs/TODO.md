@@ -447,8 +447,16 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   the log and the journal; a failing socket cannot spin a core. Not verified: the real router (the REST shape of `/tool/sniffer`, its
   policies, its CPU cost, that FastTrack comes back after the stop, TZSP as the router sends it, whether the sniffer has a time limit of
   its own: if KAgent dies and does not come back it runs until KAgent starts again).
-- [ ] N10 Capture on this PC through the root helper (`priv-ops.md` section 9); class I of the allow list in code.
-- [ ] N11 The incident skill, scenarios, docs.
+- [x] N10 Capture on this PC through the root helper (`priv-ops.md` section 9); class I of the allow list in code.
+  Built: the helper's `net_capture` (1 to 30 s, DNS names or connections, metadata only, at most 5000 records, never promiscuous, only
+  this PC's own frames, root dropped once the socket is open, ends by itself); the tool `net_capture` (asks every time, a click only by
+  voice, refused from Telegram, outside agents, workflows, tasks and subagents, fenced); an old helper's sentence with the reinstall
+  lines; the Capture card on the Network page; class I (`tcpdump`, `nft`, `iptables*` and the rest) refused by the allow list.
+  Not verified: nothing ran as root: the socket, the drop to `nobody`, the frames a real kernel gives, the card with the real helper
+  and pkexec. The owner reinstalls the helper first.
+- [x] N11 The incident skill, scenarios, docs.
+  Built: the bundled skill `network-incident` (look first, contain only with the owner's yes, the lockdown his own button, check it comes
+  back, keep the evidence, say what is not known); the owner's scenarios in `scenarios.md`. Not verified: the skill with a real model.
 - [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
 - [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
 
