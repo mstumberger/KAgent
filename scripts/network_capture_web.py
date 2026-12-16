@@ -30,7 +30,9 @@ def answer(body):
         recs = [{"name": "www.example.com", "qtype": 1, "type": "A", "server": "192.168.88.1", "count": 7},
                 {"name": EVIL, "qtype": 16, "type": "TXT", "server": "192.168.88.1", "count": 1},
                 {"name": "a-very-long-label-of-sixty-three-characters-to-see-the-cut-works.subdomain.example.org", "qtype": 28, "type": "AAAA", "server": "2001:db8:ffff:ffff:ffff:ffff:ffff:53", "count": 2}]
-    return {"kind": body.get("kind"), "iface": body.get("iface"), "seconds": body.get("seconds"), "frames": 812, "skipped": 5, "dropped": 0, "unreadable": 0, "records": recs}
+    return {"kind": body.get("kind"), "iface": body.get("iface"), "seconds": body.get("seconds"), "frames": 812, "skipped": 5, "dropped": 0, "unreadable": 0,
+            # This PC forwards (Docker) in the connections answer, not in the DNS one.
+            "forwards": body.get("kind") == "conns", "records": recs}
 
 
 def route(method, path, body):
@@ -72,7 +74,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     await page.until("!!document.querySelector('[data-sheet=capture]')", "the capture sheet")
     sheet = await page.js("document.querySelector('[data-sheet=capture]').innerText")
     results[f"{t} capture: the sheet says what, how long, that the root helper drops root, nothing of the content, nothing saved, what is not seen"] = all(x in sheet for x in (
-        "DNS names this PC asks for", "wlp3s0", "10 seconds, then it ends by itself", "root helper", "drops root", "KAgent itself never captures", "Never an answer", "Nothing.", "DNS over HTTPS", "Other devices"))
+        "DNS names this PC asks for", "this PC's own traffic and what it forwards", "wlp3s0", "10 seconds, then it ends by itself", "root helper", "drops root", "KAgent itself never captures", "Never an answer", "Nothing.", "DNS over HTTPS", "Other devices"))
     results[f"{t} capture: nothing is sent before the confirm"] = C["posts"] == []
     results[f"{t} capture: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"capture-sheet-{theme}-{w}")
@@ -81,6 +83,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     results[f"{t} capture: the confirm sent exactly one request with the interface, the seconds and the kind"] = C["posts"] == [{"iface": "wlp3s0", "seconds": 10, "kind": "dns"}]
     results[f"{t} capture: the names are plain text (no markup, no link, no script)"] = await page.js("""(() => { const c = document.querySelector('[data-card=capture]'); return c.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)') && !c.querySelector('a, b, strong, img') && !window.__xss && c.innerText.includes('www.example.com'); })()""")
     results[f"{t} capture: the head line counts names, frames and frames of other hosts"] = await page.js("document.querySelector('[data-state=capture-result]').innerText.includes('3 names from 812 frames on wlp3s0 in 10 s') && document.querySelector('[data-state=capture-result]').innerText.includes('5 frames of other hosts')")
+    results[f"{t} capture: a PC that forwards nothing says so"] = await page.js("(() => { const f = document.querySelector('[data-state=forwards]'); return !!f && f.dataset.forwards === 'false' && f.innerText.includes('forwards nothing'); })()")
     results[f"{t} capture: no horizontal overflow with a DNS answer"] = await no_overflow(page)
     await show(page)
     await page.shot(f"capture-dns-{theme}-{w}")
@@ -99,6 +102,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     await page.until("!!document.querySelector('[data-card=capture] [data-state=capture-result]')", "the capture's answer")
     results[f"{t} capture: connections were asked for on eth0 for 30 s"] = C["posts"] == [{"iface": "eth0", "seconds": 30, "kind": "conns"}]
     results[f"{t} capture: the connections table shows remote ends and bytes (IPv6 in brackets)"] = await page.js("(() => { const c = document.querySelector('.capture-conns'); return !!c && c.innerText.includes('203.0.113.0:443') && c.innerText.includes('[2001:db8:ffff:ffff:ffff:ffff:ffff:53]:53') && c.innerText.includes('KiB'); })()")
+    results[f"{t} capture: a PC that forwards says what it forwards is in the list too"] = await page.js("(() => { const f = document.querySelector('[data-state=forwards]'); return !!f && f.dataset.forwards === 'true' && f.innerText.includes('what it forwards is in the list too') && f.classList.contains('warn'); })()")
     results[f"{t} capture: no horizontal overflow with connections"] = await no_overflow(page)
     await show(page)
     await page.shot(f"capture-conns-{theme}-{w}")

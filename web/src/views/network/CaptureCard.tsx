@@ -43,6 +43,8 @@ export interface CaptureAnswer {
   skipped: number;
   dropped: number;
   unreadable: number;
+  /** Whether this PC forwards packets for others; then what it forwards is in the list too. null: not known. */
+  forwards: boolean | null;
   records: (DnsRecord | ConnRecord)[];
 }
 
@@ -52,10 +54,16 @@ const SHOWN = 500;
 const say = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 const end = (ip: string, port: number) => (port ? (ip.includes(":") ? `[${ip}]:${port}` : `${ip}:${port}`) : ip);
 const WHAT: Record<Kind, string> = { dns: "DNS names this PC asks for", conns: "this PC's connections" };
+const FORWARDS = (f: boolean | null) =>
+  f === true
+    ? "This PC forwards packets for others (Docker, virtual machines, a hotspot): what it forwards is in the list too."
+    : f === false
+      ? "This PC forwards nothing for others."
+      : "Whether this PC forwards packets for others is not known: what it forwards would be in the list too.";
 
 function Sheet({ kind, iface, seconds, busy, onCancel, onConfirm }: { kind: Kind; iface: string; seconds: number; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const lines = [
-    { label: "What", text: `The ${WHAT[kind]}, on ${iface}.` },
+    { label: "What", text: `The ${WHAT[kind]}, on ${iface}: this PC's own traffic and what it forwards (Docker, virtual machines, a hotspot).` },
     { label: "How long", text: `${seconds} seconds, then it ends by itself.` },
     { label: "How", text: "KAgent's root helper opens the capture as root and drops root at once. KAgent itself never captures. Your helper may ask for your password." },
     { label: "What is kept", text: kind === "dns" ? "Only the names asked for, their type, the DNS server and how often. Never an answer or any other content." : "Only addresses, ports, and bytes and packets each way. Never the content of a packet." },
@@ -99,6 +107,7 @@ function Answer({ a }: { a: CaptureAnswer }) {
         {a.dropped ? ` ${a.dropped} over the limit of 5000 were left out.` : ""}
         {a.unreadable ? ` ${a.unreadable} could not be read.` : ""}
       </p>
+      <p className={a.forwards === false ? "hint" : "net-state warn"} data-state="forwards" data-forwards={String(a.forwards)}>{FORWARDS(a.forwards)}</p>
       {a.records.length === 0 ? (
         <p className="hint" data-state="none">Nothing was seen in that time.</p>
       ) : a.kind === "dns" ? (
@@ -174,7 +183,7 @@ export default function CaptureCard() {
     }
   };
   return (
-    <Card id="capture" title="Capture on this PC" hint="What this PC itself sends and receives for a few seconds: the DNS names it asks for, or its connections. Only names, addresses and counts, never content; nothing is saved.">
+    <Card id="capture" title="Capture on this PC" hint="What this PC itself sends and receives, and what it forwards, for a few seconds: the DNS names it asks for, or its connections. Only names, addresses and counts, never content; nothing is saved.">
       {error && <p className="net-state bad" role="alert" data-state="failed">{error}</p>}
       {!info && !error && <p className="hint">Reading...</p>}
       {info && (missing || old) && (

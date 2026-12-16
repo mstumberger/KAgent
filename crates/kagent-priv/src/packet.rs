@@ -75,6 +75,24 @@ fn drop_root() -> Result<(), String> {
             return Err("root could not be dropped: the capture does not run".into());
         }
     }
+    // No capability may be left in any set (the kernel clears them on the change of uid unless something kept them).
+    let status = std::fs::read_to_string("/proc/self/status").map_err(|e| format!("cannot read /proc/self/status to check the capabilities: {e}"))?;
+    caps_clear(&status)
+}
+
+/// The capability sets of `/proc/self/status` a process holds (the bounding set only limits what could be gained, so it is not one).
+const CAP_SETS: [&str; 4] = ["CapInh", "CapPrm", "CapEff", "CapAmb"];
+
+/// Every one of the four sets is listed and empty; anything else fails closed.
+pub fn caps_clear(status: &str) -> Result<(), String> {
+    for set in CAP_SETS {
+        let value = status.lines().find_map(|l| l.strip_prefix(set)?.strip_prefix(':')).map(str::trim);
+        match value.map(|v| u64::from_str_radix(v, 16)) {
+            Some(Ok(0)) => {}
+            Some(Ok(_)) => return Err(format!("a capability is left after the drop ({set}): the capture does not run")),
+            _ => return Err(format!("{set} cannot be read after the drop: the capture does not run")),
+        }
+    }
     Ok(())
 }
 
@@ -110,5 +128,26 @@ impl Frames for PacketSocket {
         };
         // With MSG_TRUNC the answer is the frame's real length; only what fits in the buffer was copied.
         Got::Frame { len: (got as usize).min(buf.len()), proto: u16::from_be(from.sll_protocol), dir }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::caps_clear;
+
+    const CLEAN: &str = "Name:\tkagent-priv\nUid:\t65534\t65534\t65534\t65534\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t000001ffffffffff\nCapAmb:\t0000000000000000\n";
+
+    #[test]
+    fn no_capability_may_be_left_in_any_set() {
+        assert_eq!(caps_clear(CLEAN), Ok(()), "the bounding set is not a held capability");
+        for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
+            let left = CLEAN.replace(&format!("{set}:\t0000000000000000"), &format!("{set}:\t0000000000002000"));
+            assert!(caps_clear(&left).unwrap_err().contains(set), "{set} with CAP_NET_RAW left");
+            let missing: String = CLEAN.lines().filter(|l| !l.starts_with(set)).map(|l| format!("{l}\n")).collect();
+            assert!(caps_clear(&missing).is_err(), "{set} missing fails closed");
+            let garbled = CLEAN.replace(&format!("{set}:\t0000000000000000"), &format!("{set}:\tzz"));
+            assert!(caps_clear(&garbled).is_err(), "{set} unreadable fails closed");
+        }
+        assert!(caps_clear("").is_err());
     }
 }

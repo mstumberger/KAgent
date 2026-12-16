@@ -95,6 +95,8 @@ pub struct Tally {
     pub frames: u64,
     pub skipped: u64,
     pub dropped: u64,
+    /// A loopback interface: the kernel hands every frame over twice (outgoing, then for the host) and both ends are this PC.
+    pub loopback: bool,
 }
 
 impl Tally {
@@ -104,6 +106,10 @@ impl Tally {
 
     /// One frame of this PC's own traffic.
     pub fn add(&mut self, kind: Kind, proto: u16, dir: Dir, bytes: &[u8]) {
+        if self.loopback && dir == Dir::In {
+            // The second copy of a frame already counted as outgoing.
+            return;
+        }
         self.frames += 1;
         if dir == Dir::Other {
             self.skipped += 1;
@@ -112,6 +118,10 @@ impl Tally {
         let Some(pk) = frames::packet(proto, bytes) else { return };
         match kind {
             Kind::Dns => {
+                // Only questions this PC sends: a PC that answers DNS for others (libvirt, a hotspot) receives theirs.
+                if dir != Dir::Out {
+                    return;
+                }
                 let Some(msg) = frames::dns_message(&pk, bytes) else { return };
                 for (name, qtype) in frames::questions(msg) {
                     let full = self.len() >= MAX_RECORDS;
@@ -125,7 +135,11 @@ impl Tally {
                 }
             }
             Kind::Conns => {
-                let key = if dir == Dir::Out { (pk.proto, pk.src, pk.sport, pk.dst, pk.dport) } else { (pk.proto, pk.dst, pk.dport, pk.src, pk.sport) };
+                let (from, to) = ((pk.src, pk.sport), (pk.dst, pk.dport));
+                // On loopback both ends are this PC: the lower end is "local", so a flow shows once whichever end sent the frame.
+                let out = if self.loopback { from <= to } else { dir == Dir::Out };
+                let ((l, lp), (r, rp)) = if out { (from, to) } else { (to, from) };
+                let key = (pk.proto, l, lp, r, rp);
                 let full = self.len() >= MAX_RECORDS;
                 let c = match self.conns.get_mut(&key) {
                     Some(c) => c,
@@ -136,7 +150,7 @@ impl Tally {
                     None => self.conns.entry(key).or_default(),
                 };
                 let n = u64::from(pk.ip_len);
-                if dir == Dir::Out {
+                if out {
                     c.bytes_out = c.bytes_out.saturating_add(n);
                     c.packets_out += 1;
                 } else {
@@ -164,10 +178,10 @@ impl Tally {
 }
 
 /// Read `frames` until `seconds` have passed on the helper's own clock. Ends also when frames never stop coming and when none come.
-pub fn collect(src: &mut dyn Frames, kind: Kind, seconds: u64) -> (Tally, Option<String>) {
+pub fn collect(src: &mut dyn Frames, kind: Kind, seconds: u64, loopback: bool) -> (Tally, Option<String>) {
     let end = Instant::now() + Duration::from_secs(seconds);
     let mut buf = vec![0u8; SNAP];
-    let mut tally = Tally::default();
+    let mut tally = Tally { loopback, ..Tally::default() };
     let (mut errors, mut last_error) = (0u32, None);
     loop {
         let left = end.saturating_duration_since(Instant::now());
@@ -198,21 +212,40 @@ pub(crate) fn run(sys: &mut dyn System, iface: &str, seconds: u64, kind: &str, d
         r.ok = true;
         return Ok(());
     }
+    // Read before the socket is opened: after it the helper is `nobody`.
+    let loopback = sys.read(&Path::new("/sys/class/net").join(iface).join("type")).is_some_and(|t| t.trim() == ARPHRD_LOOPBACK);
+    let forwards = forwards(sys.read(Path::new(V4_FORWARD)), sys.read(Path::new(V6_FORWARD)));
     // A last stop of the whole process if anything below hangs: the capture always ends.
     sys.alarm(seconds + 5);
     let mut src = match sys.open_capture(iface) {
         Ok(s) => s,
         Err(e) => return fail("failed", e),
     };
-    let (tally, error) = collect(src.as_mut(), k, seconds);
+    let (tally, error) = collect(src.as_mut(), k, seconds, loopback);
     drop(src);
     r.ok = true;
     r.message = error.map(|e| format!("the capture ended early after repeated read errors: {e}"));
     r.capture = Some(json!({
-        "kind": kind, "iface": iface, "seconds": seconds, "frames": tally.frames, "skipped": tally.skipped, "dropped": tally.dropped,
+        "kind": kind, "iface": iface, "seconds": seconds, "forwards": forwards, "frames": tally.frames, "skipped": tally.skipped, "dropped": tally.dropped,
         "records": tally.records(),
     }));
     Ok(())
+}
+
+/// The type `/sys/class/net/<iface>/type` gives a loopback interface (`ARPHRD_LOOPBACK`).
+const ARPHRD_LOOPBACK: &str = "772";
+pub const V4_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
+pub const V6_FORWARD: &str = "/proc/sys/net/ipv6/conf/all/forwarding";
+
+/// Whether this PC forwards packets for others (Docker, libvirt, a hotspot), so the capture also sees what it forwards: true when
+/// either switch is on, false when both are read and off, `None` when that is not known.
+pub fn forwards(v4: Option<String>, v6: Option<String>) -> Option<bool> {
+    let on = |v: &Option<String>| v.as_deref().map(|t| t.trim() != "0");
+    match (on(&v4), on(&v6)) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
 }
 
 /// The names `/sys/class/net` lists.

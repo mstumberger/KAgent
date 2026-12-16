@@ -3,6 +3,7 @@
 //! the answer. The socket is a fake behind the `System` trait; the frames are built in memory from the RFC layouts (from documentation,
 //! not recorded).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -62,17 +63,19 @@ struct Fake {
     feed: Feed,
     opened: Arc<Mutex<Vec<String>>>,
     alarm: Option<u64>,
+    /// The files of `/proc` and `/sys` the capture reads (the forwarding switches, an interface's type).
+    files: HashMap<String, String>,
 }
 
 impl Fake {
     fn new(feed: Feed) -> Self {
-        Self { ifaces: vec!["lo".into(), "eth0".into(), "wlp3s0".into()], feed, opened: Default::default(), alarm: None }
+        Self { ifaces: vec!["lo".into(), "eth0".into(), "wlp3s0".into()], feed, opened: Default::default(), alarm: None, files: HashMap::new() }
     }
 }
 
 impl System for Fake {
-    fn read(&self, _p: &Path) -> Option<String> {
-        None
+    fn read(&self, p: &Path) -> Option<String> {
+        self.files.get(p.to_str()?).cloned()
     }
     fn exists(&self, _p: &Path) -> bool {
         // A request that tried to reach a path would find everything here: only the listed names count.
@@ -399,4 +402,78 @@ fn ten_thousand_random_and_every_truncated_frame_without_a_panic() {
     assert!(tally.0.records().len() <= MAX_RECORDS && tally.1.records().len() <= MAX_RECORDS);
     no_payload(&serde_json::to_string(&tally.0.records()).unwrap());
     assert!(start.elapsed() < Duration::from_secs(20), "bounded time: {:?}", start.elapsed());
+}
+
+const V4_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
+const V6_FORWARD: &str = "/proc/sys/net/ipv6/conf/all/forwarding";
+
+#[test]
+fn dns_questions_only_from_frames_this_pc_sends() {
+    // This PC answers DNS for others (libvirt, a hotspot): their questions arrive for this host and are not this PC's own.
+    let client = [192, 168, 122, 50];
+    let frames = vec![
+        (0x0800, Dir::In, ipv4(client, PC, 17, &udp(40000, 53, &dns("guest-asks.example", 1, false)))),
+        query("pc-asks.example", 1),
+    ];
+    let mut sys = Fake::new(Feed::Once(frames));
+    let r = go(&mut sys, json!({"op": "net_capture", "iface": "eth0", "seconds": 1, "kind": "dns"}));
+    let recs = r["capture"]["records"].as_array().unwrap();
+    assert_eq!(recs.len(), 1, "{recs:?}");
+    assert_eq!(recs[0]["name"], "pc-asks.example");
+    assert!(!r.to_string().contains("guest-asks"), "{r}");
+}
+
+#[test]
+fn on_loopback_each_frame_counts_once_and_each_flow_shows_once() {
+    // On `lo` the kernel hands every frame over twice (outgoing, then for the host), and both ends are this PC.
+    const LO: [u8; 4] = [127, 0, 0, 1];
+    let ask = ipv4(LO, LO, 6, &tcp(40000, 5432, MARK));
+    let answer = ipv4(LO, LO, 6, &tcp(5432, 40000, &[MARK, MARK].concat()));
+    let frames = vec![
+        (0x0800, Dir::Out, ask.clone()),
+        (0x0800, Dir::In, ask.clone()),
+        (0x0800, Dir::Out, answer.clone()),
+        (0x0800, Dir::In, answer.clone()),
+    ];
+    let mut sys = Fake::new(Feed::Once(frames));
+    sys.files.insert("/sys/class/net/lo/type".into(), "772\n".into());
+    let r = go(&mut sys, json!({"op": "net_capture", "iface": "lo", "seconds": 1, "kind": "conns"}));
+    let c = &r["capture"];
+    assert_eq!(c["frames"], 2, "each frame once: {c}");
+    let recs = c["records"].as_array().unwrap();
+    assert_eq!(recs.len(), 1, "one flow, not two with the ends swapped: {recs:?}");
+    let (out, back) = (recs[0]["bytesOut"].as_u64().unwrap(), recs[0]["bytesIn"].as_u64().unwrap());
+    assert_eq!((recs[0]["packetsOut"].as_u64(), recs[0]["packetsIn"].as_u64()), (Some(1), Some(1)), "{recs:?}");
+    let mut sizes = [out, back];
+    sizes.sort();
+    assert_eq!(sizes, [ask.len() as u64, answer.len() as u64], "{recs:?}");
+    // A DNS question on `lo` (a local resolver) counts once too.
+    let q = ipv4(LO, [127, 0, 0, 53], 17, &udp(40000, 53, &dns("once.example", 1, false)));
+    let mut sys = Fake::new(Feed::Once(vec![(0x0800, Dir::Out, q.clone()), (0x0800, Dir::In, q)]));
+    sys.files.insert("/sys/class/net/lo/type".into(), "772\n".into());
+    let r = go(&mut sys, json!({"op": "net_capture", "iface": "lo", "seconds": 1, "kind": "dns"}));
+    assert_eq!(r["capture"]["records"][0]["count"], 1, "{r}");
+    // Another interface keeps both directions (a host frame there is a real arrival).
+    let mut sys = Fake::new(Feed::Once(vec![(0x0800, Dir::Out, ask.clone()), (0x0800, Dir::In, answer.clone())]));
+    let r = go(&mut sys, json!({"op": "net_capture", "iface": "eth0", "seconds": 1, "kind": "conns"}));
+    assert_eq!(r["capture"]["frames"], 2, "{r}");
+}
+
+#[test]
+fn the_answer_says_whether_this_pc_forwards() {
+    let cases: [(&[(&str, &str)], Value); 5] = [
+        (&[(V4_FORWARD, "1\n"), (V6_FORWARD, "0\n")], json!(true)),
+        (&[(V4_FORWARD, "0\n"), (V6_FORWARD, "1\n")], json!(true)),
+        (&[(V4_FORWARD, "0\n"), (V6_FORWARD, "0\n")], json!(false)),
+        (&[(V4_FORWARD, "0\n")], Value::Null),
+        (&[], Value::Null),
+    ];
+    for (files, want) in cases {
+        let mut sys = Fake::new(Feed::Once(vec![]));
+        for (k, v) in files {
+            sys.files.insert(k.to_string(), v.to_string());
+        }
+        let r = go(&mut sys, json!({"op": "net_capture", "iface": "eth0", "seconds": 1, "kind": "conns"}));
+        assert_eq!(r["capture"]["forwards"], want, "{files:?}: {r}");
+    }
 }
