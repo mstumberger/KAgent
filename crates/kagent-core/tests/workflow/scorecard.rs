@@ -35,7 +35,7 @@ async fn a_finished_run_writes_one_row_per_task_and_role_that_survive_a_restart(
     let (sc, path) = attach(&w);
     w.model.script("Implement T1: Title T1", vec![with_usage(say("changed a.rs"), 100, 20, None)]);
     w.model.script("Review T1: Title T1", vec![with_usage(pass(), 50, 10, None)]);
-    w.model.script("Implement T2: Title T2", vec![with_usage(say("first try"), 200, 40, None), with_usage(say("second try"), 210, 41, None)]);
+    w.model.script("Implement T2: Title T2", vec![with_usage(say("first try"), 200, 40, None), with_usage(fixed("second try", "f1"), 210, 41, None)]);
     w.model.script("Review T2: Title T2", vec![with_usage(changes("fix it"), 60, 12, None), with_usage(pass(), 60, 12, None)]);
     let id = approved(&w, &[("T1", &[], &[]), ("T2", &["T1"], &[])]).await;
     w.until_state(&id, RunState::Done).await;

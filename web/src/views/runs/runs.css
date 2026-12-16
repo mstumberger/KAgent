@@ -232,3 +232,25 @@
 .rn-joined-tasks { list-style: decimal inside; }
 .rn-joined code { overflow-wrap: anywhere; }
 .rn-commands { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+
+/* Findings with their answers and the reviewer's axes (workflows.md section 27.9). */
+.rn-findings { margin-top: 6px; font-size: 12.5px; }
+.rn-findings summary { cursor: pointer; color: var(--dim); }
+.rn-finding-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.rn-finding { border: 1px solid var(--rim); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.rn-finding[data-state="open"], .rn-finding[data-state="reopened"] { border-color: var(--signal); }
+.rn-finding[data-state="declined (resolved)"], .rn-finding[data-state^="held"] { opacity: 0.85; }
+.rn-finding-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.rn-finding-sev, .rn-finding-by, .rn-finding-state { color: var(--dim); }
+.rn-finding-state { margin-left: auto; }
+.rn-finding-where, .rn-finding-what, .rn-finding-answer { overflow-wrap: anywhere; }
+.rn-finding-answer[data-answer="declined"] strong { color: var(--dim); }
+.rn-finding-missing { color: var(--warn, var(--bad)); overflow-wrap: anywhere; }
+.rn-axes { display: grid; gap: 4px; margin: 6px 0 0; }
+.rn-axes div { display: grid; gap: 2px; }
+.rn-axes dt { color: var(--dim); }
+.rn-axes dd { margin: 0; overflow-wrap: anywhere; }
+.rn-axes [data-level="high"] .rn-axis-level { color: var(--warn, var(--bad)); }
+.rn-task-more { margin: 10px 0; min-width: 0; }
+.rn-task-more h4 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.rn-findings > summary { padding: 2px 0; }

@@ -97,7 +97,7 @@ async fn a_join_that_conflicts_goes_back_to_its_writer_once_and_the_second_try_i
     fake.act("codex-edit", Act::Write(vec![("README.md", "two\n".into())], REPORT));
     fake.act("claude-plan", Act::Say(pass_text()));
     // The writer takes the run's version and makes its change on top of it.
-    fake.act("codex-edit", Act::Write(vec![("README.md", "one\n".into())], REPORT));
+    fake.act("codex-edit", Act::Write(vec![("README.md", "one\n".into())], "Result: made the file on top of the joined version\nf1: fixed - my change is now on top of the run's branch\nVerified: the file is there\nNot verified: nothing else\nOpen questions: none"));
     fake.act("claude-plan", Act::Say(pass_text()));
     let id = w.start("crew", GOAL).await.id;
     w.until_state(&id, RunState::AwaitingApproval).await;
@@ -123,7 +123,7 @@ async fn a_second_conflict_goes_to_the_owner_who_accepts_it_unjoined() {
     fake.act("codex-plan", Act::Say(pass_text()));
     fake.act("codex-edit", Act::Write(vec![("README.md", "two\n".into())], REPORT));
     fake.act("claude-plan", Act::Say(pass_text()));
-    fake.act("codex-edit", Act::Write(vec![("README.md", "three\n".into())], REPORT));
+    fake.act("codex-edit", Act::Write(vec![("README.md", "three\n".into())], "Result: made the file on top of the joined version\nf1: fixed - my change is now on top of the run's branch\nVerified: the file is there\nNot verified: nothing else\nOpen questions: none"));
     fake.act("claude-plan", Act::Say(pass_text()));
     let id = w.start("crew", GOAL).await.id;
     w.until_state(&id, RunState::AwaitingApproval).await;

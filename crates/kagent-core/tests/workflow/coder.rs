@@ -154,7 +154,7 @@ async fn a_coder_implements_a_task_through_the_same_loop_and_its_card_shows_what
 async fn round_two_starts_a_new_coder_run_with_the_findings_because_a_coder_cannot_go_on() {
     let (w, fake) = coded().await;
     fake.play(Play::Report(&["a.rs"], "first try"));
-    fake.play(Play::Report(&["a.rs"], "second try"));
+    fake.play(Play::Report(&["a.rs"], "second try\nf1: fixed - the loop ends after three tries"));
     w.model.script("Review T1: build the thing", vec![changes("the loop never ends"), pass()]);
     let run = w.start("coded", "build the thing").await;
     let run = w.until_state(&run.id, RunState::Done).await;

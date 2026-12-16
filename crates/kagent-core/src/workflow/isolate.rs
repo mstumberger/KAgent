@@ -75,10 +75,11 @@ impl Engine {
     }
 
     /// After a round of the implementer: KAgent commits what it left in the task's worktree.
-    pub(super) async fn commit_round(self: &Arc<Self>, run: &Run, task: &Task, round: u32) -> Result<(), Stop> {
-        let Some(tree) = task.worktree.clone() else { return Ok(()) };
+    /// KAgent's commit of the round in the task's worktree: its hash, `None` when nothing changed or there is no worktree.
+    pub(super) async fn commit_round(self: &Arc<Self>, run: &Run, task: &Task, round: u32) -> Result<Option<String>, Stop> {
+        let Some(tree) = task.worktree.clone() else { return Ok(None) };
         let (path, id, n) = (tree.path.clone(), run.id.clone(), tree.n);
-        blocking(move || worktree::commit_round(&path, &id, n, round)).await.map_err(Stop::Failed)?.map(|_| ()).map_err(|e| Stop::Failed(format!("the work of task {} could not be committed: {e}", task.id)))
+        blocking(move || worktree::commit_round(&path, &id, n, round)).await.map_err(Stop::Failed)?.map_err(|e| Stop::Failed(format!("the work of task {} could not be committed: {e}", task.id)))
     }
 
     /// The merge check (workflows.md section 20): of one task's pairs after its round was committed, or of all when the report is

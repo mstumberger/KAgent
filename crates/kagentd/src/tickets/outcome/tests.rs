@@ -35,7 +35,7 @@ fn task(id: &str, state: TaskState, verdict: Option<Verdict>, checks: &[&str]) -
     let mut t = Task::new(id, id);
     t.state = state;
     let checks = checks.iter().map(|o| serde_json::from_value::<CheckResult>(json!({"name": "test", "argv": ["cargo", "test"], "required": true, "outcome": o, "tail": LEAK})).unwrap()).collect();
-    t.rounds.push(Round { round: 1, report: format!("I did it. {LEAK}"), verdict, findings: vec![], checks });
+    t.rounds.push(Round { verdict, checks, ..Round::new(1, format!("I did it. {LEAK}")) });
     t.error = LEAK.into();
     t
 }

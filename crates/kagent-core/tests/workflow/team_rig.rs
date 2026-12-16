@@ -120,7 +120,7 @@ pub fn team_plan(tasks: &[(&str, &[&str], &str, Value)]) -> String {
 }
 
 pub fn pass_text() -> String {
-    "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```".into()
+    format!("```json\n{}\n```", serde_json::json!({"axes": super::rig::axes(), "findings": []}))
 }
 
 /// The rig with the fake launcher and the team definition `name` of `members`.

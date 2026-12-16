@@ -16,7 +16,7 @@ use super::{DeskError, Phase};
 use crate::tickets::tool::{TicketsCell, TicketsTool};
 use crate::tickets::{By, Kind, State, Update};
 
-const PASS: &str = "Looks right.\n```json\n{\"verdict\": \"pass\", \"findings\": []}\n```";
+const PASS: &str = "Looks right.\n```json\n{\"axes\": {\"risk\": {\"level\": \"low\", \"why\": \"only the ticket's file changes\"}, \"impact\": {\"level\": \"low\", \"why\": \"no other module calls it\"}, \"attention\": {\"level\": \"low\", \"why\": \"the change is one added line\"}}, \"findings\": []}\n```";
 
 fn git(dir: &std::path::Path, args: &[&str]) {
     let ok = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]).args(args).current_dir(dir).output().unwrap();

@@ -290,7 +290,7 @@ async fn a_hard_task_can_go_to_a_coding_agent_and_a_routine_one_stays_with_the_s
 async fn a_routine_task_that_needed_many_rounds_is_said_so_and_never_promoted() {
     let w = wf().await;
     w.defs.lock().unwrap().insert("two".into(), with_classes("two").replace("max_rounds: 3", "max_rounds: 5"));
-    w.model.script("Implement T1: Title T1", vec![say("1"), say("2"), say("3"), say("4")]);
+    w.model.script("Implement T1: Title T1", vec![say("1"), fixed("2", "f1"), fixed("3", "f3"), fixed("4", "f5")]);
     w.model.script("Review T1: Title T1", vec![changes("a"), changes("b"), changes("c"), pass()]);
     let id = gate_with(&w, "two", classed(&[("T1", json!("routine"))])).await;
     w.engine.approve_plan(&id, None).unwrap();

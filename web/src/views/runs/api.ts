@@ -26,12 +26,40 @@ export interface RunRow {
   updatedAt: string;
 }
 
+/** The implementer's answer to one finding (workflows.md section 27.2). `why` is a worker's words: text only. */
+export interface FindingAnswer {
+  kind: "fixed" | "partly" | "declined";
+  why: string;
+  round: number;
+}
+
 export interface Finding {
   severity: "must" | "should";
   file: string;
   line: number;
   what: string;
   why: string;
+  /** The engine's id in the task (`f1`, ...); absent in a run written before OH-4 (section 27.1). */
+  id?: string;
+  by?: "reviewer" | "engine";
+  answer?: FindingAnswer | null;
+  earlier?: FindingAnswer[];
+  repeats?: string | null;
+  evidence?: { check?: string; call?: string } | null;
+  /** Why it did not go back: a repeat of a declined finding without evidence the engine verified (section 27.4). */
+  held?: string | null;
+  reopened?: { at: string; by: "owner" | "evidence" } | null;
+}
+
+/** The reviewer's three axes (section 27.3). */
+export interface Axis {
+  level: "low" | "medium" | "high";
+  why: string;
+}
+export interface Axes {
+  risk: Axis;
+  impact: Axis;
+  attention: Axis;
 }
 
 export type CheckOutcome = "passed" | "failed" | "timed_out" | "signalled" | "cancelled" | "refused" | "not_approved" | "no_sandbox" | "no_gate" | "error";
@@ -92,6 +120,8 @@ export interface Round {
   verdict: "pass" | "changes" | null;
   findings: Finding[];
   checks?: CheckResult[];
+  axes?: Axes | null;
+  answersMissing?: string[];
 }
 
 export interface ProgressStep {
@@ -433,6 +463,7 @@ export const runsApi = {
   /** Reassign (workflows.md section 26.6): the owner gives a task of a team to another member. */
   assign: (id: string, task: string, member: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/assign`, { member }),
   retry: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/retry`, {}),
+  reopen: (id: string, task: string, finding: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/findings/${enc(finding)}/reopen`, {}),
   continueTask: (id: string, task: string) => api.post<Run>(`/api/runs/${enc(id)}/tasks/${enc(task)}/continue`, {}),
   cleanup: (id: string) => api.post<{ removed: { task: string; path: string }[]; kept: { task: string; path: string; why: string }[] }>(`/api/runs/${enc(id)}/worktrees/cleanup`, {}),
   approveChecks: (id: string, hashes: string[]) => api.post<Run>(`/api/runs/${enc(id)}/checks/approve`, { hashes }),

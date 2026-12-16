@@ -1,6 +1,7 @@
 //! Workflows (workflows.md): the definitions, the states of a run, the plan and verdict parsers, and (further down) the engine
 //! that runs a run with KAgent's own subagents.
 
+pub mod answers;
 pub mod attempts;
 pub mod budget;
 pub mod budget_view;
@@ -24,6 +25,7 @@ mod hold;
 mod visible;
 pub mod stall;
 pub mod engine;
+pub mod findings;
 mod git;
 mod gitrun;
 mod isolate;
@@ -35,6 +37,7 @@ pub mod mailbox;
 pub mod model;
 pub mod prompts;
 pub mod report;
+mod review;
 mod store;
 mod task;
 pub mod talk;

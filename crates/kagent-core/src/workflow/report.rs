@@ -36,6 +36,7 @@ pub fn summary(run: &Run) -> String {
         for f in t.open_findings().into_iter().filter(|_| t.state == TaskState::Done && t.rounds.last().is_some_and(|r| r.verdict == Some(super::model::Verdict::Changes))) {
             out.push_str(&format!("    must (not fixed, no implementer): {}\n", f.what));
         }
+        out.push_str(&answered_lines(t));
     }
     let should: Vec<String> = run.tasks.iter().flat_map(|t| t.should_findings().into_iter().map(move |f| format!("- {} {}{}: {}", t.id, f.file, if f.line > 0 { format!(":{}", f.line) } else { String::new() }, f.what))).collect();
     if !should.is_empty() {
@@ -192,4 +193,18 @@ pub fn card(def: &super::Definition, project: &str, goal: &str) -> String {
         })
         .collect();
     format!("run the workflow {} in {} with {}: {}", def.name, project.rsplit('/').next().unwrap_or(project), workers.join(", "), cut(goal.trim(), 100))
+}
+
+/// The findings the implementer declined and the repeats that were held (workflows.md section 27): words of workers, on lines that start
+/// with `|` (section 13.8).
+fn answered_lines(t: &super::model::Task) -> String {
+    let mut out = String::new();
+    for f in t.rounds.iter().flat_map(|r| r.findings.iter()) {
+        if let Some(a) = f.answer.as_ref().filter(|a| a.kind == super::findings::AnswerKind::Declined) {
+            out.push_str(&format!("|     declined {}: {} - {}\n", f.id, cut(f.what.trim(), 200).replace('\n', " "), cut(a.why.trim(), 300).replace('\n', " ")));
+        } else if f.held.is_some() {
+            out.push_str(&format!("|     held {} (repeats declined {} without evidence KAgent could verify): {}\n", f.id, f.repeats.as_deref().unwrap_or("?"), cut(f.what.trim(), 200).replace('\n', " ")));
+        }
+    }
+    out
 }

@@ -91,7 +91,7 @@ async fn a_task_that_was_implementing_or_in_review_starts_that_stage_again() {
 #[tokio::test]
 async fn a_task_that_was_sent_back_keeps_its_findings_across_a_restart() {
     let w = wf().await;
-    w.model.script("Implement T1: Title T1", vec![say("r1"), Step::Hold, say("r2")]);
+    w.model.script("Implement T1: Title T1", vec![say("r1"), Step::Hold, fixed("r2", "f1")]);
     w.model.script("Review T1: Title T1", vec![changes("fix the thing"), pass()]);
     let id = plan_ready(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
@@ -103,7 +103,7 @@ async fn a_task_that_was_sent_back_keeps_its_findings_across_a_restart() {
     second.continue_run(&id).await.unwrap();
     until(10, "done", || second.get(&id).is_some_and(|r| r.state == RunState::Done)).await;
     let last = w.model.of("Implement T1: Title T1").pop().unwrap();
-    assert!(last.users[0].contains("MUST (a.rs:3): fix the thing"), "the new implementer was told the findings: {:?}", last.users);
+    assert!(last.users[0].contains("f1 MUST (a.rs:3): fix the thing"), "the new implementer was told the findings: {:?}", last.users);
 }
 
 #[tokio::test]
@@ -111,7 +111,7 @@ async fn a_task_that_needs_the_owner_and_the_final_states_survive() {
     let w = wf().await;
     {
         let t = "T1";
-        w.model.script(&format!("Implement {t}: Title {t}"), vec![say("r1"), say("r2"), say("r3")]);
+        w.model.script(&format!("Implement {t}: Title {t}"), vec![say("r1"), fixed("r2", "f1"), fixed("r3", "f3")]);
         w.model.script(&format!("Review {t}: Title {t}"), vec![changes("a"), changes("b"), changes("c")]);
     }
     let id = plan_ready(&w, &[("T1", &[], &[])]).await;
