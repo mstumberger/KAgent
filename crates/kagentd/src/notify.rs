@@ -64,6 +64,11 @@ impl Notifier {
         Arc::new(Self::default())
     }
 
+    /// The desktop channel is on (`KAGENT_NO_NOTIFY` is not set): a test daemon sends nothing to the desktop and uses no session bus.
+    pub fn desktop_on(&self) -> bool {
+        self.desktop
+    }
+
     /// Register the sink of the Telegram channel (S29).
     pub fn set_telegram_sink(&self, sink: Arc<dyn TelegramSink>) {
         *self.telegram.lock().unwrap() = Some(sink);
