@@ -18,7 +18,8 @@ fn one_line(text: &str) -> String {
 fn lines(items: &[Value], out: &mut Vec<String>) {
     for i in items {
         let (start, end) = (i["start"].as_i64().unwrap_or(0), i["end"].as_i64().unwrap_or(0));
-        let when = if end > start { format!("{}-{}", clock(start), clock(end)) } else { clock(start) };
+        // An item with no time is a line of KAgent's own (a withheld part, routes.md section 12.12.6).
+        let when = if start == 0 { String::new() } else if end > start { format!("{}-{}", clock(start), clock(end)) } else { clock(start) };
         let detail = i["detail"].as_str().filter(|d| !d.is_empty()).map(|d| format!(" ({})", one_line(d))).unwrap_or_default();
         out.push(format!("  {when} {}: {}{detail}", i["kind"].as_str().unwrap_or("item"), one_line(i["title"].as_str().unwrap_or(""))));
     }

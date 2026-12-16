@@ -255,6 +255,9 @@ pub struct ToolServices {
     /// Undo of changes that only the daemon can reverse (a calendar event): `undo_change`
     /// asks the handler of the journal record's `action`.
     pub undo: std::sync::RwLock<Vec<Arc<dyn UndoHandler>>>,
+    /// What a call may receive of a project (routes.md sections 12.11, 12.12): the time tool, the list of changes and the file tools on
+    /// KAgent's data ask it. `None` (a test, a tool run by hand): nothing is withheld, as before the rules.
+    pub content: std::sync::RwLock<Option<Arc<crate::content_rule::ContentRules>>>,
 }
 
 /// What an undo did. Only a refusal keeps the change as it was: nothing was touched, so a caller who may undo it still can.
@@ -299,7 +302,7 @@ pub trait UndoHandler: Send + Sync {
 
 impl ToolServices {
     pub fn new(journal: Arc<crate::journal::ChangeJournal>, priv_client: Arc<crate::tools::privop::PrivClient>) -> Self {
-        Self { journal, priv_client, progress: Default::default(), desktop: Default::default(), hooks: Default::default(), redact: Default::default(), undo: Default::default() }
+        Self { journal, priv_client, progress: Default::default(), desktop: Default::default(), hooks: Default::default(), redact: Default::default(), undo: Default::default(), content: Default::default() }
     }
 }
 
@@ -324,6 +327,11 @@ impl ToolContext {
             call_id: String::new(),
             services: None,
         }
+    }
+
+    /// The rules of what this call may receive of a project, when the daemon installed them.
+    pub fn content_rules(&self) -> Option<Arc<crate::content_rule::ContentRules>> {
+        self.services.as_ref().and_then(|s| s.content.read().ok().and_then(|c| c.clone()))
     }
 
     pub fn desktop_prefs(&self) -> DesktopPrefs {

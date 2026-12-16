@@ -6,7 +6,8 @@ use kagent_core::tool::{Tool, ToolContext};
 use serde_json::{json, Value};
 
 use super::attend::{rig, TRig};
-use super::super::tool::{describe, TimeTool};
+use super::super::tool::{describe_for, TimeTool};
+use super::super::withhold::Withhold;
 use super::*;
 
 const SECRET: &str = "Salary negotiation - Brave";
@@ -84,7 +85,7 @@ async fn off_there_is_nothing_to_read_and_the_tool_cannot_switch_it_on() {
     let t = tool(&r);
     let out = run(&t, json!({"action": "today"})).await;
     assert!(!out.is_error && out.content.contains("The time tracker is off"), "{}", out.content);
-    assert!(describe(&r.t, "today", None).unwrap().contains("Settings -> Time tracker"));
+    assert!(describe_for(&r.t, "today", None, &Withhold::default()).unwrap().contains("Settings -> Time tracker"));
     assert!(t.contract().read_only);
     assert!(t.contract().input_schema.to_string().contains("today") && !t.contract().input_schema.to_string().contains("enable"), "no action starts anything");
 }

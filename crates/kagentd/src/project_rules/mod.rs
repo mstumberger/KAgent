@@ -103,6 +103,18 @@ pub fn install(providers: &ProviderStore, settings: Arc<RwLock<Settings>>) {
     providers.set_rule_source(Arc::new(move |folder| applied(&settings, folder)));
 }
 
+/// The ruled folders and the sessions' folder, for the decisions of routes.md section 12.12 (content whose project is told by its
+/// session, or cannot be told).
+pub fn install_content(content: &kagent_core::content_rule::ContentRules, settings: Arc<RwLock<Settings>>, config: std::path::PathBuf, data: std::path::PathBuf) {
+    content.set_dirs(config, data);
+    content.set_ruled(Arc::new(move || ruled_folders(&settings.read().unwrap())));
+}
+
+/// The folders whose rule restricts anything, or why the rules cannot be read.
+pub fn ruled_folders(settings: &Settings) -> Result<Vec<String>, String> {
+    Ok(rules_of(settings)?.into_iter().filter(|(_, r)| r.mode != kagent_providers::project_rule::RuleMode::Any).map(|(f, _)| f).collect())
+}
+
 /// The rules as the core asks them (`kagent_core::agent::project_rules`).
 pub struct Policy {
     pub settings: Arc<RwLock<Settings>>,

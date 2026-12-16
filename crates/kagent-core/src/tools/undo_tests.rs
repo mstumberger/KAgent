@@ -83,3 +83,71 @@ async fn a_real_failure_is_still_saved_as_undo_failed() {
     assert_eq!(c.status, ChangeStatus::UndoFailed);
     assert_eq!(c.note.as_deref(), Some("the router answered 500"));
 }
+
+/// Project acme allows only `local::m`; every other project has no rule.
+struct Acme;
+impl crate::content_rule::ContentGate for Acme {
+    fn allows(&self, project: &str, scope: &crate::content_rule::TurnScope) -> bool {
+        project != "/w/acme" || (!scope.refs.is_empty() && scope.refs.iter().all(|r| r == "local::m"))
+    }
+    fn restricts(&self, project: &str) -> bool {
+        project == "/w/acme"
+    }
+}
+
+/// A change made in `session` with this summary.
+fn made_in(journal: &ChangeJournal, session: &str, summary: &str) -> String {
+    let id = applied(journal);
+    let mut c = journal.get(&id).unwrap();
+    c.session_id = session.into();
+    c.summary = summary.into();
+    journal.save(&c).unwrap();
+    id
+}
+
+/// The world with the rules installed: session `a` is acme's, `b` has no project, `kid` is a subagent of `a`.
+fn ruled(dir: &std::path::Path, ctx: &mut ToolContext, caller: &str, project: Option<&str>, refs: &[&str]) -> Arc<crate::content_rule::ContentRules> {
+    let sessions = dir.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(sessions.join("a.meta.json"), r#"{"id":"a","project":"/w/acme"}"#).unwrap();
+    std::fs::write(sessions.join("b.meta.json"), r#"{"id":"b"}"#).unwrap();
+    std::fs::write(sessions.join("kid.meta.json"), r#"{"id":"kid","parent":"a"}"#).unwrap();
+    let rules = Arc::new(crate::content_rule::ContentRules::default());
+    rules.set_gate(Arc::new(Acme));
+    rules.set_sessions(sessions);
+    rules.set_ruled(Arc::new(|| Ok(vec!["/w/acme".to_string()])));
+    rules.set_scope(caller, crate::content_rule::TurnScope { project: project.map(String::from), refs: refs.iter().map(|r| r.to_string()).collect() });
+    *ctx.services.as_ref().unwrap().content.write().unwrap() = Some(rules.clone());
+    ctx.session_id = caller.into();
+    rules
+}
+
+#[tokio::test]
+async fn list_changes_and_undo_withhold_a_ruled_projects_changes() {
+    use crate::tool::Tool;
+    let (dir, journal, mut ctx) = world(vec![]);
+    let secret = made_in(&journal, "a", "edited /w/acme/secret-plan.md");
+    let by_kid = made_in(&journal, "kid", "edited /w/acme/kid-notes.md");
+    made_in(&journal, "b", "edited /w/beta/readme.md");
+    made_in(&journal, "", "the owner's own change");
+    // Before the rules (no content rules installed): every summary, no line.
+    let all = super::ListChanges::new().call(json!({}), ctx.clone()).await.unwrap().content;
+    assert!(all.contains("secret-plan") && all.contains("kid-notes") && !all.contains(super::WITHHELD), "{all}");
+    // A turn of no project at a remote model: acme's summaries (and its subagent's) are gone, one line says something is.
+    ruled(dir.path(), &mut ctx, "c", None, &["remote::m"]);
+    let out = super::ListChanges::new().call(json!({}), ctx.clone()).await.unwrap().content;
+    assert!(!out.contains("secret-plan") && !out.contains("kid-notes") && !out.contains(&secret) && !out.contains(&by_kid), "{out}");
+    assert!(out.contains("beta/readme.md") && out.contains("the owner's own change") && out.ends_with(super::WITHHELD), "{out}");
+    // Undo of a withheld id is the same error as an id that does not exist.
+    let missing = run_undo(&ctx, "chg_doesnotexist").await.unwrap_err().to_string();
+    let withheld = run_undo(&ctx, &secret).await.unwrap_err().to_string();
+    assert_eq!(withheld, missing);
+    assert_eq!(journal.get(&secret).unwrap().status, ChangeStatus::Applied, "nothing was undone");
+    // A turn the rule allows, and acme's own conversation, see everything.
+    ruled(dir.path(), &mut ctx, "c", None, &["local::m"]);
+    let ok = super::ListChanges::new().call(json!({}), ctx.clone()).await.unwrap().content;
+    assert!(ok.contains("secret-plan") && !ok.contains(super::WITHHELD), "{ok}");
+    ruled(dir.path(), &mut ctx, "a", Some("/w/acme"), &["remote::m"]);
+    let own = super::ListChanges::new().call(json!({}), ctx.clone()).await.unwrap().content;
+    assert!(own.contains("secret-plan") && own.contains("kid-notes"), "{own}");
+}

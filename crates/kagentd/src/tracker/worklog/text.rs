@@ -2,7 +2,7 @@
 //! comments after a fence. A title or a comment that came from Jira is never put in the text (it is written by others), only issue keys
 //! that look like keys and seconds. The tool cannot write: it has no action that does, and no code here calls a write primitive.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::super::jira::time::{hours, local_date, LocalZone};
 use super::super::jira::{key_ok, Worklog};
 use super::super::tool::dur;
+use super::super::withhold::WITHHELD;
 use super::super::Tracker;
 
 /// The line after which the owner's comments stand.
@@ -32,7 +33,9 @@ fn key(w: &Worklog) -> String {
 }
 
 /// The lines added to the totals of a day: planned rows, and what Jira has.
-pub async fn day_lines(t: &Tracker, date: Option<&str>) -> Result<Vec<String>, String> {
+/// A key in `hidden` (worked on in a block of a project the call may not receive, routes.md section 12.12.6) is said as withheld, with
+/// no comment.
+pub async fn day_lines(t: &Tracker, date: Option<&str>, hidden: &BTreeSet<String>) -> Result<Vec<String>, String> {
     let day = t.time_day(date)?;
     let text = day["date"].as_str().unwrap_or_default().to_string();
     let mut out = Vec::new();
@@ -47,6 +50,10 @@ pub async fn day_lines(t: &Tracker, date: Option<&str>) -> Result<Vec<String>, S
         for r in &rows {
             let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
             let state = if r.get("worklogId").is_some_and(|v| !v.is_null()) { "logged" } else if r["estimated"] == true { "estimated" } else { "evidenced" };
+            if hidden.contains(&s("issue")) {
+                out.push(format!("{}-{} ({WITHHELD})", s("start"), s("end")));
+                continue;
+            }
             let comment: String = s("comment").replace('\n', " ").chars().take(300).collect();
             out.push(format!("{}-{} {} ({state}) {comment}", s("start"), s("end"), s("issue")));
         }
@@ -57,7 +64,8 @@ pub async fn day_lines(t: &Tracker, date: Option<&str>) -> Result<Vec<String>, S
             let total: i64 = list.iter().map(|w| w.seconds).sum();
             let mut per: BTreeMap<String, i64> = BTreeMap::new();
             for w in &list {
-                *per.entry(key(w)).or_default() += w.seconds;
+                let k = key(w);
+                *per.entry(if hidden.contains(&k) { WITHHELD.to_string() } else { k }).or_default() += w.seconds;
             }
             let by = per.iter().map(|(k, s)| format!("{k} {}", dur(*s))).collect::<Vec<_>>().join("; ");
             format!("In Jira on {text} (via {via}): {} ({:.2} h){}.", dur(total), hours(total), if by.is_empty() { String::new() } else { format!(": {by}") })
