@@ -440,7 +440,7 @@ its rules unchanged (strong for root and destructive), pipeline voice has its ow
   approve" denies), and an answer of more than 8 words is a new request. The summary and the name are data of another program: quoted
   inside the fixed sentence, newlines and quotes removed, cut at 160 and 40 characters, spoken by text to speech and never given to the
   Brain; they cannot answer the question (the echo rule below).
-- **KAgent's own speech is never an answer.** An utterance from the microphone that began while KAgent's audio played, or within 0.6 s
+- **KAgent's own speech is never an answer.** An utterance from the microphone that began (the moment the segmenter heard speech start) while KAgent's audio played, or within 0.3 s
   after it ended, and whose words are all words of what KAgent said in the last 30 s, is dropped as `ignored: echo` before the gate. The
   owner's own "no" said after the sentence ended is an answer; one said over it may be dropped, and the card waits (the safe side). Typed
   text is never an echo.
