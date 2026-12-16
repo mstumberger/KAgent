@@ -2293,4 +2293,8 @@ Unlock frees it.
    name twice, encryption, zip64; the tool's fence and `pages` refusal.
 6. **[auto]** `scripts/test-telegram-web.py` (the pin switch) and `scripts/test-compare-web.py` (Estimate the cost, 360 px), dark and light.
 
+7. **[auto]** review of the batch: `ocr::tests_office` (30 MB of `&amp` in under 5 s), `health::tests_kernels` (an unknown running kernel, the newest per flavour, a pacman failure that is not "no owner"),
+   `live::noise` (an ordinary word alone, the names read once, the eight short answers) and `live::pipeline::gate`, `bots::telegram::pinned_tests` (a pin over a restart, a run gone, five tries, only the
+   bot's own), `workflow::compare::estimate::tests` (no model, another model, an overflow, a step without a worker).
+
 The owner's (not run by the builder): a real Telegram chat pins and unpins and shows the service line; a real Word document and a password-protected one; a Fedora and an Arch machine for the kernel list.

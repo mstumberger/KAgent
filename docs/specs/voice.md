@@ -441,9 +441,9 @@ says to ignore them.
   asked about a fragment. The words that are not noise are what decides, never the fragment. Tests: `noise.rs` (invented lines).
 - Amendment 2026-12-16 (A-stt: noise and short fragments, for an owner who speaks Slovenian and English), for both voices through the same code:
   - **One or two words.** A lone word of the foreign list ("danke", "gracias", "bonjour", "hola") is noise too (`not_sl_en_with`); a lone word is judged only by that
-    list, never by an accent, so "café" or "Müller" is not held. Two words as before.
+    list, never by an accent, so "café" or "Müller" is not held. A lone word that is also an ordinary English or Slovenian word (`noise::ORDINARY`: "tag", "mit", "es", "des", "von", ...) is not held either; "danke" is. Two words as before.
   - **The owner's words always get through.** `noise::SAFE` (stop, go, confirm, approve, yes, no, ja, ne, da, ok, cancel, pause, continue, hvala, prosim, naprej, ...)
-    and the words of the owner's own names, which the daemon reads at each utterance: the project folders under `desktop.projectRoots` and how the persona addresses
+    and the words of the owner's own names, which the daemon reads only when a question can follow (a line that would be held without them, and a changing call) and keeps for 30 seconds: the project folders under `desktop.projectRoots` and how the persona addresses
     him (`noise::names_of`), are never foreign, so a project called "tarde" or "hola" is his word, and "open tarde" runs. A stop phrase and the answer to a card are
     classified before any of this and are never held (`brain::classify_think`). `live/confirm.rs` and `live/hand_off/` are not touched.
   - **Fillers.** A line made only of hums and fillers (`hm`, `hmm`, `mhm`, `uh`, `um`, `ah`, `huh`, `mmm`, `aha`, ...: `noise::filler_only`) is a sound, not a request.

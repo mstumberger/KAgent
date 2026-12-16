@@ -98,7 +98,7 @@ no-root `flatpak uninstall --unused --user` when the user installation has candi
 
 **Old kernels (`disk:kernels`, A-kernels).** Read-only like the two above: the listing commands run through the `Runner`, nothing is removed, and the
 removal commands are shown as **needs root, shown** (`rootcmds::kernel_cmds`): nobody runs them. **The running kernel (`/proc/sys/kernel/osrelease`)
-and the newest installed one are never listed**, so a machine with fewer than three kernels shows nothing; when no kernel can be told from another the probe is "not available", never a finding. Per backend:
+and the newest installed one of each flavour (`generic`, `lowlatency`, `lts`, `zen`, ...) are never listed**, so a machine with fewer than three kernels shows nothing; when no kernel can be told from another the probe is "not available", never a finding. **When the running release cannot be read, or is none of the installed kernels, the list is "not available" with that reason**: the running kernel could be in it. For pacman a folder is a leftover only when `pacman -Qo` exits 1 with "No package owns"; any other failure is "not available". Per backend:
 - **apt**: `dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Installed-Size}\n' 'linux-image-*' 'linux-modules-*' 'linux-headers-*'`. Only rows with status `ii`
   count (`rc` is removed with its configuration left, `un` was never installed: neither holds space). A kernel is a release (`6.8.0-45-generic`) with an image
   package (`linux-image-<release>` or `linux-image-unsigned-<release>`); its size is the sum of `Installed-Size` (KiB) of the image, the modules (also a

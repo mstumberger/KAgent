@@ -6150,3 +6150,14 @@ Security work: a second agent, on its own provider, reads this machine.
   Flatpak and snap group, the morning-report line and the media budget per conversation, each after its evidence was looked at again (commits and files). **Not changed:** `ocr.md` lines about the Slovenian
   second read: `ocr/mod.rs:222` is the second read of an IMAGE (already documented as built in section 10.2); a per-page second read of a PDF does not exist (`ocr/pdf.rs` has no Tesseract path), so
   the lines are right.
+- **Review of the fourth batch** (2026-12-16; six findings, each with a test that asserts the intended behaviour):
+  - **A-ocr-docs**: `office_xml::decode` looked for the `;` of an entity in the whole rest of the text for every `&`, so 30 MB of `&amp` without a `;` took hours. It looks at the next 11 bytes
+    only (the `;` is one byte, so a window never splits a character). No other quadratic step in the reader (each search runs once over the rest and ends the part or moves on).
+  - **A-kernels**: the list is "not available" with the reason when the running release is unreadable or is none of the installed kernels (it could be in the list); the newest is kept per
+    flavour (`generic`, `lowlatency`, `lts`, ...); a pacman folder is a leftover only when `pacman -Qo` exits 1 with "No package owns", any other failure is "not available". The match on the
+    English words means another locale of pacman is "not available" rather than a finding (safe side; `LC_ALL=C` cannot be set through the runner).
+  - **A-stt**: the owner's names are read at most once in 30 seconds, and only when a question can follow (`noise::names_for`); a lone word that is also an ordinary English or Slovenian word
+    ("tag", "mit", "es", "des", "von", ...) is not held, "danke" is; "dovolj" joins `SAFE`; "da", "dovolj", "nehaj", "stop", "ja", "ne", "potrdi" and "confirm" are tested to get through.
+  - **A-tg-pin**: the bot's pins are in `telegram-pins.json` beside its other state; a poll sweeps pins of runs that are over or gone (so a restart unpins too); a failed unpin is tried 5 times in all.
+  - **A-cost**: only rows of exactly the model priced now count (a row with no model never does); an overflow is unknown (checked arithmetic, no clamp); a reviewer step with no worker is a part of
+    unknown cost. **Not verified:** a real Telegram chat after a restart; a real Fedora, Arch or Ubuntu with several flavours.
