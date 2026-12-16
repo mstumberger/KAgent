@@ -468,7 +468,7 @@ router enforces. One branch and one PR for the feature, a commit per stage.
 
 Eight small rules for workers and workflow runs, found by comparing `specs/workflows.md`,
 `agents.md` and `agent-loop.md` with how another multi-session coding-agent app
-coordinates work. OH-1 to OH-3 are built (spec: `specs/workflows.md` section 25); the plan
+coordinates work. OH-1 to OH-5 and OH-8 are built (spec: `specs/workflows.md` sections 25 and 27, `agent-loop.md` B.4); the plan
 with the how, "Done when" and a decision for the owner per item is
 `plans/orchestration-hardening.md` (local, git-ignored). The owner decides what goes into the next milestone. OH-1 to OH-3
 first, OH-6 and OH-7 only if the owner decides on the GitHub access they need.
@@ -485,21 +485,24 @@ first, OH-6 and OH-7 only if the owner decides on the GitHub access they need.
   enforced by the engine; parallel tasks with overlapping write-sets are refused at plan
   time.
   Built: the same branch (`workflow/writeset.rs`, `writeset_check.rs`, `agent/children/write_guard.rs`, the Plan tab line); `write_set: required` on the shipped plan-implement-review, `commit: true` a definition switch. Not verified: a real model planning write-sets, the real `write_file` and `shell` (tests use stand-ins), a coding agent as implementer.
-- [ ] OH-4 A reviewer's findings are answered one by one (`fixed`, `partly`, `declined`
+- [x] OH-4 A reviewer's findings are answered one by one (`fixed`, `partly`, `declined`
   with a reason); a declined finding is resolved and not reopened without new evidence;
   the reviewer gives risk, impact and attention with a concrete why and never a pass.
-- [ ] OH-5 The states a report may claim come from recorded facts (edited, checked with
+  Built: on `v003/277-hardening-2` (`workflows.md` section 27; `workflow/findings.rs`, `answers.rs`, `review.rs`, `verdict.rs`, the owner's Reopen, the findings on the Plan tab). Not verified: a real model or a real Claude Code or Codex keeping the answer shape, a real reviewer giving evidence.
+- [x] OH-5 The states a report may claim come from recorded facts (edited, checked with
   command and counts, committed, pushed, merged by owner); idle is not done; the owner
   hears one outcome, not routine progress.
+  Built: the same branch (`workflow/ladder.rs`, `ladder_words.rs`: the report, `workflow_status`, the end notice, the desk's outcome and the ticket's note; the ladder on the Plan tab). Not verified: a real worker's test commands (the tests use the stand-in `shell`), a coding agent's own commands (not read), voice saying the outcome.
 - [ ] OH-6 A readiness loop for an open pull request (needs the owner's GitHub access): a
   polled state block and a closed list of authorized actions, feedback and logs as data,
   failing checks fixed at the source, never merges.
 - [ ] OH-7 Dependent tasks as a stack of branches: one branch per task, based on the
   parent after it committed, git changes only in the owning worker, lease-guarded pushes,
   outside values validated before a shell.
-- [ ] OH-8 Check before repeating an action that may have worked: `unknown_outcome` results
+- [x] OH-8 Check before repeating an action that may have worked: `unknown_outcome` results
   with an idempotency key, a repeat refused until the lookup ran, a partial read never
   reported as empty.
+  Built: the same branch (`agent-loop.md` B.4; `agent/outcome_guard.rs`; `tickets` add, `calendar_change` add, `router_block_ip`, MCP tools not marked read-only; `calendar_events` incomplete). Not verified: a real slow service (Google, the router, an MCP server), a real model looking up before it repeats.
 
 ## Fork a conversation, edit a sent message
 
