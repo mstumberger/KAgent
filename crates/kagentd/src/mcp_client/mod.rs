@@ -34,6 +34,8 @@ mod http_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]
+mod mcp_zcode_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tools_tests;

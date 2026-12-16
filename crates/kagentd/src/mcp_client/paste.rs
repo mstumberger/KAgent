@@ -23,6 +23,8 @@ pub struct Pasted {
     pub headers: BTreeMap<String, String>,
     pub env: BTreeMap<String, String>,
     pub local: bool,
+    /// Added switched off (a program found in another agent's file: the owner switches it on, `import.md` section 8.1).
+    pub off: bool,
     pub placeholders: Vec<String>,
     pub ignored: Vec<String>,
     pub problems: Vec<String>,
@@ -153,7 +155,7 @@ impl Pasted {
             local: self.local,
             // A pasted entry has no sign-in of its own: one without headers that is refused is signed in to on the page (section 9.2).
             auth: Default::default(),
-            enabled: true,
+            enabled: !self.off,
             tools: BTreeMap::new(),
         };
         Ok((cfg, ServerSecrets { env: self.env, headers: self.headers }))
