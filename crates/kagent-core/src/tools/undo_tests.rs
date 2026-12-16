@@ -151,3 +151,17 @@ async fn list_changes_and_undo_withhold_a_ruled_projects_changes() {
     let own = super::ListChanges::new().call(json!({}), ctx.clone()).await.unwrap().content;
     assert!(own.contains("secret-plan") && own.contains("kid-notes"), "{own}");
 }
+
+/// `what_changed` lists KAgent's own changes too: the same filter and the same line as `list_changes` (routes.md section 12.12.6).
+#[tokio::test]
+async fn what_changed_withholds_a_ruled_projects_changes_like_list_changes() {
+    use crate::tool::Tool;
+    let (dir, journal, mut ctx) = world(vec![]);
+    made_in(&journal, "a", "edited /w/acme/secret-plan.md");
+    made_in(&journal, "b", "edited /w/beta/readme.md");
+    let before = crate::tools::timeline::WhatChanged::new().call(json!({"hours": 1}), ctx.clone()).await.unwrap().content;
+    assert!(before.contains("secret-plan") && !before.contains(super::WITHHELD), "{before}");
+    ruled(dir.path(), &mut ctx, "c", None, &["remote::m"]);
+    let out = crate::tools::timeline::WhatChanged::new().call(json!({"hours": 1}), ctx.clone()).await.unwrap().content;
+    assert!(!out.contains("secret-plan") && out.contains("beta/readme.md") && out.contains(super::WITHHELD), "{out}");
+}

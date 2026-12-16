@@ -6,9 +6,11 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::content_rule::{ContentRules, TurnScope};
 
-/// The paths a file tool's call reads: `path` (with `~`); for `search_files` none is the home folder.
+/// The paths a file tool's call reads: `path` (with `~`), `image.file` for `read_text`; for `search_files` none is the home folder.
 pub fn paths_of(tool: &str, input: &serde_json::Value) -> Vec<String> {
-    let path = input.get("path").and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty());
+    // `read_text` names its file as `image.file`; an empty one reads nothing.
+    let path = if tool == "read_text" { input.pointer("/image/file") } else { input.get("path") };
+    let path = path.and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty());
     match (tool, path) {
         (_, Some(p)) => vec![crate::tools::files::expand(p)],
         ("search_files", None) => vec![crate::tools::files::expand("~")],

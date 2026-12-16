@@ -7,6 +7,12 @@ use crate::protocol::ToolCall;
 
 use super::Agent;
 
+/// A conversation is looked up through at most this many parents.
+pub const MAX_PARENTS: usize = 8;
+
+/// The rule of a conversation whose record cannot be read.
+pub const UNTOLD: &str = "the project of this conversation cannot be told (its record cannot be read), so it is treated as under a rule";
+
 /// What the door of a call says before the permission engine is asked.
 pub(super) enum DoorGate {
     Pass,
@@ -16,16 +22,40 @@ pub(super) enum DoorGate {
 }
 
 impl Agent {
-    /// The rule of the conversation's folder in words, when it restricts anything (a subagent with no folder of its own: its
-    /// parent's). Rules that cannot be read give a sentence too: the door fails closed.
+    /// The rule of the conversation's folder in words, when it restricts anything: its own folder, else the nearest parent's. Rules
+    /// that cannot be read give a sentence too, and so does a record (its own or a parent's) that cannot be read while any project has
+    /// a rule: the door fails closed.
     pub async fn conversation_rule(&self, session_id: &str) -> Option<String> {
-        let mut project = self.project(session_id).await.ok().flatten();
-        if project.is_none() {
-            if let Some(parent) = self.store.meta(session_id).await.ok().and_then(|m| m.parent) {
-                project = self.store.meta(&parent).await.ok().and_then(|m| m.project);
+        match self.project_through_parents(session_id).await {
+            Ok(project) => self.rule_of(project.as_deref()?),
+            Err(()) if self.any_ruled() => Some(UNTOLD.to_string()),
+            Err(()) => None,
+        }
+    }
+
+    /// The folder of `session_id` or of its nearest parent that has one, at most `MAX_PARENTS` up; `Err` when a record on the way
+    /// cannot be read or the chain is longer. An outside agent's calls (`agent:<token>`) have no conversation and no folder.
+    async fn project_through_parents(&self, session_id: &str) -> Result<Option<String>, ()> {
+        if session_id.starts_with("agent:") {
+            return Ok(None);
+        }
+        let mut id = session_id.to_string();
+        for _ in 0..=MAX_PARENTS {
+            let meta = self.store.meta(&id).await.map_err(|_| ())?;
+            if let Some(project) = meta.project.filter(|p| !p.trim().is_empty()) {
+                return Ok(Some(project));
+            }
+            match meta.parent {
+                Some(parent) if parent != id => id = parent,
+                _ => return Ok(None),
             }
         }
-        self.rule_of(project.as_deref().filter(|p| !p.trim().is_empty())?)
+        Err(())
+    }
+
+    /// Whether any project has a rule that restricts, or the rules cannot be read.
+    fn any_ruled(&self) -> bool {
+        self.services.as_ref().and_then(|s| s.content.read().ok().and_then(|c| c.clone())).is_some_and(|rules| rules.any_ruled())
     }
 
     /// The door of `call` (routes.md section 12.12). `unscoped`: a call of the live model or of an outside agent (12.11).

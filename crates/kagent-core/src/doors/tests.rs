@@ -39,7 +39,8 @@ fn what_each_kind_of_call_is() {
     assert!(matches!(door_of("open", &json!({"target": "https://example.org/x"})), Some(Door::Outside(_))));
     assert_eq!(door_of("open", &json!({"target": "/home/o/a.pdf"})), Some(Door::Inside));
     assert!(matches!(door_of("read_text", &json!({"image": {"screen": {}}})), Some(Door::Screen(_))));
-    assert_eq!(door_of("read_text", &json!({"image": {"file": "/tmp/a.png"}})), Some(Door::Inside));
+    assert_eq!(door_of("read_text", &json!({"image": {"file": "/tmp/a.png"}})), Some(Door::Files));
+    assert_eq!(door_of("read_text", &json!({"image": {"image": "img1"}})), Some(Door::Inside));
     assert!(matches!(door_of("ui", &json!({"action": "snapshot"})), Some(Door::Screen(_))));
     assert_eq!(door_of("ui", &json!({"action": "show"})), Some(Door::Inside));
     assert!(matches!(door_of("tasks", &json!({"action": "add"})), Some(Door::Outside(_))));

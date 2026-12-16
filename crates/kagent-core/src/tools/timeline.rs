@@ -98,11 +98,15 @@ impl Tool for WhatChanged {
                 }
             }
         }
-        // KAgent's own changes.
+        // KAgent's own changes: a change of a conversation the call may not receive is left out, as in `list_changes` (routes.md
+        // section 12.12.6), and the answer ends with the same line.
+        let mut withheld = false;
         if let Some(svc) = ctx.services.as_deref() {
             for c in svc.journal.list(100) {
                 let ts = c.ts.with_timezone(&Local);
-                if ts >= since {
+                if ts >= since && !super::undo::may_see(&ctx, &c) {
+                    withheld = true;
+                } else if ts >= since {
                     events.push((ts, format!("KAgent change ({:?}): {}", c.status, c.summary)));
                 }
             }
@@ -121,6 +125,9 @@ impl Tool for WhatChanged {
         }
         let kernel = read_trim("/proc/sys/kernel/osrelease").await.unwrap_or_default();
         out.push_str(&format!("\nrunning kernel: {kernel}\n"));
+        if withheld {
+            out.push_str(super::undo::WITHHELD);
+        }
         Ok(ToolOutput::ok(out))
     }
 }

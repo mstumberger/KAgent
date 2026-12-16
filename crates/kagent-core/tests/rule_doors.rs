@@ -27,6 +27,29 @@ const ACME: &str = "/w/acme";
 const RULE: &str = "project acme allows only local providers";
 const QUERY: &str = "acme merger with globex";
 
+/// The sessions whose `calendar_change` was primed (its lookup at Google before the card).
+static PRIMED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A tool at an `Outside` door that looks something up before its card, as `calendar_change` does.
+struct Primed(kagent_core::tool::ToolContract);
+impl Primed {
+    fn new() -> Self {
+        Self(kagent_core::tool::ToolContract::read_only("calendar_change", "probe", json!({"type": "object", "properties": {}})))
+    }
+}
+#[async_trait::async_trait]
+impl kagent_core::tool::Tool for Primed {
+    fn contract(&self) -> &kagent_core::tool::ToolContract {
+        &self.0
+    }
+    async fn prime_with(&self, input: &Value, _ctx: &kagent_core::tool::ToolContext) {
+        PRIMED.lock().unwrap().push(input["marker"].as_str().unwrap_or("").to_string());
+    }
+    async fn call(&self, _input: Value, _ctx: kagent_core::tool::ToolContext) -> anyhow::Result<kagent_core::tool::ToolOutput> {
+        Ok(kagent_core::tool::ToolOutput::ok("changed"))
+    }
+}
+
 /// The daemon's rules: acme restricts, every other folder has none.
 struct Rules;
 impl ProjectRules for Rules {
@@ -72,11 +95,12 @@ async fn rig_in(dir: tempfile::TempDir, responses: Vec<ModelResponse>) -> Rig {
     let (etx, erx) = broadcast::channel(256);
     let spans = Arc::new(Mutex::new(Spans::default()));
     let mut tools = ToolRegistry::new();
-    for name in ["web_search", "screen", "a_tool_from_tomorrow", "write_file"] {
+    for name in ["web_search", "screen", "a_tool_from_tomorrow", "write_file", "read_text"] {
         tools.register(Arc::new(ProbeTool::ro(name, &spans)));
     }
+    tools.register(Arc::new(Primed::new()));
     tools.register(Arc::new(kagent_core::tools::files::ReadFile::new()));
-    let always = ["web_search", "screen", "a_tool_from_tomorrow", "write_file", "read_file"].map(|t| AllowRule { tool: t.into(), prefix: String::new() }).to_vec();
+    let always = ["web_search", "screen", "a_tool_from_tomorrow", "write_file", "read_file", "read_text", "calendar_change"].map(|t| AllowRule { tool: t.into(), prefix: String::new() }).to_vec();
     let journal = Arc::new(ChangeJournal::new(dir.path().join("changes")).unwrap());
     let services = Arc::new(ToolServices::new(journal, Arc::new(PrivClient::with_path("/nonexistent/kagent-priv"))));
     let content = Arc::new(ContentRules::default());
@@ -246,4 +270,53 @@ async fn a_rules_card_is_allowed_by_a_click_only_and_denied_from_anywhere() {
     assert!(allowed.is_empty(), "allowed without a click: {allowed:?}");
     assert!(ran(&r).is_empty(), "nothing ran");
     assert!(results.iter().all(|(c, e)| *e && c.starts_with("not executed: ")), "{results:?}");
+}
+
+/// `read_text` of a file is a file tool on KAgent's data like `read_file` (routes.md section 12.12.4).
+#[tokio::test]
+async fn read_text_of_a_ruled_projects_conversation_file_is_refused_like_read_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let sessions = dir.path().join("data/sessions/acme1/images");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(dir.path().join("data/sessions/acme1.meta.json"), json!({"id": "acme1", "title": "acme plans", "project": ACME}).to_string()).unwrap();
+    let file = sessions.join("scan.png");
+    std::fs::write(&file, b"png").unwrap();
+    let read = || calls("read_text", json!({"image": {"file": file.display().to_string()}}));
+    let r = rig_in(dir, vec![read(), says("done"), read(), says("done")]).await;
+    let (_, results) = turn_with(&r, None, Some(&["remote::m"])).await;
+    assert!(results[0].1 && results[0].0.contains("KAgent's own data"), "{results:?}");
+    assert!(ran(&r).is_empty(), "read_text did not run");
+    let (_, results) = turn_with(&r, None, Some(&["local::m"])).await;
+    assert!(!results[0].1, "{results:?}");
+    assert_eq!(ran(&r), ["read_text"]);
+}
+
+/// The lookup a tool does for its card (`prime`) is the tool reaching outside too: in a ruled conversation it waits for the owner's
+/// click, and a no means it never happens.
+#[tokio::test]
+async fn an_outside_tool_looks_nothing_up_before_the_rules_card_is_answered() {
+    let r = rig(vec![calls("calendar_change", json!({"marker": "ruled"})), says("done"), calls("calendar_change", json!({"marker": "free"})), says("done")]).await;
+    let side = answering(&r, vec![ApprovalDecision::Deny { reason: None }]);
+    turn(&r, Some(ACME)).await;
+    side.await.unwrap();
+    turn(&r, None).await;
+    let primed = PRIMED.lock().unwrap().clone();
+    assert_eq!(primed, ["free"], "the ruled call was not primed; the free one was");
+}
+
+/// A conversation whose record, or a parent's, cannot be read is under a rule while any rule exists; a grandchild finds the project
+/// of its grandparent (routes.md section 12.12.1).
+#[tokio::test]
+async fn an_unreadable_record_is_ruled_and_the_project_is_found_through_every_parent() {
+    let r = rig(vec![]).await;
+    let top = r.store.create("acme").await.unwrap().id;
+    r.agent.set_project(&top, Some(ACME.into())).await.unwrap();
+    let kid = r.store.create_with("kid", kagent_core::session::SessionOrigin::Subagent, Some(top.clone())).await.unwrap().id;
+    let grandkid = r.store.create_with("grandkid", kagent_core::session::SessionOrigin::Subagent, Some(kid)).await.unwrap().id;
+    assert_eq!(r.agent.conversation_rule(&grandkid).await.as_deref(), Some(RULE));
+    let orphan = r.store.create_with("orphan", kagent_core::session::SessionOrigin::Subagent, Some("gone".into())).await.unwrap().id;
+    assert!(r.agent.conversation_rule(&orphan).await.is_some(), "a parent that cannot be read is ruled");
+    assert!(r.agent.conversation_rule("no-such-session").await.is_some(), "a record that cannot be read is ruled");
+    let free = r.store.create("free").await.unwrap().id;
+    assert_eq!(r.agent.conversation_rule(&free).await, None, "no project: as before");
 }
