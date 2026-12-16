@@ -91,7 +91,7 @@ pub trait SelfBar: Send + Sync {
 pub struct Desk {
     pub(super) tickets: Arc<Tickets>,
     pub(super) agent: Arc<Agent>,
-    settings: Arc<RwLock<Settings>>,
+    pub(crate) settings: Arc<RwLock<Settings>>,
     pub(super) files: store::Files,
     /// Every start, end and go of the desk, one at a time: two starts for one ticket are one run.
     pub(super) lock: tokio::sync::Mutex<()>,

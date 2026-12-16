@@ -62,6 +62,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "coders",
     // factory.md section 5.2: whether a ready ticket costs a plan run of the owner's subscription at once, and how many a day.
     "desk",
+    // tickets.md section 15: what an edit of a ticket may start (`do` starts the desk's plan on the owner's subscription); the agent cannot turn it on.
+    "issues",
     // factory.md section 9.6: whether the session review may send sessions to Claude Code on the owner's subscription, and how many a day.
     "review",
     // factory.md section 10.9: the weekend schedule spends the owner's subscription while he is away, and the caps of self builds.
@@ -150,6 +152,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("subagents", section::<crate::subagents::SubagentsSection>(s, "subagents")),
         ("coders", section::<crate::coders::CodersSection>(s, "coders")),
         ("desk", section::<crate::tickets::desk::settings::DeskSection>(s, "desk")),
+        ("issues", section::<crate::tickets::signals::settings::IssuesSection>(s, "issues")),
         ("review", section::<crate::review::settings::ReviewSection>(s, "review")),
         ("selfQueue", section::<crate::self_queue::settings::SelfSection>(s, "selfQueue")),
         ("hooks", section::<crate::hooks::config::HooksSection>(s, "hooks")),

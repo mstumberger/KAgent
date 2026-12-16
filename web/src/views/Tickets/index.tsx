@@ -9,6 +9,7 @@ import Detail from "./Detail";
 import List from "./List";
 import NewTicket from "./NewTicket";
 import Review from "./Review";
+import Signals from "./Signals";
 import { MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
 import "./tickets.css";
 import Select from "../../settings/Select";
@@ -192,6 +193,7 @@ export default function Tickets() {
         </div>}
         {adding && <NewTicket projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(false)} />}
         {error && <div className="tk-error" role="alert">{error}</div>}
+        {mode !== "review" && <Signals tick={s.ticketsTick} onOpenTicket={setSelected} onChanged={() => patch({ ticketsTick: s.ticketsTick + 1 })} />}
         {mode !== "review" && loaded && data.tickets.filter((t) => inProject(t, filters.project)).length === 0 && <div className="tk-none">No tickets yet. Press c to add one.</div>}
         {mode === "review" ? (
           <Review joinable={joinable} onOpenTicket={setSelected} onTickets={() => patch({ ticketsTick: s.ticketsTick + 1 })} />

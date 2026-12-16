@@ -1,0 +1,98 @@
+//! What a ticket tells the owner by itself (tickets.md section 15): signals that a ticket went off, proposals to change priorities
+//! and the plan, and what an owner's edit may start (`issues.onChange`). All of it is computed from facts (state, times, history,
+//! priority, links, the desk's phase, the mtime of a file inside the project), costs no model call, is bounded, and is said once.
+//! Text of a ticket is data: it is matched for nothing here except the names of files, which are only looked at inside the project.
+
+mod answer;
+pub mod change;
+mod facts;
+pub mod http;
+pub mod settings;
+mod record;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_change;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+use super::{State, Ticket};
+
+pub const MAX_SIGNALS: usize = 100;
+pub const MAX_PER_TICKET: usize = 4;
+pub const MAX_PROPOSALS: usize = 20;
+pub const MAX_TICKETS: usize = 500;
+pub const MAX_PATHS: usize = 10;
+pub const STALE_DAYS: i64 = 7;
+pub const REOPENED_DAYS: i64 = 7;
+/// Plans `do` may start in one hour, in all.
+pub const DO_PER_HOUR: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalKind {
+    Stale,
+    Reopened,
+    Files,
+    Plan,
+}
+
+impl SignalKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Stale => "stale",
+            Self::Reopened => "reopened",
+            Self::Files => "files",
+            Self::Plan => "plan",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Signal {
+    /// `<key>:<kind>:<the fact's time>`: the same fact is the same id, a new fact a new one.
+    pub id: String,
+    pub key: String,
+    pub kind: SignalKind,
+    /// Fixed words and numbers, never a title or a line of the ticket's text.
+    pub what: String,
+    pub at: DateTime<Utc>,
+    /// True the first time the owner's window is told.
+    pub new: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalKind {
+    Priority,
+    Plan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proposal {
+    pub id: String,
+    pub key: String,
+    pub kind: ProposalKind,
+    pub what: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub signals: Vec<Signal>,
+    pub proposals: Vec<Proposal>,
+    pub truncated: bool,
+}
+
+/// A ticket that is not closed.
+pub(crate) fn open(t: &Ticket) -> bool {
+    !matches!(t.state, State::Done | State::Dropped)
+}

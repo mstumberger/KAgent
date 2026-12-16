@@ -440,6 +440,7 @@ impl Tickets {
         for m in marked {
             self.announce(&m, t.project.as_deref(), false);
         }
+        super::signals::change::changed(self, &old, &t, by);
         Ok((t, said))
     }
 
