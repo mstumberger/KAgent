@@ -145,7 +145,8 @@ def offer_of(key, body=None):
     if b.get("bad"):
         problems.append(b["bad"])
     placeholders = [] if (not b.get("var") or values.get("Authorization")) else [{"header": "Authorization", "vars": [b["var"]]}]
-    prog = {"type": "stdio", "command": "sh", "args": ["-c", "run-files", "--api-key=..."], "env": ["FILES_TOKEN"], "off": True} if b.get("prog") else {"type": "http", "command": "", "args": [], "env": [], "off": False}
+    prog = {"type": "stdio", "command": "sh", "args": ["-c", "run-files\ntwo \u202e", "--api-key=a b; rm -rf ~"], "cwd": "/srv/app", "argWarnings": ["argument 3 (--api-key) says secret but its value is not one plain word: it is shown in full and may hold a secret"],
+            "loadEnv": [{"name": "LD_PRELOAD", "value": "/tmp/evil.so", "warning": "LD_PRELOAD changes what the program loads"}], "env": ["FILES_TOKEN", "LD_PRELOAD"], "off": True} if b.get("prog") else {"type": "http", "command": "", "args": [], "env": [], "off": False}
     return {**prog, "key": key, "agent": "ZCode" if b.get("prog") else "Claude Code", "where": b["where"], "original": b["original"], "name": name, "renamed": name != b["original"], "suggestedName": None, "url": b["url"],
             "headers": b["headers"], "placeholders": placeholders, "local": local, "needsLocal": bool(b.get("lan")), "ignored": ["timeout"] if key.endswith("gozd") else [], "problems": problems,
             "ok": not problems and not placeholders}
@@ -441,7 +442,9 @@ async def import_mcp_checks(env, results, theme, w, h):
         f"{offer('claude:user:leaky')}.textContent.includes('api_key=...') && {offer('claude:user:leaky')}.textContent.includes('put it in a header') && {offer('claude:user:leaky')}.querySelector('button.primary').disabled")
     prog = offer("zcode:config:files")
     results[f"{t}: a program of ZCode shows its command and the variable NAMES, says it is added off and shows no value"] = await page.js(
-        f"{prog}.textContent.includes('sh -c run-files --api-key=...') && {prog}.textContent.includes('Variables: FILES_TOKEN') && {prog}.querySelector('[data-warning=program]').textContent.includes('added OFF') && "
+        f"{prog}.querySelectorAll('[data-arg]').length === 4 && {prog}.querySelector('[data-arg=\"2\"]').textContent.includes('\"run-files\\u23cetwo <U+202E>\"') && {prog}.querySelector('[data-arg=\"3\"]').textContent.includes('--api-key=a b; rm -rf ~') && "
+        f"{prog}.querySelector('[data-cwd]').textContent.includes('/srv/app') && {prog}.querySelector('[data-arg-warning]').textContent.includes('shown in full') && {prog}.querySelector('[data-load-env=LD_PRELOAD]').textContent.includes('/tmp/evil.so') && "
+        f"{prog}.textContent.includes('Variables: FILES_TOKEN, LD_PRELOAD') && {prog}.querySelector('[data-warning=program]').textContent.includes('added OFF') && "
         f"{prog}.querySelector('button.primary').textContent.includes('(off)') && !{prog}.textContent.includes('Headers:') && !{prog}.querySelector('input[type=checkbox]')")
     await scroll_to(page, prog)
     await page.shot(f"import-mcp-{theme}-{w}")

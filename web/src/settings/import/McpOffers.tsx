@@ -4,6 +4,16 @@ import { useState } from "react";
 import { Badge, GroupCard } from "../ui";
 import { importApi, type McpChoice, type McpOffer, type McpScan } from "./api";
 
+// A text as it is, with what cannot be seen made visible: line breaks, tabs, control characters, zero-width and bidirectional marks.
+const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+export function visible(text: string): string {
+  return text.replace(HIDDEN, (c) => {
+    if (c === "\n") return "\u23ce";
+    if (c === "\t") return "\u21e5";
+    return `<U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}>`;
+  });
+}
+
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 interface Draft {
@@ -52,9 +62,31 @@ function Offer({ offer, onAdded }: { offer: McpOffer; onAdded: (name: string) =>
       </div>
       {program ? (
         <>
-          <code className="mcp-cmd" data-command>
-            {[now.command, ...(now.args ?? [])].join(" ")}
-          </code>
+          <ol className="imp-args" data-command aria-label="Command and arguments">
+            {[now.command ?? "", ...(now.args ?? [])].map((a, i) => (
+              <li key={i} data-arg={i}>
+                <span className="hint">{i === 0 ? "command" : `argument ${i}`}</span> <code className="mcp-cmd">"{visible(a)}"</code>
+              </li>
+            ))}
+          </ol>
+          <div className="hint" data-cwd>
+            Working folder: {now.cwd ? `"${visible(now.cwd)}"` : "your home folder (none given)"}
+          </div>
+          {(now.argWarnings ?? []).map((w) => (
+            <p className="imp-error" role="note" key={w} data-arg-warning>
+              {w}
+            </p>
+          ))}
+          {(now.loadEnv ?? []).map((v) => (
+            <div key={v.name} data-load-env={v.name}>
+              <p className="imp-error" role="note">
+                {v.warning}.
+              </p>
+              <code className="mcp-cmd">
+                {v.name}="{visible(v.value)}"
+              </code>
+            </div>
+          ))}
           <div className="hint">Variables: {(now.env ?? []).length ? (now.env ?? []).join(", ") : "none"}.</div>
           <p className="hint" data-warning="program">
             This starts a program on your computer. It is added OFF. Switch it on in Settings, MCP servers, when you trust it.
