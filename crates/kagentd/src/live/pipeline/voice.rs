@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
+use super::asked::{Asked, Lost, Question};
 use super::speak::Chunker;
 use super::timing::Timing;
 use crate::live::{brain, confirm};
@@ -66,6 +67,8 @@ pub struct Ctl {
     began: AtomicU64,
     /// What KAgent said lately, with when its audio played: an utterance that is only an echo of it is no answer (`gate::echo`).
     spoken: Mutex<Vec<Spoken>>,
+    /// The question said last, the only one his words answer (`asked.rs`).
+    asked: Mutex<Asked>,
     tx: mpsc::UnboundedSender<Piece>,
     out: mpsc::UnboundedSender<Value>,
     pub timing: Mutex<Timing>,
@@ -84,6 +87,7 @@ impl Ctl {
                 marks: AtomicU64::new(0),
                 began: AtomicU64::new(0),
                 spoken: Mutex::new(Vec::new()),
+                asked: Mutex::new(Asked::default()),
                 tx,
                 out,
                 timing: Mutex::new(Timing::default()),
@@ -92,16 +96,35 @@ impl Ctl {
         )
     }
 
-    /// Say `text` as one piece (a question, a greeting, a failure).
+    /// Say `text` as one piece (a question of the gate, a greeting, the Brain's words, a failure). It is newer than the question asked
+    /// before it, which his words no longer answer.
     pub fn say(&self, text: String) {
+        self.asked.lock().unwrap().other();
         self.send_piece(text, 0);
     }
 
-    /// Say `text` as one piece, and the number by which `audio_began` tells that its audio started (an outcome is told then).
-    pub fn say_marked(&self, text: String) -> u64 {
+    /// Ask `question` with `text` as one piece: from now on the only question his words answer, once its audio plays (`asked.rs`).
+    /// The number is the piece's: `audio_began` tells when its audio started (an outcome is told then).
+    pub fn ask(&self, question: Question, text: String) -> u64 {
         let mark = self.marks.fetch_add(1, Ordering::SeqCst) + 1;
+        self.asked.lock().unwrap().ask(question, mark);
         self.send_piece(text, mark);
         mark
+    }
+
+    /// The question words answer: `began` is when he began to speak, `None` for typed words.
+    pub fn answers(&self, began: Option<Instant>) -> Option<Question> {
+        self.asked.lock().unwrap().answers(began).cloned()
+    }
+
+    /// He answered the question (or it is over): his next words answer nothing.
+    pub fn answered(&self) {
+        self.asked.lock().unwrap().end();
+    }
+
+    /// The question that stopped being answerable before he answered it, once.
+    pub fn take_lost(&self) -> Option<(Question, Lost)> {
+        self.asked.lock().unwrap().take_lost()
     }
 
     fn send_piece(&self, text: String, mark: u64) {
@@ -133,7 +156,9 @@ impl Ctl {
     /// Stop at once: the pieces in flight are dropped, the page flushes what it holds, and the rest of the answer in progress is not spoken.
     pub fn interrupt(&self) {
         self.epoch.fetch_add(1, Ordering::SeqCst);
-        *self.playing_until.lock().unwrap() = Instant::now();
+        let now = Instant::now();
+        *self.playing_until.lock().unwrap() = now;
+        self.asked.lock().unwrap().interrupted(now);
         let _ = self.out.send(json!({"type": "interrupted"}));
     }
 
@@ -176,21 +201,29 @@ pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::Un
                 if epoch == ctl.epoch() {
                     ctl.timing.lock().unwrap().tts_requested(Instant::now());
                     match mouth.speak(&text).await {
-                        Ok(audio) if epoch == ctl.epoch() => {
-                            if mark != 0 && !audio.bytes.is_empty() {
+                        Ok(audio) if epoch == ctl.epoch() && !audio.bytes.is_empty() => {
+                            if mark != 0 {
                                 ctl.began.store(mark, Ordering::SeqCst);
                             }
                             let from = (*ctl.playing_until.lock().unwrap()).max(Instant::now());
+                            ctl.asked.lock().unwrap().playing(mark, from);
                             send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch);
                             let until = *ctl.playing_until.lock().unwrap();
+                            if epoch == ctl.epoch() {
+                                ctl.asked.lock().unwrap().played_until(mark, until);
+                            }
                             ctl.spoken.lock().unwrap().push(Spoken { text: text.clone(), from, until });
                         }
-                        Ok(_) => {}
+                        Ok(audio) => ctl.asked.lock().unwrap().dropped(mark, !audio.bytes.is_empty()),
                         Err(e) => {
+                            ctl.asked.lock().unwrap().dropped(mark, false);
                             tracing::warn!("pipeline voice: text to speech failed: {e}");
                             let _ = ctl.out.send(json!({"type": "notice", "text": e.plain()}));
                         }
                     }
+                } else {
+                    // Dropped by a barge-in before it was made.
+                    ctl.asked.lock().unwrap().dropped(mark, true);
                 }
                 ctl.pending.fetch_sub(1, Ordering::SeqCst);
             }

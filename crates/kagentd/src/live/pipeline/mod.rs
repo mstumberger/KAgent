@@ -3,6 +3,7 @@
 //! `vad` cuts utterances, `gate` decides what an utterance becomes, `speak` makes pieces of the Brain's text, `voice` makes and
 //! sends the audio, `timing` measures the waits.
 
+mod asked;
 mod gate;
 mod pause;
 mod speak;
@@ -11,6 +12,8 @@ mod vad;
 mod voice;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_pause;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,7 +49,8 @@ pub(super) struct Login {
 struct Heard {
     result: Result<kagent_providers::voice::Transcript, SpeechError>,
     stt_ms: u64,
-    /// When the utterance began: words heard while KAgent spoke may be its own echo (`gate::echo`).
+    /// When the utterance began: words heard while KAgent spoke may be its own echo (`gate::echo`), and words begun before a question's
+    /// audio began answer nothing (`asked.rs`).
     began: Instant,
 }
 
@@ -250,12 +254,16 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, began: Option<Instant>,
         let _ = out.send(json!({"type": "ignored", "text": text, "why": "echo"}));
         return;
     }
+    // A stop phrase while a Brain turn runs stops that turn: it answers no card and no outcome.
+    let stopping = pause::stopping(calls.open(), text);
+    // "wait" stops the turn as "stop" does.
+    let text = if stopping && !approve::is_stop(text) { "stop" } else { text };
     // The card of another origin said last, answered with the rules of pipeline voice.
-    if pause::answer_card(st, session, text, out) {
+    if !stopping && pause::answer_card(st, session, text, began, ctl, out) {
         return;
     }
     // His words after an outcome: later, a question about it, or the go (factory.md section 6.6).
-    if pause::about_outcome(session, text) {
+    if !stopping && pause::about_outcome(session, text, began, ctl) {
         let (st, session, text, ctl) = (st.clone(), session.to_string(), text.to_string(), ctl.clone());
         tokio::spawn(async move { pause::answer_outcome(&st, &session, &text, &ctl).await });
         return;
