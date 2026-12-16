@@ -938,7 +938,8 @@ async fn run() -> anyhow::Result<()> {
     state.windows.watch_host();
     state.windows.set_notices(state.events.clone());
     let broker = state.agent.clone();
-    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()));
+    let talking = state.clone();
+    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()), std::sync::Arc::new(move || !talking.live_sessions.lock().unwrap().is_empty()));
     appwin::card_notice::start(state.clone());
     power_loop::start(&state);
     let audit_on_exit = audit.clone();

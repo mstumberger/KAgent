@@ -740,6 +740,8 @@ place of `window.json`, and the page opens where it was (`resume`, section 10.7)
   the browser does. Never while the page is needed (`closing::page_needed`, pure, tested): a voice session lives in it (its status is not
   `idle` or `error`: the microphone and the playback are the page's), or an approval card waits for the owner (`broker.pending()`; the browser's
   window is closed with a card waiting, as before, because it is the daemon's: `card_notice.rs`). The question is asked again every 30 s.
+  Whether a voice session needs the page is what the daemon knows itself (an open voice connection) or what the page last reported: the
+  page reports every few seconds, so its word alone lost a session that was hidden right after it began (one run in five, 2026-12-16).
 - **A host that ended by itself** (killed, a crash): its standard output ends, the daemon drops its pipe, process and gate, takes the mode as
   hidden (`last_visible` stays) and the next show starts a new host. A reader of an older host does nothing (a counter names each host).
 
