@@ -46,7 +46,8 @@ impl Mouth for RealMouth {
 }
 
 pub(super) enum Piece {
-    Say { epoch: u64, text: String },
+    /// `mark`: 0, or the number `say_marked` gave, told by `audio_began` when the piece's audio starts.
+    Say { epoch: u64, text: String, mark: u64 },
     /// The answer is over: tell the page, unless it was interrupted since.
     Done { epoch: u64 },
 }
@@ -60,6 +61,9 @@ pub struct Ctl {
     /// When the audio sent so far has been played, as far as the page can tell.
     playing_until: Mutex<Instant>,
     turns_started: AtomicU64,
+    /// The last mark given, and the last mark whose audio began.
+    marks: AtomicU64,
+    began: AtomicU64,
     /// What KAgent said lately, with when its audio played: an utterance that is only an echo of it is no answer (`gate::echo`).
     spoken: Mutex<Vec<Spoken>>,
     tx: mpsc::UnboundedSender<Piece>,
@@ -74,8 +78,11 @@ impl Ctl {
             Arc::new(Self {
                 epoch: AtomicU64::new(0),
                 pending: AtomicUsize::new(0),
-                playing_until: Mutex::new(Instant::now()),
+                // Nothing has played yet: the session starts quiet.
+                playing_until: Mutex::new(Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now)),
                 turns_started: AtomicU64::new(0),
+                marks: AtomicU64::new(0),
+                began: AtomicU64::new(0),
                 spoken: Mutex::new(Vec::new()),
                 tx,
                 out,
@@ -87,8 +94,24 @@ impl Ctl {
 
     /// Say `text` as one piece (a question, a greeting, a failure).
     pub fn say(&self, text: String) {
+        self.send_piece(text, 0);
+    }
+
+    /// Say `text` as one piece, and the number by which `audio_began` tells that its audio started (an outcome is told then).
+    pub fn say_marked(&self, text: String) -> u64 {
+        let mark = self.marks.fetch_add(1, Ordering::SeqCst) + 1;
+        self.send_piece(text, mark);
+        mark
+    }
+
+    fn send_piece(&self, text: String, mark: u64) {
         self.pending.fetch_add(1, Ordering::SeqCst);
-        let _ = self.tx.send(Piece::Say { epoch: self.epoch.load(Ordering::SeqCst), text });
+        let _ = self.tx.send(Piece::Say { epoch: self.epoch.load(Ordering::SeqCst), text, mark });
+    }
+
+    /// The audio of the piece `say_marked` numbered `mark` began.
+    pub fn audio_began(&self, mark: u64) -> bool {
+        mark != 0 && self.began.load(Ordering::SeqCst) == mark
     }
 
     /// Nothing is being made and nothing has played for `d`.
@@ -149,11 +172,14 @@ pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::Un
                     let _ = ctl.out.send(json!({"type": "turnComplete"}));
                 }
             }
-            Piece::Say { epoch, text } => {
+            Piece::Say { epoch, text, mark } => {
                 if epoch == ctl.epoch() {
                     ctl.timing.lock().unwrap().tts_requested(Instant::now());
                     match mouth.speak(&text).await {
                         Ok(audio) if epoch == ctl.epoch() => {
+                            if mark != 0 && !audio.bytes.is_empty() {
+                                ctl.began.store(mark, Ordering::SeqCst);
+                            }
                             let from = (*ctl.playing_until.lock().unwrap()).max(Instant::now());
                             send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch);
                             let until = *ctl.playing_until.lock().unwrap();

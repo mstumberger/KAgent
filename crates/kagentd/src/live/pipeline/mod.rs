@@ -118,7 +118,8 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
             }
             _ = pause_tick.tick() => {
                 let silent = if seg.in_speech() || stt_busy > 0 { Duration::ZERO } else { last_voice.elapsed() };
-                side.tick(&st, &session, pause::quiet(silent, &ctl), &ctl);
+                let held = pause::Held { quiet: pause::quiet(silent, &ctl), busy: calls.open(), holding: gate.holding(Instant::now()) };
+                side.tick(&st, &session, held, &ctl).await;
             }
             b = b_rx.next() => match b {
                 Some(Ok(WsMsg::Text(t))) => {
@@ -250,13 +251,23 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, began: Option<Instant>,
     if pause::answer_card(st, session, text, out) {
         return;
     }
+    // His words after an outcome: later, a question about it, or the go (factory.md section 6.6).
+    if pause::about_outcome(session, text) {
+        let (st, session, text, ctl) = (st.clone(), session.to_string(), text.to_string(), ctl.clone());
+        tokio::spawn(async move { pause::answer_outcome(&st, &session, &text, &ctl).await });
+        return;
+    }
     let pending: Vec<Card> = approve::pending(st, session).iter().map(Card::of).collect();
     let answered = cards.answered(Duration::from_secs(8));
     match gate.decide_with(text, &pending, &answered, Instant::now(), &super::noise::names_for(st, text, false)) {
         Decision::Ignore(why) => {
             let _ = out.send(json!({"type": "ignored", "text": text, "why": why}));
         }
-        Decision::Ask(question) => ctl.say(question),
+        Decision::Ask(question) => {
+            // Another question: an outcome told before is no longer what his answer is about.
+            crate::live::hand_off::subject::global().end(session);
+            ctl.say(question);
+        }
         Decision::Run(words) => {
             if approve::is_stop(&words) {
                 ctl.interrupt();
@@ -266,8 +277,10 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, began: Option<Instant>,
                 approve::spend(&card.request_id);
             }
             let (st, session, out, cards, calls, ctl) = (st.clone(), session.to_string(), out.clone(), cards.clone(), calls.clone(), ctl.clone());
+            // A Brain turn runs: no outcome is told over it (`calls.open`).
+            let id = format!("pipe_{}", uuid::Uuid::new_v4().simple());
+            calls.start_think(&id);
             tokio::spawn(async move {
-                let id = format!("pipe_{}", uuid::Uuid::new_v4().simple());
                 let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
                 let before = ctl.turns_started();
                 let call = FunctionCall { id: id.clone(), name: "think".into(), args: json!({"text": words}) };

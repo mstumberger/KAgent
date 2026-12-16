@@ -58,6 +58,11 @@ fn normal(text: &str) -> String {
 }
 
 impl Gate {
+    /// A noise fragment waits for the owner's yes: a question is open (an outcome is held back meanwhile).
+    pub fn holding(&self, now: Instant) -> bool {
+        self.held.lock().unwrap().as_ref().is_some_and(|(_, at)| now.duration_since(*at) <= VALID_FOR)
+    }
+
     /// `pending` are the cards that wait, `answered` those the owner's voice answered a moment ago (`brain::classify_think`).
     #[cfg(test)]
     pub fn decide(&self, text: &str, pending: &[Card], answered: &[Card], now: Instant) -> Decision {
@@ -207,6 +212,15 @@ mod tests {
         assert!(!echo("yes, approve", t0 + Duration::from_secs(2), &said), "a word KAgent did not say is his");
         assert!(!echo("approve", t0.checked_sub(Duration::from_millis(50)).unwrap(), &said), "before it began");
         assert!(!echo("...", t0 + Duration::from_secs(1), &said) && !echo("no", t0, &[]));
+    }
+
+    #[test]
+    fn a_held_fragment_is_an_open_question_for_90_seconds() {
+        let g = Gate::default();
+        let t = Instant::now();
+        assert!(!g.holding(t));
+        assert!(matches!(g.decide("Danke.", &[], &[], t), Decision::Ask(_)));
+        assert!(g.holding(t + Duration::from_secs(10)) && !g.holding(t + VALID_FOR + Duration::from_secs(1)));
     }
 
     /// The owner's short commands and answers are never held or dropped, said alone, loudly or with a full stop.
