@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use super::exec::exec;
 use super::privop::{apply_root, query_root, record_user};
 use super::parse;
+
+/// A workflow worker's writes (workflows.md section 29.6).
+mod worker;
 use crate::agent::hooks::protect;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
@@ -360,6 +363,9 @@ impl Tool for WriteFile {
 /// The shared body of `write_file` and `write`: the path must be under `$HOME`, the
 /// previous content is backed up for the undo, and the change is recorded.
 async fn write_now(ctx: &ToolContext, path_s: &str, content: &str, mode: &str) -> anyhow::Result<ToolOutput> {
+    if let Some(wbox) = crate::sandbox::worker::WorkerBox::current() {
+        return worker::write(ctx, &wbox, path_s, content, mode).await;
+    }
     let Some(path) = home_path(path_s) else {
         return Ok(ToolOutput::error(format!("{path_s} is not inside your home directory (or its folder does not exist). System files: use edit_file on an allowed kagent-* config path.")));
     };
@@ -527,6 +533,10 @@ impl Tool for EditFile {
         let new = input.get("new").and_then(Value::as_str).unwrap_or_default();
         if old.is_empty() {
             return Ok(ToolOutput::error("old must not be empty"));
+        }
+        // A workflow worker edits only inside its task's folder, never a system file (workflows.md section 29.6).
+        if let Some(wbox) = crate::sandbox::worker::WorkerBox::current() {
+            return worker::edit(&ctx, &wbox, &path, old, new).await;
         }
         let content = match read_any(&ctx, &path).await {
             Ok(c) => c,

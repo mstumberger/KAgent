@@ -9,6 +9,9 @@ use super::exec::exec;
 use super::parse;
 use crate::tool::{Tool, ToolContext, ToolContract, ToolOutput};
 
+/// A workflow worker's reads (workflows.md section 29.6).
+mod worker;
+
 pub(crate) fn expand(path: &str) -> String {
     // A bare `~` is the home folder too (a model passes it as the default of `search_files`).
     if let Some(rest) = path.strip_prefix("~/").or_else(|| (path == "~").then_some("")) {
@@ -74,13 +77,26 @@ impl Tool for ReadFile {
         let Some(path) = args.path.as_deref().filter(|p| !p.is_empty()) else {
             return Ok(ToolOutput::error("path is required"));
         };
-        let path = expand(path);
+        let typed = path;
+        let mut path = expand(path);
         if (self.credential)(&path) {
             return Ok(ToolOutput::error(format!(
                 "{path}: refused, the file holds a KAgent credential (the API token or a secret). The agent never reads it. If you need something from it, ask the owner."
             )));
         }
-        let bytes = match tokio::fs::read(&path).await {
+        // A workflow worker never reads what the deny list hides, checked on what was opened (workflows.md section 29.6).
+        let wbox = crate::sandbox::worker::WorkerBox::current();
+        let read = match &wbox {
+            Some(b) => match worker::read(b, typed) {
+                Ok((real, bytes)) => {
+                    path = real;
+                    Ok(bytes)
+                }
+                Err(why) => return Ok(ToolOutput::error(why)),
+            },
+            None => tokio::fs::read(&path).await,
+        };
+        let bytes = match read {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(ToolOutput::error(format!("{path}: not found")))
@@ -173,8 +189,15 @@ impl Tool for ListDir {
         let Some(path) = args.path.as_deref().filter(|p| !p.is_empty()) else {
             return Ok(ToolOutput::error("path is required"));
         };
-        let path = expand(path);
-        let mut rd = match tokio::fs::read_dir(&path).await {
+        let wbox = crate::sandbox::worker::WorkerBox::current();
+        let opened = match wbox.as_ref().map(|b| worker::open(b, path, false)) {
+            Some(Ok(o)) => Some(o),
+            Some(Err(why)) => return Ok(ToolOutput::error(why)),
+            None => None,
+        };
+        let path = opened.as_ref().map_or_else(|| expand(path), |o| o.real.display().to_string());
+        let at = opened.as_ref().map_or_else(|| std::path::PathBuf::from(&path), |o| o.own_path());
+        let mut rd = match tokio::fs::read_dir(&at).await {
             Ok(rd) => rd,
             Err(e) => return Ok(ToolOutput::error(format!("{path}: {e}"))),
         };
@@ -276,7 +299,15 @@ impl Tool for SearchFiles {
         let Some(pattern) = args.pattern.as_deref().filter(|p| !p.is_empty()) else {
             return Ok(ToolOutput::error("pattern is required"));
         };
-        let path = expand(args.path.as_deref().unwrap_or("~"));
+        let wbox = crate::sandbox::worker::WorkerBox::current();
+        // A worker searches its task's folder by default; a folder that holds the deny list (the home folder) is refused (section 29.6).
+        let opened = match wbox.as_ref().map(|b| worker::open(b, args.path.as_deref().unwrap_or("."), true)) {
+            Some(Ok(o)) => Some(o),
+            Some(Err(why)) => return Ok(ToolOutput::error(why)),
+            None => None,
+        };
+        let path = opened.as_ref().map_or_else(|| expand(args.path.as_deref().unwrap_or("~")), |o| o.real.display().to_string());
+        let target = opened.as_ref().map_or_else(|| path.clone(), |o| o.child_path());
         if !pattern.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
             return Ok(ToolOutput::error("pattern must be plain ASCII"));
         }
@@ -289,7 +320,7 @@ impl Tool for SearchFiles {
             }
             argv.push("--".into());
             argv.push(pattern.to_string());
-            argv.push(path.clone());
+            argv.push(target.clone());
             exec(&ctx, &argv).run().await
         } else {
             let mut argv = vec!["grep".to_string(), "-rnE".into()];
@@ -299,13 +330,19 @@ impl Tool for SearchFiles {
             }
             argv.push("--".into());
             argv.push(pattern.to_string());
-            argv.push(path.clone());
+            argv.push(target.clone());
             exec(&ctx, &argv).run().await
         };
-        let r = match r {
+        let mut r = match r {
             Ok(r) => r,
             Err(e) => return Ok(ToolOutput::error(format!("error: {e:#}"))),
         };
+        // The rows name the folder that was opened by its real path, not by the descriptor the search went through.
+        if target != path {
+            r.stdout = r.stdout.replace(&target, &path);
+            r.stderr = r.stderr.replace(&target, &path);
+        }
+        drop(opened);
         Ok(search_output(pattern, &path, &r, max))
     }
 }
@@ -350,66 +387,4 @@ fn credential_line(line: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn result(code: i32, stdout: &str, stderr: &str) -> super::super::exec::ExecResult {
-        super::super::exec::ExecResult { code: Some(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }
-    }
-
-    /// v0.0.2 section 7: exit 2 is an error of the search, not "no matches".
-    #[test]
-    fn a_bare_tilde_and_a_tilde_path_are_the_home_folder() {
-        let home = std::env::var("HOME").unwrap();
-        assert_eq!(std::path::Path::new(&expand("~")), std::path::Path::new(&home), "the default path of search_files");
-        assert_eq!(expand("~/x"), format!("{}/x", home.trim_end_matches('/')));
-        assert_eq!(expand("~user/x"), "~user/x");
-        assert_eq!(expand("/etc"), "/etc");
-    }
-
-    #[test]
-    fn search_exit_codes() {
-        let none = search_output("x", "/h", &result(1, "", ""), 100);
-        assert!(none.is_error && none.content == "no matches for /x/ in /h", "{}", none.content);
-        let denied = "rg: /h/.cache/priv: Permission denied (os error 13)";
-        let failed = search_output("x", "/h", &result(2, "", denied), 100);
-        assert!(failed.is_error && failed.content.contains("failed (exit 2: rg: /h/.cache/priv: Permission denied") && failed.content.contains("not \"no matches\""), "{}", failed.content);
-        let partial = search_output("x", "/h", &result(2, "/h/a:1:x\n", &format!("{denied}\n{denied}\n{denied}\n{denied}")), 100);
-        assert!(!partial.is_error && partial.content.starts_with("1 matches for /x/ in /h\n/h/a:1:x\n"), "{}", partial.content);
-        assert!(partial.content.contains("did not finish cleanly (exit 2: ") && partial.content.contains("(and 1 more)"), "{}", partial.content);
-        // agent-loop.md B.2 question 4: a result cut at max_results says how many there are and how to get the rest.
-        let ok = search_output("x", "/h", &result(0, "/h/a:1:x\n/h/b:2:x\n", ""), 1);
-        assert_eq!(
-            (ok.is_error, ok.content.as_str()),
-            (false, "2 matches for /x/ in /h (first 1 shown)\n/h/a:1:x\n... 1 more not shown (narrow the pattern or the path, or raise max_results)\n"),
-            "max_results"
-        );
-        let all = search_output("x", "/h", &result(0, "/h/a:1:x\n/h/b:2:x\n", ""), 2);
-        assert_eq!(all.content, "2 matches for /x/ in /h\n/h/a:1:x\n/h/b:2:x\n", "nothing cut, no note");
-    }
-
-    #[tokio::test]
-    async fn read_file_refuses_a_credential_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let secret = dir.path().join("token");
-        std::fs::write(&secret, "not-a-real-token\n").unwrap();
-        let other = dir.path().join("notes.txt");
-        std::fs::write(&other, "hello\n").unwrap();
-        let tool = ReadFile::with_credential_check(Arc::new(|p: &str| p.ends_with("/token")));
-        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 4_000);
-        let out = tool.call(json!({"path": secret.display().to_string()}), ctx.clone()).await.unwrap();
-        assert!(out.is_error && out.content.contains("refused"), "{}", out.content);
-        assert!(!out.content.contains("not-a-real-token"), "the content must not leak");
-        let out = tool.call(json!({"path": other.display().to_string()}), ctx).await.unwrap();
-        assert!(!out.is_error && out.content.contains("hello"), "{}", out.content);
-    }
-
-    #[test]
-    fn search_rows_from_a_credential_file_are_recognised() {
-        let (config, _) = crate::agent::hooks::protect::dirs();
-        let token = config.join("token").display().to_string();
-        assert!(credential_line(&format!("{token}:1:abc")));
-        assert!(!credential_line("/etc/hostname:1:box"));
-        assert!(!credential_line(&format!("{}/skills/x/SKILL.md:1:token", config.display())));
-    }
-}
+mod tests;
