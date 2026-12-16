@@ -29,7 +29,8 @@ for i in $(seq 1 50); do
   [[ -s "$KAGENT_HOME/config/token" ]] && break
   sleep 0.2
 done
-TOKEN=$(cat "$KAGENT_HOME/config/token" 2>/dev/null || true)
+TOKEN=""
+[[ -s "$KAGENT_HOME/config/token" ]] && TOKEN=$(cat "$KAGENT_HOME/config/token")
 [[ -n "$TOKEN" ]] || { echo "daemon did not start:"; cat "$KAGENT_HOME/daemon.log"; exit 1; }
 AUTH="Authorization: Bearer $TOKEN"
 
