@@ -603,7 +603,7 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 | POST `/api/tickets/:key/desk/changes` | `{text}` (1..2000) | the desk's state, a new plan round (`factory.md` 5.7) |
 | POST `/api/tickets/:key/desk/drop` | `{}` | the desk's state; the ticket is `dropped` |
 | POST `/api/tickets/:key/desk/build` | `{build: "single" \| "team"}` | the desk's state with `ticketBuild`: who builds this ticket (`factory.md` section 10.6); 400 for another value. The owner's token only |
-| GET `/api/self-queue` | | the self queue (`factory.md` section 10.9): `{enabled, day, at, plansPerWeekend, buildsPerDay, nextRun, lastWeekend, lastResult, buildsToday, building, held}` |
+| GET `/api/self-queue` | | the self queue (`factory.md` section 10.9): `{enabled, day, at, plansPerWeekend, buildsPerDay, nextRun, lastWeekend, lastResult, buildsToday, building, held, running}` |
 | GET `/api/review` | | the session review (`factory.md` section 9): `{enabled, sessionsPerDay, today, running, last, findings}` |
 | POST `/api/review/start` | `{sessions?: [id], force?: bool}` (absent: today's sessions) | at once `{started: true, sessions: N}`: the review goes on in the daemon and the page reads `GET /api/review` (its `running` and `last`); 409 while a review goes on or when `review.enabled` is off |
 | POST `/api/review/findings/:id/accept` | `{}` | `{finding, ticket}`: one `self` ticket in `backlog` with label `from-review`; 409 when the finding is decided; the store's 400 `not_ready` |

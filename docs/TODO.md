@@ -514,6 +514,7 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [ ] 6 `scripts/gate.sh` and the engine running it (fails on a planted `#[allow]`).
 - [x] 7 The session review as a job and its findings view (`kind: self`, `backlog`, not ready: the owner accepts each).
   Built: on `v003/273-session-review` (`factory.md` section 9; `crates/kagentd/src/review/`, `tickets` tool `review`, `settings.review`, the Tickets view's Review mode, Settings -> Coding agents -> Session review, `scripts/test-review-web.py`). Not verified: the real `claude` reading an excerpt and answering the JSON (a fake script only), a review of real sessions; the weekend schedule is part 8 (`Review::review_sessions`).
-- [ ] 8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word).
+- [x] 8 The self queue (weekend plans only) and its security bar (worktree, never the running daemon, a `security` ticket only on the owner's word).
+  Built: on `v003/274-self-queue` (`factory.md` section 10; `crates/kagentd/src/self_queue/`, the built-in task `task_self_queue` of kind `self`, `Run.selfBranch` in the core, `settings.selfQueue` OFF by default, the `tickets` tool's `plan_todo`, Settings -> Coding agents -> Self queue, the per-ticket "who builds it" and the check after a self build on the Plan block). Not verified: the real `claude` planning and building KAgent (only the fake script ran), a real weekend on the owner's machine (sleep and wake), the reserve against Claude Code's real limit messages (KAgent cannot read the share used), `plan_todo` said to a real live model.
 - [ ] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
 
