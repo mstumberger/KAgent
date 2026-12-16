@@ -529,4 +529,3 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 
 - [x] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
   Built: on `v003/276-whats-new` (`whats-new.md`; `scripts/whats-new.py` makes `docs/WHATS-NEW.md` and the bundled skill `whats-new` from the commit subjects and the Built lines, with `docs/whats-new-corrections.json`; one working rule in the prompt; the user guide `docs/GUIDE.md` linked from the README and Settings -> About). Not verified: a real model choosing the skill for "what is new" in English and Slovenian (a scripted model only; the gated Ollama scenario was not run), a real voice session asking it, the wording for a reader who does not program (read by the builder only). Nothing runs at a merge: the owner runs the command in `AGENTS.md`.
-

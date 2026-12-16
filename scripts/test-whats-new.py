@@ -223,7 +223,7 @@ class Shipped(unittest.TestCase):
             if line.startswith("- "):
                 self.assertEqual(wn.offenders(line), [], line)
                 self.assertNotIn("`", line)
-                self.assertNotIn("—", line)
+                self.assertNotIn("\u2014", line)
 
     def test_every_area_has_a_summary_and_lines(self):
         text = self.read("docs/WHATS-NEW.md")

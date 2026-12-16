@@ -5971,4 +5971,3 @@ Security work: a second agent, on its own provider, reads this machine.
 - Not verified: a real model (English, Slovenian, voice) choosing the skill and keeping to it; the gated Ollama scenario; the wording for a reader
   who does not program (read by the builder only); the guide's steps were checked against the pages and the code, not clicked through on the
   owner's machine.
-
