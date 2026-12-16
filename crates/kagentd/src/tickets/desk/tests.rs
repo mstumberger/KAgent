@@ -17,7 +17,7 @@ use kagent_core::tool::ToolRegistry;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::{Desk, DeskError, Phase, Trigger, AUTO_OFF, MACHINE_WAITS, PLAN_AGAIN, RESTARTED};
+use super::{Desk, DeskError, Phase, Trigger, AUTO_OFF, PLAN_AGAIN, RESEARCH_OFF, RESTARTED};
 use crate::coders::adapter::fake::Fake;
 use crate::coders::probe::fake::script;
 use crate::coders::Coders;
@@ -29,6 +29,17 @@ use crate::tickets::{By, Create, Kind, State, Ticket, Tickets};
 pub fn ticket(key: &str) -> Ticket {
     let now = Utc::now();
     Ticket { key: key.into(), project: Some("/p/kagent".into()), title: "Add a parser test".into(), description: "add a parser test".into(), state: State::Todo, priority: Default::default(), labels: vec![], parent: None, links: vec![], assignee: None, done_when: vec!["cargo test parser passes".into()], kind: Some(Kind::Project), ready: true, context: None, notes: vec![], history: vec![], out_of_line: vec![], created_at: now, updated_at: now }
+}
+
+/// Run tokens without agent routes: the desk's research run gets one, and nothing here reaches the routes (the routes are tested in
+/// `coders/tests_research.rs`).
+struct NoRoutes;
+
+impl crate::coders::research::RunTokens for NoRoutes {
+    fn mint(&self, run: &str) -> String {
+        format!("at_{}", "0".repeat(64 - run.len().min(64)))
+    }
+    fn revoke(&self, _run: &str) {}
 }
 
 /// A model that answers whatever it is asked and counts the requests: the review of a build (`tests_go.rs`) is its only use.
@@ -90,6 +101,7 @@ pub async fn rig_with(answer: &str) -> Rig {
     let coders = Coders::new(settings.clone(), dir.path().join("config"), dir.path().join("data"), Arc::new(|t: &str| t.replace("SECRET123", "[redacted]")));
     coders.register(Arc::new(Fake::claude()));
     coders.attach(&agent);
+    coders.attach_run_tokens(Arc::new(NoRoutes));
     let tickets = Tickets::new(dir.path().join("data/tickets"), events.clone());
     let desk = Desk::new(tickets.clone(), agent.clone(), settings.clone(), dir.path().join("data/desk"));
     let project = std::fs::canonicalize(dir.path().join("project")).unwrap();
@@ -187,19 +199,52 @@ async fn a_ready_ticket_is_planned_by_claude_plan_and_the_plan_comes_back_to_the
 }
 
 #[tokio::test]
-async fn a_machine_ticket_waits_and_a_note_or_a_legacy_ticket_never_reaches_the_desk() {
+async fn a_machine_ticket_gets_its_research_back_and_a_note_or_a_legacy_ticket_never_reaches_the_desk() {
     let r = rig().await;
+    r.plan_says("## Found\nThe disk is full: /var/log/journal holds 40 GB (disk_info, journal).\n## Recommended\nVacuum the journal.");
     let m = r.create(Kind::Machine, None);
-    let e = r.phase(&m.key, Phase::Waiting).await;
-    assert_eq!(e.reason, MACHINE_WAITS);
+    let e = r.phase(&m.key, Phase::Planned).await;
+    assert_eq!((e.round, r.starts()), (1, vec!["research".to_string()]), "one research run, no plan run");
+    let job = r.stdin(1);
+    for part in ["Find out, on this computer", "You research only", "change nothing", "Done when (each line must be checkable):\n- cargo test parser passes", "the changes you recommend"] {
+        assert!(job.contains(part), "{part} is not in the job:\n{job}");
+    }
+    let view = r.desk.view(&m.key).unwrap();
+    assert!(view.research && !view.can_go && view.plan.as_deref().unwrap().contains("/var/log/journal"), "{view:?}");
+    assert!(e.plan_file.as_deref().unwrap().ends_with(&format!("{}/research-1.md", m.key)));
+    let t = r.tickets.get(&m.key).unwrap();
+    assert_eq!(t.state, State::InReview);
+    assert!(t.links.iter().any(|l| l.label == "research run 1"), "{:?}", t.links);
+    assert!(r.notes(&m.key).iter().any(|n| n.starts_with("Research 1 by Claude Code is ready") && n.contains("KAgent's own tools")), "{:?}", r.notes(&m.key));
+    // The run's parent is a session nobody is at, without a project; no chat model was asked anything.
+    let parent = r.agent.store().meta(e.plan_session.as_deref().unwrap()).await.unwrap();
+    assert!(parent.origin == SessionOrigin::Run && parent.project.is_none() && parent.title.starts_with(&format!("Desk: {} research 1", m.key)));
+    assert_eq!(r.model.calls.load(Ordering::SeqCst), 0);
+    // There is no go for it.
+    assert!(matches!(r.desk.go(&m.key, view.plan_hash.as_deref().unwrap_or_default(), super::go::Caller::OwnerWindow).await, Err(DeskError::Conflict(_))));
     let note = r.tickets.create(Create { title: "buy milk".into(), kind: Some(Kind::Note), ..Default::default() }, By::Agent).unwrap();
     let legacy = r.tickets.create(Create { project: Some(r.project.to_string_lossy().to_string()), title: "old".into(), done_when: vec!["x".into()], ..Default::default() }, By::Owner).unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(r.starts().is_empty(), "nothing ran");
-    assert!(r.notes(&m.key).iter().any(|n| n == MACHINE_WAITS));
-    assert!(!r.desk.view(&m.key).unwrap().can_plan);
-    assert!(matches!(r.desk.start(&m.key, Trigger::Click, None).await, Err(DeskError::Conflict(_))));
+    assert_eq!(r.starts().len(), 1, "nothing else ran");
     assert!(r.desk.files.load(&note.key).is_none() && r.desk.files.load(&legacy.key).is_none());
+}
+
+#[tokio::test]
+async fn a_machine_ticket_waits_for_the_research_switch_and_the_research_cap() {
+    let r = rig().await;
+    r.settings.write().unwrap().patch(serde_json::json!({"coders": {"research": false}})).unwrap();
+    let m = r.create(Kind::Machine, None);
+    let e = r.phase(&m.key, Phase::Waiting).await;
+    assert_eq!(e.reason, RESEARCH_OFF);
+    assert!(!r.desk.view(&m.key).unwrap().can_plan && r.starts().is_empty());
+    r.settings.write().unwrap().patch(serde_json::json!({"coders": {"research": true, "researchPerDay": 1}})).unwrap();
+    r.desk.start(&m.key, Trigger::Click, None).await.unwrap();
+    r.phase(&m.key, Phase::Planned).await;
+    let err = r.desk.start(&m.key, Trigger::Click, None).await.unwrap_err();
+    assert!(err.message().starts_with("1 research runs today, the most coders.researchPerDay allows"), "{err:?}");
+    assert_eq!(r.starts().len(), 1, "the cap holds");
+    // A round of changes is not a research's.
+    assert!(matches!(r.desk.start(&m.key, Trigger::Click, Some("more".into())).await, Err(DeskError::Invalid(_))));
 }
 
 #[tokio::test]

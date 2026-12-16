@@ -32,6 +32,9 @@ pub const TOAST_MS: u64 = 10 * 60 * 1000;
 pub enum Event {
     PlanReady,
     PlanFailed,
+    /// A `machine` ticket's research run brought its report, or did not (factory.md section 5.12).
+    ResearchReady,
+    ResearchFailed,
     BuildDone,
     BuildFailed,
     Question,

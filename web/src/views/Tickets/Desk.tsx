@@ -16,6 +16,14 @@ const PHASE: Record<DeskView["phase"], string> = {
   dropped: "Dropped",
 };
 
+// A ticket for this computer (factory.md section 5.12): Claude Code researches it through KAgent's read-only tools; there is no Go.
+const RESEARCH_PHASE: Record<DeskView["phase"], string> = {
+  ...PHASE,
+  planning: "Researching",
+  planned: "Report ready",
+  failed: "No report",
+};
+
 /** Shown for a ticket of kind project, self or machine; `stamp` changes when the ticket does, so the block is read again. */
 export default function Desk({ ticket }: { ticket: Ticket }) {
   const key = ticket.key;
@@ -65,17 +73,19 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
       setBusy(false);
     }
   };
+  const research = !!v?.research;
+  const title = research ? "Research" : "Plan";
   return (
-    <section className="tk-field tk-desk" aria-label="Plan" data-phase={v?.phase ?? ""}>
-      <span>Plan</span>
+    <section className="tk-field tk-desk" aria-label={title} data-phase={v?.phase ?? ""} data-research={research ? "true" : undefined}>
+      <span>{title}</span>
       {v ? (
         <>
           <div className="tk-desk-head">
-            <span className={`tk-phase ph-${v.phase}`}>{PHASE[v.phase]}</span>
+            <span className={`tk-phase ph-${v.phase}`}>{(research ? RESEARCH_PHASE : PHASE)[v.phase]}</span>
             {v.round > 0 && <span className="tk-by">round {v.round}</span>}
             {v.security && <span className="tk-sec" title={v.securityPaths.join(", ")}>security</span>}
             {v.planRun && (
-              <button type="button" className="tk-linkbtn tk-desk-link" onClick={() => void openSession(v.planRun ?? "")}>plan run</button>
+              <button type="button" className="tk-linkbtn tk-desk-link" onClick={() => void openSession(v.planRun ?? "")}>{research ? "research run" : "plan run"}</button>
             )}
             {v.buildRun && <a className="tk-desk-link" href={`/runs/${encodeURIComponent(v.buildRun)}`}>build run</a>}
           </div>
@@ -91,17 +101,24 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
           {v.security && v.phase === "planned" && <p className="tk-desk-reason">This plan touches the safety of the system ({v.securityPaths.join(", ") || "the label security"}): only your click here starts it.</p>}
           {v.stale && <p className="tk-desk-reason" role="status">The ticket changed after this plan was made: plan again before Go.</p>}
           {v.phase === "waiting" && !v.reason && !v.autoPlan && <p className="tk-desk-reason">Planning waits for your click (desk.autoPlan is off).</p>}
+          {research && (
+            <p className="tk-desk-note">
+              Claude Code reads this computer through KAgent&apos;s read-only tools and changes nothing; what it reads goes to Anthropic. A change it recommends is made in chat with KAgent&apos;s own tools, each with your card.
+            </p>
+          )}
           {v.plan && (
-            <div className="tk-plan" aria-label="The plan">
+            <div className="tk-plan" aria-label={research ? "The report" : "The plan"}>
               <Markdown text={v.plan} />
             </div>
           )}
           {error && <div className="tk-error" role="alert">{error}</div>}
           <div className="tk-desk-actions">
-            {v.canPlan && (v.phase !== "planned" || v.stale) && (
-              <button type="button" disabled={busy} onClick={() => void act(() => ticketsApi.deskPlan(key))}>Plan</button>
+            {v.canPlan && (research || v.phase !== "planned" || v.stale) && (
+              <button type="button" disabled={busy} onClick={() => void act(() => ticketsApi.deskPlan(key))}>
+                {research ? (v.phase === "planned" ? "Research again" : "Research") : "Plan"}
+              </button>
             )}
-            {v.phase === "planned" && (
+            {v.phase === "planned" && !research && (
               <div className="tk-desk-build">
                 <span>Build</span>
                 {v.security ? (
@@ -123,10 +140,10 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
                 )}
               </div>
             )}
-            {v.phase === "planned" && (
+            {v.phase === "planned" && !research && (
               <button type="button" className="primary" disabled={busy || !v.canGo || !v.planHash} onClick={() => void act(() => ticketsApi.deskGo(key, v.planHash ?? "", v.security ? "single" : chosen))}>Go</button>
             )}
-            {v.phase === "planned" && !asking && (
+            {v.phase === "planned" && !research && !asking && (
               <button type="button" disabled={busy} onClick={() => setAsking(true)}>Ask for changes</button>
             )}
             {v.phase !== "dropped" && v.phase !== "building" &&
@@ -151,7 +168,7 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
           )}
         </>
       ) : (
-        error ? <div className="tk-error" role="alert">{error}</div> : <p className="tk-desk-loading">Reading the plan...</p>
+        error ? <div className="tk-error" role="alert">{error}</div> : <p className="tk-desk-loading">Reading the desk...</p>
       )}
     </section>
   );

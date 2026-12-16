@@ -170,7 +170,7 @@ const GROUP_HINTS: [(&str, &[&str]); 19] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
     ("agent", &["todo", "to-do", "checklist", " plan", " agent", "subagent", "sub-agent", " worker", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
-    ("coders", &["claude", "antigravity", "agy ", "opencode", "coding agent", "implement", "refactor", "write a function", "write the code", "add a test", "unit test", "code review", "fix the bug", "codebase", "source code", "repository", "changelog", "napiši", "refaktor", "popravi"]),
+    ("coders", &["claude", "antigravity", "agy ", "opencode", "coding agent", "implement", "refactor", "write a function", "write the code", "add a test", "unit test", "code review", "fix the bug", "codebase", "source code", "repository", "changelog", "napiši", "refaktor", "popravi", "why is it slow", "why is my computer", "why did", "investigate", "since yesterday", "what filled", "zakaj je"]),
     ("tasks", &["remind", "schedule", "every day", "every morning", "every week", "tomorrow", "later", "in an hour", "in 10", "in 20", "in 30", "task", "to-do", "todo", "opomni", "jutri", "vsak dan", "naloga", "kasneje"]),
     ("desktop", &["open", "launch", "start ", "play", "pause", "stop", "music", "song", "video", "movie", "film", "vlc", "spotify", "youtube", "browser", "tab", "website", "web page", "http", "url", "click", "type ", "window", "editor", "vs code", "vscode", "kate", "intellij", "pycharm", "project", "line ", "clipboard", "copy", "paste", "volume", "louder", "quieter", "mute", "bluetooth", "wifi", "wi-fi", "vpn", "dark mode", "light mode", "notif", "screen", "this file", "terminal", "console", "konsole", "claude code", "signal", "slack", "write to", "send to", "type into", "message", "screen", "can you see", "look at", "reboot", "restart the computer", "suspend", "lock the", "lock my", "transcript", "export", "konzol", "napiši", "pošlji", "sporočil", "zaslon", "poglej", "odpri", "zaženi", "predvajaj", "ustavi", "pavz", "glasb", "pesem", "brskal", "zavih", "klikni", "okn", "projekt", "vrstic", "odložišč", "glasn", "utišaj", "temn"]),
     ("media", &["make an image", "generate an image", "picture of", "draw me", "illustration of", "read it aloud", "say it aloud", "transcribe", "what does this say", "text in this image", "text in the image", "text from the image", "read the text", "ocr", "narisi mi", "preberi na glas", "prepisi", "preberi besedilo"]),
@@ -353,6 +353,8 @@ mod tests {
         assert_eq!(hinted_groups("Predvajaj ta film v VLC"), vec!["desktop"]);
         assert_eq!(hinted_groups("is someone hacking me? block ip on the router"), vec!["security", "router"]);
         assert!(hinted_groups("why is my machine slow").is_empty());
+        // A long why question about the computer keeps `coder_run` (coders.md section 14.5: claude-research).
+        assert!(hinted_groups("why is it slow since yesterday? investigate").contains(&"coders"));
         // "Claude" also hints the coding agents (coders.md section 4): the console tool and `coder_run` are both offered.
         assert_eq!(hinted_groups("Write to the Claude Code console in the KAgent folder"), vec!["coders", "desktop"]);
         assert_eq!(hinted_groups("Use Claude Code to add a unit test for the parser"), vec!["coders", "desktop"]);

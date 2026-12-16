@@ -63,7 +63,9 @@ pub const SUBAGENT_RULE: &str = "- Long research, or several independent jobs: d
 pub const CODER_RULE: &str = "- A job about a project's code, history or docs (what was built, how it works, a plan, a change, a fix, a \
     changelog) goes to a coding agent with `coder_run`, not to `agent_run` and not to your own shell or file tools; Claude Code \
     unless the owner names another tool. Two steps: `claude-plan` researches and plans, you tell the owner the plan, and on their \
-    go `claude-edit` carries it out with the plan in `known`. Name the `project` in the call.\n";
+    go `claude-edit` carries it out with the plan in `known`. Name the `project` in the call. A long why question about this computer \
+    (why it is slow, what filled the disk, why a service failed since yesterday) goes to `coder_run` with `claude-research` and no \
+    `project`; a question one or two tools answer, you answer yourself.\n";
 
 /// The working rule about workflow runs (workflows.md section 5), while `workflow_run` is offered.
 pub const WORKFLOW_RULE: &str = "- A job the owner wants planned, built and reviewed by separate agents is a workflow run: start it with \
