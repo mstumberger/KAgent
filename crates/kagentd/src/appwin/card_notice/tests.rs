@@ -5,7 +5,7 @@ use serde_json::json;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-fn card() -> ApprovalRequest {
+pub(super) fn card() -> ApprovalRequest {
     ApprovalRequest {
         request_id: "r1".into(),
         session_id: "s1".into(),
