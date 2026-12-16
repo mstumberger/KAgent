@@ -136,7 +136,7 @@ impl Tool for RouterTool {
                     Some(Value::String(t)) => Some(t.clone()),
                     Some(_) => return Ok(refused("timeout must be text like 90m or 1d; use minutes for a number")),
                 };
-                let req = BlockRequest { address: s("address"), minutes, timeout, reason };
+                let req = BlockRequest { address: s("address"), minutes, timeout, reason, alert_id: None };
                 match actions::block(net, &req, &who(&ctx)).await {
                     Ok(d) if d.ok => Ok(ToolOutput::ok(d.text)),
                     Ok(d) => Ok(ToolOutput::error(d.text)),

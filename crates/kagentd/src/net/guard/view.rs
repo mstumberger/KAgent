@@ -21,7 +21,8 @@ pub async fn overview(net: &Net) -> Value {
     let cfg = net.guard.config();
     let used = net.guard.registry.as_ref().map(|r| r.counts(now())).unwrap_or_default();
     let router_ok = net.router.configured() && net.router.get("/system/resource").await.is_ok();
-    let contained = if router_ok { contain::read(&net.router).await.ok().map(|c| c.block) } else { None };
+    let rules = if router_ok { contain::read(&net.router).await.ok() } else { None };
+    let contained = rules.map(|c| c.block);
     let open = net.alerts.list(true, 500);
     let guard = open.iter().filter(|a| a.rule.starts_with("guard-")).count();
     let high = open.iter().filter(|a| a.rule.starts_with("guard-") && a.severity == crate::watch::Severity::High).count();
@@ -33,14 +34,25 @@ pub async fn overview(net: &Net) -> Value {
         },
         "router": {"ok": router_ok},
         "containmentReady": contained,
-        "pauseUntil": Value::Null,
+        "containment": rules.map(|c| json!({"block": c.block, "quarantine": c.quarantine})),
+        "pauseUntil": Some(net.guard.pause_until.load(std::sync::atomic::Ordering::SeqCst)).filter(|u| *u > now()),
         "counts": {"devices": net.store.as_ref().map(|s| s.devices().len()).unwrap_or(0), "names": net.guard.names.as_ref().map(|n| n.count()).unwrap_or(0), "openGuardAlerts": guard, "openHighGuardAlerts": high},
     })
 }
 
 pub fn devices(net: &Net) -> Value {
     let rows = net.store.as_ref().map(|s| s.devices()).unwrap_or_default();
-    Value::Array(rows.iter().map(|d| json!({"ip": line(d["ip"].as_str().unwrap_or(""), OTHER), "mac": line(d["mac"].as_str().unwrap_or(""), OTHER), "hostname": line(d["hostname"].as_str().unwrap_or(""), HOST), "firstSeen": d["firstSeen"], "lastSeen": d["lastSeen"]})).collect())
+    let names = net.guard.registry.as_ref().map(|r| r.names()).unwrap_or_default();
+    let quarantined: Vec<String> = net.guard.registry.as_ref().map(|r| r.active_rows(now()).into_iter().filter(|b| b.list == super::QUARANTINE_LIST).map(|b| b.target).collect()).unwrap_or_default();
+    Value::Array(
+        rows.iter()
+            .map(|d| {
+                let (ip, mac) = (line(d["ip"].as_str().unwrap_or(""), OTHER), line(d["mac"].as_str().unwrap_or(""), OTHER));
+                let name = names.get(&mac.to_lowercase()).map(|n| line(n, HOST)).unwrap_or_default();
+                json!({"ip": ip, "mac": mac, "hostname": line(d["hostname"].as_str().unwrap_or(""), HOST), "name": name, "quarantined": quarantined.contains(&ip), "firstSeen": d["firstSeen"], "lastSeen": d["lastSeen"]})
+            })
+            .collect(),
+    )
 }
 
 /// A device named by an address, a MAC or a host name that is exactly one device.
@@ -106,10 +118,24 @@ pub fn names(net: &Net, addr: &str) -> Result<Value, String> {
     Ok(json!({"addr": ip.to_string(), "names": list.iter().map(|n| line(n, DNS)).collect::<Vec<_>>()}))
 }
 
+/// The rows of the Blocks card (section 21.4): the active ones, those that ended in the last 24 hours, and the entries of KAgent's lists
+/// that KAgent did not make. `state` tells them apart; every string is cleaned.
 pub fn blocks(net: &Net) -> Value {
     let t = now();
-    let rows = net.guard.registry.as_ref().map(|r| r.active_rows(t)).unwrap_or_default();
-    Value::Array(rows.iter().map(|b| json!({"id": b.id, "list": line(&b.list, OTHER), "target": line(&b.target, OTHER), "reason": line(&b.reason, OTHER), "by": line(&b.by, HOST), "created": b.created, "expires": b.expires, "secondsLeft": (b.expires - t).max(0)})).collect())
+    let kind = |list: &str| if list == super::QUARANTINE_LIST { "quarantine" } else { "block" };
+    let mut out: Vec<Value> = Vec::new();
+    if let Some(r) = &net.guard.registry {
+        for b in r.active_rows(t) {
+            out.push(json!({"id": b.id, "state": "active", "kind": kind(&b.list), "list": line(&b.list, OTHER), "target": line(&b.target, OTHER), "reason": line(&b.reason, OTHER), "by": line(&b.by, HOST), "created": b.created, "expires": b.expires, "secondsLeft": (b.expires - t).max(0)}));
+        }
+        for (b, ended, why) in r.ended_since(t - 86_400) {
+            out.push(json!({"id": b.id, "state": "ended", "kind": kind(&b.list), "list": line(&b.list, OTHER), "target": line(&b.target, OTHER), "reason": line(&b.reason, OTHER), "by": line(&b.by, HOST), "created": b.created, "expires": b.expires, "secondsLeft": 0, "ended": ended, "endReason": line(&why, OTHER)}));
+        }
+    }
+    for e in net.guard.unknown.read().unwrap().iter() {
+        out.push(json!({"id": e["id"], "state": "unknown", "kind": kind(e["list"].as_str().unwrap_or("")), "list": e["list"], "target": e["address"], "reason": e["comment"], "by": "not made by KAgent", "created": 0, "expires": 0, "secondsLeft": 0, "timeout": e["timeout"]}));
+    }
+    Value::Array(out)
 }
 
 pub fn lists(net: &Net) -> Value {
