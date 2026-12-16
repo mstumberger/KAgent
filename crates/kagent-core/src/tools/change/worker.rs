@@ -21,7 +21,7 @@ pub(super) async fn write(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, cont
     if mode != "create" && super::super::seen::stale(&ctx.session_id, &shown) {
         return Ok(changed_on_disk(&shown));
     }
-    let prev = match blocking(&wbox.root, &rel, |root, rel| confine::read_in(root, rel)).await {
+    let prev = match blocking(&wbox.root, &rel, confine::read_in).await {
         Ok(p) => p,
         Err(why) => return Ok(ToolOutput::error(format!("not written: {why}"))),
     };
@@ -54,7 +54,7 @@ pub(super) async fn edit(ctx: &ToolContext, wbox: &WorkerBox, typed: &str, old: 
     };
     let path = wbox.root.join(&rel);
     let shown = path.display().to_string();
-    let content = match blocking(&wbox.root, &rel, |root, rel| confine::read_in(root, rel)).await {
+    let content = match blocking(&wbox.root, &rel, confine::read_in).await {
         Ok(Some(c)) => c,
         Ok(None) => return Ok(ToolOutput::error(format!("{shown}: not found"))),
         Err(why) => return Ok(ToolOutput::error(format!("not edited: {why}"))),
