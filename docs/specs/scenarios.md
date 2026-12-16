@@ -2062,3 +2062,30 @@ folders, never the owner's sessions, service or folders; `scripts/test-self-queu
 
 The owner's (nothing of it was run by the builder): turn the self queue on for a weekend with a few accepted self tickets, read the one
 message and each plan, and build one with Go; read `self/<key>-<slug>` with `git log` before merging it yourself.
+
+## S-factory-6 One gate for the repository, and the engine runs it (factory.md section 9, workflows.md section 16.9)
+
+Automated (`scripts/test-gate.sh`, seconds: a temporary repository with a copy of the gate and stand-in commands, no cargo, no browser;
+`kagent-core` `tests/workflow/checks_gate.rs`; `kagentd` `tickets/desk/tests_gate.rs`; `scripts/test-runs-web.py` for the page):
+1. **[auto]** A clean tree passes; one line per step; the last line says `PASSED` and what was left out (`format`).
+2. **[auto]** A planted Rust allow attribute fails at `silenced` with `FILE:LINE`, the rule "fix the cause, never silence" and "STOP and ask the owner
+   with 2 or 3 options"; the steps after it are not run and the leak sweep still is.
+3. **[auto]** A planted failing test fails at `tests` with its whole output once and a non-zero exit status.
+4. **[auto]** A planted unused import (a stand-in `clippy` that reports it) fails with the finding and "not in scripts/gate-known.txt"; the same
+   finding listed in the known file passes; an entry that no longer occurs fails ("remove it"); an entry without a reason is refused.
+5. **[auto]** A planted em dash fails at `hygiene` with `FILE:LINE`.
+6. **[auto]** A planted leftover file under `/tmp`, a file left in the suites' `TMPDIR`, a process that outlives its step, a port it still
+   listens on and an untracked file each fail the leak sweep and are named.
+7. **[auto]** `--list`, `--only`, `--from`, `--without`, `--fast`, `--base` and an unknown step (status 2); a step that cannot run here (no
+   `node`) fails with the reason and the `--without` that leaves it out, which the last line then names; a build wrapper that answers 75 is asked again.
+8. **[auto]** A workflow's check named `gate` runs `scripts/gate.sh`: its lines `[gate] ...` are facts on the result (only those, once, at most
+   24 of 200 characters); a project without the script has `no_gate` (nothing asked, nothing failed, "no gate" in the report and the reviewer's
+   block); a required gate that fails goes back to the implementer; the verdict of a run is `passed`, `no_gate` or `failed`.
+9. **[auto]** The desk's build: the ticket is not in review while the gate's command waits for the owner's approval (`in_progress`, with a note);
+   it is `in_review` after the gate passed (the note says `Gate: passed (2 steps).`) and with no gate (`Gate: no gate.`); a finished run whose gate
+   did not pass goes to the backlog with the gate's lines and "it is not in review".
+10. **[auto]** Web: a gate result shows its lines as a list, `no gate` is a word of its own and is not counted as a pass (`test-runs-web.py` data).
+
+The owner's (nothing of it was run by the builder): the whole gate on the owner's machine with no wrapper and in a clone, `--fast` as a worker
+runs it in a desk build of a real project (the approval card of `scripts/gate.sh --fast`), and the sandbox terms the gate needs to run `cargo`
+and a browser (a project set to "sandboxed" runs it in the sandbox of `workflows.md` section 23).
