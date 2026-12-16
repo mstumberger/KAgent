@@ -61,9 +61,13 @@ const KNOWN: &[&str] = &[
 /// Words the owner says as commands and answers, in Slovenian and English: never a fragment, whatever other list they are in.
 const SAFE: &[&str] = &[
     "stop", "go", "confirm", "approve", "yes", "no", "ja", "ne", "da", "ya", "yeah", "yep", "nope", "ok", "okay", "cancel", "pause", "continue", "next",
-    "back", "done", "enough", "again", "repeat", "listen", "hej", "hi", "hello", "zdravo", "živjo", "hvala", "thanks", "prosim", "dobro", "super", "nehaj",
+    "back", "done", "enough", "again", "repeat", "listen", "hej", "hi", "hello", "zdravo", "živjo", "hvala", "thanks", "prosim", "dobro", "super", "nehaj", "dovolj",
     "naprej", "potrdi", "ustavi", "preklic", "počakaj", "ponovi", "stoj", "odobri", "reboot", "restart", "open", "close",
 ];
+
+/// Words of the foreign list that are also ordinary English or Slovenian words ("tag", "mit" a myth, "les" wood, "es" the letter): one of
+/// them alone is a word of the owner's, not a fragment. Said with other foreign words they still count ("guten tag"). "Danke" is not here.
+const ORDINARY: &[&str] = &["tag", "mit", "es", "des", "von", "den", "est", "el", "les", "pour", "hoy", "para"];
 
 /// Sounds that are not words: a filler, a hum, a breath. A line made only of these is never a request.
 const FILLERS: &[&str] = &["uh", "um", "uhm", "ehm", "eh", "er", "erm", "ah", "aha", "oh", "ooh", "huh", "ugh", "hm", "hmm", "hmmm", "mhm", "mm", "mmm", "mmhm", "pff", "pf", "tsk", "aah", "eee", "aaa", "ooo", "mja", "aja"];
@@ -116,7 +120,7 @@ pub fn not_sl_en_with(text: &str, names: &[String]) -> bool {
     let mine = |w: &str| own.iter().any(|o| o == w) || SAFE.contains(&w);
     if words.len() == 1 {
         let w = words[0].as_str();
-        return !mine(w) && !KNOWN.contains(&w) && FOREIGN.contains(&w);
+        return !mine(w) && !KNOWN.contains(&w) && !ORDINARY.contains(&w) && FOREIGN.contains(&w);
     }
     if words.len() < 2 {
         return false;
@@ -126,12 +130,51 @@ pub fn not_sl_en_with(text: &str, names: &[String]) -> bool {
     foreign * 2 >= words.len() && known < foreign
 }
 
-/// What the daemon takes as the owner's names: the project folders and how the persona addresses him.
+/// How long the owner's names are kept before the project folders are read again.
+const NAMES_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The names read a moment ago, and what they were read for (the address and the roots: a change of either reads again).
+#[derive(Default)]
+struct NamesCache(Mutex<Option<(std::time::Instant, String, Vec<String>)>>);
+
+impl NamesCache {
+    fn get(&self, key: &str, now: std::time::Instant, load: impl FnOnce() -> Vec<String>) -> Vec<String> {
+        let mut slot = self.0.lock().unwrap();
+        if let Some((at, k, names)) = slot.as_ref() {
+            if k == key && now.duration_since(*at) < NAMES_FOR {
+                return names.clone();
+            }
+        }
+        let names = load();
+        *slot = Some((now, key.to_string(), names.clone()));
+        names
+    }
+}
+
+static NAMES: std::sync::OnceLock<NamesCache> = std::sync::OnceLock::new();
+
+/// What the daemon takes as the owner's names: the project folders and how the persona addresses him. The folders are read at most
+/// once in `NAMES_FOR`.
 pub fn names_of(st: &crate::AppState) -> Vec<String> {
-    let settings = st.settings.read().unwrap();
-    let mut names = vec![settings.persona.address.clone()];
-    names.extend(kagent_core::tools::xdg::projects(&settings.desktop_prefs().project_roots).iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())));
-    names
+    let (address, roots) = {
+        let settings = st.settings.read().unwrap();
+        (settings.persona.address.clone(), settings.desktop_prefs().project_roots)
+    };
+    let key = format!("{address}\u{0}{}", roots.join("\u{0}"));
+    NAMES.get_or_init(NamesCache::default).get(&key, std::time::Instant::now(), || {
+        let mut names = vec![address];
+        names.extend(kagent_core::tools::xdg::projects(&roots).iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())));
+        names
+    })
+}
+
+/// The owner's names, but only when a question can follow: names only ever rescue a line that would be held without them, so for every
+/// other line (and for a read-only call) the folders are not touched.
+pub fn names_for(st: &crate::AppState, heard: &str, read_only: bool) -> Vec<String> {
+    if read_only || !(not_sl_en_with(heard.trim(), &[]) || filler_only(heard.trim())) {
+        return Vec::new();
+    }
+    names_of(st)
 }
 
 /// What the live session says when a changing call follows only a noise fragment; `None` when
@@ -289,5 +332,43 @@ mod tests {
         let Step::Ask(_) = c.step_saying("terminal", &args, &a, t0, say.as_deref()) else { panic!("one yes runs one call") };
         assert_eq!(c.hear("no"), Some(Answer::No));
         assert!(matches!(c.step_saying("terminal", &args, &a, t0, say.as_deref()), Step::Refused(_)));
+    }
+
+    /// An ordinary word that is also in the foreign list is not a fragment alone; "Danke" still is; commands always get through.
+    #[test]
+    fn an_ordinary_word_alone_is_not_foreign_and_the_commands_always_get_through() {
+        for word in ["tag", "Mit", "es", "des", "von", "den", "les", "pour"] {
+            assert!(!not_sl_en(word), "{word}");
+        }
+        assert!(not_sl_en("Danke") && not_sl_en("danke."), "still foreign");
+        assert!(not_sl_en("guten tag"), "with other foreign words it is still a fragment");
+        let names = vec!["Marko".to_string(), "hola-site".to_string()];
+        for word in ["da", "dovolj", "nehaj", "stop", "ja", "ne", "potrdi", "confirm"] {
+            for said in [word.to_string(), format!("{}!", word.to_uppercase()), format!("{word}.")] {
+                assert!(!not_sl_en(&said) && !not_sl_en_with(&said, &names) && !filler_only(&said), "{said}");
+                assert_eq!(question(&said, &call(false)), None, "{said}");
+            }
+        }
+    }
+
+    /// The project folders are read once in a short time, again after it, and again when what they were read for changed.
+    #[test]
+    fn the_names_are_read_once_in_a_short_time() {
+        use std::cell::Cell;
+        let cache = NamesCache::default();
+        let reads = Cell::new(0);
+        let load = || {
+            reads.set(reads.get() + 1);
+            vec!["a".to_string()]
+        };
+        let t = std::time::Instant::now();
+        for i in 0..5 {
+            assert_eq!(cache.get("k", t + std::time::Duration::from_secs(i), load), ["a"]);
+        }
+        assert_eq!(reads.get(), 1, "five questions, one read");
+        cache.get("k", t + NAMES_FOR + std::time::Duration::from_secs(1), load);
+        assert_eq!(reads.get(), 2, "read again after the time");
+        cache.get("other roots", t + NAMES_FOR + std::time::Duration::from_secs(2), load);
+        assert_eq!(reads.get(), 3, "read again when the roots changed");
     }
 }
