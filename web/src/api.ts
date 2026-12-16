@@ -396,6 +396,8 @@ export interface Settings {
     maxNowPerHour?: number;
     localModel?: boolean;
     cloudHeadlines?: boolean;
+    /** Holdings totals in one currency with the ECB reference rates; off until switched on. */
+    fx?: { enabled?: boolean; currency?: string };
   };
   watchers?: { quietHours?: string; spoken?: boolean };
   /** The network guard (network-guard.md section 9); only the keys the page reads. */

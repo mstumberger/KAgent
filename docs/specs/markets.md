@@ -357,7 +357,7 @@ words; the owner-only boundary (agent token, `settings` tool, `market` tool); th
 
 Plan: `plans/market-watch.md` F5. Code: `amount.rs` (the fixed-point number), `holdings.rs` (lots, the position, the sums), `store_holdings.rs`, `holdings_http.rs`,
 `holdings_text.rs` (the tool), and the position conditions in `rules.rs` and `measure.rs`. **Not built, and not stubbed**: exchange or broker keys of any kind (read-only
-too), an import from an exchange or a broker's file, the economic calendar (no data source is chosen), tax reports, currency conversion, any order. KAgent never
+too), an import from an exchange or a broker's file, the economic calendar (no data source is chosen), tax reports, any order. (Currency conversion: 14.11, off until the owner turns it on.) KAgent never
 trades and never says buy or sell as its own advice: the section 1 words and `guard::seal` apply to every text here.
 
 ### 14.1 The holding record
@@ -365,7 +365,7 @@ trades and never says buy or sell as its own advice: the section 1 words and `gu
 The owner enters what he holds per watched asset as **lots**: a lot is `{quantity, price, date?, note?}` (what he bought, at what price, when). One lot with the
 average price is the simple case; several lots are several buys. The **average buy price is computed** (total cost over total quantity) and shown; it is never typed
 separately. The currency of a position is the asset's quote currency (today `USD` for both price sources, `texts.rs` names it in one place); there is no
-conversion and no field for a currency.
+field for a currency, and no conversion unless the owner turns on 14.11.
 
 | Field | Rule | Refusal sentence |
 |---|---|---|
@@ -488,3 +488,22 @@ Parsing (every refusal sentence, 8 decimals kept, a coin quantity of 0.00012345,
 none and delayed prices and the totals that leave them out; the three conditions at their edges with integer comparison; the gate on a position, a rule whose position went; the
 alert text clean of quantity, cost and total; the backtest note; the owner-only boundary (agent token walk, `settings` tool, `market` tool with no write action); the file mode; the prompt
 guard; the web suite `scripts/test-markets-web.py` (the card, validation, totals, stale mark, hide amounts, narrow, dark and light).
+
+### 14.11 Totals in one currency, with the ECB reference rates (A-fx, v0.0.3)
+
+Facts: `plans/facts-ecb-rates.md` (the daily file and what the pages do not say). `markets/fx.rs`; the setting `settings.markets.fx = {enabled: false, currency: "EUR"}` (`config.md` section 21; three capital letters; part of the protected `markets` key; there is no field to type a rate).
+
+- **Off until the owner turns it on**, Settings -> Markets -> "Holdings in one currency". While it is off nothing is fetched, `GET /api/markets/holdings` has `converted: null` and the tool says `No currency is converted: each currency has its own total.`
+- **The source.** `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` (units of a currency per 1 EUR; EUR is 1). Fetched through the web transport and its egress guard, at most once every 6 hours (the file changes once on a working day, around 16:00 CET), a failure waits 30 minutes
+  before the next try; read in the market tick, never on a request of the page. The page says "for information only" and the ECB asks to be named as the source: every figure made from it says `calculated by KAgent from the euro reference rates of the European Central Bank of <date>, for information only`
+  (the data is changed, which its disclaimer wants said). The ECB's own terms are not a licence KAgent can check: what the pages do not say is in the facts file.
+- **The file is untrusted data.** At most 64 KB (the answer is read to that limit); no `<!DOCTYPE` or `<!ENTITY`; only `Cube` elements are read (the namespace is ignored), no entity is expanded, nothing in it is followed or run. The file is refused **as a whole** (and the stored rates stay as they were) for: more
+  than one day in it, a date that is not `YYYY-MM-DD`, no date, no rate, a code that is not three capital letters, a code twice, more than 100 rates, a rate that is not a decimal above 0 with at most 8 decimals and at most a million (`1e3`, `-1`, `0`, `NaN` are refused). The stored copy is the checked text and is parsed again on every read.
+- **The total.** Each currency's total (14.2, the counted positions only) is converted through the euro (`v x rate(to) / rate(from)`, integers: an `i128` in 10^-16, the rate a count of 10^-8, split so that nothing overflows; a total too large for that says `unknown`), the converted totals are summed, and the sum is rounded **once** to cents,
+  half away from zero. A sign is kept. When every position is already in the chosen currency no rate is needed, and the total says `no conversion was needed`.
+- **The rate's date is shown** (`rateDate`, with the rates used `[{currency, perEur}]`): on the page, in the tool's text, in the API.
+- **Never a guessed total.** `unknown` with the reason, instead of any number, when: no rate has been fetched yet; the stored rate is more than **5 days** older than today (a long weekend or two holidays fit; the pages do not say what the file does on a TARGET closing day, so a rate that is 6 days old is not used); its date is more than a day in the future; the ECB publishes no rate for a
+  currency in the totals or for the chosen one (the euro rate of RUB has been suspended since 2022-03-01: the set changes); the amount does not fit. There is no fallback rate, no last-known rate beyond the 5 days and no rate typed by the owner. The per-currency totals of 14.2 are always shown as before.
+- **API and tool.** `GET /api/markets/holdings` gets `converted: {enabled, currency, total: {currency, positions, counted, notCounted, cost, value, gain, gainPct, dayChange, rateDate, rates}, unknown}` (`total` null with `unknown` set, or the other way round), `null` while off. The `holdings` action of the `market` tool adds the same line after the per-currency totals (sealed as the rest); no other text of market watch holds it. An alert never carries it (14.5 unchanged).
+- **UI.** The Holdings card gets, after the totals per currency, a line "Total in EUR" with value, cost, gain, day and "European Central Bank reference rates of <date>, for information only; converted by KAgent", or `unknown: <reason>. The totals above are per currency and none is converted.`; Hide amounts hides it too. The hint under the card changes with the setting.
+- **Tests (no network, a fixture from documentation, not recorded).** `markets/tests/fx.rs`: the parser and each refusal (size, DTD and entity, two days, a bad date, no rate, a bad code, a repeated code, a bad rate), the conversion through the euro with exact cents and sign, off means no fetch and no field, no rate yet means unknown, a fetched rate gives the total with its date and one request, a rate of 6 days gives unknown and 5 gives a total, a currency the ECB does not list, the same currency needs no rate, an oversize file is dropped and the next try waits, a rate in the future. Web: `scripts/test-markets-web.py` (the line, unknown, the setting).

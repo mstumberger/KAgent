@@ -83,6 +83,21 @@ impl ChannelsSection {
     }
 }
 
+/// Holdings totals in one currency with the ECB reference rates (markets.md section 14.11). Off until the owner turns it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct FxSection {
+    pub enabled: bool,
+    /// The currency of the one total: three capital letters, `EUR` or one the ECB publishes.
+    pub currency: String,
+}
+
+impl Default for FxSection {
+    fn default() -> Self {
+        Self { enabled: false, currency: "EUR".into() }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct MarketsSection {
@@ -103,6 +118,7 @@ pub struct MarketsSection {
     pub local_model: bool,
     /// With no local model, a cloud model may classify the headline alone.
     pub cloud_headlines: bool,
+    pub fx: FxSection,
 }
 
 impl Default for MarketsSection {
@@ -119,6 +135,7 @@ impl Default for MarketsSection {
             max_now_per_hour: 3,
             local_model: true,
             cloud_headlines: false,
+            fx: FxSection::default(),
         }
     }
 }
@@ -146,6 +163,9 @@ impl MarketsSection {
         }
         if chrono::NaiveTime::parse_from_str(&self.evening_at, "%H:%M").is_err() {
             return Err("eveningAt is a time like 18:00".into());
+        }
+        if self.fx.currency.len() != 3 || !self.fx.currency.bytes().all(|b| b.is_ascii_uppercase()) {
+            return Err("fx.currency is three capital letters, like EUR".into());
         }
         if self.feeds.custom.len() > 20 || self.feeds.disabled.len() > 100 {
             return Err("at most 20 own feeds".into());
