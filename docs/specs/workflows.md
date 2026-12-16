@@ -2566,7 +2566,11 @@ folders he grants.
 
 Every **subagent worker of a workflow run**: the planner, the implementer (and the hard worker of 19, a team's member of 26), the reviewer.
 The engine gives the worker's session a **box** when it starts it (the `created` hook of `start_child_in`, and again when the same session
-goes on after a resume or a restart), on the session's restriction beside the write-set (registry `Restriction.worker_box`). The box holds:
+goes on after a resume or a restart), on the session's restriction beside the write-set (registry `Restriction.worker_box`). The
+restriction is complete **before the session's first turn**: `start_child_in` writes the profile's restriction first and then calls the
+hook, which adds the box and the write-set to it (it never replaces it). **Fail closed**: a worker session whose box is not set, for
+whatever reason, has only `report_progress`, `ask`, its notes and `tool_search`; its `shell`, its file tools and everything else are
+hidden from the model and refused ("this worker has no sandbox box"). The box holds:
 the **task's folder** (the worktree, else the project; the planner: the project), canonical; the project's policy as it is at that moment
 (29.3); the deny list (`Forbidden` of the approvals store, with KAgent's own folders); a way to read the sandbox's state (the engine's check
 runner, probed at most once a minute, only when a command needs it); and the engine's ear for "no sandbox" (29.5). A change of the policy
@@ -2577,13 +2581,17 @@ no grants and no network: fail closed.
 
 The policy of 23.4 decides, with two more fields the owner sets on the same route (`PUT /api/checks/sandbox`), both off by default:
 
-- `workerNetwork` (bool): the commands of this project's workers may reach the network (the machine's network, as the check's tick, 23.9).
+- `workerNetwork` (bool): the commands of this project's workers may reach the network (the machine's network, as the check's tick, 23.9),
+  and the workers get `web_fetch` and `web_search` (29.12). **With it a worker reaches every service on this PC** (the box shares the
+  machine's network, loopback included): a browser with an open DevTools port, a database, KAgent's own API on its port (which still asks
+  for its token). The card says so next to the tick.
 - `coderSandbox` (bool): this project's coding agents run in the files-only sandbox of 29.7.
 
 `mode: sandboxed` (the default, 23.4): workers' commands run in the sandbox with the project's **grants** (read-only, checked again before
 every command: a grant that moved refuses the command, 23.4) and the network as `workerNetwork`. `mode: unsandboxed` (the owner's choice,
 or a project with approvals from before H9, 23.5): workers' commands run as before, as the owner's user, and the run's page says so
-(29.8). Neither field is part of a check's terms (23.5): setting them makes no approval pending. Like the rest of the policy they are written
+(29.8). **A project with approvals from before H9 runs its workers unsandboxed until the owner sets its policy** on the Sandbox card; its
+run's page says "not sandboxed until you set this project's sandbox". Neither field is part of a check's terms (23.5): setting them makes no approval pending. Like the rest of the policy they are written
 only by the owner's route; no tool, agent route, MCP tool or setting reaches them, and the file is protected (16.3).
 
 ### 29.4 The shell of a worker
@@ -2592,7 +2600,9 @@ In a `sandboxed` project, a worker's `shell` call that the permission engine all
 (`sandbox::checks::bwrap_line`, 23.3), not a second one:
 
 - **What runs**: `bash -c <command>`, or for a line the allow list matched (allow-list.md 1.2) the entry's argv, inside `bwrap`.
-- **Inside** exactly as a check (23.3): the task's folder read-write at its own path; the system read-only; the listed `/etc` files; the
+- **Inside** exactly as a check (23.3): the task's folder read-write at its own path, **but its `.kagent` read-only** (created empty when
+  missing; a `.kagent` that is a symlink refuses the command): when the task's folder is the project itself, `.kagent/worktrees/*` holds the
+  worktrees of other runs, whose `.git` files a worker could otherwise point at a git folder of its own; the system read-only; the listed `/etc` files; the
   project's grants read-only with credential files masked; the repository's git folder read-only with a stripped config (29.9); a new
   `/proc` and `/dev`; a private `/tmp` of at most 1 GiB; the rest of the home folder, the main checkout, other projects and `/run` absent;
   `--unshare-pid`, `--unshare-ipc`, `--unshare-uts`, `--disable-userns`, `--new-session`, `--die-with-parent`, `--clearenv`, no capabilities,
@@ -2633,7 +2643,12 @@ For **every** workflow worker, sandboxed project or not (a worker never had a re
   anything under it; `edit_file` on a system file of the root helper. Because every step opens a name **inside a folder that is already
   open**, a folder swapped for a symlink (or moved) between the check and the write leads nowhere: the write goes into the folder that
   was checked, or fails. The file is opened without truncating, its link count read, then cut and written.
-- **Reads** (`read_file`, `list_dir`, `search_files`): the file is opened, then the path of what was opened (`/proc/self/fd/N`) is checked,
+- **Special files**: every open uses `O_NONBLOCK` and is followed by `fstat`: only a regular file is read or written (a folder only to
+  list it), so a FIFO or a device made in the task's folder never blocks a thread of the daemon ("... is not a regular file"); the opens and
+  the reads run on a blocking thread, never on the runtime's. A file over 16 MiB is refused by `edit_file` and by an append ("larger than
+  16 MiB: ... not changed"), never cut.
+- **Reads** (`read_file`, `list_dir`, `search_files`): a typed path under `/proc`, `/sys` or `/dev`, or one whose real path lies there, is
+  refused first ("a worker never reads the kernel's files or the devices"). The file is opened, then the path of what was opened (`/proc/self/fd/N`) is checked,
   so a symlink or a swap cannot lead it elsewhere unseen. Refused: a path that is, or lies in, a path of the deny list (23.4: `~/.ssh`,
   `~/.gnupg`, `~/.config`, KAgent's folders, keyrings, `~/.aws`, `~/.kube`, `~/.docker`, `/run/user/<uid>`, `/proc`, `/sys`, ...) or one of the
   credential files of 23.3 (`.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`, `.cargo/credentials*`, ...) in the home folder.
@@ -2649,19 +2664,31 @@ A coding agent (`claude`, `codex`, `opencode`, `agy`) needs the network and its 
 `coderSandbox: true` for the project, the coder's process (the command line of `coders/runner.rs`, inside its scope when it has one, and
 everything it starts) runs in a **files-only** box (`sandbox::coder::files_line`):
 
-- `bwrap --unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session`, **the network
-  shared**, `--ro-bind / /` (the whole system and home folder **read-only**), a new `/dev`, `/proc`, a private `/tmp`; then read-write: the
+- `bwrap --unshare-user --disable-userns --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session`,
+  **the network shared**, `--ro-bind / /` (the whole system and home folder **read-only**), a new `/dev`, `/proc`, a private `/tmp`, an
+  **empty `/run`** read-only with only what name resolution needs (`/run/systemd/resolve`, `/run/resolvconf`,
+  `/run/NetworkManager/resolv.conf`, `/run/nscd` when they exist): no docker socket, no system or session bus, no keyring; `~/.Xauthority`
+  and `~/.ICEauthority` hidden; then read-write: the
   task's folder at its own path and the tool's own folders that exist (Claude Code: `~/.claude`, `~/.claude.json`; Codex: `~/.codex`;
   OpenCode: `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`, `~/.cache/opencode`; Antigravity: `~/.gemini`;
   from the tools' documentation, **not verified with the real programs**); then hidden: every path of the deny list that exists (an empty
   read-only tmpfs over a folder, `/dev/null` over a file), with the tool's own folders bound again on top when they lie inside one (OpenCode
-  under `~/.config`). The repository's git folder is read-only like everything else: a coder that commits itself fails to commit.
+  under `~/.config`). The repository's git folder is read-only like everything else: a coder that commits itself fails to commit; the
+  task's `.kagent` is read-only (29.4).
+- **The files of its own folders that hold commands** are bound read-only when they exist (`sandbox::coder::command_files`): Claude Code
+  `~/.claude/settings.json`, `settings.local.json`, `hooks/`, `plugins/`, `commands/`, `agents/`, `skills/`; Codex `~/.codex/config.toml`;
+  OpenCode `opencode.json`, `opencode.jsonc`, `plugin/`, `command/`, `agent/`; Antigravity `~/.gemini/settings.json`, `extensions/`,
+  `commands/`. **Ways out that remain**, named on the card (`ways_out`): `~/.claude.json` (it holds MCP servers, and Claude Code rewrites it
+  all the time, so it cannot be read-only), and any of these files that does not exist yet (the program can create it). A command written
+  there runs the next time the owner starts the tool, outside the box.
+- `--disable-userns`: a tool whose own sandbox needs a user namespace (Claude Code's sandbox mode) cannot start it inside the box (not
+  verified with the real programs).
 - The environment is the coder's own allow list (coders.md section 1), unchanged.
 - No sandbox on the machine: the coder **does not start** ("this project's coding agents run in a files-only sandbox and there is none on this
   machine: <reason>"), the task fails with it, the run records it once (29.5).
 - **What it does not stop**: the network (the coder can send anything it can read to anyone); everything readable (the whole file system
   but the deny list: other projects, the shell history, files of the owner the list does not name); the session bus and keyring sockets
-  under `/run/user/<uid>` are hidden, so a tool that keeps its login in the keyring cannot log in (not verified); writes to the tool's own
+  are hidden (the empty `/run`), so a tool that keeps its login in the keyring cannot log in (not verified); writes to the tool's own
   folders (its settings could be changed by the model it runs).
 - **Off by default**, because none of this can be checked here against the real programs (they are not run by tests, and the owner's logins
   are never touched). Settings -> Workflows says so next to the switch: "not verified with the real coding agents: if one fails to start or
@@ -2670,12 +2697,16 @@ everything it starts) runs in a **files-only** box (`sandbox::coder::files_line`
 ### 29.8 The pages
 
 - **The run page** (Overview, under the header): "Workers' commands: in a sandbox without network" / "in a sandbox with network" / "not
-  sandboxed: the project is set to Not sandboxed" (the project with approvals from before H9: "not sandboxed: approved before the sandbox
-  existed"), and "coding agents: files-only sandbox" when `coderSandbox`. When a command was refused for a missing sandbox, one line in the
+  sandboxed: the project is set to Not sandboxed" (the project with approvals from before H9: "not sandboxed until you set this project's
+  sandbox (approved before the sandbox existed)"), then "; coding agents: files-only sandbox" when `coderSandbox`, else "; coding agents:
+  not sandboxed". When a command was refused for a missing sandbox, one line in the
   colour of a warning: "A worker's command did not run: no sandbox on this machine (<reason>)". From `Run.workerSandbox {mode, network,
   coders, legacy, missing}`, written when the first worker starts (refreshed when a later worker starts; `missing` is kept once set).
 - **Settings -> Workflows, the Sandbox card**: per project, under the read-only folders, two ticks: **Workers may use the network** and
-  **Coding agents in a files-only sandbox (not verified with the real programs)**, saved with the project's row. The card's "what it
+  **Coding agents in a files-only sandbox (not verified with the real programs)**, saved with the project's row. Under the network tick:
+  "With it a worker reaches every service on this PC, a browser with an open DevTools port included, and gets web_fetch and web_search."
+  Under the coders' tick, the ways out of 29.7. A project with approvals from before H9: "Its workers run unsandboxed until you set this
+  project's sandbox." A project set to Not sandboxed: "A background job can swap a check's file between its hash and its start." The card's "what it
   protects" adds the workers' commands and the file tools; "what it does not" adds 29.11.
 
 ### 29.9 Git inside the worktree
@@ -2685,6 +2716,14 @@ of git is writable**: the worktree's `.git` file, the common git folder (objects
 with its index, `HEAD` and `config.worktree`) are bound read-only, and the repository's config is the stripped copy of 23.3. So `git status`,
 `git diff`, `git log`, `git show`, `git blame` work; `git add`, `git commit`, `git checkout`, `git stash` fail ("Read-only file system").
 That is intended: KAgent commits each round itself, through its own guarded git (13.6, 13.8), with hooks off.
+
+**KAgent's own git in a worker's tree** (`workflow/gitrun.rs`, every git call of the engine) is checked **before each call**: a folder
+whose `.git` is a file must name `<common>/worktrees/<name>` whose `gitdir` names this `.git` back, outside the worktree, and for a folder
+under a project's `.kagent` the common folder must be that project's own `.git` ("its git folder is not the one KAgent made: KAgent runs no
+git in it"). Every call has hooks off (`core.hooksPath=/dev/null`), no fsmonitor, no submodule entered (`submodule.recurse=false`,
+`diff.ignoreSubmodules=all`, `status.submoduleSummary=false`), and `diff` and `log` run with `--no-ext-diff --no-textconv`
+(`GIT_EXTERNAL_DIFF` removed). A filter driver runs only when the owner's own config (or the repository's, which no worker can write)
+defines it; the worker can name one in `.gitattributes`, not define one.
 
 **Why a worker cannot plant a hook or a config that runs outside later**: the hooks folder, the config, `config.worktree` and `info/` are
 read-only inside, and the file tools refuse `.git` and everything under it, so it cannot add a hook, set `core.hooksPath`, `core.fsmonitor`,
@@ -2697,6 +2736,9 @@ the owner reviews before he runs the branch (13.6, 23.9).
 
 An approval (16.3) records the files the command names and, from this section on, the scripts they reach, as far as it can see them:
 
+- **A file that must stay absent**: a name the command or a recorded script gives (by the same rules) that does not exist at approval, inside
+  the project, is recorded with the hash `absent`; one that exists in the task's folder at run time makes the approval not hold like a
+  changed file (a check that sources `scripts/skip.sh` when it exists cannot be skipped by creating it).
 - **Recorded at approval**: the named files of 16.3 (`argv[0]` with a `/`; a later argument with a `/` or a script suffix), then, in each
   recorded file that is a text script (at most 1 MB, no NUL byte), its words the same way (a word with a `/` or a script suffix, quotes and a
   leading `./` removed, resolved from the script's folder and from the check's folder), to a **depth of 3** and **16 files** in all, each a
@@ -2732,9 +2774,44 @@ Protected, each by a test through the real `bwrap` here (`crates/kagent-core/tes
 | a changed approved script needs a new approval | `checks_files` workflow tests |
 | a coder's files-only box hides the deny list and writes only in the worktree and its own folder | `a_coders_files_only_box` (a fake coder: a script) |
 
-**Not protected**: everything of 23.9 (a kernel or `bwrap` bug; the task's folder itself and its build outputs; the repository's history,
-readable; what the grants allow; with the network, the internet and the host's loopback services). Also: the **other tools** of a worker
-(the typed tools of its profile's groups: `systemd`, `package`, the desktop, MCP servers) run outside the sandbox under the permission engine
-as before, so a worker profile for a sandboxed project should not have those groups; file **reads** outside the deny list (the system, other
+**Not protected**, said plainly: **with the network tick a worker reaches every service on this PC**, a browser with an open DevTools port
+included; **projects with approvals from before H9 run their workers unsandboxed** until the owner sets the policy (the run's page says
+so); in a project that is **not sandboxed**, a background job of a worker can swap a check's file between its hash and the check's start.
+Also everything of 23.9 (a kernel or `bwrap` bug; the task's folder itself and its build outputs; the repository's history,
+readable; what the grants allow; with the network, the internet and the host's loopback services). Also: in a project that is **not
+sandboxed**, the other tools of a worker (29.12 does not apply there) run outside the sandbox under the permission engine as before; file **reads** outside the deny list (the system, other
 projects, files of the owner the list does not name); a hard link to a secret made **outside** the sandbox before the run (reads are checked
 by path); a coder with the files-only box (29.7: network, reads, its own folders) and any coder without it (as before: the owner's user).
+
+### 29.12 The tools of a worker of a sandboxed project
+
+A worker of a sandboxed project (`Commands::Sandboxed`) is offered, and may call, **only the tools of this list**
+(`sandbox::worker_tools::LISTED`); every other tool, an MCP server's, the code graph's and a tool added later included, is hidden from the
+model and refused when it runs ("not on the list of a worker of a sandboxed project"). The registry test
+(`a_worker_of_a_sandboxed_project_has_only_the_tools_on_the_list`, kagentd `tool_catalog`) walks every tool the daemon registers, so a
+new tool is refused until it is put on the list. A worker of a project set to Not sandboxed keeps the tools of its profile, as before.
+
+| Tool or group | For a worker | Why |
+|---|---|---|
+| `read_file`, `list_dir`, `search_files` | allowed | confined reads (29.6): the deny list, `/proc`, `/sys`, `/dev` never |
+| `write_file`, `write`, `edit_file` | allowed | writes only in the task's folder (29.6) |
+| `shell` | allowed | runs in the box (29.4) |
+| `report_progress`, `ask` | allowed | its own task and the run's question to the owner |
+| `todo_write`, `todo_read` | allowed | its own notes |
+| `memory_search`, `memory_get` | allowed | reads the owner's memory; a subagent never writes it |
+| `load_skill` | allowed | reads a skill's instructions |
+| `tool_search` | allowed | finds only the tools of this list |
+| `web_fetch`, `web_search` | only with `workerNetwork` | they send a request out of the machine |
+| `tickets` | refused | the tool reaches every project's tickets; the worker's task goes through `report_progress` |
+| `session_search`, `sessions` | refused | the owner's conversations |
+| `undo_change`, `list_changes`, `measure`, `package`, `power_profile` | refused | the machine's change journal and packages |
+| `tasks`, `settings`, `local_models`, `usage`, `time`, `market`, `plan_enter`, `plan_exit`, `ask_owner` | refused | the owner's schedules, settings and screens |
+| `agent_run`, `agent_wait`, `agent_stop`, `agent_list`, `agent_tell`, `task_output`, `task_stop`, `coder_run`, `workflow_*` | refused | a worker starts no agent, coder or run |
+| `skill_save`, `skill_delete` | refused | the owner's skills library |
+| `memory_save`, `memory_forget` | refused | a subagent never writes memory |
+| system, kernel, services, hardware, security, trace (`process_list`, `process_signal`, `journal`, `systemd`, ...) | refused | the owner's processes, logs and services |
+| desktop (`terminal`, `input`, `browser`, `ui`, `screen`, `clipboard`, `open`, `windows`, `notify`, `message`, ...) | refused | the owner's screen, keyboard and windows |
+| router and network (`router_*`, `lan_devices`, `network_*`, `net_capture`, ...) | refused | the owner's network |
+| media and calendar (`create_image`, `transcribe`, `read_text`, `calendar_*`, ...) | refused | providers and accounts of the owner |
+| MCP servers (`mcp__*`, the code graph included) | refused | programs outside the box |
+| anything else, a new tool included | refused | not on the list |

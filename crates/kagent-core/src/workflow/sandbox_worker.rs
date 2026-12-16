@@ -39,12 +39,10 @@ pub fn words(ws: &WorkerSandbox) -> String {
     let mut out = match (ws.mode, ws.network, ws.legacy) {
         (SandboxMode::Sandboxed, false, _) => "Workers' commands: in a sandbox without network".to_string(),
         (SandboxMode::Sandboxed, true, _) => "Workers' commands: in a sandbox with network".to_string(),
-        (SandboxMode::Unsandboxed, _, true) => "Workers' commands: not sandboxed: approved before the sandbox existed".to_string(),
+        (SandboxMode::Unsandboxed, _, true) => "Workers' commands: not sandboxed until you set this project's sandbox (approved before the sandbox existed)".to_string(),
         (SandboxMode::Unsandboxed, _, false) => "Workers' commands: not sandboxed: the project is set to Not sandboxed".to_string(),
     };
-    if ws.coders {
-        out.push_str("; coding agents: files-only sandbox");
-    }
+    out.push_str(if ws.coders { "; coding agents: files-only sandbox" } else { "; coding agents: not sandboxed" });
     out
 }
 
@@ -117,12 +115,12 @@ mod tests {
     #[test]
     fn the_page_says_how_the_workers_commands_run() {
         let mut ws = WorkerSandbox { mode: SandboxMode::Sandboxed, network: false, coders: false, legacy: false, missing: None };
-        assert_eq!(words(&ws), "Workers' commands: in a sandbox without network");
+        assert_eq!(words(&ws), "Workers' commands: in a sandbox without network; coding agents: not sandboxed");
         ws.network = true;
         ws.coders = true;
         assert_eq!(words(&ws), "Workers' commands: in a sandbox with network; coding agents: files-only sandbox");
         let open = WorkerSandbox { mode: SandboxMode::Unsandboxed, network: false, coders: false, legacy: false, missing: None };
-        assert_eq!(words(&open), "Workers' commands: not sandboxed: the project is set to Not sandboxed");
-        assert!(words(&WorkerSandbox { legacy: true, ..open }).ends_with("approved before the sandbox existed"));
+        assert_eq!(words(&open), "Workers' commands: not sandboxed: the project is set to Not sandboxed; coding agents: not sandboxed");
+        assert!(words(&WorkerSandbox { legacy: true, ..open }).contains("not sandboxed until you set this project's sandbox (approved before the sandbox existed)"));
     }
 }
