@@ -12,7 +12,8 @@ with the strong word, a privileged one is said with the screen sentence and no s
 yes releases it; the same words twice are one turn; a stop phrase and the kill switch stop a turn; an utterance while the screen is locked costs no request; a low-confidence transcript
 starts no turn; the requests are counted as stt and tts; after a restart the outcomes of the owner's work are told (factory.md section 6):
 "while you were away" first, an outcome whose speech failed is given up with its toast and the next one follows, and "later" about the one
-told is answered by the subject, not the Brain.
+told is answered by the subject, not the Brain. Words answer only the question heard last (voice.md section 15.7): an approve begun before
+a card's audio, or said to a newer question, does not answer the card; an outcome cut off before it was heard takes not his go.
 
 Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The test daemon, the fake chat and the fake speech server each get a free
 port (never the owner's 7878) and the daemon a temporary KAGENT_HOME, so the owner's daemon may run meanwhile; only the started daemon is
@@ -138,6 +139,11 @@ def proposal_state(pid):
     return agent_call("GET", f"/api/agent/proposals/{pid}")["data"]["status"]
 
 
+def waiting(pid):
+    """The proposal's card still waits, read with the owner's token (polling the agent's own route would meet its limit of 60 a minute)."""
+    return any((c.get("agent") or {}).get("proposalId") == pid for c in api("GET", "/api/state")["pendingApprovals"])
+
+
 def card_of(pid):
     return next(c["requestId"] for c in api("GET", "/api/state")["pendingApprovals"] if (c.get("agent") or {}).get("proposalId") == pid)
 
@@ -209,6 +215,7 @@ def write_outcomes(path):
                                           "Nothing was pushed or merged: read the diff and merge it yourself."], True, "r1"),
             one("KA-902", "plan_failed", ['The plan run of KA-902 "the importer" failed.', "No plan came back; nothing was changed.", "Plan again on the ticket when you want."], False),
             one("KA-903", "plan_failed", ['The plan run of KA-903 "the cache" failed.', "No plan came back; nothing was changed.", "Plan again on the ticket when you want."], False),
+            one("KA-904", "plan_ready", ['The plan of KA-904 "the widget" is ready.', "2 tasks.", "Say go to build it."], False),
         ], f)
 
 
@@ -332,11 +339,12 @@ async def main():
             await page.say("yes")
             await until(lambda: "yes" in chat_texts(), "the plain yes taken as words for the Brain", 10)
             checks["another origin: a plain yes does not approve an outside agent's card"] = proposal_state(a) == "pending_approval"
-            await until(lambda: page.count("turnComplete") >= 1, "the Brain's answer to the yes", 15)
+            # The Brain's answer to the yes is newer than the card: the card is said again at the next pause, and approve answers it then.
+            await until(lambda: len([t for t in S["tts"] if " wants to " in t]) == 2, "the card said again after the Brain's answer", 20)
             await asyncio.sleep(HEARD_IT)
             await page.say("approve")
-            await until(lambda: proposal_state(a) == "approved", "the card approved by voice", 10)
-            checks["another origin: approve answers the card said, by voice"] = "approve" not in chat_texts() and len([t for t in S["tts"] if " wants to " in t]) == 1
+            await until(lambda: not waiting(a), "the card approved by voice", 10)
+            checks["another origin: approve answers the card said, by voice"] = "approve" not in chat_texts() and proposal_state(a) == "approved"
             settle_state(); page.got.clear()
             b = propose({"tool": "systemd", "input": {"action": "restart", "unit": "nginx.service"}})
             await until(lambda: any(" wants to " in t for t in S["tts"]), "the privileged card said", 15)
@@ -350,6 +358,35 @@ async def main():
             api("POST", f"/api/approvals/{card_of(b)}", {"decision": "deny"})
             checks["another origin: the click answers it"] = proposal_state(b) == "denied"
             await until(lambda: page.count("turnComplete") >= 1, "the Brain's answer to the approve", 15)
+
+            # 5c. Words answer only the question heard last (voice.md section 15.7): an approve begun before the card's audio answers
+            # nothing, and the card is said again at a later pause; an approve to a newer question ("I heard something ...") is that
+            # question's yes, never the card's.
+            settle_state(); page.got.clear()
+            S["tts_delay"] = 2.0
+            c = propose({"tool": "write_file", "input": {"path": f"{files}/note-c.txt", "content": "x"}})
+            await until(lambda: any(" wants to " in t and "note-c" in t for t in S["tts"]), "the card's speech asked for", 15)
+            await page.say("I approve")  # other words than the approve before: the same words twice are one turn (step 7)
+            await until(lambda: "I approve" in chat_texts(), "the approve begun before the audio taken as words for the Brain", 10)
+            checks["heard last: an approve begun before the card's audio answers nothing"] = proposal_state(c) == "pending_approval"
+            S["tts_delay"] = 0.0
+            await until(lambda: len([t for t in S["tts"] if "note-c" in t]) >= 2, "the card said again at a later pause", 25)
+            await asyncio.sleep(HEARD_IT)
+            await page.say("approve")
+            await until(lambda: not waiting(c), "the card approved once it was heard", 10)
+            checks["heard last: the card cut off is said again, and approve after its audio answers it"] = proposal_state(c) == "approved"
+            settle_state(); page.got.clear()
+            d = propose({"tool": "write_file", "input": {"path": f"{files}/note-d.txt", "content": "x"}})
+            await until(lambda: any(" wants to " in t and "note-d" in t for t in S["tts"]), "the next card said", 15)
+            await asyncio.sleep(HEARD_IT)
+            await page.say("Danke.")
+            await until(lambda: any(t.startswith("I heard something that may not be you") and "Danke." in t for t in S["tts"]), "the newer question", 10)
+            await asyncio.sleep(HEARD_IT)
+            await page.say("approve")
+            await until(lambda: "Danke." in chat_texts(), "the approve taken as the newer question's yes", 10)
+            checks["heard last: an approve to a newer question does not approve the card said before it"] = proposal_state(d) == "pending_approval"
+            await until(lambda: len([t for t in S["tts"] if "note-d" in t]) >= 2, "the card said again after the newer question", 25)
+            api("POST", f"/api/approvals/{card_of(d)}", {"decision": "deny"})
         finally:
             shutil.rmtree(files, ignore_errors=True)
 
@@ -459,12 +496,21 @@ async def main():
         checks["outcomes: the one whose speech failed is given up with its toast, and the next follows"] = (
             kept["KA-902"]["told"] and kept["KA-902"]["toasted"] and kept["KA-901"]["told"] and kept["KA-900"]["told"]
             and 'The plan run of KA-903 "the cache" failed. Plan again on the ticket when you want.' in S["tts"])
-        await until(lambda: json.load(open(f"{home}/data/outcomes.json"))[-1]["told"], "KA-903 told on its audio", 10)
+        await until(lambda: {o["key"]: o for o in json.load(open(f"{home}/data/outcomes.json"))}["KA-903"]["told"], "KA-903 told on its audio", 10)
         await asyncio.sleep(HEARD_IT)
         await page.say("later")
         await until(lambda: "KA-903 waits on its ticket." in S["tts"], "the subject's answer to later", 10)
         checks["outcomes: each is told once, and later about the one told is the subject's, not the Brain's"] = (
             "later" not in chat_texts() and sum(1 for t in S["tts"] if "KA-903" in t and "failed" in t) == 1 and len(away) == 1)
+        # KA-904 is cut off by his go before its audio: never heard, so the go is no answer to it (voice.md section 15.7), and it is
+        # given up with its toast.
+        S["tts_delay"] = 2.0
+        await until(lambda: any("KA-904" in t for t in S["tts"]), "KA-904's speech asked for", 15)
+        await page.say("go")
+        await until(lambda: "go" in chat_texts(), "the go taken as words for the Brain", 10)
+        S["tts_delay"] = 0.0
+        await until(lambda: {o["key"]: o for o in json.load(open(f"{home}/data/outcomes.json"))}["KA-904"]["toasted"], "KA-904 given up with its toast", 20)
+        checks["outcomes: one cut off before it was heard takes not his go, and gets its toast"] = sum(1 for t in S["tts"] if "KA-904" in t) == 1
         await page.close()
     except Exception as e:
         print("FAILED:", repr(e))
