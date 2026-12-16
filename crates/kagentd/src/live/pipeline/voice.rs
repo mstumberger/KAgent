@@ -67,6 +67,10 @@ pub struct Ctl {
     began: AtomicU64,
     /// What KAgent said lately, with when its audio played: an utterance that is only an echo of it is no answer (`gate::echo`).
     spoken: Mutex<Vec<Spoken>>,
+    /// The audio messages sent to the page so far: the page counts them too, and names one in its reports of playback.
+    chunks: AtomicU64,
+    /// When the page reported its playback ended, with the count of audio messages it had got then.
+    ends: Mutex<Vec<(u64, Instant)>>,
     /// The question said last, the only one his words answer (`asked.rs`).
     asked: Mutex<Asked>,
     tx: mpsc::UnboundedSender<Piece>,
@@ -87,6 +91,8 @@ impl Ctl {
                 marks: AtomicU64::new(0),
                 began: AtomicU64::new(0),
                 spoken: Mutex::new(Vec::new()),
+                chunks: AtomicU64::new(0),
+                ends: Mutex::new(Vec::new()),
                 asked: Mutex::new(Asked::default()),
                 tx,
                 out,
@@ -142,11 +148,29 @@ impl Ctl {
         self.pending.load(Ordering::SeqCst) == 0 && Instant::now() >= *self.playing_until.lock().unwrap() + d
     }
 
-    /// What KAgent said within `ECHO_MEMORY` of now.
+    /// What KAgent said within `ECHO_MEMORY` of now, each with the end of its playback the page reported, if it did.
     pub fn spoken(&self) -> Vec<Spoken> {
         let mut spoken = self.spoken.lock().unwrap();
         spoken.retain(|s| s.until.elapsed() <= super::gate::ECHO_MEMORY);
-        spoken.clone()
+        let ends = self.ends.lock().unwrap();
+        spoken.iter().map(|s| Spoken { heard_end: ends.iter().filter(|(n, _)| *n >= s.last_chunk).map(|(_, at)| *at).min(), ..s.clone() }).collect()
+    }
+
+    /// The page reported its playback (`{"type": "playback", "state": "start"|"end", "chunk": n}`, web/src/voice/live.ts): it began with
+    /// audio message `n` after silence, or it ended with all `n` messages it got played. Measured ends replace the daemon's reckoning.
+    pub fn page_played(&self, started: bool, chunk: u64, at: Instant) {
+        if started {
+            self.asked.lock().unwrap().page_started(chunk, at);
+            return;
+        }
+        let mut ends = self.ends.lock().unwrap();
+        ends.retain(|(_, e)| e.elapsed() <= super::gate::ECHO_MEMORY);
+        ends.push((chunk, at));
+    }
+
+    /// The outcome of piece `mark` is still the question said last, not cut (its subject is set only then).
+    pub fn still_asks(&self, mark: u64) -> bool {
+        self.asked.lock().unwrap().still_asks(mark)
     }
 
     fn done(&self) {
@@ -181,7 +205,12 @@ impl Ctl {
 pub struct Spoken {
     pub text: String,
     pub from: Instant,
+    /// The daemon's reckoning of the end of its playback.
     pub until: Instant,
+    /// The number of its last audio message.
+    pub last_chunk: u64,
+    /// When the page reported its playback over (with this piece played), if it did.
+    pub heard_end: Option<Instant>,
 }
 
 /// Make the audio of each piece, in order, and send it to the page.
@@ -206,13 +235,14 @@ pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::Un
                                 ctl.began.store(mark, Ordering::SeqCst);
                             }
                             let from = (*ctl.playing_until.lock().unwrap()).max(Instant::now());
-                            ctl.asked.lock().unwrap().playing(mark, from);
+                            ctl.asked.lock().unwrap().playing(mark, from, ctl.chunks.load(Ordering::SeqCst) + 1);
                             send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch);
                             let until = *ctl.playing_until.lock().unwrap();
                             if epoch == ctl.epoch() {
                                 ctl.asked.lock().unwrap().played_until(mark, until);
                             }
-                            ctl.spoken.lock().unwrap().push(Spoken { text: text.clone(), from, until });
+                            let last_chunk = ctl.chunks.load(Ordering::SeqCst);
+                            ctl.spoken.lock().unwrap().push(Spoken { text: text.clone(), from, until, last_chunk, heard_end: None });
                         }
                         Ok(audio) => ctl.asked.lock().unwrap().dropped(mark, !audio.bytes.is_empty()),
                         Err(e) => {
@@ -244,6 +274,7 @@ fn send_audio(mouth: &dyn Mouth, ctl: &Ctl, pcm: &[u8], rate: u32, epoch: u64) {
         let samples: Vec<i16> = block.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
         mouth.level(&samples);
         let _ = ctl.out.send(json!({"type": "audio", "data": base64::engine::general_purpose::STANDARD.encode(block), "rate": rate}));
+        ctl.chunks.fetch_add(1, Ordering::SeqCst);
         let mut until = ctl.playing_until.lock().unwrap();
         let from = (*until).max(Instant::now());
         *until = from + Duration::from_millis(block.len() as u64 * 1000 / (2 * u64::from(rate.max(1))));

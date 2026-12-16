@@ -146,3 +146,21 @@ fn the_summary_loses_the_prefix_kagent_put_on_it() {
     assert!(owners_own(SessionOrigin::Chat) && owners_own(SessionOrigin::Voice) && owners_own(SessionOrigin::Telegram) && owners_own(SessionOrigin::Alert));
     assert!(!owners_own(SessionOrigin::Subagent) && !owners_own(SessionOrigin::Run) && !owners_own(SessionOrigin::Task));
 }
+
+/// Review item 4: a card put back after every reply was said again without an end. Said three times, it waits on the screen.
+#[test]
+fn a_card_is_said_at_most_three_times_then_it_waits_on_the_screen() {
+    let mut q = Queue::default();
+    let now = Instant::now();
+    q.push(w("a"));
+    q.push(w("b"));
+    let pending = ids(&["a", "b"]);
+    for time in 1..=MOST_SAID {
+        assert_eq!(q.next(&pending, open(), now).map(|w| w.request_id), Some("a".into()), "said time {time}");
+        assert!(q.put_back("a"), "the card said last");
+    }
+    assert_eq!(q.current(), None, "no spoken answer is waited for");
+    assert_eq!(q.next(&pending, open(), now).map(|w| w.request_id), Some("b".into()), "a is not said a fourth time");
+    assert!(q.put_back("b"));
+    assert_eq!(q.next(&pending, open(), now).map(|w| w.request_id), Some("b".into()), "b has its own three");
+}

@@ -4,7 +4,11 @@
 //! words answer; so does a barge-in or a failure that cut it before it was played to its end. Typed text is not bound to the audio.
 //! Pure over its inputs (`Ctl` feeds it), so every rule has a test.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The start of a question's audio is the daemon's reckoning unless the page reported it: words he began less than this after the
+/// reckoned start may have begun before the sound reached him (the page's buffer), and answer nothing.
+pub const START_MARGIN: Duration = Duration::from_millis(300);
 
 /// A question his next words may answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +38,9 @@ struct Asking {
     from: Option<Instant>,
     until: Option<Instant>,
     cut: Option<Lost>,
+    /// The number of its first audio message, and whether the page reported that its playback began with it (`from` is measured then).
+    first_chunk: u64,
+    reported: bool,
 }
 
 #[derive(Debug, Default)]
@@ -50,7 +57,7 @@ impl Asked {
         if !same {
             self.supersede();
         }
-        self.last = Some(Asking { question, mark, from: None, until: None, cut: None });
+        self.last = Some(Asking { question, mark, from: None, until: None, cut: None, first_chunk: 0, reported: false });
     }
 
     /// Something else is said: the question before it is no longer answered.
@@ -67,11 +74,27 @@ impl Asked {
         }
     }
 
-    /// The audio of piece `mark` begins to play at `from` (the daemon's reckoning of the page's playback).
-    pub fn playing(&mut self, mark: u64, from: Instant) {
+    /// The audio of piece `mark` begins to play at `from` (the daemon's reckoning of the page's playback), its first audio message
+    /// numbered `first_chunk`.
+    pub fn playing(&mut self, mark: u64, from: Instant, first_chunk: u64) {
         if let Some(a) = self.last.as_mut().filter(|a| a.mark == mark && a.cut.is_none()) {
             a.from = Some(from);
+            a.first_chunk = first_chunk;
         }
+    }
+
+    /// The page reported that its playback began at `at` with audio message `chunk` after silence: when that is the first message of the
+    /// question, its start is measured, not reckoned.
+    pub fn page_started(&mut self, chunk: u64, at: Instant) {
+        if let Some(a) = self.last.as_mut().filter(|a| a.from.is_some() && a.first_chunk == chunk && a.cut.is_none() && !a.reported) {
+            a.from = Some(at);
+            a.reported = true;
+        }
+    }
+
+    /// Piece `mark` is still the question said last, not cut.
+    pub fn still_asks(&self, mark: u64) -> bool {
+        self.last.as_ref().is_some_and(|a| a.mark == mark && a.cut.is_none())
     }
 
     /// All of piece `mark`'s audio was sent: it plays until `until`.
@@ -106,12 +129,14 @@ impl Asked {
     }
 
     /// The question words answer: the one said last, not cut; spoken words (`began`: when he began to speak) only when he began after its
-    /// audio began to play. Typed words (`None`) answer it as soon as it is asked.
+    /// audio began to play: at least `START_MARGIN` after the reckoned start, or at the start the page reported. Typed words (`None`)
+    /// answer it as soon as it is asked.
     pub fn answers(&self, began: Option<Instant>) -> Option<&Question> {
         let a = self.last.as_ref().filter(|a| a.cut.is_none())?;
+        let margin = if a.reported { Duration::ZERO } else { START_MARGIN };
         match began {
             None => Some(&a.question),
-            Some(b) => a.from.filter(|from| b >= *from).map(|_| &a.question),
+            Some(b) => a.from.filter(|from| b >= *from + margin).map(|_| &a.question),
         }
     }
 
@@ -128,8 +153,6 @@ impl Asked {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     fn card() -> Question {
@@ -148,9 +171,9 @@ mod tests {
         a.ask(card(), 1);
         assert_eq!(a.answers(Some(ms(t, 100))), None, "queued, not playing: no spoken answer");
         assert_eq!(a.answers(None), Some(&card()), "typed text answers it");
-        a.playing(1, ms(t, 500));
+        a.playing(1, ms(t, 500), 1);
         assert_eq!(a.answers(Some(ms(t, 400))), None, "he began before the audio began");
-        assert_eq!(a.answers(Some(ms(t, 500))), Some(&card()));
+        assert_eq!(a.answers(Some(ms(t, 800))), Some(&card()));
         a.played_until(1, ms(t, 3000));
         assert_eq!(a.answers(Some(ms(t, 3500))), Some(&card()));
         a.end();
@@ -164,7 +187,7 @@ mod tests {
         let t = Instant::now();
         let mut a = Asked::default();
         a.ask(card(), 1);
-        a.playing(1, t);
+        a.playing(1, t, 1);
         a.played_until(1, ms(t, 2000));
         a.other();
         assert_eq!(a.answers(Some(ms(t, 3000))), None);
@@ -174,8 +197,8 @@ mod tests {
         a.ask(card(), 2);
         a.ask(Question::Outcome, 3);
         assert_eq!(a.take_lost(), Some((card(), Lost::Superseded)));
-        a.playing(3, ms(t, 4000));
-        assert_eq!(a.answers(Some(ms(t, 4100))), Some(&Question::Outcome));
+        a.playing(3, ms(t, 4000), 1);
+        assert_eq!(a.answers(Some(ms(t, 4300))), Some(&Question::Outcome));
         // The reply about the same outcome is the same question: nothing is lost.
         a.ask(Question::Outcome, 4);
         assert_eq!(a.take_lost(), None);
@@ -187,7 +210,7 @@ mod tests {
         let t = Instant::now();
         let mut a = Asked::default();
         a.ask(Question::Outcome, 1);
-        a.playing(1, t);
+        a.playing(1, t, 1);
         a.interrupted(ms(t, 800));
         assert_eq!(a.answers(Some(ms(t, 800))), None, "his barge-in is no answer to it");
         assert_eq!(a.take_lost(), Some((Question::Outcome, Lost::Interrupted)));
@@ -200,7 +223,7 @@ mod tests {
         assert_eq!(a.take_lost(), Some((card(), Lost::Failed)));
         // Played to its end: a later interruption (of something else) does not take it away.
         a.ask(card(), 4);
-        a.playing(4, t);
+        a.playing(4, t, 1);
         a.played_until(4, ms(t, 1000));
         a.interrupted(ms(t, 1500));
         assert_eq!(a.answers(Some(ms(t, 1600))), Some(&card()));
@@ -208,8 +231,29 @@ mod tests {
         assert_eq!(a.answers(None), None, "cut while it played");
         // Marks of other pieces do not touch it.
         a.ask(card(), 5);
-        a.playing(6, t);
+        a.playing(6, t, 1);
         a.dropped(6, true);
         assert_eq!(a.answers(None), Some(&card()));
+    }
+
+    /// Review item 7: the start of the audio is the daemon's reckoning; an utterance begun within `START_MARGIN` after it answers nothing,
+    /// unless the page reported the start of that question's audio.
+    #[test]
+    fn a_reckoned_start_needs_a_margin_and_a_reported_one_does_not() {
+        let t = Instant::now();
+        let mut a = Asked::default();
+        a.ask(card(), 1);
+        a.playing(1, t, 7);
+        assert_eq!(a.answers(Some(ms(t, 100))), None, "within the margin after the reckoned start");
+        assert_eq!(a.answers(Some(ms(t, 299))), None);
+        assert_eq!(a.answers(Some(ms(t, 300))), Some(&card()));
+        a.page_started(6, ms(t, 50));
+        assert_eq!(a.answers(Some(ms(t, 100))), None, "a report of another message measures nothing");
+        a.page_started(7, ms(t, 50));
+        assert_eq!(a.answers(Some(ms(t, 40))), None, "before the measured start");
+        assert_eq!(a.answers(Some(ms(t, 50))), Some(&card()), "the measured start needs no margin");
+        assert!(a.still_asks(1) && !a.still_asks(2));
+        a.other();
+        assert!(!a.still_asks(1));
     }
 }

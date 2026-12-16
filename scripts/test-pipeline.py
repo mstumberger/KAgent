@@ -14,7 +14,7 @@ starts no turn; the requests are counted as stt and tts; after a restart the out
 "while you were away" first, an outcome whose speech failed is given up with its toast and the next one follows, and "later" about the one
 told is answered by the subject, not the Brain. Words answer only the question heard last (voice.md section 15.7): an approve begun before
 a card's audio, or said to a newer question, does not answer the card; an outcome cut off before it was heard takes not his go; an echo of
-two pieces is dropped.
+two pieces is dropped; with the end of playback the page reports, a quick yes half a second after a question is no echo.
 
 Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The test daemon, the fake chat and the fake speech server each get a free
 port (never the owner's 7878) and the daemon a temporary KAGENT_HOME, so the owner's daemon may run meanwhile; only the started daemon is
@@ -164,11 +164,32 @@ class Page:
 
     def __init__(self, ws):
         self.ws, self.got = ws, []
+        # The playback the page reports (web/src/voice/live.ts): off unless a step turns it on.
+        self.reporting, self.chunks, self.play_end, self.ended = False, 0, 0.0, []
         self.reader = asyncio.create_task(self.read())
 
     async def read(self):
         async for raw in self.ws:
-            self.got.append(json.loads(raw))
+            m = json.loads(raw)
+            self.got.append(m)
+            if m.get("type") == "audio":
+                self.chunks += 1
+                if self.reporting:
+                    await self.played(len(base64.b64decode(m["data"])) / 2 / (m.get("rate") or 24000))
+
+    async def played(self, seconds):
+        """As the page does: `start` when playback begins after silence, `end` when all it got has played."""
+        now = time.monotonic()
+        if now >= self.play_end:
+            await self.ws.send(json.dumps({"type": "playback", "state": "start", "chunk": self.chunks}))
+            self.play_end = now
+        self.play_end += seconds
+        asyncio.get_running_loop().call_later(self.play_end - now, lambda end=self.play_end, n=self.chunks: asyncio.ensure_future(self.end(end, n)))
+
+    async def end(self, end, n):
+        if end == self.play_end and n == self.chunks:  # nothing came after it: playback is over
+            self.ended.append(time.monotonic())
+            await self.ws.send(json.dumps({"type": "playback", "state": "end", "chunk": n}))
 
     def count(self, kind):
         return sum(1 for g in self.got if g.get("type") == kind)
@@ -323,6 +344,20 @@ async def main():
         await until(lambda: "The card was approved and it is done." in S["tts"], "the answer after the card", 15)
         checks["a spoken yes resolves the card and the call runs"] = any(c["role"] == "tool" for c in S["chat"])
         checks["the yes was not sent to the Brain as a request"] = "yes" not in chat_texts()
+
+        # 5a. The page reports when its playback ended (voice.md section 12): an ordinary quick yes half a second after "Say yes to go
+        # ahead, or no." is the owner's, not the question's echo (with the daemon's reckoning and its 1 s grace it was dropped).
+        settle_state(); page.got.clear(); page.reporting = True; page.ended.clear()
+        await page.say("now show me another card")  # other words: the same words twice in 20 s are one turn
+        await until(lambda: api("GET", "/api/state")["pendingApprovals"], "the second approval card of system_info", 15)
+        await until(lambda: any(t.startswith("I want to do this:") for t in S["tts"]), "the question spoken", 10)
+        await until(lambda: page.ended and time.monotonic() - page.ended[-1] >= 0.4, "the end of its playback reported", 10)
+        await page.say("yes")
+        await until(lambda: not api("GET", "/api/state")["pendingApprovals"] or any(g.get("why") == "echo" for g in page.got), "the quick yes heard", 10)
+        checks["playback reported: a quick yes after the question's end is no echo and answers it"] = (
+            not any(g.get("why") == "echo" for g in page.got) and not api("GET", "/api/state")["pendingApprovals"])
+        await until(lambda: page.count("turnComplete") >= 1, "the answer after the card", 15)
+        page.reporting = False
 
         # 5b. A card of another origin (voice.md section 12, amendment 2026-12-16): an outside agent's card is said at a pause, quoted in the
         # fixed sentence, and only "approve" answers it; a privileged one is said with the screen sentence and no spoken word answers it.

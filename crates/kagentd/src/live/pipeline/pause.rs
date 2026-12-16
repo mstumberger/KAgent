@@ -96,16 +96,18 @@ impl Telling {
         Self { returns: Returns::start_spoken(hub, session), on_its_way: Mutex::new((0, None)) }
     }
 
-    /// The audio of the outcome on its way began: it is told, and its subject (`Some(None)` for a block of several) is to be set now,
-    /// not before: an outcome nobody heard is nobody's subject.
+    /// The audio of the outcome on its way began: it is told, and its subject (`Some(None)` for a block of several, or for an outcome
+    /// a newer question overtook before this tick: nothing) is to be set now, not before: an outcome nobody heard is nobody's subject,
+    /// and his words answer only the question said last.
     pub fn heard(&self, ctl: &Ctl) -> Option<Option<Box<Outcome>>> {
         let mut way = self.on_its_way.lock().unwrap();
         if !ctl.audio_began(way.0) {
             return None;
         }
         self.returns.audio();
-        way.0 = 0;
-        Some(way.1.take())
+        let mark = std::mem::take(&mut way.0);
+        let subject = way.1.take();
+        Some(subject.filter(|_| ctl.still_asks(mark)))
     }
 
     /// The next outcome, when nothing holds it.
