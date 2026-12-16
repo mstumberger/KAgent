@@ -4390,6 +4390,16 @@ compile there: their types did not exist).
   goes through `broker.resolve(.., ApprovalVia::Click)` like the window's route; no bus is opened under `KAGENT_NO_NOTIFY`.
 - Not verified: a real microphone, speaker and speech provider; the echo rule against a real speaker; the buttons on the real Plasma
   notification server and session bus (the fake bus only).
+- **Review of A-pipe, A-spoken, A-notify** (2026-12-16; `voice.md` section 15.7, `notices.md` section 7): `live/pipeline/asked.rs` is
+  the one rule for cards and outcomes: his words answer only the question said last, and spoken words only when he began after its audio
+  began; any other piece KAgent says ends it, a barge-in or a failed piece cuts it. A card that lost its place is put back in the queue
+  (`Queue::put_back`) and said again; a card is said only with no Brain turn and no held fragment. An outcome's subject is set when its
+  audio begins. The echo rule joins every piece that overlaps the utterance, with a grace of 1 s (the page reports no end of playback).
+  The notice reads signals only from the unique name that owns the notification server and forgets the ids when it changes; every bus
+  call waits at most 2 s. Decisions: "wait" alone stops a pipeline Brain turn like "stop" (live voice is untouched; it was already a no
+  for a card); a card whose speech failed is not said again (it waits on the screen), so a failing speech server cannot loop on it;
+  `announce.rs` tests moved to `announce/tests.rs` (the file passed 400 lines).
+- Not verified: the timing rule and the echo grace against a real speaker and room; `NameOwnerChanged` on the real session bus.
 
 ## F. Progress
 

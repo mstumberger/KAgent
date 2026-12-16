@@ -2482,3 +2482,9 @@ The owner's (not run by the builder): Re-run on a real finished run after editin
    answered do nothing; Open answers nothing; a closed notice presses nothing.
 8. **[owner]** On Plasma with the window hidden: an outside agent's card shows a notice with Open and Deny; Deny denies it, Open opens the
    window on it. In pipeline voice with a real microphone and speaker: a worker's card is said at a pause and a spoken yes answers it.
+9. **[auto]** The review (voice.md section 15.7): `live::pipeline::asked` (a spoken answer only after the question's audio began; only the
+   question said last; one cut off answers nothing), `live::pipeline::tests_pause`, `live::pipeline::gate` (an echo over two pieces);
+   `scripts/test-pipeline.py`: an approve begun before a card's audio and one said to a newer question approve nothing and the card is said
+   again; an outcome cut off before it was heard takes not his "go" and gets its toast; an echo over two pieces is dropped.
+10. **[auto]** `appwin::card_notice::tests_buttons`: a signal from another sender presses nothing, a new owner of the notification server
+   forgets the ids, a server that never answers gets the plain notice within 2 s.
