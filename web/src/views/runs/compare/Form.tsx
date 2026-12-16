@@ -5,7 +5,7 @@ import { api } from "../../../api";
 import Select from "../../../settings/Select";
 import { useStore } from "../../../store";
 import { errorMessage, runsApi, type WorkflowInfo } from "../api";
-import { compareApi, type Comparison, type WorkerSpec } from "./api";
+import { amountText, compareApi, type Comparison, type Estimate, type WorkerSpec } from "./api";
 
 interface Workers {
   subagent: string[];
@@ -37,6 +37,7 @@ export default function CompareForm({ projects, onStarted, onCancel }: { project
   const [rows, setRows] = useState<Row[]>([blank(), blank()]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [estimate, setEstimate] = useState<Estimate | null>(null);
   useEffect(() => {
     let live = true;
     runsApi.workflows().then(
@@ -67,15 +68,28 @@ export default function CompareForm({ projects, onStarted, onCancel }: { project
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [known.length, projects.length, open]);
   const info = workflows.find((w) => w.name === workflow);
-  const set = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const set = (i: number, patch: Partial<Row>) => {
+    setEstimate(null);
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
   const limit = { requests: whole(limits.requests), tokens: whole(limits.tokens), minutes: whole(limits.minutes) };
   const hasLimit = limit.requests !== undefined || limit.tokens !== undefined || limit.minutes !== undefined;
   const names = (kind: Row["kind"]) => (kind === "coder" ? workers.coder.filter((c) => c.mode === "edit").map((c) => c.name) : workers.subagent);
+  const specs = (): WorkerSpec[] => rows.map((r) => ({ kind: r.kind, profile: r.profile, ...(r.kind === "subagent" && r.model.trim() ? { model: r.model.trim() } : {}) }));
+  const ask = () => {
+    if (busy || !workflow) return;
+    setBusy(true);
+    setError("");
+    compareApi.estimate({ workflow, workers: specs() }).then(
+      (e) => setEstimate(e),
+      (err) => setError(errorMessage(err)),
+    ).finally(() => setBusy(false));
+  };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !workflow || !project || !goal.trim() || !hasLimit) return;
     setBusy(true);
-    const list: WorkerSpec[] = rows.map((r) => ({ kind: r.kind, profile: r.profile, ...(r.kind === "subagent" && r.model.trim() ? { model: r.model.trim() } : {}) }));
+    const list = specs();
     const budget = Object.fromEntries(Object.entries(limit).filter(([, v]) => v !== undefined));
     compareApi.start({ workflow, project, goal: goal.trim(), budget, workers: list }).then(
       (c) => onStarted(c),
@@ -91,7 +105,7 @@ export default function CompareForm({ projects, onStarted, onCancel }: { project
       </p>
       <label>
         <span>Workflow</span>
-        <Select value={workflow} onChange={(e) => setWorkflow(e.target.value)}>
+        <Select value={workflow} onChange={(e) => { setEstimate(null); setWorkflow(e.target.value); }}>
           {workflows.length === 0 && <option value="">No workflow fits: it needs an implementer, a reviewer and no planner</option>}
           {workflows.map((w) => (
             <option key={w.name} value={w.name}>{w.name}</option>
@@ -132,13 +146,35 @@ export default function CompareForm({ projects, onStarted, onCancel }: { project
               ))}
             </Select>
             {r.kind === "subagent" && <input type="text" aria-label={`Model of worker ${i + 1}`} placeholder="a model ref or a route; empty: the profile's own" value={r.model} onChange={(e) => set(i, { model: e.target.value })} />}
-            {rows.length > 2 && <button type="button" aria-label={`Remove worker ${i + 1}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>Remove</button>}
+            {rows.length > 2 && <button type="button" aria-label={`Remove worker ${i + 1}`} onClick={() => { setEstimate(null); setRows((rs) => rs.filter((_, j) => j !== i)); }}>Remove</button>}
           </div>
         ))}
-        {rows.length < 4 && <button type="button" onClick={() => setRows([...rows, blank()])}>Add a worker</button>}
+        {rows.length < 4 && <button type="button" onClick={() => { setEstimate(null); setRows([...rows, blank()]); }}>Add a worker</button>}
       </fieldset>
+      {estimate && (
+        <section className="cmp-estimate" aria-label="Estimated cost" data-estimate>
+          <h3>Estimated cost</h3>
+          {estimate.candidates.map((c, i) => (
+            <div key={i} className="cmp-est-row" data-est-worker={i}>
+              <strong>{c.worker.profile}{c.worker.model ? ` (${c.worker.model})` : ""}</strong>
+              <span data-est-total={i}>{amountText(c.total)}</span>
+              <ul>
+                {c.parts.map((p) => (
+                  <li key={p.role} data-est-part={`${i}-${p.role}`}>
+                    {p.role}: {amountText(p.cost)}
+                    {p.runs > 0 && p.inputTokens !== null && ` - ${p.inputTokens} in / ${p.outputTokens ?? 0} out from ${p.runs} recorded run${p.runs === 1 ? "" : "s"}${p.few ? " (few)" : ""}`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <p data-est-sum>All together: {amountText(estimate.total)}</p>
+          <p className="rn-none">{estimate.basis}</p>
+        </section>
+      )}
       {error && <div className="rn-error" role="alert">{error}</div>}
       <div className="rn-actions">
+        <button type="button" disabled={busy || !workflow} onClick={ask}>Estimate the cost</button>
         <button type="submit" className="primary" disabled={busy || !goal.trim() || !project || !workflow || !hasLimit}>Start comparison</button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
