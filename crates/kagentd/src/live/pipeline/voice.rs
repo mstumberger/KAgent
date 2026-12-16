@@ -60,6 +60,8 @@ pub struct Ctl {
     /// When the audio sent so far has been played, as far as the page can tell.
     playing_until: Mutex<Instant>,
     turns_started: AtomicU64,
+    /// What KAgent said lately, with when its audio played: an utterance that is only an echo of it is no answer (`gate::echo`).
+    spoken: Mutex<Vec<Spoken>>,
     tx: mpsc::UnboundedSender<Piece>,
     out: mpsc::UnboundedSender<Value>,
     pub timing: Mutex<Timing>,
@@ -68,13 +70,37 @@ pub struct Ctl {
 impl Ctl {
     pub(super) fn new(out: mpsc::UnboundedSender<Value>) -> (Arc<Self>, mpsc::UnboundedReceiver<Piece>) {
         let (tx, rx) = mpsc::unbounded_channel::<Piece>();
-        (Arc::new(Self { epoch: AtomicU64::new(0), pending: AtomicUsize::new(0), playing_until: Mutex::new(Instant::now()), turns_started: AtomicU64::new(0), tx, out, timing: Mutex::new(Timing::default()) }), rx)
+        (
+            Arc::new(Self {
+                epoch: AtomicU64::new(0),
+                pending: AtomicUsize::new(0),
+                playing_until: Mutex::new(Instant::now()),
+                turns_started: AtomicU64::new(0),
+                spoken: Mutex::new(Vec::new()),
+                tx,
+                out,
+                timing: Mutex::new(Timing::default()),
+            }),
+            rx,
+        )
     }
 
     /// Say `text` as one piece (a question, a greeting, a failure).
     pub fn say(&self, text: String) {
         self.pending.fetch_add(1, Ordering::SeqCst);
         let _ = self.tx.send(Piece::Say { epoch: self.epoch.load(Ordering::SeqCst), text });
+    }
+
+    /// Nothing is being made and nothing has played for `d`.
+    pub fn quiet_for(&self, d: Duration) -> bool {
+        self.pending.load(Ordering::SeqCst) == 0 && Instant::now() >= *self.playing_until.lock().unwrap() + d
+    }
+
+    /// What KAgent said within `ECHO_MEMORY` of now.
+    pub fn spoken(&self) -> Vec<Spoken> {
+        let mut spoken = self.spoken.lock().unwrap();
+        spoken.retain(|s| s.until.elapsed() <= super::gate::ECHO_MEMORY);
+        spoken.clone()
     }
 
     fn done(&self) {
@@ -102,6 +128,14 @@ impl Ctl {
     }
 }
 
+/// A piece KAgent said, and when its audio played.
+#[derive(Debug, Clone)]
+pub struct Spoken {
+    pub text: String,
+    pub from: Instant,
+    pub until: Instant,
+}
+
 /// Make the audio of each piece, in order, and send it to the page.
 pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::UnboundedReceiver<Piece>, cancel: CancellationToken) {
     loop {
@@ -119,7 +153,12 @@ pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::Un
                 if epoch == ctl.epoch() {
                     ctl.timing.lock().unwrap().tts_requested(Instant::now());
                     match mouth.speak(&text).await {
-                        Ok(audio) if epoch == ctl.epoch() => send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch),
+                        Ok(audio) if epoch == ctl.epoch() => {
+                            let from = (*ctl.playing_until.lock().unwrap()).max(Instant::now());
+                            send_audio(mouth.as_ref(), &ctl, &audio.bytes, audio.rate, epoch);
+                            let until = *ctl.playing_until.lock().unwrap();
+                            ctl.spoken.lock().unwrap().push(Spoken { text: text.clone(), from, until });
+                        }
                         Ok(_) => {}
                         Err(e) => {
                             tracing::warn!("pipeline voice: text to speech failed: {e}");
@@ -193,12 +232,12 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 }
             }
             // A card of this session is a question for the owner: said out loud as live voice says it (voice.md section 12), also after a barge-in.
-            AgentEvent::ApprovalRequested(request) if request.session_id == session || request.agent.is_some() => {
+            // A card of another origin (an outside agent's too) waits for a pause and is said by `pause.rs`.
+            AgentEvent::ApprovalRequested(request) if request.session_id == session => {
                 asked.insert(request.request_id.clone());
-                // An outside agent's request is asked in whatever voice session is open, and needs the strong word.
-                ctl.say(if request.agent.is_some() {
-                    confirm::sentence_agent(&request.summary)
-                } else if request.root_action && !request.voice_ok && !request.privileged {
+                // It is another question: the outcome told before is no longer what his answer is about.
+                crate::live::hand_off::subject::global().end(&session);
+                ctl.say(if request.root_action && !request.voice_ok && !request.privileged {
                     // A change of the network guard from a Brain turn: the card and a click only (network-guard.md section 13.7).
                     confirm::sentence_click(&request.summary)
                 } else if request.root_action && !request.voice_ok {

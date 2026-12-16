@@ -137,11 +137,6 @@ pub fn sentence_click(summary: &str) -> String {
     format!("I want to do this: {}. Confirm it on the screen: a spoken yes does not count for this one.", summary.trim().trim_end_matches('.'))
 }
 
-/// The sentence for the card of an outside agent: it says who asks and needs the strong word (agent-integration.md section 5).
-pub fn sentence_agent(summary: &str) -> String {
-    format!("{}. This is a request of an outside agent. Say confirm to allow it, or no.", summary.trim().trim_end_matches('.'))
-}
-
 impl VoiceConfirm {
     /// The step for a call the engine would ask about, at `now` (the tests' short form of `step_saying`).
     #[cfg(test)]

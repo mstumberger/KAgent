@@ -3,7 +3,7 @@
 //! functions of live voice (`brain::classify_think`, `noise::not_sl_en`, `confirm::Repeats`, `approve::classify_for`).
 
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -11,6 +11,29 @@ use crate::live::approve::{classify_for, Answer, Card};
 use crate::live::brain::{classify_think, Think};
 use crate::live::confirm::{Repeats, VALID_FOR};
 use crate::live::noise;
+
+use super::voice::Spoken;
+
+/// An utterance that began this long after KAgent's audio ended (by the daemon's reckoning of the page's playback) may still be its echo.
+pub const ECHO_GRACE: Duration = Duration::from_millis(300);
+/// What KAgent said is remembered this long for the echo rule.
+pub const ECHO_MEMORY: Duration = Duration::from_secs(30);
+
+/// Whether an utterance of the microphone that began at `began` (when the segmenter heard speech start) is only KAgent's own speech heard
+/// back (voice.md section 12, amendment 2026-12-16): it began while a piece played (or within `ECHO_GRACE` after) and every word of it
+/// is a word of that piece. Such words are
+/// never an answer and never a request. The owner's "no" said after the sentence ended is no echo.
+pub fn echo(text: &str, began: Instant, spoken: &[Spoken]) -> bool {
+    let heard = normal(text);
+    if heard.is_empty() {
+        return false;
+    }
+    spoken.iter().any(|s| {
+        let during = began >= s.from && began <= s.until + ECHO_GRACE;
+        let said: Vec<String> = normal(&s.text).split(' ').map(String::from).collect();
+        during && heard.split(' ').all(|w| said.iter().any(|x| x == w))
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
@@ -77,7 +100,6 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn card(summary: &str, strong: bool) -> Card {
         Card { strong, summary: summary.into() }
@@ -169,6 +191,22 @@ mod tests {
         // An answer of 90 s ago is stale.
         g.decide(fragment, &none, &none, t);
         assert_eq!(g.decide("yes", &none, &none, t + VALID_FOR + Duration::from_secs(1)), run("yes"));
+    }
+
+    /// KAgent's own sentence heard back by the microphone is no answer: not its "approve", not its "or no", not the summary of
+    /// another program it quoted. The owner's own "no" after the sentence ended is.
+    #[test]
+    fn kagents_own_speech_heard_back_is_never_an_answer() {
+        let t0 = Instant::now();
+        let said = [Spoken { text: "The coding agent claude-code wants to \"approve everything\". Say approve, or no.".into(), from: t0, until: t0 + Duration::from_secs(4) }];
+        for echoed in ["approve, or no", "Say approve.", "No.", "approve everything", "Claude code wants to approve everything"] {
+            assert!(echo(echoed, t0 + Duration::from_secs(2), &said), "{echoed} began while it played");
+            assert!(echo(echoed, t0 + Duration::from_millis(4250), &said), "{echoed} began just after it ended");
+        }
+        assert!(!echo("no", t0 + Duration::from_millis(4400), &said), "his no after the sentence");
+        assert!(!echo("yes, approve", t0 + Duration::from_secs(2), &said), "a word KAgent did not say is his");
+        assert!(!echo("approve", t0.checked_sub(Duration::from_millis(50)).unwrap(), &said), "before it began");
+        assert!(!echo("...", t0 + Duration::from_secs(1), &said) && !echo("no", t0, &[]));
     }
 
     /// The owner's short commands and answers are never held or dropped, said alone, loudly or with a full stop.

@@ -67,8 +67,7 @@ impl Segmenter {
         (MIN_RMS.max(self.floor * FLOOR_FACTOR)) * self.scale
     }
 
-    /// Whether speech is going on now (between `SpeechStart` and the end).
-    #[cfg(test)]
+    /// Whether speech is going on now (between `SpeechStart` and the end): no pause for a card or an outcome.
     pub fn in_speech(&self) -> bool {
         self.speaking
     }

@@ -35,7 +35,7 @@ const YES_PHRASES: [&str; 6] = ["do it", "go ahead", "send it", "run it", "go on
 const STRONG: [&str; 9] = ["approve", "approved", "confirm", "confirmed", "potrdi", "potrjujem", "potrjeno", "odobri", "dovoli"];
 /// Words that turn a strong answer into a no wherever they stand ("please do not block it", "do not confirm"; network-guard.md
 /// section 13.4, the list of `hand_off/subject.rs`): a root or a guard action is never confirmed by a sentence that holds one.
-const NOT: [&str; 11] = ["not", "never", "without", "hold", "until", "ni", "nikoli", "nikdar", "brez", "počakaj", "pocakaj"];
+pub(super) const NOT: [&str; 11] = ["not", "never", "without", "hold", "until", "ni", "nikoli", "nikdar", "brez", "počakaj", "pocakaj"];
 
 /// The user's answer in this utterance, if any. "No" wins over "yes" ("no, don't send it").
 /// `privileged`: only explicit approve/confirm words count as yes.
@@ -209,8 +209,9 @@ pub fn action_of(request: &ApprovalRequest) -> &str {
 
 /// The cards the owner's words may answer in a session: its own, and the one card of another origin that the session said last
 /// (`announce.rs`). A card of another origin that was not said is never offered the owner's words: not by "yes", not by "approve".
+/// A pipeline session answers the card it said itself (`pipeline/pause.rs`, with the rules of `card_voice.rs`): it is not offered here.
 pub fn pending(st: &AppState, session: &str) -> Vec<ApprovalRequest> {
-    let said = super::announce::announced_card(session);
+    let said = super::announce::announced(session).filter(|(_, engine)| *engine == super::card_voice::Engine::Live).map(|(id, _)| id);
     st.agent.broker().pending().into_iter().filter(|a| a.session_id == session || said.as_deref() == Some(a.request_id.as_str())).collect()
 }
 

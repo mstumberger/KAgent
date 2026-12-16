@@ -4,6 +4,7 @@
 //! sends the audio, `timing` measures the waits.
 
 mod gate;
+mod pause;
 mod speak;
 mod timing;
 mod vad;
@@ -45,6 +46,8 @@ pub(super) struct Login {
 struct Heard {
     result: Result<kagent_providers::voice::Transcript, SpeechError>,
     stt_ms: u64,
+    /// When the utterance began: words heard while KAgent spoke may be its own echo (`gate::echo`).
+    began: Instant,
 }
 
 /// `Some(why)` while the screen is locked: an utterance heard then is dropped and costs no request (voice.md section 15.3).
@@ -93,6 +96,13 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
     let mut end_detail = String::new();
     let mut tick = tokio::time::interval(Duration::from_secs(10));
     tick.tick().await;
+    // A card of another origin is said at a pause (voice.md section 12, amendment 2026-12-16).
+    let side = pause::Side::start(st.clone(), session.clone());
+    let mut pause_tick = tokio::time::interval(pause::TICK);
+    // The last sound of the owner, and the utterances whose words are not back from speech to text yet.
+    let mut last_voice = Instant::now();
+    let mut stt_busy = 0usize;
+    let mut speech_began = Instant::now();
 
     loop {
         tokio::select! {
@@ -106,6 +116,10 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                     }
                 }
             }
+            _ = pause_tick.tick() => {
+                let silent = if seg.in_speech() || stt_busy > 0 { Duration::ZERO } else { last_voice.elapsed() };
+                side.tick(&st, &session, pause::quiet(silent, &ctl), &ctl);
+            }
             b = b_rx.next() => match b {
                 Some(Ok(WsMsg::Text(t))) => {
                     let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
@@ -114,11 +128,19 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                             let samples = protocol::decode_pcm16(v.get("data").and_then(Value::as_str).unwrap_or(""));
                             st.levels.feed_pcm16(Who::User, &samples);
                             seg.set_agent_speaking(ctl.speaking());
+                            if seg.in_speech() {
+                                last_voice = Instant::now();
+                            }
                             for ev in seg.feed(&samples) {
                                 match ev {
                                     // Barge-in: the owner speaks while KAgent does.
-                                    Event::SpeechStart if ctl.speaking() => ctl.interrupt(),
-                                    Event::SpeechStart | Event::Dropped => {}
+                                    Event::SpeechStart => {
+                                        speech_began = Instant::now();
+                                        if ctl.speaking() {
+                                            ctl.interrupt();
+                                        }
+                                    }
+                                    Event::Dropped => {}
                                     Event::Utterance(samples) => {
                                         if lock.0.elapsed() >= LOCK_EVERY {
                                             lock = (Instant::now(), crate::screen::live::is_locked().await);
@@ -127,21 +149,25 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                             let _ = out.send(json!({"type": "ignored", "text": "", "why": why}));
                                             continue;
                                         }
+                                        last_voice = Instant::now();
                                         ctl.timing.lock().unwrap().utterance_ended(Instant::now());
-                                        transcribe(st.clone(), samples, heard_tx.clone());
+                                        stt_busy += 1;
+                                        transcribe(st.clone(), samples, speech_began, heard_tx.clone());
                                     }
                                 }
                             }
                         }
                         Some("text") => {
                             let text = v.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                            last_voice = Instant::now();
                             ctl.timing.lock().unwrap().utterance_ended(Instant::now());
                             ctl.timing.lock().unwrap().stt_done(Instant::now());
                             if heard(&st, &session, &text, &out, &mut said_tail, login.is_some(), &mut last_speech) {
                                 end_detail = "stopped by voice".into();
                                 break;
                             }
-                            handle(&st, &session, &text, &gate, &cards, &calls, &ctl, &out);
+                            // Typed words are never an echo.
+                            handle(&st, &session, &text, None, &gate, &cards, &calls, &ctl, &out);
                         }
                         Some("stop") => break,
                         _ => {}
@@ -152,6 +178,8 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
             },
             h = heard_rx.recv() => {
                 let Some(h) = h else { break };
+                stt_busy = stt_busy.saturating_sub(1);
+                last_voice = Instant::now();
                 ctl.timing.lock().unwrap().stt_done(Instant::now());
                 match h.result {
                     Err(e) => {
@@ -171,7 +199,7 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                 end_detail = "stopped by voice".into();
                                 break;
                             }
-                            handle(&st, &session, &text, &gate, &cards, &calls, &ctl, &out);
+                            handle(&st, &session, &text, Some(h.began), &gate, &cards, &calls, &ctl, &out);
                         }
                     }
                 }
@@ -199,19 +227,29 @@ fn heard(st: &AppState, session: &str, text: &str, out: &mpsc::UnboundedSender<V
 }
 
 /// Speech to text of one utterance, off the loop: the answer comes back through `tx`.
-fn transcribe(st: Arc<AppState>, samples: Vec<i16>, tx: mpsc::UnboundedSender<Heard>) {
+fn transcribe(st: Arc<AppState>, samples: Vec<i16>, began: Instant, tx: mpsc::UnboundedSender<Heard>) {
+    let seconds = samples.len() as f64 / 16_000.0;
     tokio::spawn(async move {
         let started = Instant::now();
-        let seconds = samples.len() as f64 / 16_000.0;
         let pcm: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
         let result = st.speech.transcribe(wav::from_pcm16(&pcm, 16_000), "audio/wav", None, Some(seconds)).await;
-        let _ = tx.send(Heard { result, stt_ms: started.elapsed().as_millis() as u64 });
+        let _ = tx.send(Heard { result, stt_ms: started.elapsed().as_millis() as u64, began });
     });
 }
 
-/// The words are the owner's: what they become (voice.md section 15.3).
+/// The words are the owner's: what they become (voice.md section 15.3). `began`: when the utterance of the microphone began (`None`
+/// for typed words).
 #[allow(clippy::too_many_arguments)]
-fn handle(st: &Arc<AppState>, session: &str, text: &str, gate: &Gate, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
+fn handle(st: &Arc<AppState>, session: &str, text: &str, began: Option<Instant>, gate: &Gate, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
+    // KAgent's own speech heard back by the microphone is never an answer and never a request.
+    if began.is_some_and(|b| gate::echo(text, b, &ctl.spoken())) {
+        let _ = out.send(json!({"type": "ignored", "text": text, "why": "echo"}));
+        return;
+    }
+    // The card of another origin said last, answered with the rules of pipeline voice.
+    if pause::answer_card(st, session, text, out) {
+        return;
+    }
     let pending: Vec<Card> = approve::pending(st, session).iter().map(Card::of).collect();
     let answered = cards.answered(Duration::from_secs(8));
     match gate.decide_with(text, &pending, &answered, Instant::now(), &super::noise::names_for(st, text, false)) {
