@@ -86,6 +86,16 @@ pub trait System {
     fn pid(&self) -> u32 {
         std::process::id()
     }
+    /// The interface names `/sys/class/net` lists (`net_capture`, priv-ops.md section 9). `None`: they cannot be read.
+    fn net_ifaces(&self) -> Option<Vec<String>> {
+        None
+    }
+    /// A packet socket on `iface`, root already dropped (section 9.1). Only the real system has one.
+    fn open_capture(&mut self, _iface: &str) -> Result<Box<dyn crate::capture::Frames>, String> {
+        Err("packet capture is not available here".into())
+    }
+    /// End the whole process after `seconds` if it is still running (`alarm(2)`).
+    fn alarm(&mut self, _seconds: u64) {}
 }
 
 pub(crate) const OUTPUT_CAP: usize = 64 * 1024;
@@ -203,6 +213,18 @@ impl System for RealSystem {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{line}");
         let _ = out.flush();
+    }
+    fn net_ifaces(&self) -> Option<Vec<String>> {
+        crate::capture::list_ifaces(Path::new("/sys/class/net"))
+    }
+    fn open_capture(&mut self, iface: &str) -> Result<Box<dyn crate::capture::Frames>, String> {
+        crate::packet::open(iface).map(|s| Box::new(s) as Box<dyn crate::capture::Frames>)
+    }
+    fn alarm(&mut self, seconds: u64) {
+        // SAFETY: `alarm` has no preconditions; SIGALRM's default action ends the process.
+        unsafe {
+            libc::alarm(seconds.min(3600) as libc::c_uint);
+        }
     }
     fn now_stamp(&self) -> String {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

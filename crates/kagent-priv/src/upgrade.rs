@@ -15,11 +15,11 @@ pub const STATE: &str = "/run/kagent-priv/package.json";
 pub const UPDATE_LIMIT: Duration = Duration::from_secs(600);
 pub const SIMULATE_LIMIT: Duration = Duration::from_secs(180);
 pub const UPGRADE_LIMIT: Duration = Duration::from_secs(1800);
-/// What `info` says; the daemon expects this API (priv-ops.md section 6.7).
-pub const API: u32 = 2;
+/// What `info` says (priv-ops.md section 6.7): 3 is API 2 plus `net_capture` (section 9).
+pub const API: u32 = 3;
 pub const OPS: &[&str] = &[
     "sysctl_set", "modprobe", "modprobe_conf", "systemctl", "package", "write_file", "read_root", "kill", "smartctl", "firewall_status", "bpftrace", "shell_root",
-    "package_update", "package_upgrade", "package_stop", "info",
+    "package_update", "package_upgrade", "package_stop", "info", "net_capture",
 ];
 const MAX_PROGRESS: usize = 4000;
 /// What an Arch system gets instead of an upgrade (priv-ops.md section 6.2).

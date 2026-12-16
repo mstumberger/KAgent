@@ -321,7 +321,8 @@ fn stop_and_info() {
     assert!(go(&mut s, json!({"op": "package_stop"}))["ok"].as_bool().unwrap());
     assert!(s.files.contains_key(Path::new("/run/kagent-priv/stop")));
     let r = go(&mut s, json!({"op": "info"}));
-    assert_eq!(r["info"]["api"], 2);
+    assert_eq!(r["info"]["api"], 3);
+    assert!(r["info"]["ops"].as_array().unwrap().iter().any(|o| o == "net_capture"));
     assert_eq!(r["info"]["rootShell"], false);
     assert!(r["info"]["ops"].as_array().unwrap().iter().any(|o| o == "package_upgrade"));
     s.files.insert("/etc/kagent/allow-root-shell".into(), String::new());
