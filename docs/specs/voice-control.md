@@ -117,6 +117,16 @@ turn sent with `Via::Voice` (the Brain turn of `routed` and `auto`).
   pipeline voice KAgent's own text to speech reads the exact command from the card, and
   "confirm" answers it (`priv-ops.md` section 8).
 
+### The network by voice (N7; `network-guard.md` section 13.4)
+
+- `router_block_ip`, `router_unblock_ip`, `network_quarantine` and `network_release` are confirmed like an update: in `full` from a live
+  call the card goes up first and KAgent's read-back is the question ("I want to do this: block 203.0.113.9 at the router for 1 hour.
+  Say confirm to go ahead, or no."); in every other mode, and from the Brain of `routed`, `auto`'s `think` and pipeline voice, the card is
+  answered by a click only. They are not refused from Telegram or chat: there the card is the owner's click as before.
+- The yes is the owner's own "confirm", "approve" or "potrdi" in the first utterance after the question; a "not" in it is a no; the
+  repeated call comes within 30 s; any other utterance in between voids it.
+- `guard_pause` is a plain `always_ask` call: a plain yes.
+
 ## 5. The owner's name
 
 - `persona.address` empty means KAgent does not know the owner's name.
