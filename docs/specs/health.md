@@ -78,6 +78,7 @@ not listed. Ids are stable: they are what `fix` takes.
 | `disk:containers` | reclaimable image and build cache sizes | high |
 | `disk:flatpak` | unused flatpak runtimes (count, total size, per installation), when there is one | high |
 | `disk:snap` | disabled (old) snap revisions (count, total size) | high |
+| `disk:kernels` | installed kernels that are neither the running one nor the newest (count, total size, the packages of each) | high |
 | `disk:caches` | known caches (the allow-list) over 200 MB | high |
 | `disk:trash` | the trash over 500 MB | high |
 | `disk:home` | the largest folders under the home, when none of the above explains them | low |
@@ -94,6 +95,22 @@ or when it is an extension of a used one (its id starts with the used id and a d
 decides at the moment of removal, so the card says "candidates". The action is **needs root, shown**: `sudo flatpak uninstall --unused --system`
 for the system installation, `sudo snap remove <name> --revision <rev>` per disabled revision (the current revision is never named), and the
 no-root `flatpak uninstall --unused --user` when the user installation has candidates (shown as a command, not run). No fix runs any of them.
+
+**Old kernels (`disk:kernels`, A-kernels).** Read-only like the two above: the listing commands run through the `Runner`, nothing is removed, and the
+removal commands are shown as **needs root, shown** (`rootcmds::kernel_cmds`): nobody runs them. **The running kernel (`/proc/sys/kernel/osrelease`)
+and the newest installed one are never listed**, so a machine with fewer than three kernels shows nothing; when no kernel can be told from another the probe is "not available", never a finding. Per backend:
+- **apt**: `dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Installed-Size}\n' 'linux-image-*' 'linux-modules-*' 'linux-headers-*'`. Only rows with status `ii`
+  count (`rc` is removed with its configuration left, `un` was never installed: neither holds space). A kernel is a release (`6.8.0-45-generic`) with an image
+  package (`linux-image-<release>` or `linux-image-unsigned-<release>`); its size is the sum of `Installed-Size` (KiB) of the image, the modules (also a
+  driver's `linux-modules-nvidia-...-<release>`) and the headers of that release; the common `linux-headers-<release>` with no flavour is shared and not
+  counted. Command: `sudo apt-get remove --purge <the packages>` per kernel (at most 10).
+- **dnf**: `rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}.%{ARCH}\t%{SIZE}\n' 'kernel*'`, the names `kernel`, `kernel-core`, `kernel-modules`, `kernel-modules-core`,
+  `kernel-modules-extra`, `kernel-devel` (not `kernel-headers` or `kernel-tools`); the release is what `uname -r` prints. Command: `sudo dnf remove <the packages>`.
+- **pacman**: pacman keeps one version of each kernel package, so an old kernel is a folder: `/usr/lib/modules/<release>` that `pacman -Qqo <path>` says no package owns
+  (the files the package manager removed are gone, what the kernel generated stayed), with its size from a walk that never leaves the filesystem. Command:
+  `sudo rm -r -- /usr/lib/modules/<release>`.
+A release or a package name that is not made of letters, digits and `. _ + ~ - :` is not named in a command. Samples: the apt listing is **recorded** (Ubuntu 26.04, 2026-12-16);
+the dnf and pacman ones are **from documentation, not recorded** (Docker had no fedora or archlinux image and none was pulled), and are unverified against a real Fedora or Arch.
 
 ### 4.1 Swap per process (D1 of the review of the export folder, 2026-12-04)
 
