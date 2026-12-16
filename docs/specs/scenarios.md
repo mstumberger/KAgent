@@ -2460,3 +2460,25 @@ The owner's (not run by the builder): a real Telegram chat pins and unpins and s
 7. **[auto]** the agent walk: `/api/runs/:id/rerun`, `/api/runs/:id/pins`, `/api/changes/:id/comments` and `/api/tickets/:key/comments` are owner routes (an agent token is refused, `server::route_walk`).
 
 The owner's (not run by the builder): Re-run on a real finished run after editing one of its profiles; the real ECB file (fetch once, look at the date and the total); a comment on a real journal change that starts a turn in the conversation that made it; a real Chrome crash leaves nothing in `/tmp`.
+
+## A-pipe, A-spoken, A-notify: cards and results in pipeline voice, the buttons of a card's notice (voice.md 12, factory.md 6, notices.md 7)
+
+1. **[auto]** `live::card_voice`: live keeps its rules; in pipeline root, privileged, destructive and guard cards are a click (no word answers
+   them), an outside agent's card needs "approve" or "confirm", a "not" makes any answer a no, more than 8 words is a new request.
+2. **[auto]** `live::announce`: a click-only card is said with the screen sentence and does not hold the next one.
+3. **[auto]** `live::pipeline::gate`: KAgent's own sentence heard back (its "approve", its "or no", a quoted summary) is an echo; the owner's
+   "no" after it is not; a held fragment is an open question for 90 s.
+4. **[auto]** `live::returns`: the spoken teller says the fixed sentence, is told on its audio, is given up after 5 s with no `[SAY]`, and the
+   next outcome follows at once. `live::hand_off::tests_subject`: pipeline's stored utterances, one by one: the go is read back, KAgent's
+   stored read-back is no word of his, his second go starts one build. `live::pipeline::pause`: his words about an outcome go to its
+   subject, others end it; a pause needs both sides silent.
+5. **[auto]** `scripts/test-pipeline.py`: an outside agent's card said at a pause and quoted, a plain yes approves nothing, "approve" approves
+   it; a privileged card said with the screen sentence, a spoken "approve" answers nothing, the click does; after a restart the away
+   block is said first, an outcome whose speech fails is given up with its toast and the next is said, "later" is answered by the subject.
+6. **[auto]** `calendar::tests::work`, `live::pipeline::speak`: the spoken report names the runs that ended since the last one by title and
+   counts, never a reason or a worker's report; pipeline voice reads it without list dashes and to its end.
+7. **[auto]** `appwin::card_notice::tests_buttons` (a fake bus): buttons Open and Deny only, never Allow; the plain notice without
+   `actions`; Deny denies the card of its notice once by the card route, a Deny for another id, a second Deny and one after the card was
+   answered do nothing; Open answers nothing; a closed notice presses nothing.
+8. **[owner]** On Plasma with the window hidden: an outside agent's card shows a notice with Open and Deny; Deny denies it, Open opens the
+   window on it. In pipeline voice with a real microphone and speaker: a worker's card is said at a pause and a spoken yes answers it.
