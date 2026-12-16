@@ -326,6 +326,7 @@ the lookup in words and the values that identify the thing; the engine makes the
 | `tickets` `add` | `tickets` `list` with `text` = the title | project, kind, title |
 | `calendar_change` `add` | `calendar_events` around the start with `query` = the title | calendar, title, start |
 | `router_block_ip` | `router_lists` with `list` = `kagent-block` | the address |
+| `network_quarantine` | `router_lists` with `list` = `kagent-quarantine`, or `network_blocks` | the device |
 | an MCP tool the owner did not mark read-only | any read-only tool of the same server (`mcp__<server>__...`) | the tool and its whole input |
 
 Not listed, and why:
