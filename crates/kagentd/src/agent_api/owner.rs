@@ -26,6 +26,7 @@ pub fn view(api: &AgentApi) -> Value {
         "eligible": super::allow::ELIGIBLE,
         "recent": api.recent(),
         "proposals": api.proposals.view(),
+        "locks": api.flood.locks(std::time::Instant::now()),
         "limits": {"requestsPerMinute": api.limits.per_minute, "concurrentCalls": api.limits.concurrent, "answerBytes": super::limits::ANSWER_BYTES, "bytesPerMinute": api.limits.bytes_per_minute},
     })
 }
@@ -70,6 +71,21 @@ pub async fn delete(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> 
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// `POST /api/agent-tokens/:id/unlock` (`wrong` for the count of wrong tokens): the lock after a flood is lifted (agent-integration.md
+/// section 3.2); 404 when nothing is locked.
+pub async fn unlock(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    Ok(Json(unlock_count(&st.agent_api, &id)?).into_response())
+}
+
+pub fn unlock_count(api: &AgentApi, id: &str) -> Result<Value, HttpError> {
+    if !api.flood.unlock(id, std::time::Instant::now()) {
+        return Err(not_found(format!("{id} is not locked")));
+    }
+    tracing::info!(token = %id, "agent door: the owner unlocked a count");
+    api.changed();
+    Ok(json!({"ok": true}))
+}
+
 pub fn create(api: &AgentApi, body: Value) -> Result<Value, HttpError> {
     let input: CreateIn = serde_json::from_value(body).map_err(|e| bad_request(format!("a token is {{name, expiresInDays?, allow?}}: {e}")))?;
     let (token, view) = api.tokens.create(&input.name, input.expires_in_days, super::allow::clean(input.allow), SystemTime::now()).map_err(failure)?;
@@ -100,6 +116,7 @@ pub fn revoke(api: &AgentApi, id: &str) -> Result<(), HttpError> {
     match api.tokens.revoke(id) {
         Ok(true) => {
             api.proposals.cancel_token(id);
+            api.flood.forget(id);
             api.changed();
             Ok(())
         }

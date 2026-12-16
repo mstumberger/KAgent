@@ -444,6 +444,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/socket-ticket", post(crate::socket_ticket::issue_route))
         .route("/agent-tokens", get(crate::agent_api::owner::get).post(crate::agent_api::owner::post))
         .route("/agent-tokens/{id}", put(crate::agent_api::owner::put).delete(crate::agent_api::owner::delete))
+        .route("/agent-tokens/{id}/unlock", post(crate::agent_api::owner::unlock))
         // The allow list of commands (allow-list.md section 6): the owner's routes, with the store as their state.
         .merge(crate::allow_list::http::routes(state.allow_list.clone()))
         .merge(crate::net::guard::http::routes(state.net.clone()))
@@ -566,3 +567,7 @@ mod web_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "route_walk_tests.rs"]
+mod route_walk;
