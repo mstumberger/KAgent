@@ -231,10 +231,11 @@ pub(super) mod testing {
     }
 
     /// A hub whose settings say memory is off.
-    pub fn hub_off() -> Arc<MemoryHub> {
+    pub fn hub_off() -> (Arc<MemoryHub>, tempfile::TempDir) {
         let settings = Arc::new(RwLock::new(Settings::defaults()));
         settings.write().unwrap().patch(serde_json::json!({"memory": {"enabled": false}})).unwrap();
-        hub_with(Arc::new(OnceLock::from(settings))).0
+        let (hub, dir, _) = hub_with(Arc::new(OnceLock::from(settings)));
+        (hub, dir)
     }
 
     /// A memory the agent writes.

@@ -44,7 +44,7 @@ fn the_file_round_trips_is_0600_and_refuses_unknown_fields() {
 
 #[test]
 fn a_duplicate_name_or_path_is_refused_and_a_bad_name_too() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
     r.add(&a, Some("KAgent")).unwrap();
     assert!(matches!(r.add(&b, Some("kagent")), Err(Refused::Taken(_))), "names are unique ignoring case");
@@ -59,7 +59,7 @@ fn a_duplicate_name_or_path_is_refused_and_a_bad_name_too() {
 
 #[test]
 fn removing_takes_the_entry_only() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let a = folder(&work, "alpha");
     r.add(&a, None).unwrap();
     assert_eq!(r.remove("ALPHA").unwrap().path, a);
@@ -70,7 +70,7 @@ fn removing_takes_the_entry_only() {
 
 #[tokio::test]
 async fn a_removed_project_keeps_its_sessions_and_tickets() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let a = folder(&work, "alpha");
     let store_dir = tempfile::tempdir().unwrap();
     let sessions = SessionStore::new(store_dir.path()).unwrap();
@@ -148,7 +148,7 @@ fn with_nothing_to_adopt_the_file_is_still_written() {
 
 #[test]
 fn the_list_answers_added_and_available() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
     r.add(&a, None).unwrap();
     let base = json!({"roots": [], "projects": [{"path": a, "name": "alpha", "agentsMd": false}, {"path": b, "name": "beta", "agentsMd": true}]});
@@ -162,7 +162,7 @@ fn the_list_answers_added_and_available() {
 
 #[tokio::test]
 async fn the_add_route_checks_the_folder_and_the_body() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let a = folder(&work, "alpha");
     let e = super::http::add(&r, &json!({"path": a, "name": "Mine"})).await.unwrap();
     assert_eq!(e.name, "Mine");
@@ -185,7 +185,7 @@ fn the_settings_tool_has_no_key_for_the_registry() {
 
 #[tokio::test]
 async fn the_patch_route_hides_and_shows_an_entry_and_changes_nothing_else() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
     r.add(&a, Some("Alpha")).unwrap();
     r.add(&b, None).unwrap();
@@ -206,7 +206,7 @@ async fn the_patch_route_hides_and_shows_an_entry_and_changes_nothing_else() {
 
 #[test]
 fn the_patch_route_sets_name_profile_and_note_and_refuses_a_taken_name() {
-    let (r, work, _) = registry();
+    let (r, work, _config) = registry();
     let (a, b) = (folder(&work, "alpha"), folder(&work, "beta"));
     r.add(&a, Some("Alpha")).unwrap();
     r.add(&b, Some("Beta")).unwrap();

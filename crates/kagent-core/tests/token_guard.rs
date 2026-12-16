@@ -47,7 +47,7 @@ impl Tool for Leaky {
     }
 }
 
-async fn agent(journal_dir: &std::path::Path, with_redactor: bool) -> (Arc<Agent>, String) {
+async fn agent(journal_dir: &std::path::Path, with_redactor: bool) -> (Arc<Agent>, String, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path()).unwrap();
     let meta = store.create("t").await.unwrap();
@@ -75,14 +75,13 @@ async fn agent(journal_dir: &std::path::Path, with_redactor: bool) -> (Arc<Agent
         config: Arc::new(move |_| cfg.clone()),
         on_rules_changed: None,
     });
-    std::mem::forget(dir);
-    (agent, meta.id)
+    (agent, meta.id, dir)
 }
 
 #[tokio::test]
 async fn every_tool_output_leaves_without_the_api_token() {
     let jdir = tempfile::tempdir().unwrap();
-    let (agent, session) = agent(jdir.path(), true).await;
+    let (agent, session, _dir) = agent(jdir.path(), true).await;
     let call = ToolCall { id: "c1".into(), name: "leaky".into(), input: json!({}) };
     let (msg, status) = agent.execute_call(&session, "t1", &call, &CancellationToken::new(), PrivilegeMethod::None).await;
     assert!(matches!(status, ToolCallStatus::Ok));
@@ -96,7 +95,7 @@ async fn every_tool_output_leaves_without_the_api_token() {
 #[tokio::test]
 async fn without_a_redactor_the_output_passes_unchanged() {
     let jdir = tempfile::tempdir().unwrap();
-    let (agent, session) = agent(jdir.path(), false).await;
+    let (agent, session, _dir) = agent(jdir.path(), false).await;
     let call = ToolCall { id: "c1".into(), name: "leaky".into(), input: json!({}) };
     let (msg, _) = agent.execute_call(&session, "t1", &call, &CancellationToken::new(), PrivilegeMethod::None).await;
     assert!(msg.content.contains(SECRET), "{}", msg.content);

@@ -119,7 +119,7 @@ async fn the_overview_and_the_search_answer_the_shape_of_the_spec() {
 /// memory.md section 2: with memory off the files stay editable in the UI.
 #[tokio::test]
 async fn with_memory_off_the_files_stay_editable() {
-    let hub = hub_off();
+    let (hub, _dir) = hub_off();
     let o = overview(&hub);
     assert!(!o.enabled, "the UI shows the switch off");
     let m = answered(insert(&hub, &json!({"name": "printer", "type": "machine", "content": "The printer is in the hallway."}))).unwrap();

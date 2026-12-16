@@ -141,4 +141,6 @@ async fn the_brain_sees_labels_and_never_the_mapping_and_cannot_stop_or_start_a_
     w.waccess.register(&mut reg);
     assert!(reg.contracts().iter().all(|c| !c.name.contains("compar") && !c.name.contains("candidate")), "no tool names a comparison");
     w.engine.stop_comparison(&c.id).await.unwrap();
+    // The stopped workers write their end: the folder goes only after them, else they would make it again.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 }
