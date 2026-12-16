@@ -37,8 +37,12 @@ const BUILDERS: &[&str] = &[
 const BUILDER_FAMILIES: &[&str] = &["pip"];
 
 /// Class I: capture and firewall programs (network-guard.md S-28): they read other people's traffic or cut the network, and `dumpcap`
-/// may capture without root through its file capabilities.
-const CAPTURE: &[&str] = &["tcpdump", "tshark", "dumpcap", "tcpflow", "ngrep", "nft", "ebtables", "arptables", "ufw", "firewall-cmd"];
+/// may capture without root through its file capabilities. The multi-call programs are what `iptables`, `ip6tables`, `ebtables` and
+/// their links end at, so a link of another name to them is refused by the file it ends at.
+const CAPTURE: &[&str] = &[
+    "tcpdump", "tshark", "dumpcap", "tcpflow", "ngrep", "nft", "ebtables", "arptables", "ufw", "firewall-cmd", "firewall-offline-cmd",
+    "xtables-nft-multi", "xtables-legacy-multi", "xtables-multi",
+];
 /// Class I, any ending (`iptables-save`, `ip6tables-nft`).
 const CAPTURE_FAMILIES: &[&str] = &["iptables", "ip6tables"];
 
@@ -83,8 +87,12 @@ pub fn program_refusal(base: &str) -> Option<String> {
 }
 
 /// Why the resolved program file is refused because it IS one of the refused or destructive programs under another name
-/// (`/usr/bin/gnurm` is `rm`): its path is the resolved path of such a name in the fixed path.
+/// (`/usr/bin/gnurm` is `rm`): its own name is refused, or its path is the resolved path of such a name in the fixed path.
 pub fn file_refusal(real: &Path) -> Option<String> {
+    // A link is judged by the file it ends at as well as by the name typed: `fw -> xtables-nft-multi` is that program.
+    if let Some(why) = real.file_name().and_then(|n| program_refusal(n.to_str()?)) {
+        return Some(format!("{}: {why}", real.display()));
+    }
     let lists: [(&[&str], &str); 7] = [
         (ROOT, "class A"),
         (SHELLS, "class B"),
