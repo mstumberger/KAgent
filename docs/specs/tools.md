@@ -469,6 +469,10 @@ hidden characters, cut); `router_lists` validates and encodes `list`. Blocking i
 `netguard.blocking.enabled` on (a protected key): until then `router_block_ip` is refused before any request and says so. The group
 becomes `network` in N3 with the new tools of `network-guard.md` section 11.
 
+Since N7: `guard_pause {minutes}` (group `network`, MUT local, `always_ask`, 1 to 480) pauses the detection rules and never touches the
+router (S-08). By voice the four router changes are read back by KAgent and need the owner's own "confirm" in `full`, else a click
+(`network-guard.md` section 13.4); their card's summary is that read-back ("block 203.0.113.9 at the router for 1 hour").
+
 ## 12. Group `trace` (S16)
 
 ### trace (RO for the model, PRIV execution, always asks)

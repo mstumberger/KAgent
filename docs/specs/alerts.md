@@ -26,9 +26,10 @@
 - Notification: desktop notification for `review` (normal urgency) and `high`
   (critical urgency); `info` only in the UI. Quiet hours suppress `info`/`review`
   notifications (stored, shown later), never `high`. Spoken only if
-  `watchers.spoken` and a live session is active. (2026-12-05, G6 of the network guard: nothing reads
-  `watchers.spoken` yet and no alert is spoken; stage N5 of `network-guard.md` wires it, section 13.3 there.
-  The network rules follow `netguard.spoken` instead.)
+  `watchers.spoken` and a live session is active: since N5 of the network guard (G6) a `review` or `high` alert is said as one fixed
+  `[SAY]` sentence with its title quoted (`Alert: "<title>". It is in Alerts.`) in an open `live` or `auto` session, at a pause, at most
+  3 in 10 minutes and then "and N more", quiet hours holding `review` (`network-guard.md` section 13.3). The network rules (`guard-`,
+  `flow-`, `router-`, `lan-`) follow `netguard.spoken` instead.
 - Every raised alert is written to the audit log (`kind: alert`).
 
 ## 2. Watcher framework (S13)

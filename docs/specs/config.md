@@ -826,8 +826,11 @@ are refused. Keys arrive with the stage that reads them.
 | `netguard.detection.uploadMiB` | 100 | 10 to 100000 | N2 |
 | `netguard.detection.disabled` | `[]` | rule ids | N2 |
 | `netguard.retentionDays.names` | 7 | 1 to 30 | N2 |
-| `netguard.spoken` | `high` | `off`, `high`, `review` | N5 |
-| `netguard.spokenPer10Min` | 3 | 1 to 10 | N5 |
+| `netguard.spoken` | `high` | `off`, `high`, `review`: which network alerts are said in an open live voice session (`network-guard.md` section 13.3) | N5 |
+| `netguard.spokenPer10Min` | 3 | 1 to 10: network alerts said in any 10 minutes; more are folded into one "and N more" | N5 |
+
+`watchers.spoken` (section 1, default false) is read since N5: true says the `review` and `high` alerts of the other watchers in an open
+live voice session, with the same gate (`network-guard.md` section 13.3).
 | `netguard.dns.enabled` | false | bool | N9 |
 | `netguard.dns.retentionHours` | 24 | 1 to 168 | N9 |
 | `netguard.dns.sessionMinutes` | 10 | 1 to 60 | N9 |
