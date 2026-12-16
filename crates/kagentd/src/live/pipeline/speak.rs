@@ -105,6 +105,20 @@ impl Chunker {
     }
 }
 
+/// A whole text said at once, not written by the Brain (the greeting and the morning report): its pieces, each cleaned by
+/// `util::speakable` (no list dashes, no code), with no cap on the total: the report is read to its end.
+pub fn pieces(text: &str) -> Vec<String> {
+    let mut buf = format!("{text}\n");
+    let mut out = Vec::new();
+    while let Some(end) = cut_point(&buf) {
+        let chunk: String = buf.drain(..end).collect();
+        out.push(speakable(&chunk, MAX_PIECE));
+    }
+    out.push(speakable(&buf, MAX_PIECE));
+    out.retain(|p| !p.is_empty());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +168,21 @@ mod tests {
         assert!(total <= MAX_SPOKEN && total > MAX_SPOKEN - 200, "{total}");
         assert_eq!(out.last().map(String::as_str), Some(MORE));
         assert_eq!(out.iter().filter(|p| *p == MORE).count(), 1);
+    }
+
+    /// The morning report in pipeline voice (calendar.md section 6): the runs it names are read as sentences, the dashes of its list are
+    /// not, and a long report is read to its end.
+    #[test]
+    fn the_morning_report_is_read_whole_and_without_its_list_marks() {
+        let report = "Good morning, Ana. Today, Wednesday 16 December:\n- 10:00 Standup\n\nWork, since the last report:\n- Run \"Build it\" finished: 2 of 2 tasks done.\n- Run \"Parser\" failed: 1 of 3 tasks done. Reason on the Runs page.";
+        let out = pieces(report);
+        assert!(out.iter().all(|p| !p.trim_start().starts_with('-')), "{out:?}");
+        let all = out.join(" ");
+        assert!(all.contains("Build it") && all.contains("finished: 2 of 2 tasks done") && all.contains("failed: 1 of 3 tasks done. Reason on the Runs page."), "{all}");
+        let long = "This is one sentence of about fifty characters. ".repeat(40);
+        let out = pieces(&long);
+        assert!(out.iter().map(|p| p.chars().count()).sum::<usize>() > MAX_SPOKEN && !out.iter().any(|p| p == MORE), "read to its end");
+        assert!(pieces("").is_empty() && pieces("  \n").is_empty());
     }
 
     #[test]
