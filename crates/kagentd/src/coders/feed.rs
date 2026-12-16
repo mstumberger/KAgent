@@ -41,11 +41,13 @@ pub struct Feed {
     pub ignored: usize,
     /// The tool's own conversation id once it is known (a resume knows it from the start): the report names it (coders.md section 7.3).
     pub session: Option<String>,
+    /// A resume: the tool reports the whole conversation's cost, earlier runs included (the facts), so this run books none and says so.
+    pub resumed: bool,
 }
 
 impl Feed {
     pub fn new(agent: Arc<Agent>, id: String, redact: Redact, adapter: Arc<dyn Adapter>, model: String) -> Self {
-        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, model, recognised: 0, plain: String::new(), ignored: 0, session: None }
+        Self { agent, id, redact, adapter, pending: HashMap::new(), final_verdict: None, last_text: String::new(), errors: Vec::new(), turns: 0, cost: None, tokens_in: None, tokens_out: None, model, recognised: 0, plain: String::new(), ignored: 0, session: None, resumed: false }
     }
 
     /// One line of stdout.
@@ -188,8 +190,14 @@ impl Feed {
             v.text = self.last_text.clone();
         }
         v.text = (self.redact)(&v.text);
+        if self.resumed {
+            v.cost = None;
+        }
         let usage = Reported { model: None, requests: v.turns, input_tokens: v.input_tokens.or(self.tokens_in), output_tokens: v.output_tokens.or(self.tokens_out), cost: v.cost };
         let mut detail = report_line(tool, &self.model, folder, v.turns, v.cost.filter(|c| c.is_finite() && *c >= 0.0), &v.denied);
+        if self.resumed {
+            detail.push_str(", cost unknown");
+        }
         if let Some(id) = &self.session {
             detail.push_str(&format!(", resume {id}"));
         }

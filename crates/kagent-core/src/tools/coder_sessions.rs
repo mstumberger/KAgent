@@ -118,10 +118,17 @@ pub async fn resolve_resume(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>
     Ok((session, checked))
 }
 
-/// What the card of a resume adds (coders.md section 7.3): what it resumes and where; a sentence that can be said.
+/// Whether a resume of `session` continues a copy (coders.md section 7.3): Claude Code's conversation KAgent did not start is forked, so
+/// the owner's own file never gets a second writer.
+pub fn continues_copy(session: &CoderSession) -> bool {
+    session.kagent.is_none() && session.tool == CoderTool::Claude
+}
+
+/// What the card of a resume adds (coders.md section 7.3): what it resumes, whether as a copy, and where; a sentence that can be said.
 pub fn resume_card(session: &CoderSession) -> String {
     let title: String = shown(&session.title, false).chars().take(60).collect();
-    format!(" - resumes \"{title}\" ({}) in {}", &session.id[..8], session.folder.as_deref().map(|f| shown(f, false)).unwrap_or_else(|| "folder unknown".into()))
+    let what = if continues_copy(session) { "continues a copy of" } else { "resumes" };
+    format!(" - {what} \"{title}\" ({}) in {}", &session.id[..8], session.folder.as_deref().map(|f| shown(f, false)).unwrap_or_else(|| "folder unknown".into()))
 }
 
 fn within(session: &CoderSession, folder: &Path) -> bool {

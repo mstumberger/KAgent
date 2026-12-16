@@ -147,12 +147,14 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     let started = Instant::now();
     let finish = |end: CoderEnd| {
         let (agent, id, coders) = (agent.clone(), job.id.clone(), coders.clone());
+        let resumed = job.resume.as_ref().map(|r| r.id.clone());
         let title = job.title.clone();
         async move {
             coders.runs.lock().unwrap().remove(&id);
             let _ = std::fs::remove_file(record_path(&coders.data, &id));
-            // The tool's own conversation id, once it said it: the index names this run beside it (coders.md section 7.1).
-            if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id) {
+            // The tool's own conversation id, once it said it: the index names this run beside it (coders.md section 7.1). Only what the run
+            // made (a new conversation, a copy): a resumed id is never noted again, so a conversation of the owner never becomes KAgent's.
+            if let Some(tool_session) = agent.store().meta(&id).await.ok().and_then(|m| m.coder).and_then(|c| c.session_id).filter(|s| resumed.as_deref() != Some(s.as_str())) {
                 super::history::note_made(&coders.data, &tool_session, &id, &title);
             }
             agent.coder_ended(&id, end).await;
@@ -181,7 +183,15 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         Some(w) => w(a),
         None => a,
     };
-    let spec = job.resume.as_ref().map(|r| ResumeSpec { id: &r.id, folder: &folder, fork: false });
+    // A resume is checked again right before it starts (coders.md section 7.3), and the check says whether it continues a copy.
+    let fork = match job.resume.as_ref() {
+        Some(r) => match super::recheck::recheck(&coders, job.profile.tool, r, &folder).await {
+            Ok(fork) => fork,
+            Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
+        },
+        None => false,
+    };
+    let spec = job.resume.as_ref().map(|r| ResumeSpec { id: &r.id, folder: &folder, fork });
     let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), spec, wrap) {
         Ok(p) => p,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
@@ -201,9 +211,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     };
     write_record(&coders.data, &record);
     // Claude Code keeps the conversation under the run's id (a research run keeps none): the index knows it as KAgent's from the start.
-    if let Some(resumed) = job.resume.as_ref() {
-        super::history::note_made(&coders.data, &resumed.id, &job.id, &job.title);
-    } else if job.profile.tool == CoderTool::Claude && job.profile.mode != CoderMode::Research {
+    if job.resume.is_none() && job.profile.tool == CoderTool::Claude && job.profile.mode != CoderMode::Research {
         super::history::note_made(&coders.data, &job.id, &job.id, &job.title);
     }
     let mut child = match spawn(&argv, &env, &folder) {
@@ -225,7 +233,9 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         None => coders.redact.clone(),
     };
     let mut feed = Feed::new(agent.clone(), job.id.clone(), redact, adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
-    feed.session = job.resume.as_ref().map(|r| r.id.clone());
+    // A copy gets its own id from the tool's first line; a resume in place keeps the one it continues.
+    feed.session = job.resume.as_ref().filter(|_| !fork).map(|r| r.id.clone());
+    feed.resumed = job.resume.is_some();
     feed.job(&job.text).await;
     let mut lines = BoundedLines::new(BufReader::new(child.stdout.take().expect("stdout is piped")));
     let limit = coders.timeout();

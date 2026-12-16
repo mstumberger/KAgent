@@ -40,7 +40,10 @@ impl Adapter for Claude {
             None => ("--session-id", spec.run_id),
         };
         let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", flag, id].iter().map(|s| s.to_string()).collect();
-
+        // A conversation KAgent did not start is continued as a copy under a new id (the facts: `--fork-session`); the original is unchanged.
+        if spec.resume.is_some_and(|r| r.fork) {
+            args.push("--fork-session".into());
+        }
         // `plan` and `edit` pass `--permission-prompts none`: what would prompt is denied, nobody can be asked (coders.md section 3).
         let mode = if spec.profile.mode == CoderMode::Plan { "plan" } else { "acceptEdits" };
         args.extend(["--permission-mode".into(), mode.into(), "--permission-prompts".into(), "none".into()]);
@@ -49,8 +52,11 @@ impl Adapter for Claude {
             args.push("--allowedTools".into());
             args.push(EDIT_COMMANDS.iter().map(|c| format!("Bash({c}:*)")).chain(["Bash(git status)".to_string()]).collect::<Vec<_>>().join(","));
         }
-        if let Some(model) = spec.model() {
-            args.extend(["--model".into(), model.into()]);
+        // A resume restores the conversation's model (the facts): today's profile names it every time, `default` when it names none.
+        match spec.model() {
+            Some(model) => args.extend(["--model".into(), model.into()]),
+            None if spec.resume.is_some() => args.extend(["--model".into(), "default".into()]),
+            None => {}
         }
         // A flag that skips the tool's own checks exists only for a profile the owner made and marked so (S36).
         if spec.profile.skip_permissions {

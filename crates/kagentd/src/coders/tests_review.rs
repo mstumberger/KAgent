@@ -3,20 +3,22 @@
 //! characters become visible, and the run is checked again right before it starts. Fake tools in a temporary home; conversations
 //! written from documentation, not recorded. Part of `tests.rs`.
 
+use std::io::Write;
 use std::path::Path;
+use std::time::SystemTime;
 
-use kagent_core::agent::children::CoderTool;
+use kagent_core::agent::children::{ChildStatus, CoderTool};
 use kagent_core::permission::{AllowRule, ApprovalRequest, Decision, Origin, PermissionEngine, PermissionMode};
 use kagent_core::tool::{CallAssessment, Risk, Tool};
 use kagent_core::tools::agents::AgentAccess;
 use kagent_core::tools::coder_sessions::CoderSessions;
-use serde_json::json;
+use serde_json::{json, Value};
 
-use super::super::history::note_made;
+use super::super::history::{note_made, read_made};
 use super::super::index::tests::{old, ID_A, ID_B, ID_C};
 use super::super::transcript::tests::{CLAUDE, CODEX};
 use super::history::conversation;
-use super::resume::{call, ctx, folder, resume_rig};
+use super::resume::{call, claude_script, ctx, folder, resume_rig};
 use super::*;
 
 /// A project of the owner's (a folder with `.git` under a project root), canonical.
@@ -69,6 +71,22 @@ fn card_of(a: &CallAssessment) -> ApprovalRequest {
     }
 }
 
+async fn child_of(out: &kagent_core::tool::ToolOutput) -> String {
+    assert!(!out.is_error, "{}", out.content);
+    serde_json::from_str::<Value>(&out.content).unwrap()["agentId"].as_str().unwrap().to_string()
+}
+
+async fn ended(r: &Rig, child: &str) -> (ChildStatus, String) {
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some((view, Some(e), _)) = r.agent.child_of(&r.parent, child) {
+            return (view.status, format!("{} {}", e.detail, e.error.unwrap_or_default()));
+        }
+        assert!(std::time::Instant::now() < end, "the run ends");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn the_card_reads_only_what_the_lookup_before_it_found() {
     let (r, tool) = resume_rig().await;
@@ -116,6 +134,26 @@ async fn a_resume_is_judged_by_the_folder_it_really_runs_in() {
     tool.prime_with(&call(ID_A, "claude-edit"), &ctx(&r)).await;
     let a = tool.assess(&call(ID_A, "claude-edit"));
     assert!(a.destructive, "no `project` named, but the session's folder is not a project: {a:?}");
+}
+
+#[tokio::test]
+async fn a_conversation_kagent_did_not_start_asks_in_every_mode_and_continues_as_a_copy() {
+    let (r, tool) = resume_rig().await;
+    let app = project(&r, "app");
+    conversation(&r, &app, ID_A, CLAUDE);
+    tool.prime_with(&call(ID_A, "claude-edit"), &ctx(&r)).await;
+    let a = tool.assess(&call(ID_A, "claude-edit"));
+    assert!(asks_in_full(&a) && a.always_ask && !a.destructive && !a.unsayable, "asked in every mode, never by a stored rule, a plain yes answers it: {a:?}");
+    assert!(a.summary.contains("continues a copy of \"Build failure\""), "{}", a.summary);
+    // The copy has its own id (the tool says it in its first line); the owner's file never gets a second writer.
+    claude_script(&r, &format!("echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{ID_C}\",\"model\":\"m\"}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"result\":\"went on\"}}'\n"));
+    let child = child_of(&tool.call(call(ID_A, "claude-edit"), ctx(&r)).await.unwrap()).await;
+    r.wait(&child, ChildStatus::Done).await;
+    let args = std::fs::read_to_string(r.out("args")).unwrap();
+    assert!(args.contains(&format!("--resume {ID_A}")) && args.contains("--fork-session"), "{args}");
+    let made = read_made(&r.dir.path().join("data"));
+    assert!(!made.contains_key(ID_A), "the owner's conversation never becomes KAgent's own: {made:?}");
+    assert_eq!(made.get(ID_C).map(|(run, _)| run.as_str()), Some(child.as_str()), "the copy the run made is its own");
 }
 
 #[tokio::test]
@@ -183,6 +221,42 @@ async fn a_file_whose_inner_id_is_not_its_name_is_never_listed() {
     let h = r.coders.history(None, &[]);
     assert!(h.sessions.is_empty(), "{h:?}");
     assert!(h.skipped.iter().any(|s| s.file.contains(ID_B) && s.reason.contains("inner id")), "{:?}", h.skipped);
+}
+
+#[tokio::test]
+async fn a_resume_is_checked_again_right_before_it_starts() {
+    let (r, tool) = resume_rig().await;
+    let app = project(&r, "app");
+    let file = conversation(&r, &app, ID_A, CLAUDE);
+    note_made(&r.dir.path().join("data"), ID_A, "child-old", "Fix the build");
+    // Approved (the card was made), then the conversation went on elsewhere before the start.
+    tool.prime_with(&call(ID_A, "claude-edit"), &ctx(&r)).await;
+    std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(b"{\"type\":\"ai-title\",\"aiTitle\":\"more\"}\n").unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_times(std::fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(1800))).unwrap();
+    let out = tool.call(call(ID_A, "claude-edit"), ctx(&r)).await.unwrap();
+    let failed = if out.is_error { out.content.clone() } else { ended(&r, &child_of(&out).await).await.1 };
+    assert!(failed.contains("changed since"), "{failed}");
+    assert!(!r.out("args").exists(), "nothing started");
+    // Written a moment ago (another program goes on with it): the start refuses it too, whoever asked.
+    let file = conversation(&r, &app, ID_B, CLAUDE);
+    std::fs::File::options().write(true).open(&file).unwrap().set_times(std::fs::FileTimes::new().set_modified(SystemTime::now())).unwrap();
+    let child = r.agent.start_coder(CoderRequest { resume: Some(ID_B.into()), ..r.request("go on") }).await.unwrap();
+    let (status, why) = ended(&r, &child.id).await;
+    assert!(status == ChildStatus::Failed && why.contains("in use"), "{status:?} {why}");
+}
+
+#[tokio::test]
+async fn a_resume_passes_todays_model_and_books_no_cost_it_cannot_tell() {
+    let (r, tool) = resume_rig().await;
+    let app = project(&r, "app");
+    conversation(&r, &app, ID_A, CLAUDE);
+    note_made(&r.dir.path().join("data"), ID_A, "child-old", "Fix the build");
+    claude_script(&r, &format!("echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{ID_A}\",\"model\":\"m\"}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"total_cost_usd\":0.5,\"result\":\"went on\"}}'\n"));
+    let child = child_of(&tool.call(call(ID_A, "claude-edit"), ctx(&r)).await.unwrap()).await;
+    let (_, detail) = ended(&r, &child).await;
+    let args = std::fs::read_to_string(r.out("args")).unwrap();
+    assert!(args.contains("--model "), "the old conversation's model never comes back on its own: {args}");
+    assert!(!detail.contains("$0.50") && detail.contains("cost unknown"), "a resume reports the whole conversation's cost: {detail}");
 }
 
 #[test]

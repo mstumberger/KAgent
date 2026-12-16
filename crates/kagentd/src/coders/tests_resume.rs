@@ -89,7 +89,7 @@ async fn a_conversation_kagent_did_not_start_always_asks_and_an_unknown_id_asks_
     conversation(&r, &folder(&r, "app"), ID_A, CLAUDE);
     tool.prime_with(&call(ID_A, "claude-plan"), &ctx(&r)).await;
     let a = tool.assess(&call(ID_A, "claude-plan"));
-    assert!(a.always_ask && a.full_asks && a.summary.contains("resumes \"Build failure\""), "the owner chooses it on the card: {a:?}");
+    assert!(a.always_ask && a.full_asks && a.summary.contains("continues a copy of \"Build failure\""), "the owner chooses it on the card: {a:?}");
     tool.prime_with(&call("ffffffff", "claude-plan"), &ctx(&r)).await;
     let unknown = tool.assess(&call("ffffffff", "claude-plan"));
     assert!(unknown.always_ask && unknown.full_asks && unknown.risk == kagent_core::tool::Risk::High && unknown.summary.ends_with(" - resumes ffffffff in folder unknown"), "{unknown:?}");
