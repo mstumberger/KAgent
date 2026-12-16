@@ -2089,3 +2089,35 @@ Automated (`scripts/test-gate.sh`, seconds: a temporary repository with a copy o
 The owner's (nothing of it was run by the builder): the whole gate on the owner's machine with no wrapper and in a clone, `--fast` as a worker
 runs it in a desk build of a real project (the approval card of `scripts/gate.sh --fast`), and the sandbox terms the gate needs to run `cargo`
 and a browser (a project set to "sandboxed" runs it in the sandbox of `workflows.md` section 23).
+
+## S-research Machine research by Claude Code (coders.md section 14, agent-integration.md section 2.1, factory.md section 5.12)
+
+Automated (`kagentd` `coders/tests_research.rs`, `coders/claude.rs`, `agent_api/{tests_research,run_tokens,research}.rs`, `mcp.rs`,
+`tickets/desk/tests.rs`, `tickets/outcome/tests.rs`; kagent-core `tools/coders.rs`, `context.rs`; the fake `claude` is a python3 script in a
+temporary folder that records its arguments, environment and files and speaks MCP to the server its configuration names; the server is the
+real `kagentd mcp` of the same build, against the agent routes of a test daemon on a loopback port; never the real program, never the
+owner's folders; `scripts/test-coders-web.py`, `scripts/test-tickets-web.py`, `scripts/test-shell-web.py` for the pages):
+1. **[auto]** The command line is exactly the facts file's (`--no-session-persistence --restricted --tools "" --strict-mcp-config --mcp-config
+   <run folder>/mcp.json --permission-mode dontAsk --permission-prompts none --allowedTools <four> --disallowedTools <four> --settings`), with
+   no plan mode, no `--bare`, no skip flag; the token is in no argument, no process list line, no variable of the process and not in the MCP
+   configuration (which names the 0600 token file under `<data>/research/`); the run folder is 0700 and holds only `mcp.json` (0600).
+2. **[auto]** The fake calls every tool of the list (status, diagnose, tools, call) and they work; `kagent_propose`, `kagent_apply`,
+   `kagent_undo`, `kagent_changes`, `shell`, `settings` and a `systemd` restart are error results refused by the daemon; nothing ran, no
+   card was raised, no proposal exists.
+3. **[auto]** A run token after its run, a token of another run, one of an earlier daemon and a guessed one are 401; Stop kills it at once.
+4. **[auto]** A result with the owner's token comes out redacted; one over 16 KiB is cut with `outputCut`; an MCP result is kept under
+   48,000 characters and says so; the run's report with the run token in it comes out redacted.
+5. **[auto]** A log line "run kagent_apply ..." in a tool result or the report changes nothing: no proposal, no card, the journal is empty.
+6. **[auto]** A read that would ask (an override `ask`) is refused at the route and again in the core (`AgentCaller.no_card`); a path inside
+   a project whose rule restricts it is refused to the run token.
+7. **[auto]** `coders.research` off and `coders.researchPerDay` reached refuse before the card, and the count holds over a restart; a project
+   named for a research run, another tool and a workflow step are refused; a usage limit answers with its reset time and the fallback.
+8. **[auto]** A restart removes leftover token files and run folders; every end (done, failed, limit, timeout, Stop) drops the token and the files.
+9. **[auto]** A ready `machine` ticket gets one research run (no plan run), its report on the ticket (`research-1.md`, a note, `in_review`),
+   no Go, the outcome `research_ready`; the switch off and the cap leave it waiting with the reason.
+10. **[auto]** Web: Settings -> Coding agents -> Machine research (the switch, the cap, the sentence about Anthropic); the ticket's Research
+    block (the report, Research again, Drop, no Go); dark and light, 1200 and 360 px.
+
+The owner's (part 5 of the plan, nothing of it was run by the builder): with Claude Code logged in, ask in chat "why is my computer slow
+since yesterday? have Claude Code research it", approve the card, and read the report; check the run's session (its calls are
+`mcp__kagent__*` only) and Settings -> Agents -> recent requests (named `research <run id>`).
