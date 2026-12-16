@@ -233,7 +233,7 @@ async def facts_checks(env, results, theme):
     results[f"{t}: switched off the mapping is gone from the page"] = not any(w in again for w in SECRET)
     # The diff of a candidate, in the diff view.
     await page.js("[...document.querySelectorAll('[data-pick=A] button')].find(b => b.textContent.startsWith('Changes')).click()")
-    await page.until("!!document.querySelector('.rn-changes')", "the diff")
+    await page.until("(document.querySelector('.rn-changes')?.innerText || '').includes('fn health')", "the text of the diff")
     results[f"{t}: the changes of a candidate are read from its run's diff and shown in the diff view"] = "GET /api/runs/run_cmp_a/tasks/T1/diff" in calls() and "fn health" in await page.js("document.querySelector('.rn-changes').innerText")
     # Keep is a label.
     await page.js("document.querySelector('[data-pick=B] button[aria-label=\"Keep B\"]').click()")
