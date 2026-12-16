@@ -486,7 +486,7 @@ raises its card whatever the permission mode, a stored rule or a session allowan
 content: `project acme allows only local providers; web_search sends the search query to the search engine, which the rule does not
 cover: allow it once?`. A denial, or a place where no card can be raised (a research run), ends the call with one sentence:
 
-    not executed: project acme allows only local providers; web_search would send this conversation's query to the search engine, which the rule does not cover (the owner can allow it once on its card)
+    not executed: project acme allows only local providers; web_search would send the search query to the search engine, which the rule does not cover (the owner can allow it once on its card)
 
 A card of a ruled conversation never goes to Telegram (12.12.5). The tool is still offered to the model: the refusal is at execution.
 
@@ -544,7 +544,7 @@ scope:
 
 - `time`: a work block whose folder's project the turn may not receive is counted into one entry `withheld by a project's rule
   <duration>` in "By project", and its ticket into the same entry in "By ticket" (a key worked on in any withheld block of the day is
-  withheld). The evidence of a day shows such a block as `Block 09:00-10:30: withheld by a project's rule` without its items; items
+  withheld). The evidence of a day shows such a block with its times and one item `withheld by a project's rule` in place of its project and items; items
   not in a block are shown only when every ruled project allows the turn. The planned worklog rows and the Jira hours of a withheld
   key say `(withheld by a project's rule)` in its place. Totals stay whole: the hours add up, so the withheld part is said, without a
   name. This is the one place where the model learns that something was withheld (12.11 says nothing otherwise), because a total

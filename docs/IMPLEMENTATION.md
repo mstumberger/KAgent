@@ -6400,3 +6400,32 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **Commands**: what the limits leave out is named; at most 500 entries of a folder; redacted; scanned before the lock with a 10 s limit; one record per skill that was WRITTEN.
 - **Copilot / projects**: the file is read through `take(MAX_FILE)`; a relative cwd or one with `..` is no project (it was resolved against the daemon's own folder: a session with `cwd: .` landed in the project the daemon ran in); a link is resolved to its project. Answered: an imported message is the owner's words never because only the first `imported.messages` stored messages are the import and a model sees them as ONE quote (`kagent-core/src/session/imported.rs:10,49`).
 - **Not verified**: same as before: nothing real was read; the 10 s limit has no test (a dead mount cannot be faked here).
+
+
+### A project's rule at every door, and a PDF with a password (2026-12-16; `v003/287-project-rules`; A-hr8low, A-h8high, A-ocr-pw; `routes.md` section 12.12, `ocr.md` section 12.10; security work)
+
+- **One table of doors**: `kagent_core::doors::door_of` gives every registered tool a door (`Inside`, `Own`, `Outside`, `Screen`, `Files`,
+  `Unbounded`); `doors::tests` walks the daemon's tool names (the registry and `group_of`) and fails for a tool without a decision. In a
+  conversation whose project restricts, the loop (`agent/rule_doors.rs`, after the pre-tool hook) asks on a card for an `Outside` or
+  `Screen` call whatever the mode, a stored Always or a session allowance; the card is never rememberable and a spoken yes does not
+  answer it; Deny gives "not executed: <rule>; <tool> would send <what>, which the rule does not cover". A tool with no decision does not run there.
+- **KAgent's own data** (`doors/data.rs`): the file tools refuse a conversation file of a project whose rule does not allow the turn;
+  any other path in `<config>` or `<data>`, or a search that enters them, only when every ruled project allows the turn. No rule
+  anywhere: as before.
+- **Media, voice, speech**: `project_rules/outside.rs`; `Media::authorize` refuses before counting or sending; the live socket and the
+  pipeline are refused at start and at each connect. A speech provider is decided by its address (`localOnly`) or its id (`allow`).
+- **Telegram**: no card, answer, session, ticket or run of a ruled project; the chat gets "A request waits for you in the window" or
+  "The answer is in the window".
+- **time and list_changes**: the hours stay, the names and keys go under "withheld by a project's rule"; `undo_change` answers a
+  withheld change as unknown. This is the one place that says something is withheld (the totals must add up).
+- **A PDF with a password**: `lit` takes a password only on its command line, so KAgent has its own helper `kagentd pdf-unlock`
+  (dlopen of the `libpdfium.so` beside `lit`, `FPDF_LoadMemDocument`, `FPDF_SaveAsCopy` with `FPDF_REMOVE_SECURITY`; no new
+  dependency), the password on standard input, the copy 0600 in `<data>/ocr/tmp` and removed. The card lives in the window
+  (`documentPassword` event, `POST /api/document-password/:id`); 3 tries; from voice, Telegram, a task or a subagent the model is
+  told to have it opened in the window.
+- **Decisions**: the screen is refused (allow once) only in ruled conversations; in other conversations and in screen watch it is a
+  listed limit, like the shell, a terminal, typing and the clipboard (on the page under "not covered"). A model or a speech provider
+  that cannot be told is refused under a restricting rule. A password card exists only while the window is open on the conversation.
+- **Not verified**: a real Telegram chat, a real web search and a real live voice session under a rule; the password card with a
+  real document of the owner's; the daemon's log lines during a password call (no `tracing` capture in the tests). The real helper
+  with the real `libpdfium.so` and `lit` is tested (`KAGENT_IT_OCR=1`).
