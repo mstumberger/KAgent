@@ -30,6 +30,12 @@ pub struct FakeState {
     pub fail_put6: Option<(u16, Value)>,
     /// Apply the IPv6 PUT, then answer with this status anyway.
     pub apply_then_fail6: Option<u16>,
+    /// Answer every GET of the IPv6 list with 500 (a lookup that fails).
+    pub fail_get6: bool,
+    /// Answer every DELETE in the IPv6 list with 500.
+    pub fail_delete6: bool,
+    /// Answer every DELETE in the IPv4 list with 500.
+    pub fail_delete: bool,
     pub fixtures: HashMap<String, Value>,
     /// Answer a GET of this path with 200 and this text instead of JSON.
     pub raw: HashMap<String, String>,
@@ -185,6 +191,7 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
             }
             Json(v).into_response()
         }
+        ("DELETE", p) if p.starts_with("/ip/firewall/address-list/") && s.fail_delete => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error"}))).into_response(),
         ("DELETE", p) if p.starts_with("/ip/firewall/address-list/") => {
             let id = decode(&p["/ip/firewall/address-list/".len()..]);
             let before = s.lists.len();
@@ -240,6 +247,8 @@ async fn handle(State(st): State<Arc<Mutex<FakeState>>>, method: Method, uri: Ur
 /// From documentation, not recorded: `/ipv6/firewall/address-list` answers as the IPv4 menu does, and takes IPv6 addresses only.
 fn ipv6_list(s: &mut FakeState, method: &str, path: &str, q: &str, body: &str) -> Response {
     match method {
+        "GET" if s.fail_get6 => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error"}))).into_response(),
+        "DELETE" if s.fail_delete6 => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": 500, "message": "Internal Server Error"}))).into_response(),
         "GET" => {
             let want = query(q);
             Json(Value::Array(s.lists6.iter().filter(|e| want.iter().all(|(k, v)| e.get(k).and_then(Value::as_str) == Some(v.as_str()))).cloned().collect())).into_response()

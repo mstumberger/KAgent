@@ -7,7 +7,7 @@ import Select from "../../settings/Select";
 import type { Act } from "./actions";
 import { hours } from "./actions";
 import { Card, Stat, type RouterState } from "./Cards";
-import { clockLeft, guard, type LockStatus } from "./guardApi";
+import { clockLeft, guard, type LockHalf, type LockStatus } from "./guardApi";
 
 const say = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 const CHOICES = [5, 10, 15, 30, 60];
@@ -29,13 +29,36 @@ function useLeft(s: LockStatus | null, readAt: number): number | null {
   return Math.max(0, s.secondsLeft - (now - readAt) / 1000);
 }
 
+type Cut = "all" | "ipv4" | "ipv6" | "none";
+
+const HEADLINE: Record<Cut | "unknown", string> = {
+  all: "The house is off the internet.",
+  ipv4: "The house is off the internet over IPv4 only.",
+  ipv6: "The house is off the internet over IPv6 only.",
+  none: "A lockdown entry is on, but the house is not cut off.",
+  unknown: "A lockdown is on; what it cuts cannot be read now.",
+};
+
+/** What is cut, as the daemon says; an older daemon sends no `cut`, and then only its IPv6 half is told apart. */
+function cutOf(status: LockStatus | null): Cut | null {
+  if (!status) return null;
+  if (status.cut !== undefined) return status.cut;
+  return !status.ipv6 || status.ipv6.active ? "all" : "ipv4";
+}
+
+/** Why one half is not cut. */
+function notCut(h: LockHalf | undefined, name: string): string {
+  if (h?.rule === false) return `the router has no enabled ${name} lockdown rule`;
+  if (h && !h.active) return `the ${name} entry is not on`;
+  return `the ${name} half cannot be read`;
+}
+
 export default function Lockdown({ status, readAt, state, onAct, reload }: { status: LockStatus | null; readAt: number; state: RouterState; onAct: (a: Act) => void; reload: () => void }) {
   const [minutes, setMinutes] = useState(10);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const left = useLeft(status, readAt);
-  // An older daemon sends no `ipv6`: nothing is claimed about it then.
-  const v6Cut = !status?.ipv6 || status.ipv6.active;
+  const cut = cutOf(status);
   const end = async () => {
     setBusy(true);
     setMsg("");
@@ -65,11 +88,21 @@ export default function Lockdown({ status, readAt, state, onAct, reload }: { sta
         <>
           {status.active ? (
             <div className="net-state bad net-lock" data-state="locked" role="status">
-              <b>{v6Cut ? "The house is off the internet." : "The house is off the internet over IPv4."}</b>{" "}
+              <b data-cut={cut ?? "unknown"}>{HEADLINE[cut ?? "unknown"]}</b>{" "}
               <span data-countdown>{left === null ? "The time left is not known now." : `${clockLeft(left)} left, then the router ends it by itself.`}</span>
-              {!v6Cut && (
+              {cut === "ipv4" && (
                 <div className="hint" data-state="ipv6-not-cut">
-                  IPv6 traffic is not cut: {status.ipv6?.rule === false ? "the router has no IPv6 lockdown rule" : "the IPv6 entry is not on"}, so a device that reaches the internet over IPv6 keeps it.
+                  IPv6 traffic is not cut: {notCut(status.ipv6, "IPv6")}, so a device that reaches the internet over IPv6 keeps it.
+                </div>
+              )}
+              {cut === "ipv6" && (
+                <div className="hint" data-state="ipv4-not-cut">
+                  IPv4 traffic is not cut: {notCut(status.ipv4, "IPv4")}, so almost every device keeps the internet. End now and lock down again.
+                </div>
+              )}
+              {cut === "none" && (
+                <div className="hint" data-state="nothing-cut">
+                  The lockdown entry is on, but no half has its rule on the router (missing or disabled), so nothing is cut. Paste the lockdown lines of the setup.
                 </div>
               )}
               {status.madeByKAgent === false ? (

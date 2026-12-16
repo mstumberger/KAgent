@@ -35,6 +35,7 @@ impl Net {
         // The lockdown's IPv6 half (section 22.7). A router whose IPv6 menu cannot be read: its rows are not judged by this read. The two
         // menus number their entries apart, so an `.id` is looked up in its own menu.
         let on6: Option<Vec<Value>> = self.router.get_where(V6_LISTS, &[("list", LOCKDOWN_LIST)]).await.ok().map(|v| v.as_array().into_iter().flatten().filter(|e| e.get("list").and_then(Value::as_str) == Some(LOCKDOWN_LIST)).cloned().collect());
+        self.adopt_failed(reg, &on_router, on6.as_deref());
         let ids: HashSet<&str> = on_router.iter().filter_map(|(_, e)| e.get(".id").and_then(Value::as_str)).collect();
         let ids6: HashSet<&str> = on6.iter().flatten().filter_map(|e| e.get(".id").and_then(Value::as_str)).collect();
         let t = now();
@@ -63,5 +64,32 @@ impl Net {
             .collect();
         *self.guard.unknown.write().unwrap() = unknown;
         ended
+    }
+
+    /// A lockdown write the router applied although it answered with an error, while the lookup after it failed too, left an entry
+    /// that no row names. Such an entry in `kagent-lockdown` with exactly the row's target and KAgent's own comment, that no row has
+    /// ever named, is taken over by that failed row, so End now removes it. Nothing else is ever adopted.
+    fn adopt_failed(&self, reg: &super::registry::Registry, on4: &[(String, Value)], on6: Option<&[Value]>) {
+        let failed = reg.failed(LOCKDOWN_LIST, now());
+        if failed.is_empty() {
+            return;
+        }
+        let known = reg.known_router_ids();
+        let v4 = on4.iter().filter(|(l, _)| l == LOCKDOWN_LIST).map(|(_, e)| e);
+        let mut taken: HashSet<String> = HashSet::new();
+        for (six, e) in v4.map(|e| (false, e)).chain(on6.into_iter().flatten().map(|e| (true, e))) {
+            let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("");
+            let id = s(".id");
+            if id.is_empty() || known.contains(id) || !s("comment").starts_with("kagent: ") {
+                continue;
+            }
+            let row = failed.iter().find(|r| (r.target == LOCKDOWN_ADDRESS6) == six && r.target == s("address") && r.reason == s("comment") && !taken.contains(&r.id));
+            if let Some(r) = row {
+                if reg.adopt(&r.id, id) {
+                    tracing::info!("network guard: the lockdown entry {} was applied by the router after a failed answer; taken over", r.target);
+                    taken.insert(r.id.clone());
+                }
+            }
+        }
     }
 }
