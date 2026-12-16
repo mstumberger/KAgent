@@ -244,6 +244,7 @@ pub fn setup_lines(pc_ip: &str) -> Vec<String> {
         "",
         "# Lockdown (the red button of the Network view): drop forwarded traffic of the LAN toward the internet while the entry lives.",
         "/ip firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   ;# (plan)",
+        "/ipv6 firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   ;# (plan) without it IPv6 is not cut",
         "",
         "# DNS per device (only when you allow DNS sessions on the Network view): the write user may also run the sniffer.",
         "/user group set kagent-rw policy=read,write,api,rest-api,sniff,!policy,!sensitive,!reboot,!test   ;# (plan)",

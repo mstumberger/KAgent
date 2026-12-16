@@ -14,7 +14,8 @@ L = {}
 
 def lock(**kw):
     """The daemon's lockdown status: none on, the rule found, blocking on; `kw` changes it."""
-    return {"active": False, "secondsLeft": None, "until": None, "blockId": None, "madeByKAgent": None, "rule": True, "routerOk": True, "blockingEnabled": True, "minutes": {"min": 5, "max": 60, "default": 10}, **kw}
+    v6 = {"active": False, "secondsLeft": None, "until": None, "blockId": None, "madeByKAgent": None, "rule": kw.pop("rule6", True)}
+    return {"active": False, "secondsLeft": None, "until": None, "blockId": None, "madeByKAgent": None, "rule": True, "routerOk": True, "blockingEnabled": True, "minutes": {"min": 5, "max": 60, "default": 10}, "ipv6": v6, **kw}
 
 
 def reset(**kw):
@@ -43,13 +44,16 @@ def route(method, path, body, router_ok=True):
             m = body.get("minutes", 10)
             if body.get("dryRun"):
                 L["writes"].append(f"dry lockdown {m}")
-                return 200, {"ok": True, "minutes": m, "timeout": f"{m}m", "until": int(time.time()) + m * 60}
+                return 200, {"ok": True, "minutes": m, "timeout": f"{m}m", "until": int(time.time()) + m * 60, "ipv6": L["lock"]["ipv6"]["rule"]}
             L["writes"].append(f"lockdown {m}")
             L["lock"].update(active=True, secondsLeft=m * 60, until=int(time.time()) + m * 60, blockId="L1", madeByKAgent=True)
+            if L["lock"]["ipv6"]["rule"]:
+                L["lock"]["ipv6"].update(active=True, secondsLeft=m * 60, madeByKAgent=True)
             return 200, {"ok": True, "blockId": "L1", "until": int(time.time()) + m * 60, "text": "done"}
         if method == "DELETE":
             L["writes"].append("lockdown end")
             L["lock"].update(active=False, secondsLeft=None, until=None, blockId=None, madeByKAgent=None)
+            L["lock"]["ipv6"].update(active=False, secondsLeft=None, madeByKAgent=None)
             return 200, {"ok": True, "removed": 1, "text": "removed 1 lockdown entries"}
     if path == "/api/netguard/dns/session":
         lib.CALLS.append(f"{method} {path}")
@@ -98,12 +102,14 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     body = await page.js("document.querySelector('[data-sheet=lockdown]').innerText")
     results[f"{t} lockdown: the sheet says what stops (KAgent's cloud models and Telegram too), what keeps working, that the router ends it and End now"] = all(x in body for x in (
         "What stops", "loses the internet", "KAgent's own cloud models and the Telegram bot stop too", "What keeps working", "network inside your house", "The router", "KAgent's window", "ends it by itself", "End now"))
+    results[f"{t} lockdown: with both rules the sheet says IPv4 and IPv6 are cut"] = "over IPv4 and IPv6" in body and "NOT cut" not in body
     results[f"{t} lockdown: the daemon's checks ran first (a dry run of 15 minutes) and nothing was written"] = "dry lockdown 15" in L["writes"] and not writes()
     results[f"{t} lockdown: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"sheet-lockdown-{theme}-{w}")
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", "the lockdown on")
     results[f"{t} lockdown: Confirm sends exactly one lockdown of 15 minutes"] = writes() == ["lockdown 15"]
+    results[f"{t} lockdown: with both halves on the card makes no IPv6 warning"] = await page.js("!document.querySelector('[data-state=ipv6-not-cut]') && !document.querySelector('[data-state=locked]').innerText.includes('over IPv4')")
     first = await page.js("document.querySelector('[data-countdown]').innerText")
     await asyncio.sleep(1.4)
     second = await page.js("document.querySelector('[data-countdown]').innerText")
@@ -113,6 +119,26 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await click(page, "[data-act=lockdown-end]")
     await page.until("!!document.querySelector('[data-card=lockdown] [data-act=lockdown]')", "the lockdown ended")
     results[f"{t} lockdown: End now sends one request and the button is back"] = writes() == ["lockdown 15", "lockdown end"]
+    # --- no IPv6 rule on the router: it may start, and the sheet, the card and the running state say IPv6 is not cut
+    reset(lock=lock(rule6=False))
+    await open_net(env, theme, w, h, devices=devices)
+    await page.until("!!document.querySelector('[data-card=lockdown] [data-act=lockdown]')", "the lockdown button")
+    results[f"{t} lockdown without the IPv6 rule: the card says IPv6 would not be cut, and the button works"] = await page.js("(() => { const c = document.querySelector('[data-card=lockdown]'); return c.innerText.includes('IPv6 would not be cut') && !c.querySelector('[data-act=lockdown]').disabled; })()")
+    await click(page, "[data-card=lockdown] [data-act=lockdown]")
+    await page.until("!!document.querySelector('[data-sheet=lockdown]')", "the lockdown sheet")
+    await asyncio.sleep(0.3)
+    body = await page.js("document.querySelector('[data-sheet=lockdown]').innerText")
+    results[f"{t} lockdown without the IPv6 rule: the sheet says plainly that IPv6 traffic is NOT cut, never a full cut"] = "IPv6 traffic is NOT cut" in body and "over IPv4 and IPv6" not in body and "IPv6 is not cut" in body
+    results[f"{t} lockdown without the IPv6 rule: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await page.shot(f"sheet-lockdown-noipv6-{theme}-{w}")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", "the lockdown on")
+    results[f"{t} lockdown without the IPv6 rule: the running state says IPv6 traffic is not cut"] = await page.js("(() => { const s = document.querySelector('[data-state=locked]'); return s.innerText.includes('over IPv4') && !!s.querySelector('[data-state=ipv6-not-cut]') && s.innerText.includes('IPv6 traffic is not cut'); })()")
+    results[f"{t} lockdown without the IPv6 rule: no horizontal overflow"] = await no_overflow(page)
+    await page.js("document.querySelector('[data-card=lockdown]').scrollIntoView()")
+    await page.shot(f"lockdown-noipv6-{theme}-{w}")
+    await click(page, "[data-act=lockdown-end]")
+    await page.until("!!document.querySelector('[data-card=lockdown] [data-act=lockdown]')", "the lockdown ended")
     # --- after a restart the remaining time comes from the daemon (the router)
     reset(lock=lock(active=True, secondsLeft=300, until=int(time.time()) + 300, blockId="L1", madeByKAgent=True))
     await open_net(env, theme, w, h, devices=devices)

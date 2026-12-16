@@ -12,6 +12,11 @@ use super::guard::limits::parse_duration;
 pub const KAGENT_LISTS: [&str; 3] = ["kagent-block", "kagent-quarantine", "kagent-lockdown"];
 /// The lockdown's one entry (section 22.1): every source address. It exists in `kagent-lockdown` only (S-04).
 pub const LOCKDOWN_ADDRESS: &str = "0.0.0.0/0";
+/// The lockdown's IPv6 entry (section 22.1): every IPv6 source, in the IPv6 list `kagent-lockdown` only.
+pub const LOCKDOWN_ADDRESS6: &str = "::/0";
+/// The two menus of address lists: IPv4 and IPv6.
+pub const V4_LISTS: &str = "/ip/firewall/address-list";
+pub const V6_LISTS: &str = "/ipv6/firewall/address-list";
 /// A lockdown lasts 5 to 60 minutes (section 22.2).
 pub const LOCKDOWN_SECS: std::ops::RangeInclusive<u64> = 300..=3600;
 
@@ -34,11 +39,31 @@ fn address_entry(body: &Value) -> Result<(), String> {
     if timeout.is_empty() {
         return Err("an entry without a timeout would be permanent".into());
     }
+    if text("address") == LOCKDOWN_ADDRESS6 {
+        return Err(format!("{LOCKDOWN_ADDRESS6} is the IPv6 half of the lockdown and goes to {V6_LISTS} only"));
+    }
     let lockdown = list == "kagent-lockdown";
     if lockdown != (text("address") == LOCKDOWN_ADDRESS) {
         return Err(if lockdown { format!("kagent-lockdown holds only its one entry {LOCKDOWN_ADDRESS}") } else { format!("{LOCKDOWN_ADDRESS} is only the lockdown's entry, never a block") });
     }
     if lockdown && !parse_duration(timeout).is_ok_and(|s| LOCKDOWN_SECS.contains(&s)) {
+        return Err("a lockdown lasts 5 to 60 minutes".into());
+    }
+    Ok(())
+}
+
+/// The IPv6 half of a lockdown (section 22.2): in `/ipv6/firewall/address-list` only the list `kagent-lockdown`, only the address `::/0`,
+/// a timeout from 5 minutes to 1 hour, and a comment. Nothing else is ever written to the IPv6 menu.
+fn lockdown_entry6(body: &Value) -> Result<(), String> {
+    let Some(obj) = body.as_object() else { return Err("an address-list entry is a JSON object".into()) };
+    if let Some(k) = obj.keys().find(|k| !["list", "address", "timeout", "comment"].contains(&k.as_str())) {
+        return Err(format!("the field '{k}' is not written to the router"));
+    }
+    let text = |k: &str| obj.get(k).and_then(Value::as_str).unwrap_or("");
+    if text("list") != "kagent-lockdown" || text("address") != LOCKDOWN_ADDRESS6 {
+        return Err(format!("{V6_LISTS} takes only the lockdown's one entry {LOCKDOWN_ADDRESS6} in kagent-lockdown"));
+    }
+    if !parse_duration(text("timeout")).is_ok_and(|s| LOCKDOWN_SECS.contains(&s)) {
         return Err("a lockdown lasts 5 to 60 minutes".into());
     }
     Ok(())
@@ -67,17 +92,18 @@ fn sniffer_set(body: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The write allowlist (S-16): PUT an entry into a KAgent list, DELETE an entry by the router's id, and the sniffer's set, start and
-/// stop. Nothing else, ever.
+/// The write allowlist (S-16): PUT an entry into a KAgent list (in the IPv6 menu only the lockdown's `::/0`), DELETE an entry by the
+/// router's id, and the sniffer's set, start and stop. Nothing else, ever.
 pub fn allowed_write(method: &str, path: &str, body: &Value) -> Result<(), String> {
     match method {
-        "PUT" if path == "/ip/firewall/address-list" => address_entry(body),
+        "PUT" if path == V4_LISTS => address_entry(body),
+        "PUT" if path == V6_LISTS => lockdown_entry6(body),
         "POST" if path == "/tool/sniffer/set" => sniffer_set(body),
         "POST" if path == "/tool/sniffer/start" || path == "/tool/sniffer/stop" => match body.as_object() {
             Some(o) if o.is_empty() => Ok(()),
             _ => Err(format!("{path} takes no arguments from KAgent")),
         },
-        "DELETE" => match path.strip_prefix("/ip/firewall/address-list/") {
+        "DELETE" => match path.strip_prefix("/ip/firewall/address-list/").or_else(|| path.strip_prefix("/ipv6/firewall/address-list/")) {
             Some(id) if valid_id(id) => Ok(()),
             _ => Err(format!("DELETE {path} is not allowed")),
         },

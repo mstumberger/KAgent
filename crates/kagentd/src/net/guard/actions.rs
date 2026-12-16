@@ -10,11 +10,14 @@ use kagent_core::journal::{Change, ChangeJournal, ChangeStatus};
 use super::registry::BlockRow;
 use super::targets::Prefix;
 use super::{BlockRequest, Plan, BLOCK_LIST, LOCKDOWN_LIST, QUARANTINE_LIST};
+use crate::net::allow::{LOCKDOWN_ADDRESS6, V4_LISTS, V6_LISTS};
 use crate::net::Net;
 
 /// What differs between a block and a quarantine: the router's list, the tools the journal names, the words, and the undo step.
 pub struct Kind {
     pub list: &'static str,
+    /// The router's menu of the list: IPv4, or IPv6 for the lockdown's second half.
+    pub path: &'static str,
     pub tool_do: &'static str,
     pub tool_undo: &'static str,
     pub verb: &'static str,
@@ -23,16 +26,18 @@ pub struct Kind {
     pub noun: &'static str,
 }
 
-pub const BLOCK: Kind = Kind { list: BLOCK_LIST, tool_do: "router_block_ip", tool_undo: "router_unblock_ip", verb: "block", undo_verb: "unblock", step: "unblock", noun: "block" };
-pub const QUARANTINE: Kind = Kind { list: QUARANTINE_LIST, tool_do: "network_quarantine", tool_undo: "network_release", verb: "quarantine", undo_verb: "release", step: "release", noun: "quarantine" };
+pub const BLOCK: Kind = Kind { list: BLOCK_LIST, path: V4_LISTS, tool_do: "router_block_ip", tool_undo: "router_unblock_ip", verb: "block", undo_verb: "unblock", step: "unblock", noun: "block" };
+pub const QUARANTINE: Kind = Kind { list: QUARANTINE_LIST, path: V4_LISTS, tool_do: "network_quarantine", tool_undo: "network_release", verb: "quarantine", undo_verb: "release", step: "release", noun: "quarantine" };
 /// The lockdown (section 22): the journal's names are not tools; no tool starts a lockdown.
-pub const LOCKDOWN: Kind = Kind { list: LOCKDOWN_LIST, tool_do: "network_lockdown", tool_undo: "network_lockdown_end", verb: "lockdown", undo_verb: "lockdown end", step: "end", noun: "lockdown" };
+pub const LOCKDOWN: Kind = Kind { list: LOCKDOWN_LIST, path: V4_LISTS, tool_do: "network_lockdown", tool_undo: "network_lockdown_end", verb: "lockdown", undo_verb: "lockdown end", step: "end", noun: "lockdown" };
+/// The lockdown's IPv6 half: the same list name in the IPv6 menu, with the one entry `::/0`.
+pub const LOCKDOWN6: Kind = Kind { list: LOCKDOWN_LIST, path: V6_LISTS, tool_do: "network_lockdown", tool_undo: "network_lockdown_end", verb: "lockdown", undo_verb: "lockdown end", step: "end", noun: "lockdown" };
 
-const KINDS: [&Kind; 3] = [&BLOCK, &QUARANTINE, &LOCKDOWN];
+const KINDS: [&Kind; 4] = [&BLOCK, &QUARANTINE, &LOCKDOWN, &LOCKDOWN6];
 
-/// The kind of a registry row's list.
-pub fn kind_of(list: &str) -> Option<&'static Kind> {
-    KINDS.into_iter().find(|k| k.list == list)
+/// The kind of a registry row: its list, and for the lockdown the family of its target.
+pub fn kind_of(list: &str, target: &str) -> Option<&'static Kind> {
+    KINDS.into_iter().find(|k| k.list == list && (k.path == V6_LISTS) == (target == LOCKDOWN_ADDRESS6))
 }
 
 /// Who asked: `agent` (a tool call the owner approved), `click` (the owner's route), `undo`.
@@ -60,6 +65,8 @@ pub struct Done {
     /// The registry id of a new entry, and when it ends (a block or quarantine).
     pub block_id: String,
     pub until: i64,
+    /// A lockdown: its IPv6 half is on too.
+    pub v6: bool,
 }
 
 fn now() -> i64 {
@@ -138,12 +145,12 @@ pub async fn block(net: &Net, req: &BlockRequest, who: &Who) -> Result<Done, Str
 /// caller holds `block_lock` and has made every check.
 pub(super) async fn commit(net: &Net, plan: &Plan, req: &BlockRequest, kind: &Kind, who: &Who, now: i64) -> Done {
     let addr = plan.target.render();
-    let r = net.router.write("PUT", "/ip/firewall/address-list", json!({"list": kind.list, "address": addr, "timeout": plan.timeout, "comment": plan.comment})).await;
+    let r = net.router.write("PUT", kind.path, json!({"list": kind.list, "address": addr, "timeout": plan.timeout, "comment": plan.comment})).await;
     let mut router_id = r.as_ref().ok().and_then(|v| v.get(".id")).and_then(Value::as_str).map(String::from);
     let mut error = r.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default();
     if r.is_err() {
         // A timeout or an error after the router may have applied it: what is on the router decides, before anything is tried again.
-        match net.router.get_where("/ip/firewall/address-list", &[("list", kind.list), ("address", &addr)]).await {
+        match net.router.get_where(kind.path, &[("list", kind.list), ("address", &addr)]).await {
             Ok(list) => {
                 if let Some(e) = list.as_array().into_iter().flatten().find(|e| e.get("comment").and_then(Value::as_str) == Some(plan.comment.as_str())) {
                     router_id = e.get(".id").and_then(Value::as_str).map(String::from);
@@ -197,14 +204,22 @@ pub async fn release(net: &Net, address: &str, also_unknown: bool, who: &Who) ->
 /// router no longer has ends the row as `gone`.
 pub async fn undo_row(net: &Net, block_id: &str, who: &Who) -> Result<Done, String> {
     let row = net.guard.registry.as_ref().and_then(|r| r.row(block_id)).ok_or("no active block or quarantine with that id (it has ended already)")?;
-    let kind = kind_of(&row.list).ok_or("that row is not one of KAgent's lists")?;
+    let kind = kind_of(&row.list, &row.target).ok_or("that row is not one of KAgent's lists")?;
     remove(net, kind, &row.target, false, Some((&row.router_id, &row.id)), who).await
 }
 
 pub(super) async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: bool, only: Option<(&str, &str)>, who: &Who) -> Result<Done, String> {
     net.router.writes_allowed()?;
-    let target = Prefix::parse(address)?.render();
-    let entries = net.router.get_where("/ip/firewall/address-list", &[("list", kind.list), ("address", &target)]).await.map_err(|e| format!("the router could not be read ({e:#}); nothing was removed"))?;
+    // The IPv6 menu holds only the lockdown's `::/0`; every other target is one IPv4 address or prefix.
+    let target = if kind.path == V6_LISTS {
+        if address != LOCKDOWN_ADDRESS6 {
+            return Err(format!("only the lockdown's {LOCKDOWN_ADDRESS6} is removed from the IPv6 list"));
+        }
+        address.to_string()
+    } else {
+        Prefix::parse(address)?.render()
+    };
+    let entries = net.router.get_where(kind.path, &[("list", kind.list), ("address", &target)]).await.map_err(|e| format!("the router could not be read ({e:#}); nothing was removed"))?;
     let (mut removed, mut left, mut errors, mut seen) = (0usize, 0usize, Vec::new(), false);
     let now = now();
     for e in entries.as_array().into_iter().flatten() {
@@ -225,7 +240,7 @@ pub(super) async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: 
             left += 1;
             continue;
         }
-        match net.router.write("DELETE", &format!("/ip/firewall/address-list/{id}"), Value::Null).await {
+        match net.router.write("DELETE", &format!("{}/{id}", kind.path), Value::Null).await {
             Ok(_) => {
                 removed += 1;
                 if let (Some(row), Some(reg)) = (&known, &net.guard.registry) {
@@ -280,18 +295,18 @@ impl Net {
     /// the same address is another record's). A lockdown is ended only from the owner's own window (section 22.5).
     async fn undo_record(&self, undo: &Value, owner: bool) -> (bool, String) {
         let step = undo.get("step").and_then(Value::as_str);
-        let Some(kind) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
+        let Some(named) = KINDS.into_iter().find(|k| Some(k.step) == step) else {
             return (false, "this record has no network guard undo".into());
         };
-        if kind.step == LOCKDOWN.step && !owner {
+        if named.step == LOCKDOWN.step && !owner {
             return (false, "refused: only the owner ends a lockdown, with End now on the Lockdown card or Undo in the Changes list of his own window; a model's call never does. Nothing was removed".into());
         }
         let Some(block_id) = undo.get("blockId").and_then(Value::as_str) else {
             return (false, "refused: this record names no registry row, so it cannot say which entry it made; nothing was removed".into());
         };
-        let row = self.guard.registry.as_ref().and_then(|r| r.row(block_id)).filter(|row| row.list == kind.list);
-        let Some(row) = row else {
-            return (false, format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", kind.noun));
+        let row = self.guard.registry.as_ref().and_then(|r| r.row(block_id));
+        let Some((row, kind)) = row.and_then(|row| kind_of(&row.list, &row.target).filter(|k| k.step == named.step).map(|k| (row, k))) else {
+            return (false, format!("refused: the {} of this record has ended already (undone, expired or removed); a newer entry of the same address belongs to another record, so nothing was removed", named.noun));
         };
         let who = Who { by: "undo", session_id: String::new(), call_id: String::new() };
         match remove(self, kind, &row.target, false, Some((&row.router_id, &row.id)), &who).await {

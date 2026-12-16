@@ -49,6 +49,8 @@ mod tests_live;
 #[cfg(test)]
 mod tests_lockdown;
 #[cfg(test)]
+mod tests_lockdown6;
+#[cfg(test)]
 mod tests_names;
 #[cfg(test)]
 mod tests_owner;

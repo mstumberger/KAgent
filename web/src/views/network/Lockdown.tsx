@@ -34,6 +34,8 @@ export default function Lockdown({ status, readAt, state, onAct, reload }: { sta
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const left = useLeft(status, readAt);
+  // An older daemon sends no `ipv6`: nothing is claimed about it then.
+  const v6Cut = !status?.ipv6 || status.ipv6.active;
   const end = async () => {
     setBusy(true);
     setMsg("");
@@ -63,8 +65,13 @@ export default function Lockdown({ status, readAt, state, onAct, reload }: { sta
         <>
           {status.active ? (
             <div className="net-state bad net-lock" data-state="locked" role="status">
-              <b>The house is off the internet.</b>{" "}
+              <b>{v6Cut ? "The house is off the internet." : "The house is off the internet over IPv4."}</b>{" "}
               <span data-countdown>{left === null ? "The time left is not known now." : `${clockLeft(left)} left, then the router ends it by itself.`}</span>
+              {!v6Cut && (
+                <div className="hint" data-state="ipv6-not-cut">
+                  IPv6 traffic is not cut: {status.ipv6?.rule === false ? "the router has no IPv6 lockdown rule" : "the IPv6 entry is not on"}, so a device that reaches the internet over IPv6 keeps it.
+                </div>
+              )}
               {status.madeByKAgent === false ? (
                 <div className="hint">This entry was not made by KAgent: remove it on the router.</div>
               ) : (
@@ -86,6 +93,11 @@ export default function Lockdown({ status, readAt, state, onAct, reload }: { sta
           {why && !status.active && <p className="net-state warn" data-state="lockdown-refused">{why}</p>}
           <div className="net-stats">
             <Stat label="Lockdown rule on the router" tone={status.rule ? "ok" : status.rule === false ? "warn" : undefined}>{status.rule === null ? "not read" : status.rule ? "found" : "missing: a lockdown would cut nothing"}</Stat>
+            {status.ipv6 && (
+              <Stat label="IPv6 lockdown rule" tone={status.ipv6.rule ? "ok" : status.ipv6.rule === false ? "warn" : undefined}>
+                {status.ipv6.rule == null ? "not read" : status.ipv6.rule ? "found" : "missing: IPv6 would not be cut"}
+              </Stat>
+            )}
           </div>
         </>
       )}

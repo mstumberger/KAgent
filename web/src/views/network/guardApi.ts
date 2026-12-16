@@ -13,6 +13,8 @@ export interface LockStatus {
   routerOk: boolean;
   blockingEnabled: boolean;
   minutes: { min: number; max: number; default: number };
+  /** The IPv6 half: its entry, and the owner's rule in /ipv6/firewall/filter. Without both, IPv6 traffic is not cut. */
+  ipv6?: { active: boolean; secondsLeft: number | null; madeByKAgent: boolean | null; rule?: boolean | null };
 }
 
 export interface DnsSession {

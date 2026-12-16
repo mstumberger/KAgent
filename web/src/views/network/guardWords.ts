@@ -10,15 +10,22 @@ export function guardWords(a: GuardAct, plan: Plan | null): Words {
   switch (a.kind) {
     case "lockdown": {
       const until = plan ? clock(plan.until) : `${hours(a.minutes)} from now`;
+      // The dry run says whether the router has the IPv6 rule; without it only IPv4 is cut, and the sheet says so plainly.
+      const noV6 = plan?.ipv6 === false;
+      const stops = "websites, streaming, video calls, games, apps on phones on the Wi-Fi, smart speakers, cloud cameras and updates. KAgent's own cloud models and the Telegram bot stop too: only a local model keeps answering.";
       return {
         title: `Lock down the house for ${hours(a.minutes)}`,
         lines: [
-          { label: "What stops", text: "Every device in your house loses the internet: websites, streaming, video calls, games, apps on phones on the Wi-Fi, smart speakers, cloud cameras and updates. KAgent's own cloud models and the Telegram bot stop too: only a local model keeps answering." },
+          noV6
+            ? { label: "What stops", text: `Every device in your house loses the internet over IPv4: ${stops} IPv6 traffic is NOT cut: your router has no lockdown rule for IPv6, so a device that reaches the internet over IPv6 keeps it.` }
+            : { label: "What stops", text: `Every device in your house loses the internet, over IPv4 and IPv6: ${stops}` },
           { label: "What keeps working", text: "The network inside your house: devices still reach each other, printers and a NAS. The router and its settings. KAgent's window on this PC." },
           { label: "Until when", text: `The router ends it by itself: ${until}, also if KAgent stops. A restart of the router ends it too.` },
-          { label: "How to end it sooner", text: "Press End now on the Lockdown card: that removes exactly this entry and nothing else." },
+          { label: "How to end it sooner", text: "Press End now on the Lockdown card: that removes exactly KAgent's lockdown entries (IPv4 and IPv6) and nothing else." },
         ],
-        warn: "Not verified on your router: connections it already fast-tracks may keep going. Test it once when nothing is at stake.",
+        warn: noV6
+          ? "IPv6 is not cut: paste the IPv6 lockdown line of the setup (kagentd mikrotik-setup) on the router to cut it too. Not verified on your router: connections it already fast-tracks may keep going."
+          : "Not verified on your router: connections it already fast-tracks may keep going. Test it once when nothing is at stake.",
         confirm: `Lock down for ${hours(a.minutes)}`,
         danger: true,
       };
