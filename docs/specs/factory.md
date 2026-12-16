@@ -35,13 +35,10 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 | 4 | The desk: a plan run from a ticket, the plan back on the ticket, go starts the workflow | **built** (section 5) |
 | 4b | The team: a roster on a definition, an assignee per task checked at the plan gate, a reviewer of another tool, the joined branch, and the desk's choice of a team build | **built** (section 7, `workflows.md` section 26) |
 | 5 | The outcome message and the return to voice, toast and "while you were away" | **built** (section 6) |
-| 6 | `scripts/gate.sh` and the engine running it | planned |
 | 7 | The session review as a job and its findings view | **built** (section 9) |
 | 8 | The self queue and its security bar | **built** (section 10) |
 
-| 6 | `scripts/gate.sh` and the engine running it | **built** (section 9, `workflows.md` section 16.9) |
-| 7 | The session review as a job and its findings view | planned |
-| 8 | The self queue and its security bar | planned |
+| 6 | `scripts/gate.sh` and the engine running it | **built** (section 11, `workflows.md` section 16.9) |
 | 9 | `WHATS-NEW` | planned |
 
 ## 3. Part 1: a ticket that is ready
