@@ -1,4 +1,4 @@
-# Findings of `cargo clippy` that are old and cannot be fixed without risk (docs/specs/factory.md section 9.4).
+# Findings of `cargo clippy` that are old and cannot be fixed without risk (docs/specs/factory.md section 11.4).
 # One line per finding: path, TAB, lint, TAB, the reason. The gate fails on a finding that is not listed here and on an entry that no longer occurs.
 # Each of these is a function with 8 or 9 positional parameters: grouping them changes every call site and the order of values of equal types,
 # which only the tests of that function would catch; it is a change of its own, not a clean-up.

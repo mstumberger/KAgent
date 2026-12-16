@@ -14,7 +14,7 @@ steps:
   - id: wrap
     role: orchestrator
     do: summary
-# The repository's own gate (scripts/gate.sh, factory.md section 9): the engine runs it after each round. A project without the script has
+# The repository's own gate (scripts/gate.sh, factory.md section 11): the engine runs it after each round. A project without the script has
 # no gate: nothing is asked and nothing fails (workflows.md section 16.9). The owner approves the command once per project.
 checks:
   - name: gate

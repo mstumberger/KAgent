@@ -1,4 +1,4 @@
-//! The gate as a check (workflows.md section 16.9, factory.md section 9.5): a check named `gate` runs the repository's own
+//! The gate as a check (workflows.md section 16.9, factory.md section 11.5): a check named `gate` runs the repository's own
 //! `scripts/gate.sh`. A project without the script has no gate; the gate's line per step is recorded as facts; and a run of the
 //! desk's build is judged by what its gate said.
 

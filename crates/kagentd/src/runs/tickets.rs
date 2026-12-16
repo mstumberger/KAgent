@@ -114,7 +114,7 @@ impl TicketSync {
         // The build of a ticket the owner said go to ends in review, not done: he reads the diff and merges (factory.md section 5.6).
         let desk_build = crate::tickets::desk::go::is_build(run);
         if desk_build && run.state == RunState::Done {
-            // ... and only when the gate passed, or the project has none (factory.md section 9.5): a gate that did not pass keeps it out.
+            // ... and only when the gate passed, or the project has none (factory.md section 11.5): a gate that did not pass keeps it out.
             let verdict = gate::verdict(run);
             if let gate::Verdict::Failed(why) = &verdict {
                 let lines = gate::lines_of_run(run);

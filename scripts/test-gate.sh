@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate's own test (docs/specs/factory.md section 9.8): a temporary git repository with a copy of scripts/gate.sh and stand-in commands for
+# The gate's own test (docs/specs/factory.md section 11.8): a temporary git repository with a copy of scripts/gate.sh and stand-in commands for
 # the steps that need cargo, node or a browser. The steps hygiene, silenced and sweep run for real. Plants, one at a time: a Rust allow
 # attribute, a failing test, an unused import, an em dash, a leftover file under /tmp. No cargo, no browser, no network; seconds.
 set -u
