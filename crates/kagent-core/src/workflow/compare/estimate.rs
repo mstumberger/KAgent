@@ -75,13 +75,14 @@ pub struct Estimate {
 
 pub const BASIS: &str = "The mean tokens of recorded runs of the same worker and model, at the price you set; cached tokens are counted at the full price, so the real cost can be lower. Not a promise or a limit.";
 
-/// The mean of `rows` (role, worker, model) as `(runs, input, output)`; rows that did not record their tokens, or a backfilled row that cannot know them, are not used.
-/// A row with no model means "the profile's own": it counts for a worker that names none (`own`), whatever the profile's model is now.
-fn mean(rows: &[Row], role: Role, worker: &WorkerRef, model: &str, own: bool) -> (u32, Option<u64>, Option<u64>) {
+/// The mean of `rows` (role, worker, model) as `(runs, input, output)`; rows that did not record their tokens, or a backfilled row that cannot
+/// know them, are not used. Only a row of exactly the model priced now counts: a row with no model (the profile's own, whatever it was then)
+/// or of another model says nothing about this price. `None` tokens with runs over 0 mean the mean does not fit a number.
+fn mean(rows: &[Row], role: Role, worker: &WorkerRef, model: &str) -> (u32, Option<u64>, Option<u64>) {
     let (word, model) = (worker_word(worker), name(model));
     let used: Vec<(u64, u64)> = rows
         .iter()
-        .filter(|r| r.role == role.word() && r.worker == word && (r.model == model || (own && r.model.is_empty())) && r.knows("inputTokens") && r.knows("outputTokens"))
+        .filter(|r| !model.is_empty() && r.role == role.word() && r.worker == word && r.model == model && r.knows("inputTokens") && r.knows("outputTokens"))
         .filter_map(|r| Some((r.input_tokens?, r.output_tokens?)))
         .collect();
     let n = used.len() as u64;
@@ -89,23 +90,24 @@ fn mean(rows: &[Row], role: Role, worker: &WorkerRef, model: &str, own: bool) ->
         return (0, None, None);
     }
     let (i, o) = used.iter().fold((0u128, 0u128), |(i, o), (a, b)| (i + u128::from(*a), o + u128::from(*b)));
-    let up = |sum: u128| u64::try_from(sum.div_ceil(u128::from(n))).unwrap_or(u64::MAX);
-    (n as u32, Some(up(i)), Some(up(o)))
+    let up = |sum: u128| u64::try_from(sum.div_ceil(u128::from(n))).ok();
+    (u32::try_from(n).unwrap_or(u32::MAX), up(i), up(o))
 }
 
 fn micro(price: (i64, i64), tokens: (u64, u64)) -> Option<i64> {
-    let sum = i128::from(tokens.0) * i128::from(price.0) + i128::from(tokens.1) * i128::from(price.1);
-    i64::try_from((sum + 999_999) / 1_000_000).ok()
+    let side = |t: u64, p: i64| i128::from(t).checked_mul(i128::from(p));
+    let sum = side(tokens.0, price.0)?.checked_add(side(tokens.1, price.1)?)?;
+    i64::try_from(sum.checked_add(999_999)? / 1_000_000).ok()
 }
 
 /// One part: a role of a worker with the model it would use. `model` is the ref, or why none can be named.
-fn part(rows: &[Row], role: Role, worker: &WorkerRef, own: bool, model: Result<String, String>, billing: &dyn Fn(&str) -> Billing) -> Part {
+fn part(rows: &[Row], role: Role, worker: &WorkerRef, model: Result<String, String>, billing: &dyn Fn(&str) -> Billing) -> Part {
     let role_word = role.word().to_string();
     let (shown, model) = match model {
         Ok(m) => (m.clone(), Ok(m)),
         Err(why) => (String::new(), Err(why)),
     };
-    let (runs, input, output) = mean(rows, role, worker, shown.as_str(), own);
+    let (runs, input, output) = mean(rows, role, worker, shown.as_str());
     let cost = match (&model, input, output) {
         (Err(why), _, _) => Amount::unknown(why.clone()),
         (Ok(_), Some(i), Some(o)) => match billing(&shown) {
@@ -116,6 +118,7 @@ fn part(rows: &[Row], role: Role, worker: &WorkerRef, own: bool, model: Result<S
                 None => Amount::unknown("the amount is too large to count"),
             },
         },
+        (Ok(_), _, _) if runs > 0 => Amount::unknown("the recorded tokens are too many to count"),
         (Ok(_), _, _) => Amount::unknown(format!("no recorded run of {} as {} used this model yet", worker_word(worker), role_word)),
     };
     Part { role: role_word, model: shown, runs, few: runs < MIN_SAMPLES, input_tokens: input, output_tokens: output, cost }
@@ -134,7 +137,8 @@ pub fn sum(amounts: &[&Amount]) -> Amount {
                 }
                 currency = c.clone();
                 any_money = true;
-                total = total.saturating_add(*micro);
+                let Some(next) = total.checked_add(*micro) else { return Amount::unknown("the amount is too large to count") };
+                total = next;
             }
         }
     }
@@ -153,19 +157,22 @@ pub fn estimate(def: &Definition, workers: &[WorkerSpec], rows: &[Row], model_of
                 Kind::Coder => Err("a coding agent is billed by its own subscription or provider, outside KAgent: no price is known".to_string()),
                 Kind::Subagent => model_of(w),
             };
-            let mut parts = vec![part(rows, Role::Implementer, &wr, w.model.as_deref().is_none_or(|m| m.trim().is_empty()), model, billing)];
+            let mut parts = vec![part(rows, Role::Implementer, &wr, model, billing)];
             if let Some(step) = reviewer {
-                if let Some(rw) = step.worker.as_ref() {
-                    let own = step.model.as_deref().is_none_or(|m| m.trim().is_empty());
-                    let rmodel = match rw.kind {
-                        Kind::Coder => Err("the reviewer is a coding agent, billed outside KAgent: no price is known".to_string()),
-                        Kind::Subagent => match step.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-                            Some(m) => Ok(m.to_string()),
-                            None => model_of(&WorkerSpec { kind: rw.kind, profile: rw.profile.clone(), model: None }),
-                        },
-                    };
-                    parts.push(part(rows, Role::Reviewer, rw, own, rmodel, billing));
-                }
+                parts.push(match step.worker.as_ref() {
+                    // A step that names no worker is a part of unknown cost, never left out of the total.
+                    None => Part { role: Role::Reviewer.word().to_string(), model: String::new(), runs: 0, few: true, input_tokens: None, output_tokens: None, cost: Amount::unknown("the reviewer step names no worker: its cost is not known") },
+                    Some(rw) => {
+                        let rmodel = match rw.kind {
+                            Kind::Coder => Err("the reviewer is a coding agent, billed outside KAgent: no price is known".to_string()),
+                            Kind::Subagent => match step.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+                                Some(m) => Ok(m.to_string()),
+                                None => model_of(&WorkerSpec { kind: rw.kind, profile: rw.profile.clone(), model: None }),
+                            },
+                        };
+                        part(rows, Role::Reviewer, rw, rmodel, billing)
+                    }
+                });
             }
             let total = sum(&parts.iter().map(|p| &p.cost).collect::<Vec<_>>());
             CandidateEstimate { worker: w.clone(), parts, total }
