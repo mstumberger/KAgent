@@ -9,7 +9,10 @@ port="${KAGENT_PORT:-7878}"
 api="http://127.0.0.1:$port"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-  bin="$(command -v kagentd || echo "$repo/target/release/kagentd")"
+  # The installed program first (scripts/install.sh links it into ~/.local/bin, which a menu's PATH often lacks): an install never
+  # depends on the build folder. The build folder only when nothing is installed.
+  bin="$HOME/.local/bin/kagentd"
+  [ -x "$bin" ] || bin="$(command -v kagentd || echo "$repo/target/release/kagentd")"
   [ -x "$bin" ] || bin="$repo/target/debug/kagentd"
   nohup "$bin" serve >/dev/null 2>&1 &
   for _ in $(seq 40); do (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 0.2; done
