@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use kagent_core::permission::{ApprovalDecision, ApprovalVia, PermissionBroker};
@@ -17,6 +18,8 @@ pub const DENY: &str = "deny";
 pub const ACTIONS: [(&str, &str); 2] = [(OPEN, "Open"), (DENY, "Deny")];
 /// The reason a Deny of the notice gives the card.
 pub const DENIED: &str = "denied from the desktop notice";
+/// The longest wait for the notification server: then the plain notice, so a server that hangs never holds the next card's notice.
+pub const CALL_WAIT: Duration = Duration::from_secs(2);
 
 /// The desktop's notification server.
 #[async_trait]
@@ -56,19 +59,22 @@ pub enum Shown {
     Plain,
 }
 
-/// The notices with buttons that are up, by notice id, with the id of the card each was made for.
+/// The notices with buttons that are up, by notice id, with the id of the card each was made for, and the unique bus name of the
+/// notification server that showed them: the only sender whose signals are read.
 #[derive(Default)]
 pub struct Buttons {
     cards: Mutex<HashMap<u32, String>>,
+    owner: Mutex<Option<String>>,
 }
 
 impl Buttons {
-    /// Show the notice of `card` with its buttons when the server has them.
+    /// Show the notice of `card` with its buttons when the server has them; the plain notice when it has none or does not answer within
+    /// `CALL_WAIT`.
     pub async fn show(&self, bus: &dyn NoticeBus, n: &Notification, card: &str) -> Shown {
-        if !bus.has_actions().await {
+        if !tokio::time::timeout(CALL_WAIT, bus.has_actions()).await.unwrap_or(false) {
             return Shown::Plain;
         }
-        match bus.show(n, &ACTIONS).await {
+        match tokio::time::timeout(CALL_WAIT, bus.show(n, &ACTIONS)).await.ok().flatten() {
             Some(id) => {
                 self.cards.lock().unwrap().insert(id, card.to_string());
                 Shown::Buttons(id)
@@ -77,8 +83,35 @@ impl Buttons {
         }
     }
 
-    /// A signal of the server: the press it means, if any. A Deny is used once, only for a notice of ours, and only for its own card.
-    pub fn signal(&self, s: Signal) -> Option<Press> {
+    /// Take notice `id` away, waiting at most `CALL_WAIT`.
+    pub async fn close(&self, bus: &dyn NoticeBus, id: u32) {
+        let _ = tokio::time::timeout(CALL_WAIT, bus.close(id)).await;
+    }
+
+    /// The unique bus name that owns `org.freedesktop.Notifications` now (`None`: nobody). Another owner did not show our notices: their
+    /// ids are forgotten, and no signal of theirs presses anything.
+    pub fn owner_is(&self, owner: Option<String>) {
+        let mut now = self.owner.lock().unwrap();
+        if *now != owner {
+            // The first owner learned is the one that showed what is up; a later one showed none of it.
+            if now.is_some() {
+                self.cards.lock().unwrap().clear();
+            }
+            *now = owner;
+        }
+    }
+
+    /// A signal from bus name `sender`: the press it means, if any. Only the notification server's own unique name presses a button (any
+    /// program on the session bus can send a signal with that interface), a Deny is used once, only for a notice of ours, and only for
+    /// its own card.
+    pub fn signal_from(&self, sender: &str, s: Signal) -> Option<Press> {
+        if self.owner.lock().unwrap().as_deref() != Some(sender) {
+            return None;
+        }
+        self.signal(s)
+    }
+
+    fn signal(&self, s: Signal) -> Option<Press> {
         let mut cards = self.cards.lock().unwrap();
         match s {
             Signal::Closed { id } => {
