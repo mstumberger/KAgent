@@ -119,6 +119,16 @@ Passing the stage's scenarios is necessary, not sufficient. Before ticking a sta
   ~50-tool prompt once overflowed Ollama's silent 4k window and the model looped. Unit
   tests did not catch it.
 
+## After a merge (the owner's one command)
+
+KAgent answers "what is new" from `docs/WHATS-NEW.md` (docs/specs/whats-new.md). Nothing runs at a merge by itself; after one, the owner
+runs, on the new head, with the ref of the last released version as `--base`:
+
+    python3 scripts/whats-new.py --base <last released ref> --strict && python3 scripts/test-whats-new.py
+
+It rewrites `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. It fails and names the entry when `docs/whats-new-corrections.json` names a
+subject that is gone; fix or remove that line and run it again.
+
 ## Hard rules
 
 - Never `git commit`, `git push`, merge, tag or release. Never write to Jira.
