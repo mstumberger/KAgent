@@ -3,7 +3,7 @@
 use super::settings::{BlockingConfig, HARD_MAX_DAYS, HARD_MAX_ENTRIES, HARD_PER_HOUR, HARD_PER_MINUTE};
 
 /// The kill switch (S-07): the answer names where the owner switches it on and that the agent cannot.
-pub const SWITCHED_OFF: &str = "blocking at the router is switched off (netguard.blocking.enabled is false). Only the owner switches it on, in Settings (settings.json or PUT /api/settings; the switch on the Network page comes with stage N6); the agent cannot change this setting. Nothing was sent to the router";
+pub const SWITCHED_OFF: &str = "blocking at the router is switched off (netguard.blocking.enabled is false). Only the owner switches it on, in Settings (settings.json or PUT /api/settings; or the switch on the Network page); the agent cannot change this setting. Nothing was sent to the router";
 
 pub fn kill_switch(cfg: &BlockingConfig) -> Result<(), String> {
     if cfg.enabled {

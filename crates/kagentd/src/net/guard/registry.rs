@@ -33,7 +33,8 @@ impl Registry {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS guard_blocks(id TEXT PRIMARY KEY, list TEXT, target TEXT, router_id TEXT, reason TEXT, alert_id TEXT, by TEXT, created INTEGER, expires INTEGER, ended INTEGER, end_reason TEXT);
              CREATE INDEX IF NOT EXISTS guard_blocks_router ON guard_blocks(router_id);
-             CREATE TABLE IF NOT EXISTS guard_lists(kind TEXT, value TEXT, note TEXT, created INTEGER, PRIMARY KEY(kind, value));",
+             CREATE TABLE IF NOT EXISTS guard_lists(kind TEXT, value TEXT, note TEXT, created INTEGER, PRIMARY KEY(kind, value));
+             CREATE TABLE IF NOT EXISTS guard_names(mac TEXT PRIMARY KEY, name TEXT, updated INTEGER);",
         )?;
         Ok(Self { conn: Mutex::new(conn) })
     }
@@ -98,11 +99,87 @@ impl Registry {
         Ok(())
     }
 
-    /// Until the lists' route (N6): tests add to a list here.
+    /// Adds one value to a list (or changes its note).
+    pub fn add_entry(&self, kind: &str, value: &str, note: &str, now: i64) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("INSERT OR REPLACE INTO guard_lists(kind,value,note,created) VALUES(?1,?2,?3,?4)", params![kind, value, note, now])?;
+        Ok(())
+    }
+
+    pub fn remove_entry(&self, kind: &str, value: &str) -> anyhow::Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM guard_lists WHERE kind=?1 AND value=?2", params![kind, value])?;
+        Ok(())
+    }
+
+    /// Replaces a whole list in one transaction.
+    pub fn replace_list(&self, kind: &str, values: &[(String, String)], now: i64) -> anyhow::Result<()> {
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        tx.execute("DELETE FROM guard_lists WHERE kind=?1", [kind])?;
+        for (v, n) in values {
+            tx.execute("INSERT OR REPLACE INTO guard_lists(kind,value,note,created) VALUES(?1,?2,?3,?4)", params![kind, v, n, now])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Tests add to a list here.
     #[cfg(test)]
     pub fn add_list(&self, kind: &str, value: &str, now: i64) {
-        self.conn.lock().unwrap().execute("INSERT OR REPLACE INTO guard_lists(kind,value,note,created) VALUES(?1,?2,'',?3)", params![kind, value, now]).unwrap();
+        self.add_entry(kind, value, "", now).unwrap();
     }
+
+    /// The row of a block by KAgent's own id, when it is still active (not ended).
+    pub fn row(&self, id: &str) -> Option<BlockRow> {
+        let c = self.conn.lock().unwrap();
+        c.query_row("SELECT id,list,target,router_id,COALESCE(reason,''),COALESCE(by,''),created,expires FROM guard_blocks WHERE id=?1 AND ended IS NULL", [id], row_of).optional().ok().flatten()
+    }
+
+    /// Every row not ended, expired or not: what the reconcile compares with the router.
+    pub fn unended(&self) -> Vec<BlockRow> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT id,list,target,router_id,COALESCE(reason,''),COALESCE(by,''),created,expires FROM guard_blocks WHERE ended IS NULL") else { return vec![] };
+        st.query_map([], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Every router `.id` KAgent ever wrote (ended rows too): an entry of KAgent's lists not among them was made by someone else.
+    pub fn known_router_ids(&self) -> std::collections::HashSet<String> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT router_id FROM guard_blocks WHERE router_id <> ''") else { return Default::default() };
+        st.query_map([], |r| r.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Rows that ended since `since` (failed attempts left out), newest first: (row, ended, reason).
+    pub fn ended_since(&self, since: i64) -> Vec<(BlockRow, i64, String)> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT id,list,target,router_id,COALESCE(reason,''),COALESCE(by,''),created,expires,ended,COALESCE(end_reason,'') FROM guard_blocks WHERE ended IS NOT NULL AND ended >= ?1 AND COALESCE(end_reason,'') <> 'failed' ORDER BY ended DESC LIMIT 100") else { return vec![] };
+        st.query_map([since], |r| Ok((row_of(r)?, r.get(8)?, r.get(9)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn set_alert(&self, id: &str, alert: &str) {
+        let _ = self.conn.lock().unwrap().execute("UPDATE guard_blocks SET alert_id=?2 WHERE id=?1", params![id, alert]);
+    }
+
+    /// The owner's names of devices, by MAC (lower case).
+    pub fn names(&self) -> std::collections::HashMap<String, String> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT mac, name FROM guard_names") else { return Default::default() };
+        st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// An empty name clears it.
+    pub fn set_name(&self, mac: &str, name: &str, now: i64) -> anyhow::Result<()> {
+        let c = self.conn.lock().unwrap();
+        if name.is_empty() {
+            c.execute("DELETE FROM guard_names WHERE mac=?1", [mac])?;
+        } else {
+            c.execute("INSERT OR REPLACE INTO guard_names(mac,name,updated) VALUES(?1,?2,?3)", params![mac, name, now])?;
+        }
+        Ok(())
+    }
+}
+
+fn row_of(r: &rusqlite::Row) -> rusqlite::Result<BlockRow> {
+    Ok(BlockRow { id: r.get(0)?, list: r.get(1)?, target: r.get(2)?, router_id: r.get(3)?, reason: r.get(4)?, by: r.get(5)?, created: r.get(6)?, expires: r.get(7)? })
 }
 
 #[cfg(test)]

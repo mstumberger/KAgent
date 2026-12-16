@@ -134,8 +134,10 @@ fn ts(v: &Value) -> String {
 }
 
 fn blocks(net: &Net) -> Vec<String> {
-    let rows = view::blocks(net);
-    let rows = rows.as_array().cloned().unwrap_or_default();
+    let all = view::blocks(net);
+    let all = all.as_array().cloned().unwrap_or_default();
+    let unknown = all.iter().filter(|b| b["state"] == "unknown").count();
+    let rows: Vec<Value> = all.into_iter().filter(|b| b["state"] == "active").collect();
     let cfg = net.guard.config();
     let used = net.guard.registry.as_ref().map(|r| r.counts(chrono::Utc::now().timestamp())).unwrap_or_default();
     let mut out = vec![format!("blocking {}; {} of {} entries used, {} of {} in the last hour", if cfg.enabled { "is on" } else { "is switched off by the owner" }, used.active, cfg.max_entries, used.last_hour, cfg.per_hour)];
@@ -144,6 +146,9 @@ fn blocks(net: &Net) -> Vec<String> {
     }
     if rows.is_empty() {
         out.push("no active KAgent blocks".into());
+    }
+    if unknown > 0 {
+        out.push(format!("{unknown} entries in KAgent's lists were not made by KAgent; they are left alone"));
     }
     out
 }

@@ -21,7 +21,7 @@ impl Net {
     pub(crate) fn guard_rules(&self, bucket: i64, agg: &Agg, uploads: &Uploads) {
         let d = self.guard.detect();
         let (Some(store), Some(registry)) = (&self.store, &self.guard.registry) else { return };
-        if !d.enabled {
+        if !d.enabled || self.guard.paused(now()) {
             return;
         }
         let trusted = Trusted::new(&registry.list("trusted"));
@@ -39,6 +39,7 @@ impl Net {
     /// The poll's guard work: the DNS cache (names for the rules and the view), then, when blocking is on, the containment check.
     pub(crate) async fn guard_poll(&self) {
         let d = self.guard.detect();
+        self.reconcile().await;
         if let Some(names) = &self.guard.names {
             match self.router.get_where("/ip/dns/cache", &[(".proplist", "name,type,data")]).await {
                 Ok(v) => {

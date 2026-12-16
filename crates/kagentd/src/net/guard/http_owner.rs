@@ -1,0 +1,165 @@
+//! The owner's routes of the network guard (docs/specs/network-guard.md section 21.1): block, quarantine, undo, lists, device names,
+//! pause, and the addresses an alert is about. They are relative to `/api` and the caller puts them behind `server::guard_api`: no
+//! bearer token, no answer, and an agent token is refused there (S-30). Every router change goes through `actions`.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+use super::actions::{self, Done, Who};
+use super::owner::{self, ListError};
+use super::{quarantine, BlockRequest, BLOCK_LIST, QUARANTINE_LIST};
+use crate::net::Net;
+
+fn fail(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(json!({"error": {"code": code, "message": message}}))).into_response()
+}
+
+/// A refusal is the owner's answer to read (400); a router that could not be read or did not answer is said so (502).
+fn refused(why: &str) -> Response {
+    if why.contains("could not read") || why.contains("could not be read") || why.contains("did not answer") || why.contains("not configured") {
+        fail(StatusCode::BAD_GATEWAY, "router", why)
+    } else {
+        fail(StatusCode::BAD_REQUEST, "refused", why)
+    }
+}
+
+fn request(body: &Value) -> Result<BlockRequest, Response> {
+    let minutes = match body.get("minutes") {
+        None | Some(Value::Null) => None,
+        Some(m) => Some(m.as_i64().ok_or_else(|| fail(StatusCode::BAD_REQUEST, "bad_request", "minutes must be a whole number"))?),
+    };
+    let text = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    Ok(BlockRequest { address: text("target"), minutes, timeout: None, reason: text("reason"), alert_id: Some(text("alertId")).filter(|a| !a.is_empty()) })
+}
+
+async fn done(net: &Net, d: Done, list: &str) -> Response {
+    if !d.ok {
+        return fail(StatusCode::BAD_GATEWAY, "router", &d.text);
+    }
+    Json(json!({"ok": true, "blockId": d.block_id, "until": d.until, "text": d.text, "containment": owner::containment(net, list).await})).into_response()
+}
+
+async fn block(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
+    let req = match request(&body) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    if body.get("dryRun").and_then(Value::as_bool) == Some(true) {
+        return match owner::dry_block(&n, &req).await {
+            Ok(v) => Json(v).into_response(),
+            Err(why) => refused(&why),
+        };
+    }
+    match actions::block(&n, &req, &Who::owner()).await {
+        Ok(d) => done(&n, d, BLOCK_LIST).await,
+        Err(why) => refused(&why),
+    }
+}
+
+async fn quarantine_route(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
+    let mut req = match request(&body) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    let device = body.get("device").and_then(Value::as_str).unwrap_or("").to_string();
+    req.address = device.clone();
+    if body.get("dryRun").and_then(Value::as_bool) == Some(true) {
+        return match owner::dry_quarantine(&n, &device, &req).await {
+            Ok(v) => Json(v).into_response(),
+            Err(why) => refused(&why),
+        };
+    }
+    match quarantine::quarantine(&n, &device, &req, &Who::owner()).await {
+        Ok(d) => done(&n, d, QUARANTINE_LIST).await,
+        Err(why) => refused(&why),
+    }
+}
+
+async fn undo(State(n): State<Arc<Net>>, Path(id): Path<String>) -> Response {
+    match actions::undo_row(&n, &id, &Who::owner()).await {
+        Ok(d) if d.ok => Json(json!({"ok": true, "removed": d.removed, "text": d.text})).into_response(),
+        Ok(d) => fail(StatusCode::BAD_GATEWAY, "router", &d.text),
+        Err(why) => refused(&why),
+    }
+}
+
+fn list_error(e: ListError) -> Response {
+    match e {
+        ListError::Refused(why) => refused(&why),
+        ListError::UnblockFirst(targets) => (
+            StatusCode::CONFLICT,
+            Json(json!({"error": {"code": "unblock_first", "message": format!("{} has an active block or quarantine: unblock it first, then change the list", targets.join(", ")), "targets": targets}})),
+        )
+            .into_response(),
+    }
+}
+
+async fn list_add(State(n): State<Arc<Net>>, Path(kind): Path<String>, Json(body): Json<Value>) -> Response {
+    let text = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    match owner::list_add(&n, &kind, &text("value"), &text("note")) {
+        Ok(v) => Json(json!({"ok": true, "value": v})).into_response(),
+        Err(e) => list_error(e),
+    }
+}
+
+async fn list_remove(State(n): State<Arc<Net>>, Path(kind): Path<String>, Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
+    match owner::list_remove(&n, &kind, q.get("value").map(String::as_str).unwrap_or("")) {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(e) => list_error(e),
+    }
+}
+
+async fn list_replace(State(n): State<Arc<Net>>, Path(kind): Path<String>, Json(body): Json<Value>) -> Response {
+    let values: Vec<(String, String)> = body.get("values").and_then(Value::as_array).into_iter().flatten().map(|v| (v.get("value").and_then(Value::as_str).unwrap_or("").to_string(), v.get("note").and_then(Value::as_str).unwrap_or("").to_string())).collect();
+    match owner::list_replace(&n, &kind, &values) {
+        Ok(count) => Json(json!({"ok": true, "count": count})).into_response(),
+        Err(e) => list_error(e),
+    }
+}
+
+async fn name(State(n): State<Arc<Net>>, Path(mac): Path<String>, Json(body): Json<Value>) -> Response {
+    match owner::name_device(&n, &mac, body.get("name").and_then(Value::as_str).unwrap_or("")) {
+        Ok(name) => Json(json!({"ok": true, "name": name})).into_response(),
+        Err(why) => fail(StatusCode::BAD_REQUEST, "bad_request", &why),
+    }
+}
+
+async fn pause(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
+    match owner::pause(&n, body.get("minutes").and_then(Value::as_i64).unwrap_or(0)) {
+        Ok(until) => Json(json!({"ok": true, "pauseUntil": Some(until).filter(|u| *u > 0)})).into_response(),
+        Err(why) => fail(StatusCode::BAD_REQUEST, "bad_request", &why),
+    }
+}
+
+async fn unpause(State(n): State<Arc<Net>>) -> Response {
+    match owner::pause(&n, 0) {
+        Ok(_) => Json(json!({"ok": true, "pauseUntil": null})).into_response(),
+        Err(why) => fail(StatusCode::BAD_REQUEST, "bad_request", &why),
+    }
+}
+
+async fn targets(State(n): State<Arc<Net>>, Path(id): Path<String>) -> Response {
+    match owner::alert_targets(&n, &id) {
+        Some(v) => Json(v).into_response(),
+        None => fail(StatusCode::NOT_FOUND, "not_found", "no such alert"),
+    }
+}
+
+/// The owner's routes, relative to `/api`.
+pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
+    Router::new()
+        .route("/netguard/blocks", post(block))
+        .route("/netguard/blocks/{id}", delete(undo))
+        .route("/netguard/quarantine", post(quarantine_route))
+        .route("/netguard/lists/{kind}", post(list_add).delete(list_remove).put(list_replace))
+        .route("/netguard/devices/{mac}/name", put(name))
+        .route("/netguard/pause", post(pause).delete(unpause))
+        .route("/netguard/alerts/{id}/targets", get(targets))
+        .with_state(net)
+}
