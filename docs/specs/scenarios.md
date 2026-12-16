@@ -2518,6 +2518,12 @@ The owner's (not run by the builder): Re-run on a real finished run after editin
    a wrong password, unlocked by the real helper code and the real `libpdfium.so` into a 0600 copy and read by the real `lit`.
 7. **[auto]** `scripts/test-project-rules-web.py` (the doors line and the new "not covered" rows) and
    `scripts/test-document-password-web.py` (the card), dark and light, 1200 and 340/360 px.
+8. **[auto]** Review: `tests/rule_doors.rs`: a rule's card is not allowed by voice, Telegram, a rule or a timeout, and is denied by voice
+   and Telegram; `read_text` of a ruled conversation's file is refused like `read_file`; a tool's lookup does not run before the card;
+   an unreadable record or parent is ruled and the project is found through every parent. `what_changed` withholds like
+   `list_changes`; `<data>/sessions` is protected; `project_rules::outside` refuses voice for an orphan or a grandchild.
+   `ocr::tests_password`: no card in a live voice call; the log of a password call holds no password; leftovers go at the start;
+   `ocr::unlock`: a copy past the cap fails the save.
 
 The owner's (not run by the builder): a real Telegram chat with a ruled project; a real web search allowed once; a password-protected
 PDF of his own read from the window.

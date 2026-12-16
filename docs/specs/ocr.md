@@ -573,14 +573,16 @@ The owner types the password into a card of KAgent's own; no model ever sees it,
 
 - **Who asks.** When the helper says the document needs a password (`Pdf(PasswordRequired)`, or a password that no longer fits),
   `read_text` asks the owner **itself**, and only from the window: a chat turn of a conversation that is not Telegram's, not the live
-  voice model, not a task, a subagent, a worker or an outside agent (decided by the conversation: a chat with no parent). Everywhere
+  voice model, not a task, a subagent, a worker or an outside agent (decided by the conversation: a chat with no parent, and by the call:
+  one of the live voice model or of an outside agent runs unscoped, routes.md 12.11, and gets no card). Everywhere
   else the call is `not done` with "The PDF has a password, and the owner types it only in KAgent's window: tell the owner to open it
   in the window and ask there for it to be read." The tool has no password field (its schema
   refuses unknown fields) and its description says: "KAgent asks the owner for it on a card of its window and keeps it for that one
   call; never ask for a password, never write one anywhere, and from voice or Telegram tell the owner to open it in the window."
 - **The card.** The event `documentPassword {sessionId, id, name, attempt, tries, state}` (`state`: `asked`, then `closed`) puts a card
-  into the conversation open in the window: "Password for <name>", "This PDF has a password. Type it here to read it: it goes to the
-  reader on this machine for this one read, and is kept nowhere. The model never sees it.", a password field (`type=password`, no
+  into the conversation open in the window: "Password for <name>", "This PDF has a password. Type it here to read it: the password goes
+  to the reader on this machine for this one read and is kept nowhere; the model never sees it. The text of the document is kept in
+  this conversation and sent to its model like any other document. The reader runs on this machine with your rights.", a password field (`type=password`, no
   autocomplete, no spell check, emptied when sent), Open and Cancel. After a wrong one the next card says "The password was wrong. Try
   2 of 3." The name is the file's last component or the artifact's name (or id). A card exists only while the window is open on
   that conversation when it is asked: after a reload it is gone, and the call ends at its time limit.
@@ -597,7 +599,10 @@ The owner types the password into a card of KAgent's own; no model ever sees it,
   by its full path with an empty environment, reads the password from standard input, opens the document with the `libpdfium.so`
   that ships beside `lit` (`FPDF_LoadMemDocument`) and saves an unlocked copy (`FPDF_SaveAsCopy` with `FPDF_REMOVE_SECURITY`) as a new
   0600 file in `<data>/ocr/tmp/`. Its exit code says what happened (0 saved, 10 wrong password, 11 damaged, 12 the library could not
-  be used); it prints no password. `lit` reads the copy exactly as an artifact (12.3), and the copy is removed in every outcome.
+  be used, 13 the arguments or a limit); it prints no password. Before it reads the password it sets no core file (`RLIMIT_CORE` 0),
+  makes itself not dumpable (`PR_SET_DUMPABLE` 0: no other process of the owner can read its memory) and caps its address space at
+  2 GB; if one of them fails it stops without reading. The copy is at most 80 MB: pdfium's save fails past it. Copies a call left
+  when KAgent stopped in the middle of it (`open-*.pdf`, `locked-*.pdf`, `read-*.pdf` in `<data>/ocr/tmp`) are removed when KAgent starts. `lit` reads the copy exactly as an artifact (12.3), and the copy is removed in every outcome.
 - **Tries.** At most 3 for one call. A wrong password: the next card. The third: `not done` with "The password of the PDF was wrong 3
   times, so it was not read." A damaged document after a right password: the sentence of 12.3.
 - **Not built.** A password for a PDF attached to a message (12.8: its block says "not read: the PDF is password-protected: ask
@@ -609,5 +614,6 @@ The owner types the password into a card of KAgent's own; no model ever sees it,
   route's body (fixed words that never echo it, 404, empty, over 1024 bytes, a NUL) and the time limit (short in the test). The route
   is behind the owner's token like every `/api` route (an agent token is refused there, `server.rs`). Gated `KAGENT_IT_OCR=1`: a PDF
   encrypted with a password by LibreOffice inside the test (its own profile), refused with a wrong password, unlocked with the right
-  one by the real helper code and the real `libpdfium.so` into a 0600 copy, and read by the real `lit`. Not tested: the daemon's log
-  lines during a call (no capture of `tracing` in these tests; no line of this code logs a password or a request body).
+  one by the real helper code and the real `libpdfium.so` into a 0600 copy, and read by the real `lit`. The log of a call with a
+  wrong and a right password is captured and holds neither; a live voice call gets no card; the leftovers are removed at the start;
+  a copy past the cap fails the save. Not tested: the limits the helper sets on itself (they would bind the test process).

@@ -6427,5 +6427,20 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
   listed limit, like the shell, a terminal, typing and the clipboard (on the page under "not covered"). A model or a speech provider
   that cannot be told is refused under a restricting rule. A password card exists only while the window is open on the conversation.
 - **Not verified**: a real Telegram chat, a real web search and a real live voice session under a rule; the password card with a
-  real document of the owner's; the daemon's log lines during a password call (no `tracing` capture in the tests). The real helper
-  with the real `libpdfium.so` and `lit` is tested (`KAGENT_IT_OCR=1`).
+  real document of the owner's. The real helper with the real `libpdfium.so` and `lit` is tested (`KAGENT_IT_OCR=1`).
+- **Review (2026-12-16)**, each new test seen failing on the code before its fix:
+  - a rule's card is answered by a click only: `ApprovalRequest.clickOnly`, and `root::may_allow` refuses an allow by voice (both
+    engines), Telegram, a stored rule or a timeout in every mode; a no from anywhere denies it.
+  - `what_changed` withholds what `list_changes` withholds, with the same last line; `undo_change`'s card shows nothing of a withheld
+    change. The other readers of the journal, the conversations and the tracker were gone through (routes.md 12.12.6): the owner's
+    pages, an outside agent's own changes, `sessions` and `session_search` (12.11), `time`; no other gap.
+  - `read_text {image:{file}}` has the `Files` door; the other tools that take a path were checked (media ids, `open`, the editor).
+  - `<data>/sessions` is protected against the write tools, so the project cannot be taken off a conversation by rewriting its record.
+  - A record that cannot be read (own or a parent's, at most 8 up) is ruled while any project has a rule, in the loop's door, in
+    `ContentRules` and in the media and voice checks. An outside agent's id has no project.
+  - A tool's lookup for its card (`prime`, e.g. the calendar event at Google) runs only where the door lets the call pass.
+  - The unlock helper sets no core file, not dumpable and a 2 GB address space before it reads the password; the copy is capped at
+    80 MB; leftovers in `<data>/ocr/tmp` are removed at the start; a live voice call gets no card; `Passwords::open` was removed
+    (a card lives only while the window is open); the log of a password call is captured and holds no password; the card says the
+    text stays in the conversation and goes to its model, and that the reader runs with the owner's rights.
+  - Not verified: the limits the helper sets on itself (a test would bind the test process).
