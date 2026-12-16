@@ -8,12 +8,15 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::import::redact;
+use crate::skills_sources::ImportRecord;
 use super::{copy, taken, Installed, ImportOutcome, Skipped, NAME_EXISTS};
 
 const MAX_FILE: u64 = 100 * 1024;
 const MAX_FILES: usize = 200;
 const MAX_FOLDERS: usize = 50;
 const MAX_DEPTH: usize = 3;
+const MAX_PER_FOLDER: usize = 500;
 const MAX_LISTED: usize = 20;
 const MAX_SHOWN: usize = 200;
 const MAX_CLAUDE_JSON: u64 = 8 * 1024 * 1024;
@@ -145,7 +148,9 @@ fn positional(body: &str) -> bool {
 
 fn convert(key: String, rel: &str, place: String, path: PathBuf, raw: &str) -> Result<Command, String> {
     let name = skill_name(rel).ok_or_else(|| "a skill name cannot be made from the file name".to_string())?;
-    let (pairs, body) = split(raw);
+    // A secret that a file holds is in neither the skill nor the card.
+    let raw = redact::secrets(raw);
+    let (pairs, body) = split(&raw);
     let mut description = String::new();
     let mut ignored = Vec::new();
     for (k, v) in pairs {
@@ -188,8 +193,12 @@ fn read_command(path: &Path) -> Result<String, String> {
 
 /// The files of one `commands` folder, as paths relative to it, in a stable order.
 fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, notes: &mut Vec<FileNote>) {
-    let Ok(read) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = read.flatten().collect();
+    let Ok(mut read) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = read.by_ref().take(MAX_PER_FOLDER).flatten().collect();
+    let rest = read.count();
+    if rest > 0 {
+        notes.push(FileNote { path: dir.display().to_string(), entries: 0, error: Some(format!("{rest} entries not read (over {MAX_PER_FOLDER} in one folder)")) });
+    }
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
         let path = e.path();
@@ -218,8 +227,11 @@ fn take_folder(out: &mut Scan, root: &Path, prefix: &str, place: &str) {
     walk(root, root, 0, &mut rels, &mut notes);
     out.files.append(&mut notes);
     let mut n = 0;
-    for rel in rels {
+    let total = rels.len();
+    for (i, rel) in rels.into_iter().enumerate() {
         if out.commands.len() >= MAX_FILES {
+            let left = total - i;
+            out.files.push(FileNote { path: root.display().to_string(), entries: 0, error: Some(format!("{left} commands not read (over {MAX_FILES} in all)")) });
             break;
         }
         let path = root.join(&rel);
@@ -245,6 +257,9 @@ pub fn scan(home: &Path) -> Scan {
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
     let mut folders: Vec<String> = doc.as_ref().and_then(|d| d.get("projects")).and_then(|p| p.as_object()).map(|m| m.keys().cloned().collect()).unwrap_or_default();
     folders.sort();
+    if folders.len() > MAX_FOLDERS {
+        out.files.push(FileNote { path: home.join(".claude.json").display().to_string(), entries: 0, error: Some(format!("{} project folders not read (over {MAX_FOLDERS})", folders.len() - MAX_FOLDERS)) });
+    }
     for folder in folders.into_iter().take(MAX_FOLDERS) {
         let dir = PathBuf::from(&folder);
         if !dir.is_absolute() || dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
@@ -270,8 +285,10 @@ pub fn hash_of_skill(c: &Command) -> String {
 }
 
 /// Write each command as a skill under `imported_root`, one step each, never over a name.
-pub async fn import(commands: &[Command], installed: &[Installed], imported_root: &Path) -> ImportOutcome {
+/// Returns what happened and the KEYS of the commands that were written (a second command of the same name is not one of them).
+pub async fn import(commands: &[Command], installed: &[Installed], imported_root: &Path) -> (ImportOutcome, Vec<String>) {
     let mut out = ImportOutcome::default();
+    let mut written: Vec<String> = Vec::new();
     let staging = copy::staging_dir(imported_root);
     let _ = tokio::fs::create_dir_all(imported_root).await;
     for c in commands {
@@ -295,10 +312,18 @@ pub async fn import(commands: &[Command], installed: &[Installed], imported_root
         }
         .await;
         match done {
-            Ok(()) => out.imported.push(c.name.clone()),
+            Ok(()) => {
+                out.imported.push(c.name.clone());
+                written.push(c.key.clone());
+            }
             Err(e) => out.skipped.push(Skipped { name: c.name.clone(), reason: super::reason_of(&e) }),
         }
     }
     let _ = tokio::fs::remove_dir(&staging).await;
-    out
+    (out, written)
+}
+
+/// Where each written skill came from: one record per command that was WRITTEN.
+pub fn records(commands: &[Command], written: &[String]) -> Vec<ImportRecord> {
+    commands.iter().filter(|c| written.contains(&c.key)).map(|c| ImportRecord { name: c.name.clone(), source: "Claude Code command".into(), path: c.path.clone(), hash: hash_of_skill(c) }).collect()
 }
