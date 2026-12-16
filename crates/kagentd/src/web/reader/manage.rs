@@ -72,12 +72,13 @@ impl Reader {
         if let Some(running) = state.take() {
             running.close().await;
         }
-        let mut child = browser::start_window(&bin, &self.profile(), parsed.as_str()).map_err(ManageError::Failed)?;
+        let (mut child, scratch) = browser::start_window(&bin, &self.profile(), parsed.as_str()).map_err(ManageError::Failed)?;
         *self.window.lock().unwrap() = Some(host.clone());
         let me = self.me.clone();
         let warmed = host.clone();
         tokio::spawn(async move {
             let _ = child.wait().await;
+            drop(scratch);
             if let Some(reader) = me.upgrade() {
                 *reader.window.lock().unwrap() = None;
                 if let Err(e) = reader.sites.add(&warmed, now_ms()) {

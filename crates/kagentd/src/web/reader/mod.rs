@@ -10,6 +10,7 @@ pub mod config;
 mod drive;
 pub mod http;
 mod manage;
+mod scratch;
 pub mod sites;
 pub mod sweep;
 
