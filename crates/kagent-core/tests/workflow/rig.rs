@@ -82,13 +82,24 @@ pub fn plan(tasks: &[(&str, &[&str], &[&str])]) -> Step {
     say(&format!("Here is the plan.\n```json\n{}\n```", json!({"summary": "the summary", "tasks": items})))
 }
 
-pub fn pass() -> Step {
-    say("Looks good.\n```json\n{\"verdict\": \"pass\", \"findings\": []}\n```")
+/// The reviewer's three axes (workflows.md section 27.3), each with a why that names something.
+pub fn axes() -> serde_json::Value {
+    json!({"risk": {"level": "low", "why": "only the task's own files change"}, "impact": {"level": "low", "why": "no caller outside the task is touched"}, "attention": {"level": "medium", "why": "the new branch in the loop needs a test"}})
 }
 
-/// `changes` with one `must` and one `should` finding.
+/// A review with no finding: the engine passes it.
+pub fn pass() -> Step {
+    say(&format!("Looks good.\n```json\n{}\n```", json!({"axes": axes(), "findings": []})))
+}
+
+/// A review with one `must` and one `should` finding.
 pub fn changes(what: &str) -> Step {
-    say(&format!("```json\n{}\n```", json!({"verdict": "changes", "findings": [{"severity": "must", "file": "a.rs", "line": 3, "what": what, "why": "because"}, {"severity": "should", "file": "b.rs", "what": "a nit"}]})))
+    say(&format!("```json\n{}\n```", json!({"axes": axes(), "findings": [{"severity": "must", "file": "a.rs", "line": 3, "what": what, "why": "because"}, {"severity": "should", "file": "b.rs", "what": "a nit"}]})))
+}
+
+/// An implementer's report that answers finding `id` as fixed (workflows.md section 27.2).
+pub fn fixed(report: &str, id: &str) -> Step {
+    say(&format!("{report}\n{id}: fixed - changed what the finding names"))
 }
 
 #[derive(Debug, Clone)]

@@ -13,6 +13,7 @@ use super::engine::Engine;
 use super::model::{Finding, Round, Run, Task, TaskState, Verdict};
 use super::budget;
 use super::prompts;
+use super::answers::Answered;
 use super::worker::{Prompt, Stop};
 
 /// The words of the transient reason of an error.
@@ -34,7 +35,8 @@ pub(super) fn after_checks(t: &mut Task, mut round: Round, limit: u32) {
     let revoked: Vec<String> = round.checks.iter().filter(|c| c.required && c.outcome == super::checks::CheckOutcome::NotApproved).map(|c| c.name.clone()).collect();
     // No sandbox for a sandboxed project: the implementer cannot fix that; the task fails and says why (workflows.md section 23.6).
     let unsandboxed: Vec<&super::checks::CheckResult> = round.checks.iter().filter(|c| c.required && c.outcome == super::checks::CheckOutcome::NoSandbox).collect();
-    let blocking: Vec<Finding> = round.checks.iter().filter(|c| c.blocks()).map(super::checks::facts::finding).collect();
+    let mut blocking: Vec<Finding> = round.checks.iter().filter(|c| c.blocks()).map(super::checks::facts::finding).collect();
+    super::findings::assign_ids(t, &mut blocking);
     if let Some(first) = unsandboxed.first() {
         let names: Vec<String> = unsandboxed.iter().map(|c| c.name.clone()).collect();
         t.error = format!("check {} did not run: {}; fix it, or set the project to not sandboxed on Settings -> Workflows and approve again, then Retry", names.join(", "), first.reason);
@@ -148,8 +150,14 @@ impl Engine {
         let what = format!("Implement {}: {}", task.id, task.title);
         // HEAD and, in a shared folder, the baseline of a task with a write-set (workflows.md section 25.6).
         let head = self.round_start(run, task).await;
-        let out = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh, resume }, task.round, cancel).await?;
+        let sent = prompts::answer_ids(&findings);
+        let first = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh: fresh.clone(), resume }, task.round, cancel).await?;
         let round = task.round;
+        // Every finding id is answered (workflows.md section 27.2); a return that misses one twice is not accepted.
+        let (out, answers) = match self.implementer_answers(super::answers::Asked { run: &run.id, task: &task.id, what: &what, fresh: &fresh, round }, &sent, first, cancel).await? {
+            Answered::Kept(out, answers) => (out, answers),
+            Answered::Missing(out, gone) => return self.unanswered(run, task, round, out.text, gone, cancel),
+        };
         // The diff check before the round is accepted: a shell command can write too. Nothing is committed or checked then.
         let outside = self.outside(run, &task.id, head.as_deref()).await;
         if !outside.is_empty() {
@@ -170,7 +178,8 @@ impl Engine {
             }
             t.after_limit = false;
             t.resume_line = None;
-            after_checks(t, Round { round, report: out.text.clone(), verdict: None, findings: Vec::new(), checks: checks.clone() }, limit);
+            super::findings::record_answers(t, &answers, round);
+            after_checks(t, Round { checks: checks.clone(), ..Round::new(round, out.text.clone()) }, limit);
         });
         if !applied {
             return Err(Stop::Interrupted);
@@ -184,11 +193,8 @@ impl Engine {
     /// A round that changed what its write-set does not cover: recorded, and sent back as a failing check would be; a commit the task
     /// may not make goes to the owner at once (the worker cannot undo it within its actions).
     fn refuse_round(&self, run: &Run, task: &Task, round: u32, report: String, outside: super::writeset_check::Outside, cancel: &CancellationToken) -> Result<(), Stop> {
-        let findings: Vec<Finding> = outside
-            .paths
-            .iter()
-            .map(|p| Finding { severity: super::model::Severity::Must, file: p.clone(), line: 0, what: format!("{p} is outside may_change"), why: "undo the change, or keep it out and report it as a proposal".into() })
-            .collect();
+        let mut findings: Vec<Finding> = outside.paths.iter().map(|p| Finding::engine(p.clone(), 0, format!("{p} is outside may_change"), "undo the change, or keep it out and report it as a proposal".into())).collect();
+        super::findings::assign_ids(task, &mut findings);
         for p in &outside.paths {
             self.record_refusal(&run.id, &task.id, "diff", "", p, &format!("{p} is outside may_change: the round was not accepted"));
         }
@@ -198,7 +204,7 @@ impl Engine {
         let limit = run.definition.max_rounds() + task.extra_rounds;
         let committed = outside.committed.is_some();
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
-            t.rounds.push(Round { round, report, verdict: Some(Verdict::Changes), findings, checks: Vec::new() });
+            t.rounds.push(Round { verdict: Some(Verdict::Changes), findings, ..Round::new(round, report) });
             t.after_limit = false;
             t.resume_line = None;
             if committed || t.round >= limit {
@@ -217,65 +223,23 @@ impl Engine {
         }
         Ok(())
     }
+}
 
-    async fn review_stage(self: &Arc<Self>, run: &Run, task: &Task, cancel: &CancellationToken) -> Result<(), Stop> {
-        // A team's round is reviewed by a member of another tool, chosen now and recorded (workflows.md section 26.4).
-        let team = run.definition.has_team();
-        if team && self.reviewer_now(run, task, cancel)?.is_none() {
-            return self.nobody_reviews(run, task, cancel);
-        }
-        let diff = self.task_diff(run, task).await;
-        // The checks KAgent ran are facts for the reviewer, their output fenced as data (workflows.md section 16.5).
-        // The merge check of its branch is a fact too, fenced, its paths data (workflows.md section 20.5).
-        let merge = self.get(&run.id).map(|r| super::conflict_text::for_reviewer(&r.conflicts, &task.id)).unwrap_or_default();
-        let facts = self.checks_for_reviewer(run, task).await;
-        // A candidate of a comparison: the reviewer is not told who made it (workflows.md section 22.4).
-        let fresh = if run.compare.is_some() { self.blind_review_text(run, task, &diff, &facts, &merge) } else { format!("{}{facts}{merge}", prompts::reviewer(&run.goal, task, task.last_report(), &diff)) };
-        let what = format!("Review {}: {}", task.id, task.title);
-        let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None }, task.round, cancel).await?;
-        let (verdict, findings) = match super::verdict::parse(&first.text) {
-            Ok(v) => v,
-            Err(problem) => {
-                let retry = prompts::verdict_retry(&problem);
-                let again = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((first.session.clone(), retry)) }, task.round, cancel).await?;
-                super::verdict::parse(&again.text).map_err(|p| Stop::Failed(format!("the reviewer did not return a valid verdict: {p}")))?
-            }
-        };
-        let (implementer, limit) = (run.definition.step(Role::Implementer).is_some(), run.definition.max_rounds() + task.extra_rounds);
+impl Engine {
+    /// A return that still misses finding ids after the one retry (workflows.md section 27.2): the round is recorded with them and not
+    /// accepted (nothing is committed or checked), and the owner decides.
+    fn unanswered(&self, run: &Run, task: &Task, round: u32, report: String, gone: Vec<String>, cancel: &CancellationToken) -> Result<(), Stop> {
+        let ids = gone.join(", ");
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
-            if t.rounds.last().is_none_or(|r| r.verdict.is_some()) {
-                t.rounds.push(Round { round: t.round, report: String::new(), verdict: None, findings: Vec::new(), checks: Vec::new() });
-            }
+            t.rounds.push(Round { answers_missing: gone.clone(), ..Round::new(round, report.clone()) });
             t.after_limit = false;
             t.resume_line = None;
-            let last = t.rounds.last_mut().expect("a round was just made");
-            last.verdict = Some(verdict);
-            last.findings = findings;
-            match verdict {
-                // A team's task is done only when it is in the run's branch.
-                Verdict::Pass if team => t.state = TaskState::Joining,
-                Verdict::Pass => {
-                    t.state = TaskState::Done;
-                    t.ended_at = Some(Utc::now());
-                }
-                // Nobody to send the findings to: the review is the product, and the report lists them.
-                Verdict::Changes if !implementer => {
-                    t.state = TaskState::Done;
-                    t.ended_at = Some(Utc::now());
-                }
-                Verdict::Changes if t.round >= limit => t.state = TaskState::NeedsOwner,
-                Verdict::Changes => {
-                    t.round += 1;
-                    t.state = TaskState::Changes;
-                }
-            }
+            t.state = TaskState::NeedsOwner;
         });
         if !applied {
             return Err(Stop::Interrupted);
         }
-        if self.get(&run.id).and_then(|r| r.task(&task.id).map(|t| t.state)) == Some(TaskState::NeedsOwner) {
-            self.needs_owner(&run.id, &format!("task {} still has problems after {limit} rounds: keep going, accept it or drop it", task.id));
-        }
+        self.needs_owner(&run.id, &format!("task {}: the implementer did not answer finding {ids}: one more round, accept it or drop it", task.id));
         Ok(())
     }
 }

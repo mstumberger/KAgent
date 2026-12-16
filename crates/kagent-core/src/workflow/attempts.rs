@@ -302,7 +302,7 @@ mod tests {
     fn a_failed_task_goes_back_to_the_stage_it_failed_in() {
         let mut t = Task::new("a", "a");
         assert_eq!((t.retry_stage(true), t.retry_stage(false)), (TaskState::Implementing, TaskState::InReview));
-        t.rounds.push(super::super::model::Round { round: 1, report: "r".into(), verdict: None, findings: vec![], checks: vec![] });
+        t.rounds.push(super::super::model::Round::new(1, "r".into()));
         assert_eq!(t.retry_stage(true), TaskState::InReview);
         t.rounds[0].verdict = Some(super::super::model::Verdict::Changes);
         assert_eq!(t.retry_stage(true), TaskState::Changes);

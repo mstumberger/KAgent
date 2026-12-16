@@ -117,7 +117,7 @@ async fn an_approval_planted_in_the_project_is_ignored_and_an_unattended_start_i
 async fn a_required_check_that_fails_goes_back_to_the_implementer_and_the_round_cap_ends_the_loop() {
     let w = chk("  - name: unit\n    argv: [sh, fail.sh]\n", 2, false).await;
     script(&w.project, "fail.sh", "echo 'test x failed: expected 2, got 3'; exit 3");
-    w.model.script(IMPL, vec![say(REPORT), say(REPORT), say(REPORT)]);
+    w.model.script(IMPL, vec![say(REPORT), fixed(REPORT, "f1"), say(REPORT)]);
     w.model.script(REVIEW, vec![pass()]);
     let id = w.start("chk", "build it").await.id;
     approve(&w, &id);

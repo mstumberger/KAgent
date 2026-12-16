@@ -56,7 +56,7 @@ async fn a_project_without_a_gate_has_no_gate_and_nothing_is_asked_or_failed() {
 async fn a_required_gate_that_fails_goes_back_and_a_gate_that_is_not_required_cannot_make_the_run_pass() {
     let w = chk(GATE, 2, false).await;
     put_gate(&w, "echo '[gate] clippy     FAIL    3s  1 finding'; exit 1");
-    w.model.script(IMPL, vec![say(REPORT), say(REPORT)]);
+    w.model.script(IMPL, vec![say(REPORT), fixed(REPORT, "f1")]);
     let id = w.start("chk", "build it").await.id;
     approve(&w, &id);
     w.until_task(&id, "T1", TaskState::NeedsOwner).await;

@@ -200,6 +200,42 @@ impl Engine {
         Ok(self.get(id).expect("the run exists"))
     }
 
+    /// The owner reopens a declined finding (workflows.md section 27.6): open again; a task that needs the owner gets one more round.
+    pub fn reopen_finding(&self, id: &str, task: &str, finding: &str) -> Result<Run, EngineError> {
+        let cell = self.cell(id)?;
+        {
+            let run = cell.run.lock().unwrap();
+            if !matches!(run.state, RunState::Working | RunState::Parked) {
+                return Err(EngineError::Conflict(format!("the run is {}: continue it first", run.state.word())));
+            }
+            let t = run.task(task).ok_or_else(|| EngineError::NotFound(format!("no task '{task}' in this run")))?;
+            if !t.rounds.iter().flat_map(|r| r.findings.iter()).any(|f| !f.id.is_empty() && f.id == finding) {
+                return Err(EngineError::NotFound(format!("no finding '{finding}' in task {task}")));
+            }
+            if !matches!(t.state, TaskState::NeedsOwner | TaskState::Implementing | TaskState::InReview | TaskState::Changes) {
+                return Err(EngineError::Conflict(format!("the task is {}: start a new run or Retry it", t.state.word())));
+            }
+        }
+        let mut refused = None;
+        self.modify(id, |run| {
+            let t = run.task_mut(task).expect("checked");
+            if let Err(why) = super::findings::reopen(t, finding, Utc::now()) {
+                refused = Some(why);
+                return;
+            }
+            if t.state == TaskState::NeedsOwner {
+                t.extra_rounds += 1;
+                t.round += 1;
+                t.state = TaskState::Changes;
+            }
+        })?;
+        if let Some(why) = refused {
+            return Err(EngineError::Conflict(why));
+        }
+        cell.wake.notify_one();
+        Ok(self.get(id).expect("the run exists"))
+    }
+
     /// Record the keys of the tickets of a run (tickets.md section 9); `None` leaves a key as it is.
     pub fn set_tickets(&self, id: &str, run_key: Option<&str>, tasks: &HashMap<String, String>) -> Result<(), EngineError> {
         let changed = {

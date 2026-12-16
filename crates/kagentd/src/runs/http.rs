@@ -253,6 +253,12 @@ pub async fn task_assign(State(st): State<Arc<AppState>>, Path((id, task)): Path
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 
+/// The owner reopens a declined finding (workflows.md section 27.6). No tool of the Brain and no route of `/api/agent/*`.
+pub async fn finding_reopen(State(st): State<Arc<AppState>>, Path((id, task, finding)): Path<(String, String, String)>) -> ApiResult<Response> {
+    let run = st.runs.engine.reopen_finding(&id, &task, &finding)?;
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
+}
+
 pub async fn post_answer(State(st): State<Arc<AppState>>, Path((id, qid)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = answer(&st.runs.engine, &id, &qid, &body)?;
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))

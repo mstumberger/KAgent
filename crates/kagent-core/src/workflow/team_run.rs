@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::definition::Role;
 use super::engine::{Engine, EngineError};
 use super::join::{self, JoinRecord, Joined, JoinedTask, RunJoined};
-use super::model::{Finding, Round, Run, RunState, Severity, Task, TaskState, Verdict};
+use super::model::{Finding, Round, Run, RunState, Task, TaskState, Verdict};
 use super::team::{Reassign, Review};
 use super::worker::Stop;
 
@@ -121,7 +121,7 @@ impl Engine {
             .iter()
             .map(|p| {
                 let shown = super::conflict::shown(p);
-                Finding { severity: Severity::Must, file: shown.clone(), line: 0, what: format!("joining t{n} into the run's branch conflicts in {shown}"), why: format!("the run's branch already changed it ({joined}): make your change on top of that version") }
+                Finding::engine(shown.clone(), 0, format!("joining t{n} into the run's branch conflicts in {shown}"), format!("the run's branch already changed it ({joined}): make your change on top of that version"))
             })
             .collect();
         if let Some(first) = findings.first_mut() {
@@ -131,7 +131,8 @@ impl Engine {
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
             let team = t.team.get_or_insert_with(Default::default);
             team.join_conflicts += 1;
-            t.rounds.push(Round { round: t.round, report: format!("KAgent joined t{n} into the run's branch: {count} file(s) conflict"), verdict: Some(Verdict::Changes), findings, checks: Vec::new() });
+            super::findings::assign_ids(t, &mut findings);
+            t.rounds.push(Round { verdict: Some(Verdict::Changes), findings, ..Round::new(t.round, format!("KAgent joined t{n} into the run's branch: {count} file(s) conflict")) });
             if second {
                 t.state = TaskState::NeedsOwner;
                 t.error = format!("joining into the run's branch conflicts again ({count} file(s))");
