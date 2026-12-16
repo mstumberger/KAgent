@@ -162,7 +162,7 @@ first three are done first.
   upload pictures; screen watch checks text goals with OCR instead of the vision
   model; the click tool can find a label on the screen; scanned documents become text
   with their tables.
-  Built: O1 and O2 (v0.0.3, `specs/ocr.md` section 10): both engines (OCRia-nano-1 through `lit`, the default; Tesseract with `slv` data for Slovenian text), installed from a card on the Local models page with the licence shown first and every file checked against a pinned SHA-256, the `read_text` tool (images, artifacts, files), `vision.images` (`picture`, `textFirst`, `textOnly`) with the proof that `textOnly` sends no pixel to any provider, Try it and the "read locally" label. Also built: O3 (`specs/ocr.md` section 11): the screen as a source of `read_text`, screen watch on text goals (OCR and a plain match, no vision model), `screen find` (boxes of a label for the click tool), and the full licence on a click. Also built: O4 (`specs/ocr.md` section 12): `read_text` reads a PDF page by page (`pages: "1-5,8"`, 10 by default, 50 at most, 40 MB), with the text layer when a page has one and OCRia when it has none, tables as Markdown, a cut that names the next pages, clear errors for a password and a damaged file, and PDF artifacts. Also built: a PDF attached to a message (`specs/ocr.md` section 12.8): up to 3 PDFs, the first 10 pages of each read into the message as fenced text before the turn, a card per document in the transcript; a scanned PDF is read only when OCRia is installed (no page renderer). Also built (A-ocr-docs, 2026-12-16): a docx or an odt is read in the daemon with limits against zip bombs and no external entity (`specs/ocr.md` section 12.9). Not built: the Slovenian second read per page of a PDF, a password argument, other document types (spreadsheets, presentations).
+  Built: O1 and O2 (v0.0.3, `specs/ocr.md` section 10): both engines (OCRia-nano-1 through `lit`, the default; Tesseract with `slv` data for Slovenian text), installed from a card on the Local models page with the licence shown first and every file checked against a pinned SHA-256, the `read_text` tool (images, artifacts, files), `vision.images` (`picture`, `textFirst`, `textOnly`) with the proof that `textOnly` sends no pixel to any provider, Try it and the "read locally" label. Also built: O3 (`specs/ocr.md` section 11): the screen as a source of `read_text`, screen watch on text goals (OCR and a plain match, no vision model), `screen find` (boxes of a label for the click tool), and the full licence on a click. Also built: O4 (`specs/ocr.md` section 12): `read_text` reads a PDF page by page (`pages: "1-5,8"`, 10 by default, 50 at most, 40 MB), with the text layer when a page has one and OCRia when it has none, tables as Markdown, a cut that names the next pages, clear errors for a password and a damaged file, and PDF artifacts. Also built: a PDF attached to a message (`specs/ocr.md` section 12.8): up to 3 PDFs, the first 10 pages of each read into the message as fenced text before the turn, a card per document in the transcript; a scanned PDF is read only when OCRia is installed (no page renderer). Also built (A-ocr-docs, 2026-12-16): a docx or an odt is read in the daemon with limits against zip bombs and no external entity (`specs/ocr.md` section 12.9). Also built (A-ocr-pw, 2026-12-16, `specs/ocr.md` section 12.10): a PDF with a password: the owner types it on a card in the window, at most 3 tries, it goes to KAgent's own helper `kagentd pdf-unlock` on standard input (never a command line or the environment) and appears in no answer, event, log or file; from voice, Telegram, a task or a subagent the model is told to have it opened in the window. Not verified: the card in a real conversation with a real password-protected document from the owner. Not built: the Slovenian second read per page of a PDF, a password for an attached PDF or an office document, other document types (spreadsheets, presentations).
 - [x] OpenCode as a coding agent, in the same pattern as Claude Code, Codex and
   Antigravity: KAgent runs the owner's installed `opencode` command without a terminal,
   reads its progress, and uses it as a worker of a workflow. Its free models are
@@ -362,8 +362,21 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   projects; fail closed; the live voice model and outside agents decide without a scope.
   Also, 2026-12-05: a workflow run's status, its `workflow_stop` and `workflow_answer`, the
   scorecard and the questions, notices and report sent to the conversation that started the run
-  (`workflow_run` from another project's conversation is refused). Not built: the time tool's names,
-  `list_changes` summaries (low); the screen and `ui snapshot`; the file tools and the shell on KAgent's data.
+  (`workflow_run` from another project's conversation is refused).
+  Built (A-hr8low, A-h8high, 2026-12-16, `routes.md` section 12.12): every tool has a door
+  (`kagent_core::doors`, a test fails for a new tool without one); in a ruled conversation a call
+  that sends outside (web search and fetch, the browser, MCP, messages, calendar, places, tasks
+  with a link) or gives the screen asks the owner on a card for once only, whatever the mode and
+  the stored rules, and is refused with one sentence naming the rule and never the content; a tool
+  with no decision does not run there; the file tools do not read KAgent's data of a ruled project
+  into a turn its rule does not allow; media tools, the live voice model and the speech providers
+  follow the conversation's rule before anything is sent; Telegram gets no card, answer, session,
+  ticket or run of a ruled project, only "it waits in the window"; the `time` tool and
+  `list_changes` give a turn the rule does not allow neither names nor summaries, only that
+  something is withheld (and `undo_change` refuses such a change). Not built (cannot be covered,
+  on the page): the shell, a terminal, typing and the clipboard; the screen in a conversation of no
+  project and screen watch. Not verified: a real Telegram chat; a real web search under a rule;
+  the live voice model refused on a real session.
 - [x] H9 Sandboxed commands: the engine's checks run with the worktree writable, the folders
   the owner granted readable, the rest of the home folder absent and the network off unless he
   ticks it for that command.
