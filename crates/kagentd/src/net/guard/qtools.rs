@@ -1,0 +1,71 @@
+//! `network_quarantine` and `network_release` (docs/specs/network-guard.md sections 11 and 21.6): the same functions as the owner's
+//! routes, asked by a model. Both always ask with a card (never rememberable), are refused when the switch is off before any request,
+//! and are not read back by voice yet (N7). The device is untrusted text: it appears in answers only cleaned.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
+
+use super::actions::{self, Who};
+use super::clean::{line, HOST};
+use super::{quarantine, BlockRequest};
+use crate::net::Net;
+
+pub struct QuarantineTool {
+    contract: ToolContract,
+    net: Arc<Net>,
+}
+
+pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
+    let q = ToolContract::read_only("network_quarantine", "Quarantine one device of the home network at the router for a limited time: the router drops its traffic to everything but itself. Always asks; undoable. Refused for this PC, the router, its gateway and DNS, public addresses, and while the owner has blocking switched off.", json!({"type":"object","required":["device"],"properties":{"device":{"type":"string","description":"IP, MAC or a host name that is exactly one device"},"minutes":{"type":"integer","description":"how long, default 60; at most the owner's maxDays"},"reason":{"type":"string","description":"short reason, stored on the router entry"}}})).mutating(SideEffect::Network, Risk::High);
+    let r = ToolContract::read_only("network_release", "Release a quarantined device: remove KAgent's quarantine entry for it (entries KAgent did not make are left). Always asks.", json!({"type":"object","required":["device"],"properties":{"device":{"type":"string","description":"IP, MAC or a host name that is exactly one device"}}})).mutating(SideEffect::Network, Risk::Medium);
+    vec![Arc::new(QuarantineTool { contract: q, net: net.clone() }) as Arc<dyn Tool>, Arc::new(QuarantineTool { contract: r, net })]
+}
+
+fn refused(why: &str) -> ToolOutput {
+    ToolOutput::not_done(&format!("refused: {}", line(why, 600)), "tell the owner why it was refused; do not try another device or duration to get around it")
+}
+
+#[async_trait]
+impl Tool for QuarantineTool {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+    fn assess(&self, input: &Value) -> CallAssessment {
+        let who = line(input.get("device").and_then(Value::as_str).unwrap_or(""), HOST);
+        let summary = format!("{} {who}", self.contract.name).trim().to_string();
+        let mut a = CallAssessment::from_contract(&self.contract, summary.clone(), summary);
+        a.always_ask = true; // containment is never remembered (network-guard.md S-01)
+        a
+    }
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        let net = &self.net;
+        let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let who = Who { by: "agent", session_id: ctx.session_id.clone(), call_id: ctx.call_id.clone() };
+        let device = text("device");
+        let out = if self.contract.name == "network_quarantine" {
+            let minutes = match input.get("minutes") {
+                None | Some(Value::Null) => None,
+                Some(m) => match m.as_i64() {
+                    Some(m) => Some(m),
+                    None => return Ok(refused("minutes must be a whole number")),
+                },
+            };
+            let req = BlockRequest { address: device.clone(), minutes, timeout: None, reason: text("reason"), alert_id: None };
+            quarantine::quarantine(net, &device, &req, &who).await
+        } else {
+            match quarantine::resolve(net, &device) {
+                Ok(ip) => actions::release(net, &ip.to_string(), false, &who).await,
+                Err(e) => Err(e),
+            }
+        };
+        Ok(match out {
+            Ok(d) if d.ok => ToolOutput::ok(d.text),
+            Ok(d) => ToolOutput::error(d.text),
+            Err(why) => refused(&why),
+        })
+    }
+}

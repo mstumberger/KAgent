@@ -10,6 +10,7 @@ pub mod detect;
 pub mod dnsnames;
 pub mod http;
 pub mod http_owner;
+pub mod qtools;
 pub mod limits;
 pub mod owner;
 pub mod procs;
