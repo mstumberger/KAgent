@@ -2,6 +2,7 @@
 // confirm sheet. Every name and address in these sentences is text: a host name is the attacker's data and is never markup.
 import { api } from "../../api";
 import { saveSettings } from "../../settings/useSettingPatch";
+import { guardWords } from "./guardWords";
 
 export type ListKey = "trusted" | "never_block" | "never_quarantine";
 
@@ -12,15 +13,20 @@ export type Act =
   | { kind: "trust"; value: string; alertId?: string; who?: string }
   | { kind: "listAdd"; list: ListKey; value: string; note: string }
   | { kind: "listRemove"; list: ListKey; value: string }
-  | { kind: "switch"; enabled: boolean };
+  | { kind: "switch"; enabled: boolean }
+  | { kind: "lockdown"; minutes: number }
+  | { kind: "dnsWatch"; device: string; name: string; minutes: number }
+  | { kind: "dnsSwitch"; enabled: boolean };
 
+/** A dry run's answer: the block and quarantine carry the target and the containment check, the lockdown and the DNS session the minutes. */
 export interface Plan {
   ok: true;
-  target: string;
-  timeout: string;
+  target?: string;
+  timeout?: string;
   until: number;
-  comment: string;
-  containment: boolean | null;
+  comment?: string;
+  containment?: boolean | null;
+  minutes?: number;
 }
 
 export interface Targets {
@@ -33,10 +39,10 @@ export interface Targets {
 export const LIST_NAMES: Record<ListKey, string> = { trusted: "Trusted", never_block: "Never block", never_quarantine: "Never quarantine" };
 
 export const hours = (m: number) => (m % 1440 === 0 ? `${m / 1440} day${m === 1440 ? "" : "s"}` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minutes`);
-const clock = (t: number) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+export const clock = (t: number) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 /** Does the act need the daemon's checks first (a dry run)? */
-export const needsPlan = (a: Act) => a.kind === "block" || a.kind === "quarantine";
+export const needsPlan = (a: Act) => a.kind === "block" || a.kind === "quarantine" || a.kind === "lockdown" || a.kind === "dnsWatch";
 
 export const send = {
   plan: (a: Act) =>
@@ -44,7 +50,11 @@ export const send = {
       ? api.post<Plan>("/api/netguard/blocks", { target: a.target, minutes: a.minutes, alertId: a.alertId, dryRun: true })
       : a.kind === "quarantine"
         ? api.post<Plan>("/api/netguard/quarantine", { device: a.device, minutes: a.minutes, alertId: a.alertId, dryRun: true })
-        : Promise.reject(new Error("no plan")),
+        : a.kind === "lockdown"
+          ? api.post<Plan>("/api/netguard/lockdown", { minutes: a.minutes, dryRun: true })
+          : a.kind === "dnsWatch"
+            ? api.post<Plan>("/api/netguard/dns/session", { device: a.device, minutes: a.minutes, dryRun: true })
+            : Promise.reject(new Error("no plan")),
   run: async (a: Act): Promise<string> => {
     switch (a.kind) {
       case "block": {
@@ -70,6 +80,17 @@ export const send = {
       case "switch":
         await saveSettings("netguard", { blocking: { enabled: a.enabled } });
         return a.enabled ? "Blocking is on." : "Blocking is off.";
+      case "lockdown": {
+        const r = await api.post<{ until: number }>("/api/netguard/lockdown", { minutes: a.minutes });
+        return `The house is off the internet until ${clock(r.until)}. The router ends it by itself; End now ends it sooner.`;
+      }
+      case "dnsWatch": {
+        const r = await api.post<{ until: number }>("/api/netguard/dns/session", { device: a.device, minutes: a.minutes });
+        return `Watching the DNS of ${a.name || a.device} until ${clock(r.until)}.`;
+      }
+      case "dnsSwitch":
+        await saveSettings("netguard", { dns: { enabled: a.enabled } });
+        return a.enabled ? "DNS sessions are allowed: pick a device and press Watch." : "DNS sessions are off.";
     }
   },
   undo: (id: string) => api.del<{ removed: number; text: string }>(`/api/netguard/blocks/${encodeURIComponent(id)}`),
@@ -93,6 +114,10 @@ export interface Words {
 /** The sheet's words. `plan` is the daemon's dry run, when the act has one. */
 export function words(a: Act, plan: Plan | null, caps?: { entries: number; perMinute: number; perHour: number }): Words {
   switch (a.kind) {
+    case "lockdown":
+    case "dnsWatch":
+    case "dnsSwitch":
+      return guardWords(a, plan);
     case "block": {
       const until = plan ? clock(plan.until) : `${hours(a.minutes)} from now`;
       return {
