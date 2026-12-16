@@ -106,8 +106,13 @@ fn who(dev: &str, inp: &Inputs) -> String {
     }
 }
 
-fn hit(rule: &'static str, key: String, severity: Severity, title: String, cause: &str, evidence: String, proposal: &str, cooldown_h: u64) -> Hit {
-    Hit { rule, key, severity, title, cause: cause.into(), evidence, proposal: proposal.into(), threshold: None, cooldown: Duration::from_secs(cooldown_h * 3600) }
+/// How long the same finding is not said again, in hours.
+fn cooldown_hours(rule: &str) -> u64 {
+    if rule == "guard-block-leak" { 1 } else { 6 }
+}
+
+fn hit(rule: &'static str, key: String, severity: Severity, title: String, cause: &str, evidence: String, proposal: &str) -> Hit {
+    Hit { rule, key, severity, title, cause: cause.into(), evidence, proposal: proposal.into(), threshold: None, cooldown: Duration::from_secs(cooldown_hours(rule) * 3600) }
 }
 
 const BUTTONS: &str = "Block 1 h or Quarantine 1 h are your choice in the Network view; KAgent never does either by itself. Find out what the device is first (network_device)";
@@ -133,19 +138,19 @@ pub fn flow_hits(agg: &Agg, uploads: &Uploads, bucket: i64, inp: &Inputs) -> Vec
         let shown = names.first().map(|n| format!(" ({})", clean::line(n, clean::DNS))).unwrap_or_default();
         if on(inp.cfg, "guard-block-leak") {
             if let Some((p, _)) = inp.blocks.iter().find(|(p, created)| p.contains(rip) && bucket >= *created) {
-                out.push(hit("guard-block-leak", format!("leak:{remote}"), Severity::Review, format!("{} still talks to {remote}{shown}, which KAgent blocked", who(dev, inp)), "traffic to an address with an active KAgent block was seen after the block was made", format!("{dev} -> {remote}:{port}, {bytes} B in 5 minutes; block {}", p.render()), "the router's drop rule for kagent-block may be missing, disabled, or the traffic is fast-tracked: check the setup lines (Network view, Status); this is an alert only", 1));
+                out.push(hit("guard-block-leak", format!("leak:{remote}"), Severity::Review, format!("{} still talks to {remote}{shown}, which KAgent blocked", who(dev, inp)), "traffic to an address with an active KAgent block was seen after the block was made", format!("{dev} -> {remote}:{port}, {bytes} B in 5 minutes; block {}", p.render()), "the router's drop rule for kagent-block may be missing, disabled, or the traffic is fast-tracked: check the setup lines (Network view, Status); this is an alert only"));
             }
         }
         if let Some((name, p)) = &pool {
             if on(inp.cfg, "guard-pool-dns") {
                 let name = clean::line(name, clean::DNS);
-                out.push(hit("guard-pool-dns", format!("pool:{dev}:{name}"), Severity::High, format!("{} is talking to a mining pool: {name}", who(dev, inp)), &format!("the address {remote} has a router DNS cache name under '{p}'"), format!("{dev} -> {remote}:{port} ({name}), {bytes} B in 5 minutes"), BUTTONS, 6));
+                out.push(hit("guard-pool-dns", format!("pool:{dev}:{name}"), Severity::High, format!("{} is talking to a mining pool: {name}", who(dev, inp)), &format!("the address {remote} has a router DNS cache name under '{p}'"), format!("{dev} -> {remote}:{port} ({name}), {bytes} B in 5 minutes"), BUTTONS));
             }
         }
         if *proto == 6 && inp.cfg.mining_ports.contains(&u32::from(*port)) && on(inp.cfg, "guard-mining-port") && ports_done.insert((dev.as_str(), remote.as_str())) {
             let sev = if pool.is_some() { Severity::High } else { Severity::Review };
             let by_name = pool.as_ref().map(|(n, _)| format!(" ({})", clean::line(n, clean::DNS))).unwrap_or_default();
-            out.push(hit("guard-mining-port", format!("mine:{dev}"), sev, format!("{} connected to {remote}:{port}{by_name}, a port miners use", who(dev, inp)), "a LAN device talks to a public address on a mining port", format!("{dev} -> {remote}:{port} tcp, {bytes} B in 5 minutes{shown}"), BUTTONS, 6));
+            out.push(hit("guard-mining-port", format!("mine:{dev}"), sev, format!("{} connected to {remote}:{port}{by_name}, a port miners use", who(dev, inp)), "a LAN device talks to a public address on a mining port", format!("{dev} -> {remote}:{port} tcp, {bytes} B in 5 minutes{shown}"), BUTTONS));
         }
     }
     if on(inp.cfg, "guard-upload-new-dest") {
@@ -166,7 +171,7 @@ pub fn flow_hits(agg: &Agg, uploads: &Uploads, bucket: i64, inp: &Inputs) -> Vec
             if bucket - (inp.dest_first_seen)(&dev, &net) >= DAY {
                 continue;
             }
-            out.push(hit("guard-upload-new-dest", format!("up:{dev}:{net}"), Severity::Review, format!("{} sent {} MiB to {net}, a destination new in the last 24 hours", who(&dev, inp), b / MIB), "a large upload to a network this device had not talked to before", format!("{dev} -> {net}: {} MiB in 5 minutes, more than the limit of {} MiB", b / MIB, inp.cfg.upload_mib), BUTTONS, 6));
+            out.push(hit("guard-upload-new-dest", format!("up:{dev}:{net}"), Severity::Review, format!("{} sent {} MiB to {net}, a destination new in the last 24 hours", who(&dev, inp), b / MIB), "a large upload to a network this device had not talked to before", format!("{dev} -> {net}: {} MiB in 5 minutes, more than the limit of {} MiB", b / MIB, inp.cfg.upload_mib), BUTTONS));
         }
     }
     out

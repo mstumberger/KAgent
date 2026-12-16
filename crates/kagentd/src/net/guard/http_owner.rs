@@ -29,10 +29,11 @@ fn refused(why: &str) -> Response {
     }
 }
 
-fn request(body: &Value) -> Result<BlockRequest, Response> {
+/// `Err` is the sentence of a 400.
+fn request(body: &Value) -> Result<BlockRequest, &'static str> {
     let minutes = match body.get("minutes") {
         None | Some(Value::Null) => None,
-        Some(m) => Some(m.as_i64().ok_or_else(|| fail(StatusCode::BAD_REQUEST, "bad_request", "minutes must be a whole number"))?),
+        Some(m) => Some(m.as_i64().ok_or("minutes must be a whole number")?),
     };
     let text = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     Ok(BlockRequest { address: text("target"), minutes, timeout: None, reason: text("reason"), alert_id: Some(text("alertId")).filter(|a| !a.is_empty()) })
@@ -48,7 +49,7 @@ async fn done(net: &Net, d: Done, list: &str) -> Response {
 async fn block(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
     let req = match request(&body) {
         Ok(r) => r,
-        Err(e) => return e,
+        Err(why) => return fail(StatusCode::BAD_REQUEST, "bad_request", why),
     };
     if body.get("dryRun").and_then(Value::as_bool) == Some(true) {
         return match owner::dry_block(&n, &req).await {
@@ -65,7 +66,7 @@ async fn block(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
 async fn quarantine_route(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
     let mut req = match request(&body) {
         Ok(r) => r,
-        Err(e) => return e,
+        Err(why) => return fail(StatusCode::BAD_REQUEST, "bad_request", why),
     };
     let device = body.get("device").and_then(Value::as_str).unwrap_or("").to_string();
     req.address = device.clone();
