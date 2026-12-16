@@ -526,6 +526,43 @@ the rule of pipeline voice (section 15.7), in `live/heard_last.rs`:
   first try), `scripts/live_return.py` (a go after the tail of an earlier reply is no answer to the outcome, which is told only by the
   audio of its own turn).
 
+### Amendment 2026-12-16, night: in Full mode a plain spoken yes is enough (the owner's decision)
+
+The owner's words of 2026-12-16: in Full access mode KAgent asks out loud, and confirming means yes, ok, sure, do it; never an explicit
+"I confirm". The review of his real sessions (plans, part 1) found the strong word demanded for every update, upgrade, install and reboot,
+two plain yeses refused outright, a root question made void by his own name or a misheard word six times, and a "confirm" heard while the
+question came again four times. So, in `full`, from the owner's own voice session (live and pipeline):
+
+- **Every question is asked out loud**, in one short sentence: the model's own calls (`confirm.rs`), root actions (update, upgrade, the
+  root shell, capture on this PC), destructive calls, the network guard, the cards of a project's rule (routes.md 12.12.2) and the cards of
+  another origin said in the session. Nothing waits for a click or for the screen; a click still answers every card.
+- **Any plain yes allows it**: the YES and YES_PHRASES lists of `approve.rs` (yes, yeah, yep, yup, ok, okay, sure, alright, fine, proceed,
+  go ahead, do it, go on, run it, send it, go for it, please do, of course; ja, da, lahko, seveda, izvedi, okej, v redu, kar daj, daj ga,
+  naredi) and the old strong words (confirm, approve, potrdi). A few words count only as the whole answer: "go", "right", "daj", "gremo",
+  "prav". No STRONG word, no action word. The sentence says "Say yes to go ahead, or no." for all of them.
+- **What cannot be read out** (a root shell command that is not sayable, a capture, a guard change that cannot be read back exactly, a
+  long summary) is said as a short true summary that KAgent makes from the parsed action, never the model (`confirm::spoken_summary`: for
+  the shell "a command with <program> as root, <n> words"; otherwise the first words of the summary KAgent made), with "the full text is
+  on the screen"; the card with the full text is up at the same time.
+- **What stays.** The words answer only the question heard last, never words said before it (`heard_last.rs`, section 15.7, the
+  `armed` rule of the network guard). A "not" or a "no" anywhere is a no. No answer is a no (a root question is good for 30 s, others
+  90 s; the approval timeout). A question is not a yes (a `?`, or an answer that starts with a question word: what, why, how, when,
+  where, which, who, should, can, could, would, will, is, are, kaj, zakaj, kako, kdaj, kje, ali). More than 8 words is a new request.
+  Only the owner's live voice in this session counts: not an agent, a web page, a file, Telegram text or the model's own audio (the
+  transcript of his microphone, the echo rule of pipeline voice). Telegram, tasks, workflows, subagents and outside agents still cannot
+  start a root action. Two root cards waiting: the screen.
+- **More forgiving where it asked again too often.** In `full` a word or two that is neither a yes nor a no (his name, "KAgent", a
+  misheard word) does not make a root question void and does not spend a root card; a second yes after a yes is not "other words". A
+  yes said before the question still answers nothing.
+- **Read at the answer.** The mode and the rule are read when the words arrive and again when the call runs: a yes heard in `full` does
+  not run the call once the mode is no longer `full` (the next call asks again with the rule of that mode), and the broker takes a
+  spoken yes on a root card or a rule's card only when the daemon says the mode is `full` at that moment (`PermissionBroker::resolve_spoken`).
+- **The other modes are unchanged**: in `ask` and `trusted` a root action is a card and a click, a destructive call takes the strong word
+  by voice, a rule's card a click, pipeline voice its own column (the table of the amendment above).
+- Tests: `approve.rs` (the Full words, a not, a question), `confirm_tests.rs` (a plain yes runs a root action in Full, a filler does not
+  void it, a switch out of Full), `card_voice.rs` (Full is plain in both engines), `permission/root.rs` (the matrix, `may_allow` with the
+  mode), `scripts/test-live.py` and `scripts/live_network.py` (a plain yes in Full), `scripts/test-pipeline.py`.
+
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
 Why: the live transcript turns background noise into short sentences in other languages
