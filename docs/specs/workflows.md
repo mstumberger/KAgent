@@ -1502,6 +1502,8 @@ checked when a run starts, each task's workers at the plan gate (a refused worke
 is refused while one is), "Continue with another model" checks its model, and the checks run again when each worker starts
 (`routes.md` 12.7). A coder worker is refused under a rule other than `any` unless the rule allows that profile explicitly: its tool
 talks to its own provider, which KAgent cannot filter. The report names the rule and the tasks it refused.
+Nothing of a run of a ruled project goes to Telegram (its live message, questions, decisions and end): it is followed in the window
+(`routes.md` 12.12.5).
 
 ## 22. One task tried by several workers (H10, v0.0.3)
 
