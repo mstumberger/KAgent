@@ -1,9 +1,10 @@
 # The factory flow: from a wish to finished work
 
-Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b and 5 are built**: a ticket
+Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b, 5 and 7 are built**: a ticket
 that is ready, checked by code (section 3), the interview in chat and in the Tickets view (section 8), the live model that hands work off instead of starting it (section 4), the desk: a plan by
 Claude Code on the ticket and the owner's go that starts the build (section 5), and the return: the owner hears what changed and talks on,
-with a spoken go (section 6), and the team that builds a ticket (part 4b: section 7). Everything else on this page is the line it belongs to and is NOT built; each part gets its
+with a spoken go (section 6), the team that builds a ticket (part 4b: section 7), and the session review: findings of KAgent's own
+sessions the owner decides (part 7: section 9). Everything else on this page is the line it belongs to and is NOT built; each part gets its
 own section here when it is built.
 
 ## 1. The line
@@ -32,7 +33,7 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 | 4b | The team: a roster on a definition, an assignee per task checked at the plan gate, a reviewer of another tool, the joined branch, and the desk's choice of a team build | **built** (section 7, `workflows.md` section 26) |
 | 5 | The outcome message and the return to voice, toast and "while you were away" | **built** (section 6) |
 | 6 | `scripts/gate.sh` and the engine running it | planned |
-| 7 | The session review as a job and its findings view | planned |
+| 7 | The session review as a job and its findings view | **built** (section 9) |
 | 8 | The self queue and its security bar | planned |
 | 9 | `WHATS-NEW` | planned |
 
@@ -884,8 +885,8 @@ A finding is:
 
 The page (9.8) shows each `proposed` finding with its evidence and three choices. Only the owner's token reaches them
 (`/api/review/*` is an owner route: an agent token is 403 at the door, `agent-integration.md`); the model's tools have no action that
-decides a finding (a `tickets` call with `accept`, `drop` or `join` is answered `not_done` "only the owner decides a finding, on the
-Tickets view's Review"), and nothing a transcript says reaches these routes.
+decides a finding (a `tickets` call with `accept`, `drop` or `join` is an unknown action, answered `not_done` with "only the owner decides
+a finding, on the Tickets view's Review"), and nothing a transcript says reaches these routes.
 
 - **Accept**: one ticket through the normal `create` of part 1: kind `self`, project `KAgent` (the registry's), state **`backlog`**, label
   `from-review` (and `self`, added by the store), the proposed title and done-when, a description of what happened with its evidence

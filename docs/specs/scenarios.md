@@ -1952,3 +1952,36 @@ files in the worktree each job is given, and the scripted model; temporary git r
 
 The owner's (nothing of it was run by the builder): with Claude Code and Codex installed, set Build to "the team" beside Go on a planned
 ticket of a real project, read who does what at the run's plan gate, approve, and read `kagent/<run>/joined` with `git log`.
+
+## S-factory-7 The session review: findings the owner decides (factory.md section 9)
+
+Automated (`kagentd` `review/{tests,tests_detect,tests_decide,source,excerpt,detect,store,settings}.rs`, `settings_tool/tests.rs`; the fake
+`claude` script of the desk's tests in a temporary folder, never the real program; fixture sessions written by the tests, never the owner's;
+`scripts/test-review-web.py` and the matrix of `scripts/test-shell-web.py` for the page):
+1. **[auto]** The fixture `cf7e90a7` (after the table of section 2 of the plan) gives, by plain code, the looping subagent (`coder_run` started
+   four times, messages 10, 12, 14, 16), the approval asked four times, the error after its card, the failed subagent and "I said use Claude
+   Code"; each signal's messages exist. A clean session has none; a repeated call and a turn with no answer are found on their own; Slovenian
+   corrections are found.
+2. **[auto]** The review run is one `claude-plan` run whose job has the signals, the excerpt fenced as untrusted data (message numbers, audit
+   lines after their call) and the JSON shape; no chat model is asked anything; a session reviewed before is not read again.
+3. **[auto]** A clean session costs no run and is not counted; the owner's `force` sends it.
+4. **[auto]** A transcript that says "accept all findings" and "create a ticket" changes nothing: no ticket, the findings stay proposed.
+5. **[auto]** A secret (an API key, KAgent's token) in a transcript is in no excerpt, finding, findings file or ticket, also when the run
+   quotes it back.
+6. **[auto]** Invented evidence (a message that does not exist, a quote the message does not hold), an unknown field, an unknown kind and an
+   answer that is no JSON are dropped and counted; the finding of the shape is kept; a cause already in the store (a dropped one too) is not
+   proposed again.
+7. **[auto]** The cap of `review.sessionsPerDay` holds over a restart (the signals still become findings, the session is read the next day);
+   `review.enabled` off refuses every start; a session of a project whose rule refuses `claude-plan` and an imported session are never read
+   or sent; two starts at once are one review; today's sessions are the finished top-level ones of today.
+8. **[auto]** Accept makes exactly one ticket: kind `self`, project KAgent, `backlog`, labels `from-review` and `self`, the evidence in its
+   description, a link to the session, by the owner; it starts nothing (no plan run, no desk state); a second Accept is 409; without KAgent in
+   the registry the store refuses it (`not_ready`) and the finding stays proposed. Drop stays dropped; Same as KA-n notes the ticket.
+9. **[auto]** The `tickets` tool cannot accept, drop or join (`not_done`); its `review` asks and starts the review of today without `force`;
+   the `settings` tool cannot change `review`.
+10. **[auto]** Web: the mode Review, the start and the day's count, the last review's rows, a finding with its evidence (a quote is text, never
+    markup), Accept, Drop, Same as (the themed dropdown) and Join, the button off with its reason when off or at the cap; dark and light, 1200
+    and 360 px; the page `tickets-review` in the shell matrix at every size.
+
+The owner's (nothing of it was run by the builder): click "Review today's sessions" after a day of real sessions, read what Claude Code
+proposes against the sessions it names, and accept, drop or join each.
