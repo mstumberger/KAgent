@@ -20,7 +20,18 @@ fn pinned_sample(project: &str, prompt: &str) -> kagent_core::workflow::Run {
         profiles: vec![PinnedProfile::of_subagent("implementer", Some(&profile))],
         models: models_of(&run.definition, &|_| "p::m".into()),
         rerun_of: None,
+        mac: String::new(),
     });
+    run
+}
+
+/// The pins signed with the key the rig's daemon made (`runs.secret` beside its workflows folder), as the daemon signs a run it starts.
+fn signed(mut run: kagent_core::workflow::Run, dir: &std::path::Path) -> kagent_core::workflow::Run {
+    let key = std::fs::read_to_string(dir.join("runs.secret")).unwrap();
+    let who = kagent_core::workflow::pins::Signed { id: &run.id, workflow: &run.workflow, project: &run.project, goal: &run.goal };
+    let mut pins = run.pins.clone().unwrap();
+    pins.sign(key.trim().as_bytes(), &who);
+    run.pins = Some(pins);
     run
 }
 
@@ -62,7 +73,7 @@ async fn the_button_is_off_with_the_reason_for_a_run_without_pins_and_for_what_i
     assert_eq!((v["ok"].as_bool(), v["pinned"].as_bool()), (Some(false), Some(false)));
     assert!(v["why"].as_str().unwrap().contains("before runs recorded their pins"), "{v}");
     // With pins but a project folder that does not exist: named.
-    let run = pinned_sample("/no/such/folder/anywhere", "x");
+    let run = signed(pinned_sample("/no/such/folder/anywhere", "x"), dir.path());
     let v = rerun_view(&engine, &run);
     assert_eq!(v["ok"], false);
     assert!(v["why"].as_str().unwrap().contains("/no/such/folder/anywhere") && v["why"].as_str().unwrap().contains("no longer exists"), "{v}");
@@ -71,6 +82,9 @@ async fn the_button_is_off_with_the_reason_for_a_run_without_pins_and_for_what_i
     std::fs::create_dir_all(&project).unwrap();
     let mut run = pinned_sample(&project.to_string_lossy(), "x");
     run.pins.as_mut().unwrap().profiles[0].subagent.as_mut().unwrap().prompt.push_str(" more");
-    let v = rerun_view(&engine, &run);
+    let v = rerun_view(&engine, &signed(run.clone(), dir.path()));
     assert!(v["why"].as_str().unwrap().contains("does not match its hash"), "{v}");
+    // The same, signed by nobody: the signature is what is named first.
+    let v = rerun_view(&engine, &run);
+    assert!(v["why"].as_str().unwrap().contains("not signed"), "{v}");
 }

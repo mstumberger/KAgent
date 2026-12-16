@@ -52,6 +52,38 @@ pub struct Pins {
     /// Set on a run that was started from the pins of another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rerun_of: Option<String>,
+    /// HMAC-SHA256 (hex) of everything above and of the run's id, workflow, project and goal, keyed with a secret of the daemon that
+    /// no tool can read (`<config>/runs.secret`, a credential file). A run file that was changed by hand does not match it, so a hash
+    /// that stands next to the content (which whoever changed the content can recompute) is not what the re-run trusts.
+    #[serde(default)]
+    pub mac: String,
+}
+
+/// What a signature covers beside the pins: the run they belong to.
+pub struct Signed<'a> {
+    pub id: &'a str,
+    pub workflow: &'a str,
+    pub project: &'a str,
+    pub goal: &'a str,
+}
+
+/// HMAC-SHA256 (RFC 2104) with the `sha2` the pins already use; hex.
+pub fn hmac_hex(key: &[u8], msg: &[u8]) -> String {
+    const BLOCK: usize = 64;
+    let mut k = [0u8; BLOCK];
+    if key.len() > BLOCK {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let pad = |x: u8| k.iter().map(|b| b ^ x).collect::<Vec<u8>>();
+    let mut inner = Sha256::new();
+    inner.update(pad(0x36));
+    inner.update(msg);
+    let mut outer = Sha256::new();
+    outer.update(pad(0x5c));
+    outer.update(inner.finalize());
+    outer.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub fn hash_of<T: Serialize>(value: &T) -> String {
@@ -121,6 +153,31 @@ impl PinnedProfile {
 }
 
 impl Pins {
+    fn signed_text(&self, run: &Signed) -> Vec<u8> {
+        let unsigned = Pins { mac: String::new(), ..self.clone() };
+        serde_json::to_vec(&(run.id, run.workflow, run.project, run.goal, unsigned)).unwrap_or_default()
+    }
+
+    /// Sign these pins for this run.
+    pub fn sign(&mut self, key: &[u8], run: &Signed) {
+        self.mac = hmac_hex(key, &self.signed_text(run));
+    }
+
+    /// Whether these pins are what the daemon wrote for this run: `Err` says why not.
+    pub fn verify(&self, key: Option<&[u8]>, run: &Signed) -> Result<(), String> {
+        let Some(key) = key else { return Err("this daemon has no key to check the run's record with".into()) };
+        if self.mac.is_empty() {
+            return Err("the run's record is not signed (it was made before records were signed, or its signature was removed)".into());
+        }
+        let want = hmac_hex(key, &self.signed_text(run));
+        let same = want.len() == self.mac.len() && want.bytes().zip(self.mac.bytes()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0;
+        if same {
+            Ok(())
+        } else {
+            Err("the run's record does not carry the daemon's signature: its file was changed since the daemon wrote it".into())
+        }
+    }
+
     pub fn profile(&self, kind: Kind, name: &str) -> Option<&PinnedProfile> {
         self.profiles.iter().find(|p| p.kind == kind && p.name == name)
     }

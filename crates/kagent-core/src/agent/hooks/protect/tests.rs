@@ -298,3 +298,31 @@ fn the_projects_registry_is_protected_and_unreadable_for_the_agent() {
     assert!(!is_protected("/tmp/project/projects.json"), "a file of that name elsewhere is nothing");
     assert!(!is_credential(&format!("{}/projects.json.bak", f.config)));
 }
+
+/// workflows.md section 28.5: the record of a run is the daemon's; a worker or a conversation that could change `run.json` could change what
+/// a re-run starts. The run's worktree is in the project, so everything a worker writes stays writable. The key that signs the records is a
+/// credential.
+#[test]
+fn the_records_of_the_runs_are_protected_and_their_key_is_a_credential() {
+    let f = files();
+    for name in ["run_ab12cd34/run.json", "run_ab12cd34/plan.md", "run_ab12cd34/messages/m1.txt", "run_new/run.json", "./run_ab12cd34/../run_ab12cd34/run.json"] {
+        let path = format!("{}/runs/{name}", f.data);
+        assert!(is_protected(&path), "{path}");
+        for cmd in [format!("echo '{{}}' > {path}"), format!("sed -i s/a/b/ {path}"), format!("rm {path}"), format!("cp /tmp/x {path}"), format!("mv /tmp/x {path}"), format!("tee {path}")] {
+            assert!(protected_command(&cmd, None), "{cmd}");
+        }
+    }
+    let dir = format!("{}/runs", f.data);
+    assert!(is_protected(&dir) && protected_command(&format!("rm -rf {dir}"), None) && protected_command(&format!("cp -r /tmp/x {dir}/run_x"), None));
+    assert!(protected_command(&format!("rm {dir}/*/run.json"), None), "a wildcard over the records");
+    assert!(protected_command(&format!("cd {dir}/run_ab12cd34 && echo x > run.json"), None), "after a cd");
+    // What is not the records: the project's own folders (the runs' worktrees live there), a folder of that name elsewhere, a sibling name.
+    for ok in ["/tmp/project/.kagent/worktrees/run_ab12cd34-T1/src/main.rs", "/tmp/project/runs/run_x/run.json", &format!("{}/runs-notes.txt", f.data)] {
+        assert!(!is_protected(ok), "{ok}");
+        assert!(!protected_command(&format!("echo x > {ok}"), None), "{ok}");
+    }
+    let secret = format!("{}/runs.secret", f.config);
+    assert!(is_credential(&secret), "{secret}");
+    assert!(credential_command(&format!("cat {secret}"), None));
+    assert!(!is_credential("/tmp/project/runs.secret"));
+}

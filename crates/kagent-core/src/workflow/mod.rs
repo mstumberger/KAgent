@@ -67,6 +67,7 @@ pub mod yaml;
 
 pub use compare::{CompareRequest, CompareState, Comparison, WorkerSpec};
 pub use definition::{Definition, Kind, Role};
+pub use store::RunStore;
 pub use model::{Run, RunState, Task, TaskState};
 pub use engine::{Clock, Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit};
 pub use git::relative as relative_files;

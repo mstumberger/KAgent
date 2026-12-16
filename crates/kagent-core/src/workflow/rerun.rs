@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::definition::{Definition, Kind};
 use super::engine::{Engine, EngineError, StartRequest};
 use super::model::Run;
-use super::pins::{hash_of, models_of, workers_of, PinnedProfile, Pins, PINS_VERSION};
+use super::pins::{hash_of, models_of, workers_of, PinnedProfile, Pins, Signed, PINS_VERSION};
 
 /// What a run that is started from pins takes from the old one.
 pub(super) struct Pinned {
@@ -17,6 +17,25 @@ pub(super) struct Pinned {
 }
 
 impl Engine {
+    /// The key that signs the pins of the runs (`<config>/runs.secret`, a secret no tool can read): without one the runs are not signed and
+    /// none can be re-run.
+    pub fn set_pin_key(&self, key: Vec<u8>) {
+        *self.pin_key.lock().unwrap() = Some(key);
+    }
+
+    pub(super) fn pin_key(&self) -> Option<Vec<u8>> {
+        self.pin_key.lock().unwrap().clone()
+    }
+
+    /// The pins, signed for the run they are written into.
+    pub(super) fn signed_pins(&self, mut pins: Pins, run: &Signed) -> Pins {
+        pins.mac = String::new();
+        if let Some(key) = self.pin_key() {
+            pins.sign(&key, run);
+        }
+        pins
+    }
+
     /// The pins of a definition as it is now: the profiles its workers resolve to, the models, the hashes.
     pub(super) fn make_pins(&self, def: &Definition) -> Pins {
         let mut profiles: Vec<PinnedProfile> = Vec::new();
@@ -47,6 +66,7 @@ impl Engine {
             profiles,
             models,
             rerun_of: None,
+            mac: String::new(),
         }
     }
 
@@ -55,6 +75,10 @@ impl Engine {
         let Some(pins) = &old.pins else {
             return Err(EngineError::Invalid(format!("run {} has no recorded pins (it was made before runs recorded them): it cannot be re-run with the same pins", old.id)));
         };
+        let key = self.pin_key();
+        if let Err(why) = pins.verify(key.as_deref(), &Signed { id: &old.id, workflow: &old.workflow, project: &old.project, goal: &old.goal }) {
+            return Err(EngineError::Invalid(format!("run {} cannot be re-run with the same pins: {why}", old.id)));
+        }
         if let Some(why) = pins.unusable(&old.definition) {
             return Err(EngineError::Invalid(format!("run {} cannot be re-run with the same pins: {why}", old.id)));
         }

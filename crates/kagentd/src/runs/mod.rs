@@ -7,6 +7,7 @@ pub mod comments;
 pub mod compare;
 pub mod defs;
 pub mod http;
+pub mod key;
 pub mod pins;
 pub mod schedule;
 pub mod scorecard;
@@ -125,6 +126,12 @@ impl Runs {
                 defs.into_iter().map(|(d, _)| d).find(|d| d.name == name).ok_or_else(|| format!("no workflow '{name}': call GET /api/workflows for the list"))
             }),
         );
+        // The pins of a run are signed with a key of the daemon that no tool can read (workflows.md section 28.5); without it no run is re-run.
+        match dir.parent().map(|c| key::load_or_create(&c.join("runs.secret"))) {
+            Some(Ok(k)) => engine.set_pin_key(k),
+            Some(Err(e)) => tracing::warn!("the key of the runs cannot be used, so no run can be re-run: {e}"),
+            None => {}
+        }
         engine.set_config(EngineConfig { max_runs: max_runs as usize, ..Default::default() });
         engine.set_config(EngineConfig { continue_after_limit, ..engine.config() });
         // The owner's approvals of check commands live in the config folder, never in a project (workflows.md section 16.3).
