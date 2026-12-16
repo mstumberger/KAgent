@@ -56,7 +56,7 @@ fn every_call_is_checked_and_hardened() {
         assert!(at(c) < at("diff"), "{c}");
     }
     assert!(at("--ignore-submodules=all") > at("diff") && at("--no-textconv") < at("HEAD"));
-    assert_eq!(&sub_flags("status")[..], ["--ignore-submodules=all"]);
+    assert_eq!(sub_flags("status"), ["--ignore-submodules=all"]);
     std::fs::write(dir.path().join(".git"), "gitdir: /nowhere\n").unwrap();
     assert!(argv(dir.path(), &[], "status", &[]).unwrap_err().contains("not the one KAgent made"));
     assert!(command(dir.path(), "status", &[]).is_err());
