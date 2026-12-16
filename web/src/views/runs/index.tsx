@@ -261,7 +261,7 @@ export default function Runs() {
               ))}
             </div>
             <div className="rn-panel" id="rn-panel" role="tabpanel" aria-labelledby={`rn-tab-${tab.key}`}>
-              {tab.kind === "overview" && <Overview run={run} onError={setError} onChanged={changed} />}
+              {tab.kind === "overview" && <Overview run={run} onError={setError} onChanged={changed} onOpen={open} />}
               {tab.kind === "plan" && <PlanTab run={run} onChanged={changed} onOpenWorker={openWorker} onOpenChanges={(t) => openTab({ key: `changes:${t}`, label: `Changes ${t}`, kind: "changes", task: t })} onError={setError} />}
               {tab.kind === "worker" && <SubagentPane key={tab.session} tab={sideTab(tab)} />}
               {tab.kind === "changes" && tab.task && <ChangesTab runId={run.id} task={tab.task} stamp={run.updatedAt} state={run.tasks.find((t) => t.id === tab.task)?.state} onChanged={changed} />}

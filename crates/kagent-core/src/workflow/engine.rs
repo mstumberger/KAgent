@@ -328,7 +328,7 @@ impl Engine {
 
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None).await
+        self.start_inner_on(req, None, None, None).await
     }
 
     /// Start the self build of a ticket (factory.md section 10.7): the definition must work in worktrees, and the first task's worktree
@@ -337,18 +337,19 @@ impl Engine {
         if !super::worktree::valid_self_branch(self_branch) {
             return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
         }
-        self.start_inner_on(req, None, Some(self_branch.to_string())).await
+        self.start_inner_on(req, None, Some(self_branch.to_string()), None).await
     }
 
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(super) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>) -> Result<Run, EngineError> {
-        self.start_inner_on(req, candidate, None).await
+        self.start_inner_on(req, candidate, None, None).await
     }
 
-    async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>, self_branch: Option<String>) -> Result<Run, EngineError> {
-        let mut def = match &candidate {
-            Some(c) => c.definition.clone(),
-            None => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
+    pub(super) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::rerun::Pinned>) -> Result<Run, EngineError> {
+        let mut def = match (&candidate, &pinned) {
+            (_, Some(p)) => p.definition.clone(),
+            (Some(c), _) => c.definition.clone(),
+            (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
         let team = def.has_team();
         for (role, model) in &req.models {
@@ -372,6 +373,11 @@ impl Engine {
         if self_branch.is_some() && !def.isolated() {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
         }
+        // What the run runs with, written now and used by its workers (workflows.md section 28); a re-run carries the old run's.
+        let pins = match pinned {
+            Some(p) => p.pins,
+            None => self.make_pins(&def),
+        };
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
@@ -433,6 +439,7 @@ impl Engine {
             compare: candidate.as_ref().map(|c| c.tag.clone()),
             joined: None,
             self_branch,
+            pins: Some(pins),
             created_at: now,
             updated_at: now,
         };

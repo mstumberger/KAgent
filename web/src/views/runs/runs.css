@@ -53,6 +53,13 @@
 .rn-panel:has(.pane-subagent) { height: calc(100% - 120px); min-height: 320px; display: flex; }
 .rn-panel .pane-subagent { flex: 1; min-width: 0; }
 
+.rn-pins { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 10px 0; min-width: 0; overflow-wrap: anywhere; }
+.rn-pins table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.rn-pins th, .rn-pins td { text-align: left; padding: 2px 8px 2px 0; vertical-align: top; overflow-wrap: anywhere; }
+.rn-pins th { white-space: nowrap; width: 1%; font-weight: 500; color: var(--dim); padding-right: 14px; }
+.rn-pins code { font-size: 12px; }
+.rn-pins-prompt { white-space: pre-wrap; background: var(--glass); border: 1px solid var(--rim); border-radius: 8px; padding: 8px; font-size: 12px; max-height: 200px; overflow: auto; margin: 4px 0 8px; }
+.rn-pins-why { color: var(--dim); margin: 6px 0 0; }
 .rn-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .rn-overview h3, .rn-plan h3, .rn-side h3 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
 .rn-side h3:first-child, .rn-side section:first-child h3 { margin-top: 0; }

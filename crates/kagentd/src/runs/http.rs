@@ -150,6 +150,8 @@ pub(super) fn run_json(run: &Run) -> Value {
         o.insert("budget".into(), kagent_core::workflow::budget_view::view(run));
         // What each task will get and whether its class picks it (workflows.md section 19.4): computed from the definition, so the page shows what runs.
         o.insert("hasClasses".into(), Value::Bool(run.definition.has_classes()));
+        // What it ran with, without the recorded prompts (section 28).
+        o.insert("pins".into(), super::pins::pins_json(run));
     }
     if let Some(tasks) = v.get_mut("tasks").and_then(Value::as_array_mut) {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {
@@ -169,6 +171,7 @@ pub(super) fn run_view(st: &AppState, run: &Run) -> Value {
     let mut v = run_json(run);
     if let Some(o) = v.as_object_mut() {
         o.insert("providerRule".into(), st.runs.engine.rule_view(run));
+        o.insert("rerun".into(), super::pins::rerun_view(&st.runs.engine, run));
         // The team at the gate: who can run now and what holds the approval (workflows.md section 26.3); null without a team.
         o.insert("teamView".into(), serde_json::to_value(st.runs.engine.team_view(run)).unwrap_or(Value::Null));
     }

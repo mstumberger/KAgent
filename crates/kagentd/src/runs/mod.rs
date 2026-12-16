@@ -7,11 +7,14 @@ pub mod comments;
 pub mod compare;
 pub mod defs;
 pub mod http;
+pub mod pins;
 pub mod schedule;
 pub mod scorecard;
 pub mod settings;
 pub mod tickets;
 
+#[cfg(test)]
+mod pins_tests;
 #[cfg(test)]
 mod budget_tests;
 #[cfg(test)]

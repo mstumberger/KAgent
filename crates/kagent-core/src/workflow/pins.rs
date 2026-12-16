@@ -1,0 +1,189 @@
+//! What a run ran with (workflows.md section 28): the hash of its definition and of its checks, the profiles of its workers (their prompt
+//! and model) and the model of each worker, written once when the run starts. "Re-run with the same pins" starts a new run from them.
+//! The recorded prompt of a profile that holds something that looks like a secret is NOT recorded (only its hash): a recording must not
+//! carry a secret to a place it was not in before, and a re-run that needs it is refused with that reason.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::definition::{Definition, Kind, WorkerRef};
+use crate::agent::children::{CoderProfile, Profile};
+
+pub const PINS_VERSION: u32 = 1;
+
+/// A worker and the model it was given (an empty model: the conversation's model, whatever it is then).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedModel {
+    /// `planner`, `implementer`, `implementer (hard)`, `reviewer`, or a member's name.
+    pub who: String,
+    pub model: String,
+}
+
+/// One profile a worker of the run can use, as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedProfile {
+    pub kind: Kind,
+    pub name: String,
+    /// Of the content below (or of what was not recorded).
+    pub hash: String,
+    /// Its model ref; empty: the conversation's.
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<Profile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coder: Option<CoderProfile>,
+    /// Why the content is not recorded (it holds a secret, or the profile was not found).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withheld: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pins {
+    pub version: u32,
+    /// The program that wrote the run: its own prompt texts for the workers' briefs are part of it.
+    pub engine: String,
+    pub definition_hash: String,
+    pub checks_hash: String,
+    pub profiles: Vec<PinnedProfile>,
+    pub models: Vec<PinnedModel>,
+    /// Set on a run that was started from the pins of another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun_of: Option<String>,
+}
+
+pub fn hash_of<T: Serialize>(value: &T) -> String {
+    let bytes = serde_json::to_vec(value).unwrap_or_default();
+    let mut out = String::with_capacity(64);
+    for b in Sha256::digest(bytes) {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+pub fn short(hash: &str) -> &str {
+    &hash[..hash.len().min(12)]
+}
+
+impl PinnedProfile {
+    pub fn of_subagent(name: &str, found: Option<&Profile>) -> Self {
+        match found {
+            None => Self { kind: Kind::Subagent, name: name.into(), hash: String::new(), model: String::new(), subagent: None, coder: None, withheld: Some("the profile was not found".into()) },
+            Some(p) => {
+                let secret = crate::secrets::find_secret(&p.prompt).or_else(|| crate::secrets::find_secret(&p.description));
+                Self {
+                    kind: Kind::Subagent,
+                    name: name.into(),
+                    hash: hash_of(p),
+                    model: p.model.clone(),
+                    subagent: secret.is_none().then(|| p.clone()),
+                    coder: None,
+                    withheld: secret.map(|what| format!("the prompt holds {what}: only its hash is recorded")),
+                }
+            }
+        }
+    }
+
+    pub fn of_coder(name: &str, found: Option<&CoderProfile>) -> Self {
+        match found {
+            None => Self { kind: Kind::Coder, name: name.into(), hash: String::new(), model: String::new(), subagent: None, coder: None, withheld: Some("the profile was not found".into()) },
+            Some(p) => Self { kind: Kind::Coder, name: name.into(), hash: hash_of(p), model: p.model.clone(), subagent: None, coder: Some(p.clone()), withheld: None },
+        }
+    }
+
+    /// The content hashes to what was recorded (a run file edited by hand does not pass).
+    pub fn intact(&self) -> bool {
+        match (&self.subagent, &self.coder) {
+            (Some(p), _) => hash_of(p) == self.hash,
+            (_, Some(p)) => hash_of(p) == self.hash,
+            _ => false,
+        }
+    }
+}
+
+impl Pins {
+    pub fn profile(&self, kind: Kind, name: &str) -> Option<&PinnedProfile> {
+        self.profiles.iter().find(|p| p.kind == kind && p.name == name)
+    }
+
+    /// The recorded subagent profile of `name`, when its content was recorded.
+    pub fn subagent(&self, name: &str) -> Option<Profile> {
+        self.profile(Kind::Subagent, name).and_then(|p| p.subagent.clone())
+    }
+
+    pub fn coder(&self, name: &str) -> Option<CoderProfile> {
+        self.profile(Kind::Coder, name).and_then(|p| p.coder.clone())
+    }
+
+    /// Every model ref the run named: the workers' and the profiles'.
+    pub fn model_refs(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self.models.iter().filter(|m| !m.model.trim().is_empty()).map(|m| (m.who.clone(), m.model.clone())).collect();
+        out.extend(self.profiles.iter().filter(|p| !p.model.trim().is_empty()).map(|p| (format!("the profile {}", p.name), p.model.clone())));
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// What stops a re-run before anything is looked up today: an edited definition or profile, a prompt that was not recorded.
+    pub fn unusable(&self, def: &Definition) -> Option<String> {
+        if self.version != PINS_VERSION {
+            return Some(format!("its pins are of version {}, this program reads {PINS_VERSION}", self.version));
+        }
+        if hash_of(def) != self.definition_hash {
+            return Some("the recorded definition does not match its hash (the run's file was changed)".into());
+        }
+        if hash_of(&def.checks) != self.checks_hash {
+            return Some("the recorded checks do not match their hash (the run's file was changed)".into());
+        }
+        for p in &self.profiles {
+            if let Some(why) = &p.withheld {
+                return Some(format!("the profile '{}': {why}", p.name));
+            }
+            if !p.intact() {
+                return Some(format!("the recorded profile '{}' does not match its hash (the run's file was changed)", p.name));
+            }
+        }
+        None
+    }
+}
+
+/// Every worker the definition can start: the steps', the hard one, the team's.
+pub fn workers_of(def: &Definition) -> Vec<WorkerRef> {
+    let mut out: Vec<WorkerRef> = Vec::new();
+    let mut add = |w: &WorkerRef| {
+        if !out.contains(w) {
+            out.push(w.clone());
+        }
+    };
+    for s in &def.steps {
+        s.worker.iter().for_each(&mut add);
+        s.hard.iter().for_each(|h| add(&h.worker));
+    }
+    def.team.iter().for_each(|m| add(&m.worker));
+    out
+}
+
+/// The workers and the model each was given, in the definition's order.
+pub fn models_of(def: &Definition, profile_model: &dyn Fn(&WorkerRef) -> String) -> Vec<PinnedModel> {
+    let mut out = Vec::new();
+    let mut push = |who: String, w: &WorkerRef, model: &Option<String>| {
+        out.push(PinnedModel { who, model: model.clone().filter(|m| !m.trim().is_empty()).unwrap_or_else(|| profile_model(w)) });
+    };
+    for s in &def.steps {
+        if let Some(w) = &s.worker {
+            push(s.role.word().to_string(), w, &s.model);
+        }
+        if let Some(h) = &s.hard {
+            push(format!("{} (hard)", s.role.word()), &h.worker, &h.model);
+        }
+    }
+    for m in &def.team {
+        push(m.name.clone(), &m.worker, &m.model);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

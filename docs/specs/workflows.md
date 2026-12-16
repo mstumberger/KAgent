@@ -2457,3 +2457,63 @@ run), the unit tests of the parsers, and `scripts/test-runs-web.py` (findings wi
 
 `pushed` and `merged_by_owner` are rungs no record reaches (OH-6 and OH-7 would add them). A coding agent's own test commands are not read
 (KAgent sees only its stream). The owner cannot decline a finding himself (he accepts the task or drops it).
+
+## 28. Pins: what a run ran with, and "Re-run with the same pins" (v0.0.3; the owner's plan `plans/opensoftwarefactory-practices.md` rows 9, 10, 11 and 14)
+
+A run says what it ran with, and the owner can start a new run from that record instead of from today's files. Code: `workflow/pins.rs` (the record), `workflow/rerun.rs`
+(making and checking it, the re-run), `runs/pins.rs` (the routes and the page's view), `web/src/views/runs/Pins.tsx`.
+
+### 28.1 The record
+
+Written once, when the run starts (`Run.pins`, next to `definition`, in `run.json`):
+
+| Field | What |
+|---|---|
+| `definitionHash`, `checksHash` | SHA-256 (hex) of the definition's JSON and of its `checks` JSON as the run has them (`run.definition` is the definition after the owner's per-run models were applied: that copy is the content, the run already held it) |
+| `profiles` | one row per worker profile the definition can start: the steps' workers, the hard worker, a team's members and, for a team, the review worker of each member (the built-in `reviewer`, or `<tool>-plan`). Each: `kind`, `name`, `hash`, `model`, and the content: the subagent `Profile` (name, description, model, tool groups, iterations, prompt, read-only) or the `CoderProfile` |
+| `models` | `{who, model}` per worker: the step's model, else the profile's; empty means "the conversation's model" |
+| `engine` | the version of the program that wrote the run. The briefs the engine writes to its workers (`prompts.rs`) are code of that version and are named by it, not copied |
+| `rerunOf` | the run this one was started from, else absent |
+
+**Secrets.** A recorded prompt is the owner's text. One that looks like a secret (`secrets::find_secret` over the prompt and the description) is **not recorded**: the row has its
+hash and `withheld: "the prompt holds <what>: only its hash is recorded"`, and the run file has none of it. A run's JSON for the page (`GET /api/runs/:id`, the list, the card that
+approves checks) carries the pins **without any recorded prompt** (`pins_json`: names, hashes, models, the size of each prompt in characters); the text is read only on the owner's
+click, `GET /api/runs/:id/pins`, through the daemon's redactor. No tool, agent route or message to a model carries it.
+
+**Workers use the record.** A worker of a run that has pins starts with the recorded profile (prompt, model, iterations, tool groups) and not with the file as it is today; a profile
+whose content was withheld is looked up today as before. A coder step uses the recorded coder profile, with the same rules as ever (no `skip_permissions`, no research profile, `plan` for a planner and a reviewer).
+(A run that was started before this section has no pins and keeps looking profiles up.)
+
+### 28.2 Re-run with the same pins
+
+`POST /api/runs/:id/rerun` (no body; **the owner's route**: under the API token like every route, not under `/api/agent/*`, no tool and no MCP tool, no schedule, no bot command). It starts a
+**new run** (new id, new session) with:
+
+- the old run's workflow **as recorded** (`run.definition`, not the file of that name today: a changed or deleted file does not matter), its goal and its project folder;
+- the old run's pins, with `rerunOf` set: its workers use the recorded profiles and models.
+
+It takes **nothing** the old run was allowed: not its approvals (the check commands are asked again for the project, as for any new run: the same `pending_checks` card, and an unattended start is
+refused), not its plan or tasks (the planner plans again, and the owner approves the new plan), not its ticket, conversation, schedule or comparison. The project's provider rule, the limit of active runs
+and every check of a start apply as to any new run.
+
+**What is checked first, and refuses with the first thing that is missing, named** (400, nothing is started, no substitute is tried):
+
+1. the old run has no pins: `run run_x has no recorded pins (it was made before runs recorded them): it cannot be re-run with the same pins`;
+2. the record does not match itself: a hash of the definition, of the checks or of a recorded profile that is not the hash of its content (the file was edited by hand), a version of pins this program does not read, a profile whose prompt was withheld;
+3. the project folder is not a folder any more: `the project folder <path> no longer exists`;
+4. a pinned profile no longer exists (a subagent profile or a coding agent profile): `the profile '<name>' no longer exists`;
+5. a pinned model cannot be used now (`Agent::model_usable`: the provider is gone or off): `the model <ref> (<who>) cannot be used now: <why>. Nothing is started with another model`.
+
+The run's JSON for the page has `rerun: {ok, pinned, why?}` with the same words, so the button is off with its reason before the owner clicks (a run without pins: `ok: false, pinned: false`, and the page offers no button, only the sentence).
+
+### 28.3 The page
+
+On the Overview tab, a **Pins** card: the short hash of the workflow and of the checks (the full hash in the title), the program version, the model of each worker, each profile with its short hash and
+the size of its prompt (or "not recorded: <why>"), "A re-run of <id> with its pins" on a re-run, **Re-run with the same pins** (off with the reason under it) and **Show the recorded prompts** (reads `GET /api/runs/:id/pins`).
+A run without pins shows only "This run was made before runs recorded what they ran with. It has no pins and cannot be run again with the same ones." and no button. After a re-run the page opens the new run.
+
+### 28.4 Not built, and not verified
+
+Not built: pins of the engine's own brief texts (only the program's version names them); pins of the skills a worker may read or of the project's rules at the time; a diff between the pins of two runs;
+a re-run that takes a new model on purpose (a new run with models is a new run). A recorded coder profile is checked for the tool's availability today, not recorded as installed. Tests: the core's `tests/workflow/pins.rs`
+(record, re-run with a profile edited and a model changed meanwhile, what is gone, a run without pins), `workflow/pins/tests.rs` (hash, secret, tamper), the daemon's `runs/pins_tests.rs` (no prompt in the run's JSON, the button's reasons), the agent walk (no agent route), `scripts/test-runs-web.py` (the card).
