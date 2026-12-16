@@ -12,6 +12,7 @@ pub mod kind;
 mod ops;
 pub mod outcome;
 pub mod resolve;
+pub mod signals;
 mod tool_add;
 mod tool_conv;
 pub mod related;
