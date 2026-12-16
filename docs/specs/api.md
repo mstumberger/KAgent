@@ -1085,6 +1085,8 @@ answered by a click; by voice only when `voiceOk`) and `voiceOk`.
 | GET `/api/netguard/dns?device=&minutes=` | | `{device, rows: [{ts, name, type, qtype}], session}`, cleaned (`network-guard.md` section 23.5) | N9 |
 | GET `/api/netguard/dns/session` | | `{enabled, running, device, until, secondsLeft, received, dropped, foreign, sessionMinutes, lastError}` | N9 |
 | POST, DELETE `/api/netguard/dns/session` | `{device, minutes, dryRun?}` | start a session of the router's sniffer for one device (1 to `dns.sessionMinutes` minutes), or Stop it | N9 |
+| GET `/api/netguard/capture` | | `{interfaces: [{name, default}], helper: {status, supports, note}, commands}`: what the capture card offers (`network-guard.md` section 24.6) | N10 |
+| POST `/api/netguard/capture` | `{iface, seconds, kind}` (1 to 30 s, `dns` or `conns`) | the helper's capture, read again and cleaned (section 24.3), or 400 `refused` (a bad field, an old helper with the reinstall lines) and 502 `helper` (no answer) | N10 |
 | POST `/api/netguard/remove-all` | | | N6 |
 | PUT `/api/netguard/lists/:kind` | `{values: [{value, note}]}` | `{ok, count}`; POST `{value, note}` adds one, DELETE `?value=` removes one; 409 `unblock_first` | N6 |
 | PUT `/api/netguard/devices/:mac/name` | `{name}` | the owner's name of a device | N6 |

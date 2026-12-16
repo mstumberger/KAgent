@@ -1,7 +1,8 @@
 # Spec: root helper `kagent-priv`
 
 The only program that runs as root. Security-critical: keep it small, synchronous,
-dependency-light (`serde`, `serde_json`, `regex`, `sha2`), no network, no shell.
+dependency-light (`serde`, `serde_json`, `regex`, `sha2`, and `libc` for the one packet socket of `net_capture` and its drop of
+root, section 9), no network, no shell.
 
 ## 1. Invocation
 
@@ -64,6 +65,7 @@ response.
 | `package_upgrade` | `securityOnly` (bool, default false), and `dryRun` | section 6 | the simulation (6.3), then the upgrade (6.2) | none (an upgrade is not undone by KAgent) | 180 s dry run, 1800 s upgrade |
 | `package_stop` | none | none | asks a running update or upgrade to stop (6.6) | none | 2 s |
 | `info` | none | none | nothing: answers `info` = `{api, version, ops, rootShell}` (6.7) | none | 1 s |
+| `net_capture` | `iface, seconds, kind` | section 9 | an `AF_PACKET` socket on that interface for `seconds`, metadata only (section 9) | none | ends itself at `seconds` (alarm at `seconds + 5`) |
 
 **write_file allowlist** (canonicalized, no symlinks in the final component):
 `/etc/sysctl.d/99-kagent.conf`, `/etc/modprobe.d/kagent-*.conf`,
@@ -271,7 +273,7 @@ cancelled.
 
 ### 6.7 `info`
 
-`{"op": "info"}` changes nothing and answers `ok` with `info: {"api": 2, "version":
+`{"op": "info"}` changes nothing and answers `ok` with `info: {"api": 3, "version":
 "<crate version>", "ops": [...], "rootShell": <whether /etc/kagent/allow-root-shell
 exists>}`. A helper older than this (API 1) answers `invalid_input` ("unknown variant
 `info`"): the daemon reports "the installed helper is older than this KAgent: reinstall
@@ -443,20 +445,48 @@ enforces it on the card (`ApprovalRequest.rootAction`, `voiceOk`):
   cannot confirm it (cards of root actions are answered only by the owner's click or, in
   `full`, his voice).
 
-## 9. Capture on this PC (`net_capture`, stage N10 of `network-guard.md`; not built)
+## 9. Capture on this PC (`net_capture`, stage N10 of `network-guard.md` section 24)
 
 The owner decided (D3, 2026-12-05) that KAgent may capture this PC's own traffic, through the helper only (the daemon never holds
 CAP_NET_RAW and never opens a packet socket).
 
 | op | Fields | Validation | Executes | Undo | Timeout |
 |---|---|---|---|---|---|
-| `net_capture` | `iface, seconds, kind` | `iface` `^[A-Za-z0-9_.-]{1,15}$` and present in `/sys/class/net`; `seconds` 1 to 30; `kind` `dns` or `conns`; no other field | an AF_PACKET socket opened by the helper on that interface, NOT promiscuous, read for `seconds`; each frame parsed in memory: `dns` keeps the question name (cleaned, at most 253 characters) and type of UDP port 53 packets, `conns` keeps the 5-tuple with byte and packet counts | none | seconds + 5 s |
+| `net_capture` | `iface, seconds, kind` | no other field (`deny_unknown_fields`); `iface` `^[A-Za-z0-9_.-]{1,15}$`, not `.` or `..`, and EXACTLY one of the names listed in `/sys/class/net` (a name compared with each entry, never a path opened from it); `seconds` a whole number 1 to 30 (a string, a fraction or a negative is refused by type); `kind` `dns` or `conns` | section 9.1 | none | the helper's own clock: it stops reading at `seconds`; `alarm(seconds + 5)` ends the process if anything hangs |
 
-- The answer holds at most 5000 records and never a byte of payload; nothing is written to a file; no external program is run (no
-  `tcpdump`, no `tshark`).
-- The parser treats every frame as hostile: bounds-checked, no allocation by a length read from the frame beyond the frame, tested with
-  random and truncated frames.
-- The daemon side is one read-only tool (group `network`); its result is fenced as untrusted network text.
-- Tests without root: validation and the refusal of every bad field, the parser on fixture frames (built from the RFC layouts, marked
-  "from documentation, not recorded"), and a grep test that the daemon has no packet socket.
-- The owner reinstalls the helper for it (section 6.8).
+`dryRun` validates and answers `ok` without opening anything. `info` lists `net_capture` and says `api: 3` (3 = API 2 plus this op; the
+daemon still needs only 2 for update and upgrade, and looks for the op's name in `ops`).
+
+### 9.1 What it does
+1. `alarm(seconds + 5)`.
+2. `socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, 0)`: protocol 0 receives nothing yet, so no frame of another interface is queued before
+   the bind. `bind` with `sll_protocol = ETH_P_ALL` and the interface's index: from then on only that interface. No
+   `PACKET_ADD_MEMBERSHIP`: never promiscuous. `SOCK_DGRAM` hands over the network-layer packet and its protocol, so no link header is read.
+3. Drop root at once (fail closed: any step failing closes the socket and answers `failed`): `PR_SET_NO_NEW_PRIVS`, `setgroups(0)`,
+   `setgid(65534)`, `setuid(65534)`, then a check that the uid and gid are 65534 and that `setuid(0)` fails. Reading an open packet socket
+   needs no privilege, and nothing after this needs root.
+4. Read frames into one fixed buffer of 2048 bytes (`MSG_TRUNC` gives the real length), waiting at most 200 ms at a time and never past
+   the end. A frame counts only when the kernel marks it `PACKET_HOST` or `PACKET_OUTGOING` (this PC's own); others are `skipped`.
+5. Each frame is parsed in memory (9.2) into a record of the kind asked for; the buffer is zeroed at the end. After 50 read errors the
+   capture ends early with the last error in `message`.
+6. The answer: `{"ok": true, "op": "net_capture", "capture": {kind, iface, seconds, frames, skipped, dropped, records: [...]}}` with the
+   records of `network-guard.md` section 24.3, at most 5000. Nothing is written to a file; no program is run.
+
+### 9.2 The parser (every byte is hostile)
+- IPv4 (RFC 791): version 4, header length at least 20 and inside the packet; fragments with an offset carry no ports (port 0); the length
+  counted is the header's total length. IPv6 (RFC 8200): version 6, the fixed 40-byte header, the next header taken as the protocol
+  (extension headers are not walked: ports 0); the length counted is 40 plus the payload length. TCP and UDP (RFC 793, 768): the two ports,
+  when the first 4 bytes are there. Anything else is ignored.
+- DNS (RFC 1035): UDP to port 53, QR 0 and opcode 0, at most 4 questions; names as `network-guard.md` section 23.7 (labels of at most 63
+  bytes, 255 on the wire, pointers only backwards, at most 16 jumps, label types 0x40 and 0x80 refused, `\DDD` for every byte but
+  letters, digits, `-` and `_`, lower case, cut at 253). The helper has its own copy of this small parser: sharing the daemon's would need
+  a crate both use, and the helper takes no code of the daemon.
+- No recursion, no allocation sized by a field of the frame, time linear in the frame; every read is bounds-checked; no `unwrap` on frame
+  data.
+
+### 9.3 Tests (no root: the socket is behind the `System` trait, frames are built in memory from the RFC layouts, "from documentation,
+not recorded")
+Every bad field, the exact interface check, the record limit, the end at `seconds` (frames all the time, and none), host and outgoing only,
+10,000 random frames and every truncation of valid ones without a panic, and a payload marker that never appears in the answer. The daemon
+side and the grep test that the daemon has no packet socket are in `network-guard.md` section 24.8. The owner reinstalls the helper
+(section 6.8); with an old helper the daemon says so (`network-guard.md` section 24.5).
