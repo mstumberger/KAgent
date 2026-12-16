@@ -9,6 +9,7 @@ pub mod compact;
 pub mod content_rule;
 pub mod context;
 pub mod footprint;
+pub mod gitsafe;
 pub mod health;
 pub mod idle;
 pub mod power;

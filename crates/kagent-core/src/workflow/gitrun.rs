@@ -6,7 +6,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// Every subcommand the engine may run. Nothing else is started.
@@ -65,42 +65,6 @@ pub fn refusal(sub: &str, args: &[&str]) -> Option<String> {
         ("update-ref", _) => Some("git update-ref is run only as `--no-deref refs/heads/kagent/<run>/joined <new id> <old id>`".into()),
         _ => None,
     }
-}
-
-/// Why KAgent runs no git in `dir`: its `.git` is a file (a linked worktree) whose git folder is not the one KAgent made, that is not
-/// `<common>/worktrees/<name>` whose `gitdir` names this `.git` back, or, for a folder under a project's `.kagent`, not under that
-/// project's own `.git`. A folder whose `.git` is a folder (a main checkout), or that has none, is not checked here.
-pub fn gitdir_problem(dir: &Path) -> Option<String> {
-    let dotgit = dir.join(".git");
-    let meta = std::fs::symlink_metadata(&dotgit).ok()?;
-    let bad = |why: &str| Some(format!("{}: its git folder is not the one KAgent made ({why}): KAgent runs no git in it", dir.display()));
-    if meta.file_type().is_symlink() {
-        return bad(".git is a symlink");
-    }
-    if meta.is_dir() {
-        return None;
-    }
-    let text = std::fs::read_to_string(&dotgit).unwrap_or_default();
-    let Some(named) = text.lines().next().and_then(|l| l.strip_prefix("gitdir: ")) else { return bad(".git does not name a git folder") };
-    let Ok(gitdir) = std::fs::canonicalize(dir.join(named.trim())) else { return bad("the git folder it names does not exist") };
-    let Ok(here) = std::fs::canonicalize(dir) else { return bad("the folder has no real path") };
-    if gitdir.starts_with(&here) {
-        return bad("the git folder lies inside the worktree");
-    }
-    let Some(common) = gitdir.parent().filter(|p| p.file_name().is_some_and(|n| n == "worktrees")).and_then(Path::parent) else { return bad("it is not under a repository's worktrees folder") };
-    let back = std::fs::read_to_string(gitdir.join("gitdir")).ok().and_then(|b| std::fs::canonicalize(b.trim()).ok());
-    if back != std::fs::canonicalize(&dotgit).ok() {
-        return bad("the git folder does not name this worktree back");
-    }
-    // A worktree KAgent made lives in `<project>/.kagent/worktrees/`: its git folder is that project's own.
-    let parts: Vec<_> = here.components().collect();
-    if let Some(i) = parts.iter().position(|c| c.as_os_str() == ".kagent") {
-        let project: PathBuf = parts[..i].iter().collect();
-        if std::fs::canonicalize(project.join(".git")).ok().as_deref() != Some(common) {
-            return bad("it is not the git folder of the project that holds the worktree");
-        }
-    }
-    None
 }
 
 /// A full commit id: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters. A name, `HEAD` or an abbreviation is not one.
@@ -163,14 +127,15 @@ impl Git {
         self
     }
 
+    /// A test's fake git, or none: `git` from `PATH`.
     #[cfg(test)]
-    fn program(&self) -> std::ffi::OsString {
-        self.program.clone().map_or_else(|| "git".into(), |p| p.into_os_string())
+    fn program(&self) -> Option<&Path> {
+        self.program.as_deref()
     }
 
     #[cfg(not(test))]
-    fn program(&self) -> std::ffi::OsString {
-        "git".into()
+    fn program(&self) -> Option<&Path> {
+        None
     }
 
     /// A commit of this handle is made as `KAgent <kagent@localhost>` (the repository has no identity of its own).
@@ -189,39 +154,17 @@ impl Git {
         if let Some(why) = refusal(sub, args) {
             return Err(why);
         }
-        // Checked before each call: a worktree's git folder is the one KAgent made (workflows.md section 29.9).
-        if let Some(why) = gitdir_problem(&self.dir) {
-            return Err(why);
+        // The one hardened way (crate::gitsafe): the worktree's git folder checked before each call, hooks, fsmonitor, submodules,
+        // external diff and text conversion off, the variables that move git elsewhere removed (workflows.md section 29.9).
+        let mut pre: Vec<&str> = if self.identity { vec!["-c", "user.name=KAgent", "-c", "user.email=kagent@localhost"] } else { vec![] };
+        // A merge in memory runs no clean filter (renormalize off wins over the configuration) and fetches nothing (section 20.2).
+        if sub == "merge-tree" {
+            pre.extend(["-c", "merge.renormalize=false"]);
         }
-        crate::footprint::note_spawn("git");
-        let mut cmd = Command::new(self.program());
-        cmd.arg("-C")
-            .arg(&self.dir)
-            .args(["--no-pager", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "commit.gpgsign=false", "-c", "core.editor=true"])
-            // No submodule is entered, no external diff or text conversion runs (section 29.9).
-            .args(["-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false"])
-            .args(if self.identity { vec!["-c", "user.name=KAgent", "-c", "user.email=kagent@localhost"] } else { vec![] })
-            // A merge in memory runs no clean filter (renormalize off wins over the configuration) and fetches nothing (section 20.2).
-            .args(if sub == "merge-tree" { vec!["-c", "merge.renormalize=false"] } else { vec![] })
-            .arg(sub)
-            .args(if matches!(sub, "diff" | "log") { vec!["--no-ext-diff", "--no-textconv"] } else { vec![] })
-            .args(args)
-            .env_remove("GIT_EXTERNAL_DIFF")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        let mut cmd = crate::gitsafe::command_with(self.program(), &self.dir, &pre, sub, args)?;
+        cmd.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if sub == "merge-tree" {
             cmd.env("GIT_NO_LAZY_FETCH", "1");
-        }
-        // A variable of the environment that moves git to another repository or index.
-        for (k, _) in std::env::vars_os() {
-            let k = k.to_string_lossy().to_string();
-            if matches!(k.as_str(), "GIT_DIR" | "GIT_WORK_TREE" | "GIT_INDEX_FILE" | "GIT_COMMON_DIR" | "GIT_OBJECT_DIRECTORY" | "GIT_NAMESPACE" | "GIT_PREFIX") || k.starts_with("GIT_CONFIG") {
-                cmd.env_remove(k);
-            }
         }
         let mut child = cmd.spawn().map_err(|e| format!("git could not run: {e}"))?;
         let (mut so, mut se) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
@@ -403,11 +346,11 @@ mod tests {
 
     #[test]
     fn no_other_place_of_the_workflow_folder_starts_git() {
-        // The diff of the reviewer (git.rs) reads only; everything that writes goes through `Git::run`.
+        // Everything goes through `Git::run` or crate::gitsafe (the reviewer's diff); the workspace-wide list is gitsafe::STARTERS.
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workflow");
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".rs") || matches!(name.as_str(), "gitrun.rs" | "git.rs" | "worktree_tests.rs" | "conflict_tests.rs") {
+            if !name.ends_with(".rs") || matches!(name.as_str(), "worktree_tests.rs" | "conflict_tests.rs" | "gitdir_tests.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(entry.path()).unwrap();

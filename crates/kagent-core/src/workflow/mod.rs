@@ -56,6 +56,8 @@ mod worker;
 pub mod worktree;
 #[cfg(test)]
 mod worktree_tests;
+#[cfg(test)]
+mod gitdir_tests;
 pub mod pins;
 pub mod plan;
 pub mod roles;
