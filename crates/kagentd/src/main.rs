@@ -663,6 +663,8 @@ async fn run() -> anyhow::Result<()> {
         coders::Coders::new(settings_arc.clone(), paths.config.clone(), paths.data.clone(), redact)
     };
     coders.attach(&agent);
+    // Machine research (coders.md section 14): a research run gets a run token of the agent routes, dead with the run.
+    coders.attach_run_tokens(agent_api.clone());
     coders.recover().await;
     // Workflow runs (workflows.md): the engine over <data>/runs, the definitions of <config>/workflows.
     let project_check: kagent_core::tools::workflow::ProjectCheck = {

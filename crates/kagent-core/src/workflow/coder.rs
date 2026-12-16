@@ -19,6 +19,9 @@ impl Engine {
         if profile.skip_permissions {
             return Err(format!("the profile '{}' skips the tool's own permission checks: a workflow never runs one", profile.name));
         }
+        if profile.mode == CoderMode::Research {
+            return Err(format!("the profile '{}' researches this machine: a workflow never runs a research profile (it has no project)", profile.name));
+        }
         if matches!(role, Role::Planner | Role::Reviewer) && profile.mode != CoderMode::Plan {
             return Err(format!("the {} step names '{}': a {} cannot change anything, so it needs a `plan` profile", role.word(), profile.name, role.word()));
         }

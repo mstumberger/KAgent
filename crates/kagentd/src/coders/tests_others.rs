@@ -101,7 +101,7 @@ async fn a_version_whose_help_lacks_an_option_is_not_supported_and_is_never_star
 async fn the_built_in_profiles_of_every_tool_never_skip_a_tools_checks() {
     let r = rig().await;
     let profiles = r.coders.profiles();
-    assert_eq!(profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["claude-plan", "claude-edit", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"]);
+    assert_eq!(profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["claude-plan", "claude-edit", "claude-research", "agy-plan", "agy-edit", "opencode-plan", "opencode-edit", "codex-plan", "codex-edit"]);
     for p in &profiles {
         let adapter: Arc<dyn Adapter> = match p.tool {
             CoderTool::Claude => Arc::new(super::super::claude::Claude),
@@ -109,7 +109,7 @@ async fn the_built_in_profiles_of_every_tool_never_skip_a_tools_checks() {
             CoderTool::Opencode => Arc::new(super::super::opencode::OpenCode),
             CoderTool::Codex => Arc::new(super::super::codex::Codex),
         };
-        let launch = adapter.launch(&super::super::adapter::RunSpec { profile: p, model: None, run_id: "r", deny: &[] });
+        let launch = adapter.launch(&super::super::adapter::RunSpec { profile: p, model: None, run_id: "r", deny: &[], mcp_config: None });
         let all = launch.args.iter().chain(launch.env.iter().map(|(_, v)| v)).cloned().collect::<Vec<_>>().join(" ");
         for bad in ["dangerously", "bypass", "--mode auto", "\"bash\":\"allow\""] {
             assert!(!all.contains(bad), "{} passes {bad}: {all}", p.name);

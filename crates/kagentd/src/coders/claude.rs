@@ -31,6 +31,9 @@ impl Adapter for Claude {
     }
 
     fn launch(&self, spec: &RunSpec) -> Launch {
+        if spec.profile.mode == CoderMode::Research {
+            return research_launch(spec);
+        }
         let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--session-id"].iter().map(|s| s.to_string()).collect();
         args.push(spec.run_id.to_string());
         // `plan` and `edit` pass `--permission-prompts none`: what would prompt is denied, nobody can be asked (coders.md section 3).
@@ -54,6 +57,25 @@ impl Adapter for Claude {
     fn parse_line(&self, line: &str) -> Option<Vec<Event>> {
         parse_stream(line)
     }
+}
+
+/// A research run (coders.md section 14.2, the facts file's section 6): no built-in tool, no setting of the owner's, none of his MCP
+/// servers; only KAgent's server, of which only the four reading tools may run and the four writing ones are out of Claude's context.
+/// Plan mode is never used (it runs commands). No flag of an owner's profile is ever added. The token is in no argument.
+fn research_launch(spec: &RunSpec) -> Launch {
+    let mcp = spec.mcp_config.map(|p| p.display().to_string()).unwrap_or_default();
+    let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--session-id", spec.run_id, "--no-session-persistence", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config"].iter().map(|s| s.to_string()).collect();
+    args.push(mcp);
+    args.extend(["--permission-mode", "dontAsk", "--permission-prompts", "none", "--allowedTools"].map(String::from));
+    args.push(super::research::ALLOWED.join(","));
+    args.push("--disallowedTools".into());
+    args.push(super::research::DISALLOWED.join(","));
+    args.extend(["--settings".into(), settings_json(spec.deny)]);
+    if let Some(model) = spec.model() {
+        args.extend(["--model".into(), model.into()]);
+    }
+    // A call that takes longer than two minutes is waited for, never moved to a background task (facts file section 4).
+    Launch { args, env: vec![("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS".into(), "0".into())] }
 }
 
 /// `--settings`: KAgent's own folders are denied to the file tools of the coder (`permissions.deny`; an absolute path starts
@@ -102,6 +124,19 @@ pub fn parse_stream(line: &str) -> Option<Vec<Event>> {
             }
         }
         Some("result") => out.push(Event::Final(verdict(&v))),
+        // The SDK's rate limit event (from documentation, not recorded; the print-mode line is not documented): a rejected one is the limit.
+        Some("rate_limit_event") => {
+            let info = v.get("rate_limit_info").unwrap_or(&v);
+            let field = |a: &str, b: &str| info.get(a).or_else(|| info.get(b)).cloned().unwrap_or(Value::Null);
+            if field("status", "status").as_str() == Some("rejected") {
+                let kind = field("rate_limit_type", "rateLimitType").as_str().unwrap_or("usage").replace('_', " ");
+                let resets = field("resets_at", "resetsAt").as_i64().and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|t| t.with_timezone(&chrono::Local).format("%a %H:%M").to_string());
+                out.push(Event::Error(match resets {
+                    Some(at) => format!("You've hit your {kind} limit · resets {at}"),
+                    None => format!("You've hit your {kind} limit"),
+                }));
+            }
+        }
         _ => {}
     }
     if out.is_empty() {
@@ -163,7 +198,7 @@ mod tests {
     fn argv(mode: CoderMode, skip: bool, model: Option<&str>) -> Vec<String> {
         let p = profile(mode, skip);
         let deny = [PathBuf::from("/home/o/.config/kagent"), PathBuf::from("/home/o/.local/share/kagent")];
-        Claude.launch(&RunSpec { profile: &p, model, run_id: "11111111-2222-3333-4444-555555555555", deny: &deny }).args
+        Claude.launch(&RunSpec { profile: &p, model, run_id: "11111111-2222-3333-4444-555555555555", deny: &deny, mcp_config: None }).args
     }
 
     fn events(text: &str) -> Vec<Event> {
@@ -226,6 +261,34 @@ mod tests {
         assert!(sub("error_during_execution", true).error.unwrap().contains("failed while"));
         assert_eq!(parse_stream(r#"{"type":"stream_event","event":{}}"#), Some(vec![Event::Ignored]));
         assert_eq!(parse_stream("not json at all"), None);
+    }
+
+    #[test]
+    fn a_research_run_has_the_fixed_command_of_the_facts_file_and_no_token() {
+        let p = profile(CoderMode::Research, false);
+        let deny = [PathBuf::from("/home/o/.config/kagent"), PathBuf::from("/home/o/.local/share/kagent")];
+        let mcp = PathBuf::from("/run/user/1000/kagent/research/r1/mcp.json");
+        let l = Claude.launch(&RunSpec { profile: &p, model: Some("sonnet"), run_id: "r1", deny: &deny, mcp_config: Some(&mcp) });
+        let at = |flag: &str| l.args[l.args.iter().position(|a| a == flag).unwrap_or_else(|| panic!("{flag} in {:?}", l.args)) + 1].clone();
+        assert_eq!(&l.args[..10], ["-p", "--output-format", "stream-json", "--verbose", "--session-id", "r1", "--no-session-persistence", "--restricted", "--tools", ""]);
+        assert!(l.args.contains(&"--strict-mcp-config".to_string()));
+        assert_eq!((at("--mcp-config"), at("--permission-mode"), at("--permission-prompts"), at("--model")), (mcp.display().to_string(), "dontAsk".into(), "none".into(), "sonnet".into()));
+        assert_eq!(at("--allowedTools"), "mcp__kagent__kagent_status,mcp__kagent__kagent_diagnose,mcp__kagent__kagent_tools,mcp__kagent__kagent_call");
+        assert_eq!(at("--disallowedTools"), "mcp__kagent__kagent_propose,mcp__kagent__kagent_apply,mcp__kagent__kagent_undo,mcp__kagent__kagent_changes");
+        assert!(at("--settings").contains("Read(//home/o/.config/kagent/**)"));
+        for never in ["plan", "acceptEdits", "--bare", "--dangerously-skip-permissions", "bypassPermissions", "Bash"] {
+            assert!(!l.args.iter().any(|a| a == never || a.starts_with(&format!("{never}("))), "{never} in {:?}", l.args);
+        }
+        assert_eq!(l.env, vec![("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS".to_string(), "0".to_string())]);
+    }
+
+    #[test]
+    fn a_rejected_rate_limit_event_says_the_limit_and_its_reset() {
+        // From the Agent SDK's RateLimitEvent (documentation, not recorded): the print-mode line is not documented.
+        let ev = parse_stream(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resets_at":1765900000,"rate_limit_type":"five_hour"}}"#).unwrap();
+        let Event::Error(text) = &ev[0] else { panic!("{ev:?}") };
+        assert!(text.starts_with("You've hit your five hour limit · resets ") && usage_limit(text).is_some(), "{text}");
+        assert_eq!(parse_stream(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning"}}"#), Some(vec![Event::Ignored]), "a warning is not the limit");
     }
 
     #[test]
