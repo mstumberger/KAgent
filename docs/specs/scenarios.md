@@ -2027,3 +2027,38 @@ Automated (`kagentd` `review/{tests,tests_detect,tests_decide,source,excerpt,det
 
 The owner's (nothing of it was run by the builder): click "Review today's sessions" after a day of real sessions, read what Claude Code
 proposes against the sessions it names, and accept, drop or join each.
+
+## S-factory-8 The self queue: plans on the weekend, and the bar for KAgent changing KAgent (factory.md section 10)
+
+Automated (`kagentd` `self_queue/{tests,tests_bar,store,settings}.rs`, `tickets/desk/brief.rs`, kagent-core `workflow/worktree.rs`; an injected
+clock, the desk's fake `claude` script in a temporary folder (never the real program), the workflow engine and git repositories of temporary
+folders, never the owner's sessions, service or folders; `scripts/test-self-queue-web.py`, `scripts/test-tickets-web.py`,
+`scripts/test-shell-web.py` for the pages):
+1. **[auto]** A weekend (Saturday 08:00) with two accepted `self` tickets in the backlog: the week's review runs, the two are planned one at a
+   time by `claude-plan`, no edit run starts and no build run exists; ONE outcome "2 self-improvement plans are ready for your review: ..." (a
+   toast with no live session), no outcome per plan, no outcome note on a ticket.
+2. **[auto]** Once per weekend: a restart and a start on Sunday answer "this weekend ran already"; the runner claims a Saturday slot late on
+   Sunday and misses it on Monday; the next slot is the next Saturday.
+3. **[auto]** The desk's `plansPerDay`, `selfQueue.plansPerWeekend` and a known Claude Code limit (the reserve) stop the queue; each ticket held
+   says why on itself; the outcome says how many wait and why.
+4. **[auto]** Off means off: off by default; the job refuses, the built-in task is disabled and claims nothing at its slot, no weekend is
+   marked, nothing runs, nothing is said.
+5. **[auto]** "Work on your todo" (`plan_now`, the `tickets` tool's `plan_todo`) plans the ready self tickets at once, one at a time, with one
+   outcome; a second one while it runs is refused.
+6. **[auto]** A `security` ticket is planned on the weekend like the others and built by none of: the schedule (`Caller::Schedule`), voice, the
+   team (sent, the ticket's choice, the setting); the owner's click with Claude Code alone builds it.
+7. **[auto]** A build whose diff adds `crates/kagentd/src/agent_api/x.rs` although its plan named no safety file: the ticket is marked
+   `security` and the note says first "Security: this build changed the safety of the system (...) although its plan named none".
+8. **[auto]** After a build: the owner's branches, HEAD and status, his checkout's files, KAgent's config folder and a planted data file are
+   byte for byte unchanged; the build is on `self/<key>-<slug>` in the run's worktree; the note says the check found nothing.
+9. **[auto]** A coder that writes into the owner's checkout: the check says first "Security: the build changed your checkout or branches ...:
+   KAgent did not undo it", and nothing is undone.
+10. **[auto]** One self build at a time ("a self build is going on: run R builds KA-n") and `selfQueue.buildsPerDay` over a restart; a daemon
+    run from a worktree of the project refuses the self build; the daemon's checkout is found from its program and its unit; a slug is safe.
+11. **[auto]** Web: the card (off by default with the sentence about the subscription, the switch, the day as the themed dropdown, the hour and
+    the caps, a bad value keeps Save off, the next run, the last result, the builds of the day, what holds it), the per-ticket choice posted to
+    the ticket, a security ticket that says "Claude Code alone (security)" and sends single, the check after the build said first as an alert;
+    dark and light, 1200 and 360 px.
+
+The owner's (nothing of it was run by the builder): turn the self queue on for a weekend with a few accepted self tickets, read the one
+message and each plan, and build one with Go; read `self/<key>-<slug>` with `git log` before merging it yourself.

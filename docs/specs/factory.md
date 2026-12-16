@@ -976,8 +976,8 @@ such: the bar of 10.6 to 10.8 is code, not a sentence in a prompt.
 ### 10.1 The schedule: a built-in task, OFF until the owner turns it on
 
 - One **built-in task** of the tasks module (`automations.md`, the way of the weekly health check, `health.md` section 9.1; no second
-  scheduler): key `self-queue`, id `task_self_queue`, kind `self`, title "Self queue: the weekend plans", schedule `every week on
-  <day> at <at>` from `settings.selfQueue` (10.9). The settings are the truth; the switch of the Tasks page writes them back.
+  scheduler): key `self-queue`, id `task_self_queue`, kind `self`, title "Self queue: the weekend plans", schedule `every <day>
+  <at>` (weekly) from `settings.selfQueue` (10.9). The settings are the truth; the switch of the Tasks page writes them back.
 - **Default OFF**, because it spends the owner's Claude Code subscription while he is away: the session review and every plan are runs on
   his subscription. The card (10.10) and this section say so. Off means off: the task is disabled, a slot claims nothing, and the job itself
   refuses ("the self queue is off (selfQueue.enabled)") whoever starts it, "Run now" of the Tasks page included.
@@ -1065,7 +1065,7 @@ the ticket's or the setting) is refused 409 `a ticket marked security is built b
 5. **Never in the checkout the running daemon was built from**: the daemon finds that checkout from its own executable
    (`std::env::current_exe()`, up to the first folder that holds `.git`) and from its unit (`ExecStart=` and `WorkingDirectory=` of
    `startup::unit_path`, the same walk). The build's folders are the worktrees `<project>/.kagent/worktrees/<run>-t<N>`: refused when that
-   folder is such a checkout or holds the daemon's executable. A coder's environment has no `CARGO_TARGET_DIR` (`coders/env.rs` allow
+   folder is such a checkout, holds one (a daemon run from an older worktree of the project) or holds the daemon's executable. A coder's environment has no `CARGO_TARGET_DIR` (`coders/env.rs` allow
    list), so a build in the worktree writes its own `target/`, never the running binary.
 6. **The branch** is `self/<key>-<slug>` (the slug: the ticket's title in lower case ASCII letters and digits joined by `-`, at most 40
    characters, `work` when empty), made by the engine from the project's last commit (HEAD, `workflows.md` 13.6); a second task of the same
@@ -1109,7 +1109,7 @@ calls KAgent allows).
 
 `selfQueue` is in `PROTECTED_KEYS`: the `settings` tool cannot change it, the agent API has no route that writes settings.
 `GET /api/self-queue` (the owner's) answers `{enabled, day, at, plansPerWeekend, buildsPerDay, nextRun, lastWeekend, lastResult,
-buildsToday, building, held}`.
+buildsToday, building, held, running}`.
 
 ### 10.10 The page
 
@@ -1117,7 +1117,8 @@ buildsToday, building, held}`.
   on: on the weekend it spends your Claude Code subscription while you are away (the session review and one plan run per ticket). Nothing
   is built before you say so.", the day (the themed dropdown), the hour, the plans per weekend, the builds a day, the next run and the last
   result.
-- The ticket's Plan block: the per-ticket choice of 10.6 (the team is disabled for a `security` ticket, with why), and `afterBuild` first.
+- The ticket's Plan block: the per-ticket choice of 10.6 (a `security` ticket has no choice: it says "Claude Code alone (security)"), and
+  `afterBuild` first, as an alert when it found something.
 
 ### 10.11 Decisions
 
@@ -1137,7 +1138,7 @@ one outcome, not one per plan; a `security` ticket is not built by the schedule,
 diff touches a safety path its plan did not name is marked and said first; after a build the owner's branch, checkout, config and planted
 data files are byte for byte unchanged; a build that changes the owner's checkout is reported first; off means off; the caps of builds over a
 restart and one at a time; the daemon's checkout from an executable path and a unit. `scripts/test-tickets-web.py`: the per-ticket choice
-and `afterBuild`; `scripts/test-review-web.py`: the card; dark and light, 1200 and 360 px, on a fresh build.
+and `afterBuild`; `scripts/test-self-queue-web.py`: the card; dark and light, 1200 and 360 px, on a fresh build; `scripts/test-shell-web.py`.
 
 Files: `crates/kagentd/src/self_queue/`, `crates/kagentd/src/tickets/desk/` (go, `Trigger::Schedule`, `batch`, `build`),
 `crates/kagentd/src/tasks/` (kind `self`), `crates/kagent-core/src/workflow/` (`self_branch`), `web/src/settings/coders/SelfQueueCard.tsx`,

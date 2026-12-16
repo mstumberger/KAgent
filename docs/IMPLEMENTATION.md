@@ -5848,3 +5848,34 @@ Three items, one commit each (the first two with their spec first).
   173 to 209 frames each. Switch times grew: median 0.20 s and 0.20 s (was 0.08 to 0.15 s), max 0.28 s.
 - **Counts:** `kagent-core` + `kagentd` 3625 passed, 3 ignored, 0 failed (3575 before); `window/` 16; `test-launchers.sh` 25; `test-settings-layout-web.py` 129; `test-window-web.py` 51; `test-shell-web.py` 167.
 - **Not verified:** the owner's screen, the Plasma widget in a Plasma session, the installer on the real home, a real failing host (a stand-in), Wayland.
+
+### The factory flow, part 8: the self queue, plans on the weekend and the bar for KAgent changing KAgent (2026-12-16; `specs/factory.md` section 10, `config.md` section 33, `automations.md` section 9, `api.md` section 12, `tools.md` `tickets`, `workflows.md` 13.6)
+
+- `crates/kagentd/src/self_queue/`: a built-in task of the tasks module (`task_self_queue`, kind `self`, from `settings.selfQueue`, OFF by
+  default because it spends the owner's subscription while he is away). Its slot runs late while its weekend lasts (`tasks/store/claim.rs`
+  `same_weekend`), and `<data>/self/state.json` marks the weekend before any work, so a restart, a late start or a second slot runs it once.
+  The run (`plan.rs`): `Review::review_sessions` over the week, then the accepted `self` tickets (ready, backlog or todo, not planned or a
+  failed plan) planned one at a time through the desk (`Trigger::Schedule`: not held by `desk.autoPlan`, held by its cap), at most
+  `plansPerWeekend`, each held one getting the reason on itself; the reserve is a known Claude Code limit (kept over restarts until its reset)
+  or a parked run. ONE outcome (`Event::SelfPlans`, key `self-queue`): the desk's round carries `batch` and makes no outcome of its own.
+  "Work on your todo" is the `tickets` tool's `plan_todo` (asks; never builds).
+- The bar of a self build (`bar.rs`, asked by `Desk::go` for every `self` ticket; no bar, no build): one at a time, `buildsPerDay` over
+  restarts, every implementer step in a worktree, the worktrees' folder neither is nor holds the checkout the daemon was built from
+  (`current_exe` and the unit's `ExecStart=`/`WorkingDirectory=`, up to the folder with `.git`), the branch `self/<key>-<slug>` (the core's
+  `Engine::start_self_run`, `Run.selfBranch`, `worktree::valid_self_branch`), and the owner's snapshot (his branches, HEAD, status). A
+  `security` ticket is built by Claude Code alone on the click: `Caller::Schedule` and voice are refused, the team (sent, the ticket's choice,
+  the setting) is refused 409. The safety paths gained the desk's go, the self queue, the settings tool's keys and the git calls.
+- Checked twice (`after.rs`): when a self build ends, `git diff --name-only <base> <branch>` of each task against the safety paths and the
+  snapshot against the repository now; what is found marks the ticket `security` and its note says it first; nothing is undone.
+- The page: Settings -> Coding agents -> Self queue (`SelfQueueCard.tsx`), the per-ticket "who builds it" (`POST /api/tickets/:key/desk/build`)
+  and the check after the build first on the Plan block (`Desk.tsx`). The kill switch stops the self queue's run too.
+- Decisions: the reserve of a Claude Code run is a known limit, not a percentage (KAgent cannot read the share used); accepted means a ready
+  `self` ticket in backlog or todo with no plan (an owner-made one counts); "work on your todo" needs no schedule switch and gives one outcome;
+  a security ticket has no choice of builder on the page; a snapshot that differs is reported, never undone; a daemon run from any worktree of
+  the project refuses self builds of that project.
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast` 3658 passed, 0 failed (3642 before; 15 new in `self_queue/`, 1 in the
+  core's `workflow/worktree.rs`, and the safety list's test extended). `scripts/test-self-queue-web.py` 53/53 (new), `test-tickets-web.py`
+  201/201 (173 before), `test-shell-web.py` 167/167, `test-coders-web.py` 87/87, `test-review-web.py` 85/85, all on a fresh `web/dist`.
+- Not verified: the real `claude` planning and building KAgent (only the fake script ran); a real weekend with sleep and wake on the owner's
+  machine; Claude Code's real limit messages for the reserve; `plan_todo` said to a real live model; the model of a security build is the
+  profile's (not the "stronger model" of the plan's decision 3).
