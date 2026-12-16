@@ -47,10 +47,15 @@ STACK = [{"order": 1, "task": "T1", "title": "Task T1", "state": "done", "branch
           "engineChecks": {"run": 2, "passed": 1, "failed": 1, "commit": "0123456789abcdef", "lines": [{"name": "unit", "required": True, "outcome": "passed", "ran": "ran in a sandbox without network"}, {"name": "lint", "required": False, "outcome": "failed", "ran": "ran unsandboxed as the owner"}]}}]
 GATE_LINES = ["[gate] hygiene    ok           0s  3 added lines", "[gate] clippy     ok         162s  14 findings, 14 known", "[gate] PASSED; left out: format"]
 GATED = [{"round": 1, "report": "r", "verdict": "pass", "findings": [], "checks": [dict(result("gate", "passed", 0, head="[gate] hygiene    ok           0s  3 added lines\n"), lines=GATE_LINES)]}]
+# A build in the sandbox that failed writing a read-only toolchain folder (workflows.md section 23.9): the row says which grant helps.
+CARGO_RO = "error: failed to create directory `/home/me/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f`\n\nCaused by:\n  Read-only file system (os error 30)\n"
+NPM_RO = "npm error code EROFS\nnpm error syscall mkdir\nnpm error path /home/me/.npm/_cacache\nnpm error EROFS: read-only file system, mkdir '/home/me/.npm/_cacache'\n"
+READONLY = [{"round": 1, "report": "r", "verdict": "changes", "findings": [], "checks": [result("build", "failed", 101, tail=CARGO_RO, sandbox={"tool": "bubblewrap 0.11.1", "network": False, "grants": []}),
+            result("web", "failed", 1, tail=NPM_RO, sandbox={"tool": "bubblewrap 0.11.1", "network": False, "grants": []}), result("plain", "failed", 1, tail=CARGO_RO)]}]
 NOGATE = [{"round": 1, "report": "r", "verdict": "pass", "findings": [], "checks": [dict(result("gate", "no_gate", None), reason="the project has no scripts/gate.sh")]}]
 # What the workers' commands ran in (workflows.md section 29.8), and a command refused for a missing sandbox.
 WORKERS = {"mode": "sandboxed", "network": False, "coders": True, "legacy": False, "missing": "bubblewrap 0.11.1 did not pass the probe: bwrap: setting up uid map: Permission denied"}
-CHECKED = run("run_dddd2", "Checked by KAgent", "done", [task("T1", "done", ROUNDS), task("T2", "done", GATED), task("T3", "done", NOGATE)], stack=STACK, base={"branch": "master", "sha": "0123456789abcdef", "dirty": False},
+CHECKED = run("run_dddd2", "Checked by KAgent", "done", [task("T1", "done", ROUNDS), task("T2", "done", GATED), task("T3", "done", NOGATE), task("T4", "done", READONLY)], stack=STACK, base={"branch": "master", "sha": "0123456789abcdef", "dirty": False},
               workerSandbox=WORKERS, workerSandboxWords="Workers' commands: in a sandbox without network; coding agents: files-only sandbox")
 TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
 
@@ -116,6 +121,11 @@ async def engine_checks(env, results, theme, cfg):
     await page.js("document.querySelector('[data-task-checks=T3] summary').click()")
     results[f"{t}: and its row says so in words"] = (await page.js(TXT("[data-task-checks=T3] .rn-check-row"))).startswith("gate no gate (required, the project has no scripts/gate.sh")
     results[f"{t}: and how it did not run"] = await page.js(TXT("[data-task-checks=T3] .rn-check-ran")) == "did not run: the project has no gate"
+    await page.js("document.querySelector('[data-task-checks=T4] summary').click()")
+    hints = await page.js("[...document.querySelectorAll('[data-task-checks=T4] .rn-check-row')].map(r => r.dataset.check + '|' + (r.querySelector('.rn-check-grant-hint')?.dataset.tool ?? ''))")
+    results[f"{t}: a sandboxed build that failed on a read-only ~/.cargo or ~/.npm says which grant helps, an unsandboxed one does not"] = hints == ["build|cargo", "web|npm", "plain|"]
+    cargo_hint = await page.js(TXT("[data-task-checks=T4] [data-check=build] .rn-check-grant-hint"))
+    results[f"{t}: the cargo hint names the grants and the fetch outside"] = all(w in cargo_hint for w in ["~/.cargo", "~/.rustup", "cargo fetch", "Settings -> Workflows"])
     results[f"{t}: output from the project is never markup"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.rn-check-results img').length === 0")
     unnamed = await page.js("[...document.querySelectorAll('.rn-plan button, .rn-check-results summary')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
     results[f"{t}: every control of the checks has a name"] = unnamed == 0

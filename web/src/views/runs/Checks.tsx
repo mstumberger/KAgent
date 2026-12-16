@@ -94,6 +94,31 @@ export function ChecksCard({ run, onError, onChanged }: { run: Run; onError: (m:
   );
 }
 
+/** Which toolchain folder a sandboxed check failed to write (workflows.md section 23.9): it is only ever read in the sandbox. */
+export function readOnlyTool(r: CheckResult): "cargo" | "npm" | null {
+  if (!r.sandbox || r.outcome === "passed") return null;
+  const out = `${r.head}\n${r.tail}`;
+  if (!/read-only file system|EROFS/i.test(out)) return null;
+  if (/\/\.cargo\/|\/\.rustup\//.test(out)) return "cargo";
+  if (/\/\.npm\/|_cacache/.test(out)) return "npm";
+  return null;
+}
+
+const GRANT_HINT = {
+  cargo:
+    "It failed writing ~/.cargo, which the sandbox only lets it read. Add ~/.cargo and ~/.rustup to this project's folders on Settings -> Workflows -> Sandbox, and run cargo fetch once outside so the crates are there; a download inside still fails (or set CARGO_HOME to a folder in the worktree among the check's variables).",
+  npm: "It failed writing ~/.npm, which the sandbox only lets it read. Add ~/.npm to this project's folders on Settings -> Workflows -> Sandbox and install once outside (npm ci), or set npm_config_cache=/tmp/npm-cache among the check's variables.",
+};
+
+function grantHint(r: CheckResult) {
+  const tool = readOnlyTool(r);
+  return tool && (
+    <div className="hint rn-check-grant-hint" data-tool={tool}>
+      {GRANT_HINT[tool]}
+    </div>
+  );
+}
+
 function statusText(r: CheckResult): string {
   if (r.outcome === "failed" && r.exitCode !== null) return `exit status ${r.exitCode}`;
   if (r.outcome === "signalled" && r.signal !== null) return `signal ${r.signal}`;
@@ -134,6 +159,7 @@ export function CheckResults({ task }: { task: Task }) {
               {c.sandbox ? ` (${c.sandbox.tool})` : ""}
             </div>
             <code className="rn-check-argv-line">{argvText(c.argv)}</code>
+            {grantHint(c)}
             {c.scriptsChanged.length > 0 && <div className="rn-check-changed">The check script {c.scriptsChanged.join(", ")} changed in this task.</div>}
             {(c.lines ?? []).length > 0 && (
               <ul className="rn-check-lines" aria-label="The gate, one line per step">
