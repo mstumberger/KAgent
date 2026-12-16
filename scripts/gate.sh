@@ -142,8 +142,9 @@ step_suites() {
 }
 
 # ---- the leak sweep: what was there at the start (taken now) against what is there at the end
-# The names a browser or a runtime makes in /tmp on its own (the owner's own browser makes them too): never counted.
-SWEEP_NOISE='^(\.?com\.google\.Chrome\.|\.?org\.chromium\.|node-compile-cache$)'
+# The names a browser or a runtime makes in /tmp on its own (the owner's own browser makes them too), and the work folder of another gate
+# that runs at the same time: never counted.
+SWEEP_NOISE='^(\.?com\.google\.Chrome\.|\.?org\.chromium\.|node-compile-cache$|gate-run\.)'
 snap_tmp() { { ls -A /tmp; [ "$REAL_TMP" != /tmp ] && ls -A "$REAL_TMP"; } 2>/dev/null | grep -Ev "^$(basename "$WORK")\$|$SWEEP_NOISE" | LC_ALL=C sort -u; }
 snap_trees() { git worktree list --porcelain 2>/dev/null | grep '^worktree ' | LC_ALL=C sort; }
 snap_untracked() { git status --porcelain -uall 2>/dev/null | grep '^??' | cut -c4- | LC_ALL=C sort; }
