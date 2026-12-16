@@ -49,9 +49,10 @@ pub(super) struct Login {
 struct Heard {
     result: Result<kagent_providers::voice::Transcript, SpeechError>,
     stt_ms: u64,
-    /// When the utterance began: words heard while KAgent spoke may be its own echo (`gate::echo`), and words begun before a question's
-    /// audio began answer nothing (`asked.rs`).
+    /// When the utterance began and ended: words heard while KAgent spoke may be its own echo (`gate::echo`), and words begun before a
+    /// question's audio began answer nothing (`asked.rs`).
     began: Instant,
+    ended: Instant,
 }
 
 /// `Some(why)` while the screen is locked: an utterance heard then is dropped and costs no request (voice.md section 15.3).
@@ -160,7 +161,7 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                         last_voice = Instant::now();
                                         ctl.timing.lock().unwrap().utterance_ended(Instant::now());
                                         stt_busy += 1;
-                                        transcribe(st.clone(), samples, speech_began, heard_tx.clone());
+                                        transcribe(st.clone(), samples, (speech_began, Instant::now()), heard_tx.clone());
                                     }
                                 }
                             }
@@ -207,7 +208,7 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
                                 end_detail = "stopped by voice".into();
                                 break;
                             }
-                            handle(&st, &session, &text, Some(h.began), &gate, &cards, &calls, &ctl, &out);
+                            handle(&st, &session, &text, Some((h.began, h.ended)), &gate, &cards, &calls, &ctl, &out);
                         }
                     }
                 }
@@ -235,25 +236,26 @@ fn heard(st: &AppState, session: &str, text: &str, out: &mpsc::UnboundedSender<V
 }
 
 /// Speech to text of one utterance, off the loop: the answer comes back through `tx`.
-fn transcribe(st: Arc<AppState>, samples: Vec<i16>, began: Instant, tx: mpsc::UnboundedSender<Heard>) {
+fn transcribe(st: Arc<AppState>, samples: Vec<i16>, (began, ended): (Instant, Instant), tx: mpsc::UnboundedSender<Heard>) {
     let seconds = samples.len() as f64 / 16_000.0;
     tokio::spawn(async move {
         let started = Instant::now();
         let pcm: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
         let result = st.speech.transcribe(wav::from_pcm16(&pcm, 16_000), "audio/wav", None, Some(seconds)).await;
-        let _ = tx.send(Heard { result, stt_ms: started.elapsed().as_millis() as u64, began });
+        let _ = tx.send(Heard { result, stt_ms: started.elapsed().as_millis() as u64, began, ended });
     });
 }
 
-/// The words are the owner's: what they become (voice.md section 15.3). `began`: when the utterance of the microphone began (`None`
-/// for typed words).
+/// The words are the owner's: what they become (voice.md section 15.3). `heard`: when the utterance of the microphone began and ended
+/// (`None` for typed words).
 #[allow(clippy::too_many_arguments)]
-fn handle(st: &Arc<AppState>, session: &str, text: &str, began: Option<Instant>, gate: &Gate, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
+fn handle(st: &Arc<AppState>, session: &str, text: &str, heard: Option<(Instant, Instant)>, gate: &Gate, cards: &Arc<VoiceCards>, calls: &Arc<Calls>, ctl: &Arc<Ctl>, out: &mpsc::UnboundedSender<Value>) {
     // KAgent's own speech heard back by the microphone is never an answer and never a request.
-    if began.is_some_and(|b| gate::echo(text, b, &ctl.spoken())) {
+    if heard.is_some_and(|(began, ended)| gate::echo(text, began, ended, &ctl.spoken())) {
         let _ = out.send(json!({"type": "ignored", "text": text, "why": "echo"}));
         return;
     }
+    let began = heard.map(|(began, _)| began);
     // A stop phrase while a Brain turn runs stops that turn: it answers no card and no outcome.
     let stopping = pause::stopping(calls.open(), text);
     // "wait" stops the turn as "stop" does.

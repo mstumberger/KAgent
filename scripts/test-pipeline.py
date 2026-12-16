@@ -13,7 +13,8 @@ yes releases it; the same words twice are one turn; a stop phrase and the kill s
 starts no turn; the requests are counted as stt and tts; after a restart the outcomes of the owner's work are told (factory.md section 6):
 "while you were away" first, an outcome whose speech failed is given up with its toast and the next one follows, and "later" about the one
 told is answered by the subject, not the Brain. Words answer only the question heard last (voice.md section 15.7): an approve begun before
-a card's audio, or said to a newer question, does not answer the card; an outcome cut off before it was heard takes not his go.
+a card's audio, or said to a newer question, does not answer the card; an outcome cut off before it was heard takes not his go; an echo of
+two pieces is dropped.
 
 Usage: python3 scripts/test-pipeline.py   (builds kagentd first). The test daemon, the fake chat and the fake speech server each get a free
 port (never the owner's 7878) and the daemon a temporary KAGENT_HOME, so the owner's daemon may run meanwhile; only the started daemon is
@@ -29,8 +30,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DAEMON_PORT, CHAT_PORT, SPEECH_PORT = daemon_lib.free_port(), daemon_lib.free_port(), daemon_lib.free_port()
 FIXED = "Your CPU is at 42 degrees. Everything else looks fine."
 S = {"base": "", "token": "", "agent": "", "chat": [], "stt": [], "tts": [], "queue": [], "gate": threading.Event(), "tts_delay": 0.0}
-# The owner answers a question once it was said: words that begin while it plays may be its own echo (voice.md section 12, 2026-12-16).
-HEARD_IT = 1.0
+# The owner answers a question once it was said: words that begin while it plays, or within the grace of 1 s after it, may be its own
+# echo (voice.md sections 12 and 15.7).
+HEARD_IT = 1.5
 
 
 def frame(amp):
@@ -415,6 +417,14 @@ async def main():
         await page.say("stop")
         await asyncio.sleep(0.5)
         checks["after a no nothing was sent to the Brain, and a short command is never held"] = "Danke." not in chat_texts() and not any(t.startswith("I heard something") and "stop" in t for t in S["tts"])
+
+        # 6c. An echo of the end of one piece and the start of the next is KAgent's own voice (voice.md section 12): dropped as echo.
+        settle_state(); page.got.clear()
+        await page.say("how warm is the cpu")
+        await until(lambda: page.count("audio") >= 2, "both pieces of the answer sent", 15)
+        await page.say("42 degrees everything else")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "echo" for g in page.got), "the echo over two pieces dropped", 10)
+        checks["echo: words of the end of one piece and the start of the next are no request"] = "42 degrees everything else" not in chat_texts()
 
         # 7. The same words twice are one turn.
         settle_state(); page.got.clear()

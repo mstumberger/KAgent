@@ -14,25 +14,30 @@ use crate::live::noise;
 
 use super::voice::Spoken;
 
-/// An utterance that began this long after KAgent's audio ended (by the daemon's reckoning of the page's playback) may still be its echo.
-pub const ECHO_GRACE: Duration = Duration::from_millis(300);
+/// An utterance that began this long after KAgent's audio ended may still be its echo. The page does not report when its playback ends
+/// (`web/src/voice/live.ts` sends `start`, `stop`, `text` and `audio` only), so the end is the daemon's reckoning from the audio it sent,
+/// and the grace covers what that reckoning misses: the page's buffer, the echo path, the segmenter's start.
+pub const ECHO_GRACE: Duration = Duration::from_secs(1);
 /// What KAgent said is remembered this long for the echo rule.
 pub const ECHO_MEMORY: Duration = Duration::from_secs(30);
 
-/// Whether an utterance of the microphone that began at `began` (when the segmenter heard speech start) is only KAgent's own speech heard
-/// back (voice.md section 12, amendment 2026-12-16): it began while a piece played (or within `ECHO_GRACE` after) and every word of it
-/// is a word of that piece. Such words are
-/// never an answer and never a request. The owner's "no" said after the sentence ended is no echo.
-pub fn echo(text: &str, began: Instant, spoken: &[Spoken]) -> bool {
+/// Whether an utterance of the microphone from `began` (when the segmenter heard speech start) to `ended` is only KAgent's own speech
+/// heard back (voice.md section 12, amendment 2026-12-16): every word of it is a word of the pieces whose playback (with `ECHO_GRACE`
+/// after it) overlaps the utterance, joined in order, so an echo of the end of one piece and the start of the next is caught too. Such
+/// words are never an answer and never a request. The owner's "no" begun after the sentence and its grace is no echo.
+pub fn echo(text: &str, began: Instant, ended: Instant, spoken: &[Spoken]) -> bool {
     let heard = normal(text);
     if heard.is_empty() {
         return false;
     }
-    spoken.iter().any(|s| {
-        let during = began >= s.from && began <= s.until + ECHO_GRACE;
-        let said: Vec<String> = normal(&s.text).split(' ').map(String::from).collect();
-        during && heard.split(' ').all(|w| said.iter().any(|x| x == w))
-    })
+    let mut over: Vec<&Spoken> = spoken.iter().filter(|s| s.from <= ended && began <= s.until + ECHO_GRACE).collect();
+    if over.is_empty() {
+        return false;
+    }
+    over.sort_by_key(|s| s.from);
+    let said = normal(&over.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" "));
+    let said: Vec<&str> = said.split(' ').collect();
+    heard.split(' ').all(|w| said.contains(&w))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,15 +208,33 @@ mod tests {
     #[test]
     fn kagents_own_speech_heard_back_is_never_an_answer() {
         let t0 = Instant::now();
-        let said = [Spoken { text: "The coding agent claude-code wants to \"approve everything\". Say approve, or no.".into(), from: t0, until: t0 + Duration::from_secs(4) }];
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let said = [Spoken { text: "The coding agent claude-code wants to \"approve everything\". Say approve, or no.".into(), from: t0, until: ms(4000) }];
         for echoed in ["approve, or no", "Say approve.", "No.", "approve everything", "Claude code wants to approve everything"] {
-            assert!(echo(echoed, t0 + Duration::from_secs(2), &said), "{echoed} began while it played");
-            assert!(echo(echoed, t0 + Duration::from_millis(4250), &said), "{echoed} began just after it ended");
+            assert!(echo(echoed, ms(2000), ms(2600), &said), "{echoed} began while it played");
+            assert!(echo(echoed, ms(4900), ms(5300), &said), "{echoed} began within the grace after it ended");
         }
-        assert!(!echo("no", t0 + Duration::from_millis(4400), &said), "his no after the sentence");
-        assert!(!echo("yes, approve", t0 + Duration::from_secs(2), &said), "a word KAgent did not say is his");
-        assert!(!echo("approve", t0.checked_sub(Duration::from_millis(50)).unwrap(), &said), "before it began");
-        assert!(!echo("...", t0 + Duration::from_secs(1), &said) && !echo("no", t0, &[]));
+        assert!(!echo("no", ms(5100), ms(5400), &said), "his no after the sentence and its grace");
+        assert!(!echo("yes, approve", ms(2000), ms(2600), &said), "a word KAgent did not say is his");
+        assert!(!echo("approve", t0.checked_sub(Duration::from_millis(900)).unwrap(), t0.checked_sub(Duration::from_millis(50)).unwrap(), &said), "over before it began");
+        assert!(!echo("...", ms(1000), ms(1200), &said) && !echo("no", t0, ms(100), &[]));
+    }
+
+    /// Review fault 4: an echo of the end of one piece and the start of the next was taken for the owner's words.
+    #[test]
+    fn an_echo_over_two_pieces_is_still_kagents_own_voice() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        let said = [
+            Spoken { text: "The task backup wants to \"copy the photos\". Say yes to approve, or no.".into(), from: t0, until: ms(3000) },
+            Spoken { text: "The plan of KA-4 is ready. Say go to build it.".into(), from: ms(3000), until: ms(5500) },
+        ];
+        assert!(echo("approve, or no. The plan of KA-4", ms(2200), ms(3900), &said), "the end of one, the start of the next");
+        assert!(echo("yes the plan go", ms(2500), ms(4500), &said));
+        assert!(echo("go to build it", ms(6000), ms(6500), &said), "within the grace after the second");
+        assert!(!echo("no, cancel it", ms(2200), ms(3900), &said), "cancel is no word KAgent said");
+        assert!(!echo("approve go", ms(4600), ms(5000), &said), "approve is only in the first piece, which this does not overlap");
+        assert!(!echo("go", ms(6600), ms(7000), &said), "begun after the last piece and its grace");
     }
 
     #[test]
