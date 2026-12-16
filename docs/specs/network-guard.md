@@ -811,31 +811,35 @@ running; a router reboot ends it too (a dynamic entry is not saved, facts B.2). 
 1. Kill switch (S-07): off refuses before any request.
 2. HTTPS and a pinned certificate (S-19).
 3. Minutes: a whole number from 5 to 60; absent is 10. Anything else (0, 4, 61, text, a fraction) is refused, never replaced.
-4. Caps (S-06): the entry counts as one active entry and one creation, as a block.
-5. The owner's rule: `/ip/firewall/raw`, `/ip/firewall/filter` and `/ipv6/firewall/filter` are read (`contain::read`; an IPv6 menu that
+4. The owner's rule: `/ip/firewall/raw`, `/ip/firewall/filter` and `/ipv6/firewall/filter` are read (`contain::read`; an IPv6 menu that
    cannot be read counts as no IPv6 rule). A failed read refuses: "the router does not
    answer, so a lockdown cannot be made or checked; nothing was sent". No enabled `kagent:lockdown` rule refuses: a lockdown would cut
    nothing (unlike a block, where a missing rule only warns, section 21.3: here the owner relies on the cut in an emergency).
-6. Already on: the router's `kagent-lockdown` lists (IPv4 and IPv6) are read; any entry refuses ("a lockdown is already on, 7m left;
+5. Already on: the router's `kagent-lockdown` lists (IPv4 and IPv6) are read; any entry refuses ("a lockdown is already on, 7m left;
    End now first").
+6. Caps (S-06), after the rules are read and before the first write: each entry counts as one active entry and one creation, as a
+   block, and both entries (two with the IPv6 rule) must fit, so a start never stops halfway on a cap.
 7. The PUT through the write allowlist: `{list: "kagent-lockdown", address: "0.0.0.0/0", timeout: "<n>m", comment: "kagent: lockdown by
    the owner"}`. The allowlist takes, for `kagent-lockdown`, only the address `0.0.0.0/0` and a timeout from 5 minutes to 1 hour; it
    refuses `0.0.0.0/0` in every other list (S-04). Then, with the IPv6 rule, the PUT to `/ipv6/firewall/address-list` with the same
    fields and the address `::/0`: the allowlist takes in that menu only the list `kagent-lockdown`, only `::/0`, only a timeout from 5
    minutes to 1 hour and a comment, and DELETE by `.id`; nothing else. `::/0` is refused in the IPv4 menu.
 8. A PUT that fails or times out is looked up before anything is said or repeated (as section 5.1 step 9): the list is read again and an
-   entry with KAgent's comment is recorded as the lockdown; a read that fails too says so and records nothing as done. The same for each
-   half, in its own menu.
-9. The registry row (list `kagent-lockdown`, `by` `click`), the journal (`network_lockdown`, undo step `end`) and the audit record
-   `containment` `{action: "lockdown", minutes, ok, blockId}`.
+   entry with KAgent's comment is recorded as the lockdown; a read that fails too says so and records nothing as done (a failed row).
+   The same for each half, in its own menu. Such an entry that the router applied after all is taken over by the reconcile (22.7).
+9. The registry row (list `kagent-lockdown`, `by` `click`), the journal (`network_lockdown`, undo step `end`, and `pairId`: the
+   other half's row) and the audit record `containment` `{action: "lockdown", minutes, ok, blockId}`.
 
 End now (`lockdown::end`): the registry's active lockdown rows (IPv4 and IPv6); each half's list is read in its own menu; exactly each
-row's `.id` is deleted and nothing else; an entry already gone ends the row as `gone`. The kill switch does not stop an end (it only lowers the risk).
+row's `.id` is deleted and nothing else; an entry already gone ends the row as `gone`. Both halves are always tried; when one could not be
+removed the answer says which half is STILL ON, and End now stays on the card. The kill switch does not stop an end (it only lowers the risk).
 Journal and audit `{action: "lockdown-end", removed, ok}`. An entry of `kagent-lockdown` the registry does not know is "not made by
-KAgent": shown on the card, never deleted by KAgent (S-11). `undo_change` of a lockdown record ends only that record's own registry row
-(below), and only from the owner's own window: the Changes route runs `undo_change` as session `ui` with a call id `ui_...`, and every
+KAgent": shown on the card, never deleted by KAgent (S-11). `undo_change` of a lockdown record ends that record's own registry row and the
+other half's (`pairId`), as End now does, or says which half is still on; never a newer lockdown's rows, and only from the owner's own window: the Changes route runs `undo_change` as session `ui` with a call id `ui_...`, and every
 other caller (a chat turn in any mode, Full and Trusted included, an always-allow rule, voice, a worker, an agent token's proposal) is
-refused with "only the owner ends a lockdown". The undo handler called without a caller refuses too.
+refused with "only the owner ends a lockdown". The undo handler called without a caller refuses too. A refusal touches nothing, so the
+record stays applied and the owner's own Undo still works on it (`UndoOutcome::Refused`); only an undo that ran and failed is saved as
+`UndoFailed`.
 
 ### 22.3 Who can start one (S-01, S-14, S-26)
 Only the owner, by the Lockdown card: `POST /api/netguard/lockdown` with the session token. There is no tool (so no agent, worker,
@@ -846,14 +850,18 @@ tool the daemon registers and asserts that none starts a lockdown, and that the 
 ### 22.4 Routes (owner's token only; relative to `/api`)
 | Route | Body | Answer |
 |---|---|---|
-| GET `/netguard/lockdown` | | `{active, secondsLeft, until, blockId, madeByKAgent, rule, routerOk, blockingEnabled, minutes: {min, max, default}, ipv6: {active, secondsLeft, until, blockId, madeByKAgent, rule}}` |
+| GET `/netguard/lockdown` | | `{active, cut, secondsLeft, until, blockId, madeByKAgent, rule, routerOk, blockingEnabled, minutes: {min, max, default}, ipv4: half, ipv6: half}`, half = `{active, rule, cut, secondsLeft, until, blockId, madeByKAgent}` |
 | POST `/netguard/lockdown` | `{minutes, dryRun?}` | `{ok, blockId, until, ipv6, text}`; `dryRun` runs every check and the reads and sends no write: `{ok, minutes, timeout, until, ipv6}` (`ipv6`: whether the IPv6 half will be cut) |
 | DELETE `/netguard/lockdown` | | `{ok, removed, text}`; 400 when no lockdown of KAgent's is on |
 
 `secondsLeft` comes from the router: the `timeout` field of the dynamic entry is its remaining time (a RouterOS duration such as `9m48s`,
 or `hh:mm:ss`; which one the REST API sends is not verified, both are read). So after a restart of KAgent the countdown goes on from the
 router's own time; both halves are read back. When the router does not answer, `routerOk` is false, `active` comes from the registry and `secondsLeft` is null ("not
-known now"). `rule` is true, false or null (not read). Errors as section 21.1: 400 `refused`, 502 `router`.
+known now"). `rule` is true, false or null (not read). Each half on its own: `active` is its entry, `rule` its own rule there and enabled,
+`cut` both (null when the rules could not be read). `cut` of the whole is `all`, `ipv4`, `ipv6` or `none` (null: not known), and the card
+builds its headline from it: "off the internet", "over IPv4 only", "over IPv6 only" or "not cut off", with the reason of the half that
+is not cut. `active` is true while either entry is on (End now stays offered); the top-level time and `blockId` are the IPv4 half's, the
+IPv6 half's when only it is on. Errors as section 21.1: 400 `refused`, 502 `router`.
 
 ### 22.5 The sheet (plain words)
 - What stops: every device in the house loses the internet, over IPv4 and IPv6 (without the IPv6 rule: over IPv4, and "IPv6 traffic is
@@ -872,7 +880,9 @@ answering) is said on the card and on the sheet (a dry run) before the owner con
 
 ### 22.7 Reconcile and rules
 `kagent-lockdown` is read with the other two lists at each poll (section 21.4), its IPv6 list too: an entry that ended ends its row
-(`expired`, `gone`). An `.id` is looked up in its own menu; an IPv6 menu that cannot be read judges no IPv6 row. The
+(`expired`, `gone`). An `.id` is looked up in its own menu; an IPv6 menu that cannot be read judges no IPv6 row. An entry of
+`kagent-lockdown` (either menu) that no row has ever named, with exactly a failed row's target and KAgent's own comment, while that row
+has not expired, is taken over by it (the row gets the `.id` and is active again), so End now removes it; nothing else is adopted. The
 leak rule (`guard-block-leak`) does not count the lockdown entry (it would match every address).
 
 ### 22.8 Tests (each fails before N8)
@@ -880,7 +890,10 @@ Start without the rule, with the router not answering, with the switch off, with
 write; a start sends exactly one PUT with `0.0.0.0/0` and a timeout; the allowlist refuses a lockdown entry with another address or a
 timeout over 1 h and `0.0.0.0/0` in `kagent-block`; a PUT that times out after it was applied is recorded once and a second start is
 refused; End now deletes exactly that `.id` (another entry of the list made by hand stays); a new `Net` on the same data folder (a restart)
-reads the remaining time from the router; journal and audit both ways; no tool starts a lockdown; agent and run tokens get 403.
+reads the remaining time from the router; journal and audit both ways; no tool starts a lockdown; agent and run tokens get 403. After the
+second review: the headline for every combination of the two entries and the two rules (on, disabled, missing); End now and the owner's
+Undo of either half end both or name the half still on; an IPv6 entry whose write and lookup failed is taken over and removed by End now,
+an entry made by hand never; the caps count both entries before the first write; a model's refused undo leaves the record applied.
 
 ## 23. DNS per device (N9, D5)
 
@@ -905,7 +918,10 @@ parser), `guard/dnsq.rs` (the table), `guard/dns_tool.rs` (`dns_queries`), `web/
 `filter-port` (`53`), `streaming-enabled` (`yes`), `streaming-server` (an IPv4 address of the LAN: this PC) and `filter-stream`
 (`yes`), or the owner's own settings written back at the end: some of the same five fields, each a switch `yes` or `no`, a filter of at
 most 16 IPv4 or IPv6 addresses or prefixes, ports by number, range or lowercase name, or a stream server that is an IPv4 address of the
-LAN, `0.0.0.0` or empty (with or without a port). A stream to an address outside the LAN is never written. `POST /tool/sniffer/start` and
+LAN, `0.0.0.0` or empty (with or without a port), and always `streaming-enabled=no`: a restore never turns a stream on. Each field has an
+exact form (an address as the router prints it, a prefix length and a port without a leading zero, a port 1 to 65535, a range low to
+high, a name starting with a letter), so a damaged marker writes nothing of itself: only `streaming-enabled=no` is sent then. A stream to
+an address outside the LAN is never written. `POST /tool/sniffer/start` and
 `POST /tool/sniffer/stop` with an empty body. Anything else is refused before any request. From the MikroTik manual (packet sniffer page): the port of the stream defaults to 37008;
 `filter-stream=yes` keeps the sniffer from capturing its own stream; `filter-port` takes numbers or names; a REST answer of `/tool/sniffer`
 is not verified (fields read: `running`, `streaming-enabled`, `streaming-server`, `filter-port`, `filter-ip-address`).
@@ -937,8 +953,8 @@ While it runs: a datagram whose source address is not the router's is dropped an
 ### 23.4 The end (always)
 At its time, on Stop, when KAgent stops (bounded to 5 s at exit), and at the next start:
 - `POST /tool/sniffer/stop`; when it fails, again up to 3 more times (1 and 2 s apart); then, only after a stop that worked (so a sniffer that may still run keeps KAgent's settings and is still
-  known as KAgent's at the next try), the owner's `saved` settings are set back
-  (an old marker without them: `set {streaming-enabled: "no"}`). The UDP socket is closed at once. The marker is removed only when the
+  known as KAgent's at the next try), the owner's `saved` settings are set back with the stream off (the sheet says so: a stream the
+  owner had on is switched on again by the owner) (an old or damaged marker: only `set {streaming-enabled: "no"}`). The UDP socket is closed at once. The marker is removed only when the
   stop and the write back both reached the router; until then the card shows "the sniffer may still be running" with Stop again, and
   Stop (`DELETE /netguard/dns/session`) and each poll try again instead of answering that no session runs.
 - A stop that failed every time raises `guard-sniffer-stuck` (high): "the router's sniffer may still run, so FastTrack stays off: stop it

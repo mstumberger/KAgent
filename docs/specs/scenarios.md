@@ -1837,7 +1837,7 @@ answers start with the untrusted-data line; `GET /api/netguard/connections?devic
 
 ### N8 Lockdown and N9 DNS per device (network-guard.md sections 22 and 23)
 
-Automatic (`cargo test -p kagentd net::guard::tests_lockdown net::guard::tests_lockdown6 net::guard::tests_undo net::guard::tests_dns
+Automatic (`cargo test -p kagentd net::guard::tests_lockdown net::guard::tests_lockdown6 net::guard::tests_halves net::guard::tests_undo net::guard::tests_dns
 net::guard::tests_dns2 net::guard::tests_parse net::guard::lockdown net::guard::sniff_router net::guard::dnsq`, a fake router on loopback and UDP datagrams sent from 127.0.0.1 and 127.0.0.2 only;
 `scripts/test-network-web.py` with `scripts/network_guard_web.py` against a mock, dark and light, 1200 and 360 px):
 - N8: a lockdown without the owner's `kagent:lockdown` rule, with the router not answering, with blocking off, or for 4 or 61 minutes is
@@ -1853,11 +1853,19 @@ net::guard::tests_dns2 net::guard::tests_parse net::guard::lockdown net::guard::
   `.id`s (a hand-made IPv6 entry stays), both halves are read back after a restart (450 s and 449 s), a timed-out IPv6 write is looked
   up and recorded once, the reconcile ends a gone IPv6 row; without the IPv6 rule it starts, the dry run says `ipv6: false` and the
   answer "IPv6 traffic is NOT cut"; a failed IPv6 write says "ONLY IPv4 is cut", a failed IPv4 write sends no IPv6 half; the allowlist
-  takes in the IPv6 menu only `::/0` in `kagent-lockdown` for 5 to 60 minutes; an agent token and a run token get 403 on every lockdown route. The page: the red button with the minutes, the
+  takes in the IPv6 menu only `::/0` in `kagent-lockdown` for 5 to 60 minutes; the status's `cut` for all 36 combinations of the two
+  entries (on, off) and the two rules (on, disabled, missing), and null with the router down; End now with a failing IPv6 delete says
+  "STILL ON" for IPv6, the card then says "over IPv6 only", End now again removes it; the owner's Undo of the IPv4 record ends both, of
+  the IPv6 record with a failing IPv4 delete says IPv4 is still on; an IPv6 write applied with a failed lookup is taken over at the
+  reconcile and End now removes both (a hand-made entry and a KAgent-commented entry with no failed row are not adopted); with one block
+  on and a cap of 2 the lockdown is refused with no write, without the IPv6 rule it fits; a model's refused undo leaves the record
+  applied and the owner's Undo of the same record ends it (`kagent-core` `tools::undo::tests`: a refusal saves nothing, a failure is
+  `UndoFailed`); an agent token and a run token get 403 on every lockdown route. The page: the red button with the minutes, the
   sheet (what stops, KAgent's cloud models and Telegram too, what keeps working, the router ends it, End now), the dry run first, one
   request on Confirm, a running countdown, End now, the time left after a restart, the refusal without the rule; without the IPv6 rule
-  the card's "IPv6 would not be cut", a sheet that says "IPv6 traffic is NOT cut" and never a full cut, and a running state "over IPv4"
-  with "IPv6 traffic is not cut".
+  the card's "IPv6 would not be cut", a sheet that says "IPv6 traffic is NOT cut" and never a full cut, and a running state "over IPv4
+  only" with "IPv6 traffic is not cut"; the headline and its hint for both cut, the IPv6 rule missing, the IPv6 entry gone, the IPv4 rule
+  disabled, the IPv4 entry gone and no rule at all.
 - N9: the parser survives 10,000 random datagrams and mutations, every truncation of a valid frame, a pointer to itself, a forward
   pointer, 17 chained pointers, label types 0x40 and 0x80, a name over 255 bytes, and a name with a newline, a bidi override, a zero-width
   space and markup (written `\DDD`), in under 10 s and with at most 4 questions of at most 253 visible characters; a session sets the five
@@ -1873,7 +1881,9 @@ net::guard::tests_dns2 net::guard::tests_parse net::guard::lockdown net::guard::
   stop, no start and no write back; a `set` that applied and then failed is stopped and written back; the router's hostile error text is
   kept in the journal's `after` without the bidi, zero-width or newline characters; the socket's pauses grow from 10 ms to 1 s and it
   gives up after 60 errors; the allowlist takes the owner's settings back and refuses a stream outside the LAN, an injected filter, more
-  than 16 addresses and any other field. The page: DNS off with the switch and
+  than 16 addresses and any other field, and (after the second review) `streaming-enabled=yes`, addresses with leading zeros, uppercase
+  or a prefix over 32, ports 0, 65536, 080 and 8080-80; a marker damaged on disk writes only `streaming-enabled=no`; the owner's stream
+  that was on comes back off. The page: DNS off with the switch and
   its sheet, the names as plain text, the watch sheet (FastTrack off, DNS over HTTPS not seen, ends by itself, Stop, the owner's settings
   written back, the sniffer runs until KAgent starts again if KAgent dies), the minutes 1, 2, 5 and 10 only, one request on Confirm, the
   countdown and Stop, and a stuck session with Stop again.
