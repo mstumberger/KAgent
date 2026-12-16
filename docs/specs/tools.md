@@ -473,6 +473,10 @@ Since N7: `guard_pause {minutes}` (group `network`, MUT local, `always_ask`, 1 t
 router (S-08). By voice the four router changes are read back by KAgent and need the owner's own "confirm" in `full`, else a click
 (`network-guard.md` section 13.4); their card's summary is that read-back ("block 203.0.113.9 at the router for 1 hour").
 
+Since N9: `dns_queries {device, minutes?}` (group `network`, RO, fenced; `minutes` 1 to 1440, default 60) lists the DNS questions one device
+asked in a session of the router's sniffer the owner started (`network-guard.md` section 23); with `netguard.dns.enabled` off it says how
+the owner switches it on. No tool starts or stops a session, and no tool starts or ends a lockdown (N8, section 22.3).
+
 ## 12. Group `trace` (S16)
 
 ### trace (RO for the model, PRIV execution, always asks)

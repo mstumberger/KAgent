@@ -831,9 +831,12 @@ are refused. Keys arrive with the stage that reads them.
 
 `watchers.spoken` (section 1, default false) is read since N5: true says the `review` and `high` alerts of the other watchers in an open
 live voice session, with the same gate (`network-guard.md` section 13.3).
-| `netguard.dns.enabled` | false | bool | N9 |
-| `netguard.dns.retentionHours` | 24 | 1 to 168 | N9 |
-| `netguard.dns.sessionMinutes` | 10 | 1 to 60 | N9 |
+| `netguard.dns.enabled` | false | bool: the owner may start sessions of the router's sniffer for one device (`network-guard.md` section 23) | N9 |
+| `netguard.dns.retentionHours` | 24 | 1 to 168: how long the DNS questions are kept | N9 |
+| `netguard.dns.sessionMinutes` | 10 | 1 to 60: the longest session | N9 |
+
+The marker of a running sniffer session is `<data>/netguard-sniffer.json` (0600, `{device, pc, started, until}`; section 23.3 of
+`network-guard.md`); it is removed when the stop succeeded.
 
 ## 29. settings.spend (v0.0.3, `spend.md` section 5)
 
