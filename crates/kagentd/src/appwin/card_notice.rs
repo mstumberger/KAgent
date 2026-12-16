@@ -87,11 +87,11 @@ fn presses(st: Arc<crate::AppState>, bus: Arc<dbus::Dbus>, buttons: Arc<Buttons>
                         tracing::warn!("the window did not open from the card's notice: {e}");
                     }
                 }
-                Some(Press::Deny(card)) => {
-                    if buttons::deny(st.agent.broker(), &card) {
-                        tracing::info!(card, "a card was denied from its desktop notice");
-                    }
+                Some(Press::Deny(card)) if buttons::deny(st.agent.broker(), &card) => {
+                    tracing::info!(card, "a card was denied from its desktop notice");
                 }
+                // Answered already (the card route refused): nothing to do.
+                Some(Press::Deny(_)) => {}
                 None => {}
             }
         }
