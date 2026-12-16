@@ -143,8 +143,8 @@ allowlist for write_file: `/etc/sysctl.d/99-kagent.conf`, `/etc/modprobe.d/kagen
 | GET `/audit?limit=` , GET `/audit/verify` | audit tail; chain check |
 | GET `/changes`, POST `/changes/:id/undo` | change journal (S8) |
 | GET `/alerts`, POST `/alerts/:id/ack` | watchers (S13) |
-| WS `/ws?token=` | AgentEvent stream (JSON per message) |
-| WS `/live?token=&session=` | voice (S10) |
+| WS `/ws?ticket=` | AgentEvent stream (JSON per message); the ticket from POST `/api/socket-ticket` (`token-guard.md` 4.2, was `?token=`) |
+| WS `/live?ticket=&session=` | voice (S10); a ticket bound to the session |
 
 **Settings** (`~/.config/kagent/settings.json`):
 `{chatModel, fastModel, liveModel, liveVoice, permissionMode, rules[], privilege:
@@ -287,7 +287,7 @@ Create in `kagentd`: `paths.rs` (KAGENT_HOME support), `settings.rs` (load/save,
 defaults, `AgentConfig` source closure), `prompt.rs`, `server.rs` (axum router,
 `tower_http` static `web/dist`, Host header must be `127.0.0.1:7878` or
 `localhost:7878`, bearer token from `~/.config/kagent/token` created 0600 on first run,
-token also accepted as `?token=` for WS), `api.rs` (handlers per section D table),
+token never in an address: the sockets open with a one-time ticket since 2026-12-16, `token-guard.md` 4.2), `api.rs` (handlers per section D table),
 `ws.rs` (broadcast -> socket, drops lagging clients with a Notice), `main.rs` (clap-less
 args: `kagentd` serve | `kagentd audit verify` (S6) | `kagentd mcp` (S12) |
 `kagentd sudoers` (S8)). Print `http://127.0.0.1:7878/#token=...` on start.
@@ -6062,3 +6062,40 @@ Security work: a second agent, on its own provider, reads this machine.
 - Not verified: a real model (English, Slovenian, voice) choosing the skill and keeping to it; the gated Ollama scenario; the wording for a reader
   who does not program (read by the builder only); the guide's steps were checked against the pages and the code, not clicked through on the
   owner's machine.
+
+### Token security: the sockets open with a ticket, and a token that floods is locked (2026-12-16; A-ws, A-flood; `specs/token-guard.md` sections 4.2 and 4.3, `agent-integration.md` sections 3.2 and 11, `api.md` sections 1, 4, 5 and 20; security work)
+
+- **Sockets** (`socket_ticket.rs`): `/ws` and `/live` no longer take the token in the query string. The page asks `POST /api/socket-ticket
+  {socket, session?}` with the bearer header and opens `/ws?ticket=` or `/live?ticket=&session=`: 64 hex, 30 seconds, one use, bound to its
+  socket and a voice ticket to its session, at most 32 held, in memory only, never logged. Both sockets check the `Origin` first (none, or the
+  daemon's own; another is 403 and uses no ticket up): before, neither looked at it. A page loaded before the update (`?token=`) is accepted
+  only to be told "reload" (a `notice` on `/ws`, a `status` on `/live`, close 4001); its token is not compared. The page asks a new ticket for
+  every connection, so a reconnect after a network break or a daemon restart needs nothing of the owner. `pnpm dev`'s proxy sends the
+  daemon's Origin on the two sockets. Users found and moved: the web app's events and voice (live and pipeline: one client), the widget (the
+  same page), `test-live.py`, `test-pipeline.py`, the web suites' stand-in (`picker_web_lib.stub`), `smoke-api.sh` (read the token from the
+  log line that no longer exists; now from the token file). The Plasma widget, the extension and the `kagent` command open no socket.
+- **Flood lock** (`agent_api/flood.rs`, `door.rs`): one count per agent token and one shared count for wrong tokens; a 429 of a known token
+  or a 401 of the door is a strike; 10 in a minute slow every request by 1 s, 30 lock for 1 minute, doubling to at most 60, back to 1
+  minute after an hour without a lock. A locked token answers 429 `locked` with `Retry-After`; while wrong tokens are locked a real token
+  still passes. The first lock raises one notice with Unlock; each lock writes one audit record; requests refused while locked are not
+  noted one by one. Settings -> Agents shows the locks (a badge and a line above the list for wrong tokens) and Unlock
+  (`POST /api/agent-tokens/:id/unlock`, `wrong` for the shared count). The owner's routes read no count, so nobody can lock the owner out.
+  At most 64 counts, 30 strikes each.
+- **Constant time**: listed in `token-guard.md` 4.3; the Telegram pairing code was compared with `==` and now uses `server::token_eq`.
+- **Route walk** (`route_walk_tests.rs`): every `.route(` of every router file is in a table with its credential (owner, agent, agent but
+  not a run token, capture key, pairing code, window ticket, socket ticket, none: the calendar callback only); a route in no row fails, and
+  each door is probed with no credential, the owner's token, an agent token and a run token.
+- Decisions: a ticket rather than `Sec-WebSocket-Protocol` (reasons in `token-guard.md` 4.2); a ticket shown on the wrong socket or session
+  is used up; an old page is told once per try and keeps retrying with its backoff until reloaded (its toast repeats at most every 15 s);
+  wrong values on the owner's routes are not slowed (a slow-down there would be a lock any local page could put on the owner); the existing
+  agent walk test sets the flood rule out of its way (it presents the owner's token 45 times at the agent door on purpose).
+- Counts: `cargo test -p kagent-core -p kagentd --no-fail-fast`: kagentd 2564 passed (23 new: `socket_ticket` 9, `flood` 8, `tests_flood` 3,
+  `route_walk` 3), `no_token_address` 5 (2 new), kagent-core all passed but one clock-bound test (`workflow::conflict_tests` slow git) that
+  passed alone (11/11); `test-pipeline.py` 41/41 (16 new), `test-live.py` 77/77 (14 new; one earlier run timed out in the `return` scenario,
+  which waits on the clock beside another builder's compile, and passed on the next run), `test-shell-web.py` 173/173 (6 new),
+  `test-agents-web.py` 41/41 (12 new). The gate (`--fast`): hygiene and silenced ok; clippy found 2 findings in `net/guard` that the base
+  branch fixed after this branch began (70a35b3c, not in this branch), so it was run again from `tests`: tests 4035 passed, web types, a
+  fresh web build, the daemon, suites 57 of 58 (the extension suites and every web suite included), sweep clean; the one failure was
+  `test-live.py`'s clock-bound `return` scenario beside the other suites, which passed 77/77 run alone right after.
+- Not verified: a real browser window of the owner reconnecting after the update (an old page in his running window was not opened); the
+  real Plasma widget; a real outside agent hitting the lock; `pnpm dev`'s Origin rewrite (no dev server was started).
