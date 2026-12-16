@@ -83,7 +83,10 @@ into the release instead). The end text of the script says the same.
    `GET /api/runs` (a run in `planning` or `working`: a desk build is a run), `GET /api/self-queue` (`running`), and for each ticket
    with a kind `GET /api/tickets/<key>/desk` (`phase: planning`: a desk plan). A route that a KAgent does not have (404) asks nothing; any
    other answer, an answer that is not the expected JSON, no token or no daemon is "could not be asked" and needs `--force`. Busy is
-   refused ("KAgent is busy: ...") and `--force` does not change that.
+   refused ("KAgent is busy: ...") and `--force` does not change that. **The token goes to KAgent only**: it is sent only after the
+   process of the unit (`MainPID`) is proven to hold the port (a foreign process there is "could not be asked" and never sees it), straight
+   to `127.0.0.1` with no proxy whatever `http_proxy` says (`ProxyHandler({})`), and a redirect is never followed (an answer that cannot be
+   read). The same holds for the commit asked after a switch.
 
 ## 4. The switch
 
@@ -111,11 +114,24 @@ then the folder moved to `releases/<id>` by one rename. Nothing the service runs
 (`<name>.link`) or that there was none (`<name>.none`); the same for the state file; and `flags` (`active=`, `enabled=`). It is written in
 `<root>/.txn.new` and becomes `<root>/.txn` by ONE rename, before the first change of the switch. So a `.txn` is always whole.
 
+**What the script wrote** is noted too, before it writes it: `<name>.wrote-file` (the unit as written), `<name>.wrote-link` (a link's
+target) in the switch's record, and at the commit in `<root>/wrote`, which after the menu script also notes what is then at the menu
+entries, the icon, the KRunner file and the `kagent-window` link (`.wrote-none` when nothing). `--uninstall` removes `<root>/wrote` last.
+
 **Putting back** a record: when the service was not running then, it is stopped first (and disabled first when there was no unit); every
 path is made what the record says (a copy or a link written beside it and moved over it; a `.none` removes what is there, the two command
-links only when they are links of this install); the state likewise; `daemon-reload`; enabled or disabled as then; restarted when it was
+links only when they are links of this install, a menu entry, the icon or the KRunner file only when it is what the script wrote: anything
+else stays where it is, with a line); the state likewise; `daemon-reload`; enabled or disabled as then; restarted when it was
 running. Each step is done again by a re-run, so a putting back that was itself killed is finished by the next run. The record is removed
 (its own file names only, then the empty folder) only after every step succeeded; otherwise it stays and the script says so.
+
+**An edit of the owner is never lost.** Before a path is replaced or removed by a putting back (after a kill, or by `--uninstall`), what
+is there is compared with the record and with what the script wrote. When it is neither (the owner changed the unit, a link or a menu
+entry after the switch), it is first copied beside it as `<name>.kagent-yours` (`.kagent-yours.1`, `.2`, ... when that name is taken,
+never over an existing copy; a copy of the same content is not made twice by a re-run), and one line says so ("kept your version beside:
+..."). systemd loads no unit by that name. **A unit kagentd rewrote itself is ours**: at every start with autostart on, `startup.rs`
+`apply_autostart` rewrites `ExecStart` to `<exe> serve`; a unit that differs from what the script wrote only in that line, and that line
+starts `bin/kagentd` of a release of this install, makes no copy.
 
 **At the start of every run** (install and uninstall, under the lock): files written beside their place (`*.kagent-new`) are removed; a
 `releases/.stage-*` copy is removed; a release folder of this script (its marker inside) that has no list and that nothing names is
@@ -133,12 +149,12 @@ script at every one of these steps (section 7).
 
 Needs the marker (a folder without it that is empty, and the lock file, are what a run killed before its marker leaves: both are
 removed). Takes the lock like an install. Before anything: when the saved original unit starts a program that no longer exists, it says
-so ("... which no longer exists: the unit is put back, but the service is not started"). When the service runs, KAgent is asked whether
+so ("... which no longer exists: the unit is put back, but the service is neither started nor enabled"). When the service runs, KAgent is asked whether
 it is idle (section 3, check 8; `--force` when it cannot be asked). Then the start of every run (4a). Then:
 
 - **`<root>/original` exists** (the script switched the owner's service once): it is put back like a record (4a): the unit, the links, the
-  menu entries byte for byte as before the first install, the service enabled or not and running or not as it was then (not started when
-  its program is gone). Then `original` becomes `original.gone` by one rename.
+  menu entries byte for byte as before the first install, the service enabled or not and running or not as it was then (neither started
+  nor enabled when its program is gone; what the owner changed since is kept beside, 4a). Then `original` becomes `original.gone` by one rename.
 - **It does not exist** (only staged, or every switch was put back): the unit, the links, the menu entries and the service are not touched
   at all, and the script says so.
 
@@ -182,6 +198,14 @@ the program that answers); the owner's program gone: said first, not started; `E
 busy with a workflow run, a desk plan, the self queue: refused, install and uninstall; an answer that is not JSON: `--force`; a KAgent
 without the runs and self-queue routes; uninstall under another run's lock: refused; a release without its list; a list line through a
 linked folder of a release; a copied program that names another commit.
+
+`scripts/test-install-edits.sh` (sourced after it) adds **the owner's edits**: between install and uninstall, an edited unit (the
+original back, the edit in `kagentd.service.kagent-yours`, said), the owner's own link where the script linked (left, said), an edited
+menu entry (kept beside), a menu file that was not there before and that the script did not write (left, said), a second copy (a number
+added), a unit kagentd rewrote (no copy); between a kill and the next run, an edited unit and an edited menu entry (kept beside, then the
+switch goes on) and the owner's link (the run refuses before it writes; the uninstall after it keeps the link). And **the token**: a
+foreign process on the port, a redirect to another listener and an `http_proxy` listener, each logging every `Authorization` header,
+never see it.
 
 **The stop loops.** The script has a test hook (`KAGENT_INSTALL_TEST_STOP=N`, `KAGENT_INSTALL_TEST_HOW=kill|int|fail`) that stops it at
 its N-th changing step by `kill -9`, by SIGINT, or by making that step fail. It counts **only when the `systemctl` on PATH is the test's
