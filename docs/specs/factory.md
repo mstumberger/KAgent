@@ -301,7 +301,7 @@ What happens is decided in this order; the first that holds wins, and it is writ
 
 | Holds | The desk | The ticket says |
 |---|---|---|
-| kind `machine` | waits; no run | "A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started." No Plan button. |
+| kind `machine` | the research run instead of a plan run (5.12), with the same order of checks below; its own switch and cap are `coders.research` and `coders.researchPerDay` | as below, with "research" for "plan" |
 | the project's rule (`routes.md` section 12) refuses the coder profile `claude-plan` (`Agent::rule_refuses_coder`) | waits; no run | the rule's own reason ("not started: project acme allows only local providers; ...") and "allow claude-plan for this project in Settings -> Projects, then plan" |
 | `desk.autoPlan` is off | waits; no run | "Planning waits for your click (desk.autoPlan is off)." and the Plan button |
 | the day's cap is reached (5.2) | waits; no run | "N plan runs today, the most desk.plansPerDay allows: plan it tomorrow, or raise the cap." and the Plan button |
@@ -391,8 +391,8 @@ One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `
 | `reason` | the words the ticket shows for `waiting` and `failed` |
 
 `GET /api/tickets/:key/desk` answers `{phase, round, reason, planRun, buildRun, security, plan, planHash, stale, autoPlan,
-canPlan, canGo, planBlocked}`: `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
-was made from; `canPlan` is false for `machine`, a refused rule, and while planning or building.
+canPlan, canGo, planBlocked, research}`: `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
+was made from; `canPlan` is false for a refused rule, the research switch off, and while planning or building.
 
 ### 5.5 A run that does not bring a plan, and a restart
 
@@ -416,7 +416,7 @@ was made from; `canPlan` is false for `machine`, a refused rule, and while plann
   changed after you read it: read it again") when the sent hash is not the stored one, when the plan's file no longer hashes to it, or
   when the ticket's brief changed since the plan was made (an edited title, description, done-when line, kind, or a new note of the
   owner). Then a new plan round, or a new read and a new go, is needed.
-- It is refused (409) unless the phase is `planned`; for kind `machine` ("a later feature"); for kind `note` and a legacy ticket.
+- It is refused (409) unless the phase is `planned`; for kind `machine` ("a ticket for this computer is not built: a change its research recommends is made in chat with KAgent's own tools, each with its card"); for kind `note` and a legacy ticket.
 - **What starts**: `Engine::start_run` with the shipped workflow `implement-review-ticket` (`workflows.md` section 2: Claude Code
   `claude-edit` implements, the `reviewer` subagent reviews, up to three rounds, `isolation: worktree`), the ticket's project, `ticket:
   KA-14` and `attended: true`. The goal is the build brief: "Build ticket KA-14 by the plan the owner approved.", the title, the
@@ -457,6 +457,26 @@ themselves), "security" when marked, and the buttons by phase: Plan (`waiting` t
 `stale`), Ask for changes (a text field and Send, `planned`), Drop (every phase but `dropped` and `building`), and a link to the plan run's session and
 to the build run's board. Go sends the hash the page shows; a 409 `stale` reloads the block and says so.
 
+### 5.12 A machine ticket: the research run (`coders.md` section 14)
+
+A ready ticket of kind `machine` is not planned and never built. The desk starts ONE research run of Claude Code (`claude-research`) in
+place of the plan run, through the same `start` and `finish` (the lock, the phases, the parent session of origin `run` titled
+`Desk: KA-14 research 1`, the round, the restart rule of 5.5):
+
+- **Checks**, in order: the ticket is ready; `desk.autoPlan` for a ticket made ready (the seam) as for a plan; `coders.research` on (else
+  waiting: "Machine research by Claude Code is off (coders.research): switch it on in Settings -> Coding agents, then click Research.");
+  the cap `coders.researchPerDay` (else waiting: "N research runs today, the most coders.researchPerDay allows: research it tomorrow, or
+  raise the cap."). The desk's own `plansPerDay` does not count research runs.
+- **The brief**: "Find out, on this computer, what the owner asks. You research only: you read the machine through KAgent's read-only
+  tools and change nothing.", the ticket's title, his words, the done-when lines and his answers (each fenced as in 5.3), and "Return a
+  report in markdown: what you found, the evidence (which tool showed it), the likely cause, and the changes you recommend. KAgent's own
+  tools make any change, each with the owner's card; you cannot." No project, no transcript beyond the ticket's notes.
+- **The return**: the report (redacted) is written to `<data>/desk/KA-14/research-<round>.md` (0600); the ticket gets the note "Research
+  N by Claude Code is ready: read it on the ticket. A change it recommends is made in chat with KAgent's own tools, each with your card."
+  and the first 300 characters, and state `in_review`; the phase is `planned` (with `research`, so there is no Go and no Ask for changes;
+  Research again starts round N+1). A failed, limited or stopped run is `failed` as in 5.5, with "research" for "plan".
+- **The outcome** (section 6): `research_ready` or `research_failed`.
+
 ### 5.10 Decisions
 
 1. The build uses a new shipped workflow `implement-review-ticket` (worktree isolation), since the shipped ones keep `isolation: none`.
@@ -472,7 +492,7 @@ to the build run's board. Go sends the hash the page shows; a 409 `stale` reload
 never started) and a scripted reviewer model: the line ticket -> plan -> go -> run -> `in_review` in a git repository of a temporary
 folder; the plan's return starts no turn (the model is never called before the review); a go from the tool, a worker, an outside agent
 and the agent token on the route is refused; a stale go (an edited ticket, an edited plan file, a wrong hash) is refused; the cap over a
-restart, the switch, a refusing project rule and two starts that make one run; `machine` waits; a failed, a limited and a cancelled run
+restart, the switch, a refusing project rule and two starts that make one run; a `machine` ticket gets its research run (the switch, the cap, the report on the ticket); a failed, a limited and a cancelled run
 leave the reason and Plan; a restart in the middle of a plan run leaves `failed` and Plan again works. `scripts/test-tickets-web.py`: the
 block in dark and light at 1200 and 360 px.
 
@@ -494,6 +514,8 @@ An outcome is made only for work the owner waits for: a ticket the desk planned 
 |---|---|---|
 | `plan_ready` | the desk's phase becomes `planned` (5.3) | `<key>:plan_ready:<round>` |
 | `plan_failed` | the desk's phase becomes `failed` after a plan run (failed, stopped, a usage limit, a restart) | `<key>:plan_failed:<round>` |
+| `research_ready` | a `machine` ticket's research run brought its report (5.12) | `<key>:research_ready:<round>` |
+| `research_failed` | a `machine` ticket's research run ended without one | `<key>:research_failed:<round>` |
 | `build_done` | the build run is `done` | `<key>:build_done:<run>` |
 | `build_failed` | the build run is `failed` or `stopped` | `<key>:build_failed:<run>` |
 | `question` | the build run needs the owner (the rule of `runs/http.rs`: the plan or the checks wait, a task `needs_owner`, an escalated question, a held task) | `<key>:question:<run>:<what waits>` (a new question is a new id) |
@@ -512,6 +534,8 @@ data: one line, no quotes, cut at 80 characters (`announce::clean`). What was do
 |---|---|---|---|
 | `plan_ready` | `Claude Code wrote plan N for KA-14 "title".` | `Nothing was built or checked yet; the plan is on the ticket.` | `It waits for your go.` (security: `It touches the safety of the system: it needs your click in the window.`) |
 | `plan_failed` | `The plan run of KA-14 "title" failed.` (or `was stopped.`, `hit Claude Code's usage limit.`, `was cut off by a restart.`) | `No plan came back; nothing was changed.` | `Plan again on the ticket when you want.` |
+| `research_ready` | `Claude Code researched KA-14 "title" through KAgent's read-only tools.` | `It changed nothing; its report is on the ticket.` | `A change it recommends is made by KAgent's own tools, each with your card: ask in chat.` |
+| `research_failed` | `The research run of KA-14 "title" failed.` (or `was stopped.`, `hit Claude Code's usage limit.`, `was cut off by a restart.`) | `No report came back; nothing was changed.` | `Research again on the ticket when you want.` |
 | `build_done` | `The build of KA-14 "title" is done in run R.` | `D of T tasks were accepted by the reviewer; KAgent's checks: P of C passed.` (no checks: `KAgent ran no checks.`) | `Read the diff and merge it yourself.` |
 | `build_failed` | `The build of KA-14 "title" failed in run R.` (or `was stopped in run R.`) | `D of T tasks were done; nothing was merged.` | `Look at the run on its board.` |
 | `question` | `The build of KA-14 "title" waits for you in run R.` | `D of T tasks are done.` | `A worker's question waits for your answer on the run's board.` (or `The run's plan waits ...`, `Check commands wait ...`, `A held task waits ...`) |

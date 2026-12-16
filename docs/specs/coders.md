@@ -277,6 +277,7 @@ A profile has a `tool` and a `mode`; the built-in of a tool and a mode is named
 |---|---|---|---|---|
 | `plan` | read the project and answer; change nothing | `--permission-mode plan` | the default read-only sandbox | the first call of each conversation (section 4) |
 | `edit` | edit files in the project folder; run the commands of the allowlist | `--permission-mode acceptEdits`, and `--allowedTools` with the allowlist | `--sandbox workspace-write` | the first call of each conversation, and every call from voice |
+| `research` (section 14) | read THIS MACHINE through KAgent's read-only tools only; no project, no file or shell tool of its own | `--permission-mode dontAsk --restricted --tools ""` and KAgent's MCP server only | not built | the first call of each conversation, once by voice |
 | owner's, `skipPermissions` (S36) | anything the owner can | `--dangerously-skip-permissions` | `--sandbox danger-full-access --ask-for-approval never` (no `--yolo`) | every call, in every mode but full control; never rememberable |
 
 There is no built-in `full` profile: a coder that skips its own checks is a profile the owner makes and
@@ -449,7 +450,8 @@ section 23). `coder_run` is among the tools a subagent does not have (`ORCHESTRA
 A typed section (config.md section 11): `defaultProfile` (default `claude-edit`),
 `timeoutMin` (1..1440, default 60), `launchesPerMinute` (1..30, default 6),
 `loginShell` (default false), `claudeBinary`, `agyBinary`, `opencodeBinary` (default empty; else an
-absolute path), and from S36 `codexBinary`; S38 adds the three notification keys. All of `coders.*` is protected
+absolute path), and from S36 `codexBinary`; S38 adds the three notification keys; section 14 adds `research` (the switch of machine
+research, default true) and `researchPerDay` (1..100, default 10). All of `coders.*` is protected
 in the `settings` tool (it decides which program runs and for how long).
 
 Settings -> **Coding agents** (`coders`, group "Agent capabilities", after Subagents):
@@ -674,3 +676,102 @@ is started, so the queue, the limit, Stop, the kill switch, the board's worker c
 | Interrupt (`interrupt: true`) | No, for the same reason: the same 409. Stop is the way. |
 
 The worker pane shows these two as disabled with that reason.
+
+## 14. Machine research: Claude Code reads this machine through KAgent's read-only tools (v0.0.3)
+
+Plan: `plans/claude-code-machine-research.md` (local), corrected by `plans/facts-claude-code-mcp.md` (from documentation and
+`claude --help` 2.1.347; not recorded: no real `claude` was started). **Security work**: a second agent, talking to its own provider
+(Anthropic), reads this machine, and everything it reads leaves the machine.
+
+### 14.1 The profile and the folder
+
+- A third mode, `research`, and one shipped profile, `claude-research` (tool `claude`, mode `research`). An owner's profile cannot have
+  mode `research` (refused on save: "mode research is KAgent's own profile only"), and the name is shipped, so it cannot be taken.
+- `coder_run` with a research profile takes NO `project`: one given is answered in `precheck`, before any card ("a research run has no
+  project; use claude-plan for a project"). The run works in a NEW empty folder of its own, `$XDG_RUNTIME_DIR/kagent/research/<run id>`
+  (without `XDG_RUNTIME_DIR`: `<temp>/kagent-<uid>/research/<run id>`), made 0700, removed when the run ends, on Stop, at the time limit
+  and at daemon start (leftovers). Never `<config>` or `<data>`.
+- A workflow step never names it (`coder_profile_for`: "a workflow never runs a research profile: it has no project"), nor a team member.
+- Plan mode allows it (it only reads), like a `plan` profile. No project rule applies to the run itself (it has no project); what its
+  tools read of a project is section 14.4.
+- Assessment: `ask_first`, risk low, `research: true`, and its summary says: "reads this machine through KAgent's read-only tools;
+  what it reads goes to Anthropic" (the plan's decision 2). So it asks the first time in a conversation, once by voice, every time from
+  Telegram and outside agents.
+
+### 14.2 The command line (facts file section 6)
+
+The job on stdin, as for every Claude Code run. Each flag as the facts file gives it:
+
+```
+claude -p --output-format stream-json --verbose --session-id <run id>
+  --no-session-persistence --restricted --tools ""
+  --strict-mcp-config --mcp-config <run folder>/mcp.json
+  --permission-mode dontAsk --permission-prompts none
+  --allowedTools mcp__kagent__kagent_status,mcp__kagent__kagent_diagnose,mcp__kagent__kagent_tools,mcp__kagent__kagent_call
+  --disallowedTools mcp__kagent__kagent_propose,mcp__kagent__kagent_apply,mcp__kagent__kagent_undo,mcp__kagent__kagent_changes
+  --settings <the deny rules of section 3> [--model <model>]
+```
+
+- Plan mode is NOT used: it runs shell commands to explore (facts 7.1). `dontAsk` runs only what is allowed; `--restricted` and `--tools ""`
+  remove Bash, WebFetch and every built-in tool, so the allow list is not what limits it (facts 7.4); `--disallowedTools` keeps the four
+  writing tools of the server out of Claude's context even if a server lists them. `--strict-mcp-config` loads none of the owner's MCP
+  servers. `--bare` is never used: it does not read the subscription's login (facts 1).
+- `<run folder>/mcp.json` (0600, the daemon's file, never a profile's):
+  `{"mcpServers": {"kagent": {"type": "stdio", "command": "<this kagentd>", "args": ["mcp"], "env": {"KAGENT_AGENT_TOKEN_FILE":
+  "<data>/research/<run id>.token"}, "timeout": 120000}}}`; for a daemon under `KAGENT_HOME` (a test daemon) the env also carries its
+  `KAGENT_HOME` and `KAGENT_PORT`, so the server reaches that daemon and not port 7878.
+- The process environment is the short allow list of section 1.2 plus `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` (a slow `kagent_call` is
+  waited for, never moved to a background task). The token is in no argument and in no variable of the process: only in the 0600 file,
+  which the coder's file tools cannot reach (it has none, and `<data>` is denied).
+- An owner's profile adds nothing to a research run (its flags table is never applied to mode research).
+
+### 14.3 The run token (`agent-integration.md` section 2.1)
+
+Minted when the process is about to start, for that run only: in memory, never in `agent-tokens.json`, not among the owner's 10, never
+shown. Its name is `research <run id>`. It may call ONLY the read-only tools of a fixed list (14.4), never propose, apply, undo or read
+the changes. It dies when the run ends (any end: done, failed, a limit, the time limit), when it is stopped (its card, the kill switch,
+the parent's delete) and with the daemon (memory). Its file is deleted at the same moment; at daemon start every leftover token file and
+run folder is deleted. Every text of the run (its stream, its report) passes the daemon's redactor, which also knows this token.
+
+### 14.4 What its tools give (enforced, not only hidden)
+
+- The fixed list (`agent_api::allow::RESEARCH_TOOLS`): `system_info`, `process_list`, `disk_info`, `network_info`, `what_changed`,
+  `doctor`, `health`, `kernel_info`, `kernel_module`, `sysctl`, `systemd`, `journal`, `boot_analysis`, `read_file`, `list_dir`,
+  `search_files`, `hardware`, `audio`, `bluetooth`, `crashes`, `drivers`, `disk_health`. A tool off the list, a NEVER tool (`shell`,
+  `settings`, ...) and every tool of the groups `security`, `router`, `memory` and `agent` are refused by name at `/api/agent/call`.
+  Alerts and security tools stay out (the plan's decision 1): the chat model puts an alert's text into `known`.
+- A call runs only if it is a plain read for this input AND the permission engine would allow it without a card; otherwise it is refused
+  ("a research run raises no card"). The same is enforced in the core: a call of a research caller (`AgentCaller.no_card`, set by the
+  daemon only) that would ask is refused where the card would be raised. So no approval can be raised by this token.
+- `propose`, `apply`, `undo` and `changes` refuse a run token at once (403 `refused`), before anything is stored.
+- Paths: the fixed limits of agent tokens hold (KAgent's own folders, the token guard's credentials). **The project rule** (`routes.md`
+  section 12): a path inside a project folder whose rule restricts anything (`ProjectRules::restricts`) is refused, because what the
+  run reads goes to Anthropic. Machine paths (`/etc`, `/var/log`) are not in a project.
+- Output: every answer is redacted and wrapped as for every agent token, cut at 16 KiB (`outputCut`); `kagentd mcp` keeps each MCP result
+  under 48,000 characters and says so when it cuts ("[cut by KAgent: ...]"), so nothing spills into Claude Code's own folders (facts 4).
+- Text in a tool's output ("run kagent_apply ...") is data: the run cannot propose or apply, and its report is untrusted data like every
+  coder report (redacted, cut, never acted on).
+
+### 14.5 Who starts it, and the switch and the cap
+
+- The chat model: `CODER_RULE` (`prompt.rs`) says that a long "why" question about this computer goes to `coder_run` with
+  `claude-research`, a small one it answers itself; the description of `coder_run` names the profile. The result's `next` says: a change
+  it recommends is made with KAgent's own tools, each with its card, never by Claude Code.
+- The desk: a ready `machine` ticket gets a research run (`factory.md` section 5.1); its report comes back to the ticket and as an outcome.
+- `settings.coders.research` (default `true`) is the switch: off, a research run is refused before its card ("machine research by Claude
+  Code is off (coders.research)"). `settings.coders.researchPerDay` (1..100, default 10): research runs started in one local day, counted
+  in `<data>/coders/research-count.json` over restarts; at the cap a start is refused before its card. Both are under the protected
+  `coders` key: the `settings` tool cannot change them.
+- **A usage limit**: the run fails with `usage limit reached: <the tool's words>`; when the words or the stream give a reset time it is in
+  the message ("resets 3:45pm"), and the report tells the chat model to answer with it and fall back to `agent_run` (profile `explore`),
+  saying so (the plan's decision 3). The stream line of a limit in print mode is NOT documented: the parser reads the documented text
+  (`You've hit your session limit · resets 3:45pm`) and an SDK-shaped `rate_limit_event` line; both fixtures are from documentation, not recorded.
+
+### 14.6 Not verified (part 5 of the plan, by the owner's go only)
+
+- Whether `--restricted` keeps the subscription's (OAuth) login. If it does not, the run fails at once; its error is shown on the card and
+  the ticket as the tool said it ("not logged in" or similar), and the owner sees "Claude Code did not start the research: <its words>".
+- The exact print-mode line of a usage limit (14.5).
+- Whether `--restricted` skips `~/.claude/CLAUDE.md` and auto memory; whether a stdio server inherits Claude Code's whole environment
+  (the token is in neither, so either way nothing leaks); whether `--no-session-persistence` also stops the overflow files (each
+  result is kept under the threshold anyway).
