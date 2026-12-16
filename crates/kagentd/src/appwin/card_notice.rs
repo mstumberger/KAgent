@@ -15,7 +15,7 @@ use futures::StreamExt;
 use kagent_core::permission::{ApprovalKind, ApprovalRequest};
 use kagent_core::protocol::AgentEvent;
 
-use self::buttons::{Buttons, NoticeBus, Press, Shown};
+use self::buttons::{Buttons, Press, Shown};
 use super::Mode;
 use crate::notify::{Channel, Notification, Urgency};
 
@@ -65,7 +65,7 @@ pub fn start(st: Arc<crate::AppState>) {
                 // Answered anywhere: its notice goes, and a press on it does nothing.
                 Ok(AgentEvent::ApprovalResolved { request_id, .. }) => {
                     if let (Some(bus), Some(id)) = (&bus, buttons.answered(&request_id)) {
-                        bus.close(id).await;
+                        buttons.close(bus.as_ref(), id).await;
                     }
                 }
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -75,13 +75,30 @@ pub fn start(st: Arc<crate::AppState>) {
     });
 }
 
-/// The presses of the notices' buttons: Open opens the window, Deny denies the card that notice was made for, once.
+/// The presses of the notices' buttons: Open opens the window, Deny denies the card that notice was made for, once. Only signals of the
+/// unique name that owns the notification server count; when the owner changes, the ids of the old one are forgotten.
 fn presses(st: Arc<crate::AppState>, bus: Arc<dbus::Dbus>, buttons: Arc<Buttons>) {
     tokio::spawn(async move {
-        let Some(mut messages) = bus.messages().await else { return };
-        while let Some(m) = messages.next().await {
-            let Some(signal) = m.ok().as_ref().and_then(dbus::signal) else { continue };
-            match buttons.signal(signal) {
+        let (Some(mut messages), Some(mut owners)) = (bus.messages().await, bus.owner_changes().await) else { return };
+        buttons.owner_is(bus.owner().await);
+        loop {
+            let m = tokio::select! {
+                m = messages.next() => m,
+                o = owners.next() => {
+                    match o {
+                        Some(o) => {
+                            if let Some(owner) = o.ok().as_ref().and_then(dbus::owner_change) {
+                                buttons.owner_is(owner);
+                            }
+                            continue;
+                        }
+                        None => return,
+                    }
+                }
+            };
+            let Some(m) = m else { return };
+            let Some((sender, signal)) = m.ok().as_ref().and_then(dbus::signal) else { continue };
+            match buttons.signal_from(&sender, signal) {
                 Some(Press::Open) => {
                     if let Err(e) = st.windows.show().await {
                         tracing::warn!("the window did not open from the card's notice: {e}");
