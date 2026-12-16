@@ -17,6 +17,7 @@ fn engine_over(w: &Wf, today: &Today) -> Arc<Engine> {
     let t = today.clone();
     let engine = Engine::new(w.agent.clone(), w.dir.path().join("runs"), Arc::new(move |n: &str| t.lock().unwrap().get(n).cloned().or_else(|| lookup_profile(n))), definitions(w.defs.clone()));
     engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
+    engine.set_pin_key(PIN_KEY.to_vec());
     engine.recover();
     engine
 }
@@ -83,6 +84,7 @@ async fn a_profile_that_is_gone_today_stops_the_next_worker_and_names_it() {
     let gone: Arc<Mutex<bool>> = Default::default();
     let g = gone.clone();
     let engine = Engine::new(w.agent.clone(), w.dir.path().join("runs"), Arc::new(move |n: &str| if n == "reviewer" && *g.lock().unwrap() { None } else { lookup_profile(n) }), definitions(w.defs.clone()));
+    engine.set_pin_key(PIN_KEY.to_vec());
     engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
     let release = Arc::new(tokio::sync::Notify::new());
     w.model.script("Implement T1: build the thing", vec![Step::Gate(release.clone(), match say("T1 changed") { Step::Say(r) => r, _ => unreachable!() })]);

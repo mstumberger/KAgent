@@ -199,6 +199,9 @@ pub struct Wf {
     pub clock: Arc<Mutex<chrono::DateTime<chrono::Utc>>>,
 }
 
+/// The daemon's key for the signature of a run's pins (the same on "another day": a second engine over the same folder).
+pub const PIN_KEY: &[u8] = b"the key of this test daemon";
+
 pub fn lookup_profile(name: &str) -> Option<Profile> {
     // A name that starts with `custom-` is an owner's profile (an implementer with a model of its own): a worker the owner configured.
     if name.starts_with("custom-") {
@@ -260,6 +263,7 @@ pub async fn wf() -> Wf {
     let defs = Arc::new(Mutex::new(HashMap::new()));
     let engine = Engine::new(agent.clone(), dir.path().join("runs"), Arc::new(lookup_profile), definitions(defs.clone()));
     waccess.attach(&engine);
+    engine.set_pin_key(PIN_KEY.to_vec());
     let clock = Arc::new(Mutex::new(chrono::DateTime::parse_from_rfc3339("2030-01-01T10:00:00Z").unwrap().with_timezone(&chrono::Utc)));
     {
         let c = clock.clone();

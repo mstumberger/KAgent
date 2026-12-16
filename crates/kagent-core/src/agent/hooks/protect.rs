@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 /// files that hold a credential.
 struct Protected {
     files: Vec<PathBuf>,
-    /// `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1).
+    /// `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1). `<data>/runs`: the daemon's record of every workflow run (`run.json` with its pins, the plan, the long messages); a run's worktree is in the project, never here (workflows.md section 28.5).
     folders: Vec<PathBuf>,
     /// The API token, and the secret files of the features that have a file fallback.
     credentials: Vec<PathBuf>,
@@ -46,8 +46,8 @@ fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("workflows"), config.join("coders")].map(|p| lexical(&p)).to_vec(),
-        credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), config.join("projects.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("workflows"), config.join("coders"), data.join("runs")].map(|p| lexical(&p)).to_vec(),
+        credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("runs.secret"), config.join("agent-tokens.json"), config.join("projects.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
     }
 }

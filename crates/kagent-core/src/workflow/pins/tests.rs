@@ -7,7 +7,7 @@ fn definition() -> Definition {
 }
 
 fn pins_of(def: &Definition, profiles: Vec<PinnedProfile>) -> Pins {
-    Pins { version: PINS_VERSION, engine: "test".into(), definition_hash: hash_of(def), checks_hash: hash_of(&def.checks), profiles, models: models_of(def, &|_| String::new()), rerun_of: None }
+    Pins { version: PINS_VERSION, engine: "test".into(), definition_hash: hash_of(def), checks_hash: hash_of(&def.checks), profiles, models: models_of(def, &|_| String::new()), rerun_of: None, mac: String::new() }
 }
 
 #[test]
@@ -119,4 +119,24 @@ fn a_secret_in_any_text_field_of_a_coder_profile_keeps_its_content_out_of_the_re
         assert_eq!(pin.hash, hash_of(&p));
     }
     assert!(PinnedProfile::of_coder("c", Some(&base)).coder.is_some());
+}
+
+#[test]
+fn the_signature_is_a_real_hmac_and_follows_the_run_and_the_key() {
+    // RFC 4231, test case 2.
+    assert_eq!(hmac_hex(b"Jefe", b"what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    let def = definition();
+    let run = Signed { id: "run_a", workflow: "w", project: "/p", goal: "g" };
+    let mut pins = pins_of(&def, vec![]);
+    assert!(pins.verify(Some(b"k"), &run).unwrap_err().contains("not signed"));
+    pins.sign(b"k", &run);
+    assert_eq!(pins.verify(Some(b"k"), &run), Ok(()));
+    assert!(pins.verify(Some(b"other"), &run).unwrap_err().contains("signature"));
+    assert!(pins.verify(None, &run).unwrap_err().contains("no key"));
+    assert!(pins.verify(Some(b"k"), &Signed { goal: "g2", ..run }).is_err(), "the goal is covered");
+    let mut edited = pins.clone();
+    edited.engine.push('!');
+    assert!(edited.verify(Some(b"k"), &Signed { id: "run_a", workflow: "w", project: "/p", goal: "g" }).is_err(), "the pins are covered");
+    // Long keys are hashed first, as the RFC says.
+    assert_eq!(hmac_hex(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First"), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
 }

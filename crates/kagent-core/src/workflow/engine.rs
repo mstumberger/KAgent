@@ -126,6 +126,8 @@ pub struct Engine {
     pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
     /// One join into a run's branch at a time (workflows.md section 26.5).
     pub(super) join_lock: tokio::sync::Mutex<()>,
+    /// The key the pins of the runs are signed with (rerun.rs).
+    pub(super) pin_key: Mutex<Option<Vec<u8>>>,
 }
 
 impl Engine {
@@ -139,6 +141,7 @@ impl Engine {
             compare_lock: tokio::sync::Mutex::new(()),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
+            pin_key: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -403,8 +406,10 @@ impl Engine {
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         let now = Utc::now();
         let planned = def.step(Role::Planner).is_some();
+        let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let pins = self.signed_pins(pins, &super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
         let mut run = Run {
-            id: format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+            id,
             workflow: def.name.clone(),
             definition: def,
             project,
