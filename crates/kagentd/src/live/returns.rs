@@ -57,6 +57,9 @@ struct Flight {
 #[derive(Debug, Default)]
 pub struct Teller {
     flight: Option<Flight>,
+    /// Pipeline voice: no model words it. `Send` carries the fixed sentence, spoken by text to speech; no audio within
+    /// `FALLBACK_AFTER` gives it up (there is no `[SAY]` to fall back on).
+    spoken: bool,
 }
 
 impl Teller {
@@ -66,7 +69,7 @@ impl Teller {
             if now.duration_since(f.sent) < FALLBACK_AFTER || !gate.quiet || gate.call_open {
                 return Step::Nothing;
             }
-            if !f.fixed_sent {
+            if !f.fixed_sent && !self.spoken {
                 f.fixed_sent = true;
                 f.sent = now;
                 return Step::Say(f.batch.fixed.clone());
@@ -77,7 +80,8 @@ impl Teller {
             return Step::Nothing;
         }
         let Some((batch, away)) = next() else { return Step::Nothing };
-        let step = Step::Send { text: batch.frame.clone(), subject: batch.subject.clone().map(Box::new) };
+        let text = if self.spoken { batch.fixed.clone() } else { batch.frame.clone() };
+        let step = Step::Send { text, subject: batch.subject.clone().map(Box::new) };
         self.flight = Some(Flight { batch, conn, sent: now, fixed_sent: false, away });
         step
     }
@@ -109,6 +113,13 @@ impl Returns {
     pub fn start(hub: Arc<Outcomes>, session: String) -> Self {
         hub.open(&session);
         Self { hub, session, teller: Mutex::default(), away: Mutex::new(true) }
+    }
+
+    /// The side of a pipeline session: the fixed sentences are spoken by text to speech (voice.md section 12, amendment 2026-12-16).
+    pub fn start_spoken(hub: Arc<Outcomes>, session: String) -> Self {
+        let r = Self::start(hub, session);
+        r.teller.lock().unwrap().spoken = true;
+        r
     }
 
     pub fn tick(&self, conn: u32, gate: Gate) -> Step {
@@ -184,7 +195,7 @@ pub(super) async fn at_pause(p: Pause<'_>, r: Option<&Returns>) -> Vec<Value> {
         super::hand_off::subject::global().end(p.session);
         out.push(super::protocol::say_frame(text));
     }
-    let question_open = card.is_some() || p.announce.waiting() || p.confirm.asking() || super::hand_off::waits(p.session);
+    let question_open = question_open(p.st, p.session, card.is_some(), p.announce, p.confirm.asking());
     let mut gate = Gate { quiet: p.quiet, call_open: p.calls.open(), question_open };
     // An alert at the same pause as an outcome (network-guard.md section 13.3): never over a question, its own card or an outcome
     // on its way; said, it is the speech of this tick, and the outcome waits for the next pause.
@@ -200,6 +211,22 @@ pub(super) async fn at_pause(p: Pause<'_>, r: Option<&Returns>) -> Vec<Value> {
     out
 }
 
+/// Whether a question waits for the owner's answer, so no outcome is told now (factory.md section 6.4): a card said in this tick, an
+/// announced card, a question of the engine (`asking`), an interview question or an outcome waiting for his answer, the session's own card.
+pub(super) fn question_open(st: &crate::AppState, session: &str, card_said: bool, announce: &super::announce::Announce, asking: bool) -> bool {
+    card_said || announce.waiting() || asking || super::hand_off::waits(session) || st.agent.broker().pending().iter().any(|a| a.session_id == session)
+}
+
+/// The outcome sent now is the session's subject (factory.md section 6.6), with the owner's words of this moment as the mark; a block of
+/// several has none.
+pub(super) async fn set_subject(st: &crate::AppState, session: &str, subject: Option<Box<Outcome>>, heard: &str) {
+    let subjects = super::hand_off::subject::global();
+    match subject {
+        Some(o) => subjects.set(session, *o, super::hand_off::subject::snapshot(&st.tickets, session, heard).await),
+        None => subjects.end(session),
+    }
+}
+
 /// One tick of the session: the frame to send now, if any. The subject of a single outcome is set with the owner's utterances of
 /// this moment, so only what he says after it answers it (factory.md section 6.6).
 async fn step(r: Option<&Returns>, st: &crate::AppState, session: &str, conn: u32, mut gate: Gate, heard: &str) -> Option<Value> {
@@ -207,11 +234,7 @@ async fn step(r: Option<&Returns>, st: &crate::AppState, session: &str, conn: u3
     gate.question_open |= st.agent.broker().pending().iter().any(|a| a.session_id == session);
     match r.tick(conn, gate) {
         Step::Send { text, subject } => {
-            let subjects = super::hand_off::subject::global();
-            match subject {
-                Some(o) => subjects.set(session, *o, super::hand_off::subject::snapshot(&st.tickets, session, heard).await),
-                None => subjects.end(session),
-            }
+            set_subject(st, session, subject, heard).await;
             Some(super::protocol::client_content("user", &text, true))
         }
         Step::Say(text) => Some(super::protocol::say_frame(&text)),
@@ -279,6 +302,20 @@ mod tests {
         assert_eq!(t.tick(t1 + Duration::from_secs(1), 1, Gate::open(), || None), Step::Nothing);
         assert_eq!(t.tick(t1 + FALLBACK_AFTER, 1, Gate::open(), || None), Step::GiveUp(vec!["KA-1".into()]));
         assert_eq!(t.audio(), None);
+    }
+
+    /// Pipeline voice: the fixed sentence is what is spoken, told on its audio; no audio in 5 s gives it up at once, with no `[SAY]`.
+    #[test]
+    fn a_spoken_teller_says_the_fixed_sentence_and_gives_up_without_a_fallback() {
+        let mut t = Teller { spoken: true, ..Teller::default() };
+        let t0 = Instant::now();
+        assert_eq!(t.tick(t0, 0, Gate { question_open: true, ..Gate::open() }, || Some((batch("KA-1"), false))), Step::Nothing, "held while a question is open");
+        assert_eq!(sent(&t.tick(t0, 0, Gate::open(), || Some((batch("KA-1"), false)))), Some("KA-1 is done."));
+        assert_eq!(t.tick(t0 + Duration::from_secs(4), 0, Gate::open(), || None), Step::Nothing);
+        assert_eq!(t.tick(t0 + FALLBACK_AFTER, 0, Gate { quiet: false, ..Gate::open() }, || None), Step::Nothing, "not while KAgent speaks");
+        assert_eq!(t.tick(t0 + FALLBACK_AFTER, 0, Gate::open(), || None), Step::GiveUp(vec!["KA-1".into()]));
+        assert_eq!(sent(&t.tick(t0 + FALLBACK_AFTER, 0, Gate::open(), || Some((batch("KA-2"), false)))), Some("KA-2 is done."), "the next one at once");
+        assert_eq!(t.audio(), Some(vec!["KA-2".to_string()]));
     }
 
     #[test]

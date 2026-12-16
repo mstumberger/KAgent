@@ -225,3 +225,25 @@ async fn after_the_read_back_only_a_short_go_starts_the_build() {
     assert!(matches!(t.call("and then start the music in the kitchen").await, Some(Reply::Confirm { .. })), "a longer sentence is read back again");
     assert_eq!(t.phase(), Phase::Planned, "nothing started");
 }
+
+/// Pipeline voice (voice.md section 12, amendment 2026-12-16): no live model and no turns; each utterance is stored as his voice turn
+/// and offered to the subject as it stands. The same word twice is two answers (two utterances), KAgent's own stored reply is never his
+/// word, and the go is still read back before anything starts.
+#[tokio::test]
+async fn pipeline_voice_answers_from_his_stored_utterances_one_by_one() {
+    let t = talk(build_rig().await).await;
+    let o = t.outcome();
+    let known = snapshot(&t.r.tickets, S, "").await;
+    t.subjects.set(S, o.clone(), known);
+    t.conv.0.lock().unwrap().push(Message::user("go").with_via(Via::Voice));
+    let none = || String::new();
+    let Some(Reply::Confirm { say }) = t.subjects.resolve(&t.r.desk, &t.r.tickets, S, "go", &none, WAIT).await else { panic!("read back first") };
+    assert_eq!(t.phase(), Phase::Planned, "nothing started on the first go");
+    // KAgent's read-back is stored too: it says "go", and it is no answer of his.
+    t.conv.0.lock().unwrap().push(Message::assistant(say, Vec::new()).with_via(Via::Voice));
+    assert!(matches!(t.subjects.resolve(&t.r.desk, &t.r.tickets, S, "go", &none, WAIT).await, Some(Reply::NotDone { .. })), "no new word of his");
+    assert_eq!(t.phase(), Phase::Planned);
+    t.conv.0.lock().unwrap().push(Message::user("go").with_via(Via::Voice));
+    let Some(Reply::Started { key, .. }) = t.subjects.resolve(&t.r.desk, &t.r.tickets, S, "go", &none, WAIT).await else { panic!("his second go starts it") };
+    assert_eq!((key, t.r.desk.entry(&t.key).phase, t.r.desk.entry(&t.key).plan_hash), (t.key.clone(), Phase::Building, o.plan_hash));
+}
