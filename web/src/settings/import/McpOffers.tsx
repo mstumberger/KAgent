@@ -40,6 +40,7 @@ function Offer({ offer, onAdded }: { offer: McpOffer; onAdded: (name: string) =>
     }
   };
   const needValue = now.placeholders.length > 0;
+  const program = now.type === "stdio";
   return (
     <div className="imp-offer" data-mcp-offer={offer.key} data-ok={now.ok}>
       <div className="imp-offer-head">
@@ -49,14 +50,29 @@ function Offer({ offer, onAdded }: { offer: McpOffer; onAdded: (name: string) =>
         </label>
         <span className="hint">{offer.where}{now.original !== draft.name ? ` (called ${now.original} there)` : ""}</span>
       </div>
-      <code className="mcp-cmd">{now.url}</code>
-      <div className="hint">Headers: {now.headers.length ? now.headers.join(", ") : "none"}.</div>
-      {now.headers.length > 0 && (
+      {program ? (
+        <>
+          <code className="mcp-cmd" data-command>
+            {[now.command, ...(now.args ?? [])].join(" ")}
+          </code>
+          <div className="hint">Variables: {(now.env ?? []).length ? (now.env ?? []).join(", ") : "none"}.</div>
+          <p className="hint" data-warning="program">
+            This starts a program on your computer. It is added OFF. Switch it on in Settings, MCP servers, when you trust it.
+            {(now.env ?? []).length > 0 ? " The value of each variable will be copied from the other agent's file into KAgent's secret file (mcp.secret). It is not shown here." : ""}
+          </p>
+        </>
+      ) : (
+        <>
+          <code className="mcp-cmd">{now.url}</code>
+          <div className="hint">Headers: {now.headers.length ? now.headers.join(", ") : "none"}.</div>
+        </>
+      )}
+      {!program && now.headers.length > 0 && (
         <p className="hint" data-warning="copied">
           The value of each header will be copied from the other agent's file into KAgent's secret file (mcp.secret). It is not shown here.
         </p>
       )}
-      {now.needsLocal && (
+      {!program && now.needsLocal && (
         <label className="imp-tick">
           <input type="checkbox" checked={draft.local} aria-label={`${offer.original} is on my network`} onChange={(e) => void look({ ...draft, local: e.target.checked })} />
           <span>This server is on my network (its address is on this computer or a local network)</span>
@@ -89,7 +105,7 @@ function Offer({ offer, onAdded }: { offer: McpOffer; onAdded: (name: string) =>
       )}
       <div className="imp-actions">
         <button className="primary" type="button" disabled={busy || !now.ok} onClick={() => void add()}>
-          {needValue ? "Give a value, then confirm" : "Confirm and add"}
+          {needValue ? "Give a value, then confirm" : program ? "Confirm and add (off)" : "Confirm and add"}
         </button>
       </div>
     </div>
@@ -114,7 +130,7 @@ export default function McpOffers() {
   };
   const offers = (scan?.entries ?? []).filter((o): o is McpOffer => o !== null);
   return (
-    <GroupCard title="MCP servers of other agents" description="Servers at an address that Claude Code has configured. Nothing is read until you press the button, nothing connects, and nothing is added until you confirm each one. Every tool of an added server is off.">
+    <GroupCard title="MCP servers of other agents" description="Servers at an address that Claude Code has configured, and the servers of ZCode (a program of ZCode is added off). Nothing is read until you press the button, nothing connects or starts, and nothing is added until you confirm each one. Every tool of an added server is off.">
       <div className="imp-actions" style={{ marginTop: 0 }}>
         <button type="button" disabled={busy} onClick={() => void look()}>
           {scan ? "Look again" : "Look for MCP servers"}
@@ -127,7 +143,7 @@ export default function McpOffers() {
       )}
       {added.map((n) => (
         <p className="hint" role="status" key={n} data-added={n}>
-          <Badge tone="ok">added</Badge> {n} is added with every tool off. Switch tools on in Settings, MCP servers.
+          <Badge tone="ok">added</Badge> {n} is added with every tool off. Switch it and its tools on in Settings, MCP servers.
         </p>
       ))}
       {scan?.files.filter((f) => f.error).map((f) => (

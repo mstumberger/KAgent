@@ -11,6 +11,7 @@ pub mod http;
 mod lines;
 pub mod mcp;
 pub mod mcp_http;
+mod mcp_zcode;
 pub mod model;
 pub mod redact;
 pub mod scan;

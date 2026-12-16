@@ -78,6 +78,13 @@ export interface McpOffer {
   suggestedName: string | null;
   url: string;
   headers: string[];
+  /** A program (ZCode's): the command, its arguments (a secret-looking value dropped), the NAMES of its variables. Added OFF. */
+  type?: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  env?: string[];
+  cwd?: string;
+  off?: boolean;
   placeholders: { header: string; vars: string[] }[];
   local: boolean;
   needsLocal: boolean;

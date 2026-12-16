@@ -176,6 +176,9 @@ connects, one server per confirm, the file is read again at the confirm. What di
 - The owner sees the command, the arguments and the NAMES of the variables (never a value), and this line: "This starts a program on
   your computer. It is added OFF. Switch it on in Settings -> MCP servers when you trust it." A value of `env` is read from the file at
   the confirm and goes to `mcp.secret` as a pasted one does; it is in no view, event, log line or error of this step.
+- The arguments are copied as they are into `mcp.json`, as for a pasted program (KAgent keeps only `env` values in `mcp.secret`); the page
+  shows them with the value of a `--name=value` dropped when the name says key, token, secret, password, auth or credential, and an
+  address with a `user:password@` part cut to its scheme. A secret that a program takes as an argument belongs in `env`.
 - A confirm adds the server with `enabled: false` (the field `off` of the paste type): no process is started, nothing connects, every
   tool is off. Switching it on is the owner's second step on the MCP page, where the warning of `mcp-client.md` section 7 stands.
 - A `${VAR}` in an `env` value is a placeholder like one in a header: the name is shown, a field takes the value.
