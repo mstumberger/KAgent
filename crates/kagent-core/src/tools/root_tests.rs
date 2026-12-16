@@ -264,7 +264,8 @@ pub(crate) async fn run_from(agent: &Arc<Agent>, events: &broadcast::Sender<Agen
             ev = rx.recv() => {
                 if let Ok(AgentEvent::ApprovalRequested(r)) = ev {
                     if let Some((d, via)) = answer.clone() {
-                        let allowed = agent.broker().resolve(&r.request_id, d, via);
+                        // A spoken answer goes through `resolve_spoken` with the mode of the moment, as the daemon does.
+                        let allowed = if via == ApprovalVia::Voice { agent.broker().resolve_spoken(&r.request_id, d, agent.permissions().mode() == crate::permission::PermissionMode::Full) } else { agent.broker().resolve(&r.request_id, d, via) };
                         if !allowed {
                             // Not taken: the owner clicks no, so the call ends.
                             agent.broker().resolve(&r.request_id, ApprovalDecision::Deny { reason: Some("refused by the test".into()) }, ApprovalVia::Click);
@@ -302,10 +303,10 @@ async fn who_confirms_a_root_action() {
         let full = mode == PermissionMode::Full;
         assert_eq!(card.unwrap().voice_ok, full, "{mode:?}");
         assert_eq!(status, if full { ToolCallStatus::Ok } else { ToolCallStatus::Denied }, "{mode:?}");
-        // An unsayable command falls back to the card in full too.
+        // An unsayable command: in full it is asked too (KAgent says its summary) and a spoken yes confirms it (2026-12-16).
         let (card, status, _) = run_from(&agent, &events, &chat, probe(true), Origin::Voice, yes_voice.clone()).await;
-        assert!(!card.unwrap().voice_ok);
-        assert_eq!(status, ToolCallStatus::Denied);
+        assert_eq!(card.unwrap().voice_ok, full, "{mode:?}");
+        assert_eq!(status, if full { ToolCallStatus::Ok } else { ToolCallStatus::Denied }, "{mode:?}");
         // Unattended: refused before any card.
         for origin in [Origin::Telegram, Origin::Agent] {
             let (card, status, text) = run_from(&agent, &events, &chat, probe(false), origin, yes_click.clone()).await;

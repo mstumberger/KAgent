@@ -424,6 +424,20 @@ async def main():
             checks["heard last: an approve to a newer question does not approve the card said before it"] = proposal_state(d) == "pending_approval"
             await until(lambda: len([t for t in S["tts"] if "note-d" in t]) >= 2, "the card said again after the newer question", 25)
             api("POST", f"/api/approvals/{card_of(d)}", {"decision": "deny"})
+
+            # 5d. Full mode (voice.md section 12, the owner's decision of 2026-12-16): the privileged card of an outside agent is said
+            # with "Say yes", and his plain yes answers it; back in ask mode the same card takes the screen again.
+            settle_state(); page.got.clear()
+            api("PUT", "/api/settings", {"permissionMode": "full"})
+            e = propose({"tool": "systemd", "input": {"action": "restart", "unit": "nginx.service"}})
+            await until(lambda: any(" wants to " in t and "nginx" in t for t in S["tts"]), "the privileged card said in full", 15)
+            said = [t for t in S["tts"] if " wants to " in t and "nginx" in t]
+            checks["full: a privileged card of another origin is said with a plain yes"] = said[-1].endswith("Say yes to approve, or no.")
+            await asyncio.sleep(HEARD_IT)
+            await page.say("Sure, go ahead.")
+            await until(lambda: not waiting(e), "the card approved by a plain yes", 10)
+            checks["full: a plain spoken yes approves it"] = proposal_state(e) == "approved"
+            api("PUT", "/api/settings", {"permissionMode": "ask"})
         finally:
             shutil.rmtree(files, ignore_errors=True)
 

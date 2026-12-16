@@ -47,7 +47,7 @@ fn rig(delay_ms: u64) -> Rig {
     let cancel = CancellationToken::new();
     let (events, _) = broadcast::channel(64);
     tokio::spawn(voice::synth(mouth.clone(), ctl.clone(), pieces, cancel.clone()));
-    tokio::spawn(voice::events("s1".into(), ctl.clone(), events.subscribe(), cancel.clone()));
+    tokio::spawn(voice::events("s1".into(), ctl.clone(), events.subscribe(), cancel.clone(), || false));
     Rig { ctl, mouth, events, out, cancel }
 }
 

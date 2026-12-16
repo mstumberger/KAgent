@@ -5,9 +5,13 @@
 //! heard after that (the input transcription, never the model's output) answers it. The
 //! model then calls the same tool with the same arguments again, and that call runs with
 //! its card answered by the voice, so nothing waits for a click.
+//!
+//! In `full` (the owner's decision of 2026-12-16) any plain yes answers every question, root actions included, and a word or two
+//! that is no answer does not make a root question void (`full_yes.rs`). The mode is read when his words arrive and again when the
+//! repeated call comes: a yes that counted only in `full` does not run the call once the mode left `full`.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -38,6 +42,8 @@ struct Pending {
     /// it, so words heard before `armed` (the request itself, a late transcript of it) count for nothing.
     guard: bool,
     armed: bool,
+    /// The yes counted only because the mode was `full` (a plain yes to a root or destructive question).
+    full_yes: bool,
 }
 
 /// What the live session does with a call that would need approval.
@@ -61,7 +67,12 @@ pub struct VoiceConfirm {
     pub runs: super::root_runs::RootRuns,
     /// The root question that went void last (its call key) and why, so the next question says it (priv-ops.md section 8).
     voided: Mutex<Option<(String, Void)>>,
+    /// Whether the permission mode is `full` now (read at every answer and every repeated call); none: never `full`.
+    full: Option<FullMode>,
 }
+
+/// Reads the permission mode at the moment it is asked.
+pub type FullMode = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Why a root action's question went void.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +149,15 @@ pub fn sentence_click(summary: &str) -> String {
 }
 
 impl VoiceConfirm {
+    /// A session's questions, with the permission mode read through `full` whenever the owner's words or a repeated call come.
+    pub fn with_full(full: FullMode) -> Self {
+        Self { full: Some(full), ..Self::default() }
+    }
+
+    fn full(&self) -> bool {
+        self.full.as_ref().is_some_and(|f| f())
+    }
+
     /// The step for a call the engine would ask about, at `now` (the tests' short form of `step_saying`).
     #[cfg(test)]
     pub fn step(&self, tool: &str, args: &Value, a: &CallAssessment, now: Instant) -> Step {
@@ -164,11 +184,14 @@ impl VoiceConfirm {
 
     pub fn step_saying(&self, tool: &str, args: &Value, a: &CallAssessment, now: Instant, say: Option<&str>) -> Step {
         let key = key(tool, args);
+        let full = self.full();
         let mut pending = self.pending.lock().unwrap();
         // A root action's repeated call comes within 30 s of the question, not the 90 s of other calls.
         let valid = |p: &Pending| if p.root { kagent_core::permission::ROOT_VOICE_WINDOW } else { VALID_FOR };
         if let Some(p) = pending.as_ref().filter(|p| p.key == key && now.duration_since(p.asked_at) <= valid(p)) {
             match p.answer {
+                // The yes counted only in `full`, and the mode is no longer `full`: asked again with the words of this mode.
+                Some(Answer::Yes) if p.full_yes && !full => {}
                 Some(Answer::Yes) => {
                     *pending = None;
                     return Step::Run;
@@ -178,19 +201,19 @@ impl VoiceConfirm {
                     return Step::Refused(json!({"status": "denied", "output": "not executed: the owner said no. Do not try again unless they ask."}));
                 }
                 None => {
-                    let say = say.map_or_else(|| sentence(&a.summary, p.strong, a.destructive), str::to_string);
+                    let say = say.map_or_else(|| sentence(&a.summary, p.strong && !full, a.destructive), str::to_string);
                     return Step::Ask(json!({"status": "needs_confirmation", "say": say, "output": "not executed yet: the owner has not confirmed. Say the `say` text and wait for their answer."}));
                 }
             }
         }
         let strong = a.privileged || a.destructive || a.guard_action;
-        let mut say = say.map_or_else(|| sentence(&a.summary, strong, a.destructive), str::to_string);
+        let mut say = say.map_or_else(|| sentence(&a.summary, strong && !full, a.destructive), str::to_string);
         if let Some((_, why)) = self.voided.lock().unwrap().take().filter(|(k, _)| *k == key) {
             say = format!("{} {say}", if a.guard_action { void_reason_guard(why) } else { void_reason(why) });
         }
         // A guard change is held to the root action's rules: 30 s, the first utterance, void after other words (S-27).
         let root = a.root_action || a.guard_action;
-        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root, asked_at: now, heard: String::new(), answer: None, closed: false, guard: a.guard_action, armed: false });
+        *pending = Some(Pending { key, summary: a.summary.clone(), strong, root, asked_at: now, heard: String::new(), answer: None, closed: false, guard: a.guard_action, armed: false, full_yes: false });
         Step::Ask(json!({
             "status": "needs_confirmation",
             "say": say,
@@ -205,7 +228,12 @@ impl VoiceConfirm {
 
     /// `hear` at `now`. A root action's question takes no yes after `ROOT_VOICE_WINDOW`: it is void then.
     pub fn hear_at(&self, chunk: &str, now: Instant) -> Option<Answer> {
+        let full = self.full();
         let mut pending = self.pending.lock().unwrap();
+        // In `full` a second yes, or a word or two that is no answer, after his yes is no "other words" (voice.md section 12, 2026-12-16).
+        if full && pending.as_ref().is_some_and(|p| p.root && p.closed) && (super::full_yes::classify_full(chunk) == Some(Answer::Yes) || super::full_yes::is_filler(chunk)) {
+            return None;
+        }
         // A root action's yes is void once the owner says anything in a later utterance before the repeated call.
         if pending.as_ref().is_some_and(|p| p.root && p.closed && !super::approve::words(chunk).is_empty()) {
             let p = pending.take().unwrap();
@@ -222,9 +250,10 @@ impl VoiceConfirm {
             return None;
         }
         p.heard.push_str(chunk);
-        // Only "confirm" or "approve" answer a root action: never "yes" with the action's word.
+        // Only "confirm" or "approve" answer a root action: never "yes" with the action's word. In `full` any plain yes.
         let action = if p.root { "" } else { p.summary.as_str() };
-        let answer = classify_for(&p.heard, p.strong, action)?;
+        let answer = super::full_yes::classify_in(&p.heard, p.strong, action, full)?;
+        p.full_yes = full && answer == Answer::Yes && classify_for(&p.heard, p.strong, action) != Some(Answer::Yes);
         p.answer = Some(answer);
         Some(answer)
     }
@@ -232,15 +261,21 @@ impl VoiceConfirm {
     /// The owner finished an utterance (the live model's turn ended). A root action's question that it did not answer is
     /// void: something else was said in between, so a later "confirm" confirms nothing and the next call asks again.
     pub fn utterance_end(&self) {
+        let full = self.full();
         let mut pending = self.pending.lock().unwrap();
         // The utterance that was going on when a guard question came is over: from now on his words answer it.
         if let Some(p) = pending.as_mut().filter(|p| p.guard && !p.armed) {
             p.armed = true;
             return;
         }
+        // In `full` a word or two that is no answer (his name, a misheard word) does not make it void: the next utterance still answers.
+        if let Some(p) = pending.as_mut().filter(|p| full && p.root && p.answer.is_none() && super::full_yes::is_filler(&p.heard)) {
+            p.heard.clear();
+            return;
+        }
         if pending.as_ref().is_some_and(|p| p.root && p.answer.is_none() && !p.heard.trim().is_empty()) {
             let p = pending.take().unwrap();
-            let weak = classify_for(&p.heard, false, "") == Some(Answer::Yes);
+            let weak = !full && classify_for(&p.heard, false, "") == Some(Answer::Yes);
             *self.voided.lock().unwrap() = Some((p.key, if weak { Void::WeakYes } else { Void::OtherWords }));
         } else if let Some(p) = pending.as_mut().filter(|p| p.root && p.answer.is_some()) {
             p.closed = true;

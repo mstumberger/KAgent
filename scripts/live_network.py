@@ -77,7 +77,8 @@ async def scenario(h):
     api("PUT", "/api/settings", {"voice": {"toolGroups": ["desktop", "tasks", "system", "network", "router"]}})
     h.state["recv"].clear()
     block = {"address": "203.0.113.9", "minutes": 60}
-    question = "I want to do this: block 203.0.113.9 at the router for 1 hour. Say confirm to go ahead, or no."
+    # Full mode (voice.md section 12, the owner's decision of 2026-12-16): KAgent's read-back, and a plain yes.
+    question = "I want to do this: block 203.0.113.9 at the router for 1 hour. Say yes to go ahead, or no."
 
     async def drive(ws, browser):
         # N7, full: KAgent's sentence, the card first.
@@ -89,39 +90,27 @@ async def scenario(h):
             g1.get("status") == "needs_confirmation" and g1.get("say") == question
             and c1["summary"] == "block 203.0.113.9 at the router for 1 hour" and c1["rootAction"] and c1["voiceOk"])
         put(("speak", question))
-        # A bare yes runs nothing; the next call is asked again, saying why.
+        # A plain yes. A spoken card answer never comes from the transcript: the yes alone leaves the card waiting until the repeated call.
         put(("hear", "yes"))
-        put(("call", ("g2", "router_block_ip", block)))
-        g2 = await got("g2", "the answer after a bare yes")
-        put(("speak", "Say confirm."))
-        put(("call", ("g3", "router_block_ip", block)))
-        g3 = await got("g3", "the question after the void")
-        res["network: a bare yes does not run it, and the question is asked again"] = (
-            g2.get("status") == "needs_confirmation" and g3.get("status") == "needs_confirmation"
-            and g3.get("say", "").startswith("A yes does not count for this one: only the word confirm does."))
-        await card(lambda c: c["tool"] == "router_block_ip" and c["requestId"] != c1["requestId"], "the fresh card")
-        put(("speak", question))
-        # A spoken card answer never comes from the transcript: "confirm" alone leaves the card waiting until the repeated call.
-        put(("hear", "confirm"))
         await asyncio.sleep(0.6)
-        waiting_after_confirm = any(c["tool"] == "router_block_ip" for c in pending())
+        waiting_after_yes = any(c["tool"] == "router_block_ip" for c in pending())
         put(("call", ("g4", "router_block_ip", block)))
         g4 = await got("g4", "the result of the confirmed block")
         put(("done", None))
         await asyncio.sleep(0.3)
         ran = [m for m in h.messages(session) if m[0] == "tool" and m[3] == "router_block_ip"]
-        res["network: confirm then the repeated call runs it exactly once"] = (
-            waiting_after_confirm and g4.get("status") not in ("needs_confirmation", "denied", "duplicate")
+        res["network: in full a plain yes then the repeated call runs it exactly once"] = (
+            waiting_after_yes and g4.get("status") not in ("needs_confirmation", "denied", "duplicate")
             and len(ran) == 1 and not any(c["tool"] == "router_block_ip" for c in pending()))
         # A second target asks again; words between the question and the repeated call void it.
         other = {"address": "203.0.113.10", "minutes": 60}
         put(("hear", "and block 203.0.113.10 too"))
         put(("call", ("g5", "router_block_ip", other)))
         g5 = await got("g5", "the question of the second target")
-        put(("speak", "Say confirm."))
+        put(("speak", "Say yes."))
         put(("hear", "what is the weather tomorrow"))
         put(("done", None))
-        put(("hear", "confirm"))
+        put(("hear", "yes"))
         put(("call", ("g6", "router_block_ip", other)))
         g6 = await got("g6", "the answer after other words")
         res["network: a second target asks again, and other words between void the question"] = (
@@ -131,28 +120,24 @@ async def scenario(h):
         put(("done", None))
         for c in pending():
             api("POST", f"/api/approvals/{c['requestId']}", {"decision": "deny"})
-        # An address the owner did not say (from an alert) and a /24: the card only, with the [SAY] frame; his confirm answers nothing.
-        before = len(says(h))
+        # An address the owner did not say (from an alert) and a /24: in full they are asked out loud too, with KAgent's read-back or
+        # its short summary, their cards up with the full text (network-guard.md section 13.4, 2026-12-16); no click-only frame.
+        frame = "It is on the screen: click Allow to block it, or Deny. A spoken yes does not count for this one."
         put(("hear", "block the address from that alert"))
         put(("call", ("g7", "router_block_ip", {"address": "198.51.100.7"})))
+        g7 = await got("g7", "the question of the alert's address")
         c7 = await card(lambda c: c["tool"] == "router_block_ip", "the card of the alert's address")
-        await h.wait_state(lambda: len(says(h)) > before, "the [SAY] frame of the card")
-        put(("done", None))
-        put(("hear", "confirm"))
-        await asyncio.sleep(0.6)
-        still = any(c["requestId"] == c7["requestId"] for c in pending())
         api("POST", f"/api/approvals/{c7['requestId']}", {"decision": "deny"})
-        g7 = await got("g7", "the denied card")
         put(("done", None))
         put(("hear", "block 203.0.113.0/24"))
         put(("call", ("g8", "router_block_ip", {"address": "203.0.113.0/24"})))
-        c8 = await card(lambda c: c["tool"] == "router_block_ip", "the card of the /24")
+        g8 = await got("g8", "the question of the /24")
+        c8 = await card(lambda c: c["tool"] == "router_block_ip" and c["requestId"] != c7["requestId"], "the card of the /24")
         api("POST", f"/api/approvals/{c8['requestId']}", {"decision": "deny"})
-        g8 = await got("g8", "the denied /24")
-        frame = "It is on the screen: click Allow to block it, or Deny. A spoken yes does not count for this one."
-        res["network: an address from an alert and a /24 are card only with the [SAY] frame, and a spoken confirm answers nothing"] = (
-            not c7["voiceOk"] and not c8["voiceOk"] and still and says(h).count(frame) == 2
-            and g7.get("status") == "denied" and g8.get("status") == "denied")
+        res["network: in full an address from an alert and a /24 are asked out loud with KAgent's words, their cards up"] = (
+            c7["voiceOk"] and c8["voiceOk"] and frame not in says(h)
+            and g7.get("status") == "needs_confirmation" and g7.get("say", "").startswith("I want to do this: block 198.51.100.7")
+            and g8.get("status") == "needs_confirmation" and g8.get("say", "").endswith("Say yes to go ahead, or no."))
         put(("done", None))
         # guard_pause: a plain yes.
         put(("hear", "pause the guard for an hour"))

@@ -81,7 +81,8 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
     let cancel = CancellationToken::new();
     let (ctl, pieces) = Ctl::new(out.clone());
     tokio::spawn(voice::synth(Arc::new(voice::RealMouth(st.clone())), ctl.clone(), pieces, cancel.clone()));
-    tokio::spawn(voice::events(session.clone(), ctl.clone(), st.events.subscribe(), cancel.clone()));
+    let perms = st.agent.permissions().clone();
+    tokio::spawn(voice::events(session.clone(), ctl.clone(), st.events.subscribe(), cancel.clone(), move || perms.mode() == kagent_core::permission::PermissionMode::Full));
     // Media paused while the session is open, as for live voice (voice.pauseMedia).
     let media_ctx = kagent_core::tool::ToolContext::standalone(Duration::from_secs(3), 64_000);
     let paused = if st.settings.read().unwrap().voice_pauses_media() { Some(kagent_core::tools::media::pause_playing(&media_ctx).await) } else { None };
@@ -275,7 +276,8 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, heard: Option<(Instant,
         tokio::spawn(async move { pause::answer_outcome(&st, &session, &text, &ctl).await });
         return;
     }
-    let pending: Vec<Card> = approve::pending(st, session).iter().map(Card::of).collect();
+    let full = approve::full(st);
+    let pending: Vec<Card> = approve::pending(st, session).iter().map(|p| Card::of(p, full)).collect();
     let answered = cards.answered(Duration::from_secs(8));
     match gate.decide_with(text, &pending, &answered, Instant::now(), &super::noise::names_for(st, text, false)) {
         Decision::Ignore(why) => {
@@ -290,8 +292,9 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, heard: Option<(Instant,
             if approve::is_stop(&words) {
                 ctl.interrupt();
             }
-            // New words, not an answer: a waiting root card is answered on the screen from now on (priv-ops.md section 8).
-            for card in approve::pending(st, session).iter().filter(|c| c.root_action) {
+            // New words, not an answer: a waiting root card is answered on the screen from now on (priv-ops.md section 8). In `full`
+            // a word or two that is no answer does not spend it (voice.md section 12, 2026-12-16).
+            for card in approve::pending(st, session).iter().filter(|c| c.root_action && !(full && crate::live::full_yes::is_filler(&words))) {
                 approve::spend(&card.request_id);
             }
             let (st, session, out, cards, calls, ctl) = (st.clone(), session.to_string(), out.clone(), cards.clone(), calls.clone(), ctl.clone());

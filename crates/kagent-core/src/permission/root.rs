@@ -1,7 +1,8 @@
 //! Who confirms a root action, and how (priv-ops.md section 8, the owner's decisions of
-//! 2026-12-05): an update, an upgrade or a root shell command asks in every mode; in
-//! `full` from voice the spoken confirmation is enough, everywhere else the card is
-//! answered by a click, and from unattended places it is refused before any card.
+//! 2026-12-05 and 2026-12-16): an update, an upgrade or a root shell command asks in every mode; in
+//! `full` from voice the owner's plain spoken yes is enough (what cannot be read out is said as KAgent's
+//! short summary), everywhere else the card is answered by a click, and from unattended places it is
+//! refused before any card.
 
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ pub enum RootConfirm {
     Refused(String),
     /// A card, answered by a click only.
     Card,
-    /// A card the owner's spoken "confirm" answers (`voiceOk`).
+    /// A card the owner's spoken yes answers (`voiceOk`).
     Spoken,
 }
 
@@ -33,13 +34,14 @@ pub fn unattended(place: &str) -> String {
     format!("not executed: a root action (system update, upgrade, the root shell or a capture on this PC) is never started from {place}: nobody is there to confirm it. Tell the owner what you would run; he starts it from the chat or by voice.")
 }
 
-/// The decision for a root action asked in `mode` from `origin` (the table of priv-ops.md section 8).
-pub fn root_confirmation(mode: PermissionMode, origin: Origin, unsayable: bool) -> RootConfirm {
+/// The decision for a root action asked in `mode` from `origin` (the table of priv-ops.md section 8). In `full` from voice it is
+/// spoken whatever the command looks like (the owner's decision of 2026-12-16): what cannot be read out is said as KAgent's summary.
+pub fn root_confirmation(mode: PermissionMode, origin: Origin) -> RootConfirm {
     match (mode, origin) {
         (_, Origin::Telegram) => RootConfirm::Refused(unattended("Telegram")),
         (_, Origin::Agent) => RootConfirm::Refused(unattended("an outside agent")),
         (PermissionMode::ReadOnly, _) => RootConfirm::Refused("KAgent is in read-only mode; switch the permission mode to run this".into()),
-        (PermissionMode::Full, Origin::Voice) if !unsayable => RootConfirm::Spoken,
+        (PermissionMode::Full, Origin::Voice) => RootConfirm::Spoken,
         _ => RootConfirm::Card,
     }
 }
@@ -57,13 +59,15 @@ pub fn unattended_session(origin: SessionOrigin) -> Option<&'static str> {
 
 /// May `decision` answer the card `request` when it came `via`, `age` after the card appeared, with `root_cards` root cards
 /// waiting? A denial always may; allowing a root action needs the click, or the voice where the card says so; allowing a card of a
-/// project's rule needs the click.
-pub(super) fn may_allow(request: &ApprovalRequest, decision: &ApprovalDecision, via: ApprovalVia, age: Duration, root_cards: usize) -> bool {
+/// project's rule needs the click. `full_voice`: the daemon read the mode `full` at the moment of the owner's spoken answer
+/// (`PermissionBroker::resolve_spoken`): only then does a spoken yes allow a card marked `voiceOk` (voice.md section 12, 2026-12-16).
+pub(super) fn may_allow(request: &ApprovalRequest, decision: &ApprovalDecision, via: ApprovalVia, age: Duration, root_cards: usize, full_voice: bool) -> bool {
     if matches!(decision, ApprovalDecision::Deny { .. }) {
         return true;
     }
-    // A card of a project's rule (routes.md section 12.12.2): only the click allows it.
-    if request.click_only && via != ApprovalVia::Click {
+    let spoken_in_full = via == ApprovalVia::Voice && full_voice && request.voice_ok;
+    // A card of a project's rule (routes.md section 12.12.2): only the click allows it, or in `full` the owner's spoken yes.
+    if request.click_only && via != ApprovalVia::Click && !spoken_in_full {
         return false;
     }
     if !request.root_action {
@@ -71,7 +75,7 @@ pub(super) fn may_allow(request: &ApprovalRequest, decision: &ApprovalDecision, 
     }
     match via {
         ApprovalVia::Click => true,
-        ApprovalVia::Voice => request.voice_ok && age <= ROOT_VOICE_WINDOW && root_cards == 1,
+        ApprovalVia::Voice => spoken_in_full && age <= ROOT_VOICE_WINDOW && root_cards == 1,
         ApprovalVia::Telegram | ApprovalVia::Rule | ApprovalVia::Timeout | ApprovalVia::Cancel => false,
     }
 }
@@ -86,7 +90,7 @@ mod tests {
         use PermissionMode::*;
         for mode in [ReadOnly, Ask, Trusted, Full] {
             for origin in [Origin::Chat, Origin::Voice, Origin::Telegram, Origin::Agent] {
-                let got = root_confirmation(mode, origin, false);
+                let got = root_confirmation(mode, origin);
                 let want = match (mode, origin) {
                     (_, Origin::Telegram | Origin::Agent) | (ReadOnly, _) => "refused",
                     (Full, Origin::Voice) => "spoken",
@@ -100,7 +104,8 @@ mod tests {
                 assert_eq!(name, want, "{mode:?} from {origin:?}");
             }
         }
-        assert_eq!(root_confirmation(Full, Origin::Voice, true), RootConfirm::Card, "an unsayable command is a card in full too");
+        // The owner's decision of 2026-12-16: in full from voice a command that cannot be read out is asked too (KAgent's summary).
+        assert_eq!(root_confirmation(Full, Origin::Voice), RootConfirm::Spoken, "no fallback to the card in full");
         for o in [SessionOrigin::Task, SessionOrigin::Telegram, SessionOrigin::Subagent, SessionOrigin::Run] {
             assert!(unattended_session(o).is_some(), "{o:?}");
         }
@@ -137,18 +142,28 @@ mod tests {
         let yes = ApprovalDecision::AllowOnce;
         let no = ApprovalDecision::Deny { reason: None };
         let s = Duration::from_secs(1);
-        assert!(may_allow(&card(false), &yes, ApprovalVia::Click, s, 1), "the owner's click");
-        assert!(!may_allow(&card(false), &yes, ApprovalVia::Voice, s, 1), "outside full the voice cannot");
-        assert!(may_allow(&card(true), &yes, ApprovalVia::Voice, s, 1), "full, by voice");
-        assert!(!may_allow(&card(true), &yes, ApprovalVia::Voice, ROOT_VOICE_WINDOW + s, 1), "too late");
-        assert!(!may_allow(&card(true), &yes, ApprovalVia::Voice, s, 2), "two root cards: answer on the screen");
+        assert!(may_allow(&card(false), &yes, ApprovalVia::Click, s, 1, false), "the owner's click");
+        assert!(!may_allow(&card(false), &yes, ApprovalVia::Voice, s, 1, false), "outside full the voice cannot");
+        assert!(may_allow(&card(true), &yes, ApprovalVia::Voice, s, 1, true), "full, by voice");
+        assert!(!may_allow(&card(true), &yes, ApprovalVia::Voice, s, 1, false), "the mode left full before the answer: the screen");
+        assert!(!may_allow(&card(false), &yes, ApprovalVia::Voice, s, 1, true), "a card that went up outside full stays a click");
+        assert!(!may_allow(&card(true), &yes, ApprovalVia::Voice, ROOT_VOICE_WINDOW + s, 1, true), "too late");
+        assert!(!may_allow(&card(true), &yes, ApprovalVia::Voice, s, 2, true), "two root cards: answer on the screen");
         for via in [ApprovalVia::Telegram, ApprovalVia::Rule, ApprovalVia::Timeout, ApprovalVia::Cancel] {
-            assert!(!may_allow(&card(true), &yes, via, s, 1), "{via:?}");
-            assert!(may_allow(&card(true), &no, via, s, 1), "a denial counts from anywhere");
+            assert!(!may_allow(&card(true), &yes, via, s, 1, true), "{via:?}");
+            assert!(may_allow(&card(true), &no, via, s, 1, false), "a denial counts from anywhere");
         }
         let mut plain = card(false);
         plain.root_action = false;
-        assert!(may_allow(&plain, &yes, ApprovalVia::Telegram, s, 3), "other cards are unchanged");
+        assert!(may_allow(&plain, &yes, ApprovalVia::Telegram, s, 3, false), "other cards are unchanged");
+        // A card of a project's rule: a click, or in full the owner's spoken yes on a card asked from his voice.
+        let mut ruled = plain.clone();
+        ruled.click_only = true;
+        assert!(!may_allow(&ruled, &yes, ApprovalVia::Voice, s, 1, true), "not asked from voice in full");
+        ruled.voice_ok = true;
+        assert!(may_allow(&ruled, &yes, ApprovalVia::Voice, s, 1, true), "his spoken yes in full");
+        assert!(!may_allow(&ruled, &yes, ApprovalVia::Voice, s, 1, false), "the mode left full");
+        assert!(!may_allow(&ruled, &yes, ApprovalVia::Telegram, s, 1, true), "never Telegram");
     }
 
     #[tokio::test]
@@ -163,6 +178,7 @@ mod tests {
         assert!(!broker.resolve("r", ApprovalDecision::AllowOnce, ApprovalVia::Voice), "a spoken yes outside full");
         assert!(!broker.resolve("r", ApprovalDecision::AllowAlways, ApprovalVia::Telegram));
         assert_eq!(broker.pending().len(), 1, "still waiting for the owner");
+        assert!(!broker.resolve_spoken("r", ApprovalDecision::AllowOnce, true), "a card that went up outside full: the screen");
         assert!(broker.resolve("r", ApprovalDecision::AllowOnce, ApprovalVia::Click));
         assert_eq!(waiting.await.unwrap(), (ApprovalDecision::AllowOnce, ApprovalVia::Click));
     }

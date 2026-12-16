@@ -287,8 +287,9 @@ fn send_audio(mouth: &dyn Mouth, ctl: &Ctl, pcm: &[u8], rate: u32, epoch: u64) {
     }
 }
 
-/// The Brain's events of this session become spoken pieces (voice.md section 15.2).
-pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Receiver<AgentEvent>, cancel: CancellationToken) {
+/// The Brain's events of this session become spoken pieces (voice.md section 15.2). `full` reads the permission mode when a card
+/// is said: in `full` every card is asked with "Say yes" and KAgent's short summary (voice.md section 12, 2026-12-16).
+pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Receiver<AgentEvent>, cancel: CancellationToken, full: impl Fn() -> bool + Send + 'static) {
     let mut chunker = Chunker::default();
     let mut turn: Option<String> = None;
     // The answer being spoken was interrupted: the rest of it is dropped (it stays in the conversation).
@@ -333,7 +334,11 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 asked.insert(request.request_id.clone());
                 // It is another question: the outcome told before is no longer what his answer is about.
                 crate::live::hand_off::subject::global().end(&session);
-                ctl.say(if request.root_action && !request.voice_ok && !request.privileged {
+                ctl.say(if full() {
+                    // Full mode: one short sentence, any plain yes answers it; what cannot be read out is KAgent's summary.
+                    let what = crate::live::full_yes::spoken_summary(&request.tool, &request.input, &request.summary, false);
+                    confirm::sentence(&what, false, request.destructive)
+                } else if request.root_action && !request.voice_ok && !request.privileged {
                     // A change of the network guard from a Brain turn: the card and a click only (network-guard.md section 13.7).
                     confirm::sentence_click(&request.summary)
                 } else if request.root_action && !request.voice_ok {

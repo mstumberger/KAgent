@@ -317,11 +317,12 @@ pub struct ApprovalRequest {
     /// when `voice_ok`.
     #[serde(default)]
     pub root_action: bool,
-    /// A root action the owner may confirm by voice: mode `full`, asked from voice, a sayable command.
+    /// A root action or a rule's card the owner may confirm by his spoken yes: mode `full`, asked from voice (the owner's decision
+    /// of 2026-12-16; the broker checks the mode again at the answer, `resolve_spoken`).
     #[serde(default)]
     pub voice_ok: bool,
-    /// A card a project's rule raised (routes.md section 12.12.2): allowed by the owner's click only, never by voice, Telegram or a
-    /// stored rule; a no from anywhere denies it.
+    /// A card a project's rule raised (routes.md section 12.12.2): allowed by the owner's click, never by Telegram or a stored
+    /// rule, by voice only when `voice_ok` and the mode is still `full`; a no from anywhere denies it.
     #[serde(default)]
     pub click_only: bool,
 }
@@ -444,10 +445,21 @@ impl PermissionBroker {
     /// Answer a card, saying how (`via`). Returns false when the request is unknown
     /// (already resolved or expired).
     pub fn resolve(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia) -> bool {
+        self.resolve_with(request_id, decision, via, false)
+    }
+
+    /// Answer a card with the owner's own spoken words. `full`: the permission mode is `full` at this moment (the daemon reads
+    /// it when his words arrive): only then does his yes allow a root card or a rule's card marked `voiceOk` (voice.md section 12,
+    /// the owner's decision of 2026-12-16), so a switch out of `full` counts at once.
+    pub fn resolve_spoken(&self, request_id: &str, decision: ApprovalDecision, full: bool) -> bool {
+        self.resolve_with(request_id, decision, ApprovalVia::Voice, full)
+    }
+
+    fn resolve_with(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia, full_voice: bool) -> bool {
         let mut pending = self.pending.lock().unwrap();
         // A root action is allowed only by the owner's click, or by his voice where the card says so (priv-ops.md section 8).
         if let Some((request, _, at)) = pending.get(request_id) {
-            if !root::may_allow(request, &decision, via, at.elapsed(), pending.values().filter(|(r, _, _)| r.root_action).count()) {
+            if !root::may_allow(request, &decision, via, at.elapsed(), pending.values().filter(|(r, _, _)| r.root_action).count(), full_voice) {
                 return false;
             }
         }

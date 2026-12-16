@@ -190,7 +190,7 @@ pub fn answer_card(st: &AppState, session: &str, text: &str, began: Option<Insta
     }
     let Some(card) = pending.iter().find(|a| a.request_id == id) else { return false };
     // The rule is read again on the card itself: one only a click answers is never answered here, whatever was said.
-    let Some(said) = answer(voice_of(Engine::Pipeline, card), text) else { return false };
+    let Some(said) = answer(voice_of(Engine::Pipeline, card, approve::full(st)), text) else { return false };
     approve::resolve(st, card, said, text, out);
     ctl.answered();
     true

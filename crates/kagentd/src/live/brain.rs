@@ -283,14 +283,16 @@ pub(super) async fn think(st: &AppState, session: &str, id: &str, c: &FunctionCa
         return (String::new(), CANCELLED);
     }
     let pending = approve::pending(st, session);
-    let cards: Vec<Card> = pending.iter().map(Card::of).collect();
+    // The mode is read now, when his words arrive (voice.md section 12, 2026-12-16).
+    let full = approve::full(st);
+    let cards: Vec<Card> = pending.iter().map(|p| Card::of(p, full)).collect();
     let answered = voice_cards.answered(ANSWER_MEMORY);
     match classify_think(&text, &cards, &answered) {
         Think::Handled => {
             // The words answer a card: resolved as a click on it would. A brain turn that
             // waits for that card goes on; its reply comes through its own call.
-            if let Some(card) = pending.iter().find(|p| Card::of(p).answers(&text)) {
-                let answer = approve::classify_for(&text, approve::strong(card), approve::action_of(card)).unwrap_or(Answer::No);
+            if let Some(card) = pending.iter().find(|p| Card::of(p, full).answers(&text)) {
+                let answer = Card::of(card, full).answer(&text).unwrap_or(Answer::No);
                 approve::resolve(st, card, answer, &text, out);
             } else {
                 voice_cards.forget_answer(&text);
@@ -361,7 +363,7 @@ mod tests {
     }
 
     fn card(summary: &str, strong: bool) -> Card {
-        Card { strong, summary: summary.into() }
+        Card { strong, summary: summary.into(), full: false }
     }
 
     /// voice.md section 10: the `classify_think` table.

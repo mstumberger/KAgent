@@ -100,7 +100,7 @@ async fn waiting_of(st: &AppState, voice_session: &str, request: &ApprovalReques
     if request.session_id == voice_session {
         return None;
     }
-    let voice = voice_of(engine, request);
+    let voice = voice_of(engine, request, super::approve::full(st));
     let (strong, click) = (voice == Voice::Strong, voice == Voice::Click);
     let summary = clean(plain_summary(request), SUMMARY_MAX);
     if let Some(agent) = &request.agent {

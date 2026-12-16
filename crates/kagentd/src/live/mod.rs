@@ -13,6 +13,7 @@ pub mod approve;
 pub mod brain;
 pub(crate) mod card_voice;
 mod confirm;
+mod full_yes;
 pub mod hand_off;
 mod heard_last;
 mod returns;
@@ -150,7 +151,9 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     let mut conn = 0u32;
     let mut last_audio = std::time::Instant::now() - announce::QUIET_FOR;
     // Calls the engine would ask about are asked out loud first (voice.md section 12).
-    let voice_confirm = Arc::new(confirm::VoiceConfirm::default());
+    // The permission mode is read at every answer and every repeated call (voice.md section 12, 2026-12-16).
+    let perms = st.agent.permissions().clone();
+    let voice_confirm = Arc::new(confirm::VoiceConfirm::with_full(Arc::new(move || perms.mode() == kagent_core::permission::PermissionMode::Full)));
     let repeats = Arc::new(confirm::Repeats::default());
     // What the owner said this turn: a changing call that follows only a noise fragment is asked first (noise.rs).
     let heard = Arc::new(noise::Heard::default());

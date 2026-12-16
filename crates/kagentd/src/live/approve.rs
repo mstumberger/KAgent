@@ -1,6 +1,7 @@
 //! Answering approval cards by voice. Only the user's own speech transcript (Gemini's
 //! input transcription) is matched here, never the model's output, so the agent cannot
-//! approve its own actions. Root actions need an explicit "approve"/"confirm".
+//! approve its own actions. Root actions need an explicit "approve"/"confirm", except in `full`, where any plain yes
+//! counts (`full_yes.rs`, the owner's decision of 2026-12-16).
 //!
 //! `is_stop` tells a stop phrase from a request (voice.md section 2). `VoiceCards` is
 //! what one live session remembers of its cards: the speech heard since each appeared,
@@ -27,12 +28,12 @@ pub(super) fn words(text: &str) -> Vec<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(String::from).collect()
 }
 
-const NO: [&str; 12] = ["no", "nope", "don't", "dont", "stop", "cancel", "deny", "wait", "ne", "nikar", "počakaj", "prekliči"];
-const YES: [&str; 20] = ["yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "allow", "confirm", "confirmed", "proceed", "ja", "lahko", "potrdi", "potrjujem", "potrjeno", "dovoli", "seveda", "izvedi"];
-const YES_PHRASES: [&str; 6] = ["do it", "go ahead", "send it", "run it", "go on", "daj ga"];
+pub(super) const NO: [&str; 12] = ["no", "nope", "don't", "dont", "stop", "cancel", "deny", "wait", "ne", "nikar", "počakaj", "prekliči"];
+pub(super) const YES: [&str; 20] = ["yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "allow", "confirm", "confirmed", "proceed", "ja", "lahko", "potrdi", "potrjujem", "potrjeno", "dovoli", "seveda", "izvedi"];
+pub(super) const YES_PHRASES: [&str; 6] = ["do it", "go ahead", "send it", "run it", "go on", "daj ga"];
 /// The closed list of words that confirm a root or destructive action (priv-ops.md section 8): an explicit word of
 /// confirming, never a plain yes.
-const STRONG: [&str; 9] = ["approve", "approved", "confirm", "confirmed", "potrdi", "potrjujem", "potrjeno", "odobri", "dovoli"];
+pub(super) const STRONG: [&str; 9] = ["approve", "approved", "confirm", "confirmed", "potrdi", "potrjujem", "potrjeno", "odobri", "dovoli"];
 /// Words that turn a strong answer into a no wherever they stand ("please do not block it", "do not confirm"; network-guard.md
 /// section 13.4, the list of `hand_off/subject.rs`): a root or a guard action is never confirmed by a sentence that holds one.
 pub(super) const NOT: [&str; 11] = ["not", "never", "without", "hold", "until", "ni", "nikoli", "nikdar", "brez", "počakaj", "pocakaj"];
@@ -88,17 +89,30 @@ pub struct Card {
     /// Root or destructive: only an explicit approve/confirm counts as yes.
     pub strong: bool,
     pub summary: String,
+    /// The mode was `full` when the words came: any plain yes answers it (`full_yes.rs`).
+    pub full: bool,
 }
 
 impl Card {
-    pub fn of(request: &ApprovalRequest) -> Self {
-        Self { strong: strong(request), summary: action_of(request).to_string() }
+    /// The card as the owner's words answer it now; `full`: the permission mode at this moment (`approve::full`).
+    pub fn of(request: &ApprovalRequest, full: bool) -> Self {
+        Self { strong: strong(request), summary: action_of(request).to_string(), full }
+    }
+
+    /// The owner's answer to this card in `text`, if any.
+    pub fn answer(&self, text: &str) -> Option<Answer> {
+        super::full_yes::classify_in(text, self.strong, &self.summary, self.full)
     }
 
     /// Whether `text` answers this card.
     pub fn answers(&self, text: &str) -> bool {
-        classify_for(text, self.strong, &self.summary).is_some()
+        self.answer(text).is_some()
     }
+}
+
+/// Whether the permission mode is `full` now: read when the owner's words arrive, so a switch out of `full` counts at once.
+pub fn full(st: &AppState) -> bool {
+    st.agent.permissions().mode() == kagent_core::permission::PermissionMode::Full
 }
 
 /// A `think` text of at most this many words is only the answer to a card its words
@@ -128,8 +142,10 @@ impl VoiceCards {
     /// utterances never add up to an answer ("what should I do" ... "it is raining" is no "do it").
     pub fn utterance_end(&self, st: &AppState, session: &str) {
         let mut heard = self.heard.lock().unwrap();
+        // In `full` a word or two that is no answer (his name, a misheard word) does not spend it (`full_yes::is_filler`).
+        let full = full(st);
         for p in self.pending(st, session).into_iter().filter(|p| p.root_action) {
-            if heard.get(&p.request_id).is_some_and(|h| !h.trim().is_empty()) {
+            if heard.get(&p.request_id).is_some_and(|h| !h.trim().is_empty() && !(full && super::full_yes::is_filler(h))) {
                 spend(&p.request_id);
             }
         }
@@ -139,6 +155,7 @@ impl VoiceCards {
     /// Offer the user's latest words to the waiting cards; the first one they answer is resolved.
     pub fn hear(&self, st: &AppState, session: &str, chunk: &str, out: &mpsc::UnboundedSender<Value>) {
         let pending = self.pending(st, session);
+        let full = full(st);
         let mut heard = self.heard.lock().unwrap();
         heard.retain(|id, _| pending.iter().any(|p| &p.request_id == id));
         for p in pending.into_iter().filter(|p| !guard_card(p)) {
@@ -149,22 +166,23 @@ impl VoiceCards {
                 // "no" still dismisses it, any other words just keep waiting.
                 if classify_for(buf, false, "") == Some(Answer::No) {
                     if resolve(st, &p, Answer::No, buf, out) {
-                        self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
+                        self.answered.lock().unwrap().push((Card::of(&p, full), Instant::now()));
                     }
                     heard.remove(&p.request_id);
                     continue;
                 }
                 if let Some(label) = question_answer(&p, buf) {
                     if resolve_answer(st, &p, label, buf, out) {
-                        self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
+                        self.answered.lock().unwrap().push((Card::of(&p, full), Instant::now()));
                     }
                     heard.remove(&p.request_id);
                 }
                 continue;
             }
-            let Some(answer) = classify_for(buf, strong(&p), action_of(&p)) else { continue };
+            let card = Card::of(&p, full);
+            let Some(answer) = card.answer(buf) else { continue };
             if resolve(st, &p, answer, buf, out) {
-                self.answered.lock().unwrap().push((Card::of(&p), Instant::now()));
+                self.answered.lock().unwrap().push((card, Instant::now()));
             }
             heard.remove(&p.request_id);
         }
@@ -239,7 +257,8 @@ pub fn spent(request_id: &str) -> bool {
 
 /// Resolve a waiting card with the user's answer, as a click on it would. False when
 /// it was resolved already (by the page, or by these words a moment earlier), or when the voice may not allow it (a root
-/// card: the broker's rules, and not after other words).
+/// card: the broker's rules, and not after other words). The mode is read now: the broker takes a spoken yes on a root card or
+/// a rule's card only in `full` (`resolve_spoken`).
 pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, said: &str, out: &mpsc::UnboundedSender<Value>) -> bool {
     if answer == Answer::Yes && request.root_action && spent(&request.request_id) {
         return false;
@@ -248,7 +267,7 @@ pub(super) fn resolve(st: &AppState, request: &ApprovalRequest, answer: Answer, 
         Answer::Yes => ApprovalDecision::AllowOnce,
         Answer::No => ApprovalDecision::Deny { reason: Some("denied by voice".into()) },
     };
-    if !st.agent.broker().resolve(&request.request_id, decision, kagent_core::permission::ApprovalVia::Voice) {
+    if !st.agent.broker().resolve_spoken(&request.request_id, decision, full(st)) {
         return false;
     }
     tracing::info!("voice {} '{}' for {}: \"{}\"", if answer == Answer::Yes { "approved" } else { "denied" }, request.tool, request.summary, said.trim());
@@ -309,155 +328,5 @@ pub(super) fn resolve_answer(st: &AppState, request: &ApprovalRequest, label: St
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn answers() {
-        assert_eq!(classify("Yes.", false), Some(Answer::Yes));
-        assert_eq!(classify("go ahead", false), Some(Answer::Yes));
-        assert_eq!(classify("Ja, lahko.", false), Some(Answer::Yes));
-        assert_eq!(classify("No, don't send it", false), Some(Answer::No));
-        assert_eq!(classify("wait", false), Some(Answer::No));
-        assert_eq!(classify("prosecco", false), None);
-        assert_eq!(classify("ok now write to Miha that I will be late for the meeting today", false), None, "a new request, not an answer");
-        assert_eq!(classify("yes", true), None, "root needs an explicit approve");
-        assert_eq!(classify("I approve", true), Some(Answer::Yes));
-        for said in ["Confirmed.", "Potrjujem.", "Da, potrdi.", "potrjeno"] {
-            assert_eq!(classify(said, true), Some(Answer::Yes), "{said}: a word of the closed list");
-        }
-        for said in ["Yes.", "Go ahead.", "Allora.", "upgrade", "da"] {
-            assert_eq!(classify(said, true), None, "{said}: not a root confirmation");
-        }
-        // Destructive: the transcript that rebooted the PC must not confirm anything.
-        assert_eq!(classify_for("Should we reboot?", true, "reboot now"), None);
-        assert_eq!(classify_for("Ezel", true, "reboot now"), None);
-        assert_eq!(classify_for("b", true, "reboot now"), None);
-        assert_eq!(classify_for("yes", true, "reboot now"), None, "a bare yes is not enough");
-        assert_eq!(classify_for("Yes, reboot.", true, "reboot now"), Some(Answer::Yes));
-        assert_eq!(classify_for("confirm", true, "reboot now"), Some(Answer::Yes));
-        assert_eq!(classify_for("no, don't reboot", true, "reboot now"), Some(Answer::No));
-    }
-
-    /// voice.md section 10: the `is_stop` table.
-    #[test]
-    fn stop_phrases() {
-        for said in ["stop", "Stop.", "cancel", "ustavi", "prekliči", "pozabi", "stop that", "cancel that", "never mind", "Stop that!", "ustavi, prekliči"] {
-            assert!(is_stop(said), "{said} is only a stop phrase");
-        }
-        for said in ["", "...", "stop the music", "stop it", "cancel the reboot", "can you stop the music", "never", "that", "please stop the printer job", "stoppodal"] {
-            assert!(!is_stop(said), "{said} is a request");
-        }
-        // "Stop" is also a "no" to a waiting card: the card comes first (classify_think).
-        let agent_card = kagent_core::permission::ApprovalRequest {
-            request_id: "r".into(),
-            session_id: "agent:a_1".into(),
-            call_id: "c".into(),
-            tool: "systemd".into(),
-            kind: Default::default(),
-            input: json!([]),
-            summary: "Agent claude-code asks: restart nginx".into(),
-            reason: String::new(),
-            risk: kagent_core::tool::Risk::Medium,
-            privileged: false,
-            destructive: false,
-            can_remember: false,
-            rule_key: String::new(),
-            preview: None,
-            agent: Some(kagent_core::permission::AgentAsk { name: "claude-code".into(), reason: "x".into(), token_id: String::new(), proposal_id: String::new() }),
-            root_action: false,
-            voice_ok: false,
-            click_only: false,
-        };
-        // A card of another origin is answered only once it was said, so a plain yes answers it; its summary is never the action word.
-        assert!(!strong(&agent_card) && action_of(&agent_card).is_empty());
-        let c = Card::of(&agent_card);
-        assert!(c.answers("yes") && c.answers("ok go ahead") && c.answers("no") && c.answers("stop"));
-        assert!(!c.answers("yes agent please restart the nginx service and then the database too"), "a long utterance is a new request");
-        // A root action (priv-ops.md section 8): "yes" with the action's word does not answer it, only confirm/approve.
-        let mut upgrade = agent_card.clone();
-        upgrade.agent = None;
-        upgrade.session_id = "s".into();
-        upgrade.summary = "upgrade 2 packages (apt)".into();
-        upgrade.privileged = true;
-        upgrade.root_action = true;
-        let c = Card::of(&upgrade);
-        assert!(!c.answers("yes upgrade") && !c.answers("yes") && c.answers("confirm") && c.answers("approve"));
-        let root = Card { strong: true, summary: String::new() };
-        assert!(!root.answers("yes") && root.answers("approve") && root.answers("confirm") && root.answers("no"), "root needs approve");
-        let card = Card { strong: false, summary: "send the message".into() };
-        assert!(card.answers("stop the music") && card.answers("stop"));
-    }
-
-    /// network-guard.md section 13.4: a "not" anywhere makes a strong answer a no; a plain card keeps today's rules.
-    #[test]
-    fn a_not_in_a_strong_answer_is_a_no() {
-        for said in ["please do not block it", "do not confirm", "confirm, no wait", "never confirm that", "hold on, confirm later", "ne potrdi", "nikar ne potrdi", "brez tega, potrdi"] {
-            assert_ne!(classify_for(said, true, ""), Some(Answer::Yes), "{said}");
-        }
-        assert_eq!(classify_for("do not confirm", true, ""), Some(Answer::No));
-        for said in ["confirm", "Confirm.", "approve", "potrdi", "confirm please", "yes, confirm"] {
-            assert_eq!(classify_for(said, true, ""), Some(Answer::Yes), "{said}");
-        }
-        for said in ["yes", "ok", "go ahead", "yes, block it", "sure, do it"] {
-            assert_eq!(classify_for(said, true, ""), None, "{said} is not a strong yes");
-        }
-        assert_eq!(classify_for("why not, yes", false, ""), Some(Answer::Yes), "a plain card is unchanged");
-    }
-
-    /// A guard card carded from voice is strong, and the transcript never answers it (only the repeated call does).
-    #[test]
-    fn a_guard_card_is_strong_and_not_answered_by_the_transcript() {
-        let mut card = question_card(json!({}));
-        card.kind = ApprovalKind::Tool;
-        card.tool = "router_block_ip".into();
-        card.summary = "block 203.0.113.9 at the router for 1 hour".into();
-        card.root_action = true;
-        card.voice_ok = true;
-        assert!(strong(&card) && guard_card(&card) && action_of(&card).is_empty());
-        card.root_action = false;
-        assert!(!guard_card(&card), "from chat it is a plain card");
-    }
-
-    fn question_card(input: Value) -> ApprovalRequest {
-        ApprovalRequest {
-            request_id: "q".into(),
-            session_id: "s".into(),
-            call_id: "c".into(),
-            tool: "ask_owner".into(),
-            kind: ApprovalKind::Question,
-            input,
-            summary: "Ask owner".into(),
-            reason: String::new(),
-            risk: kagent_core::tool::Risk::Low,
-            privileged: false,
-            destructive: false,
-            can_remember: false,
-            rule_key: String::new(),
-            preview: None,
-            agent: None,
-            root_action: false,
-            voice_ok: false,
-            click_only: false,
-        }
-    }
-
-    #[test]
-    fn a_question_card_is_answered_by_number_or_label() {
-        let card = question_card(json!({"questions": [{"question": "Which engine type?", "header": "Engine type",
-            "options": [{"label": "Hybrid"}, {"label": "Synthesis"}], "multiSelect": false}]}));
-        assert_eq!(question_answer(&card, "the first"), Some("Hybrid".into()));
-        assert_eq!(question_answer(&card, "two"), Some("Synthesis".into()));
-        assert_eq!(question_answer(&card, "2"), Some("Synthesis".into()));
-        assert_eq!(question_answer(&card, "hybrid please"), Some("Hybrid".into()));
-        assert_eq!(question_answer(&card, "yes"), None, "a plain yes does not answer a question card");
-        assert_eq!(question_answer(&card, "maybe later"), None);
-        let multi = question_card(json!({"questions": [{"question": "Which?", "header": "Pick", "options": [{"label": "A"}, {"label": "B"}], "multiSelect": true}]}));
-        assert_eq!(question_answer(&multi, "A"), None, "a multi-choice question is answered by click");
-        let two = question_card(json!({"questions": [{"question": "a?", "header": "A", "options": [{"label": "x"}, {"label": "y"}]}, {"question": "b?", "header": "B", "options": [{"label": "m"}, {"label": "n"}]}]}));
-        assert_eq!(question_answer(&two, "x"), None, "two questions are answered by click");
-        let mut tool_card = question_card(json!({"questions": [{"question": "q", "header": "h", "options": [{"label": "a"}, {"label": "b"}]}]}));
-        tool_card.kind = ApprovalKind::Tool;
-        assert_eq!(question_answer(&tool_card, "a"), None, "only a question card");
-    }
-}
+#[path = "approve_tests.rs"]
+mod tests;
