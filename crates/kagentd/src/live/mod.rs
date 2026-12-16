@@ -271,13 +271,19 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 heard.push(text);
                                 if !text.trim().is_empty() {
                                     hand_off::heard(&session);
-                                    asked.lock().unwrap().words();
+                                    asked.lock().unwrap().words(std::time::Instant::now());
                                     settle();
                                 }
                                 last_speech = std::time::Instant::now();
                                 kagent_core::tools::message::owner_turn(&session);
                                 if !send_up(&mut up_tx, UpMsg::Text(protocol::text_input(text).to_string().into())).await {
                                     continue 'conn;
+                                }
+                            }
+                            // The page played what it got to its end (web/src/voice/live.ts): a quick answer after it is no late transcript.
+                            Some("playback") if v.get("state").and_then(Value::as_str) == Some("end") => {
+                                if let Some(n) = v.get("chunk").and_then(Value::as_u64) {
+                                    asked.lock().unwrap().played(n);
                                 }
                             }
                             Some("start") => {
@@ -371,12 +377,13 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                             }
                             ServerEvent::Audio { data, rate } => {
                                 last_audio = std::time::Instant::now();
-                                // Only the audio of the turn that says the outcome tells it (and makes it his subject), never the tail of an
-                                // earlier reply.
+                                // Only the audio of the turn after the outcome's frame tells it, never the tail of an earlier reply; it makes
+                                // it his subject only while it is still the question.
                                 let began = asked.lock().unwrap().audio();
                                 settle();
-                                if let (Some(heard_last::Question::Outcome), Some(r)) = (began, &returns_side) {
-                                    if let Some(subject) = r.audio() {
+                                if let (true, Some(r)) = (began.told, &returns_side) {
+                                    let subject = r.audio();
+                                    if let (Some(heard_last::Question::Outcome), Some(subject)) = (began.question, subject) {
                                         returns::set_subject(&st, &session, subject, &heard.text()).await;
                                     }
                                 }
@@ -392,7 +399,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                     kagent_core::tools::message::owner_turn(&session);
                                 }
                                 if t.chars().any(char::is_alphanumeric) {
-                                    asked.lock().unwrap().words();
+                                    asked.lock().unwrap().words(std::time::Instant::now());
                                     settle();
                                 }
                                 st.calendar.hear(&t);
@@ -418,17 +425,14 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
                                 let _ = out.send(json!({"type": "transcript", "who": "assistant", "text": t, "final": false}));
                             }
                             ServerEvent::Interrupted => {
-                                // He cut into the model's turn: what he says now is a new utterance.
-                                let ended = asked.lock().unwrap().boundary();
+                                // He cut into the model's turn: what he says now is a new utterance, and a question he cut off was not heard.
+                                asked.lock().unwrap().boundary(true, std::time::Instant::now());
                                 settle();
                                 voice_cards.utterance_end(&st, &session);
-                                if ended == Some(heard_last::Question::Outcome) {
-                                    returns::told_turn_over(&st, &session, &heard.text()).await;
-                                }
                                 let _ = out.send(json!({"type": "interrupted"}));
                             }
                             ServerEvent::TurnComplete => {
-                                let ended = asked.lock().unwrap().boundary();
+                                let ended = asked.lock().unwrap().boundary(false, std::time::Instant::now());
                                 settle();
                                 if ended == Some(heard_last::Question::Outcome) {
                                     returns::told_turn_over(&st, &session, &heard.text()).await;

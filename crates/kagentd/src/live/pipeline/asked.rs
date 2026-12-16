@@ -84,9 +84,11 @@ impl Asked {
     }
 
     /// The page reported that its playback began at `at` with audio message `chunk` after silence: when that is the first message of the
-    /// question, its start is measured, not reckoned.
+    /// question, its start is measured, not reckoned. A report earlier than the reckoned start is not this question's (the page cannot
+    /// play audio before the daemon sent it): it is ignored.
     pub fn page_started(&mut self, chunk: u64, at: Instant) {
-        if let Some(a) = self.last.as_mut().filter(|a| a.from.is_some() && a.first_chunk == chunk && a.cut.is_none() && !a.reported) {
+        let fits = |a: &&mut Asking| a.from.is_some_and(|from| at >= from) && a.first_chunk == chunk && a.cut.is_none() && !a.reported;
+        if let Some(a) = self.last.as_mut().filter(fits) {
             a.from = Some(at);
             a.reported = true;
         }
@@ -255,5 +257,20 @@ mod tests {
         assert!(a.still_asks(1) && !a.still_asks(2));
         a.other();
         assert!(!a.still_asks(1));
+    }
+
+    /// Review 2026-12-16, SHOULD 4: the page cannot play audio before the daemon sent it, so a start reported before the reckoned one
+    /// is not this question's.
+    #[test]
+    fn a_start_reported_before_the_reckoned_one_is_ignored() {
+        let t = Instant::now();
+        let mut a = Asked::default();
+        a.ask(card(), 1);
+        a.playing(1, ms(t, 500), 3);
+        a.page_started(3, ms(t, 400));
+        assert_eq!(a.answers(Some(ms(t, 450))), None, "the early report is ignored");
+        assert_eq!(a.answers(Some(ms(t, 700))), None, "the reckoned start still needs its margin");
+        a.page_started(3, ms(t, 520));
+        assert_eq!(a.answers(Some(ms(t, 530))), Some(&card()), "a measured start");
     }
 }
