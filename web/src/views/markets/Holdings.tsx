@@ -179,7 +179,28 @@ export default function Holdings({ tickers, tick }: { tickers: string[]; tick: n
           {t.notCounted > 0 && <span className="hint" data-testid="not-counted">{t.notCounted} of {t.positions} not counted: no current price</span>}
         </div>
       ))}
-      <div className="hint">What you typed in stays on this computer and is not sent anywhere. Values use the last stored price; a price that is not current says how old it is and is left out of the totals. No currency is converted. Not advice.</div>
+      {data?.converted && (
+        <div className="mk-total" data-testid="total-converted">
+          <b>Total in {data.converted.currency}</b>
+          {data.converted.total ? (
+            <>
+              <span data-f="c-value">Value {m(data.converted.total.value)}</span>
+              <span data-f="c-cost">Cost {m(data.converted.total.cost)}</span>
+              <span data-f="c-gain" className={data.converted.total.gain.startsWith("-") ? "down" : "up"}>{hidden ? `Gain ${DOTS}` : `Gain ${sign(data.converted.total.gain)}${data.converted.total.gainPct == null ? "" : ` (${fmtPct(data.converted.total.gainPct)})`}`}</span>
+              <span data-f="c-day">Day {hidden ? DOTS : sign(data.converted.total.dayChange)}</span>
+              {data.converted.total.rateDate ? (
+                <span className="hint" data-testid="rate-date">European Central Bank reference rates of {data.converted.total.rateDate}, for information only; converted by KAgent</span>
+              ) : (
+                <span className="hint">no conversion was needed</span>
+              )}
+              {data.converted.total.notCounted > 0 && <span className="hint">{data.converted.total.notCounted} of {data.converted.total.positions} not counted: no current price</span>}
+            </>
+          ) : (
+            <span className="hint" role="status" data-testid="converted-unknown">unknown: {data.converted.unknown}. The totals above are per currency and none is converted.</span>
+          )}
+        </div>
+      )}
+      <div className="hint">What you typed in stays on this computer and is not sent anywhere. Values use the last stored price; a price that is not current says how old it is and is left out of the totals. {data?.converted ? "A total in one currency uses the ECB rates and says their date." : "No currency is converted unless you turn it on in Settings, Markets."} Not advice.</div>
     </section>
   );
 }

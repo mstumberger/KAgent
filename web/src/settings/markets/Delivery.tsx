@@ -76,6 +76,31 @@ export function Delivery() {
   );
 }
 
+const CURRENCY = /^[A-Z]{3}$/;
+
+/** Holdings totals in one currency (markets.md section 14.11): off until switched on; the rates are the ECB's, fetched once a day. */
+export function Currency() {
+  const cfg = useStore().state?.settings?.markets?.fx ?? {};
+  const { save } = useSettingPatch();
+  const [cur, setCur, dirty] = useDraft(cfg.currency ?? "EUR");
+  const valid = CURRENCY.test(cur.trim().toUpperCase());
+  return (
+    <GroupCard title="Holdings in one currency" description="Adds a total of your holdings in one currency, with the euro reference rates of the European Central Bank (for information only), fetched once a working day from ecb.europa.eu. The date of the rate is shown. With no rate, or one over 5 days old, the total says unknown.">
+      <Row label="Show a total in one currency" hint="Off until you turn it on. Nothing is fetched while it is off.">
+        <Toggle title="Show a total in one currency" checked={cfg.enabled ?? false} onChange={(enabled) => void save("markets", { fx: { enabled } })} />
+      </Row>
+      <Row label="Currency" hint="Three capital letters: EUR, USD, GBP, CHF ... one the ECB publishes.">
+        <input aria-label="Total currency" className="mkset-num" maxLength={3} value={cur} onChange={(e) => setCur(e.target.value.toUpperCase())} />
+      </Row>
+      <div className="row">
+        <button className="primary" disabled={!dirty || !valid} onClick={() => void save("markets", { fx: { currency: cur.trim().toUpperCase() } })}>
+          Save currency
+        </button>
+      </div>
+    </GroupCard>
+  );
+}
+
 export function Classifier() {
   const cfg = useStore().state?.settings?.markets ?? {};
   const { save } = useSettingPatch();

@@ -3,7 +3,7 @@ import { useStore } from "../../store";
 import { DEFAULT_RULES } from "../markets/defaults";
 import { Feeds, Prices } from "../markets/Feeds";
 import { useMarketState } from "../markets/useMarketState";
-import { Classifier, Delivery, Thresholds } from "../markets/Delivery";
+import { Classifier, Currency, Delivery, Thresholds } from "../markets/Delivery";
 import Rules from "../markets/Rules";
 import Watchlist from "../markets/Watchlist";
 import type { SectionProps } from "../registry";
@@ -36,6 +36,7 @@ export default function Markets({ title, description }: SectionProps) {
       <Rules rules={cfg.rules ?? DEFAULT_RULES} />
       <Delivery />
       <Classifier />
+      <Currency />
     </SectionPage>
   );
 }

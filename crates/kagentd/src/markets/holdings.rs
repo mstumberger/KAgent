@@ -193,7 +193,9 @@ impl Markets {
     /// `GET /api/markets/holdings`.
     pub fn holdings_json(&self) -> Value {
         let views = self.positions();
-        json!({"positions": views.iter().map(View::json).collect::<Vec<_>>(), "totals": totals(&views).iter().map(Total::json).collect::<Vec<_>>(),
+        let totals = totals(&views);
+        json!({"positions": views.iter().map(View::json).collect::<Vec<_>>(), "totals": totals.iter().map(Total::json).collect::<Vec<_>>(),
+               "converted": self.fx_view(&totals).map(|v| v.json()),
                "limits": {"lots": MAX_LOTS, "perAsset": MAX_PER_ASSET, "note": NOTE_MAX}})
     }
 }
@@ -213,7 +215,7 @@ pub struct View {
     pub on_list: bool,
 }
 
-fn one_decimal(x: f64) -> f64 {
+pub(super) fn one_decimal(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 

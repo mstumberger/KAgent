@@ -677,7 +677,7 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 ## 21. markets.sqlite, markets.json and settings.markets (v0.0.3)
 
 - `settings.markets` (`markets.md` section 2): `{enabled: false, feeds: {disabled: [], custom: [{id, name, url, kind}]}, thresholds: {crypto: {pct: 7, hours: 1}, stock: {pct: 4, hours: 24}}, rules: [the urgency table],
-  channels: {now: {telegram, desktop}, soon, digest}, spokenAlerts: false, quietHours: "23:00-07:00", eveningAt: "18:00", maxNowPerHour: 3, localModel: true, cloudHeadlines: false}`. `deny_unknown_fields` on every
+  channels: {now: {telegram, desktop}, soon, digest}, spokenAlerts: false, quietHours: "23:00-07:00", eveningAt: "18:00", maxNowPerHour: 3, localModel: true, cloudHeadlines: false, fx: {enabled: false, currency: "EUR"}}`. `fx` (`markets.md` section 14.11): holdings totals in one currency with the ECB reference rates, off until switched on, `currency` three capital letters. `deny_unknown_fields` on every
   type; there is no field for an exchange or broker key. `pct` 0.5 to 50, `hours` 1 to 168, `maxNowPerHour` 1 to 20, at most 20 own feeds; an own feed's address passes the egress rules of `web.md`. A `now` rule needs `price: true` or
   severe `types` with `minSources >= 2`; a rule note with a word KAgent does not use (will, should buy, should sell, safe, guaranteed) is refused. The whole `markets` section is a **protected** key of the `settings` tool.
 - `<config>/markets.json`: `{schemaVersion: 1, assets: [{ticker, name, aliases, class: "crypto"|"stock"}]}`, at most 200 assets, tickers upper-case and unique.

@@ -15,6 +15,7 @@ pub mod env;
 pub mod feed_parse;
 pub mod feeds;
 pub mod fetch;
+pub mod fx;
 pub mod guard;
 pub mod holdings;
 pub mod holdings_http;
@@ -101,11 +102,13 @@ pub struct Markets {
     pub(crate) env: OnceLock<Arc<dyn env::Env>>,
     /// A file for the stock key instead of the keyring (tests).
     pub(crate) key_file: OnceLock<PathBuf>,
+    /// Where the ECB rates are read from (tests name their own; the daemon's is `fx::ECB_URL`).
+    pub(crate) fx_url: OnceLock<String>,
 }
 
 impl Markets {
     pub fn new(settings: Arc<RwLock<Settings>>, store: Arc<Store>, config_dir: PathBuf, reader: fetch::Reader, clock: Arc<dyn Clock>, sources: Vec<Arc<dyn prices::PriceSource>>) -> Arc<Self> {
-        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new(), env: OnceLock::new(), key_file: OnceLock::new() })
+        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new(), env: OnceLock::new(), key_file: OnceLock::new(), fx_url: OnceLock::new() })
     }
 
     /// The daemon's market watch: the web transport and its egress guard for feeds and prices, the keys, the model port and the ways to tell the owner.

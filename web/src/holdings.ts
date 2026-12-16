@@ -45,9 +45,19 @@ export interface Totals {
   dayChange: string;
 }
 
+/** The totals of every currency in one (markets.md section 14.11); `converted` is null while the owner has not turned it on. */
+export interface Converted {
+  enabled: boolean;
+  currency: string;
+  total: (Omit<Totals, "currency"> & { currency: string; rateDate: string | null; rates: { currency: string; perEur: string }[] }) | null;
+  /** Why there is no total (no rate yet, a rate that is too old, a currency the ECB does not publish). */
+  unknown: string | null;
+}
+
 export interface HoldingsData {
   positions: Position[];
   totals: Totals[];
+  converted?: Converted | null;
   limits: { lots: number; perAsset: number; note: number };
 }
 
