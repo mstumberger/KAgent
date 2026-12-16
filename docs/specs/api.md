@@ -245,7 +245,7 @@ for a plan, `preview` holds the plan text.
 | | POST `/api/tasks/templates/:id` | | `{tasks: Task[]}` (201): the task of a template, paused |
 | | GET `/api/tasks/preview?schedule=` | | `{schedule, scheduleText, nextRun}`; 400 when the text does not parse |
 | telegram | GET `/api/telegram` | | `{enabled, configured, status, botUsername, paired, chatId, owner: {firstName, userId}, pairedAt, strangers: {count, lastAttempt}, lastError, pendingCode, pairingLockedUntil}`; a missing optional field is `null`; `strangers` counts the updates of other accounts that were refused (bots.md section 10); never the token |
-| | PUT `/api/telegram` | `{enabled?, notifyAlerts?, forwardApprovals?, approvalForwardSec?, allowPrivileged?, notifyRuns?}` | same as GET; 400 for any other key |
+| | PUT `/api/telegram` | `{enabled?, notifyAlerts?, forwardApprovals?, approvalForwardSec?, allowPrivileged?, notifyRuns?, pinRunMessage?, voiceReplies?}` | same as GET; 400 for any other key |
 | | POST `/api/telegram/token` | `{token}` | `{botUsername}`: calls `getMe`; stores the token in Secret Service only when Telegram knows it: 400 for a wrong shape or a refusal, 502 `telegram_unreachable` without an answer |
 | | DELETE `/api/telegram/token` | | 204; also unpairs |
 | | POST `/api/telegram/pairing-code` | | `{code, expiresAt}`; 400 with no token or while switched off, 409 when a chat is paired |
@@ -695,6 +695,7 @@ One task tried by 2 to 4 workers, reviewed blind, shown side by side. Owner toke
 
 | Method path | Request | Response |
 |---|---|---|
+| POST `/api/compare/estimate` | `{workflow, workers}` | the expected cost per candidate from recorded runs and prices, `unknown` with a reason where either is missing (workflows.md section 22.5a); owner only, nothing is made |
 | POST `/api/compare` | `{workflow, project, goal, budget: {requests?, tokens?, minutes?}, workers: [{kind: "subagent"\|"coder", profile, model?}]}` | `201` the comparison (as `GET`, no mapping). 400 for: a workflow with a planner or without an implementer and a reviewer, not 2 to 4 workers, the same worker twice, no limit in any unit, a worker the project's rule refuses (`workers[i] (...): <the rule's sentence>`), a project that is not a git repository; 409 while another comparison of the project is `awaiting_checks` or `running`, and for unapproved check commands on an unattended start. Nothing exists after a refusal |
 | GET `/api/compare` | query `project` | `{comparisons: [{id, title, project, workflow, state, kept, candidates: [{label, state, run}], createdAt}]}`, newest first; no worker, no model |
 | GET `/api/compare/:id` | query `reveal=1` | `{id, project, workflow, title, goal, state: "awaiting_checks"\|"running"\|"done"\|"stopped", reason, base: {branch, sha, dirty}, budget, kept, halted, pendingChecks, candidates: [{label, state: "queued"\|"started"\|"stopped"\|"failed", reason, run, runState, taskState, done, accepted, rounds, verdict, findings, checks, branch, lines: {files, added, removed}\|null, usage, taskUsage, parks: {limit, budget, stall}, waiting, error, worker?}], createdAt}`. `worker` (the mapping label to worker) only with `reveal=1`. `usage` is what the candidate's implementers used, `taskUsage` every worker of the task; `null` is "not reported", never 0. 404 |

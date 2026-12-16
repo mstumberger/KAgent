@@ -10,6 +10,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
 use kagent_core::workflow::budget::Limits;
+use kagent_core::workflow::compare::estimate::Billing;
+use kagent_providers::store::price::ModelPrice;
 use kagent_core::workflow::{CompareRequest, Comparison, Engine, WorkerSpec};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -27,6 +29,30 @@ pub struct StartBody {
     #[serde(default)]
     pub budget: Limits,
     pub workers: Vec<WorkerSpec>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EstimateBody {
+    pub workflow: String,
+    pub workers: Vec<WorkerSpec>,
+}
+
+/// What a model costs, as the Models page says it: the owner's price, the list's or the template's; a model on this machine is free.
+pub fn billing_of(providers: &kagent_providers::ProviderStore, model_ref: &str) -> Billing {
+    match providers.token_price(model_ref) {
+        ModelPrice::Local => Billing::Free,
+        ModelPrice::Priced { price, .. } => Billing::Priced { input: price.input, output: price.output, currency: price.currency },
+        ModelPrice::Unpriced => Billing::Unknown(format!("no price is set for {model_ref}")),
+    }
+}
+
+/// `POST /api/compare/estimate {workflow, workers}`: what the comparison is expected to cost, from recorded runs and the prices. Nothing is
+/// started or recorded; a missing price or no recorded run is "unknown" in the answer, never a number.
+pub fn estimate(engine: &Arc<Engine>, providers: &kagent_providers::ProviderStore, body: &Value) -> Result<Value, HttpError> {
+    let b: EstimateBody = serde_json::from_value(body.clone()).map_err(|e| shape("an estimate is {workflow, workers: [{kind, profile, model?}]}", e))?;
+    let e = engine.estimate_comparison(&b.workflow, &b.workers, &|m| billing_of(providers, m))?;
+    Ok(serde_json::to_value(e).unwrap_or(Value::Null))
 }
 
 fn shape(what: &str, e: serde_json::Error) -> HttpError {
@@ -78,6 +104,10 @@ struct KeepBody {
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let c = start(&st.runs.engine, &body).await?;
     Ok(redacted(&st, StatusCode::CREATED, view(&st.runs.engine, &c.id, false).await?))
+}
+
+pub async fn post_estimate(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    Ok(redacted(&st, StatusCode::OK, estimate(&st.runs.engine, &st.providers, &body)?))
 }
 
 pub async fn get_list(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {

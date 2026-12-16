@@ -155,7 +155,7 @@ fn usage_of(t: &Task, role: Role) -> Totals {
     sum
 }
 
-fn name(text: &str) -> String {
+pub(crate) fn name(text: &str) -> String {
     cut(&text.chars().filter(|c| !c.is_control()).collect::<String>(), NAME_MAX).to_string()
 }
 

@@ -29,3 +29,8 @@
   .cmp-worker { grid-template-columns: minmax(0, 1fr); }
   .cmp-limits { grid-template-columns: minmax(0, 1fr); }
 }
+.cmp-estimate { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; min-width: 0; }
+.cmp-estimate h3 { margin: 0; font-size: 12px; font-weight: 500; color: var(--dim); }
+.cmp-est-row { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.cmp-est-row ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--dim); }
+.cmp-estimate p { margin: 0; }

@@ -108,6 +108,44 @@ async fn the_scorecard_route_filters_the_rows_of_comparisons() {
     assert_eq!(text.lines().filter(|l| l.contains("\"comparison\":true")).count(), 2);
 }
 
+#[tokio::test]
+async fn the_estimate_route_uses_recorded_rows_and_the_owners_prices_and_says_unknown_where_a_price_is_missing() {
+    let (runs, dir) = rig_with(Arc::new(Hang)).await;
+    let pdir = tempfile::tempdir().unwrap();
+    let providers = kagent_providers::ProviderStore::load(pdir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
+    providers.add_from_template("ollama", None, Some("http://127.0.0.1:11434/v1".into()), None, Default::default(), None).unwrap();
+    providers.add_from_template("anthropic", None, None, Some("sk-ant-test-0000".into()), Default::default(), None).unwrap();
+    let model = |id: &str| kagent_providers::config::ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false };
+    providers.update("ollama", |p| p.models.push(model("qwen"))).unwrap();
+    providers
+        .update("anthropic", |p| {
+            let mut m = model("owned");
+            m.capabilities.token_price = Some(kagent_providers::price::TokenPrice::new("2", "10", None, None, "USD").unwrap());
+            p.models.push(m);
+            p.models.push(model("unpriced-one"));
+        })
+        .unwrap();
+    let row = |model: &str, input: u64, output: u64| Row { run: format!("run_{model}"), task: "T1".into(), role: "implementer".into(), workflow: "implement-review".into(), worker: "subagent:implementer".into(), model: model.into(), at: chrono::Utc::now().timestamp(), outcome: "done".into(), rounds: 1, attempts: 1, input_tokens: Some(input), output_tokens: Some(output), ..Row::default() };
+    let rows = [row("anthropic::owned", 1_000_000, 100_000), row("ollama::qwen", 500, 500), row("anthropic::unpriced-one", 10, 10)];
+    std::fs::write(dir.path().join("scorecard.jsonl"), rows.iter().map(|r| serde_json::to_string(r).unwrap() + "\n").collect::<String>()).unwrap();
+    let worker = |m: &str| json!({"kind": "subagent", "profile": "implementer", "model": m});
+    let a = compare::estimate(&runs.engine, &providers, &json!({"workflow": "implement-review", "workers": [worker("anthropic::owned"), worker("ollama::qwen")]})).unwrap();
+    // 1,000,000 input at 2 and 100,000 output at 10 per million: 2 + 1 = 3 USD, in micro-units.
+    assert_eq!(a["candidates"][0]["parts"][0]["cost"], json!({"state": "known", "micro": 3_000_000, "currency": "USD"}), "{a}");
+    assert_eq!(a["candidates"][1]["parts"][0]["cost"], json!({"state": "free"}), "{a}");
+    // The reviewer has no recorded run, so each total, and the sum, is unknown with its reason; nothing is shown as a number.
+    assert_eq!(a["candidates"][0]["total"]["state"], "unknown", "{a}");
+    assert_eq!(a["total"]["state"], "unknown");
+    assert!(a["basis"].as_str().unwrap().contains("Not a promise"), "{a}");
+    let b = compare::estimate(&runs.engine, &providers, &json!({"workflow": "implement-review", "workers": [worker("anthropic::unpriced-one"), worker("anthropic::gone")]})).unwrap();
+    assert_eq!(b["candidates"][0]["parts"][0]["cost"], json!({"state": "unknown", "reason": "no price is set for anthropic::unpriced-one"}), "{b}");
+    assert_eq!(b["candidates"][1]["parts"][0]["cost"]["state"], "unknown", "{b}");
+    // The body: the fields and no others, 2 to 4 workers, a workflow that exists.
+    assert_eq!(refused(compare::estimate(&runs.engine, &providers, &json!({"workflow": "implement-review", "workers": [], "winner": "A"}))).0, StatusCode::BAD_REQUEST);
+    assert_eq!(refused(compare::estimate(&runs.engine, &providers, &json!({"workflow": "implement-review", "workers": [worker("a::b")]}))).0, StatusCode::BAD_REQUEST);
+    assert_eq!(refused(compare::estimate(&runs.engine, &providers, &json!({"workflow": "no-such", "workers": [worker("a::b"), worker("a::c")]}))).0, StatusCode::BAD_REQUEST);
+}
+
 /// `start_comparison` is called from the owner's route and from tests, nowhere else: not from a tool, the Brain's or a worker's, not from the
 /// schedule, a bot, the agent API or the MCP server (workflows.md section 22.2).
 #[test]
