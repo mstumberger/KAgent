@@ -1906,6 +1906,52 @@ The owner's (nothing of it was run by the builder; a real router is needed):
 6. Set your own sniffer settings (another filter port, your own stream server on the LAN), stop it, run a DNS session: afterwards
    `/tool sniffer print` shows your settings again.
 
+### N10 Capture on this PC and N11 the incident skill (network-guard.md section 24, priv-ops.md section 9)
+
+Automatic (no root, no socket, no network: `cargo test -p kagent-priv` with the packet socket behind the `System` trait and frames built in
+memory from the RFC layouts; `cargo test -p kagent-core tools::net_capture allowlist::tests::class_i` against a fake helper script run
+without sudo; `cargo test -p kagentd net::guard::capture_http skills::tests_incident agent_api::`; `scripts/test-network-web.py` with
+`scripts/network_capture_web.py` against a mock, dark and light, 1200 and 360 px):
+- N10, the helper: an unknown field (`filter`, `promisc`), `seconds` as a string, a fraction, a negative, 0, 31 and the largest number, an
+  unknown or upper-case kind, a missing field, an interface that does not exist, `ETH0` for `eth0`, one with a slash, `..`, `.`, a space,
+  a newline, a NUL, 16 characters, or an empty list of interfaces: each `invalid_input` and nothing opened, no alarm set; a dry run opens
+  nothing; a capture sets the alarm at `seconds + 5`, counts only host and outgoing frames (another host's query and a broadcast are
+  `skipped`, never parsed), keeps DNS questions of queries to port 53 only (a reply and mDNS are left out) with the name written `\DDD`
+  and lower case, one record per name, type and server with a count; connections from this PC's side with bytes and packets each way,
+  ICMP without ports, ARP ignored; at most 5000 records with the rest counted, a kept record still counting; the end at `seconds` with
+  frames all the time, with none, with a source that never waits, and early after 50 read errors with the error in the answer; 10,000
+  random frames, every truncation and every one-byte change of valid frames without a panic, in bounded time, names of the allowed
+  characters only; a payload marker in TCP data and in DNS answers never in any answer.
+- N10, the daemon: no packet socket, raw socket, capture library or CAP_NET_RAW in the sources of the daemon, its core and its providers
+  (a grep test that also checks the words are the ones the helper uses); the tool asks in every mode with a root card that is never
+  rememberable, a spoken yes never answers it (in `full` neither), a click does; it is refused before any card from Telegram, an outside
+  agent (also a session `agent:...`), a workflow, a task, a Telegram session, a subagent and in read-only mode, and nothing reaches the
+  helper from there; it is on the agent API's never list; its answer starts with the fence line, takes only the typed fields (a payload
+  field of the helper's answer never shows), drops a record with a bad address and says so, and writes a hostile name (a bidi override,
+  markup, a newline with `[SAY]`) as one word of `?`s; it is not journalled; an old helper (its `info` without the op, or no `info`) is
+  refused before any card and before the spoken question with the sentence and the reinstall lines, and a helper that answers serde's "unknown
+  variant" for the op after a card gives the same sentence; class I of the allow list refuses `tcpdump`, `tshark`, `dumpcap`,
+  `tcpflow`, `ngrep`, `nft`, `iptables*`, `ip6tables*`, `ebtables`, `arptables`, `ufw` and `firewall-cmd`. The page: the default route's
+  interface first, 5, 10 and 30 seconds, the sheet (what, how long, the root helper drops root, KAgent itself never captures, nothing of
+  the content, nothing saved, other devices and DNS over HTTPS not seen) with nothing sent before the confirm, exactly one request, the
+  names as plain text, the connections with IPv6 in brackets, an old or missing helper with the reinstall lines and the button off, a
+  refusal in words.
+- N11: the skill `network-incident` loads, is at most 60 lines, every tool it names is in the daemon's real registry, every change it
+  names asks the owner, no tool starts a lockdown and the skill says it is the owner's button.
+
+The owner's (nothing of it was run by the builder; root and the real network are needed):
+1. Reinstall the helper (Settings -> General -> Root shows the lines; `priv-ops.md` section 6.8). The Capture card no longer says the
+   helper is older.
+2. On the Capture card pick DNS names, 10 seconds, Capture, confirm; open a few websites meanwhile: their names appear, with your DNS
+   server. With pkexec the password window comes first.
+3. Pick Connections, 10 seconds, while a download runs: the download's remote end is at the top with the bytes in.
+4. While a capture runs, check `ip link show <interface>`: no `PROMISC` flag. After it, `ps -C kagent-priv` shows nothing, and the helper
+   ran as `nobody` once the socket was open (`journalctl` shows no error from it).
+5. Ask the chat "capture this PC's DNS for 5 seconds": a root card appears; ask the same by voice: the card appears and only your click
+   runs it.
+6. Ask "something looks wrong on my network": the answer follows the skill (look first, tell you, ask before each change, the lockdown is
+   your button).
+
 ### N6 The owner's actions on the network
 
 Automatic (`cargo test -p kagentd net::guard::tests_owner`, a fake router on loopback; `scripts/test-network-web.py` against a mock, dark and
