@@ -900,3 +900,22 @@ over restarts.
 The section is typed (`deny_unknown_fields`) and PROTECTED: `review` is in `PROTECTED_KEYS` of the `settings` tool. Files (0600, atomic):
 `<data>/review/findings.json` (the last 500 findings with their state), `<data>/review/reviewed.json` (the sessions reviewed, by id, with
 the time), `<data>/review/count.json` (`{day, count}`, kept over restarts) and `<data>/review/last.json` (the report of the last review).
+
+## 33. settings.selfQueue and `<data>/self/` (v0.0.3, `factory.md` section 10)
+
+```json
+"selfQueue": {"enabled": false, "day": "saturday", "at": "08:00", "plansPerWeekend": 10, "buildsPerDay": 3}
+```
+
+| Key | Rule |
+|---|---|
+| `selfQueue.enabled` | boolean, default **false**: the weekend schedule runs (it spends the owner's Claude Code subscription while he is away); off: never |
+| `selfQueue.day` | `saturday` (default) or `sunday` |
+| `selfQueue.at` | `HH:MM`, default `08:00`, local time |
+| `selfQueue.plansPerWeekend` | 1..10, default 10: self tickets one run plans |
+| `selfQueue.buildsPerDay` | 1..10, default 3: self builds started in one local day (one at a time always) |
+
+The section is typed (`deny_unknown_fields`) and PROTECTED: `selfQueue` is in `PROTECTED_KEYS` of the `settings` tool. Files (0600, atomic):
+`<data>/self/state.json` (`lastWeekend`, `lastResult`), `<data>/self/builds.json` (`{day, count}`), `<data>/self/limit.json` (the last
+Claude Code limit seen: `{until, said}`), `<data>/self/checked.json` (the build runs checked after their end) and
+`<data>/self/guard/<key>.json` (the owner's refs and checkout when the self build of `<key>` started).

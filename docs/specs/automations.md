@@ -182,3 +182,10 @@ A task of kind `workflow` starts a run of a workflow definition at its time: no 
 `skipped: ...` while a run of the same schedule still goes, or `failed` with the reason). It has a `workflow {name, project}` field, `what` is the goal,
 the id is `task_wf_<name>`. Only the owner's routes of Settings -> Workflows make, change and remove it; the Tasks routes and the `tasks` tool change its
 switch only (the tool cannot even resume or run it), and the Tasks page lists it with "Open Workflows". It does not count against `tasks.maxConcurrent`.
+
+## 9. Kind `self`: the self queue (v0.0.3, `factory.md` section 10)
+
+One built-in task, `task_self_queue` (key `self-queue`), kept from `settings.selfQueue` like the weekly health check: no model turn, it calls
+the daemon's self queue (the week's session review, then plans of the accepted `self` tickets; nothing is built) and ends with its one-line
+result. It is OFF by default. Unlike every other task, a slot that is late is run while the weekend of that slot lasts (Saturday 00:00 to
+Monday 00:00), not recorded `missed`; the queue's own file makes sure a weekend runs once. It does not count against `tasks.maxConcurrent`.
