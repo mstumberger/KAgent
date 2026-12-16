@@ -81,8 +81,11 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut b_rx: SplitStrea
     let media_ctx = kagent_core::tool::ToolContext::standalone(Duration::from_secs(3), 64_000);
     let paused = if st.settings.read().unwrap().voice_pauses_media() { Some(kagent_core::tools::media::pause_playing(&media_ctx).await) } else { None };
     status(&out, &st, &session, "live", "");
+    // The greeting and the morning report (with the runs that ended since the last one), read piece by piece to their end.
     if let Some(text) = crate::listen_start::spoken_turn(greeting.as_deref(), st.calendar.take_spoken().as_deref()) {
-        ctl.say(text);
+        for piece in speak::pieces(&text) {
+            ctl.say(piece);
+        }
     }
 
     let (heard_tx, mut heard_rx) = mpsc::unbounded_channel::<Heard>();
