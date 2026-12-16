@@ -810,7 +810,7 @@ Built:
 Tests: `specs/coders.md` section 11 (the S36 blocks).
 Check: the standard checks with `web/`; `scripts/test-coders-web.py` (scenario S36 item 3).
 
-### S37 - History, resume and the terminal (~1500 lines)
+### S37 - History, resume and the terminal (built 2026-12-16; the spec is `specs/coders.md` section 7)
 Spec: `specs/coders.md` section 7; `specs/tools.md` section 25 (`coder_sessions`, `resume`); `specs/api.md` section 6 (`POST /api/coders/terminal`); `specs/config.md` section 11 (`coder.resume`); `specs/scenarios.md` S37.
 Read: `crates/kagentd/src/coders/` (whole), `crates/kagentd/src/skills_import.rs` (lines 30-40: the homes of the tools), `crates/kagent-core/src/tools/apps.rs` (how `open` launches an app), `crates/kagent-core/src/tools/editor.rs` (`Projects`: lines 212-258), `web/src/components/AgentsCard.tsx`, `web/src/views/Chat.tsx` (lines 186-202).
 Do:
@@ -4447,7 +4447,7 @@ Follow-up after phase 4
 Phase 5 (planned 2026-11-27; S35 built on v0.0.3 with Antigravity and OpenCode and the coder step W4; the order is the dependency order)
 - [x] S35 coding agents: runs and Claude Code, with Antigravity and OpenCode on the same runner (`specs/coders.md` sections 0 to 6, 10 to 13; items 0 to 4 and 8 checked, items 5, 6 and 9 are the owner's, with the real tools; section E, 2026-11-28)
 - [x] S36 Codex and the profiles of the owner (the adapter on fixtures from the facts file, not recorded; the owner's profiles as JSON files made from fixed tables; items 0 to 3 automatic, items 4 and 5 are the owner's: no real run of Codex; section E, 2026-12-05)
-- [ ] S37 history, resume and the terminal
+- [x] S37 history, resume and the terminal (the index, `coder_sessions`, `resume` on `coder_run` and the terminal route on temporary homes, fake tools and a fake terminal; fixtures from documentation, not recorded; items 1 to 3 automatic, items 4 and 5 are the owner's, the handover skill is not built; section E, 2026-12-16)
 - [ ] S38 worktree, review and notifications
 - [ ] S39 automation: scheduled coder runs
 
@@ -6488,3 +6488,32 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **Tests that failed on the code before**: 9 of the 14 checks of `scripts/test-install-edits.sh` (the edited unit and menu entry after install and after a kill, the new menu file, the numbered copy, the three token checks) and the changed "program gone" check. Passed on it: the owner's link where the script linked and after a kill (the old code already left foreign command links), and the unit kagentd rewrote (the old code made no copy of anything).
 - **Counts**: `scripts/test-install.sh` 105/105 (104/105 in the whole run, the one failure the check's own wording, fixed and that case run again), 129 stops; the gate steps silenced and hygiene passed. No Rust changed.
 - **Not verified**: the install against the real home, systemd and service; a real proxy; kagentd adding limits to the unit (that unit is then not ours and is kept beside).
+
+### 2026-12-16 - S37: the history of coding agents, resuming one, and its terminal (`specs/coders.md` section 7, `tools.md`, `api.md`, `config.md`; security work)
+- **The index** (`coders/index.rs`, `transcript.rs`, `inuse.rs`, `history.rs`): Claude Code's `projects/<encoded>/<uuid>.jsonl` and Codex's
+  `sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl` under the tools' homes (`KAGENT_IMPORT_HOME` moves them for a test daemon, as for the
+  importer); at most 2000 files and 3 s a listing, each file read only at its head and tail (256 KiB each, a line at most 1 MiB), links and
+  names that are not a UUID skipped, unreadable ones listed with a reason (at most 50), facts cached by length and modification time. The
+  folder is the file's `cwd` (the encoding of the folder name only finds candidates). Title order: the title KAgent gave its run
+  (`<data>/coders/made.jsonl`), the tool's custom title, Codex's thread name, the first real prompt, "(no title)". Titles and text pass
+  `import::redact::secrets` and the coder redactor. State: running (a KAgent run uses it), in use (a process names its id or has its file
+  open, from `/proc`, or the file was written in the last 120 s), folder gone, idle.
+- **`coder_sessions`** (core, read only, `coders` group, the door `Own`, never on the agent API): `list` and `read` (the last 12000
+  characters of messages, tool results left out), both wrapped as untrusted data with the inner tags broken; a project's rule filters by the
+  project (else the folder), an untold project by `may_receive_all`.
+- **`resume`** on `coder_run`: an id or a unique prefix of 8 or more; only a canonical UUID reaches the core and the command line (checked in
+  the core and again in the runner); Claude Code `--resume <id>` in place of `--session-id`, Codex `... --ask-for-approval never [flags]
+  resume <id> -`; the profile's flags are today's, passed again. The run works in the conversation's folder; another folder, another tool's
+  conversation, running, in use or folder gone are refused before anything starts. The card says ` - resumes "<title>" (<id8>) in
+  <folder>`; a conversation KAgent did not start always asks, an unknown id asks with a high risk. The report line ends with
+  `, resume <id>` when the tool's id is known.
+- **The terminal** (`POST /api/coders/terminal`, `coders/terminal.rs`, `platform/terminal.rs`): an owner route only (`guard_api`; an agent
+  token is 403), the id must be a whole UUID the index has and idle; Konsole, GNOME Terminal or xterm by the desktop, the interactive line as
+  separate arguments, started detached with null stdio, in its own process group, without KAgent's variables; 404, 409 and 400 with the
+  reason. Web: "Open in a terminal" on the History card (off with its reason unless idle) and in the header of an ended coder run's session,
+  which also says which conversation it resumed.
+- Decisions: a resume of a conversation KAgent did not start always asks; a prefix is 8 to 35 characters; "in use" includes a file written in
+  the last 120 s; the handover skill (`skills/handover/SKILL.md`) is not built (scenario item 5 stays open).
+- Not verified: a real `claude` or `codex` resume (both from documentation; Codex reading `-` from stdin after `resume <id>` and the order of
+  `--json` before it), the flags of Konsole, GNOME Terminal and xterm on this machine, real session files of either tool (fixtures from
+  documentation, not recorded), the hashed name of a folder over 200 characters.
