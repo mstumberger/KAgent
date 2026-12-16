@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Select from "../../settings/Select";
 import { errorMessage, runsApi, type Run, type Task } from "./api";
-import Select from "../../settings/Select";
 
 /** Writer, then the reviewer of the last round: `codex -> claude`. */
 export function whoLine(task: Task): string {
