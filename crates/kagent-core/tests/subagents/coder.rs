@@ -373,10 +373,10 @@ async fn a_resume_keeps_the_id_on_the_meta_and_a_conversation_in_use_by_kagent_i
     // coders.md section 7.3: the strict id, the meta of the child, and `already running`.
     let (r, fake) = with_launcher(&[("parent", vec![say("noted"), say("noted again")])]).await;
     let id = "0199a213-81c0-7800-8aa1-bbab2a035a53";
-    let first = r.agent.start_coder(CoderRequest { resume: Some(id.to_uppercase()), ..req(&r.session, "go on") }).await.unwrap();
+    let first = r.agent.start_coder(CoderRequest { resume: Some(id.to_uppercase().into()), ..req(&r.session, "go on") }).await.unwrap();
     let coder = r.agent.store().meta(&first.id).await.unwrap().coder.unwrap();
     assert_eq!((coder.resume.as_deref(), coder.session_id.as_deref()), (Some(id), Some(id)), "the whole id, in lower case, from the start");
-    assert_eq!(fake.started.lock().unwrap()[0].resume.as_deref(), Some(id), "the launcher gets it");
+    assert_eq!(fake.started.lock().unwrap()[0].resume.as_ref().map(|r| r.id.as_str()), Some(id), "the launcher gets it");
     let again = r.agent.start_coder(CoderRequest { resume: Some(id.into()), ..req(&r.session, "go on twice") }).await.unwrap_err().to_string();
     assert!(again.starts_with("already running"), "{again}");
     for bad in ["0199a213", "--dangerously-skip-permissions", "0199a213-81c0-7800-8aa1-bbab2a035a53 ; rm -rf /"] {

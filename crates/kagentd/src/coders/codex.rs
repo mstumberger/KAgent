@@ -47,10 +47,11 @@ impl Adapter for Codex {
         if let Some(model) = spec.model() {
             args.extend(["--model".into(), model.into()]);
         }
-        // A resume (coders.md section 7.3): `--sandbox` and `--ask-for-approval` stand before `resume`, where they override what the
-        // session kept (facts fact 8).
-        if let Some(id) = spec.resume {
-            args.extend(["resume".into(), id.into()]);
+        // A resume (coders.md section 7.3): `-C <checked folder>`, `--sandbox` and `--ask-for-approval` stand before `resume`, where they
+        // override the folder, roots and sandbox the session kept (facts fact 8). A session with extra writable roots never gets here:
+        // the facts say no way to clear them, so the index refuses it.
+        if let Some(r) = spec.resume {
+            args.extend(["-C".into(), r.folder.display().to_string(), "resume".into(), r.id.into()]);
         }
         // `-`: the job is read from stdin, never given on the command line.
         args.push("-".into());

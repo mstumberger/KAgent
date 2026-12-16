@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
-use kagent_core::agent::children::history::{is_session_id, CoderSession, SessionState, Skipped};
+use kagent_core::agent::children::history::{is_session_id, CoderSession, SessionState, Skipped, Stamp};
 use kagent_core::agent::children::CoderTool;
 use serde_json::Value;
 
@@ -125,9 +125,11 @@ impl Index {
     }
 
     /// The conversation files of `tool`, newest first, at most `MAX_FILES`, with the folder each is in.
-    fn files(&self, tool: CoderTool, skipped: &mut Vec<Skipped>) -> Vec<(PathBuf, String, std::fs::Metadata)> {
+    /// The walk stops at `deadline` (the second value says it was cut).
+    fn files(&self, tool: CoderTool, skipped: &mut Vec<Skipped>, deadline: Instant) -> (Vec<(PathBuf, String, std::fs::Metadata)>, bool) {
         let roots = self.roots();
         let mut out = Vec::new();
+        let late = || Instant::now() >= deadline;
         let mut add = |path: PathBuf, key: String| match std::fs::symlink_metadata(&path) {
             Ok(m) if m.file_type().is_symlink() => skip(skipped, &path, "a link: not followed"),
             Ok(m) if m.is_file() => out.push((path, key, m)),
@@ -137,6 +139,9 @@ impl Index {
         match tool {
             CoderTool::Claude => {
                 for dir in subdirs(&roots.claude.join("projects")) {
+                    if late() {
+                        return (Vec::new(), true);
+                    }
                     let key = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     let Ok(rd) = std::fs::read_dir(&dir) else { continue };
                     for f in rd.flatten().map(|e| e.path()).filter(|p| jsonl(p)) {
@@ -148,6 +153,9 @@ impl Index {
                 for year in subdirs(&roots.codex.join("sessions")) {
                     for month in subdirs(&year) {
                         for day in subdirs(&month) {
+                            if late() {
+                                return (Vec::new(), true);
+                            }
                             let Ok(rd) = std::fs::read_dir(&day) else { continue };
                             for f in rd.flatten().map(|e| e.path()).filter(|p| jsonl(p) && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("rollout-"))) {
                                 add(f, String::new());
@@ -160,7 +168,7 @@ impl Index {
         }
         out.sort_by_key(|(_, _, m)| std::cmp::Reverse(m.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
         out.truncate(MAX_FILES);
-        out
+        (out, false)
     }
 
     /// The id a file's name carries: Claude Code's `<uuid>.jsonl`, Codex's `rollout-<time>-<uuid>.jsonl`.
@@ -179,7 +187,12 @@ impl Index {
         let mut walk = Walk::default();
         let mut seen: HashSet<PathBuf> = HashSet::new();
         'tools: for t in [CoderTool::Claude, CoderTool::Codex].into_iter().filter(|t| tool.is_none_or(|w| w == *t)) {
-            for (path, key, meta) in self.files(t, &mut walk.skipped) {
+            let (files, cut) = self.files(t, &mut walk.skipped, deadline);
+            if cut {
+                walk.cut = true;
+                break 'tools;
+            }
+            for (path, key, meta) in files {
                 if Instant::now() >= deadline {
                     walk.cut = true;
                     break 'tools;
@@ -209,6 +222,11 @@ impl Index {
                 if facts.skip.is_some() {
                     continue;
                 }
+                // A file that says it is another conversation than its name is not trusted with either (coders.md section 7.1).
+                if facts.id.as_deref().is_some_and(|inner| inner != id) {
+                    skip(&mut walk.skipped, &path, "not readable: its inner id is not the id in its name");
+                    continue;
+                }
                 walk.found.push(Found { tool: t, id, path, len, modified, key, facts });
             }
         }
@@ -224,7 +242,7 @@ impl Index {
     pub fn held(&self) -> Held {
         let roots = self.roots();
         let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        Held::scan(&self.proc.read().unwrap(), &[canon(&roots.claude), canon(&roots.codex)])
+        Held::scan(&self.proc.read().unwrap(), &[canon(&roots.claude), canon(&roots.codex)], Instant::now() + *self.budget.read().unwrap())
     }
 
     /// Codex's `thread_name` of each id (`session_index.jsonl`, its last MiB).
@@ -274,9 +292,11 @@ pub fn record(f: &Found, known: &Known) -> CoderSession {
     };
     let made = known.made.get(&f.id);
     let title = made.map(|(_, t)| t.clone()).filter(|t| !t.is_empty()).or_else(|| f.facts.custom.clone()).or_else(|| known.names.get(&f.id).cloned()).or_else(|| f.facts.title()).unwrap_or_else(|| "(no title)".into());
+    // Codex cannot continue a copy (the facts name no fork): a Codex process that works in the folder holds its conversations.
+    let codex_there = f.tool == CoderTool::Codex && folder.as_deref().is_some_and(|d| known.held.tool_in("codex", Path::new(d)));
     let state = if known.busy.iter().any(|b| b == &f.id) {
         SessionState::Running
-    } else if known.held.holds(&f.path, &f.id) || recent(f.modified) {
+    } else if known.held.holds(&f.path, &f.id) || recent(f.modified) || codex_there {
         SessionState::InUse
     } else if folder.as_deref().is_some_and(|d| !Path::new(d).is_dir()) {
         SessionState::FolderGone
@@ -284,7 +304,11 @@ pub fn record(f: &Found, known: &Known) -> CoderSession {
         SessionState::Idle
     };
     let updated = f.facts.last.or_else(|| Some(chrono::DateTime::<chrono::Utc>::from(f.modified)));
-    CoderSession { tool: f.tool, id: f.id.clone(), title, folder, project: project.map(|p| p.display().to_string()), updated, kagent: made.map(|(run, _)| run.clone()), state }
+    use std::os::unix::fs::MetadataExt;
+    let folder_id = folder.as_deref().and_then(|d| std::fs::metadata(d).ok()).map(|m| (m.dev(), m.ino()));
+    let stamp = Some(Stamp { len: f.len, modified: f.modified, folder: folder_id });
+    let refusal = f.facts.extra_roots.then(|| "this Codex conversation could write folders besides its own (writable roots), and a resume would give them back: it is not resumed".to_string());
+    CoderSession { tool: f.tool, id: f.id.clone(), title, folder, project: project.map(|p| p.display().to_string()), updated, kagent: made.map(|(run, _)| run.clone()), state, stamp, refusal }
 }
 
 #[cfg(test)]

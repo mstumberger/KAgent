@@ -65,8 +65,9 @@ impl Agent {
             anyhow::bail!(why);
         }
         // A resume (coders.md section 7.3): a strict id, and never a conversation a run of KAgent uses now.
-        let resume = req.resume.as_deref().map(|r| r.trim().to_ascii_lowercase());
-        if let Some(id) = resume.as_deref() {
+        let resume = req.resume.map(|r| super::history::Resume { id: r.id.trim().to_ascii_lowercase(), stamp: r.stamp });
+        let resume_id = resume.as_ref().map(|r| r.id.clone());
+        if let Some(id) = resume_id.as_deref() {
             if research || !super::history::is_session_id(id) {
                 anyhow::bail!("a resume names a whole conversation id (a UUID) of a coding tool, and a research run resumes nothing");
             }
@@ -82,7 +83,7 @@ impl Agent {
         // The run works in this folder (sidebar.md section 4.2: the card shows it), before anything is written.
         meta.project = (!research).then(|| req.project.to_string_lossy().to_string());
         // A resumed conversation keeps its id (Claude Code reopens it under the same id): the run uses it from the start.
-        meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: resume.clone(), profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: resume.clone() });
+        meta.coder = Some(CoderMeta { tool: req.profile.tool, session_id: resume_id.clone(), profile: req.profile.name.clone(), project: req.project.to_string_lossy().to_string(), resume: resume_id });
         self.store.save_meta(&meta).await?;
         let id = meta.id;
         if let Some(created) = created {

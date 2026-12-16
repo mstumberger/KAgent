@@ -1,7 +1,7 @@
 //! The runner on a fake tool (coders.md section 11, "runner"): a shell script that prints a stream the fake adapter reads. No
 //! real tool is started, and none needs the network. `tests_scope.rs` has the folder rule, the probe and the cap.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,9 @@ mod boxed;
 #[path = "tests_history.rs"]
 pub(crate) mod history;
 #[path = "tests_resume.rs"]
-mod resume;
+pub(crate) mod resume;
+#[path = "tests_review.rs"]
+mod review;
 #[path = "tests_terminal.rs"]
 mod terminal;
 

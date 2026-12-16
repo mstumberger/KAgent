@@ -13,6 +13,7 @@ use super::agents::AgentAccess;
 use crate::agent::children::history::{find_session, CoderHistory, CoderSession, SessionState, ALREADY_RUNNING, IN_USE};
 use crate::agent::children::{CoderLauncher, CoderMode, CoderProfile, CoderTool};
 use crate::agent::Agent;
+use crate::safety::shown;
 use crate::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
 
 /// `read` gives at most this many characters (coders.md section 7.2).
@@ -101,6 +102,9 @@ pub async fn resolve_resume(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>
         SessionState::FolderGone => return Err(format!("its folder is gone: {}", session.folder.as_deref().unwrap_or("?"))),
         SessionState::Idle => {}
     }
+    if let Some(why) = &session.refusal {
+        return Err(why.clone());
+    }
     let Some(folder) = session.folder.clone().filter(|f| f.starts_with('/')) else { return Err("the folder of this conversation is not known: it cannot be resumed".into()) };
     let checked = launcher.resolve_project(&folder, None)?;
     if let Some(named) = project.map(str::trim).filter(|p| !p.is_empty()) {
@@ -114,10 +118,10 @@ pub async fn resolve_resume(agent: &Arc<Agent>, launcher: Arc<dyn CoderLauncher>
     Ok((session, checked))
 }
 
-/// What the card of a resume adds (coders.md section 7.3): what it resumes and where.
+/// What the card of a resume adds (coders.md section 7.3): what it resumes and where; a sentence that can be said.
 pub fn resume_card(session: &CoderSession) -> String {
-    let title: String = session.title.chars().take(60).collect();
-    format!(" - resumes \"{title}\" ({}) in {}", &session.id[..8], session.folder.as_deref().unwrap_or("an unknown folder"))
+    let title: String = shown(&session.title, false).chars().take(60).collect();
+    format!(" - resumes \"{title}\" ({}) in {}", &session.id[..8], session.folder.as_deref().map(|f| shown(f, false)).unwrap_or_else(|| "folder unknown".into()))
 }
 
 fn within(session: &CoderSession, folder: &Path) -> bool {
@@ -133,12 +137,12 @@ pub fn wrapped(text: &str) -> String {
 
 pub fn line_of(s: &CoderSession) -> String {
     let when = s.updated.map(|t| t.format("%Y-%m-%d %H:%M").to_string()).unwrap_or_else(|| "-".into());
-    let mut line = format!("{} {} {} [{}] in {}", s.id, s.tool.id(), when, s.state.word(), s.folder.as_deref().unwrap_or("an unknown folder"));
+    let mut line = format!("{} {} {} [{}] in {}", s.id, s.tool.id(), when, s.state.word(), s.folder.as_deref().map(|f| shown(f, false)).unwrap_or_else(|| "an unknown folder".into()));
     if s.kagent.is_some() {
         line.push_str(" KAgent");
     }
     line.push_str(": ");
-    line.push_str(&s.title);
+    line.push_str(&shown(&s.title, false));
     line
 }
 
@@ -205,7 +209,8 @@ impl Tool for CoderSessions {
                     Ok(Err(e)) => return Ok(ToolOutput::error(e)),
                     Err(e) => return Ok(ToolOutput::error(format!("the conversation could not be read: {e}"))),
                 };
-                Ok(ToolOutput::ok(format!("{UNTRUSTED}\nThe last messages of {} ({}, {}):\n{}", session.id, session.tool.label(), session.folder.as_deref().unwrap_or("an unknown folder"), wrapped(&text))))
+                let folder = session.folder.as_deref().map(|f| shown(f, false)).unwrap_or_else(|| "an unknown folder".into());
+                Ok(ToolOutput::ok(format!("{UNTRUSTED}\nThe last messages of {} ({}, {folder}):\n{}", session.id, session.tool.label(), wrapped(&shown(&text, true)))))
             }
             other => Ok(ToolOutput::error(format!("unknown action '{other}': list or read"))),
         }

@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use kagent_core::agent::children::history::{CoderHistory, CoderSession};
 use kagent_core::agent::children::CoderTool;
+use kagent_core::safety::shown;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -79,7 +80,10 @@ impl Coders {
             .iter()
             .map(|f| {
                 let mut r = record(f, &known);
-                r.title = self.clean(&r.title);
+                // Shown as text everywhere (the page, a model, a card): hidden characters become visible, never kept.
+                r.title = shown(&self.clean(&r.title), false);
+                r.folder = r.folder.map(|d| shown(&d, false));
+                r.project = r.project.map(|d| shown(&d, false));
                 r
             })
             .collect();
@@ -91,7 +95,7 @@ impl Coders {
         let walk = self.index.walk(Some(session.tool));
         let found = walk.found.iter().find(|f| f.id == session.id).ok_or_else(|| format!("no conversation '{}' of a coding agent on this machine", session.id))?;
         let text = last_messages(found.tool, &found.path, found.len, max_chars).map_err(|e| format!("the conversation could not be read: {e}"))?;
-        Ok(kagent_core::agent::children::cut(&self.clean(&text), max_chars).to_string())
+        Ok(kagent_core::agent::children::cut(&shown(&self.clean(&text), true), max_chars).to_string())
     }
 }
 

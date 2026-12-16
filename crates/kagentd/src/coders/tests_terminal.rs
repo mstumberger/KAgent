@@ -54,7 +54,7 @@ async fn the_owners_terminal_opens_in_the_folder_with_the_interactive_line_as_ar
     let dir = r.dir.path().join("home/.codex/sessions/2026/11/11");
     std::fs::create_dir_all(&dir).unwrap();
     let rollout = dir.join(format!("rollout-2026-11-11T10-00-00-{ID_C}.jsonl"));
-    std::fs::write(&rollout, super::super::transcript::tests::CODEX.replace("/work/api", &app.display().to_string())).unwrap();
+    std::fs::write(&rollout, super::super::transcript::tests::CODEX.replace("/work/api", &app.display().to_string()).replace("0199A213-81C0-7800-8AA1-BBAB2A035A53", ID_C)).unwrap();
     super::super::index::tests::old(&rollout);
     r.settings.write().unwrap().patch(serde_json::json!({"coders": {"codexBinary": binary.clone()}})).unwrap();
     assert_eq!(r.coders.open_terminal(&body("codex", ID_C), Desktop::Gnome).await, Ok("gnome-terminal"));

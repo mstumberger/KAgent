@@ -23,6 +23,7 @@ fn shell(read_only: bool) -> CallAssessment {
         unsayable: false,
         kagent_says: false,
         guard_action: false,
+        full_asks: false,
         timeout_ms: None,
     }
 }

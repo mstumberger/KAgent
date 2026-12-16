@@ -8,6 +8,35 @@ use serde::{Deserialize, Serialize};
 use super::super::Agent;
 use super::CoderTool;
 
+/// What a resume was approved on (coders.md section 7.3): the length and the time of the conversation's file, and the device and inode
+/// of its folder. The start compares them again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    pub len: u64,
+    pub modified: std::time::SystemTime,
+    pub folder: Option<(u64, u64)>,
+}
+
+/// The conversation a run continues: its whole id, and what the owner approved it on (`None`: a caller with no card, checked at the
+/// start all the same).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Resume {
+    pub id: String,
+    pub stamp: Option<Stamp>,
+}
+
+impl From<String> for Resume {
+    fn from(id: String) -> Self {
+        Self { id, stamp: None }
+    }
+}
+
+impl From<&str> for Resume {
+    fn from(id: &str) -> Self {
+        Self { id: id.to_string(), stamp: None }
+    }
+}
+
 /// Where a conversation is now (coders.md section 7.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionState {
@@ -50,6 +79,12 @@ pub struct CoderSession {
     /// The child session of the run of KAgent that made it.
     pub kagent: Option<String>,
     pub state: SessionState,
+    /// What the resume is approved on (the daemon's, never shown).
+    #[serde(skip)]
+    pub stamp: Option<Stamp>,
+    /// Why it is never resumed, when the daemon knows (a Codex conversation that could write other folders).
+    #[serde(skip)]
+    pub refusal: Option<String>,
 }
 
 /// What the index gives: the conversations, newest first, whether the walk was cut by its bounds, and what was skipped and why.
@@ -70,7 +105,9 @@ pub struct Skipped {
 /// The refusal of a conversation a run of KAgent uses now.
 pub const ALREADY_RUNNING: &str = "already running: a run of KAgent uses this conversation now; wait for its report or stop it";
 /// The refusal of a conversation another program has.
-pub const IN_USE: &str = "in use: another program has this conversation open or wrote it a moment ago; close it there first";
+pub const IN_USE: &str = "in use: another program has this conversation open, wrote it a moment ago, or (Codex) works in its folder now; close it there first";
+/// A resume whose conversation or folder changed between the owner's approval and the start (coders.md section 7.3).
+pub const CHANGED: &str = "changed since you approved it: the conversation went on or its folder changed; ask again";
 
 /// Whether `id` is a session id: a canonical UUID (`8-4-4-4-12` hexadecimal digits). Only such an id reaches a command line.
 pub fn is_session_id(id: &str) -> bool {
@@ -126,7 +163,7 @@ mod tests {
     use super::*;
 
     fn session(id: &str) -> CoderSession {
-        CoderSession { tool: CoderTool::Claude, id: id.into(), title: String::new(), folder: None, project: None, updated: None, kagent: None, state: SessionState::Idle }
+        CoderSession { tool: CoderTool::Claude, id: id.into(), title: String::new(), folder: None, project: None, updated: None, kagent: None, state: SessionState::Idle, stamp: None, refusal: None }
     }
 
     #[test]

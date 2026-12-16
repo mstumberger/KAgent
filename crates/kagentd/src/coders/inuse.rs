@@ -1,10 +1,11 @@
 //! Whether another program has a conversation now (coders.md section 7.1, state `in use`): a process of this user that has its file
-//! open or names its id on its command line, or a file written in the last 120 seconds. Neither tool documents a lock, so this is
-//! KAgent's own guess, read from `/proc` only (no helper program is started).
+//! open (compared as canonical paths) or names its id on its command line, a Codex process that works in its folder, or a file written
+//! in the last 120 seconds. Neither tool documents a lock, so this is KAgent's own guess, read from `/proc` only (no helper program is
+//! started). A scan cut by its time limit holds everything: a resume is refused rather than run beside a writer it did not see.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// A file written this recently belongs to a conversation going on now.
 pub const RECENT: Duration = Duration::from_secs(120);
@@ -17,21 +18,31 @@ const MAX_FDS: usize = 2048;
 pub struct Held {
     files: HashSet<PathBuf>,
     cmdlines: Vec<String>,
+    /// Each process's program names (the base names of its first two arguments) and its working folder.
+    procs: Vec<(Vec<String>, Option<PathBuf>)>,
+    /// The scan stopped at its time limit.
+    cut: bool,
 }
 
 impl Held {
     /// Read `proc` (`/proc`, a test's own folder): the open files under one of `roots`, and every command line.
-    pub fn scan(proc: &Path, roots: &[PathBuf]) -> Self {
+    pub fn scan(proc: &Path, roots: &[PathBuf], deadline: Instant) -> Self {
         let mut held = Held::default();
         let me = std::process::id().to_string();
         let Ok(dir) = std::fs::read_dir(proc) else { return held };
         for entry in dir.flatten().take(MAX_PROCS) {
+            if Instant::now() >= deadline {
+                held.cut = true;
+                return held;
+            }
             let name = entry.file_name().to_string_lossy().to_string();
             if !name.bytes().all(|b| b.is_ascii_digit()) || name == me {
                 continue;
             }
             let pid = entry.path();
             if let Ok(raw) = std::fs::read(pid.join("cmdline")) {
+                let names = raw.split(|b| *b == 0).take(2).map(|a| String::from_utf8_lossy(a).rsplit('/').next().unwrap_or_default().to_ascii_lowercase()).collect();
+                held.procs.push((names, std::fs::read_link(pid.join("cwd")).ok()));
                 held.cmdlines.push(String::from_utf8_lossy(&raw).replace('\0', " ").to_ascii_lowercase());
             }
             if let Ok(fds) = std::fs::read_dir(pid.join("fd")) {
@@ -47,9 +58,17 @@ impl Held {
         held
     }
 
-    /// Whether a process has `path` open or names `id` on its command line.
+    /// Whether a process has `path` open (the same file by its canonical path) or names `id` on its command line.
     pub fn holds(&self, path: &Path, id: &str) -> bool {
-        self.files.contains(path) || self.cmdlines.iter().any(|c| c.contains(id))
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.cut || self.files.contains(&canonical) || self.files.contains(path) || self.cmdlines.iter().any(|c| c.contains(id))
+    }
+
+    /// Whether a process of the program `tool` (`codex`, or a wrapper such as `node .../codex.js`) works in `folder` or below it.
+    pub fn tool_in(&self, tool: &str, folder: &Path) -> bool {
+        let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+        let named = |n: &String| n == tool || n.strip_prefix(tool).is_some_and(|rest| rest.starts_with('-') || rest.starts_with('.'));
+        self.cut || self.procs.iter().any(|(names, cwd)| names.iter().any(named) && cwd.as_ref().is_some_and(|c| c.starts_with(&folder)))
     }
 }
 
@@ -75,10 +94,11 @@ mod tests {
         std::fs::create_dir_all(proc.join("42")).unwrap();
         std::fs::write(proc.join("42/cmdline"), b"codex\0resume\x001234ABCD-81c0-7800-8aa1-bbab2a035a53\0").unwrap();
         std::fs::create_dir_all(proc.join("self")).unwrap();
-        let held = Held::scan(&proc, std::slice::from_ref(&root));
+        let held = Held::scan(&proc, std::slice::from_ref(&root), Instant::now() + Duration::from_secs(5));
         assert!(held.holds(&file, "0199a213-81c0-7800-8aa1-bbab2a035a53"), "the open file");
         assert!(held.holds(&root.join("other.jsonl"), "1234abcd-81c0-7800-8aa1-bbab2a035a53"), "the id on a command line, any case");
         assert!(!held.holds(&root.join("other.jsonl"), "ffffffff-81c0-7800-8aa1-bbab2a035a53"));
         assert!(recent(SystemTime::now()) && !recent(SystemTime::now() - Duration::from_secs(600)));
+        assert!(Held::scan(&proc, std::slice::from_ref(&root), Instant::now()).holds(&root.join("other.jsonl"), "x"), "a scan cut by its time limit holds everything");
     }
 }

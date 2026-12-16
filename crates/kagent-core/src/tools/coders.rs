@@ -2,7 +2,9 @@
 //! (Claude Code, Antigravity, OpenCode). The run is a child of the session like a subagent; `agent_wait`, `agent_stop` and
 //! `agent_list` work on it. The profiles, the folder rule and the process are the daemon's, behind `CoderLauncher`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -12,7 +14,7 @@ use serde_json::{json, Value};
 use super::agents::{lines_of, text_or_lines, wait_for, AgentAccess};
 use crate::agent::children::brief::Brief;
 use super::coder_sessions::{resolve_resume, resume_card};
-use crate::agent::children::history::{find_session, is_session_prefix};
+use crate::agent::children::history::{find_session, is_session_prefix, CoderSession, Resume};
 use crate::agent::children::{self, CoderMode, CoderRequest, MAX_DESCRIPTION_CHARS, MAX_OUTPUT_CHARS};
 use crate::safety::looks_destructive;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
@@ -31,6 +33,20 @@ pub const RESEARCH_NO_PROJECT: &str = "a research run has no project; use claude
 pub struct CoderRun {
     contract: ToolContract,
     access: AgentAccess,
+    /// What the lookup before the card found of each resume (`prime_with`): the conversation and whether its folder is outside the
+    /// projects. `assess` reads only this; it never walks the tools' folders.
+    primed: Mutex<HashMap<String, Primed>>,
+}
+
+/// A resume as the lookup before its card found it.
+#[derive(Debug, Clone)]
+pub struct Primed {
+    pub session: CoderSession,
+    pub outside: bool,
+}
+
+fn resume_key(input: &Value) -> Option<String> {
+    input.get("resume").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_ascii_lowercase)
 }
 
 impl CoderRun {
@@ -53,7 +69,11 @@ impl CoderRun {
         .mutating(SideEffect::Workspace, Risk::Medium);
         contract.default_timeout_ms = contract.default_timeout_ms.max(RUN_WAIT.as_millis() as u64 + 5_000);
         contract.max_timeout_ms = contract.default_timeout_ms;
-        Self { contract, access }
+        Self { contract, access, primed: Mutex::new(HashMap::new()) }
+    }
+
+    fn primed(&self, input: &Value) -> Option<Primed> {
+        resume_key(input).and_then(|k| self.primed.lock().unwrap().get(&k).cloned())
     }
 }
 
@@ -83,7 +103,7 @@ struct RunArgs {
 /// and always from voice and from an outside agent; one that skips the tool's own checks, or whose profile is not known, always
 /// asks with a high risk; a folder that is not a project, or a job that reads like a destructive command, needs the explicit
 /// confirmation of its card.
-pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::CoderLauncher>, input: &Value) -> CallAssessment {
+pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::CoderLauncher>, input: &Value, primed: Option<&Primed>) -> CallAssessment {
     let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
     let description = text("description").unwrap_or_default();
     let prompt = match input.get("prompt") {
@@ -95,12 +115,15 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
     let profile = launcher.and_then(|l| l.profiles().into_iter().find(|p| p.name == name));
     let research = profile.as_ref().is_some_and(|p| p.mode == CoderMode::Research);
     let resume = text("resume");
-    // A resume (coders.md section 7.3): the card says what it resumes and where; one KAgent did not start is the owner's to choose.
-    let resumed = resume.and_then(|wanted| launcher.and_then(|l| l.coder_sessions(None, &[]).ok()).and_then(|h| find_session(&h.sessions, wanted).ok().cloned()));
+    // A resume (coders.md section 7.3): the card says what it resumes and where, from the lookup before it; one KAgent did not start,
+    // or one the lookup did not place, is the owner's to choose in every mode.
+    let resumed = resume.and_then(|_| primed.map(|p| p.session.clone()));
     let project = if research {
         "this machine"
     } else if let Some(folder) = resumed.as_ref().and_then(|s| s.folder.as_deref()) {
         folder
+    } else if resume.is_some() {
+        "folder unknown"
     } else {
         text("project").unwrap_or("this conversation's folder")
     };
@@ -110,7 +133,7 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
     }
     match (resume, resumed.as_ref()) {
         (Some(_), Some(s)) => summary.push_str(&resume_card(s)),
-        (Some(wanted), None) => summary.push_str(&format!(" - resumes {}", if is_session_prefix(wanted) { wanted } else { "an id that is not valid" })),
+        (Some(wanted), None) => summary.push_str(&format!(" - resumes {} in folder unknown", if is_session_prefix(wanted) { wanted } else { "an id that is not valid" })),
         _ => {}
     }
     let mut a = CallAssessment::from_contract(contract, summary, format!("coder_run {name} {project}"));
@@ -126,13 +149,20 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
             a.risk = Risk::High;
         }
     }
+    // Asked in every mode, never by a stored rule, and a plain spoken yes answers it (the owner's decision of 2026-12-16).
     if resume.is_some() && resumed.as_ref().is_none_or(|s| s.kagent.is_none()) {
         a.always_ask = true;
+        a.full_asks = true;
         if resumed.is_none() {
             a.risk = Risk::High;
         }
     }
-    if launcher.is_some_and(|l| text("project").is_some_and(|p| l.outside_projects(p))) || looks_destructive(&prompt) {
+    // The folder the run really goes to: a resume's is its conversation's, whatever `project` says.
+    let outside = match resume {
+        Some(_) => primed.is_some_and(|p| p.outside),
+        None => launcher.is_some_and(|l| text("project").is_some_and(|p| l.outside_projects(p))),
+    };
+    if outside || looks_destructive(&prompt) {
         a = a.destructive();
     }
     a
@@ -146,7 +176,35 @@ impl Tool for CoderRun {
 
     fn assess(&self, input: &Value) -> CallAssessment {
         let launcher = self.access.agent().ok().and_then(|a| a.coder_launcher());
-        assess_call(&self.contract, launcher.as_deref(), input)
+        assess_call(&self.contract, launcher.as_deref(), input, self.primed(input).as_ref())
+    }
+
+    /// The lookup a resume's card needs (coders.md section 7.3), off the async threads: the index walk and `/proc` are blocking.
+    async fn prime_with(&self, input: &Value, _ctx: &ToolContext) {
+        let Some(key) = resume_key(input) else { return };
+        {
+            let mut primed = self.primed.lock().unwrap();
+            primed.remove(&key);
+            if primed.len() > 32 {
+                primed.clear();
+            }
+        }
+        let Ok(agent) = self.access.agent() else { return };
+        let Some(launcher) = agent.coder_launcher() else { return };
+        let busy = agent.coder_sessions_in_use().await;
+        let wanted = key.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            let history = launcher.coder_sessions(None, &busy).ok()?;
+            let session = find_session(&history.sessions, &wanted).ok()?.clone();
+            let outside = session.folder.as_deref().is_none_or(|f| launcher.outside_projects(f));
+            Some(Primed { session, outside })
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(found) = found {
+            self.primed.lock().unwrap().insert(key, found);
+        }
     }
 
     /// What can be answered before the owner is asked (coders.md section 4): a profile or a project that does not exist is a
@@ -197,7 +255,9 @@ impl Tool for CoderRun {
         let project = if let Some(wanted) = args.resume.as_deref() {
             match resolve_resume(&agent, launcher.clone(), &ctx, wanted, &profile, args.project.as_deref()).await {
                 Ok((session, folder)) => {
-                    resume = Some(session.id);
+                    // What the owner approved (the lookup before the card) is what the start compares with.
+                    let approved = self.primed(&json!({"resume": wanted})).filter(|p| p.session.id == session.id).map(|p| p.session.stamp);
+                    resume = Some(Resume { stamp: approved.unwrap_or(session.stamp), id: session.id });
                     folder
                 }
                 Err(reason) => return Ok(ToolOutput::error(reason)),
@@ -280,7 +340,7 @@ mod tests {
 
     fn assess(input: Value) -> CallAssessment {
         let tool = CoderRun::new(AgentAccess::default());
-        assess_call(tool.contract(), Some(&Launcher), &input)
+        assess_call(tool.contract(), Some(&Launcher), &input, None)
     }
 
     #[test]
@@ -336,9 +396,19 @@ mod tests {
     }
 
     #[test]
+    fn a_resume_that_does_not_resolve_asks_in_every_mode_with_its_folder_unknown() {
+        // coders.md section 7.3 (review of 2026-12-16): a stored rule or full control never lets it through.
+        let a = assess(json!({"description": "d", "prompt": "p", "profile": "claude-edit", "resume": "0199a213-81c0-7800-8aa1-bbab2a035a53"}));
+        let engine = crate::permission::PermissionEngine::new(crate::permission::PermissionMode::Full, vec![crate::permission::AllowRule { tool: "coder_run".into(), prefix: String::new() }]);
+        assert!(matches!(engine.evaluate_from("s", "coder_run", &a, crate::permission::Origin::Chat), crate::permission::Decision::Ask { .. }), "{a:?}");
+        assert!(!a.destructive && !a.unsayable && a.always_ask && a.risk == Risk::High, "a plain yes answers it by voice (the owner, 2026-12-16): {a:?}");
+        assert!(a.summary.contains("folder unknown") && !a.summary.contains("this conversation's folder"), "{}", a.summary);
+    }
+
+    #[test]
     fn without_a_launcher_the_call_still_assesses_as_the_highest_bar() {
         let tool = CoderRun::new(AgentAccess::default());
-        let a = assess_call(tool.contract(), None, &json!({"description": "d", "prompt": "p"}));
+        let a = assess_call(tool.contract(), None, &json!({"description": "d", "prompt": "p"}), None);
         assert!(a.always_ask && a.ask_first && a.risk == Risk::High);
     }
 }

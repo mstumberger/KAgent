@@ -20,7 +20,16 @@ pub struct RunSpec<'a> {
     pub mcp_config: Option<&'a std::path::Path>,
     /// The tool's conversation this run continues (coders.md section 7.3), a canonical UUID: the command of a new run of the profile
     /// with the resume in it, so the limits are today's and never the old session's.
-    pub resume: Option<&'a str>,
+    pub resume: Option<ResumeSpec<'a>>,
+}
+
+/// A resume in the command (coders.md section 7.3): the whole id, the checked folder it runs in, and whether it continues a copy.
+#[derive(Debug, Clone, Copy)]
+pub struct ResumeSpec<'a> {
+    pub id: &'a str,
+    pub folder: &'a std::path::Path,
+    /// Claude Code's `--fork-session`: a conversation KAgent did not start keeps its one writer.
+    pub fork: bool,
 }
 
 impl RunSpec<'_> {
@@ -227,8 +236,8 @@ pub mod fake {
         }
         fn launch(&self, spec: &RunSpec) -> Launch {
             let mut args: Vec<String> = vec!["run".into(), spec.run_id.into(), spec.profile.mode.id().into(), spec.model().unwrap_or("-").into()];
-            if let Some(id) = spec.resume {
-                args.extend(["resume".into(), id.into()]);
+            if let Some(r) = spec.resume {
+                args.extend(["resume".into(), r.id.into()]);
             }
             Launch { args, env: vec![("FAKE_EXTRA".into(), "1".into())] }
         }

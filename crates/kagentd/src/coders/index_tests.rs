@@ -96,7 +96,7 @@ fn a_record_belongs_to_the_project_its_cwd_names_and_two_that_encode_alike_are_t
 fn codex_rollouts_are_found_by_date_folders_with_their_id_and_thread_name() {
     let h = Home::new();
     let api = h.folder("w/api");
-    h.codex(ID_C, &with_cwd(CODEX, &api));
+    h.codex(ID_C, &with_cwd(&CODEX.replace("0199A213-81C0-7800-8AA1-BBAB2A035A53", ID_C), &api));
     std::fs::write(h.dir.path().join(".codex/session_index.jsonl"), format!("{{\"id\":\"{ID_C}\",\"thread_name\":\"Health   route\"}}\nnot json\n")).unwrap();
     let walk = h.index.walk(Some(CoderTool::Codex));
     assert_eq!(walk.found.len(), 1);

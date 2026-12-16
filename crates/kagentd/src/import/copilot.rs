@@ -17,6 +17,8 @@ pub const MAX_LINE: usize = 8 * 1024 * 1024;
 pub const MAX_FILE: u64 = 1024 * 1024 * 1024;
 const MAX_META: u64 = 64 * 1024;
 const O_NOFOLLOW: i32 = 0o400000;
+/// Linux's `O_NONBLOCK` (x86_64 and aarch64).
+const O_NONBLOCK: i32 = 0o4000;
 pub const R_TOO_BIG: &str = "file over 1 GiB";
 pub const R_LINK: &str = "is a link";
 pub const R_NOT_FILE: &str = "is not a regular file";
@@ -88,10 +90,15 @@ pub fn read_meta(dir: &Path) -> Meta {
     }).unwrap_or_default()
 }
 
-/// Open a file as what it is, never through a link.
+/// Open a regular file as what it is: never through a link, and never waiting on a FIFO or a device (`O_NONBLOCK`; a regular file
+/// reads as before). What the open handle is, is checked on the handle itself, so a swap after a check cannot slip in.
 pub fn open_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(path)
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    Ok(file)
 }
 
 /// The file as a reader that ends after `cap` bytes: a file that grew after it was checked is still read only up to the limit.

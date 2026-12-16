@@ -36,10 +36,11 @@ impl Adapter for Claude {
         }
         // A resume names the old conversation in place of the run's own id (coders.md section 7.3); every flag after it is today's.
         let (flag, id) = match spec.resume {
-            Some(id) => ("--resume", id),
+            Some(r) => ("--resume", r.id),
             None => ("--session-id", spec.run_id),
         };
         let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", flag, id].iter().map(|s| s.to_string()).collect();
+
         // `plan` and `edit` pass `--permission-prompts none`: what would prompt is denied, nobody can be asked (coders.md section 3).
         let mode = if spec.profile.mode == CoderMode::Plan { "plan" } else { "acceptEdits" };
         args.extend(["--permission-mode".into(), mode.into(), "--permission-prompts".into(), "none".into()]);

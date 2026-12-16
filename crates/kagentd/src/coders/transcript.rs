@@ -23,7 +23,7 @@ pub const MAX_LINE: usize = 1 << 20;
 /// What a file says of its conversation.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
-    /// Codex: the id in `session_meta`.
+    /// The id the file says it is: Codex's in `session_meta`, Claude Code's `sessionId` of its newest line.
     pub id: Option<String>,
     pub cwd: Option<String>,
     pub custom: Option<String>,
@@ -32,6 +32,9 @@ pub struct Facts {
     pub last: Option<DateTime<Utc>>,
     /// Why it is not listed: a sub-agent's conversation, a fork.
     pub skip: Option<&'static str>,
+    /// Codex: the session could write folders besides its own (`writable_roots` in its sandbox policy; field from the source, not in
+    /// the facts file).
+    pub extra_roots: bool,
     lines: usize,
 }
 
@@ -79,9 +82,19 @@ fn time_of(v: &Value) -> Option<DateTime<Utc>> {
     v.get("timestamp").and_then(Value::as_str).and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc))
 }
 
+/// A title: one line of at most 120 characters, its hidden characters visible (`U+XXXX`).
 fn one_line(text: &str) -> Option<String> {
     let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!line.is_empty()).then(|| line.chars().take(120).collect())
+    (!line.is_empty()).then(|| kagent_core::safety::shown(&line.chars().take(120).collect::<String>(), false))
+}
+
+/// Whether a value holds a non-empty `writable_roots` list anywhere.
+fn writable_roots(v: &Value, depth: usize) -> bool {
+    match v {
+        Value::Object(map) => map.iter().any(|(k, x)| (k == "writable_roots" && x.as_array().is_some_and(|a| !a.is_empty())) || (depth < 6 && writable_roots(x, depth + 1))),
+        Value::Array(items) => depth < 6 && items.iter().any(|x| writable_roots(x, depth + 1)),
+        _ => false,
+    }
 }
 
 /// Whether a user's text is a real prompt: not a slash command, a caveat, a command's output or the job text of KAgent.
@@ -116,6 +129,9 @@ fn observe(tool: CoderTool, facts: &mut Facts, v: &Value) {
     match tool {
         CoderTool::Codex => {
             let payload = v.get("payload").unwrap_or(&Value::Null);
+            if matches!(kind, "session_meta" | "turn_context") && writable_roots(payload, 0) {
+                facts.extra_roots = true;
+            }
             match kind {
                 "session_meta" if first => {
                     facts.id = payload.get("id").and_then(Value::as_str).map(str::to_ascii_lowercase);
@@ -144,6 +160,9 @@ fn observe(tool: CoderTool, facts: &mut Facts, v: &Value) {
         _ => {
             if facts.cwd.is_none() {
                 facts.cwd = v.get("cwd").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string);
+            }
+            if let Some(id) = v.get("sessionId").and_then(Value::as_str) {
+                facts.id = Some(id.to_ascii_lowercase());
             }
             match kind {
                 "custom-title" => facts.custom = s("customTitle").or(facts.custom.take()),

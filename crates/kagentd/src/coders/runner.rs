@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
-use super::adapter::RunSpec;
+use super::adapter::{ResumeSpec, RunSpec};
 use super::feed::Feed;
 use super::lines::{BoundedLines, Line};
 use super::{env, Coders, Live};
@@ -53,7 +53,7 @@ pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run
 }
 
 /// As `prepare`, with `wrap` around the agent's command inside its scope (the files-only box, workflows.md section 29.7).
-pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, resume: Option<&str>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
+pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run_id: &str, mcp_config: Option<&Path>, resume: Option<ResumeSpec>, wrap: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<Prepared, String> {
     let cfg = coders.settings();
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let research = profile.mode == CoderMode::Research;
@@ -61,8 +61,8 @@ pub fn prepare_wrapped(coders: &Coders, profile: &CoderProfile, model: Option<&s
         return Err("only Claude Code researches this machine, with KAgent's MCP configuration".into());
     }
     // Again where the command is made: only a canonical UUID reaches it, and only for a tool that resumes (coders.md section 7.3).
-    if let Some(id) = resume {
-        if research || !kagent_core::agent::children::history::is_session_id(id) || !matches!(profile.tool, CoderTool::Claude | CoderTool::Codex) {
+    if let Some(r) = resume {
+        if research || !kagent_core::agent::children::history::is_session_id(r.id) || !matches!(profile.tool, CoderTool::Claude | CoderTool::Codex) || !r.folder.is_absolute() {
             return Err(format!("{} cannot resume this conversation", profile.tool.label()));
         }
     }
@@ -181,7 +181,8 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         Some(w) => w(a),
         None => a,
     };
-    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), job.resume.as_deref(), wrap) {
+    let spec = job.resume.as_ref().map(|r| ResumeSpec { id: &r.id, folder: &folder, fork: false });
+    let (argv, env, binary) = match prepare_wrapped(&coders, &job.profile, job.model.as_deref(), &job.id, research.as_ref().map(|r| r.mcp_config.as_path()), spec, wrap) {
         Ok(p) => p,
         Err(e) => return finish(CoderEnd { status: ChildStatus::Failed, text: String::new(), detail: String::new(), error: Some(e), usage: Default::default() }).await,
     };
@@ -200,8 +201,8 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     };
     write_record(&coders.data, &record);
     // Claude Code keeps the conversation under the run's id (a research run keeps none): the index knows it as KAgent's from the start.
-    if let Some(resumed) = job.resume.as_deref() {
-        super::history::note_made(&coders.data, resumed, &job.id, &job.title);
+    if let Some(resumed) = job.resume.as_ref() {
+        super::history::note_made(&coders.data, &resumed.id, &job.id, &job.title);
     } else if job.profile.tool == CoderTool::Claude && job.profile.mode != CoderMode::Research {
         super::history::note_made(&coders.data, &job.id, &job.id, &job.title);
     }
@@ -224,7 +225,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
         None => coders.redact.clone(),
     };
     let mut feed = Feed::new(agent.clone(), job.id.clone(), redact, adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
-    feed.session = job.resume.clone();
+    feed.session = job.resume.as_ref().map(|r| r.id.clone());
     feed.job(&job.text).await;
     let mut lines = BoundedLines::new(BufReader::new(child.stdout.take().expect("stdout is piped")));
     let limit = coders.timeout();

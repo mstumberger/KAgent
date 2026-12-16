@@ -116,8 +116,9 @@ pub struct CoderRequest {
     pub project: PathBuf,
     /// A model the call named; it wins over the profile's.
     pub model: Option<String>,
-    /// The tool's conversation this run continues (coders.md section 7.3): a whole id, checked by the caller against the index.
-    pub resume: Option<String>,
+    /// The tool's conversation this run continues (coders.md section 7.3): a whole id, checked by the caller against the index, and
+    /// what the owner approved it on.
+    pub resume: Option<super::history::Resume>,
 }
 
 /// What the launcher gets: everything it needs to start the process.
@@ -134,8 +135,8 @@ pub struct CoderJob {
     pub model: Option<String>,
     /// A workflow worker's box when its project puts coding agents in the files-only sandbox (workflows.md section 29.7).
     pub sandbox: Option<crate::sandbox::worker::WorkerBox>,
-    /// The tool's conversation this run continues, a canonical UUID (coders.md section 7.3).
-    pub resume: Option<String>,
+    /// The tool's conversation this run continues, a canonical UUID (coders.md section 7.3), checked again at the start.
+    pub resume: Option<super::history::Resume>,
 }
 
 /// How the process ended, as the adapter judged it.
