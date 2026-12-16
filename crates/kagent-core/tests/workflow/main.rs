@@ -10,6 +10,7 @@ mod budget_shown;
 mod budget_warn;
 mod stall;
 mod checks;
+mod checks_gate;
 mod checks_run;
 mod checks_sandbox;
 mod class;

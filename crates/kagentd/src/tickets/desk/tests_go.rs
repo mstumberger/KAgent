@@ -25,6 +25,11 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 
 /// A rig whose project is a git repository with one commit, with the workflow engine and the sync of a run's ticket.
 pub(crate) async fn build_rig() -> Rig {
+    build_rig_engine().await.0
+}
+
+/// As `build_rig`, with the engine of the run (the gate's tests approve the run's check commands on it).
+pub(crate) async fn build_rig_engine() -> (Rig, Arc<kagent_core::workflow::Engine>) {
     let r = rig_with(PASS).await;
     git(&r.project, &["init", "-q", "-b", "main"]);
     std::fs::write(r.project.join("README.md"), "the project\n").unwrap();
@@ -35,12 +40,13 @@ pub(crate) async fn build_rig() -> Rig {
     let runs = crate::runs::Runs::start(r.agent.clone(), Default::default(), hub, r.coders.clone(), r.dir.path().join("data/runs"), r.dir.path().join("config/workflows"), 2, true, Arc::new(|p: &str| Some(p.to_string())));
     crate::runs::tickets::TicketSync::new(r.tickets.clone(), runs.engine.clone()).spawn(r.events.subscribe());
     r.desk.attach_engine(runs.engine.clone());
+    let engine = runs.engine.clone();
     // The plan run reads; the build run (mode edit) writes a file in its worktree.
     r.tool(&format!("if [ \"$3\" = edit ]; then echo built > built.txt; fi\n{}", super::tests::line(json!({"k": "final", "ok": true, "text": "## Plan\n1. Add built.txt.\n"}))));
-    r
+    (r, engine)
 }
 
-async fn state(r: &Rig, key: &str, want: State) {
+pub(crate) async fn state(r: &Rig, key: &str, want: State) {
     let end = Instant::now() + Duration::from_secs(60);
     while r.tickets.get(key).unwrap().state != want {
         assert!(Instant::now() < end, "{key} never got to {want:?}: {:?}", r.tickets.get(key).unwrap());
@@ -62,7 +68,7 @@ async fn the_line_ticket_plan_go_run_ends_in_review_and_the_plan_started_no_turn
     // The run moves the ticket while it works, and to in_review (not done) when the build is done.
     state(&r, &t.key, State::InProgress).await;
     state(&r, &t.key, State::InReview).await;
-    assert!(r.notes(&t.key).iter().any(|n| n.contains("The build is done: read the diff and merge it yourself")), "{:?}", r.notes(&t.key));
+    assert!(r.notes(&t.key).iter().any(|n| n.contains("The build is done: read the diff and merge it yourself. Gate: no gate.")), "a project without a gate says so: {:?}", r.notes(&t.key));
     assert_eq!(r.starts(), ["plan", "edit"], "one plan run, then Claude Code built it");
     // The build was made in a worktree of the run, never in the owner's checkout; the brief held the approved plan.
     assert!(!r.project.join("built.txt").exists(), "the owner's checkout is untouched");

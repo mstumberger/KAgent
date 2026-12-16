@@ -5,6 +5,7 @@
 
 pub mod approvals;
 pub mod facts;
+pub mod gate;
 pub mod policy;
 pub mod run;
 pub mod sandboxed;

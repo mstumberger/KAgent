@@ -13,6 +13,7 @@ const OUTCOME: Record<CheckOutcome, string> = {
   refused: "refused",
   not_approved: "not approved",
   no_sandbox: "not run: no sandbox",
+  no_gate: "no gate",
   error: "could not start",
 };
 
@@ -34,6 +35,7 @@ export function termsText(t: CheckTerms | undefined): string {
 /** How a check ran (section 23.7): the daemon's words. */
 export function ranText(r: CheckResult): string {
   if (r.outcome === "no_sandbox") return "did not run: no sandbox";
+  if (r.outcome === "no_gate") return "did not run: the project has no gate";
   if (r.outcome === "not_approved" || r.outcome === "refused") return "did not run";
   if (r.sandbox) return r.sandbox.network ? "ran in a sandbox with network" : "ran in a sandbox without network";
   return "ran unsandboxed as the owner";
@@ -108,7 +110,7 @@ export function CheckResults({ task }: { task: Task }) {
   return (
     <details className="rn-check-results" data-task-checks={task.id}>
       <summary>
-        Checks run by KAgent, round {round.round}: {checks.filter((c) => c.outcome === "passed").length} of {checks.length} passed
+        Checks run by KAgent, round {round.round}: {checks.filter((c) => c.outcome === "passed").length} of {checks.filter((c) => c.outcome !== "no_gate").length} passed{checks.some((c) => c.outcome === "no_gate") ? ", no gate" : ""}
       </summary>
       <p className="rn-none">
         On {commit ? <code>{commit.slice(0, 8)}</code> : "no commit (not a git repository)"}
@@ -130,6 +132,15 @@ export function CheckResults({ task }: { task: Task }) {
             </div>
             <code className="rn-check-argv-line">{argvText(c.argv)}</code>
             {c.scriptsChanged.length > 0 && <div className="rn-check-changed">The check script {c.scriptsChanged.join(", ")} changed in this task.</div>}
+            {(c.lines ?? []).length > 0 && (
+              <ul className="rn-check-lines" aria-label="The gate, one line per step">
+                {(c.lines ?? []).map((l) => (
+                  <li key={l}>
+                    <code>{l.replace(/^\[gate\] /, "")}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
             {(c.head || c.tail) && (
               <details className="rn-check-out">
                 <summary>Output{c.truncated ? ` (${c.bytes} bytes, the middle left out)` : ""}</summary>
