@@ -429,15 +429,21 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   cloud models and Telegram too) and what keeps working; one entry `0.0.0.0/0` in `kagent-lockdown` with the router's own timeout; a
   countdown from the router's remaining time (also after a restart of KAgent); End now removes exactly that entry; refused without the
   owner's `kagent:lockdown` rule, while the router does not answer, and with blocking off; no tool, agent token, worker or voice reaches it.
-  Not verified: the real router (the forward rule is from the plan; whether fast-tracked connections are cut; the format of the remaining
-  time in a REST answer).
+  After the review: IPv6 is cut too (`::/0` in the IPv6 list, with the owner's IPv6 rule; without it the sheet and the card say IPv6 is
+  not cut, and a failed IPv6 write says only IPv4 is cut); `undo_change` acts only on its own record's row, and a lockdown ends only by the
+  owner's click (End now, or Undo in the Changes list of his window).
+  Not verified: the real router (the forward rules are from the plan; the IPv6 menu's REST paths; whether fast-tracked connections are cut;
+  the format of the remaining time in a REST answer).
 - [x] N9 Per-device DNS through the router's sniffer stream.
   Built: the DNS card (the switch `netguard.dns.enabled`, a device, the minutes, Watch with a sheet about FastTrack and DNS over HTTPS, a
   countdown, Stop, the names as text); the session sets the router's sniffer for one device's DNS port, accepts TZSP on UDP 37008 from the
   router's address only, keeps the question names 24 hours (200,000 rows at most), and always stops the sniffer (at its time, on Stop,
   when KAgent stops, at the next start; a stop that fails is sent again and raises an alert); a sniffer the owner runs is never touched;
-  the read-only tool `dns_queries`. Not verified: the real router (the REST shape of `/tool/sniffer`, its policies, its CPU cost, that
-  FastTrack comes back after the stop, TZSP as the router sends it).
+  the read-only tool `dns_queries`. After the review: sessions of at most 10 minutes; the owner's own sniffer settings written back at
+  every end; Stop tries again after a stop that failed; a start whose `set` never applied sends no stop; the router's text cleaned before
+  the log and the journal; a failing socket cannot spin a core. Not verified: the real router (the REST shape of `/tool/sniffer`, its
+  policies, its CPU cost, that FastTrack comes back after the stop, TZSP as the router sends it, whether the sniffer has a time limit of
+  its own: if KAgent dies and does not come back it runs until KAgent starts again).
 - [ ] N10 Capture on this PC through the root helper (`priv-ops.md` section 9); class I of the allow list in code.
 - [ ] N11 The incident skill, scenarios, docs.
 - [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).

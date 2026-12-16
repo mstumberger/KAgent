@@ -4132,6 +4132,44 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard: the review of N8 and N9 (`specs/network-guard.md` sections 5, 22 and 23; fakes only)
+
+A security review of N8 and N9 found eight faults; each got a test that failed on the old code first (the ones of the DNS end failed to
+compile there: their types did not exist).
+- Undo (`actions.rs`): `undo_change` acts only on the registry row its record names (`blockId`) and is refused once that row has ended;
+  before, it removed the record's ADDRESS, so an old lockdown record ended the lockdown on now, and an old block or quarantine record a
+  newer one of the same address. Ending a lockdown is the owner's click only: `UndoHandler::undo_from` (a default method in
+  `kagent-core/src/tool.rs`, `run_undo` passes the call's context) tells the owner's window (session `ui`, call id `ui_...`, the Changes
+  route) from a model's call (chat in any mode, voice, a worker, an agent token); the handler without a caller refuses too. A refused
+  model undo leaves the record as "undo failed" (the journal's rule): the owner ends the lockdown with End now.
+- IPv6 (`lockdown.rs`, `allow.rs`, `contain.rs`, `reconcile.rs`, `fake.rs`): a second entry `::/0` with the same timeout in the IPv6
+  list `kagent-lockdown`, matched by the same rule in `/ipv6/firewall/filter` (a new setup line); the allowlist takes in
+  `/ipv6/firewall/address-list` only that address, that list, 5 to 60 minutes and a comment, and DELETE by id; `::/0` is refused in the
+  IPv4 menu. The IPv4 entry first, the IPv6 one only after it; End now removes both; both are read back after a restart and looked up
+  after a write that timed out; the reconcile reads the IPv6 list and looks an `.id` up in its own menu. Without the IPv6 rule the
+  lockdown starts and the sheet, the card and the running state say IPv6 traffic is not cut; when the IPv6 write fails the answer says
+  ONLY IPv4 is cut. RouterOS facts from `plans/network-guard-facts.md` only: it does not name the IPv6 menu's paths, so they are on the
+  not-verified list.
+- DNS (`sniff.rs`, `sniff_end.rs` split out, `sniff_router.rs`, `allow.rs`, `settings.rs`): `dns.sessionMinutes` is 1 to 10 (the
+  owner's D5, plan line 583; the spec, `config.md` and the page's choices 1, 2, 5, 10); Stop after a stop that failed tries again (the
+  card shows "may still be running" with Stop again, `stuck` in the session status); the owner's own five sniffer fields are read
+  before the start, kept in the marker (`saved`) and written back at every end, only after a stop that worked (so a sniffer that may
+  still run keeps KAgent's settings and is still known as KAgent's); a start whose `set` never applied sends no stop and no write back;
+  the allowlist takes the owner's settings back (switches, a filter of at most 16 addresses, ports, a stream server of the LAN) and
+  nothing wider; the router's text goes through `clean::line(.., LOG)` before tracing, the journal's `after` and the card, here and in
+  `actions.rs`; a failing socket pauses 10 ms doubling to 1 s and ends the session after 60 errors in a row (reason `socket`). The facts
+  file names no time limit of the sniffer on the router's side, so the watch sheet says it runs until KAgent starts again if KAgent dies
+  and does not come back; on the not-verified list.
+- **Checks**: `cargo test -p kagentd net::` 114 -> 128 (3 undo, 5 IPv6, 6 DNS end; every one failed on the old code first);
+  `cargo test -p kagent-core -p kagentd --no-fail-fast` 3874 passed, 0 failed; `scripts/test-network-web.py` 313 -> 361 checks (the
+  sheet and the card without the IPv6 rule, the DNS sheet's new lines, the minutes up to 10, a stuck session with Stop again; dark and
+  light, 1200 and 360 px, screenshots looked at); the gate's `--only` steps `hygiene`, `silenced` and `clippy` passed. The whole gate and
+  the suites are run by the main session afterwards.
+- **Not verified**: the real router: the IPv6 menu (`/ipv6/firewall/address-list` and `/ipv6/firewall/filter` over REST, that an IPv6
+  list takes `::/0` with a timeout, that its `.id`s are numbered apart from the IPv4 menu's, that the IPv6 forward rule cuts IPv6
+  traffic); whether the sniffer has a time limit of its own; that `set` takes the owner's fields back in the form they were read; and
+  everything the N8 and N9 entry below lists.
+
 ### 2026-12-16 - The network guard, N8 and N9: the lockdown, and which device asked for which name (`specs/network-guard.md` sections 22 and 23; fakes only)
 
 - N8: `net/guard/lockdown.rs` (the checks, start through the shared `actions::commit`, End now through `actions::remove` with exactly the
