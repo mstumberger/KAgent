@@ -271,4 +271,3 @@ fn a_fifo_in_the_tools_folder_is_never_waited_on() {
     let got = rx.recv_timeout(Duration::from_secs(3)).expect("the open returns at once");
     assert!(got.is_err(), "a FIFO is not a regular file");
 }
-
