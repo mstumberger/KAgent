@@ -693,6 +693,9 @@ pub struct Run {
     /// `worktree::valid_self_branch` when the run starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub self_branch: Option<String>,
+    /// What the run ran with, written when it started (workflows.md section 28); none for a run of before they were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pins: Option<super::pins::Pins>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

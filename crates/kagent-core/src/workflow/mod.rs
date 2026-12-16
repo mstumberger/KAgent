@@ -48,6 +48,7 @@ pub mod join;
 pub mod ladder;
 pub mod ladder_words;
 pub mod relay;
+mod rerun;
 pub mod writeset;
 pub mod writeset_check;
 pub mod usage;
@@ -55,6 +56,7 @@ mod worker;
 pub mod worktree;
 #[cfg(test)]
 mod worktree_tests;
+pub mod pins;
 pub mod plan;
 pub mod roles;
 pub mod rule;

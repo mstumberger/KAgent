@@ -24,6 +24,7 @@ mod foreign;
 mod ladder;
 mod mailbox;
 mod park;
+mod pins;
 mod rig;
 mod restart;
 mod rule;
