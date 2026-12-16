@@ -41,6 +41,10 @@ pub fn unscoped() -> bool {
 /// The folders whose rule restricts anything now, or why the rules cannot be read (routes.md section 12.12).
 pub type RuledSource = Arc<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>;
 
+/// The project of a session cannot be told: its file or its parent's is missing or unreadable, or no sessions folder is installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Untold;
+
 /// The gate and the scope of each session's last turn.
 #[derive(Default)]
 pub struct ContentRules {
@@ -135,15 +139,15 @@ impl ContentRules {
     }
 
     /// The project of session `id` (a subagent's: its parent's when it has none of its own); `Err` when it cannot be told.
-    pub fn project_of_session(&self, id: &str) -> Result<Option<String>, ()> {
-        let dir = self.sessions.get().ok_or(())?;
-        let meta = |id: &str| -> Result<serde_json::Value, ()> {
+    pub fn project_of_session(&self, id: &str) -> Result<Option<String>, Untold> {
+        let dir = self.sessions.get().ok_or(Untold)?;
+        let meta = |id: &str| -> Result<serde_json::Value, Untold> {
             let name: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
             if name.is_empty() {
-                return Err(());
+                return Err(Untold);
             }
-            let bytes = std::fs::read(dir.join(format!("{name}.meta.json"))).map_err(|_| ())?;
-            serde_json::from_slice(&bytes).map_err(|_| ())
+            let bytes = std::fs::read(dir.join(format!("{name}.meta.json"))).map_err(|_| Untold)?;
+            serde_json::from_slice(&bytes).map_err(|_| Untold)
         };
         let m = meta(id)?;
         let own = |m: &serde_json::Value| m.get("project").and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty()).map(str::to_string);
@@ -151,12 +155,15 @@ impl ContentRules {
             return Ok(Some(p));
         }
         match m.get("parent").and_then(serde_json::Value::as_str) {
-            Some(parent) if parent != id => Ok(meta(parent).ok().as_ref().and_then(own)),
+            // A parent that cannot be read cannot tell the project either.
+            Some(parent) if parent != id => Ok(own(&meta(parent)?)),
             _ => Ok(None),
         }
     }
 
     /// Whether the content of session `source` may go to a tool call of `session_id` (its own session always).
+    ///
+    /// A session whose project cannot be told is judged as if it were of every ruled project.
     pub fn may_receive_session_in(&self, session_id: &str, source: &str) -> bool {
         if source == session_id {
             return true;
@@ -164,7 +171,7 @@ impl ContentRules {
         let scope = self.scope_for_call(session_id);
         match self.project_of_session(source) {
             Ok(project) => self.may_receive(scope.as_ref(), project.as_deref()),
-            Err(()) => self.may_receive_all(scope.as_ref()),
+            Err(Untold) => self.may_receive_all(scope.as_ref()),
         }
     }
 }
@@ -250,6 +257,8 @@ mod tests {
         assert_eq!(rules.project_of_session("b"), Ok(None));
         assert!(rules.project_of_session("../a").is_ok(), "an id is only its letters, digits and dashes");
         assert!(rules.project_of_session("gone").is_err());
+        std::fs::write(dir.path().join("orphan.meta.json"), r#"{"id":"orphan","parent":"gone"}"#).unwrap();
+        assert!(rules.project_of_session("orphan").is_err(), "a parent that cannot be read cannot tell either");
         rules.set_ruled(Arc::new(|| Ok(vec!["/w/acme".to_string()])));
         rules.set_scope("c", scope(None, &["remote::m"]));
         assert!(!rules.may_receive_session_in("c", "a") && !rules.may_receive_session_in("c", "kid"));
