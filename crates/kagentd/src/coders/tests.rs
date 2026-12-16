@@ -29,6 +29,8 @@ mod claude_run;
 mod other_tools;
 #[path = "tests_codex.rs"]
 mod codex_run;
+#[path = "tests_box.rs"]
+mod boxed;
 
 /// A model that says one word: a parent whose notification starts a turn must not fail.
 struct Quiet;

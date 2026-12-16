@@ -6,6 +6,7 @@
 //! passes there is no sandbox, and nothing runs.
 
 pub mod checks;
+pub mod coder;
 pub mod confine;
 pub mod grants;
 pub mod worker;
