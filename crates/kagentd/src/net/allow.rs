@@ -2,6 +2,8 @@
 //! `write` user to one menu, so KAgent limits itself: `Router::write` calls `allowed_write` before any request, and anything not listed
 //! here never reaches the router. Exact paths and exact fields only.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use serde_json::Value;
 
 use super::guard::limits::parse_duration;
@@ -42,10 +44,39 @@ fn address_entry(body: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The write allowlist (S-16): PUT an entry into a KAgent list, DELETE an entry by the router's id. Nothing else, ever.
+/// An IPv4 address of the LAN (or this PC's loopback, where the tests' fake router lives), as text the router takes.
+fn lan_v4(s: &str) -> bool {
+    s.parse::<Ipv4Addr>().is_ok_and(|a| a.to_string() == s && (super::flows::is_lan(&IpAddr::V4(a)) || a.is_loopback()))
+}
+
+/// `POST /tool/sniffer/set` (section 23.2): either exactly the five fields of a session, or only the stream switched off.
+fn sniffer_set(body: &Value) -> Result<(), String> {
+    let Some(obj) = body.as_object() else { return Err("the sniffer's settings are a JSON object".into()) };
+    let text = |k: &str| obj.get(k).and_then(Value::as_str).unwrap_or("");
+    if obj.len() == 1 && text("streaming-enabled") == "no" {
+        return Ok(());
+    }
+    const FIVE: [&str; 5] = ["filter-ip-address", "filter-port", "streaming-enabled", "streaming-server", "filter-stream"];
+    if obj.len() != FIVE.len() || obj.keys().any(|k| !FIVE.contains(&k.as_str())) {
+        return Err("the sniffer is set with exactly filter-ip-address, filter-port, streaming-enabled, streaming-server and filter-stream".into());
+    }
+    let device = text("filter-ip-address").strip_suffix("/32").is_some_and(|d| lan_v4(d) && !d.starts_with("127."));
+    if !device || text("filter-port") != "53" || text("streaming-enabled") != "yes" || text("filter-stream") != "yes" || !lan_v4(text("streaming-server")) {
+        return Err("the sniffer is set only for one LAN device's DNS port, streamed to this PC".into());
+    }
+    Ok(())
+}
+
+/// The write allowlist (S-16): PUT an entry into a KAgent list, DELETE an entry by the router's id, and the sniffer's set, start and
+/// stop. Nothing else, ever.
 pub fn allowed_write(method: &str, path: &str, body: &Value) -> Result<(), String> {
     match method {
         "PUT" if path == "/ip/firewall/address-list" => address_entry(body),
+        "POST" if path == "/tool/sniffer/set" => sniffer_set(body),
+        "POST" if path == "/tool/sniffer/start" || path == "/tool/sniffer/stop" => match body.as_object() {
+            Some(o) if o.is_empty() => Ok(()),
+            _ => Err(format!("{path} takes no arguments from KAgent")),
+        },
         "DELETE" => match path.strip_prefix("/ip/firewall/address-list/") {
             Some(id) if valid_id(id) => Ok(()),
             _ => Err(format!("DELETE {path} is not allowed")),

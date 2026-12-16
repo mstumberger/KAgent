@@ -111,6 +111,18 @@ fn audit(net: &Net, who: &Who, data: Value) {
     }
 }
 
+/// A router change that is not an address-list entry (the DNS sessions of the sniffer, section 23): the journal (no undo) and an audit
+/// record of kind `containment`.
+pub(super) fn note(net: &Net, who: &Who, tool: &str, summary: &str, op: Value, ok: bool, detail: &str) -> Option<String> {
+    let change = journal(net, who, Record { tool, summary, op: op.clone(), ok, undo: None, detail });
+    let mut data = op;
+    data["by"] = json!(who.by);
+    data["ok"] = json!(ok);
+    data["changeId"] = json!(change);
+    audit(net, who, data);
+    change
+}
+
 /// Block an address: `Err` is a refusal, and nothing was written to the router. One block at a time (`block_lock`), held from the
 /// first check through the registry row, so two calls cannot both pass the caps or the duplicate check.
 pub async fn block(net: &Net, req: &BlockRequest, who: &Who) -> Result<Done, String> {

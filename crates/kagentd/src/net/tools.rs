@@ -52,6 +52,8 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
     tools.extend(super::guard::tools::all(net.clone()));
     // The owner's containment tools of the same group (section 21.6): they ask with a card and are refused while blocking is off.
     tools.extend(super::guard::qtools::all(net.clone()));
+    // Which device asked for which name (section 23.6): read only.
+    tools.push(super::guard::dns_tool::tool(net.clone()));
     tools
 }
 

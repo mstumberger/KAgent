@@ -193,6 +193,32 @@ async fn lockdown_end(State(n): State<Arc<Net>>) -> Response {
     }
 }
 
+/// The owner's DNS card (section 23.5): the only way to start a session of the router's sniffer.
+async fn dns_start(State(n): State<Arc<Net>>, Json(body): Json<Value>) -> Response {
+    let minutes = match whole_minutes(&body) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let device = body.get("device").and_then(Value::as_str).unwrap_or("");
+    let dry = body.get("dryRun").and_then(Value::as_bool) == Some(true);
+    match n.dns_start(device, minutes, &Who::owner(), dry).await {
+        Ok(v) => Json(v).into_response(),
+        Err(why) => refused(&why),
+    }
+}
+
+async fn dns_session(State(n): State<Arc<Net>>) -> Response {
+    Json(n.guard.sniff.status(&n.guard.detect().dns)).into_response()
+}
+
+async fn dns_stop(State(n): State<Arc<Net>>) -> Response {
+    match n.dns_stop("stop").await {
+        Ok(true) => Json(json!({"ok": true, "text": "the router's sniffer is stopped"})).into_response(),
+        Ok(false) => fail(StatusCode::BAD_GATEWAY, "router", "the stop did not reach the router; KAgent tries again at each poll, and an alert says so"),
+        Err(why) => fail(StatusCode::BAD_REQUEST, "refused", &why),
+    }
+}
+
 /// The lines the owner pastes on the router, with this PC's address in them: what `kagentd mikrotik-setup` prints (section 21.7).
 async fn setup(State(n): State<Arc<Net>>) -> Response {
     let pc = n.guard.local().ok().and_then(|(addrs, _)| addrs.into_iter().find(|a| a.is_ipv4() && crate::net::flows::is_lan(a))).map(|a| a.to_string()).unwrap_or_else(|| "<this-PC-IP>".into());
@@ -211,5 +237,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
         .route("/netguard/alerts/{id}/targets", get(targets))
         .route("/netguard/setup", get(setup))
         .route("/netguard/lockdown", get(lockdown_status).post(lockdown_start).delete(lockdown_end))
+        .route("/netguard/dns/session", get(dns_session).post(dns_start).delete(dns_stop))
         .with_state(net)
 }

@@ -232,7 +232,7 @@ async fn the_alert_targets_are_read_from_the_evidence() {
 #[test]
 fn the_setup_prints_the_new_lines_and_never_runs_them() {
     let lines = crate::net::setup_lines("192.168.88.10").join("\n");
-    for want in ["/export file=before-kagent", "tls-version=only-1.2", "active-flow-timeout=1m", "address=192.168.88.10/32", "src-address-list=kagent-block action=drop comment=kagent:block-in", "comment=kagent:quarantine", "comment=kagent:lockdown", "!sniff", "kagent-rw"] {
+    for want in ["/export file=before-kagent", "tls-version=only-1.2", "active-flow-timeout=1m", "address=192.168.88.10/32", "src-address-list=kagent-block action=drop comment=kagent:block-in", "comment=kagent:quarantine", "comment=kagent:lockdown", "!sniff", "kagent-rw", "rest-api,sniff,"] {
         assert!(lines.contains(want), "{want}");
     }
     assert!(lines.contains("not verified") && !lines.contains('\u{2014}'));

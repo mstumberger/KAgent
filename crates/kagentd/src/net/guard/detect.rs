@@ -41,6 +41,11 @@ impl Net {
     pub(crate) async fn guard_poll(&self) {
         let d = self.guard.detect();
         self.reconcile().await;
+        // A sniffer KAgent left running (a crash, a router that did not answer the stop) is stopped; the owner's never (section 23.4).
+        self.dns_cleanup().await;
+        if let Some(q) = &self.guard.sniff.store {
+            q.prune(now(), d.dns.retention_hours, super::dnsq::MAX_ROWS);
+        }
         if let Some(names) = &self.guard.names {
             match self.router.get_where("/ip/dns/cache", &[(".proplist", "name,type,data")]).await {
                 Ok(v) => {

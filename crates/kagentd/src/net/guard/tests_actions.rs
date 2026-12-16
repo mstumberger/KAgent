@@ -103,7 +103,8 @@ async fn the_client_cannot_write_outside_the_allowlist() {
         ("DELETE", "/ip/firewall/address-list/*1?x", Value::Null),
         ("PATCH", &patch, json!({"timeout": "1d"})),
         ("POST", "/system/reboot", json!({})),
-        ("POST", "/tool/sniffer/start", json!({})),
+        ("POST", "/tool/sniffer/start", json!({"interface": "all"})),
+        ("POST", "/tool/sniffer/save", json!({})),
         ("POST", "/system/script/run", json!({".id": "*1"})),
     ];
     for (m, p, b) in &refused {
