@@ -110,23 +110,91 @@ flag_of() { sed -n "s/^$2=//p" "$1/flags" | head -1; }
 drop_record() { # its own files, then the folder; anything else in it stays and is said
   local d="$1" l
   if [ ! -d "$d" ]; then return 0; fi
-  for l in $labels state; do rmf "$d/$l.file" "$d/$l.link" "$d/$l.none"; done
+  for l in $labels state; do rmf "$d/$l.file" "$d/$l.link" "$d/$l.none" "$d/$l.wrote-file" "$d/$l.wrote-link" "$d/$l.wrote-none"; done
   rmf "$d/flags"
   rmd "$d" 2>/dev/null || say "left in place (not made by this install): $d"
+}
+# What the script wrote at a path is noted before it writes it (`<label>.wrote-file`, `.wrote-link`, `.wrote-none`): in the switch's
+# record while it runs, in `<root>/wrote` once it is done (and for the menu entries, after the menu script ran).
+note_link() { rmf "$1/$2.wrote-file" "$1/$2.wrote-none" || return 1; put "$1/$2.wrote-link" < <(printf '%s\n' "$3"); }
+note_file() { rmf "$1/$2.wrote-link" "$1/$2.wrote-none" || return 1; cp_put "$3" "$1/$2.wrote-file"; }
+note_now() { # note_now DIR LABEL: what is at the path now
+  local p; p="$(path_of "$2")"
+  if [ -L "$p" ]; then note_link "$1" "$2" "$(readlink -- "$p")"
+  elif [ -f "$p" ]; then note_file "$1" "$2" "$p"
+  else rmf "$1/$2.wrote-file" "$1/$2.wrote-link" || return 1; put "$1/$2.wrote-none" < /dev/null; fi
+}
+save_wrote() { # the notes of the switch's record become the notes of the install
+  local l v
+  mkdir -p -- "$root/wrote" || return 1
+  for l in $labels; do for v in file link none; do
+    if [ -f "$root/.txn/$l.wrote-$v" ]; then rmf "$root/wrote/$l.wrote-file" "$root/wrote/$l.wrote-link" "$root/wrote/$l.wrote-none" || return 1; cp_put "$root/.txn/$l.wrote-$v" "$root/wrote/$l.wrote-$v" || return 1; fi
+  done; done
+}
+drop_wrote() { local l; if [ -d "$root/wrote" ]; then for l in $labels; do rmf "$root/wrote/$l.wrote-file" "$root/wrote/$l.wrote-link" "$root/wrote/$l.wrote-none"; done; rmd "$root/wrote" 2>/dev/null || say "left in place: $root/wrote"; fi; }
+# rewritten_by_kagentd WROTE NOW: kagentd rewrites ExecStart at its start (startup.rs apply_autostart): only that line differs, and it
+# starts kagentd of a release of this install.
+rewritten_by_kagentd() {
+  local line hex
+  line="$(grep '^ExecStart=' "$2" | head -1)"
+  case "$line" in "ExecStart=$root/releases/"*) ;; *) return 1 ;; esac
+  hex="${line#"ExecStart=$root/releases/"}"; hex="${hex%%/*}"
+  rel_ok "$hex" || return 1
+  case "${line#"ExecStart=$root/releases/$hex"}" in /bin/kagentd|"/bin/kagentd "*) ;; *) return 1 ;; esac
+  [ "$(grep -v '^ExecStart=' "$1")" = "$(grep -v '^ExecStart=' "$2")" ]
+}
+wrote_by() { # wrote_by DIR LABEL: the path is what DIR's note says the script wrote
+  local d="$1" l="$2" p; p="$(path_of "$l")"
+  if [ -f "$d/$l.wrote-link" ]; then [ -L "$p" ] && [ "$(readlink -- "$p")" = "$(cat "$d/$l.wrote-link")" ]; return; fi
+  if [ -f "$d/$l.wrote-file" ]; then
+    [ -f "$p" ] && [ ! -L "$p" ] || return 1
+    if cmp -s -- "$d/$l.wrote-file" "$p"; then return 0; fi
+    [ "$l" = unit ] && rewritten_by_kagentd "$d/$l.wrote-file" "$p"; return
+  fi
+  return 1
+}
+script_wrote() { wrote_by "$1" "$2" || wrote_by "$root/wrote" "$2"; }
+as_recorded() { # the path's content is the record's (times aside)
+  local d="$1" l="$2" p; p="$(path_of "$l")"
+  if [ -f "$d/$l.file" ]; then [ -f "$p" ] && [ ! -L "$p" ] && cmp -s -- "$d/$l.file" "$p"
+  elif [ -f "$d/$l.link" ]; then [ -L "$p" ] && [ "$(readlink -- "$p")" = "$(cat "$d/$l.link")" ]
+  else [ ! -e "$p" ] && [ ! -L "$p" ]; fi
+}
+# keep_if_yours RECORD LABEL: before the path is replaced or removed, what is there is copied beside it when it is neither the record's
+# nor what the script wrote: `<name>.kagent-yours` (a number added when that is taken; systemd loads no such name), said in one line.
+keep_if_yours() {
+  local d="$1" l="$2" p n i=1 c; p="$(path_of "$l")"
+  if [ ! -e "$p" ] && [ ! -L "$p" ]; then return 0; fi
+  if as_recorded "$d" "$l" || script_wrote "$d" "$l"; then return 0; fi
+  for c in "$p".kagent-yours*; do # a re-run after a kill does not copy the same thing twice
+    if [ -L "$p" ] && [ -L "$c" ] && [ "$(readlink -- "$c")" = "$(readlink -- "$p")" ]; then return 0; fi
+    if [ -f "$p" ] && [ ! -L "$p" ] && [ -f "$c" ] && [ ! -L "$c" ] && cmp -s -- "$c" "$p"; then return 0; fi
+  done
+  n="$p.kagent-yours"
+  while [ -e "$n" ] || [ -L "$n" ]; do n="$p.kagent-yours.$i"; i=$((i + 1)); done
+  allowed "$n" || die "internal: will not write $n"
+  cp -P -p -- "$p" "$n" || return 1
+  say "kept your version beside: $n (it changed after the script wrote $p)"
 }
 restore_path() { # restore_path RECORD LABEL
   local d="$1" l="$2" p t; p="$(path_of "$l")"
   if [ -f "$d/$l.file" ]; then
     if [ -f "$p" ] && [ ! -L "$p" ] && cmp -s -- "$d/$l.file" "$p" && [ "$(stat -c %a.%Y -- "$p")" = "$(stat -c %a.%Y -- "$d/$l.file")" ]; then return 0; fi
+    keep_if_yours "$d" "$l" || return 1
     mkdir -p -- "$(dirname "$p")" || return 1
     cp_put "$d/$l.file" "$p"
   elif [ -f "$d/$l.link" ]; then
     t="$(cat "$d/$l.link")"
     if [ -L "$p" ] && [ "$(readlink -- "$p")" = "$t" ]; then return 0; fi
+    keep_if_yours "$d" "$l" || return 1
     ln_put "$t" "$p"
   elif [ -f "$d/$l.none" ]; then
     if [ ! -e "$p" ] && [ ! -L "$p" ]; then return 0; fi
-    case "$l" in bin-*) if ! ours "$p"; then say "left in place (not a link of this install): $p"; return 0; fi ;; esac
+    case "$l" in
+      bin-*) if ! ours "$p"; then say "left in place (not a link of this install): $p"; return 0; fi ;;
+      app-*|icon-*|runner-*) if ! script_wrote "$d" "$l"; then say "left in place (it was not there before and the script did not write it): $p"; return 0; fi ;;
+    esac
+    keep_if_yours "$d" "$l" || return 1
     rmf "$p"
   else
     return 1
@@ -148,7 +216,7 @@ put_back() {
   if [ -f "$d/state.file" ]; then try "put back $state" cp_put "$d/state.file" "$state"; else try "remove $state" rmf "$state"; fi
   try "systemctl --user daemon-reload" sctl daemon-reload
   if [ "$none" = 0 ]; then
-    if [ "$enabled" = 1 ]; then try "enable kagentd.service" sctl enable kagentd.service; else try "disable kagentd.service" sctl disable kagentd.service; fi
+    if [ "$enabled" = 1 ] && [ "$nostart" = 0 ]; then try "enable kagentd.service" sctl enable kagentd.service; else try "disable kagentd.service" sctl disable kagentd.service; fi
     if [ "$active" = 1 ] && [ "$nostart" = 0 ]; then try "restart kagentd.service" sctl restart kagentd.service; fi
   fi
   [ "$ok" = 1 ]
@@ -251,10 +319,13 @@ ask_py=$(cat <<'PY'
 import json, re, sys, urllib.error, urllib.parse, urllib.request
 mode, port, tokfile = sys.argv[1], sys.argv[2], sys.argv[3]
 class Unknown(Exception): pass
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None  # a redirect is an answer that cannot be read: the token is not sent on
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)  # straight to 127.0.0.1, whatever http_proxy says
 def get(path, missing_ok=False):
     req = urllib.request.Request("http://127.0.0.1:%s%s" % (port, path), headers={"Authorization": "Bearer " + tok})
     try:
-        with urllib.request.urlopen(req, timeout=3) as r:
+        with opener.open(req, timeout=3) as r:
             return json.loads(r.read(8000000))
     except urllib.error.HTTPError as e:
         if e.code == 404 and missing_ok: return None
@@ -296,8 +367,9 @@ except Exception as e:
     print("unknown %s" % type(e).__name__)
 PY
 )
-ask() { # ask MODE: one line of the helper above, or "unknown ..." when it cannot run
+ask() { # ask MODE: one line of the helper above, or "unknown ..." when it cannot run. The token goes out only to the unit's own process.
   local v
+  if ! unit_holds_port; then echo "unknown the process on port $port is not the one of kagentd.service, so it was not sent the token"; return 0; fi
   if ! command -v python3 >/dev/null 2>&1; then echo "unknown python3 is not installed (it reads KAgent's answers)"; return 0; fi
   if v="$(python3 -I -c "$ask_py" "$1" "$port" "$cfg/token" 2>/dev/null)"; then echo "$v"; else echo "unknown the answer could not be read"; fi
 }
@@ -307,14 +379,14 @@ holds_port() { # does process $1 listen on $port?
   for i in $inodes; do for fd in /proc/"$1"/fd/*; do if [ "$(readlink "$fd" 2>/dev/null)" = "socket:[$i]" ]; then return 0; fi; done; done
   return 1
 }
-# "answers" means: the process of the unit (MainPID) holds the port and the daemon reports the commit of this release.
-answers() {
+unit_holds_port() { # the process of the unit (MainPID) listens on the port
   local pid
   pid="$(sctl show -p MainPID --value kagentd.service 2>/dev/null)" || return 1
   case "$pid" in ""|0|*[!0-9]*) return 1 ;; esac
-  holds_port "$pid" || return 1
-  [ "$(ask commit)" = "$id" ]
+  holds_port "$pid"
 }
+# "answers" means: the process of the unit holds the port and the daemon reports the commit of this release.
+answers() { [ "$(ask commit)" = "$id" ]; }
 wait_for_answer() { local i; for i in $(seq 1 "$wait_s"); do if answers; then return 0; fi; sleep 1; done; return 1; }
 idle_check() { # idle_check WHAT: refuse while KAgent works; when it cannot be asked, --force
   local v; v="$(ask idle)"

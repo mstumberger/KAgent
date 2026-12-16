@@ -47,6 +47,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/api/state":
             body = {"buildCommit": commit, "running": ["s1"] if flag("busy") else [], "pendingApprovals": [], "version": "0.0.3"}
             if flag("garbage"): body = "<html>not json"
+        elif p == "/api/runs" and flag("redirect"):
+            self.send_response(302); self.send_header("Location", "http://127.0.0.1:17998/api/runs"); self.end_headers(); return
         elif p == "/api/runs" and not flag("oldapi"):
             body = {"runs": [{"id": "r1", "state": "working" if flag("busyrun") else "done"}]}
         elif p == "/api/self-queue" and not flag("oldapi"):
@@ -59,6 +61,18 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(404); self.end_headers(); return
         data = (body if isinstance(body, str) else json.dumps(body, separators=(",", ":"))).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(data)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+# A spy on another port (or the test port): it answers 200 {} to anything and writes down every Authorization header it was sent.
+cat > "$work/spy.py" <<'PY'
+import http.server, sys
+port, log = int(sys.argv[1]), sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def answer(self):
+        open(log, "a").write("%s %s auth=%s\n" % (self.command, self.path, self.headers.get("Authorization")))
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b"{}")
+    do_GET = do_CONNECT = answer
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
 PY

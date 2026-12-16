@@ -6,7 +6,7 @@
 owner_unit() { printf '# Managed by kagentd (settings.startup.autostart). Manual edits are overwritten.\n[Unit]\nDescription=KAgent system agent daemon\n\n[Service]\nWorkingDirectory=%s/target\nExecStart=%s/target/release/kagentd serve%s\nRestart=on-failure\nMemoryMax=4G\n\n[Install]\nWantedBy=graphical-session.target\n' "$fake" "$fake" "${1:-}"; }
 owner_case() { # owner_case [EXTRA ARGS OF EXECSTART]
   "$stubs/systemctl" --user stop kagentd.service
-  rm -f "$work/active" "$work/enabled" "$work/busy" "$work/busyrun" "$work/busyplan" "$work/busyself" "$work/oldapi" "$work/garbage" "$work/down" "$work/hang" "$work/wrongcommit" "$work/mainpid_override"
+  rm -f "$work/active" "$work/enabled" "$work/busy" "$work/busyrun" "$work/busyplan" "$work/busyself" "$work/oldapi" "$work/garbage" "$work/down" "$work/hang" "$work/wrongcommit" "$work/mainpid_override" "$work/redirect"
   rm -rf "$home/.local" "$home/.config/systemd"
   mkdir -p "$home/.local/bin" "$home/.local/lib" "$home/.local/state" "$home/.local/share/applications" "$home/.config/systemd/user"
   echo tool > "$home/.local/bin/other-tool"
@@ -112,7 +112,7 @@ attempt --uninstall
 check "--uninstall after it: the unit, the menu entry, the links and the service (enabled and running) as before" '[ "$rc" = 0 ] && same_as "$fp0"'
 owner_case; attempt --restart; rm "$fake/target/release/kagentd"
 attempt --uninstall
-check "--uninstall when the owner's program is gone: said first, the unit back, enabled as before, not started" '[ "$rc" = 0 ] && [[ "$(echo "$out" | head -3)" == *"no longer exists"* ]] && [ ! -f "$work/active" ] && [ -f "$work/enabled" ] && cmp -s "$unit" <(owner_unit)'
+check "--uninstall when the owner's program is gone: said first, the unit back, neither started nor enabled" '[ "$rc" = 0 ] && [[ "$(echo "$out" | head -3)" == *"no longer exists"* && "$(echo "$out" | head -3)" == *"neither started nor enabled"* ]] && [ ! -f "$work/active" ] && [ ! -f "$work/enabled" ] && cmp -s "$unit" <(owner_unit)'
 build kill
 
 # 13b. the arguments of the owner's ExecStart are kept; what cannot be kept is refused
