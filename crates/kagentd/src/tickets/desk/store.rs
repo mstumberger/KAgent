@@ -58,12 +58,38 @@ pub struct Entry {
     pub build_run: Option<String>,
     #[serde(default)]
     pub reason: String,
+    /// The round was started by the self queue (factory.md section 10.2): its end makes no outcome of its own, the queue makes one.
+    #[serde(default)]
+    pub batch: bool,
+    /// Who builds this ticket, as the owner chose on it (factory.md section 10.6); none: `desk.build`.
+    #[serde(default)]
+    pub build: Option<super::settings::Build>,
+    /// What the check after a self build found (factory.md section 10.8).
+    #[serde(default)]
+    pub after_build: Option<AfterBuild>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// The second check of a self build, on its real diff and the owner's repository (factory.md section 10.8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AfterBuild {
+    pub run: String,
+    /// Safety files in the diff.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// What changed of the owner's branches and checkout.
+    #[serde(default)]
+    pub outside: Vec<String>,
+    /// The plan named the safety files too.
+    #[serde(default)]
+    pub plan_named: bool,
+    pub at: DateTime<Utc>,
 }
 
 impl Entry {
     pub fn new(key: &str) -> Self {
-        Self { key: key.into(), phase: Phase::Waiting, round: 0, plan_run: None, plan_session: None, plan_file: None, plan_hash: None, brief_hash: None, security: false, security_paths: Vec::new(), build_run: None, reason: String::new(), updated_at: Utc::now() }
+        Self { key: key.into(), phase: Phase::Waiting, round: 0, plan_run: None, plan_session: None, plan_file: None, plan_hash: None, brief_hash: None, security: false, security_paths: Vec::new(), build_run: None, reason: String::new(), batch: false, build: None, after_build: None, updated_at: Utc::now() }
     }
 }
 

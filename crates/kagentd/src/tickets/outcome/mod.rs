@@ -36,7 +36,12 @@ pub enum Event {
     BuildFailed,
     Question,
     Parked,
+    /// The self queue's plans of a weekend, or of "work on your todo" (factory.md section 10.3): one for all, on no single ticket.
+    SelfPlans,
 }
+
+/// The key of the self queue's outcome (it has no ticket of its own).
+pub const SELF_KEY: &str = "self-queue";
 
 /// One outcome: the event, the three sentences, and where it went.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -134,8 +139,11 @@ impl Outcomes {
             (Some(p), Some(rules)) => !rules.may_receive(None, Some(p)),
             _ => false,
         };
-        if let Err(e) = self.tickets.update(&o.key, Update { note: Some(format!("Outcome: {}", o.text())), ..Default::default() }, By::Agent) {
-            tracing::warn!(key = %o.key, "the outcome's note was not written: {}", e.message());
+        // The self queue's outcome is about many tickets, each with its plan's note already (factory.md section 10.3).
+        if o.event != Event::SelfPlans {
+            if let Err(e) = self.tickets.update(&o.key, Update { note: Some(format!("Outcome: {}", o.text())), ..Default::default() }, By::Agent) {
+                tracing::warn!(key = %o.key, "the outcome's note was not written: {}", e.message());
+            }
         }
         if self.live.lock().unwrap().is_empty() {
             self.toast(&o);

@@ -36,8 +36,11 @@ impl TaskStore {
                 postponed = true;
                 continue;
             }
+            // The self queue's slot runs late while its weekend lasts (the PC was off or asleep; factory.md section 10.1): once, as the
+            // queue's own file makes sure.
+            let weekend_late = task.builtin.as_deref() == Some(super::SELF_QUEUE) && due.is_some_and(|slot| same_weekend(slot, now));
             // "Run now" was asked: the task runs, however late its slot is.
-            if due.is_some_and(|slot| now - slot > limit) && !requested {
+            if due.is_some_and(|slot| now - slot > limit) && !requested && !weekend_late {
                 self.miss(&mut inner, i, now, &mut missed);
                 continue;
             }
@@ -116,4 +119,15 @@ impl TaskStore {
         tracing::warn!(task = %id, "the run scheduled for {} was missed; it is not replayed", slot.format("%a %d %b %H:%M"));
         missed.push((id, run));
     }
+}
+
+/// Whether `now` is in the weekend of `slot`: from the Saturday 00:00 of the slot's week to the Monday 00:00 after it, local time.
+pub fn same_weekend(slot: DateTime<Local>, now: DateTime<Local>) -> bool {
+    use chrono::Datelike;
+    let saturday = |t: DateTime<Local>| match t.weekday() {
+        chrono::Weekday::Sat => Some(t.date_naive()),
+        chrono::Weekday::Sun => t.date_naive().pred_opt(),
+        _ => None,
+    };
+    matches!((saturday(slot), saturday(now)), (Some(a), Some(b)) if a == b) && now >= slot
 }

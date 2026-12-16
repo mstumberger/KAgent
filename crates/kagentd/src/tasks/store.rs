@@ -19,7 +19,7 @@ use crate::sections::TasksSection;
 mod tests;
 
 mod builtin;
-mod claim;
+pub(crate) mod claim;
 mod record;
 mod workflow;
 
@@ -64,7 +64,7 @@ pub struct TaskStore {
     /// settings.tasks, read whenever a request leaves a policy field out.
     defaults: Mutex<Option<Defaults>>,
     /// Told when the owner switches a built-in task on or off on the Tasks page: (its `builtin` name, enabled).
-    builtin_hook: Mutex<Option<BuiltinHook>>,
+    builtin_hook: Mutex<Vec<BuiltinHook>>,
 }
 
 /// What a switch of a built-in task calls (health.md section 9.1: the setting is the one truth).
@@ -77,9 +77,16 @@ pub const WEEKLY_HEALTH_ID: &str = "task_health_weekly";
 pub const KIND_HEALTH: &str = "health";
 /// The kind of a scheduled workflow (workflows.md section 12.4); only the owner's workflow routes make one.
 pub const KIND_WORKFLOW: &str = "workflow";
+/// The self queue's weekend run among the built-in tasks (factory.md section 10.1), its id and its kind.
+pub const SELF_QUEUE: &str = "self-queue";
+pub const SELF_QUEUE_ID: &str = "task_self_queue";
+pub const KIND_SELF: &str = "self";
 
 /// What a change of a built-in task other than its switch is refused with.
-const BUILTIN_FIXED: &str = "a built-in task changes only its switch here: set its day and hour on System -> Health check";
+fn builtin_fixed(name: &str) -> String {
+    let page = if name == SELF_QUEUE { "Settings -> Coding agents -> Self queue" } else { "System -> Health check" };
+    format!("a built-in task changes only its switch here: set its day and hour on {page}")
+}
 
 /// What a change of a scheduled workflow other than its switch is refused with.
 pub const WORKFLOW_FIXED: &str = "a workflow schedule is changed by the owner on Settings -> Workflows: here only its switch changes";
@@ -105,7 +112,7 @@ impl TaskStore {
     pub fn load(data: &Path, events: broadcast::Sender<AgentEvent>, defaults: TasksSection) -> Arc<Self> {
         let path = data.join("tasks.json");
         let tasks = read(&path, &defaults);
-        Arc::new(Self { path, inner: Mutex::new(Inner { tasks, ..Default::default() }), events, defaults: Mutex::new(None), builtin_hook: Mutex::new(None) })
+        Arc::new(Self { path, inner: Mutex::new(Inner { tasks, ..Default::default() }), events, defaults: Mutex::new(None), builtin_hook: Mutex::new(Vec::new()) })
     }
 
     /// Where the default of a policy field comes from: `settings.tasks`, read at each
@@ -114,9 +121,9 @@ impl TaskStore {
         *self.defaults.lock().unwrap() = Some(read);
     }
 
-    /// Where a switch of a built-in task on the Tasks page goes.
+    /// Where a switch of a built-in task on the Tasks page goes: every hook is told, each takes its own name.
     pub fn set_builtin_hook(&self, hook: BuiltinHook) {
-        *self.builtin_hook.lock().unwrap() = Some(hook);
+        self.builtin_hook.lock().unwrap().push(hook);
     }
 
     fn defaults(&self) -> TasksSection {
@@ -174,7 +181,7 @@ impl TaskStore {
         let mut inner = self.inner.lock().unwrap();
         let i = Self::find(&inner.tasks, id)?;
         if inner.tasks[i].builtin.is_some() && !patch.only_enabled() {
-            return Err(TaskError::Invalid(BUILTIN_FIXED.into()));
+            return Err(TaskError::Invalid(builtin_fixed(inner.tasks[i].builtin.as_deref().unwrap_or_default())));
         }
         if inner.tasks[i].workflow.is_some() && !patch.only_enabled() {
             return Err(TaskError::Invalid(WORKFLOW_FIXED.into()));
@@ -188,8 +195,8 @@ impl TaskStore {
         self.save(&inner);
         drop(inner);
         if let Some((name, on)) = switched {
-            let hook = self.builtin_hook.lock().unwrap().clone();
-            if let Some(hook) = hook {
+            let hooks = self.builtin_hook.lock().unwrap().clone();
+            for hook in hooks {
                 hook(&name, on);
             }
         }

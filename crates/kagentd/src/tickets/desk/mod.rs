@@ -71,6 +71,16 @@ impl From<super::TicketError> for DeskError {
 pub enum Trigger {
     Ready,
     Click,
+    /// The self queue (factory.md section 10.2): not held by `desk.autoPlan`, held by the cap; its end makes no outcome of its own.
+    Schedule,
+}
+
+/// The bar of a self build (factory.md section 10.7), kept by the self queue: the desk asks it before and tells it after a `self` build.
+pub trait SelfBar: Send + Sync {
+    /// Before the build of `t` in `workflow` starts: the branch of the build, or why it does not start (said on the ticket by the bar).
+    fn before(&self, t: &Ticket, workflow: &kagent_core::workflow::Definition) -> Result<String, DeskError>;
+    /// The build's run started.
+    fn started(&self, key: &str, run: &kagent_core::workflow::Run);
 }
 
 pub struct Desk {
@@ -81,9 +91,11 @@ pub struct Desk {
     /// Every start, end and go of the desk, one at a time: two starts for one ticket are one run.
     pub(super) lock: tokio::sync::Mutex<()>,
     /// The workflow engine the owner's go starts the build in (`go.rs`).
-    pub(super) engine: std::sync::OnceLock<Arc<kagent_core::workflow::Engine>>,
+    pub(crate) engine: std::sync::OnceLock<Arc<kagent_core::workflow::Engine>>,
     /// Where the end of a plan run is told (factory.md section 6).
     pub(super) outcomes: std::sync::OnceLock<Arc<super::outcome::Outcomes>>,
+    /// The bar of a self build; without it a `self` ticket is not built (go.rs).
+    pub(super) self_bar: std::sync::OnceLock<Arc<dyn SelfBar>>,
     me: Weak<Desk>,
     #[cfg(test)]
     pub(crate) day: std::sync::Mutex<Option<chrono::NaiveDate>>,
@@ -113,6 +125,10 @@ pub struct View {
     /// What Go starts when the owner does not pick, and the team's workflow (factory.md section 7.1).
     pub build: settings::Build,
     pub team_workflow: String,
+    /// Who builds this ticket, as the owner chose on it (factory.md section 10.6).
+    pub ticket_build: Option<settings::Build>,
+    /// What the check after a self build found (section 10.8).
+    pub after_build: Option<store::AfterBuild>,
 }
 
 /// Whether the desk handles a ticket of this kind at all: `project`, `self` and (to say that it waits) `machine`.
@@ -142,7 +158,7 @@ pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
 
 impl Desk {
     pub fn new(tickets: Arc<Tickets>, agent: Arc<Agent>, settings: Arc<RwLock<Settings>>, dir: std::path::PathBuf) -> Arc<Self> {
-        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), outcomes: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
+        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), outcomes: std::sync::OnceLock::new(), self_bar: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
         tickets.attach_desk(&desk);
         desk
     }
@@ -152,8 +168,16 @@ impl Desk {
         let _ = self.outcomes.set(outcomes);
     }
 
-    /// Tell the end of a plan run: `planned` or `failed`.
+    /// The bar a self build goes through (factory.md section 10.7).
+    pub fn attach_self_bar(&self, bar: Arc<dyn SelfBar>) {
+        let _ = self.self_bar.set(bar);
+    }
+
+    /// Tell the end of a plan run: `planned` or `failed`. A round of the self queue is told by the queue, once for all (section 10.3).
     pub(super) fn ended(&self, entry: &Entry) {
+        if entry.batch {
+            return;
+        }
         if let Some(o) = self.outcomes.get() {
             o.plan_ended(entry);
         }
@@ -181,7 +205,7 @@ impl Desk {
     }
 
     /// Save the state, and write `note` on the ticket (`by: agent`) when there is one.
-    pub(super) fn save(&self, entry: &mut Entry, note: Option<String>) -> Result<(), DeskError> {
+    pub(crate) fn save(&self, entry: &mut Entry, note: Option<String>) -> Result<(), DeskError> {
         entry.updated_at = chrono::Utc::now();
         self.files.save(entry).map_err(DeskError::Failed)?;
         if let Some(note) = note {
@@ -235,6 +259,8 @@ impl Desk {
             auto_plan: self.config().auto_plan,
             build: self.config().build,
             team_workflow: self.config().team_workflow,
+            ticket_build: e.build,
+            after_build: e.after_build.clone(),
             can_plan: blocked.is_none() && !busy && t.ready,
             can_go: e.phase == Phase::Planned && !stale && matches!(t.kind, Some(Kind::Project | Kind::SelfWork)),
             plan_blocked: blocked,

@@ -56,7 +56,7 @@ impl Deliverer for Silent {
 }
 
 fn runner(store: &Arc<TaskStore>, runs: &Arc<super::Runs>) -> Arc<Runner> {
-    Arc::new(Runner { store: store.clone(), runner: Arc::new(Never(broadcast::channel(4).0)), deliver: Arc::new(Silent), now: Arc::new(now), checks: None, workflows: Some(Arc::new(Starter::new(runs.clone()))) })
+    Arc::new(Runner { store: store.clone(), runner: Arc::new(Never(broadcast::channel(4).0)), deliver: Arc::new(Silent), now: Arc::new(now), checks: None, workflows: Some(Arc::new(Starter::new(runs.clone()))), self_job: None })
 }
 
 fn body(project: &std::path::Path) -> Value {

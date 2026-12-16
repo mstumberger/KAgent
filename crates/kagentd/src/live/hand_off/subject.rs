@@ -213,13 +213,21 @@ impl Subjects {
         match classify(&text) {
             Said::Later => {
                 self.end(session);
-                Some(Reply::Later { say: if s.read_back { format!("I did not start {key}: it waits for your go on its ticket.") } else { format!("{key} waits on its ticket.") } })
+                let say = if s.o.event == Event::SelfPlans {
+                    "The plans wait on their tickets.".to_string()
+                } else if s.read_back {
+                    format!("I did not start {key}: it waits for your go on its ticket.")
+                } else {
+                    format!("{key} waits on its ticket.")
+                };
+                Some(Reply::Later { say })
             }
             Said::About => {
                 self.again(session, &s.o.id, known, false);
                 let more = match (s.o.ruled, s.o.event) {
                     (true, _) => String::new(),
                     (_, Event::PlanReady | Event::PlanFailed) => format!(" The whole plan is on {key} in the window."),
+                    (_, Event::SelfPlans) => " Each plan is on its ticket in the window.".to_string(),
                     _ => " The diff is on the run's board.".to_string(),
                 };
                 Some(Reply::About { say: format!("{}{more}", s.o.spoken()) })
