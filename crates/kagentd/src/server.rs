@@ -178,6 +178,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/stop-all", post(api::stop_all))
         .route("/package/stop", post(crate::root_api::post_package_stop))
         .route("/root", get(crate::root_api::get_root))
+        // The owner's capture card (network-guard.md section 24.6): the helper captures, never the daemon.
+        .route("/netguard/capture", get(crate::net::guard::capture_http::get).post(crate::net::guard::capture_http::post))
         .route("/system", get(api::get_system))
         .route("/doctor", get(api::get_doctor))
         .route("/audit", get(api::get_audit))

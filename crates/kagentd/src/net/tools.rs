@@ -54,6 +54,8 @@ pub fn all(net: Arc<Net>) -> Vec<Arc<dyn Tool>> {
     tools.extend(super::guard::qtools::all(net.clone()));
     // Which device asked for which name (section 23.6): read only.
     tools.push(super::guard::dns_tool::tool(net.clone()));
+    // This PC's own traffic for a few seconds, through the root helper (section 24): the daemon never opens a packet socket.
+    tools.push(Arc::new(kagent_core::tools::net_capture::NetCapture::new()));
     tools
 }
 
