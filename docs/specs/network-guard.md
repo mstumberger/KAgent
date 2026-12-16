@@ -112,7 +112,9 @@ Journal and undo:
 - **S-10** Every router change (block, unblock, quarantine, lockdown on and off, remove-all) writes the change journal (a block with an
   undo), an audit record of kind `containment`, and the registry. Unblock is recorded too. (N1 for block and unblock)
 - **S-11** Unblock and undo delete only `.id`s the registry holds as KAgent's entries. An entry in a KAgent list that the registry does not
-  know is "not made by KAgent" and left alone; only the owner removes it, on a card or route that says so (section 5.3). (N1)
+  know is "not made by KAgent" and left alone; only the owner removes it, on a card or route that says so (section 5.3). (N1) `undo_change`
+  of a block, quarantine or lockdown acts only on the registry row its record names (`blockId`) and is refused once that row has ended: a
+  newer entry of the same address belongs to another record and is never removed by an old one (review of N8).
 - **S-12** Reconcile every poll (N6): an entry gone from the router is marked ended with the reason; an unknown entry is shown, never
   adopted silently.
 - **S-13** One-click undo in the view, the alert and the notice of every block (N6).
@@ -815,7 +817,10 @@ running; a router reboot ends it too (a dynamic entry is not saved, facts B.2). 
 End now (`lockdown::end`): the registry's active lockdown row; the router's `kagent-lockdown` list is read; exactly that row's `.id` is
 deleted and nothing else; an entry already gone ends the row as `gone`. The kill switch does not stop an end (it only lowers the risk).
 Journal and audit `{action: "lockdown-end", removed, ok}`. An entry of `kagent-lockdown` the registry does not know is "not made by
-KAgent": shown on the card, never deleted by KAgent (S-11). `undo_change` of a lockdown record ends it the same way.
+KAgent": shown on the card, never deleted by KAgent (S-11). `undo_change` of a lockdown record ends only that record's own registry row
+(below), and only from the owner's own window: the Changes route runs `undo_change` as session `ui` with a call id `ui_...`, and every
+other caller (a chat turn in any mode, Full and Trusted included, an always-allow rule, voice, a worker, an agent token's proposal) is
+refused with "only the owner ends a lockdown". The undo handler called without a caller refuses too.
 
 ### 22.3 Who can start one (S-01, S-14, S-26)
 Only the owner, by the Lockdown card: `POST /api/netguard/lockdown` with the session token. There is no tool (so no agent, worker,

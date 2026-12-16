@@ -264,6 +264,11 @@ pub trait UndoHandler: Send + Sync {
     fn action(&self) -> &'static str;
     /// Reverse it: whether it worked, and what to tell the owner.
     async fn undo(&self, undo: &Value) -> (bool, String);
+    /// The same, knowing the call that asked (`undo_change` passes its context): a handler that must tell the owner's own window
+    /// from a model's call overrides it.
+    async fn undo_from(&self, undo: &Value, _ctx: &ToolContext) -> (bool, String) {
+        self.undo(undo).await
+    }
 }
 
 impl ToolServices {
