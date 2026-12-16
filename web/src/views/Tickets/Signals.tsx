@@ -27,7 +27,7 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
       live = false;
     };
   }, [tick]);
-  if (!data || (data.signals.length === 0 && data.proposals.length === 0)) return null;
+  if (!data || (data.signals.length === 0 && data.proposals.length === 0 && !data.recordBroken)) return null;
   const answer = (id: string, action: "accept" | "refuse") => {
     ticketsApi.answerProposal(id, action).then(
       () => {
@@ -45,6 +45,11 @@ export default function Signals({ tick, onOpenTicket, onChanged }: Props) {
     <section className="tk-went" aria-label="Went off">
       <span className="tk-went-head">Went off</span>
       {error && <div className="tk-error" role="alert">{error}</div>}
+      {data.recordBroken && (
+        <div className="tk-error" role="alert" data-broken="record">
+          The record of what was said once cannot be read, so nothing new is announced and `do` starts nothing. Delete ticket-signals.json in KAgent's data folder to start it again.
+        </div>
+      )}
       <ul>
         {data.signals.map((s) => (
           <li key={s.id} data-signal={s.kind}>

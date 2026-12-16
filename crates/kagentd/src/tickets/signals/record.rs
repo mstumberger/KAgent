@@ -31,8 +31,14 @@ impl Tickets {
         self.dir.parent().unwrap_or(&self.dir).join("ticket-signals.json")
     }
 
-    pub(super) fn record(&self) -> Record {
-        std::fs::read(self.record_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    /// The record; none when there is no file yet, and an error when there is one that cannot be read: it is not replaced by an empty
+    /// one (that would forget what was said and what `do` started in the last hour).
+    pub(super) fn record(&self) -> Result<Record, TicketError> {
+        match std::fs::read(self.record_path()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| TicketError::Failed(format!("{} cannot be read: {e}", self.record_path().display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Record::default()),
+            Err(e) => Err(TicketError::Failed(format!("{} cannot be read: {e}", self.record_path().display()))),
+        }
     }
 
     pub(super) fn save_record(&self, record: &Record) -> Result<(), TicketError> {
@@ -44,7 +50,8 @@ impl Tickets {
     /// Take one of the plans `do` may start this hour; false when the hour's three are used. The start is written down.
     pub(super) fn take_start(&self, now: DateTime<Utc>) -> bool {
         let _guard = self.lock.lock().unwrap();
-        let mut r = self.record();
+        // A record that cannot be read counts the cap as used: `do` starts nothing until the owner looks at it.
+        let Ok(mut r) = self.record() else { return false };
         r.starts.retain(|t| now - *t < Duration::hours(1));
         if r.starts.len() >= super::DO_PER_HOUR {
             return false;
@@ -58,7 +65,7 @@ impl Tickets {
     /// Give back a start the desk then refused.
     pub(super) fn refund_start(&self, at: DateTime<Utc>) {
         let _guard = self.lock.lock().unwrap();
-        let mut r = self.record();
+        let Ok(mut r) = self.record() else { return };
         if let Some(i) = r.starts.iter().position(|t| *t == at) {
             r.starts.remove(i);
             let _ = self.save_record(&r);

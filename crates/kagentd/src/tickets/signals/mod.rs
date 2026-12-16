@@ -29,6 +29,8 @@ pub const STALE_DAYS: i64 = 7;
 pub const REOPENED_DAYS: i64 = 7;
 /// Plans `do` may start in one hour, in all.
 pub const DO_PER_HOUR: usize = 3;
+/// The most time the looks at files of one answer take.
+pub const FILE_BUDGET: std::time::Duration = std::time::Duration::from_millis(800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,7 +91,11 @@ pub struct Proposal {
 pub struct Answer {
     pub signals: Vec<Signal>,
     pub proposals: Vec<Proposal>,
+    /// A cap or the time limit cut the answer.
     pub truncated: bool,
+    /// The record of what was said once cannot be read: nothing new is announced and `do` starts nothing (the page says so).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub record_broken: bool,
 }
 
 /// A ticket that is not closed.

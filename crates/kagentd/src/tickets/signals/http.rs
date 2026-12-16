@@ -31,9 +31,20 @@ struct Body {
     action: Action,
 }
 
+/// The answer, computed off the async workers (it reads files and looks at the disk) and within a time limit.
+async fn answer_of(tickets: &Arc<Tickets>) -> Result<super::Answer, HttpError> {
+    let t = tickets.clone();
+    let work = tokio::task::spawn_blocking(move || t.signals(Utc::now()));
+    match tokio::time::timeout(std::time::Duration::from_secs(10), work).await {
+        Ok(Ok(a)) => Ok(a),
+        Ok(Err(e)) => Err(HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the signals could not be computed: {e}"))),
+        Err(_) => Err(HttpError(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "the signals took too long: try again".into())),
+    }
+}
+
 /// `GET /api/tickets/signals`.
 pub async fn get(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
-    Ok(Json(st.tickets.signals(Utc::now())).into_response())
+    Ok(Json(answer_of(&st.tickets).await?).into_response())
 }
 
 /// `POST /api/tickets/proposals {id, action}`.
@@ -44,13 +55,13 @@ pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> A
 
 /// The owner's answer to one proposal. A proposal that is not in the answer now (gone, or never made) is 404.
 pub(super) async fn resolve(tickets: &Arc<Tickets>, id: &str, accept: bool) -> Result<Value, HttpError> {
-    let now = tickets.signals(Utc::now());
+    let now = answer_of(tickets).await?;
     let Some(p) = now.proposals.into_iter().find(|p| p.id == id) else {
         return Err(HttpError(StatusCode::NOT_FOUND, "not_found", format!("no proposal {id}")));
     };
     if !accept {
         let _guard = tickets.lock.lock().unwrap();
-        let mut r = tickets.record();
+        let mut r = tickets.record()?;
         remember(&mut r.refused, id);
         tickets.save_record(&r)?;
         return Ok(json!({"ok": true}));

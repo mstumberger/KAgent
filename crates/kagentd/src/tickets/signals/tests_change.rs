@@ -122,6 +122,18 @@ async fn do_starts_at_most_three_plans_an_hour_and_a_refused_start_is_given_back
     }
     assert_eq!(r.starts().len(), 4, "one by the ticket's own start and three by `do`; the fourth edit starts nothing");
     // A rule that refuses the coder: the desk refuses, nothing starts and the hour keeps its count.
-    assert_eq!(r.tickets.record().starts.len(), 3);
+    assert_eq!(r.tickets.record().unwrap().starts.len(), 3);
     let _ = (Trigger::Click, &r.desk);
+}
+
+#[tokio::test]
+async fn do_starts_nothing_while_the_record_cannot_be_read() {
+    let r = rig().await;
+    r.settings.write().unwrap().patch(json!({"issues": {"onChange": "do"}})).unwrap();
+    let key = planned(&r).await;
+    std::fs::write(r.dir.path().join("data/ticket-signals.json"), "{ not json").unwrap();
+    edit(&r, &key, "a new wish", By::Owner);
+    quiet().await;
+    assert_eq!(r.starts().len(), 1, "a record that cannot be read counts the cap as used");
+    assert!(r.tickets.signals(chrono::Utc::now()).record_broken);
 }
