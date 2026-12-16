@@ -201,3 +201,71 @@ async fn real_a_pdf_encrypted_by_libreoffice_is_unlocked_and_read() {
     let read = ocr.read_pdf(&open, &[1], false).await.unwrap();
     assert!(read.pages[0].page.text.contains("42 crates of apples"), "{}", read.pages[0].page.text);
 }
+
+/// A live voice turn (its calls run unscoped, routes.md 12.11) gets no card: "open it in the window" (ocr.md section 12.10).
+#[tokio::test]
+async fn a_live_voice_call_gets_no_card_only_open_it_in_the_window() {
+    let r = rig(true, false, Engine::Auto).await;
+    stand_ins(&r);
+    let f = r.file("locked.pdf", &super::pdf_fixture::stub());
+    let mut rx = events(&r);
+    let out = kagent_core::content_rule::UNSCOPED.scope(true, r.run(json!({"image": {"file": f}}))).await;
+    assert!(out.content.contains(IN_THE_WINDOW.trim_end_matches('.')), "{}", out.content);
+    assert!(rx.try_recv().is_err(), "no card was shown");
+}
+
+#[derive(Clone, Default)]
+struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Capture {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
+    type Writer = Capture;
+    fn make_writer(&'a self) -> Capture {
+        self.clone()
+    }
+}
+
+/// The daemon's log during a call with a wrong and a right password holds neither (the capture of `net/guard/tests_actions.rs`).
+#[tokio::test]
+async fn the_log_of_a_password_call_holds_no_password() {
+    let logs = Capture::default();
+    let sub = tracing_subscriber::fmt().with_writer(logs.clone()).with_max_level(tracing::Level::TRACE).with_ansi(false).finish();
+    let _guard = tracing::subscriber::set_default(sub);
+    // A second subscriber, kept to the end, so that a line another test's thread reached first is asked again (see tests_actions.rs).
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
+    tracing::callsite::rebuild_interest_cache();
+    let r = rig(true, false, Engine::Auto).await;
+    stand_ins(&r);
+    let f = r.file("locked.pdf", &super::pdf_fixture::stub());
+    let side = owner(&r, events(&r), vec![Some(WRONG), Some(GOOD)]);
+    let out = r.run(json!({"image": {"file": f}})).await;
+    side.await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    let logged = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("read_text: the PDF needs its password"), "the capture works: {logged}");
+    assert!(!logged.contains(GOOD) && !logged.contains(WRONG), "a password is in the log: {logged}");
+}
+
+/// What a call left when KAgent stopped in the middle of it goes at the next start; other files stay.
+#[test]
+fn the_copies_a_stopped_call_left_are_removed_at_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let tmp = dir.path().join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    for name in ["open-1a2b.pdf", "locked-3c4d.pdf", "read-5e6f.pdf", "keep.txt"] {
+        std::fs::write(tmp.join(name), b"x").unwrap();
+    }
+    super::unlocking::clean_leftovers(dir.path());
+    let mut left: Vec<String> = std::fs::read_dir(&tmp).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["keep.txt"]);
+}

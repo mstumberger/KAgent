@@ -20,10 +20,37 @@ const ERR_PASSWORD: c_ulong = 4;
 const REMOVE_SECURITY: c_ulong = 3;
 /// A document is at most this large (ocr.md section 12.1).
 const MAX_PDF: u64 = 40 * 1024 * 1024;
+/// The unlocked copy is at most this large: a document that grows past it is refused as damaged.
+pub const MAX_COPY: usize = 2 * MAX_PDF as usize;
+/// The helper's address space: the document, its copy and the library, with room; a document that needs more is refused.
+const MAX_MEMORY: u64 = 2 * 1024 * 1024 * 1024;
+
+const RLIMIT_CORE: c_int = 4;
+const RLIMIT_AS: c_int = 9;
+const PR_SET_DUMPABLE: c_int = 4;
+
+#[repr(C)]
+struct RLimit {
+    cur: u64,
+    max: u64,
+}
 
 extern "C" {
     fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn setrlimit(resource: c_int, rlim: *const RLimit) -> c_int;
+    fn prctl(option: c_int, arg2: c_ulong, arg3: c_ulong, arg4: c_ulong, arg5: c_ulong) -> c_int;
+}
+
+/// Before the password is read: no core file and no other process of the owner may read this one's memory (`ptrace`, `/proc/<pid>/mem`),
+/// and the address space is capped. `false` when one of them could not be set: the helper then stops without reading the password.
+fn harden() -> bool {
+    // SAFETY: plain system calls with valid arguments.
+    unsafe {
+        setrlimit(RLIMIT_CORE, &RLimit { cur: 0, max: 0 }) == 0
+            && prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
+            && setrlimit(RLIMIT_AS, &RLimit { cur: MAX_MEMORY, max: MAX_MEMORY }) == 0
+    }
 }
 
 /// `FPDF_FILEWRITE` of `fpdf_save.h`, followed by where this helper collects the bytes.
@@ -37,6 +64,10 @@ struct Writer {
 unsafe extern "C" fn write_block(this: *mut Writer, data: *const c_void, size: c_ulong) -> c_int {
     // SAFETY: pdfium hands back the writer it was given and a block of `size` readable bytes.
     let out = unsafe { &mut *(*this).out };
+    // Past the cap the save fails (0), before the block is read.
+    if out.len().saturating_add(size as usize) > MAX_COPY {
+        return 0;
+    }
     if size > 0 {
         out.extend_from_slice(unsafe { std::slice::from_raw_parts(data as *const u8, size as usize) });
     }
@@ -71,6 +102,10 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("usage");
         return USAGE;
     };
+    if !harden() {
+        eprintln!("usage");
+        return USAGE;
+    }
     let mut password = Vec::new();
     if std::io::stdin().take(4096).read_to_end(&mut password).is_err() {
         return USAGE;
@@ -148,4 +183,22 @@ pub(crate) fn unlock(lib: &str, input: &str, output: &str, password: &mut Vec<u8
         return USAGE;
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_past_the_cap_fails_the_save_before_its_block_is_read() {
+        let mut out: Vec<u8> = Vec::new();
+        let mut w = Writer { version: 1, write_block, out: &mut out };
+        let byte = [7u8];
+        // SAFETY: the block is one byte; the call with the larger size must return before reading it.
+        unsafe {
+            assert_eq!(write_block(&mut w, byte.as_ptr() as *const c_void, 1), 1);
+            assert_eq!(write_block(&mut w, byte.as_ptr() as *const c_void, MAX_COPY as c_ulong), 0);
+        }
+        assert_eq!(out, [7]);
+    }
 }

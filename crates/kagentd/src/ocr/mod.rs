@@ -145,7 +145,10 @@ pub struct Ocr {
 
 impl Ocr {
     pub fn new(data: &Path, settings: Arc<RwLock<Settings>>) -> Arc<Self> {
-        Self::with_locations(Locations::resolve(data), settings)
+        let loc = Locations::resolve(data);
+        // A call KAgent stopped in the middle of left its copies of a PDF with a password (ocr.md section 12.10).
+        unlocking::clean_leftovers(&loc.root);
+        Self::with_locations(loc, settings)
     }
 
     pub fn with_locations(loc: Locations, settings: Arc<RwLock<Settings>>) -> Arc<Self> {
