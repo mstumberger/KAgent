@@ -3,7 +3,7 @@
 //! reloading, so a voice session keeps running (shell.md section 10):
 //! - `compact`: the small orb widget, frameless, above all windows, on every desktop,
 //!   out of the taskbar, where the user last put it (default: bottom-right);
-//! - `full`: the main window with the system frame: the window manager moves and resizes it;
+//! - `full`: the main window, frameless too: the page draws its bar (drag, maximize, close; shell.md section 10.9);
 //! - `hidden`: minimized to the tray (voice keeps listening).
 //! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
 
@@ -11,6 +11,8 @@ pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
+mod frameless;
+pub(crate) mod maximize;
 pub(crate) mod ready;
 mod show;
 mod drag_x11;
@@ -115,6 +117,8 @@ pub struct AppWindows {
     visibility: show::Visibility,
     /// `true` while `close_browser` runs: a show waits for it to end (`closing.rs`).
     closing: tokio::sync::watch::Sender<bool>,
+    /// The KWin script that keeps the window's border off, loaded for the life of the window (`watch.rs`).
+    keeper: Mutex<Option<kagent_core::tools::apps::LoadedScript>>,
 }
 
 fn ctx() -> ToolContext {
@@ -143,6 +147,7 @@ impl AppWindows {
             gate_wake: tokio::sync::Notify::new(),
             visibility: show::kwin_visibility(),
             closing: tokio::sync::watch::channel(false).0,
+            keeper: Mutex::new(None),
         }
     }
 
@@ -268,7 +273,6 @@ impl AppWindows {
     pub async fn set_mode_with(&self, mode: Mode, extra: Option<&str>) -> Result<(), String> {
         // A show during the 5 to 8 seconds of a close would be applied to the dying window (shell.md section 10.8).
         self.wait_closed().await;
-        let mut launched = false;
         if !self.running().await {
             if mode == Mode::Hidden {
                 return Ok(());
@@ -280,7 +284,6 @@ impl AppWindows {
                 None => q.to_string(),
             };
             self.launch(mode, &q, "").await?;
-            launched = true;
         }
         let previous = *self.mode.lock().unwrap();
         // Leaving a visible mode: remember where the widget or the main window was (the main window with its frame).
@@ -288,7 +291,8 @@ impl AppWindows {
             if let Some(g) = self.geometry().await {
                 match previous {
                     Mode::Compact if sane_compact(&g) => self.save(|s| s.compact = Some(g)),
-                    Mode::Full => {
+                    // A maximized main window is not stored: it comes back at its size from before the maximize.
+                    Mode::Full if !self.is_maximized() => {
                         let framed = crate::rounded::frame_extents(&self.window_id_cached().await.unwrap_or_default()).map(|e| frame_geom(g, e)).unwrap_or(g);
                         if sane_full(&framed) {
                             self.save(|s| s.full = Some(framed));
@@ -304,11 +308,10 @@ impl AppWindows {
             Mode::Full if previous != Mode::Full => saved.full.filter(sane_full).map(Place::At).unwrap_or(Place::Default),
             _ => Place::Keep,
         };
+        // A switch of a running window stays visible (shell.md section 10.9): making it invisible for a switch was the blink.
+        // Only a launch is held until the page's first paint (`launch.rs`).
         if mode == Mode::Hidden {
             self.open_gate();
-        } else if previous != mode && !launched {
-            // A switch of a running window: invisible first, shown by the page's ready after the layout command.
-            self.hold_for_switch().await;
         }
         self.apply(mode, place).await;
         *self.mode.lock().unwrap() = mode;
@@ -344,6 +347,7 @@ impl AppWindows {
             self.show_now().await;
             self.apply(mode, Place::Keep).await;
         }
+        self.keep_adopted(visible).await;
         self.bump();
         true
     }
@@ -368,6 +372,7 @@ impl AppWindows {
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
         }
+        self.drop_script();
         self.forget_id();
         self.open_gate();
         self.bump();

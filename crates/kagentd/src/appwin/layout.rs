@@ -107,10 +107,10 @@ pub enum Place {
 
 /// What a mode sets on the window (KWin script text, fixed; shared by the one-shot and the watching script).
 pub(super) fn mode_body(mode: Mode) -> &'static str {
-    // The main window has KWin's frame (KWin moves and resizes it); the widget is frameless (shell.md section 10).
+    // No system frame in any mode (shell.md section 10.9): the page draws the main window's bar.
     match mode {
-        Mode::Compact => "w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
-        Mode::Full => "w.noBorder = false; w.minimized = false; w.keepAbove = false; w.onAllDesktops = false; w.skipTaskbar = false; w.skipPager = false; workspace.activeWindow = w;",
+        Mode::Compact => "w.setMaximize(false, false); w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
+        Mode::Full => "w.noBorder = true; w.minimized = false; w.keepAbove = false; w.onAllDesktops = false; w.skipTaskbar = false; w.skipPager = false; workspace.activeWindow = w;",
         Mode::Hidden => "w.skipTaskbar = true; w.minimized = true;",
     }
 }
@@ -144,12 +144,6 @@ pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
 pub fn kwin_close_script() -> String {
     let c = serde_json::to_string(class()).unwrap_or_default();
     format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  w.closeWindow();\n}}\n")
-}
-
-/// The Motif hint for other window managers: the system frame in full mode, none for the widget
-/// (`flags, functions, decorations, input mode, status`; flag 2 says the decorations field is set).
-pub fn motif_hint(mode: Mode) -> &'static str {
-    if mode == Mode::Compact { "2, 0, 0, 0, 0" } else { "2, 0, 1, 0, 0" }
 }
 
 /// The frame geometry of a decorated window: the client's geometry widened by `_NET_FRAME_EXTENTS`
@@ -196,6 +190,8 @@ pub fn parse_xwininfo(out: &str) -> Option<Geom> {
 
 /// Ask for the system title bar and borders in the app profile (Chromium's `browser.custom_chrome_frame`
 /// false), written while the browser for this profile is not running. Returns true when the file was changed.
+/// With `true` the browser draws a title bar of its own in an app window; with `false` it draws none, and the
+/// daemon's Motif hint (`frameless.rs`) then tells the window manager to draw none either (shell.md section 10.9).
 pub fn prefer_system_frame(profile: &Path) -> std::io::Result<bool> {
     let dir = profile.join("Default");
     std::fs::create_dir_all(&dir)?;

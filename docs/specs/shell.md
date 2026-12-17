@@ -332,6 +332,10 @@ window's browser is ended after `footprint.windowCloseAfterSecs` (default 0) and
 
 ### 10.2 The main window (full mode): the system frame
 
+**Replaced on 2026-12-06 by section 10.9**: the main window has no system frame any more. It is frameless like the widget, and the page draws its own bar
+(drag, maximize, close) and resize edges. What follows is kept as the record of M1. The sidebar's controls (the table below) and the stored size and place
+still hold. The rows "Maximize, double click to maximize, drag, corner grip, resize edges" and "no daemon-driven move or resize" do not.
+
 - **KWin draws the frame** and does every move, resize, snap, tile and maximize itself. The daemon's KWin script sets
   `w.noBorder = false` in full mode (`true` in compact); on other window managers the Motif hint asks for decorations
   in full mode and for none in compact. The app profile's preference `browser.custom_chrome_frame` is set to `false`
@@ -463,7 +467,7 @@ the page paints white first and the layout and the window change in two unsynchr
 - The watch script also sets `w.opacity = 0` (when `hold`), so the window is mapped invisible. The page posts `POST /api/ui/ready` after its
   first real paint (after the ticket and the layout; two animation frames) and again after every `layout` command; the daemon then runs
   a one-line script that sets `opacity = 1` on KAgent's window. A 3 s timeout, counted from the moment the window is seen, shows it anyway.
-- A mode switch (page button, tray, hotkey) is: opacity 0, the window change, the `layout` command to the page, the page's `ready`, opacity 1.
+- (Replaced by section 10.9: a switch no longer hides the window.) A mode switch (page button, tray, hotkey) is: opacity 0, the window change, the `layout` command to the page, the page's `ready`, opacity 1.
   The page does not switch its own layout when it is the daemon's window: it asks the daemon and takes the `layout` command (so layout and window
   change together). Hidden is not held. Without KDE nothing is held and nothing waits.
 - The state machine is pure (`appwin/ready.rs`, `Gate`): idle; held, with a deadline that starts when the window is seen; the page's ready releases
@@ -479,6 +483,85 @@ scripts have used it since M1 and it works on the owner's KWin; the new script u
 has for a Brave app window (`pop-up` is from the plan's reading of the window's `WM_WINDOW_ROLE`, not verified here), that `windowRole` is set when
 `windowAdded` fires (an X11 role is set before the map), and that `opacity = 0` also hides the window from input and from the taskbar thumbnail.
 None of this was run on a real KWin.
+
+### 10.9 No system frame in any mode, maximize from the page, a switch without a flash (W3, 2026-12-06)
+
+Owner's words, about the window of commit `a3b662f`: "when i click on it native top bar on top of window appears, also when expanding it flickers, no
+smooth transition from widget to full window, and i cant maximize screen but resize is smooth, but after resize top bar apears again". He decided the look:
+the main window frameless too, like ZCode (no system title bar in any mode, the page draws its own bar). The Tauri host comes later; this is the Brave window.
+
+**Causes (measured on a test window of a throwaway daemon, class `kagent-app-test-<pid>`, KDE Plasma 6 on X11):**
+- **The title bar comes back (symptoms 1 and 4).** KWin on X11 checks the border again whenever a shaped window loses its shape: a window with no
+  shape and a Motif hint that asks for decorations gets KWin's border, whatever a script set with `noBorder` before. Brave asks for decorations (the
+  profile's `custom_chrome_frame = false`, Motif `2, 0, 1, 0, 0`, never changed during the test), and Brave clears the window's X shape by itself on its own
+  state changes (focus, move, resize). The widget's rounded corners are an X shape (`rounded.rs`). So every click that changes the focus, every drag and every
+  resize can remove the shape, and KWin puts the border back. The corner guard then puts the shape back and KWin takes the border away again. Measured: after
+  a minimize and a re-activate of the test widget, `_NET_FRAME_EXTENTS` went `0,0,0,0` -> `0,0,28,0` and back about ten times, and stayed at `0,0,28,0`
+  after the second re-activate. The one-shot scripts ran once and were unloaded, so nothing undid it.
+- **The main window had the frame by design** (section 10.2). The guard also clears the shape in full mode, which by itself brings the border back.
+- **Maximize (symptom 3).** The window manager can maximize the window: an EWMH maximize request to the test window gave `_NET_WM_STATE_MAXIMIZED_VERT,
+  _HORZ` and 2560x1368, `_NET_WM_ALLOWED_ACTIONS` has both maximize actions and `WM_NORMAL_HINTS` has no maximum size. What was missing is a maximize in the
+  page: the page had no maximize control and no double click (section 10.2 left them to the title bar, which was not reliably there).
+- **The flicker on expand (symptom 2).** A switch made the window invisible (a one-shot script, its 0.3 s wait), changed it (a second script and wait),
+  sent the layout, waited for the page's `ready` and made it visible (a third script): about a second with no window, then the window was back at another
+  size. In full mode the border was also added during the switch, and the page's layout changed by 28 px.
+
+**The fix.**
+- **The window says it wants no decorations, in every mode.** When the daemon has put its window into a mode (a launch, a switch, a daemon restart that
+  adopts the window) it writes the window's `_MOTIF_WM_HINTS` to `2, 0, 0, 0, 0` (flags: decorations; decorations: none) with one X request in its own
+  process (`appwin/frameless.rs`; no program is started). KWin reads this hint every time it checks the border, so a lost shape no longer brings the border
+  back. On other window managers this is the hint they honour (it replaces the old "decorations in full mode" hint). The profile keeps
+  `custom_chrome_frame = false`: with `true` Brave draws a title bar of its own in an app window.
+- **A script keeps the border off for the life of the window (KDE).** The KWin script that waits for the window (section 10.8) is no longer unloaded
+  when the window appears. For each KAgent window (class and role `pop-up`, as before) it connects the window's `activeChanged`, `frameGeometryChanged`,
+  `clientGeometryChanged` and `maximizedChanged` signals and sets `noBorder = true` whenever it finds it false. It does not connect `decorationChanged`:
+  setting the border while KWin is still making the decoration would call KWin's decoration code from inside itself. Adding a border always changes the frame
+  or the client geometry, and that signal comes after KWin is done. The daemon keeps the script's handle and unloads it when the window's browser is
+  closed. A daemon restart that adopts an open window loads one again. A daemon that dies leaves its script in KWin until the session ends. The script only
+  keeps windows of that class frameless, and the next launch adds a script of its own, which does the same.
+- **The mode's properties.** Full mode: `noBorder = true`, `keepAbove`, `onAllDesktops`, `skipTaskbar` and `skipPager` false. Compact as before. The
+  script text is still made only of fixed text, the class as a JSON string, and the daemon's numbers and enum values.
+
+**The main window's bar (the page).**
+- The `.winbar` strip at the top of the view (main window, `?app` only) is the drag area: pointer down on it (not on a button) posts `/api/ui/frame
+  {drag: "move"}`, the same in-process drag as the widget's (section 10.3). A double click on it posts `/api/ui/window {maximize: "toggle"}`. It holds two
+  buttons, **Maximize** (`aria-label` "Maximize", title "Maximize the window"; when maximized "Restore", "Restore the window") and **Close window** (as before).
+- The main layout has the eight invisible resize edges (`ResizeEdges`, the widget's) while it is not maximized. They post `/api/ui/frame {drag:
+  "resize:<edge>"}`.
+- `/api/ui/frame` now moves and resizes the window in compact AND full mode. It answers `{ok: false, error: "the window is maximized; restore it first"}` for
+  a move or resize of a maximized main window, and `{ok: false, error: "the window is hidden"}` in hidden mode. The main window's smallest size in a resize is
+  560x400 (the widget's stays 240x280). At the end of a drag of the main window no shape is put: the main window has none.
+- **Maximize:** `POST /api/ui/window {maximize: true | false | "toggle"}` (bearer, like every `/api` route; `mode` and `maximize` are not sent together).
+  Only in full mode, otherwise `{ok: false, error: "only the main window is maximized"}`. "toggle" reads the window manager's `_NET_WM_STATE` now (the
+  daemon's flag when that cannot be read). On KDE a one-shot KWin script calls `w.setMaximize(on, on)` on KAgent's window. Elsewhere it runs `wmctrl -b
+  add|remove,maximized_vert,maximized_horz`. The answer is `{ok: true, maximized: <bool>}` and the page shows Maximize or Restore from it. "toggle" reads
+  the real state, so a maximize from the keyboard or the desktop does not make the next one go the wrong way (the page's label may lag until its next call).
+- The sidebar keeps Shrink to widget and Hide to tray (`.sb-win`).
+
+**A switch without a flash.**
+- A switch of a running window no longer makes it invisible. The daemon runs ONE KWin script that sets the mode's properties and the frame geometry in one
+  assignment, and goes on as soon as KWin has run it. The script is unloaded 300 ms later in the background, and the daemon does not wait for that. Then it
+  sends the `layout` command, or answers the page's call, which takes the layout when the call is answered (section 10.8).
+- Why it cannot flash: the window is never unmapped or made transparent during a switch. The border is the same (none) before and after, so no 28 px bar
+  appears and the page's size changes once. The geometry changes in one configure request, not a placement and then a resize. The color under the page is
+  the same in both layouts (`web/index.html`). What can remain is one or two frames of the old layout at the new size.
+- A launch is still held invisible until the page's first paint (section 10.8): that is a new window, not a switch.
+
+**Not taken, and why.**
+- A KWin window rule (`~/.config/kwinrulesrc`, "no titlebar and frame: force") would also keep the border off. It is the owner's configuration and was not
+  written. The owner can add one: the Motif hint and the script make it unnecessary.
+- `custom_chrome_frame = true`: Brave then draws its own title bar in an app window.
+
+**KWin API facts** (develop.kde.org/docs/plasma/kwin/api, read 2026-12-06): `Window` signals `activeChanged`, `frameGeometryChanged`,
+`clientGeometryChanged`, `maximizedChanged`, `decorationChanged`; `noBorder` read-write; `setMaximize(vertically, horizontally)`. There is no
+`noBorderChanged` signal, and `QTimer` is not on the page (the script does not use it). How KWin re-checks the border after a lost shape is KWin's X11 code,
+not the page: it is the measured behaviour above.
+
+**Tests.** The script text per mode (full: `noBorder = true`; the keeper's four signals; not `decorationChanged`); the script stays loaded after the window
+appears and is unloaded on close (a fake KWin); the Motif hint is "no decorations" in every mode; the frame refusal per mode and maximized state; the
+maximize body, the toggle and the refusal outside full mode; the maximize script; a switch does not hold the window. Web: the main layout's bar, its
+drag, double click, Maximize/Restore and Close, the resize edges in the main layout and not while maximized. On the desktop: one check on a test window of
+a throwaway daemon (scenarios S-window).
 
 ### 10.5 The look
 

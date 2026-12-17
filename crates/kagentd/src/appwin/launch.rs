@@ -1,5 +1,5 @@
-//! Starting the window's browser (shell.md section 10.8): on KDE a script that waits for the window is loaded first, so the
-//! window is put into its mode the moment it appears.
+//! Starting the window's browser (shell.md sections 10.8, 10.9): on KDE a script that waits for the window is loaded first, so the
+//! window is put into its mode the moment it appears; it stays loaded and keeps the window's border off.
 
 use kagent_core::platform::{desktop, Desktop};
 
@@ -47,7 +47,10 @@ impl AppWindows {
         let started = if desktop() == Desktop::Kde {
             let saved = self.saved();
             let script = watch::kwin_watch_script(mode, launch_place(mode, saved.compact, saved.full), hold);
-            watch::watched_spawn(std::sync::Arc::new(Live), script, spawn, watch::POLL, watch::LIMIT).await
+            // The script stays loaded for the life of the window: it keeps the border off (shell.md section 10.9).
+            let (started, kept) = watch::watched_spawn(std::sync::Arc::new(Live), script, spawn).await;
+            self.keep_script(kept);
+            started
         } else {
             spawn.await
         };

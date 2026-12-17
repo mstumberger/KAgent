@@ -18,9 +18,19 @@ impl AppWindows {
     }
 
     pub(super) async fn apply(&self, mode: Mode, place: Place) {
+        // The widget is never maximized (its script restores the window first: `layout.rs`).
+        if mode == Mode::Compact {
+            self.set_maximized(false);
+        }
+        // A test never changes the desktop it runs on.
+        if cfg!(test) {
+            return;
+        }
         let c = ctx();
         if desktop() == Desktop::Kde {
-            let _ = kagent_core::tools::apps::run_kwin_script(&c, &kwin_mode_script(mode, place)).await;
+            // One script for the mode's properties and the geometry; the daemon goes on as soon as KWin ran it (shell.md section 10.9).
+            let _ = super::watch::run_now(std::sync::Arc::new(super::watch::Live), kwin_mode_script(mode, place)).await;
+            self.say_frameless(mode).await;
             return;
         }
         let (sw, sh) = self.screen_size().await;
@@ -31,9 +41,9 @@ impl AppWindows {
             _ => None,
         };
         let Some(id) = self.window_id().await else { return };
-        // Other window managers: the Motif hint is the common way to ask for decorations or none.
+        // Other window managers: the Motif hint is the common way to ask for no decorations.
         if mode != Mode::Hidden {
-            let _ = exec(&c, &["xprop", "-id", &id, "-f", "_MOTIF_WM_HINTS", "32c", "-set", "_MOTIF_WM_HINTS", motif_hint(mode)]).run().await;
+            super::frameless::no_decorations(&id);
         }
         match mode {
             Mode::Hidden => {
@@ -47,6 +57,16 @@ impl AppWindows {
                 }
                 let _ = exec(&c, &["wmctrl", "-i", "-a", &id]).run().await;
             }
+        }
+    }
+
+    /// The window asks for no decorations (shell.md section 10.9): KWin reads the hint each time it checks the border.
+    pub(super) async fn say_frameless(&self, mode: Mode) {
+        if mode == Mode::Hidden || cfg!(test) {
+            return;
+        }
+        if let Some(id) = self.window_id().await {
+            super::frameless::no_decorations(&id);
         }
     }
 }
