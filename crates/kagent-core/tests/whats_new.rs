@@ -58,7 +58,8 @@ fn the_short_line_of_the_skill_is_in_the_index_within_the_budget_and_no_skill_is
 #[tokio::test]
 async fn what_is_new_in_english_and_in_slovenian_is_answered_from_the_loaded_file_and_no_web_tool_runs() {
     let library = library();
-    let counter = Arc::new(SkillCounter::load(tempfile::tempdir().unwrap().path().join("usage.json")));
+    let usage = tempfile::tempdir().unwrap();
+    let counter = Arc::new(SkillCounter::load(usage.path().join("usage.json")));
     let web_calls = Arc::new(AtomicUsize::new(0));
     let file = list_text();
     let body = file.trim().to_string();
