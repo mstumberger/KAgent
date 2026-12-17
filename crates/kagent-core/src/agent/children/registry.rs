@@ -32,7 +32,7 @@ impl Restriction {
     pub(crate) fn allows(&self, tool: &str) -> bool {
         !(self.child && ORCHESTRATION.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
-            && self.groups.as_ref().is_none_or(|groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
+            && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
     }
 }
 
@@ -163,6 +163,9 @@ impl Children {
         }
         if r.child && ORCHESTRATION.contains(&tool) {
             return Some("a subagent cannot start or manage subagents: do the work with your own tools and end with a complete answer".into());
+        }
+        if r.groups.is_none() && crate::tools::is_mcp(tool) {
+            return Some(format!("tool '{tool}' belongs to an MCP server: a subagent has it only when its tool groups name the server's group"));
         }
         if let Some(groups) = r.groups.as_ref() {
             if !groups.iter().any(|g| g == crate::tools::group_of(tool)) {
@@ -439,5 +442,18 @@ impl Children {
         child.view.tail.drain(..extra);
         child.last_emit = Some(Instant::now());
         Some((child.parent.clone(), child.view.clone()))
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::Restriction;
+
+    #[test]
+    fn a_subagent_has_the_tools_of_an_mcp_server_only_when_its_groups_name_the_server() {
+        let free = Restriction { groups: None, read_only: false, child: true, worker: false };
+        assert!(free.allows("system_info") && !free.allows("mcp__files__read"), "no group list: every enabled built-in group, no server");
+        let named = Restriction { groups: Some(vec!["mcp__files".into()]), ..free };
+        assert!(named.allows("mcp__files__read") && !named.allows("mcp__other__read") && !named.allows("system_info"));
     }
 }

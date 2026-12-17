@@ -3665,6 +3665,43 @@ Seven commits on `v0.0.3`. Decisions:
   at once (no compaction first, the same 403 would come back), with its own notice sentence.
 - **Not verified**: a real provider's answer for each code (the fixtures are from documentation, not recorded), a real OpenCode 403 after a 200.
 
+### Session 2026-11-29 (v0.0.3: the MCP client, and import from other agents; `specs/mcp-client.md`, `specs/import.md`)
+
+Stage C1 of `plans/mcp-client.md` and stages M1 and M2 of `plans/importer.md` (local). Nine commits on `v0.0.3`. Decisions:
+
+- **A second source of tools**: the registry cannot change after the agent is made, so `ToolRegistry` got an optional `ToolSource` (`get`, `tools`,
+  `enabled`, `stop_all`), asked after the registry's own tools (a server cannot shadow a built-in). `Agent::tool_enabled` asks it for any name that
+  starts with `mcp__`, so a hidden tool is refused at execution; the kill switch (`stop_all`) reaches it. `group_of` returns `mcp__<server>` for those names (a
+  group name is kept once per server, as a `&'static str` like the others).
+- **The gate**: a new `CallAssessment.remote_asks`, checked by the engine right after a `deny` override and before the read-only shortcut: a tool of another
+  maker asks from voice, Telegram and an outside agent even when the owner marked it read-only. In the chat a tool is mutating (`ask_first`) until the owner marks
+  it read-only on the page; the server's own hints are shown and never read.
+- **A tool that was never switched on is off** (the plan said "ask every time"; nothing of an unseen server reaches the model before the owner has read it).
+  Switching on stores a hash of the name, the description and the schema; a different hash at a later listing switches the tool off, saves, and sends a notice.
+- **No server in `settings.json`**: the servers are in `<config>/mcp.json`, the values of their variables in `mcp.secret`; `settings.mcp.enabled` is the one
+  settings key (the master switch), and `mcp` is PROTECTED. Both files are protected files, and `mcp.secret` is a credential file (`hooks/protect.rs`).
+- **The process is a coder's process** (`coders/env.rs` allow list, `coders/runner.rs` spawn and kill, a scope under systemd), never the daemon's environment beyond
+  the allow list. The reason of a failure is the exit code and the last line of stderr: when the output ends, the reader waits a second so that the process that
+  ended can say it first. A call that gets no answer in time cuts the server off (a server that hangs once is not trusted with the next call).
+- **Subagents**: a subagent without a group list has no MCP tool (`Restriction::allows`); one that names `mcp__<server>` has it.
+- **Import is history**: stored messages are plain text; a tool call and its result are text inside an assistant message, so nothing in a conversation can be
+  re-run. For the model, the first `imported.messages` stored messages are replaced by ONE user message, a quote (`session/imported.rs`), in `history_of` where a
+  compaction summary would stand; never the system prompt. After a compaction the summary replaces it.
+- **Keyed by a hash of the source id**: `imp-<source>-<24 hex>`; a stamp (Claude: size and mtime; ZCode: update time and message count) decides "unchanged" without
+  reading; a hash of the stored text decides "updated" after a read. An update rewrites the imported part and keeps what the owner added after it.
+- **Redaction**: there was no redactor of secrets in text, only the daemon's token one, so `import/redact.rs` (provider keys, bearer tokens, private key blocks,
+  JWTs, `NAME=value` with KEY, TOKEN, SECRET, PASSWORD in the name and a value that looks like one) runs first and the token redactor after it.
+- **The sources**: Claude Code's folder name is the path with `/` and `.` as `-` (a guess when shown; the true folder is the `cwd` of the records), a file
+  `agent-*.jsonl` or a sidechain record is a subagent. ZCode's database is opened `mode=ro` with a busy timeout, never copied or immutable (it is over 1 GB and in
+  use). A reader never stops on bad data: a line is skipped and counted.
+- **The command** is `kagentd import ...` (the one program; there is no separate `kagent` binary). `KAGENT_IMPORT_HOME` points the sources elsewhere for the tests.
+- **Commits**: a ninth, "Import: the memory test runs in a process of its own", because the memory test of the sixth measured the peak of a process shared with
+  other tests and failed in the full run.
+- **Not built**: remote MCP servers, direct calls from modules (C2, C3); Copilot readers, commands as skills, the MCP step of the guide (M3, M4); the plan's steps 2 to
+  5 of the guide (skills, MCP, commands, AGENTS.md).
+- **Not verified**: no real MCP server was started and no real session was imported (the fixtures are hand-written in the shape of the sources); the first import is
+  the test. A real ZCode database over 1 GB was only asked for its schema.
+
 ## F. Progress
 
 - [x] S0 compile drafts

@@ -533,3 +533,19 @@ Spec: `workflows.md`.
   default 2, how many runs are `planning`, `awaiting_approval` or `working` at once. A value outside the range makes the file invalid;
   an unknown key is refused with the suggestion.
 - Session meta: the session of a run has `origin: "run"` (the workers are its children).
+
+## 18. MCP servers, imported conversations (v0.0.3)
+
+Specs: `mcp-client.md`, `import.md`.
+
+- `<config>/mcp.json` (0600, atomic): `{servers: [{name, command, args, env (names), cwd, enabled, tools: {<tool>: {enabled, readOnly,
+  accepted (hash), acceptedDescription}}}]}`; unknown keys fail. `<config>/mcp.secret` (0600): `{<server>: {<NAME>: value}}`, a
+  credential file (`token-guard.md`). `<data>/mcp-logs/<server>.log`: stderr of a server, 256 KiB at most. Both config files are
+  protected files for the file tools and the shell (`hooks/protect.rs`).
+- `settings.mcp.enabled` (default true, PROTECTED for the `settings` tool): the master switch.
+- Session meta `imported` (`config.md` section 12 lists the others): `{source: "claude"|"zcode", sourceId, label, stamp, hash,
+  importedAt, messages}`. The id of an imported session is `imp-<source>-<24 hex of sha256(sourceId)>`. Stored messages are plain user
+  and assistant text (a tool call and its result are text inside an assistant message); the first `messages` of them are the
+  import, later ones are the owner's. A new `<id>.jsonl.import` file exists only while an import writes.
+- `KAGENT_IMPORT_HOME` replaces the home folder where the sources are looked for (tests and headless suites only).
+

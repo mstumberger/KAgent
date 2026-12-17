@@ -11,6 +11,9 @@ use crate::protocol::{Message, Role};
 use crate::util::truncate_str;
 
 pub mod images;
+pub mod imported;
+
+pub use imported::ImportedFrom;
 
 /// A message of a digest is cut to this many characters (compaction.md section 5).
 const DIGEST_MESSAGE_CHARS: usize = 600;
@@ -92,6 +95,38 @@ pub struct SessionMeta {
     /// The session of a coder run (coders.md section 2, config.md section 11); every other session has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coder: Option<crate::agent::children::CoderMeta>,
+    /// The conversation was imported from another tool (import.md section 3); every other session has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<ImportedFrom>,
+}
+
+impl SessionMeta {
+    /// A new top-level conversation made now.
+    pub fn new(id: String, title: &str, origin: SessionOrigin, parent: Option<String>, now: DateTime<Utc>) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            created_at: now,
+            updated_at: now,
+            message_count: 0,
+            origin,
+            parent,
+            summary: None,
+            summary_upto: None,
+            todo: Vec::new(),
+            planning: false,
+            approved_plan: None,
+            coder: None,
+            imported: None,
+            model: None,
+            reasoning_level: None,
+            project: None,
+            pinned: false,
+            images_notice_shown: false,
+            archived: false,
+            renamed: false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -104,6 +139,11 @@ impl SessionStore {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
         Ok(Self { dir })
+    }
+
+    /// The session's message file and meta file (the importer writes them in one step of its own).
+    pub fn files(&self, id: &str) -> (PathBuf, PathBuf) {
+        (self.log_path(id), self.meta_path(id))
     }
 
     fn log_path(&self, id: &str) -> PathBuf {
@@ -119,29 +159,7 @@ impl SessionStore {
     }
 
     pub async fn create_with(&self, title: &str, origin: SessionOrigin, parent: Option<String>) -> anyhow::Result<SessionMeta> {
-        let now = Utc::now();
-        let meta = SessionMeta {
-            id: uuid::Uuid::new_v4().to_string(),
-            title: title.into(),
-            created_at: now,
-            updated_at: now,
-            message_count: 0,
-            origin,
-            parent,
-            summary: None,
-            summary_upto: None,
-            todo: Vec::new(),
-            planning: false,
-            approved_plan: None,
-            coder: None,
-            model: None,
-            reasoning_level: None,
-            project: None,
-            pinned: false,
-            images_notice_shown: false,
-            archived: false,
-            renamed: false,
-        };
+        let meta = SessionMeta::new(uuid::Uuid::new_v4().to_string(), title, origin, parent, Utc::now());
         self.save_meta(&meta).await?;
         tokio::fs::write(self.log_path(&meta.id), b"").await?;
         Ok(meta)

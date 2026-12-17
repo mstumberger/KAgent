@@ -306,3 +306,22 @@ Spec: `shell.md`. What this document says about the screen changes in three plac
   the `wide` prop for a page with a list and a detail (Models, Skills, Memory). Below 900 px the menu is the `Dropdown` `.settings-jump`.
 - **No native select.** `settings/Select.tsx` takes the `<option>` children of a select and draws a `Dropdown`; the trigger carries `value`
   and the options `data-value`, which is what the headless suites read and click.
+
+## 17. The MCP servers and Import pages (v0.0.3)
+
+Specs: `mcp-client.md` section 7, `import.md` section 6. Both are pages of the group "Agent capabilities" (`/settings/mcp`,
+`/settings/import`; ids in `ui.rs` `SECTIONS`). Suite: `scripts/test-mcp-import-web.py`.
+
+- **MCP servers**: a warning that a server is a program with the owner's rights and that its text is untrusted; the master switch
+  (`mcp.enabled`); Add a server (name, command, arguments one per line, variables as `NAME=value` lines, folder, the warning, a box
+  "I trust this command"; checked in the form before anything is sent); per server a card with its state badge, its command in full,
+  the variables' names, the last error line, Restart, Log, Remove (asks first), and per tool the two switches (Enabled, Read-only),
+  the description, what the server says about itself ("KAgent does not rely on it") and, when it changed, the accepted text beside the
+  new one. A tool never seen is off. The page reads the state again every 3 s.
+- **Import**: four steps in a rail (Found, Choose, Preview, Import). Found counts per source (sessions, date range, size, folders) and
+  reads no session; Choose has a tab per found source, a folder list (all chosen to begin with, Select all, Clear, nothing chosen is
+  allowed and disables Preview), the period (7, 30, 90 days, all) and a switch that makes projects of folders that are not one; Preview
+  is a dry run with the counts and a row per session with its reason; Import is the real run with a progress bar, the result list and
+  "Open the first imported conversation". The chat shows a banner for an imported conversation (source, date, how many messages, that it
+  is history and a new message is a normal turn).
+

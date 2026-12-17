@@ -53,6 +53,9 @@ pub async fn read_trim(path: impl AsRef<Path>) -> Option<String> {
 /// Tool group per tool name (tools.md sections 1-12). Used by settings.toolGroups
 /// to decide which tools are advertised to the model.
 pub fn group_of(name: &str) -> &'static str {
+    if is_mcp(name) {
+        return mcp_group(name);
+    }
     match name {
         "system_info" | "process_list" | "process_signal" | "disk_info" | "network_info" | "what_changed" | "doctor" => "system",
         "kernel_info" | "kernel_module" | "sysctl" => "kernel",
@@ -90,6 +93,33 @@ pub fn group_of(name: &str) -> &'static str {
         // here explicitly instead of silently landing in an enabled group.
         _ => "other",
     }
+}
+
+/// The prefix of the tools of MCP servers: `mcp__<server>__<tool>` (mcp-client.md section 4).
+pub const MCP_PREFIX: &str = "mcp__";
+
+/// Whether the name is a tool of an MCP server.
+pub fn is_mcp(name: &str) -> bool {
+    name.starts_with(MCP_PREFIX)
+}
+
+/// The group of an MCP tool: `mcp__<server>`, one per server. The names are made once for each server and kept (a daemon has a
+/// handful of servers), so the group can be a `&'static str` like every other.
+fn mcp_group(name: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static GROUPS: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let group = match name[MCP_PREFIX.len()..].find("__") {
+        Some(i) => &name[..MCP_PREFIX.len() + i],
+        None => name,
+    };
+    let mut known = GROUPS.get_or_init(Default::default).lock().unwrap();
+    if let Some(have) = known.get(group) {
+        return have;
+    }
+    let leaked: &'static str = Box::leak(group.to_string().into_boxed_str());
+    known.insert(leaked);
+    leaked
 }
 
 /// All builtin tools. Grows with each stage.
@@ -149,6 +179,14 @@ pub fn builtin_registry() -> crate::tool::ToolRegistry {
 
 #[cfg(test)]
 mod group_tests {
+    #[test]
+    fn an_mcp_tool_is_in_the_group_of_its_server() {
+        assert_eq!(super::group_of("mcp__files__read"), "mcp__files");
+        assert_eq!(super::group_of("mcp__files__write_all"), "mcp__files");
+        assert_eq!(super::group_of("mcp__other__read"), "mcp__other");
+        assert!(super::is_mcp("mcp__a__b") && !super::is_mcp("mcp_a") && !super::is_mcp("system_info"));
+    }
+
     #[test]
     fn every_builtin_tool_has_a_group() {
         for c in super::builtin_registry().contracts() {

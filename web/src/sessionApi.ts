@@ -34,6 +34,8 @@ export interface SessionMeta {
   archived?: boolean;
   /** The owner chose the title: the automatic ones do not replace it. */
   renamed?: boolean;
+  /** The conversation was imported from another tool (import.md section 3): its first `messages` stored messages are the import. */
+  imported?: { source: string; sourceId: string; label: string; messages: number; importedAt: string } | null;
 }
 
 /** One item of a session's todo list (api.md section 6). */
