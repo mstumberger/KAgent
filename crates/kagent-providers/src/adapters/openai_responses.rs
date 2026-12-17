@@ -80,6 +80,9 @@ pub fn build_body(p: &BodyParams) -> Value {
     if let Some(t) = p.options.temperature {
         body["temperature"] = json!(t);
     }
+    if let Some(schema) = p.options.response_schema.as_ref().filter(|_| p.config.supports_json_schema) {
+        body["text"] = json!({"format": {"type": "json_schema", "name": "answer", "schema": schema}});
+    }
     if let Some(patch) = reasoning_patch(p.config, crate::config::ApiType::OpenaiResponses, p.options) {
         deep_merge(&mut body, &patch);
     }

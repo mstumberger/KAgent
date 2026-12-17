@@ -142,7 +142,7 @@ impl Agent {
         // the engine's flag for its own session id, without the prompt block of plan mode.
         self.state(&id).await?;
         self.permissions.set_planning(&id, parent.planning);
-        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER };
+        let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER, answer_schema: None };
         self.children.restrict(&id, restriction);
         let view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
         let job = Job {
@@ -176,6 +176,11 @@ impl Agent {
             self.child_event(&owner, &view);
         }
         self.children.get(id).map(|(_, view, _, _)| view).ok_or_else(|| anyhow::anyhow!("the worker is gone"))
+    }
+
+    /// Hold the next answers of child `id` to a JSON schema, with no tools (the planner's repair pass); `None` frees it.
+    pub fn constrain_child(&self, id: &str, schema: Option<serde_json::Value>) -> bool {
+        self.children.set_answer_schema(id, schema)
     }
 
     /// Send an event to the windows (the engine of workflows uses it).

@@ -69,7 +69,11 @@ impl Engine {
             Ok(p) => p,
             Err(problems) => {
                 let retry = prompts::plan_retry(&problems);
-                let again = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)) }, 0, cancel).await?;
+                // The repair pass is one request held to the plan's schema (no tools) where the provider can, and quotes the parser's error.
+                self.agent.constrain_child(&out.session, Some(super::plan::schema()));
+                let again = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)) }, 0, cancel).await;
+                self.agent.constrain_child(&out.session, None);
+                let again = again?;
                 super::plan::parse(&again.text).map_err(|p| Stop::Failed(format!("the planner did not return a valid plan: {}", p.lines().next().unwrap_or_default())))?
             }
         };

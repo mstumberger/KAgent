@@ -187,8 +187,34 @@ async fn a_malformed_plan_is_sent_back_once_to_the_same_planner() {
     assert_eq!(run.tasks.len(), 1);
     let seen = w.model.of(PLAN);
     assert_eq!(seen.len(), 2);
-    assert!(seen[1].users.last().unwrap().contains("no fenced ```json block") && seen[1].users.last().unwrap().contains("Return the plan as the JSON block described"), "{:?}", seen[1].users);
+    assert!(seen[1].users.last().unwrap().contains("no JSON object") && seen[1].users.last().unwrap().contains("Fix every problem above"), "{:?}", seen[1].users);
     assert_eq!(w.workers(&run.id).len(), 1, "the same planner session");
+    // The first request is free and has tools; the repair pass is held to the plan's schema and declares none.
+    assert!(seen[0].schema.is_none() && !seen[0].tools.is_empty(), "{:?}", seen[0]);
+    assert_eq!(seen[1].schema, Some(kagent_core::workflow::plan::schema()));
+    assert!(seen[1].tools.is_empty(), "{:?}", seen[1].tools);
+}
+
+#[tokio::test]
+async fn a_plan_with_a_trailing_sentence_needs_no_repair() {
+    let w = wf().await;
+    let Step::Say(r) = plan(&[("T1", &[], &[])]) else { unreachable!() };
+    w.model.script(PLAN, vec![say(&format!("{}\nHope this helps!", r.text))]);
+    let run = w.start("plan-only", GOAL).await;
+    let run = w.until_state(&run.id, RunState::AwaitingApproval).await;
+    assert_eq!((run.tasks.len(), w.model.of(PLAN).len()), (1, 1), "one request, no repair");
+}
+
+#[tokio::test]
+async fn a_later_turn_of_the_planner_is_free_again_after_the_repair() {
+    let w = wf().await;
+    w.model.script(PLAN, vec![say("no plan"), plan(&[("T1", &[], &[])]), plan(&[("T2", &[], &[])])]);
+    let run = w.start("plan-only", GOAL).await;
+    let run = w.until_state(&run.id, RunState::AwaitingApproval).await;
+    w.engine.reject_plan(&run.id, "make it T2").unwrap();
+    until(10, "the second plan", || w.model.of(PLAN).len() == 3).await;
+    let seen = w.model.of(PLAN);
+    assert!(seen[2].schema.is_none() && !seen[2].tools.is_empty(), "free again: {:?}", seen[2]);
 }
 
 #[tokio::test]

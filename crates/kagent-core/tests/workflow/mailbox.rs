@@ -153,3 +153,42 @@ async fn a_worker_reports_progress_and_only_a_worker_may() {
     assert!(w.engine.ask("no-such-session", "q", vec![], true, &CancellationToken::new()).await.is_err());
     assert!(w.engine.ask(&session, " ", vec![], true, &CancellationToken::new()).await.is_err());
 }
+
+#[tokio::test]
+async fn a_worker_cannot_flood_the_owner_with_the_same_or_with_parallel_questions() {
+    let w = wf().await;
+    let (id, session) = working(&w, None, vec![Step::Hold]).await;
+    let (engine, s) = (w.engine.clone(), session.clone());
+    let first = tokio::spawn(async move { engine.ask(&s, "Which database?", vec![], true, &CancellationToken::new()).await });
+    until(10, "the question on the run", || !w.run(&id).questions.is_empty()).await;
+    let cancel = CancellationToken::new();
+    let same = w.engine.ask(&session, " which DATABASE? ", vec![], true, &cancel).await.unwrap_err();
+    assert!(same.contains("asked this already") && same.contains("still open"), "{same}");
+    let other = w.engine.ask(&session, "And the port?", vec![], true, &cancel).await.unwrap_err();
+    assert!(other.contains("one question at a time"), "{other}");
+    assert_eq!(w.run(&id).questions.len(), 1, "refused questions are not recorded");
+    let q = w.run(&id).questions[0].id.clone();
+    w.engine.answer_question(&id, &q, "sqlite", Answerer::Owner).unwrap();
+    assert_eq!(first.await.unwrap().unwrap(), "[from the owner] sqlite");
+    let again = w.engine.ask(&session, "Which database?", vec![], true, &cancel).await.unwrap_err();
+    assert!(again.contains("answer was: sqlite"), "{again}");
+}
+
+#[tokio::test]
+async fn a_planner_may_ask_three_questions_and_then_must_plan() {
+    let w = wf().await;
+    w.model.script("Plan: build the thing", vec![Step::Hold]);
+    let id = w.start("plan-only", "build the thing").await.id;
+    until(10, "the planner runs", || w.running_workers(&id) == 1).await;
+    let session = w.run(&id).planner_session.clone().unwrap();
+    let cancel = CancellationToken::new();
+    for n in 0..3 {
+        let (engine, s, text) = (w.engine.clone(), session.clone(), format!("question {n}?"));
+        let asked = tokio::spawn(async move { engine.ask(&s, &text, vec![], false, &CancellationToken::new()).await });
+        assert!(asked.await.unwrap().is_ok());
+        let q = w.run(&id).questions[n].id.clone();
+        w.engine.answer_question(&id, &q, "decide", Answerer::Owner).unwrap();
+    }
+    let fourth = w.engine.ask(&session, "question 4?", vec![], false, &cancel).await.unwrap_err();
+    assert!(fourth.contains("asked 3 questions already") && fourth.contains("write the plan"), "{fourth}");
+}

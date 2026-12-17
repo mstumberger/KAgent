@@ -7,7 +7,7 @@ use crate::agent::children::cut;
 /// What no worker of a run may do, whatever its role: it is the owner's repository.
 const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the changes in the working tree";
 
-const PLAN_FORMAT: &str = "```json\n{\"summary\": \"one paragraph\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"short title\", \"description\": \"what to do\", \"done_when\": [\"a checkable line\"], \"depends_on\": [], \"files\": [\"path/you/expect/to/change\"]}\n]}\n```";
+const PLAN_FORMAT: &str = "```json\n{\"summary\": \"Add a /health route and a test for it.\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"Add the route\", \"description\": \"Add GET /health to src/server.py; it answers {\\\"ok\\\": true}.\", \"done_when\": [\"GET /health answers 200 with {\\\"ok\\\": true}\"], \"depends_on\": [], \"files\": [\"src/server.py\"]},\n  {\"id\": \"T2\", \"title\": \"Test the route\", \"description\": \"Add a test of the route in tests/test_server.py.\", \"done_when\": [\"the new test passes\"], \"depends_on\": [\"T1\"], \"files\": [\"tests/test_server.py\"]}\n]}\n```\nAn example of the form only: your tasks come from the job below.";
 const VERDICT_FORMAT: &str = "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```\nor, when something must change:\n```json\n{\"verdict\": \"changes\", \"findings\": [{\"severity\": \"must\", \"file\": \"path\", \"line\": 12, \"what\": \"what is wrong\", \"why\": \"why it matters\"}]}\n```\n`changes` needs at least one `must` finding; `pass` has none. Use `should` for what is only worth saying.";
 
 pub fn planner(goal: &str, project: &str, feedback: Option<&str>) -> String {
@@ -19,15 +19,18 @@ pub fn planner(goal: &str, project: &str, feedback: Option<&str>) -> String {
         .known(&known)
         .done_when(&[
             "your last message holds the plan as ONE fenced json block in the form below".to_string(),
-            "it has 1 to 30 tasks; each has an id (letters, digits, `.`, `_`, `-`; unique), a title, a description, 1 to 8 `done_when` lines that can be checked, the ids it `depends_on` and the `files` you expect it to change".to_string(),
+            "it has 1 to 30 tasks; each has a unique short id, a title, a description, 1 to 8 `done_when` lines that can be checked, the ids it `depends_on` and the `files` you expect it to change".to_string(),
         ])
-        .constraints(&["you change nothing: read the project, do not edit it".to_string()])
+        .constraints(&[
+            "you change nothing: read the project, do not edit it".to_string(),
+            "decide from what you read and write your assumptions into the descriptions; ask the owner only when the job cannot be planned at all, one question once".to_string(),
+        ])
         .returns(Returns::Format(format!("The plan as ONE fenced json block:\n{PLAN_FORMAT}")))
         .render()
 }
 
 pub fn plan_retry(problems: &str) -> String {
-    format!("Your plan could not be used:\n{problems}\n\nReturn the plan as the JSON block described: one fenced json block with `summary` and `tasks`, in the form:\n{PLAN_FORMAT}")
+    format!("Your plan could not be used:\n{problems}\n\nAnswer now with the plan only, as one JSON object with `summary` and `tasks` and no tools. Fix every problem above, in the form:\n{PLAN_FORMAT}")
 }
 
 pub fn rejected(reason: &str) -> String {

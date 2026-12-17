@@ -49,7 +49,7 @@ first three are done first.
   board) shows projects, runs, tasks and the running and ended workers; a run that
   ends or needs the owner is announced on Telegram, the desktop, by voice and in
   the morning report.
-  Built: W1 to W3 (`docs/specs/workflows.md`): the engine, tools, API, mailbox and the Runs board with KAgent's own subagents; W4: a step may be a coding agent (`kind: coder`, the shipped `implement-review-coder`, its progress on the board's worker card); not built: park and continue, worktrees, the Settings page, schedules, and the Telegram, spoken and morning-report announcements.
+  Built: W1 to W3 (`docs/specs/workflows.md`): the engine, tools, API, mailbox and the Runs board with KAgent's own subagents; W4: a step may be a coding agent (`kind: coder`, the shipped `implement-review-coder`, its progress on the board's worker card); not built: park and continue, worktrees, the Settings page, schedules, and the Telegram, spoken and morning-report announcements. The planner on a small local model: 10 of 10 valid plans (an ask guard, a worked example, a tolerant reader, one constrained repair pass); not built: a request counter per run, `supportsJsonSchema` in the model dialog.
 - [ ] Telegram as a remote: only the owner (sender checked on every message and button,
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
@@ -80,7 +80,7 @@ first three are done first.
   - A4: packaging: release binaries, an install script without sudo, a minimal
     install, then .deb and AUR; an `apiVersion` the skill checks.
   - A5: publish the skill.
-  Built: A1 to A3 (v0.0.3): agent tokens and `/api/agent/*`, the `kagent` command, proposals only the owner approves, `agents.allow`, Settings -> Agents, the MCP server on an agent token, the skill file in `integrations/kagent-for-agents/`; not built: A4, A5, a lock after a flood, a desktop notification with buttons; no real outside agent has used it.
+  Built: A1 to A3 (v0.0.3): agent tokens and `/api/agent/*`, the `kagent` command, proposals only the owner approves, `agents.allow`, Settings -> Agents, the MCP server on an agent token, the skill file in `integrations/kagent-for-agents/`; not built: A4, A5, a lock after a flood, a desktop notification with buttons; no real outside agent has used it. A card an outside agent (or a subagent, a workflow worker, a scheduled task) raised is said once in an open `live` or `auto` voice session and answered by voice by its id (`voice.announceCards`, `voice.md` section 12); not built: the same in a `pipeline` session, a Telegram or morning-report line for a card nobody answered.
 - [ ] Usage and limits of the model in use: a limit is a bar with its percentage and its
   reset time (requests per minute, tokens a day, a plan's window, premium requests).
   Shown in chat (a ring on the model picker, a card with every limit of that
