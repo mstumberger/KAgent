@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "../../../store";
 import { errorMessage, type PendingCheck } from "../api";
+import { Confirm } from "../../../settings/ui";
 import { argvText } from "../Checks";
 import ChangesTab from "../ChangesTab";
 import { compareApi, STATE_WORD, type Comparison } from "./api";
@@ -31,13 +32,14 @@ function Pending({ pending, busy, onApprove }: { pending: PendingCheck[]; busy: 
   );
 }
 
-export default function CompareView({ id }: { id: string }) {
+export default function CompareView({ id, onDeleted }: { id: string; onDeleted?: (id: string) => void }) {
   const s = useStore();
   const [c, setC] = useState<Comparison | null>(null);
   const [reveal, setReveal] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
   const live = useRef({ id, reveal });
   live.current = { id, reveal };
@@ -88,6 +90,7 @@ export default function CompareView({ id }: { id: string }) {
           <span>Show which model</span>
         </label>
         {open && <button type="button" className="danger" disabled={busy} onClick={() => act(() => compareApi.stop(c.id))}>Stop all candidates</button>}
+        {!open && <button type="button" className="danger" disabled={busy} onClick={() => setDeleting(true)}>Delete this comparison</button>}
         {c.halted && <button type="button" className="primary" disabled={busy} onClick={() => act(() => compareApi.resume(c.id))}>Continue</button>}
       </div>
       {c.state === "awaiting_checks" && <Pending pending={c.pendingChecks} busy={busy} onApprove={() => act(() => compareApi.approve(c.id, c.pendingChecks.map((p) => p.hash)))} />}
@@ -118,6 +121,19 @@ export default function CompareView({ id }: { id: string }) {
         )}
       </div>
       {note && <p className="rn-none" role="status" data-cleanup-note>{note}</p>}
+      {deleting && (
+        <Confirm
+          title="Delete this comparison?"
+          body="The record goes: the facts side by side and which worker made which candidate. The candidates' runs, worktrees and branches stay as they are."
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setDeleting(false)}
+          onConfirm={() => {
+            setDeleting(false);
+            act(() => compareApi.remove(c.id).then(() => onDeleted?.(c.id)));
+          }}
+        />
+      )}
       {cur?.run && <ChangesTab key={cur.run} runId={cur.run} task="T1" stamp={`${c.createdAt}${cur.rounds}${cur.taskState}`} />}
     </div>
   );

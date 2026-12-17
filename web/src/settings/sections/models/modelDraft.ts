@@ -13,7 +13,7 @@ export interface DraftError {
 }
 
 /** What a toggle or the list of levels holds: a value that differs from the built-in one. */
-export type Held = "supportsImage" | "supportsToolCall" | "reasoningLevels";
+export type Held = "supportsImage" | "supportsToolCall" | "supportsJsonSchema" | "reasoningLevels";
 
 export interface ModelDraft {
   id: string;
@@ -23,6 +23,7 @@ export interface ModelDraft {
   maxOutputTokens: string;
   supportsImage: boolean;
   supportsToolCall: boolean;
+  supportsJsonSchema: boolean;
   roles: string[];
   /** The model's own API format; empty: the provider's (models.md section 11). */
   apiType: string;
@@ -59,6 +60,7 @@ export const DEFAULTS: ResolvedModelConfig = {
   reasoningLevels: [],
   reasoningPatches: {},
   supportsLive: false,
+  supportsJsonSchema: false,
   liveProtocol: null,
   requestPatch: {},
   roles: ["chat"],
@@ -66,7 +68,8 @@ export const DEFAULTS: ResolvedModelConfig = {
 
 export const baseOf = (inherited: ResolvedModelConfig | null): ResolvedModelConfig => inherited ?? DEFAULTS;
 
-const HELD: Held[] = ["supportsImage", "supportsToolCall", "reasoningLevels"];
+const HELD: Held[] = ["supportsImage", "supportsToolCall", "supportsJsonSchema", "reasoningLevels"];
+const schemaOf = (c: ResolvedModelConfig) => c.supportsJsonSchema ?? false;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const mappingText = (config: ResolvedModelConfig) => (Object.keys(config.reasoningPatches).length ? JSON.stringify(config.reasoningPatches, null, 2) : "");
 
@@ -77,7 +80,7 @@ const priceOf = (draft: ModelDraft): MediaPrice | undefined => (draft.price.amou
 
 /** The empty form of "Add model". */
 export function emptyDraft(id = ""): ModelDraft {
-  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [], price: { unit: "image", amount: "", currency: "USD" } };
+  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, supportsJsonSchema: false, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [], price: { unit: "image", amount: "", currency: "USD" } };
 }
 
 /** The stored values. Smart: the fields hold what the patch holds, the rest shows what is effective. */
@@ -91,6 +94,7 @@ export function draftOf(model: ModelRow): ModelDraft {
     maxOutputTokens: p.maxOutputTokens !== undefined ? String(p.maxOutputTokens) : manual ? String(model.effective.maxOutputTokens) : "",
     supportsImage: model.effective.supportsImage,
     supportsToolCall: model.effective.supportsToolCall,
+    supportsJsonSchema: schemaOf(model.effective),
     roles: model.roles.filter((r) => r !== "image"),
     apiType: model.apiType ?? "",
     levels: [...model.effective.reasoningLevels],
@@ -128,14 +132,15 @@ export function setSmart(draft: ModelDraft, smart: boolean, inherited: ResolvedM
     contextWindow: Number(draft.contextWindow) === base.contextWindow ? "" : draft.contextWindow,
     maxOutputTokens: Number(draft.maxOutputTokens) === base.maxOutputTokens ? "" : draft.maxOutputTokens,
     mapping: parsed !== undefined && same(parsed, base.reasoningPatches) ? "" : draft.mapping,
-    held: HELD.filter((field) => !same(field === "reasoningLevels" ? draft.levels : draft[field], base[field])),
+    held: HELD.filter((field) => !same(field === "reasoningLevels" ? draft.levels : draft[field], field === "supportsJsonSchema" ? schemaOf(base) : base[field])),
   };
 }
 
 /** One of the two toggles: an override while it differs from the built-in value. */
-export function toggleOf(draft: ModelDraft, field: "supportsImage" | "supportsToolCall", inherited: ResolvedModelConfig | null): ModelDraft {
+export function toggleOf(draft: ModelDraft, field: "supportsImage" | "supportsToolCall" | "supportsJsonSchema", inherited: ResolvedModelConfig | null): ModelDraft {
   const value = !draft[field];
-  const held = value === baseOf(inherited)[field] ? draft.held.filter((f) => f !== field) : draft.held.includes(field) ? draft.held : [...draft.held, field];
+  const base = baseOf(inherited);
+  const held = value === (field === "supportsJsonSchema" ? schemaOf(base) : base[field]) ? draft.held.filter((f) => f !== field) : draft.held.includes(field) ? draft.held : [...draft.held, field];
   return { ...draft, [field]: value, held };
 }
 
@@ -213,6 +218,7 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
         ...(maxOutputTokens !== null ? { maxOutputTokens } : {}),
         ...(held("supportsToolCall") ? { supportsToolCall: draft.supportsToolCall } : {}),
         ...(held("supportsImage") ? { supportsImage: draft.supportsImage } : {}),
+        ...(held("supportsJsonSchema") ? { supportsJsonSchema: draft.supportsJsonSchema } : {}),
         ...(held("reasoningLevels") ? { reasoningLevels: levels } : {}),
         ...(patches ? { reasoningPatches: patches } : {}),
       }
@@ -222,6 +228,7 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
         reasoningLevels: levels,
         supportsToolCall: draft.supportsToolCall,
         supportsImage: draft.supportsImage,
+        supportsJsonSchema: draft.supportsJsonSchema,
         ...(patches ? { reasoningPatches: patches } : {}),
       };
   // Roles are sent only when the owner changed them: a role sent pins the model's jobs (they stop following its capabilities).

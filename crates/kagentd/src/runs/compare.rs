@@ -95,6 +95,12 @@ pub async fn stop(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> Ap
     Ok(redacted(&st, StatusCode::OK, view(&st.runs.engine, &id, false).await?))
 }
 
+/// `DELETE /api/compare/:id`: the record of a finished or stopped comparison; its runs and branches stay.
+pub async fn delete(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    st.runs.engine.delete_comparison(&id)?;
+    Ok(redacted(&st, StatusCode::OK, json!({"deleted": id})))
+}
+
 pub async fn resume(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
     st.runs.engine.continue_comparison(&id).await?;
     Ok(redacted(&st, StatusCode::OK, view(&st.runs.engine, &id, false).await?))

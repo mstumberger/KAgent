@@ -21,6 +21,10 @@ pub fn final_text(result: &TurnEnd) -> String {
     }
 }
 
+/// An answer is at most this many messages; the rest is sent as a file when the owner says "more" (bots.md section 3).
+pub const MAX_ANSWER_PARTS: usize = 3;
+const MORE_NOTE: &str = "\n\n[cut: say \"more\" for the whole answer as a file]";
+
 /// The answer as messages: no directive line, split for Telegram; one message when there is no text.
 fn split_answer(markdown: &str) -> Vec<String> {
     let parts = format::split(&format::drop_directives(markdown), format::MAX_MESSAGE);
@@ -180,7 +184,21 @@ impl Bot {
     /// The answer in the chat: its first part replaces the placeholder, the rest are new messages.
     async fn deliver(&self, chat: i64, placed: Option<i64>, markdown: &str) -> Result<(), ApiError> {
         let mut edit = placed;
-        for part in split_answer(markdown) {
+        let mut parts = split_answer(markdown);
+        let cut = parts.len() > MAX_ANSWER_PARTS;
+        if cut {
+            parts.truncate(MAX_ANSWER_PARTS);
+            if let Some(last) = parts.last_mut() {
+                last.push_str(MORE_NOTE);
+            }
+        }
+        // What "more" sends: the whole answer, with the secrets out; nothing is held for an answer that fit.
+        let whole = cut.then(|| {
+            let text = format::drop_directives(markdown);
+            self.wiring.read().unwrap().redact.clone().map_or(text.clone(), |r| r(&text))
+        });
+        self.inner.lock().unwrap().more = whole;
+        for part in parts {
             let sent = match edit {
                 Some(message) => self.api().edit_message_text(chat, message, &format::to_html(&part), Markup::Html, None).await,
                 None => self.api().send_message(chat, &format::to_html(&part), Markup::Html, None).await,
@@ -200,6 +218,20 @@ impl Bot {
             }
         }
         Ok(())
+    }
+
+    /// "more" after a cut answer: the whole answer as a document. False when nothing was cut, so the word is an ordinary message.
+    pub(super) async fn more_as_file(&self, chat: i64, text: &str) -> bool {
+        if !text.trim().trim_end_matches(['.', '!']).eq_ignore_ascii_case("more") {
+            return false;
+        }
+        let Some(whole) = self.inner.lock().unwrap().more.take() else { return false };
+        if let Err(e) = self.api().send_file(chat, "document", "answer.md", "text/markdown", whole.clone().into_bytes()).await {
+            tracing::warn!("telegram: the whole answer was not sent: {e}");
+            self.inner.lock().unwrap().more = Some(whole);
+            self.say(chat, "The file could not be sent: Telegram did not take it. Say \"more\" to try again.").await;
+        }
+        true
     }
 
     /// One plain text in the chat: it replaces the message `placed`, or is a new message.

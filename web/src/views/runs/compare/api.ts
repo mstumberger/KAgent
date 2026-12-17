@@ -85,6 +85,7 @@ export const compareApi = {
   resume: (id: string) => api.post<Comparison>(`/api/compare/${enc(id)}/continue`, {}),
   approve: (id: string, hashes: string[]) => api.post<Comparison>(`/api/compare/${enc(id)}/checks/approve`, { hashes }),
   keep: (id: string, label: string | null) => api.post<Comparison>(`/api/compare/${enc(id)}/keep`, { label }),
+  remove: (id: string) => api.del<{ deleted: string }>(`/api/compare/${enc(id)}`),
   cleanup: (id: string) => api.post<{ removed: { label: string; task: string; path: string }[]; kept: { label: string; task: string; path: string; why: string }[] }>(`/api/compare/${enc(id)}/cleanup`, {}),
 };
 

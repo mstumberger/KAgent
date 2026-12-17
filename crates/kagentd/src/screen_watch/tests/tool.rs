@@ -38,6 +38,22 @@ fn the_summary_names_the_window_or_the_monitor_the_minutes_and_the_goal() {
 }
 
 #[test]
+fn the_card_says_so_when_the_machine_is_on_battery() {
+    let _seams = crate::seams::test_guard();
+    let r = rig();
+    let t = tool(&r);
+    let input = json!({"action": "start", "goal": "errors", "minutes": 5, "target": "monitor"});
+    let mains = kagent_core::power::fake(false);
+    assert_eq!(t.assess(&input).summary, "watch the monitor for 5 minutes: errors");
+    drop(mains);
+    let _battery = kagent_core::power::fake(true);
+    let a = t.assess(&input);
+    assert!(a.summary.starts_with("watch the monitor for 5 minutes: errors (on battery:"), "{}", a.summary);
+    assert!(a.always_ask && a.needs_approval, "it asks, as it does on mains");
+    assert!(t.assess(&json!({"action": "status"})).read_only, "a status has no card");
+}
+
+#[test]
 fn status_and_stop_ask_nothing() {
     let r = rig();
     let t = tool(&r);

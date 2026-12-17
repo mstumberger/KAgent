@@ -283,7 +283,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/questions/{qid}/answer", post(crate::runs::http::post_answer))
         .route("/runs/{id}/checks/approve", post(crate::runs::checks::approve))
         .route("/compare", get(crate::runs::compare::get_list).post(crate::runs::compare::post))
-        .route("/compare/{id}", get(crate::runs::compare::get_one))
+        .route("/compare/{id}", get(crate::runs::compare::get_one).delete(crate::runs::compare::delete))
         .route("/compare/{id}/stop", post(crate::runs::compare::stop))
         .route("/compare/{id}/continue", post(crate::runs::compare::resume))
         .route("/compare/{id}/checks/approve", post(crate::runs::compare::approve))

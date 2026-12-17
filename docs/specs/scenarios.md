@@ -1649,3 +1649,16 @@ On the owner's desktop, by hand:
 2. Shrink the window to the smallest the window manager allows, and open a few pages (Models, Tools and permissions, General): nothing sideways, everything reachable.
 3. Make a long warning (stop the network and send a message): the notice stays in its corner, scrolls inside itself, and the sidebar's buttons still work.
 4. Press the cross at the top right of the page in KAgent's own window: the window goes away and the tray icon stays; open it again from the tray. A browser tab has no cross.
+
+## S-small The small items of 2026-12-05
+
+Automatic: `kagent-core` `tests/workflow` (`an_implementer_brief_states_the_task_budget_in_requests_and_minutes`), `kagentd` `api/providers/tests.rs`
+(`the_json_schema_switch_is_a_field_of_the_model_config`), `bots/tests/owner.rs` (`a_cut_answer_is_sent_whole_as_a_file_when_the_owner_says_more`),
+`screen_watch/tests/tool.rs` (`the_card_says_so_when_the_machine_is_on_battery`), `runs/compare_tests.rs` (delete refused while running, then gone, runs stay),
+`agent_api/tests_workflows.rs` (no agent token reaches the delete); `scripts/test-providers-web.py` (the JSON schema switch), `scripts/test-compare-web.py` (the confirm).
+
+The owner's:
+1. Ask the Telegram chat for something long (over three messages): the third ends with the note; send "more": one `answer.md` arrives, with no secret in it.
+2. Settings -> Models, a model, Advanced settings: "Answers to a JSON schema" saves and shows "override".
+3. On battery, ask for a screen watch: the card says it is on battery before you agree.
+4. Runs -> Compare: a finished comparison has "Delete this comparison"; Cancel keeps it, Delete removes it from the list and its runs stay on the board.

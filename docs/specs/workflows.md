@@ -1081,8 +1081,9 @@ workers, the coder stream), `workflow/hold.rs` (the park, Raise, Another model),
 
 ### 17.10 Not built, and what is not proven
 
-- The brief's `Budget:` line (agent-loop.md F.1) still says "the limits of your profile": it counts tool calls and the engine's unit is a request,
-  so the line is not filled from this budget.
+- The implementer's brief states its task's limits (`task_limits`: the owner's raise, the step's, the definition's default) as "at most N model
+  requests, about M minutes" (`Brief::budget_requests`); with no limit it keeps "the limits of your profile". Tokens are not in the line. The
+  reviewer's brief is not filled (it is short and has no task limit of its own to state).
 - Budgets of a coder are enforced by the stream; Claude Code's tokens and Antigravity's counts cannot stop it in flight (17.4). The stream lines
   are from documentation and one recorded fixture, not from a live account.
 - A budget across runs (a global one), money, an automatic raise or an automatic change of model: not built, on purpose.
@@ -1551,6 +1552,7 @@ budget, a stall) waits as any task does while the others go on. A daemon restart
 | POST `/api/compare/:id/checks/approve` | `{hashes}` as the card listed them |
 | POST `/api/compare/:id/keep` | `{label}` or `{label: null}` |
 | POST `/api/compare/:id/cleanup` | `{removed, kept}` as section 13.10 |
+| DELETE `/api/compare/:id` | the record of a comparison that is over (`done` or `stopped`) is deleted: `{deleted: id}`; 409 while it runs or waits for its checks (stop it first), 404 for an unknown id. Its candidate runs, worktrees and branches stay. The page asks first (a confirm) and shows the button only when the comparison is over. Owner only: no agent route, tool or MCP tool |
 
 `GET /api/runs` marks a candidate's row with `comparison: {id, label}`; the board's list does not show those rows (the Compare page does). The scorecard
 (18) counts each candidate as a task of its worker, as it does any run, and marks the rows `comparison: true`; `GET /api/scorecard?comparison=only|exclude`
@@ -1573,7 +1575,7 @@ surfaces. Web: the form, the labels, the table, the switch, Keep and cleanup, da
 
 ### 22.11 Not built
 
-Deleting a comparison record (a few KB each); a cost estimate before starting; comparing more than one task; a reviewer that is itself compared; a blind review by
+A cost estimate before starting; comparing more than one task; a reviewer that is itself compared; a blind review by
 the owner of the diffs alone (the page can hide the mapping, not the style of a diff).
 
 ## 23. The engine's checks run in a sandbox (H9, v0.0.3, security work)

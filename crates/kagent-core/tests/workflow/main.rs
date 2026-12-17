@@ -489,6 +489,19 @@ async fn the_three_roles_are_briefed_with_the_template_and_the_answer_is_read_in
 fn an_implementer_brief_without_what_done_means_is_refused_with_what_is_missing() {
     use kagent_core::workflow::model::Task;
     let task: Task = serde_json::from_value(serde_json::json!({"id": "T1", "title": "t", "state": "waiting", "done_when": []})).unwrap();
-    let err = kagent_core::workflow::prompts::implementer("goal", &task, "", &[], false).unwrap_err();
+    let err = kagent_core::workflow::prompts::implementer("goal", &task, "", &[], false, &Default::default()).unwrap_err();
     assert!(err.starts_with("not done: the brief lacks what done means (`done_when`)."), "{err}");
+}
+
+/// The run's limits reach the worker's brief in the engine's own unit (workflows.md section 17.10): requests and minutes, not "tool calls".
+#[test]
+fn an_implementer_brief_states_the_task_budget_in_requests_and_minutes() {
+    use kagent_core::workflow::budget::Limits;
+    use kagent_core::workflow::model::Task;
+    let task: Task = serde_json::from_value(serde_json::json!({"id": "T1", "title": "t", "state": "waiting", "doneWhen": ["it works"]})).unwrap();
+    let limits = Limits { requests: Some(40), tokens: None, minutes: Some(20) };
+    let text = kagent_core::workflow::prompts::implementer("goal", &task, "", &[], false, &limits).unwrap();
+    assert!(text.contains("Budget: at most 40 model requests, about 20 minutes."), "{text}");
+    let none = kagent_core::workflow::prompts::implementer("goal", &task, "", &[], false, &Limits::default()).unwrap();
+    assert!(none.contains("Budget: the limits of your profile."), "{none}");
 }

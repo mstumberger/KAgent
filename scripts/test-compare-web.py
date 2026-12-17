@@ -102,6 +102,12 @@ def route(method, path, body):
     if not c:
         return err(404, "not_found", f"no comparison '{m.group(1)}'")
     what = m.group(2)
+    if method == "DELETE" and not what:
+        lib.CALLS.append(f"DELETE {path}")
+        if c["state"] in ("running", "awaiting_checks"):
+            return err(409, "conflict", "the comparison is still running or waiting for its checks: stop it first")
+        del cmps[c["id"]]
+        return 200, {"deleted": c["id"]}
     if not what:
         lib.CALLS.append(f"GET {path}{'?' + q if q else ''}")
         out = json.loads(json.dumps(c))
@@ -229,6 +235,19 @@ async def facts_checks(env, results, theme):
     await asyncio.sleep(0.3)
     results[f"{theme} 700x500: the table scrolls inside itself and the page does not"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"compare-narrow-{theme}")
+    # Delete (workflows.md section 22.8): only once it is over, with a confirm; Cancel sends nothing.
+    delete_btn = "[...document.querySelectorAll('.cmp button')].find(b => b.textContent === 'Delete this comparison')"
+    await env.size(1200, 820)
+    await page.js(f"{delete_btn}.click()")
+    await page.until("!!document.querySelector('[role=alertdialog]')", "the confirm")
+    await page.js("[...document.querySelectorAll('[role=alertdialog] button')].find(b => b.textContent === 'Cancel').click()")
+    await page.until("!document.querySelector('[role=alertdialog]')", "the confirm closed")
+    results[f"{t}: Delete asks first and Cancel sends nothing"] = not any(c.startswith("DELETE") for c in calls())
+    await page.js(f"{delete_btn}.click()")
+    await page.until("!!document.querySelector('[role=alertdialog]')", "the confirm again")
+    await page.js("[...document.querySelectorAll('[role=alertdialog] button')].find(b => b.textContent === 'Delete').click()")
+    await page.until("!document.querySelector('.cmp') && !document.querySelector('[data-compare=cmp_11111111]')", "the comparison gone from the page")
+    results[f"{t}: Confirm deletes the record and the page drops it from the list"] = "DELETE /api/compare/cmp_11111111" in calls()
 
 
 async def checks_card(env, results, theme):
@@ -241,6 +260,7 @@ async def checks_card(env, results, theme):
     await page.js("document.querySelector('[data-compare=cmp_33333333]').click()")
     await page.until("!!document.querySelector('.rn-checks-card')", "the card")
     results[f"{t}: unapproved check commands are shown verbatim before anything starts"] = "cargo test --workspace" in await page.js(TXT(".rn-check-argv")) and "nothing has started yet" in await page.js(TXT(".rn-checks-card")) and "waiting for a free slot" in await page.js(TXT("[data-fact=status] td[data-label=A]"))
+    results[f"{t}: a comparison that waits for its checks cannot be deleted"] = not await page.js("[...document.querySelectorAll('.cmp button')].some(b => b.textContent === 'Delete this comparison')")
     await page.shot(f"compare-checks-{theme}")
     await page.js("[...document.querySelectorAll('.rn-checks-card button')].find(b => b.textContent === 'Approve and start').click()")
     await page.until("!document.querySelector('.rn-checks-card')", "approved")

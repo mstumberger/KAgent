@@ -214,7 +214,7 @@ export default function Runs() {
             }}
           />
         ) : cmp ? (
-          <CompareView id={cmp} />
+          <CompareView id={cmp} onDeleted={(gone) => { setCmps((x) => x.filter((y) => y.id !== gone)); setCmp(null); }} />
         ) : score ? (
           <div className="rn-scorecard">
             {scoreNote && <p className="rn-none" role="status">{scoreNote}</p>}

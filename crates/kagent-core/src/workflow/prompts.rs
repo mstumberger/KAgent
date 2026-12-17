@@ -1,5 +1,6 @@
 //! The texts the engine sends to its workers (workflows.md section 3). Data and rules for the worker, never an approval.
 
+use super::budget::Limits;
 use super::model::{Finding, Severity, Task};
 use crate::agent::children::brief::{Brief, Returned, Returns};
 use crate::agent::children::cut;
@@ -67,7 +68,7 @@ pub fn findings_text(findings: &[&Finding]) -> String {
 
 /// The brief of an implementer (a subagent or a coding agent). `Err` is the refusal text of a brief that lacks what done means:
 /// the plan check (`done_when`: 1 to 8 lines) makes it unreachable, and a task that somehow has none fails its worker, not the run.
-pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], restarted: bool) -> Result<String, String> {
+pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], restarted: bool, limits: &Limits) -> Result<String, String> {
     let mut known = vec![format!("the run's goal is: {} (source: the run)", goal.trim().replace('\n', " "))];
     // One entry per task: a line that starts with `- `, and the indented lines of its report.
     let mut entries: Vec<String> = Vec::new();
@@ -99,7 +100,8 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
     let brief = Brief::new(format!("Your task {}: {}\n{}", task.id, task.title, task.description.trim()))
         .known(&known)
         .done_when(&task.done_when)
-        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string()]);
+        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string()])
+        .budget_requests(limits.requests, limits.minutes);
     match brief.refusal() {
         Some(refusal) => Err(refusal.content),
         None => Ok(brief.render()),

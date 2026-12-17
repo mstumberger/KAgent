@@ -263,7 +263,8 @@ with what will happen (section 4). The audit record of an approval given there h
 **What leaves the machine.** Everything sent to Telegram passes one layer (`Outgoing`): the daemon's redactor
 (`token-guard.md`) and the bot token itself are replaced by `[redacted]`; a text over 4096 characters is cut with a note;
 the layer refuses any chat that is not the paired one. Sent: the agent's answer to the owner's message (split, at most 3
-messages, then "cut: the rest is in KAgent"), the cards of section 4 (tool, summary, reason, risk; no preview), alerts
+messages, the last ending "[cut: say \"more\" for the whole answer as a file]"; "more" sends the whole answer, secrets out, as the document
+`answer.md` once, and is not a message to the agent; with nothing cut it is an ordinary message), the cards of section 4 (tool, summary, reason, risk; no preview), alerts
 (title, cause, proposal), notifications of automations, the run messages of section 12 (titles, states, the plan's
 summary, the report's summary, a worker's question, a report cut to 3500 characters). Never sent by the daemon: file
 contents, tool outputs, diffs, the screen, secrets. The agent's own answer is its words: when the owner did not ask for
@@ -350,4 +351,4 @@ engine's `stop_run`, `pause_run`, `continue_run`): no second implementation.
 ## 13. Not built
 
 A voice note's own language is not asked of the provider (Whisper detects it); a note longer than 300 s is refused, not cut; "more" for
-a long report as a file, and pinning the live message, are not built.
+a long run report as a file (the answer of a turn has it, section 10), and pinning the live message, are not built.
