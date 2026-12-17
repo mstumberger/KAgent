@@ -70,6 +70,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "tracker",
     // markets.md section 2: what is fetched, what may reach a cloud model and which channel is used: the owner's, on the screen.
     "markets",
+    // local-models.md section 9: where downloaded models are written; the owner picks the folder on the screen.
+    "models",
 ];
 
 fn under(key: &str, prefix: &str) -> bool {
@@ -130,6 +132,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("agents", section::<crate::agent_api::settings::AgentsSection>(s, "agents")),
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
         ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
+        ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {

@@ -271,6 +271,26 @@ replaces the pulls, so the bars move without a request.
   Cancel, a queued and a failed row with Retry, "Use for vision" and "Use as fallback", Remove with its confirmation, dark and
   light at 1200x820 and 700x500, no console error; screenshots in `/tmp/kagent-s47-shots/`.
 
+### 13.1 The model library on the page (v0.0.3)
+
+Cards, in order, under the Machine card (`settings/local-models/`: `Machine`, `Picks`, `Find`, `Downloads`, `Library`, `ModelDialog`,
+`library-api.ts`, `hub-api.ts`): the Machine card lists every graphics card with its own bar, "All cards together: N GB", free RAM,
+the switch "Offload to RAM", Ollama and `llama-server` (installed, or what to install: KAgent installs nothing); **My list**
+(the owner's file, with the note about models with their refusals removed once, dismissed in `localStorage`
+`kagent.lm.refusalNote`, and "Add the verified suggestions" on an empty list); **Find models** (search box, sort, hits with
+licence, downloads and likes, More results, the token field as a password input); **Download from Hugging Face** (a repository
+and a file typed by name, and the downloads with bar, Pause, Resume, Cancel); **Library** (the folder with its free space and
+Save, Add from disk, each file with its header, where it fits, Register with Ollama or Unregister, Start with llama-server or
+Stop server, Measure speed, Forget or Delete); then the shipped groups of section 13. A row that needs llama-server says so
+and its Start is disabled with the reason when it is not installed.
+
+The dialog (`ModelDialog`, a wide `Dialog`): warnings first (non-commercial, licence not stated, gated), the facts, the files as a
+table (file, quantisation, size, where it fits, Download) with one "Recommended for this machine", companion files named, the card
+as text in a `<pre>` (never HTML; no image is loaded; a link in it is listed as text with its https address and opens on a press,
+`target=_blank rel="noopener noreferrer"`), "Open on huggingface.co" and "Add to my list". Verified by
+`scripts/test-local-models-web.py` (68 checks) and `scripts/test-library-web.py` (70 checks), dark and light, with
+`KAGENT_DIST`; the mock routes are in `picker_web_lib.py`, the shared fixtures in `library_web_lib.py`.
+
 ## 14. The Screen watch card (S48)
 
 A card on Desktop and apps, after "Project folders" (`settings/screen-watch/Card.tsx`, imported by `sections/Desktop.tsx`). Rows: "Allow

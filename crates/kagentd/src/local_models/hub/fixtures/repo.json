@@ -1,0 +1,162 @@
+{
+ "id": "mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF",
+ "private": false,
+ "library_name": "transformers",
+ "tags": [
+  "transformers",
+  "gguf",
+  "heretic",
+  "base_model:DavidAU/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking",
+  "base_model:quantized:DavidAU/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking",
+  "license:apache-2.0"
+ ],
+ "downloads": 8564,
+ "likes": 22,
+ "modelId": "mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF",
+ "author": "mradermacher",
+ "lastModified": "2026-10-20T18:39:54.000Z",
+ "gated": false,
+ "disabled": false,
+ "cardData": {
+  "base_model": "DavidAU/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking",
+  "language": [
+   "en",
+   "zh"
+  ],
+  "library_name": "transformers",
+  "license": "apache-2.0",
+  "quantized_by": "mradermacher"
+ },
+ "gguf": {
+  "total": 8190735360,
+  "architecture": "qwen3vl",
+  "context_length": 262144,
+  "bos_token": "<|endoftext|>",
+  "eos_token": "<|im_end|>",
+  "totalFileSize": 16388047040
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 2947
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.IQ4_XS.gguf",
+   "size": 4593299648,
+   "lfs": {
+    "sha256": "6a89bbb2c1337b70f8b6646a3641578d8296c0b30bf98295b05aba5631a01b76",
+    "size": 4593299648
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q2_K.gguf",
+   "size": 3281735872,
+   "lfs": {
+    "sha256": "5a2dd00764d6f94bb89d45b3855eccdca81ca2645dbf9c99198382c76edfa2a7",
+    "size": 3281735872
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q3_K_L.gguf",
+   "size": 4431397056,
+   "lfs": {
+    "sha256": "0ae030842b1462e5f774cbdd5658da7a7048e8a43023b4a80f5d208b4efeed61",
+    "size": 4431397056
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q3_K_M.gguf",
+   "size": 4124164288,
+   "lfs": {
+    "sha256": "adf7d6efbb36c5251afc543945cd26655ed0adb08eb39aed044a21b56fb466de",
+    "size": 4124164288
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q3_K_S.gguf",
+   "size": 3769614528,
+   "lfs": {
+    "sha256": "f62a063320a64cf5dda99146317af72e8a0052f00ea606f55cb4bf120c58c701",
+    "size": 3769614528
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q4_K_M.gguf",
+   "size": 5027786944,
+   "lfs": {
+    "sha256": "3007f0bcb1dee107b24b9e19681a1c9e05fbd5750ebcef773ce34fd11d662e61",
+    "size": 5027786944
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q4_K_S.gguf",
+   "size": 4802015424,
+   "lfs": {
+    "sha256": "b9cbb54ab8963b1f4f77b5392b68d31110cdd69bc2811786cde56baec77b7622",
+    "size": 4802015424
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q5_K_M.gguf",
+   "size": 5851115712,
+   "lfs": {
+    "sha256": "fa550b24f20cce9da82e13e610a5c64e70ba2b1caa77915f4151a98358d521a5",
+    "size": 5851115712
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q5_K_S.gguf",
+   "size": 5720764608,
+   "lfs": {
+    "sha256": "e16f0834f9a0a4d1133373a76e9f49005e65e1fd4891e8cff43c848830b48a66",
+    "size": 5720764608
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q6_K.gguf",
+   "size": 6725902528,
+   "lfs": {
+    "sha256": "1683d7d60426749d391bd31bdf393c9131d3230ea5739bf66c4cfe46c39a131b",
+    "size": 6725902528
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.Q8_0.gguf",
+   "size": 8709521600,
+   "lfs": {
+    "sha256": "b1fc2605cae4de78bd644e5611c5b47310f1259c82c766d660df9c4f0329311c",
+    "size": 8709521600
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.f16.gguf",
+   "size": 16388047040,
+   "lfs": {
+    "sha256": "55b7001f5141d0e035149bc1930b7d6da0ff1bcef98a8ee05c491f654aed6e0e",
+    "size": 16388047040
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.mmproj-Q8_0.gguf",
+   "size": 752291360,
+   "lfs": {
+    "sha256": "0a6da539bb2b8f93189a3bcb6fbd3c721e6b917f808b9302e34f74e543822600",
+    "size": 752291360
+   }
+  },
+  {
+   "rfilename": "Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking.mmproj-f16.gguf",
+   "size": 1159031456,
+   "lfs": {
+    "sha256": "5426f1a95b93bce6487b00261e13366339b5bab5ff398d829330b1f12dabd67d",
+    "size": 1159031456
+   }
+  },
+  {
+   "rfilename": "README.md",
+   "size": 5824
+  }
+ ],
+ "createdAt": "2026-01-30T06:16:58.000Z",
+ "_recorded": "recorded 2026-11-29, unauthenticated GET, trimmed (see docs/specs/local-models.md section 12): /api/models/mradermacher/Qwen3-VL-8B-GLM-4.7-Flash-Heretic-Uncensored-Thinking-GGUF?blobs=true"
+}

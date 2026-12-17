@@ -633,3 +633,20 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - Audit: kind `agent` (a request to `/api/agent/*`: `{token, tokenId, route, status}`, session `agent:<token id>`); the `toolCall` record of a call of an outside agent has
   `origin: "agent"` and `originDetail: <the token's name>`; the answer to a proposal's card is an `approval` record with `proposalId`, `token` and `via`.
 - The change journal: a change made through a token has `sessionId: "agent:<token id>"`; `GET /api/agent/changes` filters by it.
+
+## 22. The model library (v0.0.3, `local-models.md` sections 8 to 14)
+
+- `settings.models` (typed, `deny_unknown_fields`, a protected key of the `settings` tool): `{"dir": "", "idleMinutes": 10}`. `dir`
+  is absolute or `~/...`, no `..`; empty means `~/models`; layout `<dir>/<author>/<repo>/<file>`. `idleMinutes` (1 to 240) is how
+  long a llama-server KAgent started may sit idle.
+- `<config>/models/picks.json`: the owner's list, `{"schemaVersion": 1, "picks": [{"repo", "note", "license", "files":
+  [{"file", "sizeMb", "label"}], "added"}]}`. Written by the page only; a damaged file reads as an empty list.
+- `<config>/hf.secret` (0600, or the keyring `app=kagent, kind=hub, id=huggingface`): the Hugging Face token the owner pastes. Under
+  `KAGENT_HOME` the file is used.
+- `<data>/models/downloads.json`: the downloads that are not finished (`queued` and `downloading` read as `paused` at start);
+  `<file>.part` next to the destination is what was downloaded so far.
+- `<data>/models/library.json` (paths added from disk), `registered.json` (file -> Ollama name), `measured.json` (file -> tokens
+  per second, memory, day), `servers.json` (the pid of the llama-server that runs, removed when it stops), `modelfiles/` (the
+  Modelfiles written for Ollama).
+- `config/model-picks.seed.json` (shipped, read-only, `deny_unknown_fields`): the entries of the owner's first list that were found
+  on the Hub on 2026-11-29, offered by a button on an empty list. `config/local-models.json` stays the neutral shipped list.

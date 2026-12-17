@@ -119,6 +119,89 @@ def meta(sid, extra=None):
 def local_models(method, path, body):
     """The local models routes of the mock (S47): None when the path is not one, else (status, body). Every change is in CALLS."""
     ref_of = lambda m: m.get("ref")
+    lib = LOCAL.setdefault("library", {"dir": {"path": "/home/me/models", "setting": "", "isDefault": True, "exists": False, "freeMb": 61000}, "added": [], "files": []})
+    if path == "/api/local-models/library" and method == "GET":
+        return 200, lib
+    if path.startswith("/api/local-models/library/") and path.rsplit("/", 1)[1] in ("ollama", "serve", "measure"):
+        kind = path.rsplit("/", 1)[1]
+        CALLS.append(f"{method} {path}" + (f" {json.dumps(body)}" if body else ""))
+        row = next((f for f in lib["files"] if f["path"] == (body or {}).get("path")), None) or (next((f for f in lib["files"] if f.get("serving")), None) if kind == "serve" else None)
+        if kind == "ollama":
+            row["ollama"] = {"registered": method == "POST", "name": "kagent/" + row["name"][:-5].lower() if method == "POST" else None}
+            return (200, {"name": row["ollama"]["name"]}) if method == "POST" else (204, b"")
+        if kind == "serve":
+            if method == "POST":
+                row["serving"] = {"path": row["path"], "alias": "x", "port": 18080, "state": "running", "error": None, "skipped": ["this llama-server has no --n-cpu-moe: the experts cannot be put on the processor"], "pid": 4242}
+                return 202, row["serving"]
+            row["serving"] = None
+            return 204, b""
+        row["measured"] = {"tokensPerSecond": 16.0, "memoryMb": 4096, "at": "2026-11-29"}
+        return 200, row["measured"]
+    if path == "/api/local-models/library/add" and method in ("POST", "DELETE"):
+        CALLS.append(f"{method} {path} {json.dumps(body)}")
+        if method == "POST":
+            lib["added"].append(body["path"])
+            return 200, {"path": body["path"], "found": 1}
+        lib["added"] = [p for p in lib["added"] if p != body["path"]]
+        lib["files"] = [f for f in lib["files"] if f["path"] != body["path"]]
+        return 204, b""
+    hub = LOCAL.setdefault("hub", {"search": {"items": [], "next": None, "direct": False}, "repos": {}, "token": False})
+    if path == "/api/local-models/hub/search" and method == "GET":
+        CALLS.append(f"GET {path}?{QUERY['v']}")
+        return 200, hub["search"]
+    if path == "/api/local-models/hub/repo" and method == "GET":
+        rid = urllib.parse.parse_qs(QUERY["v"]).get("id", [""])[0]
+        CALLS.append(f"GET {path}?{QUERY['v']}")
+        return (200, hub["repos"][rid]) if rid in hub["repos"] else (404, {"error": {"code": "not_found", "message": "the Hub has no such repository or file"}})
+    if path == "/api/local-models/hub/token":
+        if method == "GET":
+            return 200, {"set": hub["token"]}
+        CALLS.append(f"{method} {path}")
+        hub["token"] = method == "PUT"
+        return (200, {"set": True}) if method == "PUT" else (204, b"")
+    picks = LOCAL.setdefault("picks", [])
+    if path == "/api/local-models/picks" and method == "GET":
+        return 200, {"picks": picks}
+    if path == "/api/local-models/picks" and method in ("POST", "PUT", "DELETE"):
+        CALLS.append(f"{method} {path} {json.dumps(body)}")
+        if method == "POST":
+            picks.append({"repo": body["repo"], "note": "", "license": "apache-2.0", "licenseWarnings": [], "added": "2026-11-29", "sparse": False, "files": []})
+        elif method == "PUT":
+            next(p for p in picks if p["repo"] == body["repo"])["note"] = body["note"]
+        else:
+            picks[:] = [p for p in picks if p["repo"] != body["repo"]]
+        return (201, {"repo": body["repo"]}) if method == "POST" else (204, b"")
+    if path == "/api/local-models/picks/seed" and method == "POST":
+        CALLS.append(f"POST {path}")
+        new = [p for p in LOCAL.get("seed", []) if p["repo"] not in [x["repo"] for x in picks]]
+        picks.extend(new)
+        return 200, {"added": len(new)}
+    dls = LOCAL.setdefault("downloads", [])
+    if path == "/api/local-models/downloads" and method == "GET":
+        return 200, {"downloads": dls}
+    if path == "/api/local-models/downloads" and method == "POST":
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        row = {"id": "dl-" + str(len(dls) + 1), "repo": body["repo"], "file": body["file"], "dest": f"/home/me/models/{body['repo']}/{body['file']}", "sizeBytes": 5_000_000_000, "sha256": "ab" * 32, "doneBytes": 0, "state": "downloading"}
+        dls.append(row)
+        return 202, row
+    md = re.fullmatch(r"/api/local-models/downloads/([^/]+)(/pause|/resume)?", path)
+    if md:
+        CALLS.append(f"{method} {path}")
+        row = next((d for d in dls if d["id"] == md.group(1)), None)
+        if not row:
+            return 404, {"error": {"code": "not_found", "message": "no download"}}
+        if method == "DELETE":
+            dls.remove(row)
+        elif md.group(2) == "/pause":
+            row["state"] = "paused"
+        else:
+            row["state"] = "downloading"
+            row.pop("error", None)
+        return 204, b""
+    if path == "/api/local-models/library/file" and method == "DELETE":
+        CALLS.append(f"DELETE {path} {json.dumps(body)}")
+        lib["files"] = [f for f in lib["files"] if f["path"] != body["path"]]
+        return 204, b""
     if path == "/api/local-models" and method == "GET":
         return 200, LOCAL
     if path == "/api/local-models/pull" and method == "POST":
@@ -147,6 +230,9 @@ def local_models(method, path, body):
 
 def local_settings(body):
     """A `PUT /api/settings` that names a model (the "Use for ..." buttons) changes `usedFor` of the mock's view."""
+    if "models" in (body or {}):
+        CALLS.append(f"PUT /api/settings {json.dumps(body)}")
+        LOCAL.setdefault("library", {"dir": {}, "added": [], "files": []})["dir"]["setting"] = body["models"].get("dir", "")
     for key in ("chatModel", "fastModel", "fallbackModel", "visionModel"):
         if key in (body or {}):
             CALLS.append(f"PUT /api/settings {json.dumps(body)}")

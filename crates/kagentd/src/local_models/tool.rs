@@ -47,6 +47,10 @@ pub fn describe(view: &Value) -> String {
         )),
         None => out.push(format!("No graphics card found: models run on the processor and are slow. RAM {} MB.", view["ramTotalMb"])),
     }
+    if let Some(cards) = view["gpus"].as_array().filter(|c| c.len() > 1) {
+        let names: Vec<String> = cards.iter().map(|c| format!("{} ({} MB)", c["name"].as_str().unwrap_or("?"), c["vramTotalMb"])).collect();
+        out.push(format!("{} cards in all: {}; {} MB together. A model too big for one card can be split across them.", cards.len(), names.join(", "), view["vramSumMb"]));
+    }
     for job in ["chat", "vision", "embedding", "stt"] {
         let mut lines = Vec::new();
         for m in view["recommended"].as_array().into_iter().flatten().filter(|m| m["jobs"].as_array().is_some_and(|j| j.iter().any(|x| x == job))) {

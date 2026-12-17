@@ -187,3 +187,140 @@
     justify-content: flex-start;
   }
 }
+
+.lm-gpus {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 220px;
+  max-width: 100%;
+}
+
+.lm-sum {
+  overflow-wrap: anywhere;
+}
+
+.lm-place {
+  margin: 2px 0 0;
+}
+
+.lm-dir {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.lm-dir input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lm-file .lm-note code {
+  overflow-wrap: anywhere;
+}
+
+.lm-more {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.lm-warning {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--signal) 60%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.lm-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.lm-facts dt {
+  color: var(--ink-faint, var(--ink));
+  opacity: 0.75;
+}
+
+.lm-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.lm-dialog h4 {
+  margin: 14px 0 6px;
+}
+
+.lm-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.lm-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+.lm-table th,
+.lm-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rim);
+  vertical-align: middle;
+}
+
+.lm-table td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lm-fname code {
+  overflow-wrap: anywhere;
+}
+
+.lm-card {
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.lm-links ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.lm-pickfiles {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.lm-pickfiles code {
+  overflow-wrap: anywhere;
+}
+
+.lm-note-input {
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+}

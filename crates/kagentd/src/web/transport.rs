@@ -120,6 +120,12 @@ impl Answer {
         self.response.content_length()
     }
 
+    /// The body as it arrives, for a download too big to hold (the model library). The caller counts
+    /// and caps what it reads.
+    pub fn into_stream(self) -> impl futures::Stream<Item = Result<Vec<u8>, Fail>> {
+        self.response.bytes_stream().map(|chunk| chunk.map(|b| b.to_vec()).map_err(|e| network(e, None)))
+    }
+
     /// The whole body, at most `cap` bytes: more is an error, and the stream is dropped there.
     pub async fn body(self, cap: usize) -> Result<Vec<u8>, Fail> {
         if self.response.content_length().is_some_and(|len| len > cap as u64) {
