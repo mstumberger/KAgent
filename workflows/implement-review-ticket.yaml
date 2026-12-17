@@ -1,0 +1,16 @@
+name: implement-review-ticket
+description: The build of a ticket the owner said go to (the desk). Claude Code implements the approved plan in a git worktree on a branch of its own, a subagent reviews it, back and forth up to three rounds. Needs Claude Code installed and a git repository with a commit.
+steps:
+  - id: build
+    role: implementer
+    for_each: task
+    isolation: worktree
+    worker: {kind: coder, profile: claude-edit}
+  - id: review
+    role: reviewer
+    for_each: task
+    worker: {kind: subagent, profile: reviewer}
+    on_changes: {back_to: build, max_rounds: 3, then: owner}
+  - id: wrap
+    role: orchestrator
+    do: summary

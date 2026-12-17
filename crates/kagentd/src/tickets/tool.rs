@@ -222,7 +222,8 @@ impl Tool for TicketsTool {
         };
         let a = CallAssessment::from_contract(&self.contract, what, format!("tickets {}", i.action));
         match i.action.as_str() {
-            "list" | "out_of_line" => a.as_read_only(),
+            // `go` changes nothing from here (it is refused at execution), so no card is shown for it.
+            "list" | "out_of_line" | "go" => a.as_read_only(),
             // Asked out loud from voice in every mode (permission.rs `voice_asks`), like the calendar changes.
             _ => CallAssessment { always_ask: true, ..a },
         }
@@ -244,7 +245,18 @@ impl Tool for TicketsTool {
             "close" => self.update(hub, project.as_deref(), i, true, &ctx).await,
             "list" => self.list(hub, project, i, &ctx.session_id),
             "out_of_line" => self.out_of_line(hub, project, i),
+            // The go is the owner's (factory.md section 5.6): not declared, and refused here by the desk itself.
+            "go" => go_refused(hub, i.key.as_deref()).await,
             other => ToolOutput::not_done(&format!("unknown action {other:?}"), "use add, update, list or close, or out_of_line to read the marks (only the owner resolves them)"),
         })
     }
+}
+
+/// A model's (or a worker's) `go`: the desk refuses every caller but the owner, so nothing starts.
+async fn go_refused(hub: &Tickets, key: Option<&str>) -> ToolOutput {
+    let why = match (hub.desk(), key) {
+        (Some(desk), Some(key)) => desk.go(key, "", super::desk::go::Caller::Model).await.err().map(|e| e.message().to_string()).unwrap_or_default(),
+        _ => super::desk::go::ONLY_OWNER.to_string(),
+    };
+    ToolOutput::not_done(&why, "tell the owner the plan is on the ticket: he reads it and clicks Go in the window")
 }

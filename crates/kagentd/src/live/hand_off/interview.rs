@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::fields::{self, Found};
 use super::words::{self, Match};
 use crate::tickets::kind::Kind;
-use crate::tickets::{context, desk, By, Create, Link, LinkKind, Tickets};
+use crate::tickets::{context, By, Create, Link, LinkKind, Tickets};
 
 /// At most this many questions per ticket.
 pub const MAX_QUESTIONS: u8 = 4;
@@ -296,7 +296,7 @@ impl Interviews {
     }
 }
 
-/// The ticket of a draft that misses nothing: made by the agent from the owner's words, then the desk's seam (section 4.7).
+/// The ticket of a draft that misses nothing: made by the agent from the owner's words, then the store's seam of the desk (section 4.7).
 fn make(hub: &Tickets, session: &str, session_project: Option<&str>, d: &Draft, said: &Said, redact: &(dyn Fn(&str) -> String + Send + Sync)) -> Result<Reply, String> {
     let ticket_project = d.project.as_ref().map(|(path, _)| path.as_str());
     // A conversation under a project rule is not copied into a ticket of another project (section 3.5, routes.md 12.11).
@@ -320,8 +320,8 @@ fn make(hub: &Tickets, session: &str, session_project: Option<&str>, d: &Draft, 
         links: vec![Link { kind: LinkKind::Conversation, value: session.to_string(), label: String::new() }],
         ..Default::default()
     };
+    // The store hands the ready ticket to the desk (factory.md section 4.7).
     let ticket = hub.create(create, By::Agent).map_err(|e| e.message().to_string())?;
-    desk::ticket_ready(&ticket);
     let place = d.project.as_ref().map(|(_, name)| name.clone()).unwrap_or_else(|| "the Inbox".into());
     Ok(Reply::Made { say: format!("I added {} to {place}: it is ready to be planned.", ticket.key), key: ticket.key })
 }

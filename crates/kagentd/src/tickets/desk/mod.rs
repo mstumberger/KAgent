@@ -1,0 +1,232 @@
+//! The desk (factory flow part 4, factory.md section 5): a ready ticket of kind `project` or `self` is planned by Claude Code as a
+//! `claude-plan` coder run on the owner's subscription, the plan comes back to the ticket (never as a turn of a chat model), and the
+//! owner's go starts the build. `plan.rs` makes the plan, `go.rs` is the owner's go, `store.rs` keeps the state, `brief.rs` writes the brief and the hashes.
+
+pub mod brief;
+pub mod go;
+pub mod http;
+mod plan;
+pub mod settings;
+pub mod store;
+
+#[cfg(test)]
+pub(crate) mod tests;
+#[cfg(test)]
+mod tests_go;
+
+use std::sync::{Arc, RwLock, Weak};
+
+use kagent_core::agent::Agent;
+use serde::Serialize;
+
+use super::{By, Kind, Ticket, Tickets, Update};
+use crate::settings::Settings;
+pub use store::{Entry, Phase};
+
+/// The coder profile of a plan run (coders.md section 3: reads and answers, changes nothing).
+pub const PLAN_PROFILE: &str = "claude-plan";
+
+pub const MACHINE_WAITS: &str = "A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started.";
+pub const AUTO_OFF: &str = "Planning waits for your click (desk.autoPlan is off).";
+pub const RESTARTED: &str = "KAgent was stopped while the plan was made: plan again.";
+pub const PLAN_AGAIN: &str = "Plan again when you want: the Plan button.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeskError {
+    /// 400.
+    Invalid(String),
+    /// 404.
+    NotFound(String),
+    /// 409.
+    Conflict(String),
+    /// 409 `stale`: the ticket or the plan changed after the owner read it.
+    Stale(String),
+    /// 403: not the owner.
+    Forbidden(String),
+    /// 500.
+    Failed(String),
+}
+
+impl DeskError {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Invalid(m) | Self::NotFound(m) | Self::Conflict(m) | Self::Stale(m) | Self::Forbidden(m) | Self::Failed(m) => m,
+        }
+    }
+}
+
+impl From<super::TicketError> for DeskError {
+    fn from(e: super::TicketError) -> Self {
+        match e {
+            super::TicketError::NotFound(m) => Self::NotFound(m),
+            other => Self::Invalid(other.message().to_string()),
+        }
+    }
+}
+
+/// What a start of a plan was caused by: the seam (a ticket made ready) obeys `desk.autoPlan`; a click of the owner does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    Ready,
+    Click,
+}
+
+pub struct Desk {
+    pub(super) tickets: Arc<Tickets>,
+    pub(super) agent: Arc<Agent>,
+    settings: Arc<RwLock<Settings>>,
+    pub(super) files: store::Files,
+    /// Every start, end and go of the desk, one at a time: two starts for one ticket are one run.
+    pub(super) lock: tokio::sync::Mutex<()>,
+    /// The workflow engine the owner's go starts the build in (`go.rs`).
+    pub(super) engine: std::sync::OnceLock<Arc<kagent_core::workflow::Engine>>,
+    me: Weak<Desk>,
+    #[cfg(test)]
+    pub(crate) day: std::sync::Mutex<Option<chrono::NaiveDate>>,
+}
+
+/// The desk's state of a ticket as the page reads it (factory.md section 5.4).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub key: String,
+    pub kind: Option<Kind>,
+    pub phase: Phase,
+    pub round: u32,
+    pub reason: String,
+    pub plan_run: Option<String>,
+    pub build_run: Option<String>,
+    pub security: bool,
+    pub security_paths: Vec<String>,
+    pub plan: Option<String>,
+    pub plan_hash: Option<String>,
+    pub stale: bool,
+    pub auto_plan: bool,
+    pub can_plan: bool,
+    pub can_go: bool,
+    /// Why Plan cannot be used now (a rule, the kind), when it cannot.
+    pub plan_blocked: Option<String>,
+}
+
+/// Whether the desk handles a ticket of this kind at all: `project`, `self` and (to say that it waits) `machine`.
+pub fn is_work(kind: Option<Kind>) -> bool {
+    matches!(kind, Some(Kind::Project | Kind::SelfWork | Kind::Machine))
+}
+
+/// The seam (factory.md section 4.7): called by the store when a ready ticket of a work kind is made. The plan starts on its own task;
+/// without a desk (a test of the store, a tool test) nothing happens.
+pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
+    if !is_work(ticket.kind) || !ticket.ready {
+        return;
+    }
+    let Some(desk) = hub.desk() else {
+        tracing::info!(key = %ticket.key, "ticket ready: no desk in this process, nothing starts");
+        return;
+    };
+    let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+    let key = ticket.key.clone();
+    rt.spawn(async move {
+        if let Err(e) = desk.start(&key, Trigger::Ready, None).await {
+            tracing::info!(key = %key, "the desk did not plan: {}", e.message());
+        }
+    });
+}
+
+impl Desk {
+    pub fn new(tickets: Arc<Tickets>, agent: Arc<Agent>, settings: Arc<RwLock<Settings>>, dir: std::path::PathBuf) -> Arc<Self> {
+        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
+        tickets.attach_desk(&desk);
+        desk
+    }
+
+    pub(super) fn me(&self) -> Option<Arc<Desk>> {
+        self.me.upgrade()
+    }
+
+    pub(super) fn config(&self) -> settings::DeskSection {
+        self.settings.read().unwrap().desk_config()
+    }
+
+    pub(super) fn today(&self) -> chrono::NaiveDate {
+        #[cfg(test)]
+        if let Some(d) = *self.day.lock().unwrap() {
+            return d;
+        }
+        store::today()
+    }
+
+    /// The state of `key` now (a ticket the desk never saw is `waiting` with no reason).
+    pub fn entry(&self, key: &str) -> Entry {
+        self.files.load(key).unwrap_or_else(|| Entry::new(key))
+    }
+
+    /// Save the state, and write `note` on the ticket (`by: agent`) when there is one.
+    pub(super) fn save(&self, entry: &mut Entry, note: Option<String>) -> Result<(), DeskError> {
+        entry.updated_at = chrono::Utc::now();
+        self.files.save(entry).map_err(DeskError::Failed)?;
+        if let Some(note) = note {
+            if let Err(e) = self.tickets.update(&entry.key, Update { note: Some(note), ..Default::default() }, By::Agent) {
+                tracing::warn!(key = %entry.key, "the desk's note was not written: {}", e.message());
+            }
+        }
+        Ok(())
+    }
+
+    /// Why a plan run of this ticket cannot be started now, whoever asks (the switch and the cap are the caller's).
+    pub(super) fn blocked(&self, t: &Ticket) -> Option<String> {
+        match t.kind {
+            Some(Kind::Project | Kind::SelfWork) => {}
+            Some(Kind::Machine) => return Some(MACHINE_WAITS.into()),
+            _ => return Some("the desk plans tickets of kind project or self only".into()),
+        }
+        let project = t.project.as_deref()?;
+        self.agent.rule_refuses_coder(project, PLAN_PROFILE).map(|why| format!("{why}. Allow {PLAN_PROFILE} for this project in Settings -> Projects, then plan."))
+    }
+
+    /// The hash of the ticket's brief now.
+    pub(super) fn brief_hash(t: &Ticket) -> String {
+        brief::sha(&brief::of_ticket(t))
+    }
+
+    /// The page's view of `key`.
+    pub fn view(&self, key: &str) -> Result<View, DeskError> {
+        let t = self.tickets.get(key)?;
+        let e = self.entry(key);
+        let plan = self.files.read_plan(&e);
+        let stale = match (&plan, &e.plan_hash, &e.brief_hash) {
+            (Some(p), Some(h), Some(b)) => brief::plan_hash(p, b) != *h || Self::brief_hash(&t) != *b,
+            _ => false,
+        };
+        let blocked = self.blocked(&t);
+        let busy = matches!(e.phase, Phase::Planning | Phase::Building | Phase::Dropped);
+        Ok(View {
+            key: key.into(),
+            kind: t.kind,
+            phase: e.phase,
+            round: e.round,
+            reason: e.reason.clone(),
+            plan_run: e.plan_run.clone(),
+            build_run: e.build_run.clone(),
+            security: e.security || t.labels.iter().any(|l| l == brief::SECURITY_LABEL),
+            security_paths: e.security_paths.clone(),
+            plan,
+            plan_hash: e.plan_hash.clone(),
+            stale,
+            auto_plan: self.config().auto_plan,
+            can_plan: blocked.is_none() && !busy && t.ready,
+            can_go: e.phase == Phase::Planned && !stale && matches!(t.kind, Some(Kind::Project | Kind::SelfWork)),
+            plan_blocked: blocked,
+        })
+    }
+}
+
+impl Tickets {
+    /// The desk a ready ticket is handed to (factory.md section 5.1).
+    pub fn attach_desk(&self, desk: &Arc<Desk>) {
+        let _ = self.desk.set(Arc::downgrade(desk));
+    }
+
+    pub(crate) fn desk(&self) -> Option<Arc<Desk>> {
+        self.desk.get().and_then(Weak::upgrade)
+    }
+}

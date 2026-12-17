@@ -241,6 +241,7 @@
 }
 
 .pv-nav-item.mem-leaf {
+  width: calc(100% - 14px);
   margin-left: 14px;
 }
 

@@ -1846,3 +1846,27 @@ Automated (`kagent-core` `permission/voice_work.rs`, `agent/tests_voice_work.rs`
 The owner's (nothing of it was run by the builder): in a real live session say "add to my list: <a wish>", answer the questions, and see the
 ticket in the Tickets view; then ask the live model to "start a subagent for it" and hear it hand the words off instead.
 
+## S-factory-4 The desk: a plan on the ticket and the owner's go (factory.md section 5)
+
+Automated (`kagentd` `tickets/desk/{tests,tests_go,brief,store,settings}.rs`, `settings_tool/tests.rs`; a fake `claude` script in a temporary
+folder, never the real program; `scripts/test-tickets-web.py` for the pane):
+1. **[auto]** A ready ticket of kind `project` or `self` starts one `claude-plan` run whose job is the ticket: the owner's words, done-when, his
+   answers, the constraints, and the context fenced as untrusted data (a fence inside it cannot close it).
+2. **[auto]** The plan comes back to the ticket: its file, a note, a link to the run, state `in_review`; no chat model is asked anything (the
+   run's parent is a session of origin `run`, not listed).
+3. **[auto]** Kind `machine` waits and says so; a note and a legacy ticket never reach the desk.
+4. **[auto]** `desk.autoPlan` off: a ready ticket waits for the Plan button; the cap of `desk.plansPerDay` holds over a restart and a new day
+   counts from 0; a project whose rule refuses `claude-plan` is not planned and the ticket says why; two starts are one run.
+5. **[auto]** A failed run, a usage limit and a stopped run leave the reason and the Plan button; a restart in the middle of a plan run leaves
+   `failed` with "KAgent was stopped while the plan was made", and Plan again works.
+6. **[auto]** The line: ticket -> plan -> Go -> `implement-review-ticket` (Claude Code in a worktree of the run, a scripted reviewer) ->
+   the ticket `in_review` with "The build is done"; the owner's checkout is untouched.
+7. **[auto]** A go from the model's tool, a worker, an outside agent (and the agent token on the route, by the walk) is refused; a wrong
+   hash, an edited plan file and an edited ticket are refused as stale.
+8. **[auto]** A spoken go (the function part 5 wires) is refused for a `security` ticket and for `machine`.
+9. **[auto]** Ask for changes starts round 2 with the old plan and his words; Drop drops the ticket.
+10. **[auto]** The pane, dark and light, 1200 and 360 px: the plan as markdown with raw HTML shown as text, Go with the hash, Ask for changes,
+    Drop with a confirm, Plan on a stale or failed plan, the security mark, a machine ticket that waits, no block on a note.
+
+The owner's (nothing of it was run by the builder): make a ticket of a real project by voice or in chat, read the plan Claude Code writes on
+the ticket, click Go, and read the diff of the run's worktree on the board.

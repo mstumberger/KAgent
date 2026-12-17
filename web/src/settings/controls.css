@@ -14,7 +14,12 @@
   background: var(--paper);
 }
 
+/* A <header>: the frame and the row layout of the window's top bar (`header` in design.css) are not a card's. */
 .ui-card-head {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
   margin-bottom: 6px;
 }
 

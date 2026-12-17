@@ -553,6 +553,28 @@ def tickets_route(method, path, body):
         if body.get("action") == "accept":
             t["notes"].append({"at": "2026-11-28T10:00:00Z", "by": "owner", "text": f"Aligned with {mark['source']}: {mark['what']}."})
         return 200, t
+    # The desk of a ticket (factory.md section 5): CFG["ticket_desk"] maps a key to its view; Plan, Go, Ask for changes and Drop change it.
+    m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/desk(?:/(plan|go|changes|drop))?", path)
+    if m:
+        view = CFG.setdefault("ticket_desk", {}).get(m.group(1))
+        if view is None:
+            return err(404, f"no ticket {m.group(1)}")
+        if method == "GET" and not m.group(2):
+            CALLS.append(f"GET {path}")
+            return 200, view
+        if method != "POST" or not m.group(2):
+            return err(400, "no such route")
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        act = m.group(2)
+        if act == "go":
+            if body.get("planHash") != view.get("planHash") or view.get("stale"):
+                return 409, {"error": {"code": "stale", "message": "the ticket or the plan changed after you read it: read it again"}}
+            view.update(phase="building", buildRun="run_b1", canGo=False, canPlan=False, reason="")
+        elif act in ("plan", "changes"):
+            view.update(phase="planning", round=view["round"] + 1, canGo=False, canPlan=False, reason="", stale=False)
+        elif act == "drop":
+            view.update(phase="dropped", canGo=False, canPlan=False, reason="Dropped at the desk.")
+        return 200, view
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/related", path)
     if m and method == "GET":
         CALLS.append(f"GET {path}")
@@ -746,6 +768,9 @@ def routes_route(method, path, body):
             creds[:] = [c for c in creds if c["name"] != urllib.parse.unquote(m.group(2))]
             return 200, {"credentials": creds}
         return 200, {"credentials": creds}
+    if path.split("?")[0] == "/api/usage/spend" and method == "GET":
+        # Nothing was spent (spend.md): the card of Settings -> Usage.
+        return 200, {"currency": "EUR", "caps": {"askPerRequest": "", "perConversationPerDay": "", "perDay": ""}, "today": 0, "days": [], "conversations": []}
     if path == "/api/usage/report" and method == "GET":
         q = urllib.parse.parse_qs(urllib.parse.urlparse(PATHQ["v"]).query)
         lo, hi = q.get("from", [""])[0], q.get("to", [""])[0]
@@ -1151,7 +1176,7 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"providers": providers})
         if path == "/api/projects" and method == "GET":
             added = CFG.get("added")
-            return self.send(200, {"roots": ["/home/me/code"], "projects": PROJECTS, **({"added": added} if added is not None else {})})
+            return self.send(200, {"roots": ["/home/me/code"], "projects": PROJECTS, "available": [p for p in PROJECTS if not any(a["path"] == p["path"] for a in added or [])], **({"added": added} if added is not None else {})})
         mh = re.fullmatch(r"/api/projects/([^/]+)", path)
         if mh and method == "PATCH":
             # The registry's hide route (sidebar.md section 12.1): `reset(added=[...])` holds the entries.
@@ -1164,6 +1189,11 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, entry)
         if path == "/api/sessions" and method == "GET":
             return self.send(200, {"sessions": list(SESSIONS.values())})
+        mctx = re.fullmatch(r"/api/sessions/([^/]+)/context", path)
+        if mctx and method == "GET":
+            # What the last request of a conversation carried (context.md section 2): none was made yet.
+            return self.send(200, {"sessionId": mctx.group(1), "model": "", "window": 0, "compactAt": 0, "used": 0, "measured": False, "parts": [], "tools": 0, "messages": 0,
+                                   "last": None, "total": {"requests": 0, "input": 0, "cached": 0, "written": 0, "output": 0, "reasoning": 0, "costUsd": None}, "at": "2026-12-15T17:00:00Z"})
         if path == "/api/sessions" and method == "POST":
             CALLS.append(f"POST {path} {json.dumps(body)}")
             extra = {k: v for k, v in (body or {}).items() if k in ("model", "reasoningLevel")}

@@ -7,6 +7,8 @@ the machine and a test never touches a service of its owner.
   gives a spare loopback port; `test_env()` refuses 7878 and a KAGENT_HOME outside a temporary folder (`guard()`), loudly.
 - KAGENT_NO_TRAY, KAGENT_NO_NOTIFY: no tray icon, no desktop notification (a daemon under KAGENT_HOME shows no tray and claims no
   session bus name anyway: crates/kagentd/src/instance.rs).
+- KAGENT_FAKE_CODER_BIN (debug builds only, crates/kagentd/src/coders/mod.rs): the binary of every coding agent that has none set, by
+  default a path that does not exist, so a test daemon never starts the owner's real `claude` (the desk plans a ready ticket at once).
 - KAGENT_FAKE_OLLAMA (debug builds only, crates/kagentd/src/seams.rs): the address of Ollama. By default a loopback port that is closed
   now, never 127.0.0.1:11434; a suite with an Ollama stand-in passes its address in `ollama=`.
 - A test stops only the process it started (its `Popen`), never one found by name (`pkill`, `killall`, `pgrep` and a kill)."""
@@ -61,4 +63,7 @@ def test_env(home, port, ollama=None, **extra):
     port = guard(home, port)
     # KAGENT_PRIV: a test daemon never reaches the real root helper (sudo), not even for its `info` (priv-ops.md section 6.7).
     extra.setdefault("KAGENT_PRIV", "/nonexistent/kagent-priv")
+    # KAGENT_FAKE_CODER_BIN: a test daemon never starts the owner's real Claude Code, Codex, OpenCode or Antigravity (a ready ticket is
+    # planned by Claude Code at once, factory.md section 5): every tool without a binary of its own is this missing program.
+    extra.setdefault("KAGENT_FAKE_CODER_BIN", "/nonexistent/kagent-coder")
     return dict(os.environ, KAGENT_HOME=home, KAGENT_PORT=str(port), KAGENT_NO_TRAY="1", KAGENT_NO_NOTIFY="1", KAGENT_FAKE_OLLAMA=ollama or closed_base(), **extra)

@@ -248,12 +248,38 @@ async def footprint_card(env, results, theme):
     results[f"{theme}: footprint card: a switch saves at once"] = f'PUT footprint {{"windowKeepWarm": {want}}}' in lib.CALLS
 
 
+async def crash_stays(env, results, theme):
+    """A settings page that crashes (an answer with a field missing) leaves the others working: the error goes when another page is opened."""
+    page = env.page
+    await env.size(1200, 820)
+    folder = "/home/me/code/broken"
+    await open_(env, theme, hash="&view=settings&section=general", projects=[{"name": "broken", "path": folder}], rule_views={folder: {"folder": folder, "rule": None, "providers": []}})
+    seen = len(page.errors)
+    await page.js("history.pushState(null, '', '/settings/project-rules'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until("!!document.querySelector('.card.crash')", "the crash card")
+    await goto(page, "general")
+    results[f"{theme}: a crashed settings page does not break the next one"] = await page.js("!document.querySelector('.card.crash')")
+    del page.errors[seen:]  # the crash made on purpose
+
+
+async def aligned(env, results, theme):
+    """A card's title stands on the left edge of its content, and the magnifier of the search stands in its field."""
+    page = env.page
+    await env.size(1200, 820)
+    await open_(env, theme, hash="&view=settings&section=general")
+    await page.until("!!document.querySelector('.ui-card-head h3')", "a card title")
+    results[f"{theme}: a card's title is in line with the card's content"] = await page.js("[...document.querySelectorAll('.ui-card')].filter(c => c.querySelector(':scope > .ui-card-head h3')).every(c => { const s = getComputedStyle(c); return Math.abs(c.querySelector('.ui-card-head h3').getBoundingClientRect().left - c.getBoundingClientRect().left - parseFloat(s.paddingLeft) - parseFloat(s.borderLeftWidth)) < 1; })")
+    await open_(env, theme, hash="&view=chat")
+    await page.until("!!document.querySelector('.sb-search input')", "the search field")
+    results[f"{theme}: the magnifier is in the middle of the search field"] = await page.js("(() => { const m = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top + r.height / 2; }; return Math.abs(m('.sb-search svg') - m('.sb-search input')) <= 1; })()")
+
+
 async def main():
     results = {}
     only = [p for p in os.environ.get("KAGENT_LAYOUT_PARTS", "").split(",") if p]
     async with Env("kagent-slayout", SHOTS) as env:
         for theme in ("dark", "light"):
-            for part in (swap, warnings, bars, close_button, footprint_card, sweep):
+            for part in (swap, warnings, bars, close_button, footprint_card, crash_stays, aligned, sweep):
                 # KAGENT_LAYOUT_PARTS=warnings,bars runs some parts only (to show a check fails on an older build).
                 if only and part.__name__ not in only:
                     continue

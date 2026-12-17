@@ -1,0 +1,83 @@
+//! The routes of the desk (factory.md sections 5.4 to 5.7, api.md section 12): the owner's token only (an agent token is 403 at the
+//! door, like every route of the owner). The work is in `Desk`; the handlers wrap it.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::go::Caller;
+use super::{Desk, DeskError, Trigger};
+use crate::server::{ApiResult, HttpError};
+use crate::AppState;
+
+impl From<DeskError> for HttpError {
+    fn from(e: DeskError) -> Self {
+        match e {
+            DeskError::Invalid(m) => HttpError(StatusCode::BAD_REQUEST, "invalid_input", m),
+            DeskError::NotFound(m) => HttpError(StatusCode::NOT_FOUND, "not_found", m),
+            DeskError::Conflict(m) => HttpError(StatusCode::CONFLICT, "conflict", m),
+            DeskError::Stale(m) => HttpError(StatusCode::CONFLICT, "stale", m),
+            DeskError::Forbidden(m) => HttpError(StatusCode::FORBIDDEN, "forbidden", m),
+            DeskError::Failed(m) => HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
+        }
+    }
+}
+
+/// The Plan button: a plan now, whatever `desk.autoPlan` says (the other checks hold).
+pub async fn plan(desk: &Arc<Desk>, key: &str) -> Result<super::View, DeskError> {
+    desk.start(key, Trigger::Click, None).await?;
+    desk.view(key)
+}
+
+/// `GET /api/tickets/:key/desk`.
+pub async fn get(State(st): State<Arc<AppState>>, Path(key): Path<String>) -> ApiResult<Response> {
+    Ok(Json(st.desk.view(&key)?).into_response())
+}
+
+/// `POST /api/tickets/:key/desk/plan`.
+pub async fn post_plan(State(st): State<Arc<AppState>>, Path(key): Path<String>) -> ApiResult<Response> {
+    Ok(Json(plan(&st.desk, &key).await?).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GoBody {
+    plan_hash: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangesBody {
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+fn shape(what: &str, e: serde_json::Error) -> HttpError {
+    HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("{what}: {e}"))
+}
+
+/// `POST /api/tickets/:key/desk/go {planHash}`: the owner's click in the window. Only the owner's token reaches this handler (the door).
+pub async fn post_go(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: GoBody = serde_json::from_value(body).map_err(|e| shape("expected {planHash}", e))?;
+    Ok(Json(st.desk.go(&key, &b.plan_hash, Caller::OwnerWindow).await?).into_response())
+}
+
+/// `POST /api/tickets/:key/desk/changes {text}`.
+pub async fn post_changes(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let b: ChangesBody = serde_json::from_value(body).map_err(|e| shape("expected {text}", e))?;
+    Ok(Json(st.desk.changes(&key, &b.text).await?).into_response())
+}
+
+/// `POST /api/tickets/:key/desk/drop {}`.
+pub async fn post_drop(State(st): State<Arc<AppState>>, Path(key): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let _: Empty = serde_json::from_value(body).map_err(|e| shape("expected {}", e))?;
+    Ok(Json(st.desk.drop_ticket(&key).await?).into_response())
+}

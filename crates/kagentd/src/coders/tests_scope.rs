@@ -91,3 +91,19 @@ async fn the_test_of_the_page_probes_and_a_run_of_it_uses_the_plan_profile_in_a_
     assert_eq!(failed.ok, Some(false));
     assert!(failed.error.unwrap().contains("login first"), "which step failed and why");
 }
+
+/// A test daemon (`scripts/daemon_lib.py` sets the seam) never finds the owner's real tools: every tool without a binary of its
+/// own is the missing program, so a ready ticket's plan run cannot start the real Claude Code (factory.md section 5).
+#[tokio::test]
+async fn a_test_daemon_never_finds_the_real_tools() {
+    let _seam = crate::seams::test_guard();
+    let r = rig().await;
+    std::env::set_var("KAGENT_FAKE_CODER_BIN", "/nonexistent/kagent-coder");
+    let cfg = r.coders.settings();
+    let state = r.coders.tool_state(CoderTool::Codex, true);
+    std::env::remove_var("KAGENT_FAKE_CODER_BIN");
+    assert_eq!(cfg.codex_binary, "/nonexistent/kagent-coder", "no binary of its own: the missing program");
+    assert_eq!(cfg.claude_binary, r.dir.path().join("fake-coder").display().to_string(), "a binary the settings name is kept");
+    assert!(!state.installed);
+    assert_eq!(r.coders.settings().codex_binary, "", "without the seam: the setting as it is");
+}
