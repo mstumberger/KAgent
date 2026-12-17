@@ -122,13 +122,23 @@ impl Calendar {
     }
 
     /// The events of one switched-on calendar between two instants (Google's `timeMin`, `timeMax`),
-    /// every page, in the order of the start.
+    /// every page, in the order of the start. A page after the first that fails is an error here, as before.
     pub async fn list_events(&self, calendar: &CalInfo, from: DateTime<FixedOffset>, to: DateTime<FixedOffset>, query: Option<&str>) -> Result<Vec<Event>, CalError> {
+        let read = self.list_events_read(calendar, from, to, query).await?;
+        match read.failed {
+            Some(e) => Err(e),
+            None => Ok(read.events),
+        }
+    }
+
+    /// The events read and, when the read stopped part way, what was not read (agent-loop.md B.4): a page after the first that failed,
+    /// or more pages than KAgent reads. The first page failing is an error.
+    pub async fn list_events_read(&self, calendar: &CalInfo, from: DateTime<FixedOffset>, to: DateTime<FixedOffset>, query: Option<&str>) -> Result<Read, CalError> {
         self.require_on(calendar).await?;
         let mut out = Vec::new();
         let mut page: Option<String> = None;
         let path = format!("/calendar/v3/calendars/{}/events", urlencode(&calendar.id));
-        for _ in 0..MAX_PAGES {
+        for n in 0..MAX_PAGES {
             let mut q = vec![
                 ("singleEvents", "true".to_string()),
                 ("orderBy", "startTime".to_string()),
@@ -138,14 +148,21 @@ impl Calendar {
             ];
             q.extend(query.filter(|t| !t.is_empty()).map(|t| ("q", t.to_string())));
             q.extend(page.take().map(|p| ("pageToken", p)));
-            let answer = self.api(Method::GET, &path, &q, None).await?;
+            let answer = match self.api(Method::GET, &path, &q, None).await {
+                Ok(a) => a,
+                Err(e) if n == 0 => return Err(e),
+                Err(e) => {
+                    let missing = format!("the pages of \"{}\" after page {n} (Google: {e})", calendar.name);
+                    return Ok(Read { events: out, missing: Some(missing), failed: Some(e) });
+                }
+            };
             out.extend(answer.get("items").and_then(Value::as_array).into_iter().flatten().filter(|e| e["status"] != "cancelled").filter_map(|e| Event::from_json(&calendar.id, e)));
             match answer.get("nextPageToken").and_then(Value::as_str) {
                 Some(next) => page = Some(next.to_string()),
-                None => break,
+                None => return Ok(Read { events: out, missing: None, failed: None }),
             }
         }
-        Ok(out)
+        Ok(Read { events: out, missing: Some(format!("the pages of \"{}\" after page {MAX_PAGES} (KAgent reads at most {MAX_PAGES})", calendar.name)), failed: None })
     }
 
     /// One event, as Google stores it.
@@ -210,4 +227,12 @@ fn write_query(invite: bool, meet: bool) -> Vec<(&'static str, String)> {
 /// The body of a new Meet link (calendar.md section 3: `meet: true`).
 pub fn meet_request(id: &str) -> Value {
     json!({"createRequest": {"requestId": id, "conferenceSolutionKey": {"type": "hangoutsMeet"}}})
+}
+
+/// A list read of one calendar: the events, and what was not read when it stopped part way.
+pub struct Read {
+    pub events: Vec<Event>,
+    pub missing: Option<String>,
+    /// The error of the page that failed (not the first).
+    pub failed: Option<CalError>,
 }

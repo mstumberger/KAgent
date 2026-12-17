@@ -155,6 +155,8 @@ pub(super) fn run_json(run: &Run) -> Value {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {
             if let Some(o) = json.as_object_mut() {
                 o.insert("assigned".into(), serde_json::to_value(run.definition.assigned_to(task)).unwrap_or(Value::Null));
+                // What the task reached, from the records (workflows.md section 27.7).
+                o.insert("ladder".into(), serde_json::to_value(kagent_core::workflow::ladder::of(run, task)).unwrap_or(Value::Null));
             }
         }
     }
@@ -250,6 +252,12 @@ struct AssignBody {
 pub async fn task_assign(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
     let b: AssignBody = serde_json::from_value(body).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("expected {{member}}: {e}")))?;
     let run = st.runs.engine.reassign(&id, &task, &b.member).await?;
+    Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
+}
+
+/// The owner reopens a declined finding (workflows.md section 27.6). No tool of the Brain and no route of `/api/agent/*`.
+pub async fn finding_reopen(State(st): State<Arc<AppState>>, Path((id, task, finding)): Path<(String, String, String)>) -> ApiResult<Response> {
+    let run = st.runs.engine.reopen_finding(&id, &task, &finding)?;
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 

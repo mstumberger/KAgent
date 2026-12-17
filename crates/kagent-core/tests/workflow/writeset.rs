@@ -118,7 +118,7 @@ async fn a_change_outside_the_set_on_the_diff_sends_the_round_back() {
     let w = wf().await;
     repo(&w);
     let (first, second) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let id = one_task(&w, &["src/**"], None, vec![gate(&first, "report 1"), gate(&second, "report 2")], vec![pass()]).await;
+    let id = one_task(&w, &["src/**"], None, vec![gate(&first, "report 1"), gate(&second, "report 2\nf1: fixed - README.md is back as it was")], vec![pass()]).await;
     until(10, "round 1 runs", || w.model.of(IMPL).len() == 1).await;
     // What a shell command of the worker would leave: one file in the set, one outside.
     std::fs::write(w.project.join("src/new.rs"), "// new\n").unwrap();

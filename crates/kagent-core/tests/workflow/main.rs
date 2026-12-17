@@ -19,7 +19,9 @@ mod compare;
 mod compare_blind;
 mod compare_facts;
 mod conflict;
+mod findings;
 mod foreign;
+mod ladder;
 mod mailbox;
 mod park;
 mod rig;
@@ -81,12 +83,12 @@ async fn a_plan_is_approved_and_every_task_is_done_at_round_one() {
     let review = w.model.of("Review T1: Title T1");
     // The reviewer's brief (agent-loop.md F.2): the implementer's answer in its four parts, `Verified: not stated` in plain sight.
     assert!(review[0].users[0].contains("the implementer's report: Result: changed a.rs; cargo test passes | Verified: not stated | Not verified: not stated") && review[0].users[0].contains("diff of"), "{:?}", review[0].users);
-    assert!(review[0].users[0].contains("What done means (each line is checkable):\n- judged: T1 works") && review[0].users[0].contains("What to return:\nThe verdict as ONE fenced json block"), "{:?}", review[0].users);
+    assert!(review[0].users[0].contains("What done means (each line is checkable):\n- judged: T1 works") && review[0].users[0].contains("What to return:\nYour review as ONE fenced json block"), "{:?}", review[0].users);
     assert!(review[0].system.contains("You are read-only"), "the reviewer is read-only");
     // Four workers plus the planner, each a child of the run's session; T2 started after T1 was reviewed.
     assert_eq!(w.workers(&id).len(), 5);
     assert!(w.updates(&id) >= 8);
-    assert!(w.notices().iter().any(|n| n.contains("is done")), "the end is announced");
+    assert!(w.notices().iter().any(|n| n.contains("ended: 2 of 2 tasks done (reviewed or accepted)") && n.contains("Nothing was pushed or merged")), "the end is announced from the records: {:?}", w.notices());
     // The run is stored and the run's session is not in the list of conversations.
     assert!(w.dir.path().join(format!("runs/{id}/run.json")).is_file());
     let all = w.store.list().await.unwrap();
@@ -96,7 +98,7 @@ async fn a_plan_is_approved_and_every_task_is_done_at_round_one() {
 #[tokio::test]
 async fn changes_go_back_to_the_same_implementer_and_only_must_findings_do() {
     let w = wf().await;
-    w.model.script("Implement T1: Title T1", vec![say("first report"), say("second report, fixed")]);
+    w.model.script("Implement T1: Title T1", vec![say("first report"), fixed("second report", "f1")]);
     w.model.script("Review T1: Title T1", vec![changes("the loop never ends"), pass()]);
     let id = planned(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
@@ -110,7 +112,7 @@ async fn changes_go_back_to_the_same_implementer_and_only_must_findings_do() {
     // The same session: its second request holds the whole first exchange, and the findings as the new message.
     assert!(implementer[1].n_messages > implementer[0].n_messages + 1, "{} then {}", implementer[0].n_messages, implementer[1].n_messages);
     let back = implementer[1].users.last().unwrap();
-    assert!(back.contains("MUST (a.rs:3): the loop never ends") && !back.contains("a nit"), "only must findings go back: {back}");
+    assert!(back.contains("f1 MUST (a.rs:3): the loop never ends") && !back.contains("a nit"), "only must findings go back: {back}");
     assert_eq!(w.workers(&id).iter().filter(|c| c.title.starts_with("Implement")).count(), 1, "one implementer session");
     assert_eq!(w.workers(&id).iter().filter(|c| c.title.starts_with("Review")).count(), 2, "a new reviewer each round");
     // The should finding is in the report.
@@ -122,7 +124,7 @@ async fn changes_go_back_to_the_same_implementer_and_only_must_findings_do() {
 /// Three rounds of `changes`, the task needs the owner.
 async fn three_rounds(w: &Wf, tasks: &[(&str, &[&str], &[&str])]) -> String {
     for (t, _, _) in tasks {
-        w.model.script(&format!("Implement {t}: Title {t}"), vec![say("r1"), say("r2"), say("r3"), say("r4")]);
+        w.model.script(&format!("Implement {t}: Title {t}"), vec![say("r1"), fixed("r2", "f1"), fixed("r3", "f3"), fixed("r4", "f5")]);
         w.model.script(&format!("Review {t}: Title {t}"), vec![changes("bad 1"), changes("bad 2"), changes("bad 3"), pass()]);
     }
     let id = planned(w, tasks).await;
@@ -295,15 +297,15 @@ async fn a_malformed_verdict_is_sent_back_once_and_a_second_one_fails_the_task()
     let id = planned(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
     w.until_state(&id, RunState::Done).await;
-    assert!(w.model.of("Review T1: Title T1")[1].users.last().unwrap().contains("Your verdict could not be used"));
+    assert!(w.model.of("Review T1: Title T1")[1].users.last().unwrap().contains("Your review could not be used"));
 
     let w = wf().await;
     w.model.script("Implement T1: Title T1", vec![say("done")]);
-    w.model.script("Review T1: Title T1", vec![say("no"), say("```json\n{\"verdict\":\"changes\",\"findings\":[]}\n```")]);
+    w.model.script("Review T1: Title T1", vec![say("no"), say("```json\n{\"verdict\":\"pass\",\"findings\":[]}\n```")]);
     let id = planned(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
     let run = w.until_state(&id, RunState::Failed).await;
-    assert!(run.tasks[0].error.starts_with("the reviewer did not return a valid verdict"), "{}", run.tasks[0].error);
+    assert!(run.tasks[0].error.starts_with("the reviewer did not return a valid review"), "{}", run.tasks[0].error);
 }
 
 #[tokio::test]

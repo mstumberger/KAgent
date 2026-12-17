@@ -24,7 +24,7 @@ async fn alpha_done_beta_stopped() -> (Wf, String, String, String) {
     git(&w.project, &["add", "lib.rs"]);
     git(&w.project, &["commit", "-q", "-m", "lib"]);
     let gate1 = Arc::new(Notify::new());
-    script_for(&w, ALPHA, vec![with_usage(gate(&gate1, REPORT), 100, 20, None), say(REPORT)]);
+    script_for(&w, ALPHA, vec![with_usage(gate(&gate1, REPORT), 100, 20, None), say(&format!("{REPORT}\nf1: fixed - the loop ends now"))]);
     script_for(&w, BETA, vec![Step::Hold]);
     w.model.script(REVIEW, vec![changes("the loop never ends"), pass()]);
     let c = w.engine.start_comparison(req(&w, vec![sub(ALPHA), sub(BETA)])).await.unwrap();

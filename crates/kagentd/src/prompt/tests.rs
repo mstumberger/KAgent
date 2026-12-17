@@ -133,6 +133,8 @@ fn core_mode_names_the_topics_of_the_other_tools_and_says_how_to_get_them_and_no
     let core = build(&PromptInput { tool_names: &tools, declare_core: true, ..input(&machine()) });
     assert!(!core.contains("Available tools") && !core.contains("system_info, tool_search"), "{core}");
     assert!(core.contains("More tools exist for: the calendar, events and places; packages, undo and changes. You cannot call them until you find them: call `tool_search` with two or three words"), "{core}");
+    // agent-loop.md B.4: a missing tool is searched by its exact name before it is called unavailable.
+    assert!(core.contains("Before you tell the owner a tool does not exist, call `tool_search` with its exact name."), "{core}");
     assert!(!core.contains("calendar_events"), "the other tools are not named: a model that sees a name calls it");
     let few: Vec<String> = vec!["system_info".into(), "tool_search".into()];
     assert!(!build(&PromptInput { tool_names: &few, declare_core: true, ..input(&machine()) }).contains("More tools exist for"), "nothing to find, nothing said");

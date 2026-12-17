@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
+use kagent_core::tool::{CallAssessment, OutcomeLookup, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
 use super::guard::actions::{self, Who};
 use super::guard::clean::{self, fenced, line, FENCE, HOST, LOG, OTHER};
@@ -69,6 +69,17 @@ impl Tool for RouterTool {
         }
         a
     }
+    /// A block whose answer was lost is looked up in the router's list before it is asked again (agent-loop.md B.4). An unblock is not:
+    /// a repeat removes nothing more.
+    fn outcome(&self, input: &Value) -> Option<OutcomeLookup> {
+        if self.contract.name != "router_block_ip" {
+            return None;
+        }
+        let addr = input.get("address").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        let shown = line(&addr, 64);
+        Some(OutcomeLookup { what: format!("the block of {shown}"), lookup: "router_lists with list kagent-block".into(), tools: vec!["router_lists".into()], identity: addr })
+    }
+
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let net = &self.net;
         let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();

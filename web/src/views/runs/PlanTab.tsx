@@ -1,6 +1,6 @@
 // The Plan tab (workflows.md section 8): the tasks as a table, the approval card while the plan waits for the owner, the decision
 // about a task that needs him, and the questions of the workers.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Icon from "../../components/Icon";
 import { errorMessage, runsApi, type Choice, type Run, type Task, type TaskClass, type TaskEdit } from "./api";
 import { StatusDot } from "./Tree";
@@ -11,6 +11,8 @@ import { HoldCard, RunBudget, TaskBudget } from "./Budget";
 import { ClassCell, ClassPicker } from "./Class";
 import { RuleCard } from "./Rule";
 import { TeamGate, WhoCell } from "./Team";
+import { TaskFindings, findingState } from "./Findings";
+import { TaskLadder, hasLadder } from "./Ladder";
 
 interface Props {
   run: Run;
@@ -108,7 +110,9 @@ function Approval({ run, onError, onChanged }: { run: Run; onError: (m: string) 
 
 function Decision({ run, task, onError, onChanged }: { run: Run; task: Task; onError: (m: string) => void; onChanged: (r: Run) => void }) {
   const [busy, setBusy] = useState(false);
-  const last = task.rounds[task.rounds.length - 1];
+  // The open findings and the declined ones with their reasons (workflows.md section 27.9); an old run lists the last round's.
+  const all = task.rounds.flatMap((r) => r.findings);
+  const listed = all.some((f) => f.id) ? all.filter((f) => ["open", "reopened", "declined (resolved)"].includes(findingState(f))) : (task.rounds[task.rounds.length - 1]?.findings ?? []);
   const choose = (c: Choice) => {
     setBusy(true);
     runsApi.decide(run.id, task.id, c).then(
@@ -123,8 +127,8 @@ function Decision({ run, task, onError, onChanged }: { run: Run; task: Task; onE
     <section className="rn-decision" aria-label={`Decision about ${task.id}`}>
       <h4>{task.id} still has problems after {task.rounds.length} rounds</h4>
       <ul>
-        {(last?.findings ?? []).map((f, i) => (
-          <li key={i} data-severity={f.severity}>{f.severity === "must" ? "must" : "should"}: {f.what}{f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}</li>
+        {listed.map((f, i) => (
+          <li key={f.id || i} data-severity={f.severity} data-state={findingState(f)}>{f.id ? `${f.id} ` : ""}{f.severity === "must" ? "must" : "should"}: {f.what}{f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}{f.answer?.kind === "declined" ? ` - declined: ${f.answer.why}` : ""}</li>
         ))}
       </ul>
       <div className="rn-actions">
@@ -260,7 +264,8 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
             {run.tasks.map((t) => {
               const worker = workerOfTask(t);
               return (
-                <tr key={t.id} data-task={t.id}>
+                <Fragment key={t.id}>
+                <tr data-task={t.id}>
                   <td><span className="rn-id">{t.id}</span> {t.title}<WriteSet task={t} /></td>
                   <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" && t.park?.hold ? <HoldCard run={run} task={t} onError={onError} onChanged={onChanged} /> : t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<TaskBudget run={run} task={t} />{t.models && Object.keys(t.models).length > 0 ? <div className="rn-none" data-models={t.id}>Model picked by you: {Object.entries(t.models).map(([r, m]) => `${r} ${m}`).join(", ")}</div> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
@@ -270,11 +275,19 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
                   <td>{t.kaTicket ?? ""}{t.ticket ? ` ${t.ticket}` : ""}</td>
                   <td>{t.changedFiles.length > 0 || t.files.length > 0 ? <button type="button" className="rn-link" onClick={() => onOpenChanges(t.id)}>Changes</button> : null}</td>
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       )}
+      {run.tasks.filter((t) => hasLadder(t) || t.rounds.some((r) => r.findings.length > 0 || r.axes)).map((t) => (
+        <section key={t.id} className="rn-task-more" data-task-more={t.id} aria-label={`What ${t.id} reached and its findings`}>
+          <h4><span className="rn-id">{t.id}</span> {t.title}</h4>
+          <TaskLadder task={t} />
+          <TaskFindings run={run} task={t} onChanged={onChanged} onError={onError} />
+        </section>
+      ))}
       {run.tasks.filter((t) => t.state === "needs_owner").map((t) => (
         <Decision key={t.id} run={run} task={t} onError={onError} onChanged={onChanged} />
       ))}

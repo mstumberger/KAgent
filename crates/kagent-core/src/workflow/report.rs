@@ -5,8 +5,11 @@ use super::model::{Run, TaskState};
 use crate::agent::children::cut;
 
 pub fn summary(run: &Run) -> String {
-    let (done, total) = run.counts();
-    let mut out = format!("Run {} of {}: {done} of {total} tasks done.\n", run.id, run.workflow);
+    // The outcome first, from the records (workflows.md section 27.8), then only what needs the owner.
+    let mut out = format!("Run {} of {}. Outcome: {}\n", run.id, run.workflow, super::ladder_words::outcome(run));
+    if let Some(needs) = super::ladder_words::needs_you(run) {
+        out.push_str(&format!("{needs}\n"));
+    }
     out.push_str(&usage_lines(run, "Usage"));
     out.push_str(&budget_lines(run));
     if !run.plan_summary.is_empty() {
@@ -15,8 +18,10 @@ pub fn summary(run: &Run) -> String {
     out.push_str("\nTasks:\n");
     for t in &run.tasks {
         let rounds = if t.rounds.len() > 1 { format!(", {} rounds", t.rounds.len()) } else { String::new() };
-        let accepted = if t.accepted { ", accepted by the owner" } else { "" };
-        out.push_str(&format!("- {} {}: {}{rounds}{accepted}\n", t.id, t.title, t.state.word()));
+        out.push_str(&format!("- {} {}: {}{rounds}\n", t.id, t.title, super::ladder_words::task_line(run, t)));
+        if let Some(note) = super::ladder_words::claim_note(run, t) {
+            out.push_str(&format!("    {note}\n"));
+        }
         if !t.error.is_empty() {
             out.push_str(&format!("    {}\n", cut(&t.error, 300)));
         }
@@ -36,6 +41,7 @@ pub fn summary(run: &Run) -> String {
         for f in t.open_findings().into_iter().filter(|_| t.state == TaskState::Done && t.rounds.last().is_some_and(|r| r.verdict == Some(super::model::Verdict::Changes))) {
             out.push_str(&format!("    must (not fixed, no implementer): {}\n", f.what));
         }
+        out.push_str(&answered_lines(t));
     }
     let should: Vec<String> = run.tasks.iter().flat_map(|t| t.should_findings().into_iter().map(move |f| format!("- {} {}{}: {}", t.id, f.file, if f.line > 0 { format!(":{}", f.line) } else { String::new() }, f.what))).collect();
     if !should.is_empty() {
@@ -155,7 +161,7 @@ pub fn status(run: &Run) -> String {
     out.push_str(&format!(", {done} of {total} tasks done.\n"));
     for t in &run.tasks {
         let round = if t.round > 0 && matches!(t.state, TaskState::Implementing | TaskState::InReview | TaskState::Changes) { format!(", round {}", t.round) } else { String::new() };
-        out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, t.state.word()));
+        out.push_str(&format!("- {} {}: {}{round}\n", t.id, t.title, super::ladder_words::task_line(run, t)));
         out.push_str(&class_lines(run, t));
         out.push_str(&task_usage(t));
         out.push_str(&task_budget(run, t));
@@ -192,4 +198,18 @@ pub fn card(def: &super::Definition, project: &str, goal: &str) -> String {
         })
         .collect();
     format!("run the workflow {} in {} with {}: {}", def.name, project.rsplit('/').next().unwrap_or(project), workers.join(", "), cut(goal.trim(), 100))
+}
+
+/// The findings the implementer declined and the repeats that were held (workflows.md section 27): words of workers, on lines that start
+/// with `|` (section 13.8).
+fn answered_lines(t: &super::model::Task) -> String {
+    let mut out = String::new();
+    for f in t.rounds.iter().flat_map(|r| r.findings.iter()) {
+        if let Some(a) = f.answer.as_ref().filter(|a| a.kind == super::findings::AnswerKind::Declined) {
+            out.push_str(&format!("|     declined {}: {} - {}\n", f.id, cut(f.what.trim(), 200).replace('\n', " "), cut(a.why.trim(), 300).replace('\n', " ")));
+        } else if f.held.is_some() {
+            out.push_str(&format!("|     held {} (repeats declined {} without evidence KAgent could verify): {}\n", f.id, f.repeats.as_deref().unwrap_or("?"), cut(f.what.trim(), 200).replace('\n', " ")));
+        }
+    }
+    out
 }

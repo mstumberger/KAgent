@@ -135,8 +135,13 @@ impl Tool for CalendarEvents {
             Err(e) => return Ok(ToolOutput::error(e)),
         };
         let max = crate::web::clamp(input.get("max").and_then(Value::as_u64), 1, 50, 25) as usize;
-        Ok(match events(&cal, from, to, text("query"), text("calendar"), max).await {
-            Ok(out) => ToolOutput::ok(out),
+        Ok(match events_read(&cal, from, to, text("query"), text("calendar"), max).await {
+            Ok((out, missing)) if missing.is_empty() => ToolOutput::ok(out),
+            // A read that stopped part way is never "no events" (agent-loop.md B.4).
+            Ok((out, missing)) => {
+                let head = ToolOutput::incomplete("the events below are what was read", &missing.join("; "), "say that the list may miss events; narrow the range, or try again in a moment");
+                ToolOutput { content: format!("{}\n{out}", head.content), ..head }
+            }
             Err(e) => failed(e),
         })
     }
@@ -168,14 +173,22 @@ pub fn range(cal: &Calendar, from: Option<&str>, to: Option<&str>) -> Result<(Da
     Ok((start, end))
 }
 
-/// The events of the switched-on calendars (or the one asked for) in the range, as the model reads them.
-pub async fn events(cal: &Calendar, from: DateTime<FixedOffset>, to: DateTime<FixedOffset>, query: Option<&str>, only: Option<&str>, max: usize) -> Result<String, CalError> {
-    let (on, all) = collect(cal, from, to, query, only).await?;
+/// The events of the switched-on calendars (or the one asked for) in the range, as the model reads them, and what was not read when a
+/// read stopped part way.
+pub async fn events_read(cal: &Calendar, from: DateTime<FixedOffset>, to: DateTime<FixedOffset>, query: Option<&str>, only: Option<&str>, max: usize) -> Result<(String, Vec<String>), CalError> {
+    let (on, all, missing) = collect_read(cal, from, to, query, only).await?;
+    if all.is_empty() && !missing.is_empty() {
+        return Ok((format!("{UNTRUSTED}\nNothing was read before the read stopped: this is not \"no events\"."), missing));
+    }
+    Ok((events_text(cal, from, to, query, max, &on, &all), missing))
+}
+
+fn events_text(cal: &Calendar, from: DateTime<FixedOffset>, to: DateTime<FixedOffset>, query: Option<&str>, max: usize, on: &[super::model::CalInfo], all: &[Event]) -> String {
     let names = |e: &Event| on.iter().find(|c| c.id == e.calendar).map(|c| c.name.clone()).unwrap_or_default();
     let header = format!("{} to {} ({})", at_text(from), at_text(to), offset_text(*from.offset()));
     let list = on.iter().map(|c| format!("\"{}\"", c.name)).collect::<Vec<_>>().join(", ");
     if all.is_empty() {
-        return Ok(format!("{UNTRUSTED}\nNo events from {header} in {list}{}.", query.map(|q| format!(" matching \"{q}\"")).unwrap_or_default()));
+        return format!("{UNTRUSTED}\nNo events from {header} in {list}{}.", query.map(|q| format!(" matching \"{q}\"")).unwrap_or_default());
     }
     let total = all.len();
     let mut out = format!("{UNTRUSTED}\nEvents from {header} in {list}, {} of {total}:\n", total.min(max));
@@ -194,7 +207,7 @@ pub async fn events(cal: &Calendar, from: DateTime<FixedOffset>, to: DateTime<Fi
     if total > max {
         out.push_str(&format!("{} more not shown: narrow the range, or ask for more with max (up to 50).\n", total - max));
     }
-    Ok(out)
+    out
 }
 
 /// One event for the model: when, title, place, calendar, id, Meet link and guests.
@@ -214,6 +227,22 @@ pub fn event_line(cal: &Calendar, e: &Event, calendar_name: &str) -> String {
         out.push_str(&format!(" | guests: {}", e.guests.join(", ")));
     }
     out
+}
+
+/// `collect`, and what was not read of each calendar whose read stopped part way (its events read are kept).
+pub async fn collect_read(cal: &Calendar, from: DateTime<FixedOffset>, to: DateTime<FixedOffset>, query: Option<&str>, only: Option<&str>) -> Result<(Vec<super::model::CalInfo>, Vec<Event>, Vec<String>), CalError> {
+    let on = match only {
+        Some(name) => vec![cal.on_calendar(name).await?],
+        None => cal.switched_on().await?,
+    };
+    let (mut all, mut missing): (Vec<Event>, Vec<String>) = (Vec::new(), Vec::new());
+    for calendar in &on {
+        let read = cal.list_events_read(calendar, from, to, query).await?;
+        all.extend(read.events);
+        missing.extend(read.missing);
+    }
+    all.sort_by_key(|e| (e.starts(&cal.zone), e.id.clone()));
+    Ok((on, all, missing))
 }
 
 /// The events of the switched-on calendars (or the one named) in a range, sorted by start,

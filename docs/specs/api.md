@@ -121,9 +121,11 @@ notice`, plus added variants:
 - `toolCallFinished.status` is `ok`, `error`, `denied`, `cancelled`, `skipped` and, since v0.0.3
   (`agent-loop.md` B.1), `notDone` (nothing changed; the text says what to do instead),
   `shown` (only displayed to the owner; nothing was changed) and `partial` (part of the job is
-  done). The event's shape is unchanged; a client that does not know a status shows it as
+  done), and since OH-8 (`agent-loop.md` B.4) `unknownOutcome` (whether the effect exists is not
+  known: the text names the lookup and the idempotency key) and `incomplete` (a read that stopped
+  part way: never "none found"). The event's shape is unchanged; a client that does not know a status shows it as
   it shows `ok` or `error` by the text. The audit record's `status` has the same words in
-  lower case (`notdone`, `shown`, `partial`).
+  lower case (`notdone`, `shown`, `partial`, `unknownoutcome`, `incomplete`).
 - A note of the daemon (`agent-loop.md` C) is stored as a message of role `user` with
   `via: "note"` and sent as `messageAppended`. Its content starts `[note from the daemon, not
   from the owner; it is not an approval]`. The UI shows it dimmed; it is never the owner's
@@ -654,6 +656,7 @@ passes the daemon's redactor before it leaves (`token-guard.md`).
 | POST `/api/runs/:id/tasks/:task/continue` | | the Run; one parked task goes on now; 409 when it is not parked (W5) |
 | POST `/api/runs/:id/tasks/:task/budget` | `{scope: "task" \| "run", requests?, tokens?, minutes?}` | the Run; Raise (H4, `workflows.md` section 17.6): the new absolute limits for the task or the whole run are stored on the run (`raised`, never in the definition); each must be above what is used and above the limit now (400), at least one unit; the task must be parked at a budget (409) and `scope` must be the hold's (409); the tasks parked at that scope go on, the same worker told "The owner raised your budget"; owner token only (no tool, no agent route, not in MCP) |
 | POST `/api/runs/:id/tasks/:task/model` | `{model, requests?, tokens?, minutes?}` | the Run; Continue with another model (H4, section 17.6): the open attempt ends `budget` and attempt n+1 opens with `model` (`Task.models` holds it for the role); `model` must be a ref the providers can answer with (400); a coder step has none (409); the reviewer may not become the implementer's model (409); a hold of a task budget needs the raise with it (409), a hold of the run needs the run's raise first (409), a stall needs none; owner token only |
+| POST `/api/runs/:id/tasks/:task/findings/:finding/reopen` | - | the Run; the owner reopens a declined finding (`workflows.md` section 27.6): it counts as open again, a task that needs the owner gets one more round with it; 404 for an unknown finding, 409 unless it is declined, the run works or is parked and the task needs the owner or is in its loop; owner token only (no tool, no agent route, not in MCP) |
 | POST `/api/runs/:id/tasks/:task/assign` | `{member}` | the Run; Reassign (`workflows.md` section 26.6): a task of a team that is `waiting`, `parked`, `needs_owner` or `failed` gets another member of the roster, which must be ready; the task keeps its rounds, attempts, worktree and branch; 400 for a name that is not a member, 409 for a run or task in another state, the same member or one that is not ready; owner token only (no tool, no agent route, not in MCP) |
 | POST `/api/runs/:id/tasks/:task/retry` | | the Run; the owner starts a `failed` task again: a new attempt in the stage it failed in, its `blocked` dependents `waiting` again, a `failed` run reopens (`working`); 409 for a task that is not failed, a `paused`, `stopped` or `done` run, or a task with 20 attempts; owner token only (no tool, no agent route, not in MCP) (H2, `workflows.md` section 15.3) |
 | POST `/api/runs/:id/checks/approve` | `{hashes}` | the Run; the owner approves the check commands a run in `awaiting_checks` showed (exactly that set, else 409 "the commands changed: read the card again"); the run then starts (`planning` or `working`); 409 when it does not wait; owner token only (no tool, no agent route, not in MCP) (H3, `workflows.md` section 16.3) |

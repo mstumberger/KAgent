@@ -151,8 +151,14 @@ pub fn of_run(t: &Ticket, run: &Run) -> Option<Outcome> {
             // The reviewer's verdict of the task's last round, as the engine recorded it.
             let accepted = run.tasks.iter().filter(|x| x.state == TaskState::Done && x.rounds.last().is_some_and(|r| r.verdict == Some(Verdict::Pass))).count();
             let (p, c) = checks(run);
-            let verified = if c == 0 { format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent ran no checks.") } else { format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent's checks: {p} of {c} passed.") };
-            base(t, format!("{}:build_done:{}", t.key, run.id), Event::BuildDone, [format!("The build of {who} is done in run {}.", run.id), verified, "Read the diff and merge it yourself.".into()])
+            // What the tasks reached, from the records (workflows.md section 27.8): no word above it.
+            let tested = run.tasks.iter().any(|x| !kagent_core::workflow::ladder::of(run, x).checks.is_empty());
+            let verified = match (c, tested) {
+                (0, false) => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent ran no checks: tests not run."),
+                (0, true) => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent ran no checks."),
+                _ => format!("{accepted} of {total} tasks were accepted by the reviewer; KAgent's checks: {p} of {c} passed."),
+            };
+            base(t, format!("{}:build_done:{}", t.key, run.id), Event::BuildDone, [format!("The build of {who} ended in run {}: {}.", run.id, reached(run)), verified, "Nothing was pushed or merged: read the diff and merge it yourself.".into()])
         }
         RunState::Failed | RunState::Stopped => {
             let how = if run.state == RunState::Failed { "failed" } else { "was stopped" };
@@ -240,4 +246,24 @@ pub fn away_fixed(list: &[Outcome], more: usize) -> String {
         parts.push(format!("{more} more are on their tickets."));
     }
     format!("While you were away: {}", parts.join(" "))
+}
+
+/// What the done tasks of a build reached, from their ladders (workflows.md section 27.7): engine words only.
+fn reached(run: &Run) -> String {
+    use kagent_core::workflow::ladder::{self, Rung};
+    let mut counts = [0usize; 4];
+    for x in run.tasks.iter().filter(|x| x.state == TaskState::Done) {
+        let l = ladder::of(run, x);
+        let at = match l.rung {
+            Rung::Joined | Rung::Pushed | Rung::MergedByOwner => 0,
+            Rung::Committed => 1,
+            _ if l.edited_count > 0 => 2,
+            _ => 3,
+        };
+        counts[at] += 1;
+    }
+    let words = ["joined into the run's branch", "committed on their branches", "edited, not committed", "with nothing edited"];
+    let parts: Vec<String> = counts.iter().zip(words).filter(|(n, _)| **n > 0).map(|(n, w)| format!("{n} {w}")).collect();
+    let done: usize = counts.iter().sum();
+    if parts.is_empty() { format!("0 of {} tasks done", run.tasks.len()) } else { format!("{done} of {} tasks done: {}", run.tasks.len(), parts.join(", ")) }
 }

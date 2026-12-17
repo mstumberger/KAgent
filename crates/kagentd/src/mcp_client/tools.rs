@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use kagent_core::tool::{compact_json, CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolSource};
+use kagent_core::tool::{compact_json, CallAssessment, OutcomeLookup, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolSource};
 use serde_json::Value;
 
 use super::{untrusted, Mcp, State, ToolEntry};
@@ -49,6 +49,20 @@ impl Tool for McpTool {
         a
     }
 
+    /// A call of a tool the owner did not mark read-only may have changed something at the server when its answer is lost: it is looked
+    /// up with a read-only tool of the same server before it is repeated (agent-loop.md B.4).
+    fn outcome(&self, input: &Value) -> Option<OutcomeLookup> {
+        if self.mcp.pref_read_only(&self.server, &self.remote) {
+            return None;
+        }
+        Some(OutcomeLookup {
+            what: format!("the call of {} of MCP server {}", untrusted::line(&self.remote, 64), self.server),
+            lookup: format!("a read-only tool of MCP server {} that shows what this call changes", self.server),
+            tools: vec![format!("mcp__{}__*", self.server)],
+            identity: format!("{}\n{}", self.remote, kagent_core::tool::compact_json(input, 4000)),
+        })
+    }
+
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         // The same refusal as the agent's own, once more where the call is made: a tool that is off is never run.
         if !self.mcp.tool_enabled(&self.contract.name) {
@@ -69,6 +83,8 @@ impl Tool for McpTool {
                     ToolOutput::ok(text)
                 }
             }
+            // The request went out and no answer came in time: what it did is not known (agent-loop.md B.4).
+            Err(e) if e.contains("did not answer in time") || e.contains("timed out") => ToolOutput::unknown(&untrusted::line(&e, 400)),
             Err(e) => ToolOutput::error(untrusted::line(&e, 400)),
         })
     }

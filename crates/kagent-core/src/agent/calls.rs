@@ -131,7 +131,7 @@ impl Agent {
     ) -> (Message, ToolCallStatus) {
         let started = Instant::now();
         let Some(tool) = self.tools.get(&call.name) else {
-            let msg = format!("unknown tool '{}'. Available: {}", call.name, self.tool_names_for(session_id));
+            let msg = format!("unknown tool '{}': no tool of that exact name exists in this daemon (looked up by its exact name). Available: {}", call.name, self.tool_names_for(session_id));
             return self.finish(session_id, turn_id, call, ToolCallStatus::Error, msg, started, "unknown tool".into(), origin);
         };
         if !self.tool_enabled(&call.name) {
@@ -212,6 +212,11 @@ impl Agent {
         if let Some(why) = self.read_refusal(session_id, &call).await {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
         }
+        // A repeat of a call whose outcome is unknown waits for its lookup in this turn (agent-loop.md B.4): no card for it.
+        let settles = tool.outcome(&call.input);
+        if let Some(why) = self.outcome_refusal(session_id, turn_id, settles.as_ref(), &call) {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, why, started, assessment.summary, origin);
+        }
         if let Some(note) = self.repeat_answer(session_id, turn_id, &call, assessment.read_only).await {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Ok, note, started, assessment.summary, origin);
         }
@@ -281,6 +286,8 @@ impl Agent {
                     ResultKind::NotDone => ToolCallStatus::NotDone,
                     ResultKind::Shown => ToolCallStatus::Shown,
                     ResultKind::Partial => ToolCallStatus::Partial,
+                    ResultKind::UnknownOutcome => ToolCallStatus::UnknownOutcome,
+                    ResultKind::Incomplete => ToolCallStatus::Incomplete,
                     _ if out.is_error => ToolCallStatus::Error,
                     _ => ToolCallStatus::Ok,
                 },
@@ -290,6 +297,7 @@ impl Agent {
             None if cancel.is_cancelled() => (ToolCallStatus::Cancelled, "cancelled by user".into()),
             None => (ToolCallStatus::Error, format!("timed out after {timeout_ms} ms")),
         };
+        let (status, content) = self.outcome_after(session_id, turn_id, settles.as_ref(), &call, (status, content), assessment.read_only);
         // Token guard (token-guard.md): the daemon's redactor takes its API token out of the
         // output, whatever a tool read it from (a file, the journal, a browser profile on disk).
         let redact = |text: String| match self.services.as_ref().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {

@@ -524,7 +524,7 @@ are read once: a build that ended while the daemon was stopped gives its outcome
 
 ### 6.2 The message: three sentences from recorded facts
 
-The daemon writes the outcome from the desk's state and the run's record, never from a worker's text: no plan text, no report, no
+The daemon writes the outcome from the desk's state and the run's record (a build's states from the task ladder of `workflows.md` section 27.7, with no word above it), never from a worker's text: no plan text, no report, no
 reason a tool gave, no question text, no command. The ticket's title (the owner's words, or the store's) is quoted inside the sentence as
 data: one line, no quotes, cut at 80 characters (`announce::clean`). What was done, what was verified, what is open:
 
@@ -534,7 +534,7 @@ data: one line, no quotes, cut at 80 characters (`announce::clean`). What was do
 | `plan_failed` | `The plan run of KA-14 "title" failed.` (or `was stopped.`, `hit Claude Code's usage limit.`, `was cut off by a restart.`) | `No plan came back; nothing was changed.` | `Plan again on the ticket when you want.` |
 | `research_ready` | `Claude Code researched KA-14 "title" through KAgent's read-only tools.` | `It changed nothing; its report is on the ticket.` | `A change it recommends is made by KAgent's own tools, each with your card: ask in chat.` |
 | `research_failed` | `The research run of KA-14 "title" failed.` (or `was stopped.`, `hit Claude Code's usage limit.`, `was cut off by a restart.`) | `No report came back; nothing was changed.` | `Research again on the ticket when you want.` |
-| `build_done` | `The build of KA-14 "title" is done in run R.` | `D of T tasks were accepted by the reviewer; KAgent's checks: P of C passed.` (no checks: `KAgent ran no checks.`) | `Read the diff and merge it yourself.` |
+| `build_done` | `The build of KA-14 "title" ended in run R: <the ladder's outcome, workflows.md section 27.8>.` (`D of T tasks done: C committed on their branches, E edited, not committed`) | `D of T tasks were accepted by the reviewer; KAgent's checks: P of C passed.` (no check KAgent ran and no test in a worker's tool log: `KAgent ran no checks: tests not run.`) | `Nothing was pushed or merged: read the diff and merge it yourself.` |
 | `build_failed` | `The build of KA-14 "title" failed in run R.` (or `was stopped in run R.`) | `D of T tasks were done; nothing was merged.` | `Look at the run on its board.` |
 | `question` | `The build of KA-14 "title" waits for you in run R.` | `D of T tasks are done.` | `A worker's question waits for your answer on the run's board.` (or `The run's plan waits ...`, `Check commands wait ...`, `A held task waits ...`) |
 | `parked` | `The build of KA-14 "title" is parked in run R: a usage limit was reached.` | `D of T tasks are done.` | `It goes on by itself after the limit resets, or stop it on its board.` |

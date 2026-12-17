@@ -59,7 +59,7 @@ async fn the_reviewer_the_report_and_the_status_carry_the_conflict_as_a_fenced_f
     w.model.script("Implement T2: Title T2", vec![gate(&r2, REPORT)]);
     let hold = Arc::new(Notify::new());
     w.model.script("Review T1: Title T1", vec![pass()]);
-    w.model.script("Review T2: Title T2", vec![gate(&hold, "```json\n{\"verdict\":\"pass\",\"findings\":[]}\n```")]);
+    w.model.script("Review T2: Title T2", vec![gate(&hold, &format!("```json\n{}\n```", serde_json::json!({"axes": axes(), "findings": []})))]);
     let id = w.start("iso", "two things").await.id;
     until(10, "both worktrees", || w.run(&id).tasks.len() == 2 && w.run(&id).tasks.iter().all(|t| t.worktree.is_some()) && w.running_workers(&id) == 2).await;
     let run = w.run(&id);

@@ -116,6 +116,34 @@ pub struct Finding {
     pub what: String,
     #[serde(default)]
     pub why: String,
+    /// The engine's id in the task (`f1`, ...; workflows.md section 27.1); empty in a run written before OH-4.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "super::findings::FindingBy::is_reviewer")]
+    pub by: super::findings::FindingBy,
+    /// The implementer's answer (section 27.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<super::findings::Answer>,
+    /// Answers before the owner reopened it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<super::findings::Answer>,
+    /// The id of the earlier finding it repeats (section 27.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeats: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<super::findings::Evidence>,
+    /// Why it did not go back: a repeat of a declined finding without evidence the engine verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reopened: Option<super::findings::Reopen>,
+}
+
+impl Finding {
+    /// A finding of the engine (a failing check, a path outside the write-set, a join conflict).
+    pub fn engine(file: String, line: u32, what: String, why: String) -> Self {
+        Self { severity: Severity::Must, file, line, what, why, id: String::new(), by: super::findings::FindingBy::Engine, answer: None, earlier: Vec::new(), repeats: None, evidence: None, held: None, reopened: None }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +166,25 @@ pub struct Round {
     /// The checks KAgent ran after this round (workflows.md section 16.5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<CheckResult>,
+    /// The reviewer's three axes (workflows.md section 27.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axes: Option<super::verdict::Axes>,
+    /// The finding ids the implementer did not answer, when its return was refused (section 27.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers_missing: Vec<String>,
+    /// KAgent's commit of this round in the task's worktree (section 27.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The test commands of the worker's own tool log in this round (section 27.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran: Vec<super::ladder::Ran>,
+}
+
+impl Round {
+    /// A round with only its number and the implementer's report.
+    pub fn new(round: u32, report: String) -> Self {
+        Self { round, report, verdict: None, findings: Vec::new(), checks: Vec::new(), axes: None, answers_missing: Vec::new(), commit: None, ran: Vec::new() }
+    }
 }
 
 /// A check command of the run's definition that waits for the owner's approval for the run's project (workflows.md section 16.3):
@@ -486,9 +533,9 @@ impl Task {
         self.rounds.iter().rev().find(|r| !r.checks.is_empty()).map(|r| (r.round, r.checks.as_slice()))
     }
 
-    /// The `must` findings of the latest round.
+    /// The findings that go back to the implementer (workflows.md section 27.5).
     pub fn open_findings(&self) -> Vec<&Finding> {
-        self.rounds.last().map(|r| r.findings.iter().filter(|f| f.severity == Severity::Must).collect()).unwrap_or_default()
+        super::findings::open(self)
     }
 }
 

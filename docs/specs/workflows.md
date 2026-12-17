@@ -5,8 +5,9 @@ Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the 
 per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14), H2 (attempts and a new attempt for a failed
 task, section 15), H3 (checks the engine runs itself, approved once per project, section 16) H4 (a budget and a stall limit per run
 and task, section 17), H5 (a scorecard per role and model from finished runs, section 18) and H6 (a task's class picks one of two
-workers, section 19), OH-1 to OH-3 (message discipline, relayed owner text and a write-set per task, section 25), and the team of the
-factory flow part 4b (a roster, an assignee per task, a reviewer of another tool and the joined branch, section 26).
+workers, section 19), OH-1 to OH-3 (message discipline, relayed owner text and a write-set per task, section 25), the team of the
+factory flow part 4b (a roster, an assignee per task, a reviewer of another tool and the joined branch, section 26), and OH-4 and OH-5
+(findings answered one by one, the engine's verdict, and the states a report may claim, section 27).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -161,7 +162,9 @@ the planner is free again after the pass; the question limits), and the gated pl
    commit (`git diff HEAD -- <files>`; without git, "no git diff: read the files"). It returns:
    `{"verdict": "pass" | "changes", "findings": [{"severity": "must" | "should", "file", "line", "what", "why"}]}` in a fenced
    `json` block. `changes` needs at least one `must`; `pass` has none. A malformed verdict is sent back once to the same
-   reviewer; a second one fails the task (`the reviewer did not return a valid verdict`).
+   reviewer; a second one fails the task (`the reviewer did not return a valid verdict`). Since OH-4 (section 27) the reviewer returns
+   its findings and three axes and no verdict: the verdict is the engine's (no open `must` finding), every finding has an id the
+   implementer answers (`fixed`, `partly`, `declined`), and a declined one comes back only with evidence the engine verifies.
 4. `pass`: `done`. Without an implementer step (`review-only`) a `changes` verdict also ends the task `done`: the review is the
    product, and the run's report lists the `must` findings. With one, `changes`: only the `must` findings go back; the `should` ones are listed in the run's report. The **same
    implementer session** is continued with them (`changes`, round 2, ...), then reviewed again by a new reviewer.
@@ -2267,3 +2270,176 @@ team on a step other than the implementer and reviewer; a conflict resolved by K
 branch or merging it into the owner's branch; the form editing a roster; a subagent member on the same vendor's model as a coder member is
 not treated as the same tool (only the program or the model ref is compared); the real Codex, OpenCode or Antigravity programs (tests use
 fake launchers).
+
+## 27. Findings answered one by one, and the states a report may claim (OH-4, OH-5, v0.0.3)
+
+Two rules on what a run says about itself. OH-4: every finding of a reviewer has an id and is answered by the implementer one by one; a
+finding the implementer declined stays declined unless the engine can verify new evidence; the verdict is the engine's. OH-5: what a task
+reached is recorded from facts (a diff, a command and its exit, a commit hash, a join), and every text KAgent writes about a run (the
+report, `workflow_status`, the notices, the desk's outcome, the ticket's note, voice) uses no word above that record. Both hold for every
+kind of worker: a subagent, a coding agent (Claude Code, Codex, OpenCode, Antigravity) and the members of a team (26.4), because the same
+`implement_stage` and `review_stage` run them all. Old runs and definitions load and behave: every new field has a default, a finding
+without an id needs no answer, and the ladder is computed from what an old run already recorded.
+
+### 27.1 A finding has an id (OH-4)
+
+- When the engine stores the findings of a round (a review, the engine's checks 16.5, the write-set check 25.6, a join conflict 26.6) it
+  gives each one an id `f1`, `f2`, ... unique in the task (one more than the highest id of the task). The id is the engine's: a reviewer
+  that writes `id`, `answer`, `by`, `held` or `reopened` into its JSON has those keys ignored (the reviewer's JSON is read into its own
+  type, never into the stored one).
+- A finding records who made it: `by: reviewer` (default, also every finding of an old run) or `by: engine` (a failing check, a path
+  outside `may_change`, a join conflict). An engine finding is a fact: it is never held as a repeat (27.4).
+- Stored on the finding (all optional, left out when empty): `id`, `by`, `answer {kind, why, round}`, `repeats` (the id it repeats),
+  `evidence` (27.4), `held` (why it did not go back), `reopened {at}` (27.6).
+
+### 27.2 The implementer answers every id (OH-4)
+
+The findings that go back to the implementer (27.5) are listed with their ids in its brief and in the text that continues its session:
+
+```
+- f1 MUST (src/a.rs:12): what is wrong. Why: why it matters
+- f2 MUST (src/b.rs): ...
+```
+
+and it is told the rule: fix only a demonstrated defect in what the task asked for, or a regression the task introduced, with the smallest
+complete change; a suggestion, a naming preference or a hypothetical case is declined with the reason. Its answer (the four parts of
+`agent-loop.md` F.3) must hold **one line per id**, in this exact shape, anywhere in the text:
+
+```
+f1: fixed - the parser now refuses an empty name
+f2: declined - the task asked only for the route; the cache is another task
+f3: partly - the error is returned; the retry is left for task T4
+```
+
+- The word is `fixed`, `partly` or `declined` (any case); after it `-`, `:` or an en dash, then 1 to 2 sentences (the reason). The line may
+  start with `-` or `*`. A reason over 400 characters is kept cut to 400.
+- **Refused** (the return is not accepted): an id that was sent and has no line; a line for an id that was not sent; two lines for one id;
+  a line with an empty reason. The problem is said exactly ("your answer has no line for f2; answer every finding id with `fN: fixed |
+  partly | declined - <reason>`").
+- **A subagent** is sent the problem once in the same session. **A coding agent** cannot be told something after it ends (`coders.md`
+  section 13): a new run of it starts with its first text and the problem, as for a malformed verdict (3.3). A **second** answer that
+  still misses: the round is not accepted (nothing is committed or checked, the work stays in the folder), the task **needs the owner**
+  ("task T1: the implementer did not answer finding f2: one more round, accept it or drop it"), and the round is recorded with the report
+  and `answersMissing` (the ids).
+- The answers are recorded on the findings they answer (`answer {kind, why, round}`). `declined` counts as **resolved**: it never goes
+  back by itself. `fixed` and `partly` go to the next reviewer, which judges them.
+- A finding without an id (a run written before OH-4) needs no line, and the rest is as before.
+
+### 27.3 The reviewer: findings and three axes, never a verdict (OH-4)
+
+The reviewer's last message holds one fenced json block:
+
+```json
+{"axes": {"risk": {"level": "medium", "why": "the new branch in parse() runs before the length check"},
+          "impact": {"level": "low", "why": "only the /health route changes"},
+          "attention": {"level": "high", "why": "the retry loop in client.rs has no limit"}},
+ "findings": [{"severity": "must", "file": "src/client.rs", "line": 40, "what": "the retry loop has no limit", "why": "a down server hangs the worker"},
+              {"severity": "must", "file": "src/cache.rs", "what": "...", "repeats": "f2", "evidence": {"check": "unit"}}]}
+```
+
+- `axes`: each of `risk`, `impact`, `attention` with `level` `low`, `medium` or `high` and a `why` that names a behaviour in the diff:
+  at least 12 characters, and never only a phrase that names nothing ("looks fine", "looks good", "lgtm", "no issues", "all good",
+  "seems fine", "nothing to report", "fine", "ok", "n/a", "none"). A missing axis or a vague `why` is a malformed review (sent back once,
+  a second one fails the task, 3.3).
+- `findings` as before (`severity` `must` or `should`, `file`, `line`, `what`, `why`), each optionally with `repeats` (the id of an
+  earlier finding of this task) and `evidence` (27.4).
+- **No verdict.** A `verdict` key is read and ignored. The engine's verdict is recorded on the round: `changes` when at least one `must`
+  finding is open after 27.4, else `pass`. The reviewer's brief says so: "you never pass or approve: KAgent decides from your findings".
+- The reviewer is told the task's earlier findings with their ids, their answers and their state (open, answered, declined, held), as data.
+
+### 27.4 A declined finding stays declined without new evidence (OH-4)
+
+- A finding of the reviewer **repeats** a declined one when it says `repeats: "fN"` and fN is declined, or, without that, when it names
+  the same file (or both name none) and at least 60 % of the words of its `what` (lower case, words of 3 letters or more, without
+  `the`, `and`, `for`, `not`, `this`, `that`, `with`, `should`, `must`) are words of fN's `what` (counted over the smaller set).
+- A repeat goes back only with **evidence the engine verifies**:
+  - `{"check": "<name>"}`: a check KAgent ran itself on this round (16.5) has that name and did not pass (`failed`, `timed_out`);
+  - `{"call": "<id>"}`: the reviewer's own session (a subagent reviewer) has a `shell` call with that id whose result failed. A coding
+    agent's tool calls are not seen by KAgent, so a coder reviewer has only `check`.
+  Anything else (a sentence, a claim that a test fails, an id that is not in the session, a check that passed) is not evidence.
+- Without verified evidence the repeat is recorded with `held: "repeats declined fN without evidence KAgent could verify"` and does
+  **not** count as open: it does not go back, and a round whose only `must` findings are held is `pass`. With evidence the finding is
+  open, `fN` is marked reopened by evidence, and the implementer answers the new id.
+- An engine finding (a failing check, a path outside the write-set, a conflict) is never held: the check failing again is the evidence.
+
+### 27.5 What goes back
+
+Open findings: the `must` findings of the last round that are not held and not answered `declined`, plus every finding the owner
+reopened (27.6) that is not answered since. Only those go back; `should` findings are listed in the report as before. Within the
+round limit (3.3) as before; `needs_owner` after the last round.
+
+### 27.6 The owner reopens a declined finding
+
+`POST /api/runs/:id/tasks/:task/findings/:finding/reopen` (owner token only; no tool of the Brain, no route of `/api/agent/*`, not in
+MCP): the finding must be `declined`, the run `working` or `parked`, and the task `needs_owner` or still in its loop (`implementing`,
+`in_review`, `changes`). The finding gets `reopened {at}`, its answer is kept in its history and it counts as open again. A task that
+needs the owner gets one more round with it (as `more_round`); a task in its loop gets it with the next round's findings. A task that is
+done, failed, dropped or stopped answers 409 ("the task is done: start a new run or Retry it").
+
+### 27.7 The ladder: what a task reached, from records (OH-5)
+
+Each task has a **ladder**, computed by the engine from what it recorded (never from a worker's words), shown on the run page and carried
+as `ladder` on each task of `GET /api/runs/:id`:
+
+| Rung | Recorded when | The record |
+|---|---|---|
+| `edited` | the task changed files: files its calls changed (`changedFiles`), or a commit of KAgent or of the worker on its branch | the files |
+| `checked` | a named command ran and its exit is known: a check KAgent ran (16.5), or a test command in a subagent worker's own `shell` calls (its session's tool log) | name, passed or failed, exit, counts when the output says them (`N passed`, `N failed`) |
+| `committed` | KAgent's commit of a round in the task's worktree (13.6), or the stack's commits | the hash |
+| `joined` | the task's branch is in the run's branch of a team (26.5) | the commit |
+| `pushed` | the daemon pushed the branch | never in this version: KAgent never pushes |
+| `merged_by_owner` | the owner merged it | never in this version: KAgent does not watch the owner's merges |
+
+- A **test command** of a worker: a `shell` call whose command holds `cargo test`, `cargo nextest`, `cargo check`, `cargo clippy`,
+  `pytest`, `python -m pytest`, `go test`, `npm test`, `npm run test`, `pnpm test`, `pnpm run test`, `yarn test`, `make test`,
+  `make check`, `ctest`, `tsc`, `vitest`, `jest` or `scripts/gate.sh`. Passed when its result is not an error. A coding agent's own
+  commands are not seen by KAgent: only KAgent's checks count for it.
+- The **highest rung** is the last of the table with a record. The rungs below it that have none are said ("committed abc1234, not
+  checked").
+- KAgent's round commit is recorded on the round (`commit`) from now on; an old run's ladder takes the stack's commits.
+- **Waiting is not finished**: a task whose worker ended (its session ended or is idle) without a round recorded for it, or whose state is
+  working, is `waiting for its worker's return`; it is never counted done, and the board shows the worker as `waiting` until the return
+  arrives.
+
+### 27.8 Words a text may use (OH-5)
+
+Every text the engine or the daemon writes about a run says each task by its highest rung, and uses no word of a higher one:
+
+- "tested", "tests pass", "checks pass" only with a `checked` record that passed; with none, the text says **"tests not run"**; with a failed
+  one, "tests failed";
+- "committed" only with a hash; "joined" only with a join;
+- "pushed", "shipped", "merged" never (no record reaches them); "done" is said only of a task the reviewer passed (or the owner accepted),
+  with its rung beside it: `done (reviewed), committed abc1234, tests not run`.
+- When a worker's report claims a test result (it says a test, check or build passed) and no `checked` record exists, the report adds
+  "the worker's report says it tested; no test ran in its tool log". Worker text stays data.
+
+Where: the run's report (`do: summary`) leads with the outcome in one or two sentences from the ladder ("Outcome: 3 of 3 tasks reviewed and
+committed on their branches; tests not run on 1. Nothing was pushed or merged."), then a `Needs you:` line only when something waits for the
+owner, then the tasks; `workflow_status` gives each task's ladder; the run's end notice says the outcome sentence instead of "is done"; the
+desk's outcome (`factory.md` section 6.2) and the ticket's note use the same sentences; voice speaks the outcome. Routine progress (a task
+that starts, a round, a review) makes no notice: a run of 10 tasks gives the owner one outcome and one notice per question or decision.
+
+### 27.9 Shown
+
+- **Plan tab**: under each task, its findings (id, severity, where, what) with their answer (`fixed`, `partly`, `declined` and the reason),
+  their state (`open`, `answered`, `declined (resolved)`, `held: repeat without evidence`, `reopened`) and **Reopen** beside a declined one
+  (27.6); the reviewer's axes of the last round (three levels with their why); and the ladder as one line of rungs, each recorded,
+  missing or not reached, with the hash, the check names and their result.
+- The decision card of a task that needs the owner lists the open findings and the declined ones with their reasons.
+
+### 27.10 Files and tests
+
+`workflow/{findings, answers, review, verdict, ladder, ladder_words}.rs` (`verdict.rs` reads the review JSON into the reviewer's own types,
+`review.rs` is the review stage), `task.rs` (the answer check), `control.rs`
+(reopen), `report.rs`, `drive.rs` (the end notice), kagentd `runs/http.rs` (the route, `ladder`), `tickets/outcome/make.rs`,
+`runs/tickets.rs`, `web/src/views/runs/{Findings, Ladder}.tsx`. Tests: `tests/workflow/{findings, ladder}.rs` with a scripted model and a
+fake coder (a loop where the reviewer repeats a declined finding ends without a second change; a return that skips an id is refused for a
+subagent and for a coder; a repeat with a failing check reopens; the team's reviewer; the owner's reopen; a worker that says "tests pass"
+with no test command shows `edited` and the report says "tests not run"; an idle worker is not counted done; one outcome for a 10-task
+run), the unit tests of the parsers, and `scripts/test-runs-web.py` (findings with their answers and the ladder, dark and light, 1200 and
+360 px).
+
+### 27.11 Not built
+
+`pushed` and `merged_by_owner` are rungs no record reaches (OH-6 and OH-7 would add them). A coding agent's own test commands are not read
+(KAgent sees only its stream). The owner cannot decline a finding himself (he accepts the task or drops it).

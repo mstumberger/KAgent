@@ -5629,6 +5629,36 @@ Three items, one commit each (the first two with their spec first).
   `shell` (the tests use stand-ins with those names), a coding agent as implementer (only the diff check covers it), the report line for a
   project without git (not built).
 
+### Orchestration hardening OH-4, OH-5 and OH-8 (2026-12-16)
+
+- **Built** (`workflows.md` section 27, `agent-loop.md` B.4, branch `v003/277-hardening-2`): OH-4 findings answered one by one
+  (`workflow/findings.rs`: ids `f1`.. per task, the answers, the declined rule, the engine's verdict, the owner's reopen; `answers.rs`: one
+  line per id `fN: fixed | partly | declined - <reason>`, a miss sent back once (a coder: a new run with the problem), a second miss to the
+  owner with `answersMissing`; `verdict.rs`: findings and three axes, no verdict, the reviewer's own types; `review.rs`: the review stage,
+  evidence verified against this round's checks and the reviewer's own failed `shell` calls; Reopen on the Plan tab and
+  `POST /api/runs/:id/tasks/:task/findings/:finding/reopen`); OH-5 the ladder (`ladder.rs`: edited, checked, committed, joined from records,
+  a worker's test commands read from its tool log, the round's commit kept; `ladder_words.rs`: the report's outcome line and "Needs you", the
+  task lines, `workflow_status`, the end notice, the desk's `build_done`, the ticket's note; the ladder on the Plan tab); OH-8
+  (`agent/outcome_guard.rs`, `ResultKind`/`ToolCallStatus` `UnknownOutcome` and `Incomplete`, `Tool::outcome`; `tickets` add,
+  `calendar_change` add, `router_block_ip`, MCP tools not marked read-only; `calendar_events` incomplete; the unknown-tool text and the core
+  prompt's exact-name search).
+- **Decisions**: the three axes (owner). A repeat is the reviewer's `repeats` or the same file and 60 % of the words; evidence is only a
+  check KAgent ran that failed or the reviewer's own failed `shell` call (a coder reviewer has only checks). An engine finding is never held.
+  Findings of an old run keep no id and need no answer. The reviewer's `verdict` key is ignored; its JSON cannot set an engine field. A
+  missing answer twice stops the round without a commit and waits for the owner (not a failed task). The ladder is computed, not stored
+  (old runs get one from their records); `pushed` and `merged_by_owner` are never reached (no push, no merge watching). "done" is said only
+  with who passed it and the rung beside it. A lookup counts only when it reads (the assessment is read-only) and ran in the current turn;
+  `tickets:list` names an action. Media jobs, Telegram (no tool sends), Jira (no tool writes) and GitHub (none) do not get unknown outcomes
+  (reasons in B.4). The idempotency key is KAgent's own; no service receives it.
+- **Counts**: `kagent-core` lib 733 -> 752, workflow suite 220 -> 228 (findings 5, ladder 3), `tests/unknown_outcome.rs` 2 (new),
+  `result_kinds` with the two new kinds; kagentd: the calendar's incomplete read (1 new), the desk outcome and prompt assertions;
+  `scripts/test-runs-web.py` 429/429 on a fresh `web/dist` (findings, Reopen, axes, the ladder; dark and light, 1200 and 360 px). The gate
+  (`--fast --base v003/276-whats-new`): hygiene, silenced, clippy (14 known), tests 3996 passed, web-types, web-build, daemon, suites 33
+  (3572 checks) ok; its sweep named `.tmp*` folders of a projects test and another checkout's `gate-run.*` under /tmp (not made by this work,
+  not deleted).
+- **Not verified**: a real model, Claude Code or Codex keeping the answer shape or giving evidence; a worker's real `shell` (the tests use the
+  stand-in); a real slow Google, router or MCP server; voice speaking the new outcome sentence.
+
 ### The factory flow, part 1: a ticket that is ready (2026-12-15; `specs/factory.md`, `tickets.md` section 13; plan `plans/factory-flow.md`, local)
 
 - Tickets got `kind` (note, project, machine, self; absent means a legacy ticket), a computed `ready` and a `context` the daemon attaches. The tool `tickets add`

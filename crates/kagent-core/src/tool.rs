@@ -310,6 +310,22 @@ pub enum ResultKind {
     Shown,
     /// Part of the job is done.
     Partial,
+    /// Whether the effect exists is not known (a call that may have created something timed out): look it up before repeating it
+    /// (agent-loop.md B.4).
+    UnknownOutcome,
+    /// A read that stopped part way: what was read is listed, the rest is named; never "none found".
+    Incomplete,
+}
+
+/// What settles the outcome of a call that creates something outside the conversation (agent-loop.md B.4): the thing in words, the lookup
+/// in words and the tools that are that lookup (an exact name, or a prefix that ends in `*`), and the values that identify the thing (the
+/// engine makes the idempotency key from them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutcomeLookup {
+    pub what: String,
+    pub lookup: String,
+    pub tools: Vec<String>,
+    pub identity: String,
 }
 
 #[derive(Debug, Clone)]
@@ -336,6 +352,19 @@ impl ToolOutput {
     /// Only shown to the owner (a page, a window, a notification): `shown to the owner: <what>. Nothing was changed.`
     pub fn shown(what: &str) -> Self {
         Self { content: format!("shown to the owner: {}. Nothing was changed.", sentence(what)), is_error: false, kind: ResultKind::Shown }
+    }
+    /// The outcome is not known; the engine names the lookup and the key: `outcome unknown: <what> may or may not have happened. Do not
+    /// repeat it yet. Next: look it up with <lookup>. Idempotency key: <key>.`
+    pub fn unknown_outcome(what: &str, lookup: &str, key: &str) -> Self {
+        Self { content: format!("outcome unknown: {} may or may not have happened. Do not repeat it yet. Next: look it up with {}. Idempotency key: {key}.", sentence(what), sentence(lookup)), is_error: true, kind: ResultKind::UnknownOutcome }
+    }
+    /// A tool that knows its request went out and its answer was lost: the engine turns it into `unknown_outcome` with the lookup.
+    pub fn unknown(reason: &str) -> Self {
+        Self { content: sentence(reason).to_string(), is_error: true, kind: ResultKind::UnknownOutcome }
+    }
+    /// A read that stopped part way: `incomplete: <found>. Not read: <missing>. This is not "none found". Next: <next>.`
+    pub fn incomplete(found: &str, missing: &str, next: &str) -> Self {
+        Self { content: format!("incomplete: {}. Not read: {}. This is not \"none found\". Next: {}.", sentence(found), sentence(missing), sentence(next)), is_error: false, kind: ResultKind::Incomplete }
     }
     /// Part of the job is done: `partly done: <done>. Missing: <missing>. Next: <next>.`
     pub fn partial(done: &str, missing: &str, next: &str) -> Self {
@@ -383,6 +412,11 @@ pub trait Tool: Send + Sync {
     /// Dry-run text shown on the approval card before the user decides (apt simulation,
     /// old -> new value, file diff). Only called when the call needs approval.
     async fn preview(&self, _input: &Value, _ctx: &ToolContext) -> Option<String> {
+        None
+    }
+
+    /// For a call that creates something outside the conversation (agent-loop.md B.4): the lookup that settles its outcome. Default: none.
+    fn outcome(&self, _input: &Value) -> Option<OutcomeLookup> {
         None
     }
 
@@ -499,5 +533,9 @@ mod tests {
         // A trailing period is not doubled.
         assert_eq!(ToolOutput::not_done("it failed.", "retry. ").content, "not done: it failed. Next: retry.");
         assert_eq!((ToolOutput::ok("x").kind, ToolOutput::error("x").kind), (ResultKind::Ok, ResultKind::Error));
+        let u = ToolOutput::unknown_outcome("the ticket \"Fix it\" (the call timed out)", "tickets list with text \"Fix it\"", "ik_0123456789ab");
+        assert_eq!((u.content.as_str(), u.is_error, u.kind), ("outcome unknown: the ticket \"Fix it\" (the call timed out) may or may not have happened. Do not repeat it yet. Next: look it up with tickets list with text \"Fix it\". Idempotency key: ik_0123456789ab.", true, ResultKind::UnknownOutcome));
+        let i = ToolOutput::incomplete("12 events of 2 calendars", "the pages of \"Work\" after the 10th", "narrow the range");
+        assert_eq!((i.content.as_str(), i.is_error, i.kind), ("incomplete: 12 events of 2 calendars. Not read: the pages of \"Work\" after the 10th. This is not \"none found\". Next: narrow the range.", false, ResultKind::Incomplete));
     }
 }

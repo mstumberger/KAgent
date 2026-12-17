@@ -93,7 +93,7 @@ async fn nothing_else_is_ever_retried_by_itself() {
     assert_eq!((run.task("T1").unwrap().attempts.len(), w.model.of(IMPL).len()), (1, 1));
     // A reviewer's rejection is the loop of 3.3: needs the owner after three rounds, one attempt, still open.
     let w = wf().await;
-    let id = one_task(&w, vec![say("r1"), say("r2"), say("r3")], vec![changes("a"), changes("b"), changes("c")]).await;
+    let id = one_task(&w, vec![say("r1"), fixed("r2", "f1"), fixed("r3", "f3")], vec![changes("a"), changes("b"), changes("c")]).await;
     let t = w.until_task(&id, "T1", TaskState::NeedsOwner).await;
     assert_eq!((t.attempts.len(), t.attempts[0].ended_at.is_none(), t.auto_retries), (1, true, 0));
 }
@@ -231,7 +231,7 @@ async fn a_new_attempt_in_a_worktree_continues_on_the_same_branch_with_its_commi
     let (r1, r2) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     w.model.script("Plan: two rounds", vec![plan(&[("T1", &[], &[])])]);
     // Round 1 works and is sent back; round 2 loses its provider; its new attempt works on.
-    w.model.script(IMPL, vec![gate(&r1, REPORT), fail(REFUSED), gate(&r2, REPORT)]);
+    w.model.script(IMPL, vec![gate(&r1, REPORT), fail(REFUSED), gate(&r2, &format!("{REPORT}\nf1: fixed - one more thing is done"))]);
     w.model.script(REVIEW, vec![changes("one more thing"), pass()]);
     let id = w.start("iso", "two rounds").await.id;
     until(10, "the worktree and the first worker", || w.run(&id).tasks.first().is_some_and(|t| t.worktree.is_some()) && w.model.of(IMPL).len() == 1).await;
