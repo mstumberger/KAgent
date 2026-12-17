@@ -66,7 +66,7 @@ fn the_profile_is_not_a_browsers_own() {
     let data = Path::new("/home/owner/.local/share/kagent");
     let profile = browser::profile_dir(data);
     assert!(profile.starts_with(data) && profile.ends_with("reader-profile"));
-    for other in ["browser-profile", "app-profile", "BraveSoftware", "google-chrome", "chromium"] {
+    for other in ["browser-profile", "app-profile", "window-profile", "BraveSoftware", "google-chrome", "chromium"] {
         assert!(!profile.to_string_lossy().contains(other), "{other}");
     }
 }

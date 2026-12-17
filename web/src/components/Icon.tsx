@@ -12,6 +12,7 @@ const P: Record<string, string> = {
   shrink: "M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7",
   expand: "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7",
   tray: "M5 19h14",
+  min: "M5 12h14",
   max: "M5 5h14v14H5z",
   restore: "M8 8h11v11H8z M5 16V5h11",
   grip: "M14 20l6-6 M8 20l12-12",

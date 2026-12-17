@@ -43,7 +43,7 @@ here.
 | Rust | 1.94 stable at `~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin` (not on PATH: every shell command starts with `export PATH=$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH`) |
 | Node | v24 + pnpm (on PATH) |
 | Crates | `kagent-core`, `kagent-providers`, `kagent-priv`, `kagentd` (supersedes the 5-crate list in PLAN.md 3; voice, watchers, net live as modules in `kagentd`) |
-| UI | `web/` React + Vite + TS (no UI framework, plain CSS modules); `app/` Tauri 2 shell later (S11) |
+| UI | `web/` React + Vite + TS (no UI framework, plain CSS modules); KAgent's own window `window/` (Tauri 2, T1 to T4; the old `app/` shell is removed) |
 | Root | `kagent-priv` helper binary, root-owned, the **only** command in a sudoers drop-in; daemon calls `sudo -n /usr/local/libexec/kagent-priv` with a JSON op on stdin. No `sudo bash`, no generic tee |
 | Undo | change journal only (ext4, no snapshots) |
 | Secrets | phase 1: `providers.json` mode 0600; S9 moves keys to Secret Service |
@@ -5754,3 +5754,97 @@ Three items, one commit each (the first two with their spec first).
   on a fresh `web/dist`.
 - Not verified: the real `claude` reading an excerpt and answering the JSON (only the fake script ran); a review of the owner's real sessions;
   how often a real model's quotes match the excerpt closely enough to pass the check.
+
+### The Tauri window host: T0 and T1 (2026-12-15)
+
+- **Plan:** `plans/window-shell.md` sections 5 and 6 (local). The owner chose ZCode's look on the Copilot app's stack (Tauri 2, WebKitGTK).
+- **T0 (not committed):** a throwaway host on Tauri 2.13.1, wry 0.58.2, webkit2gtk-rs 3.1 over the system WebKitGTK 2.52.6, loading the
+  real page from a throwaway daemon with a fake Gemini Live, under `xvfb-run` with `kwin_x11`, a private D-Bus that activates no service,
+  temporary XDG folders and no sound server. Results in `shell.md` section 10.11: show/hide median 39 ms (max 49) with the page kept; the
+  microphone (WebKit's fake device) with `echoCancellation: true`; camera, screen, location and notifications denied; voice started by a
+  listen marker with no click; the `blob:` worklet under the CSP. Nothing measurable ruled Tauri out.
+- **Found in T0, a page bug (not fixed here):** WebKit opened the AudioContext at 44.1 kHz and the worklet in `web/src/voice/live.ts`
+  decimates by `round(rate / 16000)`: 14.7 kHz goes up labelled 16 kHz. `docs/TODO.md` has the item.
+- **Decisions:** the host lives in `window/` (its own cargo workspace, like `app/`, which stays until T4); the switch is
+  `footprint.windowHost` (`browser` default, `tauri`), protected like the whole section; the host is looked for next to `kagentd`, then on
+  the `PATH`, else the browser opens the window with one log line; the first page is `about:blank` so the media settings and the
+  permission handler are in place before the daemon's page loads; `about:srcdoc` (inline widgets) and same-origin `blob:` (downloads) are
+  allowed navigations; the page gets no Tauri command in T1 (no capability file), T2 adds four; the WebKit profile is
+  `<data>/window-profile`; the host ends at the end of its standard input (a restarted daemon starts a new host, it does not adopt one);
+  the window manager's close hides the window; WebKit's fake microphone only in a debug build with `KAGENT_WINDOW_MOCK_CAPTURE`.
+- **New crates (host workspace only, the daemon's build is unchanged):** `tauri` 2.13 and `tauri-build` 2.5 (the host, chosen by the owner),
+  `webkit2gtk` 3.1 (the same binding wry uses: media settings and the permission handler that Tauri does not expose), `glib` 0.22 (its
+  `Cast` for the permission types), `url` 2 (origins), `serde`, `serde_json`; their dependencies come with Tauri.
+- **Counts:** `window/` 7 tests (new). `kagent-core` + `kagentd` 3492 passed, 3 ignored, 0 failed (3486 before: 6 new tests in
+  `appwin/tauri_host_tests.rs`; `footprint_settings` and `settings_tool` tests gained the new key).
+- **Checked on a virtual display:** the daemon starts the real host (path alone, no ticket or token in its command line or environment),
+  the page redeems the ticket, full 1200x820 and compact 340x460 are mapped, hidden unmaps and ends the host, a new show starts a new one;
+  the host refuses an address that is not `http://127.0.0.1:<port>` without quoting it, hands a clicked `target=_blank` link to `xdg-open`
+  as one argument, refuses `window.open` and a navigation to another origin, and refuses the page's call into Tauri.
+- **Not verified:** everything on the owner's screen (look, drag, flicker on NVIDIA, echo, memory and CPU on a real GPU, 60 Hz scrolling),
+  a real microphone, the host in the systemd scope of the real service, downloads, Wayland's hide and show.
+
+### The Tauri window, T2: the frame the page draws, and two fixes (2026-12-15)
+
+- **Spec:** `shell.md` section 10.12. Three parts: a fix of the profile, a fix of the voice speed, the page's frame.
+- **The profile.** `<data>/window-profile` (the host's WebKit data, the token in its local storage) was missing from the sweep's lists:
+  it is now in `PROFILES` and `TMP_SKIP` (`footprint/growth/stores.rs`), but WebKit's cache folder names are not known with certainty, so
+  `NOT_TRIMMED` keeps every cache trim out of it (nothing is trimmed in it, and no `.tmp` file in it is removed). `reader/browser.rs`'s
+  owner list (a test that the reader's profile is none of the other profiles) and its guard test name it. The daemon makes it with mode 0700
+  (`tauri_host::ensure_profile`, which also tightens an older folder). Tests that fail on the old code: the `.tmp` rule and the never-trimmed
+  list in `footprint/growth`, the 0700 test in `appwin/tauri_host_tests.rs`.
+- **The voice speed.** `live.ts` decimated by `round(rate / 16000)`: 44,100 Hz sent 14,700 samples a second labelled 16 kHz. `resample.ts`
+  (the worklet's text, also built by the test) averages the input over `rate / 16000` samples with the real ratio, the state kept across the
+  worklet's blocks, no allocation per sample; 48,000 Hz is the plain mean of 3 as before, 16,000 Hz a copy. Decision: an area average (a box low-pass
+  and the resampling in one pass) over a polyphase filter: cheap on an audio thread, and exact for whole ratios; the held edges of a fractional
+  window add at most about 2 % of a sample's step at 440 Hz. `scripts/test-resample.mjs` runs the worklet's own text in Node (Node here has
+  no TypeScript). The levels hub and the pipeline's segmenter take the 16 kHz as labelled and split by length (nothing to change);
+  `testAudio.ts` opens its context at 16 kHz and reports the rate it got.
+- **The frame.** With `window.__TAURI_INTERNALS__.invoke` and `?app` the page draws the bar (Minimize, Maximize, Close), drags by `start_dragging`
+  (the second press within 400 ms is the double click, because a native drag swallows `dblclick`), resizes by 6 px edges with
+  `start_resize_dragging`, and is a transparent window with a 12 px rounded `.app` (square when maximized; the widget's rounded panel is
+  `#root`, because a `body` background goes to the canvas and fills the corners). Nothing changes without the host.
+- **What the page may call.** Five `core:window:allow-*` commands in `window/capability/page.json`, a template outside `capabilities/` (which the
+  build loads), filled with the daemon's `http://127.0.0.1:<port>` and added at start with `app.add_capability`: Tauri limits a command to the
+  runtime origin this way, so the fallback through the daemon's standard input was not needed and was not built. `internal_toggle_maximize`
+  (Tauri's own drag-region script) is not granted; the page has its own handlers. A probe page on the daemon's origin in a real host called 31 commands:
+  exactly the five answered.
+- **Decisions taken (defaults, no question asked):** the host is known to the page by the object, not by a `host=tauri` in the address (the object is
+  what the capability needs anyway); `/window/target` added to `.gitignore`; the window's maximize goes through the host, not the daemon's `maximize` route.
+- **Counts:** `kagent-core` + `kagentd` 3493 passed, 3 ignored, 0 failed (3492 before, 1 new); `window/` 10 tests (7 before, 3 new); `test-window-web.py` 51/51 (new); `test-window-x11.py` 16/16 (new); `test-resample.mjs` 22/22 (new).
+- **Other suites on the fresh build:** `test-shell-web.py` 166/167 (one finding: light-theme `settings-memory`, `.mem-tree` 240 px in a 226 px box; not
+  from this stage, no rule of it applies without the host, not run on the base to prove it); `test-listen-web.py` 58/59 (404 of the mock for
+  `/api/sessions/s1/context`); `test-live.py` 48/52 (four history and transcript checks, daemon side: `[note from the daemon]` lines in the routed session; not mic related, not run on the base).
+- **Not verified:** the owner's screen (corners on his compositor and GPU, drag across monitors, snap, the double click's feel, NVIDIA flicker on a
+  resize), Wayland, a real microphone at 44.1 kHz; `test-pipeline.py` was not run (the build lock was taken by the other builder for the rest of the run).
+
+### The Tauri window, T3: the tray, the mode switch and the places (2026-12-15)
+
+- **Spec:** `shell.md` section 10.13 (and a line in `footprint.md` section 8.2).
+- **A fault found first.** An unmapped WebKit window runs no animation frames (measured: 0 in 2 s hidden, 60 shown), and the page's `postReady` waits for two of them. So a window created invisible (T1) could never say it was ready: it was shown by the 3 s timeout every time. The host now keeps its window MAPPED but see-through (GTK opacity 0 and an empty input shape) until `show`, so the page paints and posts. Hide is still a real unmap (the voice session measured: 25 frames a second up while hidden).
+- **The switch.** `apply_tauri` sends `mode` with `veil: true` when the mode's layout differs from the page's (`last_visible`), and holds the gate of section 10.8; the tray and the route already send the page `layout` and call `spawn_show`; `show` makes the window opaque. A host just started gets nothing more than its first line (`fresh`).
+- **The places.** The host reports `place` after 300 ms of stillness (never see-through, hidden or within 700 ms of a mode change); the daemon (`appwin/host_events.rs`) keeps it for the mode it is in, in range and sane, not maximized; `places::fit` in the host makes a stored place visible; defaults are the work area's corner and middle.
+- **The host's output** is read with a bounded line (4096), a bucket of 20 and 10 a second, unknown lines ignored, nothing logged. A reader carries a host's number; a host that ended by itself is let go (mode hidden, gate open) so the next show starts a new one. Alt+F4 (`closeRequested`) is now a hide in the daemon (it was ignored).
+- **The close rule** for this host: `closing::page_needed` (voice, or a waiting approval card); the browser's rule is unchanged.
+- **Decisions taken (defaults):** see-through by opacity, not by hiding (above); hide stays an unmap; places in physical pixels, mode sizes logical; `gtk = "0.19"` added to the host's `Cargo.toml` (already in its lock file as Tauri's own; needed for `set_opacity`); the e2e script runs without `-I` (it needs numpy and Pillow from the user's site) and the second half lives in `scripts/window_switch_lib.py` to stay under 400 lines; a place of a maximized window is not kept.
+- **Counts:** `kagent-core` + `kagentd` 3575 passed, 3 ignored, 0 failed (3493 before, 82 new in the crates since T2 including this stage's 14); `window/` 16 tests (10 before); `test-window-x11.py` 37/37 (16 before); `test-window-web.py` 51/51; `test-shell-web.py` 166/167 (the same light-theme `settings-memory` finding as in T2, none from this stage: no page file changed).
+- **Measured (virtual display, software GL):** switch call to new layout in the new size, median 62 ms (widget to main window) and 88 ms (back), max 156 ms, the daemon call included; 284 sampled frames, none with a layout in the other's size; with the see-through step switched off the same check finds 2 such frames (so it can see the flash, at about 8 samples a second); first open of the widget 0.28 s, a new host to a visible window 0.24 s.
+- **Not verified:** the owner's screen and GPU, a desktop without a compositor, Wayland, multi-monitor scales, the real service's systemd scope, long hidden periods of a voice session (seconds were tested), `test-live.py` and the other suites not run (nothing they cover changed).
+
+### The Tauri window, T4: installing it, the switch and the way back (2026-12-16)
+
+- **Spec:** `shell.md` section 10.14 (and the switch race in 10.13). **One change from the plan:** the Brave window stays the default; the owner switches the new one on.
+- **The choice.** Settings -> Desktop and apps -> Window (`web/src/settings/window/Card.tsx`), `GET /api/ui/window-host` and `POST /api/ui/window-host/apply` ("Switch now": the
+  open window closes and opens again with the other host). `footprint.windowHost` was already a protected key. The finder also looks in `~/.local/bin`.
+- **The way back.** `appwin/fallback.rs` counts ends within 30 s of the start, in a row; the second puts the browser in force (until a restart, a new choice or "Switch now"),
+  one toast, one log line, the window reopens in the wanted mode.
+- **The install.** `scripts/desktop-integrate.sh` (link, entry "KAgent window" running `kagent-open.sh`, icon; `--uninstall`); icons moved to `assets/icons/`; `app/` removed;
+  the widget's Open posts to the daemon; `docs/WINDOW.md` for the owner.
+- **The switch race (the coordinator's brief).** Measured on the virtual display: old host 2 bad frames in 285 in calm switches and 7 in 276 in 48 rapid ones. Causes found, by measuring:
+  (1) the host lifted the veil at `show` before the window had its size; (2) the ready named no layout; (3) NEW, not in the brief: two quick calls of `/api/ui/window` ran at once and the
+  second read a stale `last_visible`, so it sent no veil at all (fixed by `AppWindows::switching()`); (4) NEW: the resize in the same breath as the veil showed a frame (the size now follows 40 ms
+  later); (5) NEW: the window manager dropped the size when the minimum size changed with it (a main window stuck 560 wide for seconds; the host asks again). Cap on the wait: 500 ms, not 300 (300 ms let the stuck window show).
+- **Result:** `test-window-x11.py` 39/39 in five of six runs on the final host (the sixth failed only in the voice-while-hidden check, 0 frames a second up, not seen again in 3 runs); rapid: 0 bad frames in
+  173 to 209 frames each. Switch times grew: median 0.20 s and 0.20 s (was 0.08 to 0.15 s), max 0.28 s.
+- **Counts:** `kagent-core` + `kagentd` 3625 passed, 3 ignored, 0 failed (3575 before); `window/` 16; `test-launchers.sh` 25; `test-settings-layout-web.py` 129; `test-window-web.py` 51; `test-shell-web.py` 167.
+- **Not verified:** the owner's screen, the Plasma widget in a Plasma session, the installer on the real home, a real failing host (a stand-in), Wayland.

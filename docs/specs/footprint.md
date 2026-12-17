@@ -180,6 +180,7 @@ priority of the daemon's own blocking pool, never in a request. It is postponed 
 | `task-out/` (output of background shell tasks) | `taskOutDays` and 100 MB in all | files older than the days, then oldest first above the size | files written in the last hour (a task may still write) |
 | `sessions/<id>.images/` | `imageDays` | the image file (`.png`, `.jpg`, `.webp`) of 64 KB or more whose own age passes the days; its `.json` stays so a message says "image removed", the conversation text stays | the session, its text, `<id>.jsonl`, `<id>.meta.json`, `<id>.artifacts/` (files a model made or the owner added) |
 | `app-profile/`, `widget-profile/`, `reader-profile/` (the window's and the reader's browser) | `cacheMaxMb` per profile | the profile's cache folders (`Cache`, `Code Cache`, `GPUCache`, `GrShaderCache`, `ShaderCache`, `DawnCache`, `Service Worker/CacheStorage`, in the profile and in `Default/`) when their total is over the cap: all of them (a cache is rebuilt); skipped while the profile is in use (`SingletonLock` exists) | cookies, local storage, `Preferences`, everything that is not a cache folder; `browser-profile/` (the agent's browser, with the owner's logins) is not swept at all |
+| `window-profile/` (the Tauri host's WebKit data, `shell.md` section 10.11) | none | nothing: WebKit's folder names are not known with certainty, so no sweep enters it (not even for `.tmp` files); the daemon makes it with mode 0700 | everything |
 | `*.tmp` (the leftovers of an atomic write) in `<data>/` and one folder below | 24 hours | files whose name ends in `.tmp` and older than 24 hours | anything else; `models/`, the profiles and `worktrees/` are not entered |
 | `*.sqlite-wal` (`net`, `markets`, `tracker`, `usage`) | 16 MB each | a checkpoint with truncate (`PRAGMA wal_checkpoint(TRUNCATE)`): the log folds into the database, no row is removed | the databases themselves |
 | `net.sqlite` | rows: 14 days (the module's own hourly prune, `config.md` section 5) | the module | |
@@ -350,8 +351,14 @@ the router's remembered place.
 | `windowKeepWarm` | false | | true: a hidden window's browser lives on (the behaviour before R4; the plan's `window.keepWarm`) |
 | `windowCloseAfterSecs` | 0 | 0..3600 | seconds a window stays hidden before its browser is closed; 0 is the owner's decision (the plan's 3.1 said 5 minutes; decision 1 of section 6 of the plan replaced it) |
 | `windowFlags` | true | | the memory flags of section 8.4 on the browser's command line; off if one breaks the microphone or the orb |
+| `windowHost` | `browser` | `browser`, `tauri` | which program shows the window: the browser, or KAgent's own Tauri host `kagent-window` when it is installed (`shell.md` section 10.11; the browser when it is not) |
 
-Consumers: `AppWindows::set_policy` (at the start and after every change of the settings) feeds `lifecycle::decide` and `command_line`.
+Consumers: `AppWindows::set_policy` (at the start and after every change of the settings) feeds `lifecycle::decide`, `command_line`
+and, for `windowHost`, `AppWindows::launch` (the host is chosen at each start of the window). The lifecycle is the same for the Tauri
+host: "closed" sends it `quit` and ends its process (`kagent-window`, `WebKitWebProcess`, `WebKitNetworkProcess`), and the budget
+row "App window" counts those three. T0 measured them on software rendering only (`shell.md` section 10.11). For this host the page is
+also needed while an approval card waits (the browser's window is closed then, as in 8.6), and the host's hide is its own `hide` (the page
+lives on until the delay is over): `shell.md` section 10.13.
 
 ### 8.3 One profile
 

@@ -24,7 +24,7 @@ async fn the_page_says_ready_and_the_window_is_shown_once() {
     };
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(shown.load(SeqCst), 0, "not before the page is ready");
-    gate.lock().unwrap().ready();
+    gate.lock().unwrap().ready_layout(None);
     wake.notify_one();
     task.await.unwrap();
     assert_eq!(shown.load(SeqCst), 1);
@@ -89,7 +89,7 @@ async fn the_ready_route_needs_the_token_and_changes_only_the_hold() {
     });
     let w = Arc::new(w);
     w.gate.lock().unwrap().hold();
-    let routes: Router<Arc<AppWindows>> = Router::new().route("/ui/ready", post(|State(w): State<Arc<AppWindows>>| async move { crate::ui::http::ready_for(&w) }));
+    let routes: Router<Arc<AppWindows>> = Router::new().route("/ui/ready", post(|State(w): State<Arc<AppWindows>>| async move { crate::ui::http::ready_for(&w, None) }));
     let app = crate::server::guard_api(routes, Arc::new("tok".to_string())).with_state(w.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

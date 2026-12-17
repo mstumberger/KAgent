@@ -18,6 +18,27 @@ pub(super) fn launch_place(mode: Mode, compact: Option<Geom>, full: Option<Geom>
 impl AppWindows {
     /// Start the window. `query` e.g. `compact&listen=<marker>`; `mode` and the stored place are what the watching script applies.
     pub(super) async fn launch(&self, mode: Mode, query: &str, hash: &str) -> Result<(), String> {
+        // `footprint.windowHost` (shell.md section 10.11): the Tauri host when asked for and installed, else the browser.
+        match self.chosen_host() {
+            super::tauri_host::Chosen::Tauri(bin) => {
+                let run = which("systemd-run");
+                match self.launch_tauri(&bin, mode, query, hash, scope::under_systemd(), run.as_deref()).await {
+                    Ok(()) => return Ok(()),
+                    // A host that cannot even be started is an end too: the second one opens the browser (shell.md section 10.14).
+                    Err(e) => {
+                        if self.health.lock().unwrap().ended(std::time::Instant::now(), false) != super::fallback::Verdict::FallBack {
+                            return Err(e);
+                        }
+                        self.announce_fallback();
+                    }
+                }
+            }
+            super::tauri_host::Chosen::BrowserInstead => tracing::warn!("window: footprint.windowHost is tauri but kagent-window is not installed; the browser opens the window"),
+            super::tauri_host::Chosen::Browser => {}
+        }
+        if self.test_browser_launch() {
+            return Err("a test starts no browser".into());
+        }
         let Some(bin) = Self::browser() else {
             return Err("no Chromium-family browser (Brave, Chrome, Chromium, Edge) to host KAgent's window".into());
         };

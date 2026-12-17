@@ -120,10 +120,10 @@ it, and Auto, Dark and Light stay on the Appearance page. The KAgent skin still 
 
 An icon on a desktop is one file, so these are the same in both skins:
 
-- the desktop app icon (`app/src-tauri/icons/`): one master, the mark unchanged, centred
+- the desktop app icon (`assets/icons/`): one master, the mark unchanged, centred
   on an Ink (`#0A0E1A`) tile with rounded corners and a margin of 12 percent. Every file
   is made from it by `scripts/make-icons.sh`. The old set is kept in
-  `app/src-tauri/icons/kagent-legacy/`.
+  `assets/icons/kagent-legacy/`.
 - the launcher entry (`scripts/desktop-integrate.sh` points at that PNG);
 - the Plasma widget's icon (`plasmoid/org.kde.kagent.voice/`);
 - the default tab icon `web/public/favicon.svg`.

@@ -549,7 +549,12 @@ Live voice is unchanged. `voice.engine` (`live` default, `pipeline`) is read whe
 
 The page does not change its way of talking: it opens `/live` and streams the microphone as 16 kHz PCM16, and plays 24 kHz PCM16 that
 the daemon sends. The daemon decides the engine from the settings when the socket connects (`live/mod.rs`, then `live/pipeline/`).
-The microphone and the speaker stay in the page, as for live voice. Protocol additions (api.md section 5):
+The microphone and the speaker stay in the page, as for live voice. The microphone is sent at 16 kHz whatever rate the page's AudioContext runs at (44.1 kHz in WebKit, 48 kHz or 96 kHz on some devices):
+`web/src/voice/resample.ts` averages the input over `rate / 16000` samples with the real (fractional) ratio, keeps its state across the
+worklet's blocks and allocates nothing per block. It decimated by `round(rate / 16000)` before, so a 44.1 kHz context sent 14.7 kHz
+labelled 16 kHz (speech 8 % slow). The daemon takes the 16 kHz as labelled: `live/pipeline/vad.rs`, the levels hub (`voice_levels.rs`, which
+splits a chunk by its length, not by a rate) and the Settings -> Voice Test (`testAudio.ts`, which opens its context at 16 kHz and reports the
+rate it got) make no other assumption. Protocol additions (api.md section 5):
 
 - Server: `{"type": "engine", "engine": "live"|"pipeline", "stt": "<provider / model>", "tts": "..."}` right after `session` (the
   Voice view shows which engine runs); `{"type": "timing", "sttMs", "brainMs", "ttsMs", "totalMs"}` once per answer, when its first

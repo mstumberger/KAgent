@@ -21,12 +21,15 @@
     -->
     <style>
       html { background: #0b1020; }
+      html[data-host="tauri"] { background: transparent; }
     </style>
     <script>
+      // KAgent's own window on the Tauri host: transparent, the page draws the corners (shell.md section 10.12). A browser has no such object.
+      if (/[?&]app\b/.test(location.search) && window.__TAURI_INTERNALS__) document.documentElement.dataset.host = "tauri";
       try {
         var pref = localStorage.getItem("kagent.theme");
         var light = pref === "light" || (pref !== "dark" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
-        if (light) document.documentElement.style.background = "#eef2fa";
+        if (light && !document.documentElement.dataset.host) document.documentElement.style.background = "#eef2fa";
       } catch (e) {
         // storage cannot be read: the dark background stays
       }

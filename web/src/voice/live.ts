@@ -4,6 +4,8 @@
 // `interrupted` flushes playback (barge-in). Analyser nodes on both directions feed
 // the visualizers.
 
+import { RESAMPLER_SRC } from "./resample";
+
 export type LiveStatus = "idle" | "connecting" | "live" | "rolling" | "error";
 
 export type LiveEvent =
@@ -24,25 +26,17 @@ export type LiveEvent =
 
 const TOKEN_KEY = "kagent.token";
 
-const WORKLET = `
+// The worklet resamples by the real ratio of the context's rate to 16 kHz (resample.ts) and sends 40 ms frames of 640 samples.
+const WORKLET = `${RESAMPLER_SRC}
 class KagentMic extends AudioWorkletProcessor {
-  constructor() { super(); this.buf = []; this.ratio = Math.max(1, Math.round(sampleRate / 16000)); }
+  constructor() {
+    super();
+    this.rs = new Resampler16k(sampleRate, 640);
+    this.rs.send = (frame) => this.port.postMessage(frame, [frame.buffer]);
+  }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0];
-    if (!ch) return true;
-    for (let i = 0; i < ch.length; i++) this.buf.push(ch[i]);
-    const need = 640 * this.ratio;                // 40 ms at 16 kHz
-    while (this.buf.length >= need) {
-      const group = this.buf.splice(0, need);
-      const out = new Int16Array(640);
-      for (let j = 0; j < 640; j++) {
-        let s = 0;
-        for (let k = 0; k < this.ratio; k++) s += group[j * this.ratio + k];
-        s = (s / this.ratio) * 32767;
-        out[j] = Math.max(-32768, Math.min(32767, s));
-      }
-      this.port.postMessage(out, [out.buffer]);
-    }
+    if (ch) this.rs.push(ch);
     return true;
   }
 }

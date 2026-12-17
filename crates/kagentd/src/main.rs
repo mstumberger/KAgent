@@ -935,7 +935,11 @@ async fn run() -> anyhow::Result<()> {
     footprint_growth::after_settings(&state);
     footprint_growth::start(&state);
     state.windows.set_policy(state.settings.read().unwrap().footprint_config().window_policy());
-    appwin::closing::start(state.windows.clone(), state.ui.clone());
+    state.windows.watch_host();
+    state.windows.set_notices(state.events.clone());
+    let broker = state.agent.clone();
+    let talking = state.clone();
+    appwin::closing::start(state.windows.clone(), state.ui.clone(), std::sync::Arc::new(move || broker.broker().pending().len()), std::sync::Arc::new(move || !talking.live_sessions.lock().unwrap().is_empty()));
     appwin::card_notice::start(state.clone());
     power_loop::start(&state);
     let audit_on_exit = audit.clone();

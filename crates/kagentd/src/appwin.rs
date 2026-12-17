@@ -5,13 +5,17 @@
 //!   out of the taskbar, where the user last put it (default: bottom-right);
 //! - `full`: the main window, frameless too: the page draws its bar (drag, maximize, close; shell.md section 10.9);
 //! - `hidden`: minimized to the tray (voice keeps listening).
-//! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool.
+//! KDE: KWin scripts; other X11 desktops: wmctrl/xdotool. With `footprint.windowHost` `tauri` the window is the Tauri host's
+//! (`tauri_host.rs`, shell.md section 10.11) and the daemon tells it the mode over its standard input instead.
 
 pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
 pub(crate) mod closing;
+mod fallback;
 mod frameless;
+mod host_events;
+pub mod host_switch;
 pub(crate) mod maximize;
 pub(crate) mod ready;
 mod show;
@@ -21,6 +25,7 @@ mod layout;
 pub mod lifecycle;
 pub mod profile;
 pub(crate) mod scope;
+pub mod tauri_host;
 pub mod ticket;
 pub(crate) mod watch;
 
@@ -119,6 +124,25 @@ pub struct AppWindows {
     closing: tokio::sync::watch::Sender<bool>,
     /// The KWin script that keeps the window's border off, loaded for the life of the window (`watch.rs`).
     keeper: Mutex<Option<kagent_core::tools::apps::LoadedScript>>,
+    /// The standard input of the Tauri host while it runs (`tauri_host.rs`); `None` for the browser's window.
+    host_in: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    /// Which host the reader of the host's output belongs to (it counts up at every start; `host_events.rs`).
+    host_gen: std::sync::atomic::AtomicU64,
+    /// The host was just started with its mode and place in the first line: the first `apply` has nothing to add.
+    fresh: std::sync::atomic::AtomicBool,
+    /// This window as an `Arc`, for the reader of the host's output (set by `watch_host`).
+    me: std::sync::OnceLock<std::sync::Weak<AppWindows>>,
+    /// How the Tauri host's starts went: two quick ends in a row put the way back in force (`fallback.rs`, shell.md section 10.14).
+    health: Mutex<fallback::Health>,
+    /// The host the daemon asked to quit last (its end is not a failure).
+    quit_gen: std::sync::atomic::AtomicU64,
+    /// Where the toast of the way back goes (`set_notices`).
+    notices: std::sync::OnceLock<tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>>,
+    /// One switch of the window at a time, with the layout command that goes with it (`switching`).
+    switch: tokio::sync::Mutex<()>,
+    /// Tests never start a browser: the launches that would have been made.
+    #[cfg(test)]
+    browser_launches: std::sync::atomic::AtomicU32,
 }
 
 fn ctx() -> ToolContext {
@@ -148,7 +172,23 @@ impl AppWindows {
             visibility: show::kwin_visibility(),
             closing: tokio::sync::watch::channel(false).0,
             keeper: Mutex::new(None),
+            host_in: tokio::sync::Mutex::new(None),
+            host_gen: std::sync::atomic::AtomicU64::new(0),
+            fresh: std::sync::atomic::AtomicBool::new(false),
+            me: std::sync::OnceLock::new(),
+            health: Mutex::new(fallback::Health::default()),
+            quit_gen: std::sync::atomic::AtomicU64::new(0),
+            notices: std::sync::OnceLock::new(),
+            switch: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            browser_launches: std::sync::atomic::AtomicU32::new(0),
         }
+    }
+
+    /// Held for a whole switch (the mode and the page's layout command): two quick calls would otherwise both read the layout the window had
+    /// before either finished, take the second for no change, and let the window resize in the open (shell.md section 10.14).
+    pub async fn switching(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.switch.lock().await
     }
 
     /// Whether a drag of the widget runs (the shape guard is paused meanwhile).
@@ -369,6 +409,11 @@ impl AppWindows {
     }
 
     pub fn close(&self) {
+        // The Tauri host's input ends with it: a host whose input ends ends too. The daemon asked: not a failed start.
+        self.quit_gen.store(self.host_gen.load(std::sync::atomic::Ordering::SeqCst), std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut host) = self.host_in.try_lock() {
+            *host = None;
+        }
         if let Some(mut c) = self.child.lock().unwrap().take() {
             let _ = c.start_kill();
         }

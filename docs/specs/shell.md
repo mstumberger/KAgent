@@ -316,6 +316,7 @@ KAgent's window is ONE browser `--app` window of a Chromium-family browser (clas
 main window), **compact** (the widget, 340x460, above every window) and **hidden** (in the tray). The page draws the full
 layout or the widget layout; the mode switch does not reload the page, so a voice session goes on. **Hidden is closed (R4, section 10.7):** a hidden
 window's browser is ended after `footprint.windowCloseAfterSecs` (default 0) and started again, in the same profile and place, when the window is shown.
+With `footprint.windowHost` set to `tauri` (off by default) the window is KAgent's own Tauri host instead of the browser: section 10.11.
 
 ### 10.1 What there was, and why it flickered
 
@@ -579,6 +580,271 @@ Owner's words: "rounded corners on full window mode that is not full screen", wi
   stay square for up to about half a minute (seen on the widget on 2026-12-06).
 - Tests: `the_widget_and_the_main_window_are_rounded_unless_maximized`; `drag::limits`; the guard against the real X
   server (`x11_guard_...`, gated by `KAGENT_X11=1`) passes. Seen by the owner on his window.
+
+### 10.11 KAgent's own window on Tauri (T0, T1; plan `plans/window-shell.md` sections 5 and 6, local)
+
+The owner decided on 2026-12-06: frameless like ZCode, the host "same as copilot" (the GitHub Copilot desktop app is Tauri 2 with
+WebKitGTK). Until T4 of the plan the Brave window of sections 10.2 to 10.10 stays the default; the Tauri host is used only when the
+owner says so.
+
+**Which host.** `footprint.windowHost` (`config.md`, a protected key like the whole section): `browser` (default) or `tauri`. With
+`tauri` the daemon looks for the program `kagent-window` next to `kagentd`, else on the `PATH`; when there is none the browser opens
+the window and the daemon logs one line ("window: footprint.windowHost is tauri but kagent-window is not installed; the browser opens
+the window"). The choice is made at each start of the window, so a change of the setting applies from the next one.
+
+**The host, `kagent-window`** (`window/`, a cargo workspace of its own: the daemon's build never needs the GTK and
+WebKitGTK headers). One frameless window (`decorations: false`, `transparent: true`, `shadow: false`), created invisible, no
+devtools, its WebKit profile in `<data>/window-profile`. It is a dumb host: the daemon owns the modes, the places and the life of the window.
+
+- **Start.** The daemon starts it in the scope of section 10.7 ("KAgent window") with NO argument but its path. The first line of its
+  standard input opens the window:
+  `{"cmd": "open", "url": "http://127.0.0.1:<port>/?app[&compact]&resume#ticket=<ticket>", "mode": "compact" | "full", "place"?: {x, y, w, h}, "dataDir": "<data>/window-profile"}`.
+  The address is the browser's (section 10.4: the one-time ticket in the fragment, `listen=<marker>` when voice starts with it);
+  it is never on a command line, in the environment, in a log line or in an error. A first line that is not `open`, or whose address
+  is not `http://127.0.0.1:<port>`, ends the host with an error line that does not quote it.
+- **Then, one line each:** `{"cmd": "mode", "mode", "place"?}` (the widget: 340x460 at least 240x280, above every window, on
+  every desktop, out of the taskbar; the main window: 1200x820 at least 560x400, none of those; a place moves and sizes it),
+  `{"cmd": "show"}`, `{"cmd": "hide"}` (the page and a voice session in it live on), `{"cmd": "quit"}`. A line over 16 KB or not
+  one of these is refused with an error line. The end of standard input (the daemon is gone) ends the host: a daemon that
+  restarts starts a new host, it does not adopt the old one.
+- **Shown when ready.** The window is created invisible. The daemon holds the gate of section 10.8 from the start (its 3 s
+  timeout counts from the start, as the host has the window at once) and sends `show` when the page posts `/api/ui/ready` or
+  the timeout ends. A mode change of a shown window sends `mode` and `show`; one to hidden sends `hide`.
+- **Close.** The window manager's close (Alt+F4) hides the window and the host writes `{"ev": "closeRequested"}`. When the
+  lifecycle of section 10.7 closes a hidden window, the daemon sends `quit`, closes the pipe, waits up to 5 s and then ends the
+  process as it ends the browser.
+- **What the host writes** on standard output, one JSON line each: `opened`, `closeRequested`, `permission` (what was asked and
+  whether it was allowed) and `error`; since T3 also `place` (section 10.13). Never an address. The daemon reads them (section 10.13).
+
+**Security (named as such).** Every decision is a pure function of `window/src/policy.rs`, tested:
+- The window shows only the daemon's origin `http://127.0.0.1:<port>`, taken from the address of the `open` line. A navigation of
+  the window or of a frame to any other origin (another port, `localhost`, `https`, `file:`, `data:`, `javascript:`, a `blob:` of
+  another origin) is refused. Allowed besides the origin: `about:blank` (the empty first page) and `about:srcdoc` (the frames of the
+  inline widgets, `widgets.md`); a `blob:` address of the daemon's origin is that origin (the page's downloads).
+- No second window: `window.open` and `target=_blank` are refused. An `http` or `https` link that is not the daemon's (and has no
+  user or password in it) is handed to the system browser with `xdg-open <link>` (the link as one argument).
+- Permissions: the microphone (`getUserMedia` with audio and no video) is allowed while the page is on the daemon's origin; every
+  other request (camera, screen, location, notifications, device lists, pointer lock, media keys, storage access, anything new) is
+  denied. The handler answers every request itself, so WebKit asks nobody else.
+- The page gets no Tauri command, except the five of section 10.12 (T2): a capability limited to the main window and to the
+  daemon's origin. Every other call of a remote page into Tauri is refused.
+- The media settings are fixed: media streams and Web Audio on, audio without a click (Listen from the tray), WebRTC off. WebKit's
+  fake microphone is used only by a debug build with `KAGENT_WINDOW_MOCK_CAPTURE` set (the checks without hardware).
+- The WebKit profile holds the token in its local storage, as the browser's profile does (`token-guard.md` section 5).
+
+**Not in T1** (the plan's next stages): the page's own bar, drag and resize edges for the Tauri window (T2, section 10.12); the host's geometry
+reports into `window.json`, the close to the tray without ending the process, the one-step switch (T3, section 10.13); the Tauri host as the
+default and the removal of `app/` (T4, section 10.14: the host is NOT the default yet, the owner switches it on).
+
+**T0, what was measured without the owner's screen** (2026-12-15, a virtual X display with `kwin_x11`, a throwaway daemon, the fake
+Gemini Live, WebKit's fake microphone; WebKitGTK 2.52.6, Tauri 2.13.1, wry 0.58.2):
+
+| Item (plan section 6, T0) | Here | What was measured |
+|---|---|---|
+| 1 look | the owner | no frame (`_NET_FRAME_EXTENTS` not set), Motif "no decorations", a 32-bit visual: transparency is possible; the corners need his eyes and T2 |
+| 2 drag, snap | the owner | the page has no drag for this window before T2 |
+| 3 flicker on resize | the owner | 20 resizes without a crash on software rendering; the NVIDIA path only on his screen |
+| 4 show and hide | pass | show to the page's second frame: median 39 ms, max 49 ms over 20; the page kept its state (no reload) |
+| 5 microphone | pass (fake device) | a track, `echoCancellation: true`; camera, screen, location and notifications denied |
+| 6 echo | the owner | needs speakers |
+| 7 worklet, 16 kHz up, 24 kHz down | pass, with a page bug | the `blob:` worklet runs under the page's CSP, frames reach the fake Gemini, its audio plays. WebKit opened the AudioContext at 44.1 kHz and the page decimates by `round(rate / 16000)`: 14.7 kHz labelled 16 kHz (`web/src/voice/live.ts`; fixed in the page, not here) |
+| 8 voice with no click | pass | `listen=<marker>` started the session; both AudioContexts ran without a gesture |
+| 9 memory and CPU | the owner | software rendering: 355 MB and 12.8 % of a core with the widget shown (the orb drawing), 340 MB and 0.07 % hidden |
+| 10 long conversation | the owner | 400 messages: no frame over one tick of the virtual display's 30 Hz clock while scrolling and typing; the 16 ms line needs a real screen |
+| 11 Wayland | not supported yet | in a nested virtual `kwin_wayland` the page, the microphone and the locks work; after a hide the next show drew no frame. The owner's session is X11 |
+
+**Tests.** `window/`: the protocol (every line, a bad line refused without quoting it, the traits of each mode), the policy (the
+origin, navigation, new windows, permissions). Daemon: `appwin/tauri_host_tests.rs`: the host is chosen only by the setting and
+only when installed; the lines; the command line under systemd; a stand-in host records its command line and environment from
+`/proc` and its first input line: the ticket is on standard input only, and neither the ticket nor any 64-hex secret is in the
+command line or the environment; the window is held until the page is ready. The browser's tests are unchanged.
+
+### 10.12 The frame the page draws in KAgent's own window (T2; plan `plans/window-shell.md` section 6)
+
+With the browser's window nothing here applies (sections 10.2 to 10.10). With the Tauri host the window has no frame and is transparent
+(section 10.11), so the page draws the frame. The look is today's bar (`WinBar`, section 10.9) and the System Interface skin
+(`brand.md`), not a new design.
+
+**How the page knows the host.** `window.__TAURI_INTERNALS__.invoke` exists (the host puts it in every page; a browser has none) AND
+the address has `?app`. `web/src/host.ts` (`isTauriHost`). `index.html` sets `data-host="tauri"` on `<html>` in its first script, before
+the first paint, so there is no opaque frame at start. A tab, the browser's window, or an object with no `invoke`: no host, no change.
+
+**What the page draws.**
+- The bar (`.winbar`, top of the view): **Minimize** (new, `aria-label` "Minimize", title "Minimize the window"), **Maximize** or
+  **Restore** and **Close window**, in that order. Close is what it is today: "Hide to tray" through the daemon (`POST /api/ui/window
+  {mode: "hidden"}`; the window goes away and KAgent runs in the tray). The empty part of the bar drags the window: pointer down calls the
+  host's `start_dragging` and the window manager moves it. A native drag swallows the second click of a double click, so the second press
+  within 400 ms on the bar is the double click: it calls `toggle_maximize` and starts no second drag. The widget's top (`.widget-top`)
+  drags the window the same way; the widget has no bar.
+- The eight resize edges (`.rz`, the daemon-drag's own elements): 6 px wide, corners 12 px; a press calls `start_resize_dragging` with
+  the direction (North, South, East, West, NorthEast, NorthWest, SouthEast, SouthWest). Not drawn while the window is maximized.
+- Corners: `<html>`, `<body>` and `#root` are transparent; `.app` is a 12 px rounded panel (`overflow: hidden`, an opaque ground under the
+  skin's glass, a 1 px line of the skin's `--shell-line`). The widget is a 12 px rounded `#root` (not `body`: a `body` background would
+  be taken over by the canvas and fill the corners). Maximized: `<html data-maximized>` and the corners are square (radius 0, no line).
+  Styles: `web/src/styles/host.css`, all under `:root[data-host="tauri"]`.
+- The maximized state: the page calls `toggle_maximize` and then `is_maximized`, and reads `is_maximized` on every `resize` of the page
+  (a key or a snap of the window manager may maximize too). The daemon's `maximize` route and `/api/ui/frame` are not used with this host.
+
+**What the page may call (security, named as such).** Five commands of the main window and nothing else: `start_dragging`,
+`start_resize_dragging`, `minimize`, `toggle_maximize`, `is_maximized` (Tauri's `plugin:window|<name>`; the permissions
+`core:window:allow-start-dragging`, `-start-resize-dragging`, `-minimize`, `-toggle-maximize`, `-is-maximized`).
+- The capability is `window/capability/page.json`: `windows: ["main"]`, `remote.urls: ["<origin>/*"]`, those five permissions, no
+  default set. It is a template, kept OUT of `window/capabilities/` (which the build loads), so a build alone grants the page nothing.
+  The host fills in the daemon's origin `http://127.0.0.1:<port>` from the address of its `open` line and adds the capability at start
+  (`app.add_capability`, `window/src/capability.rs`). Tauri can limit a command to the runtime origin this way, so the fallback (the
+  action through the daemon to the host's standard input) is not needed and not built. The capability is not widened to a port wildcard.
+- `internal_toggle_maximize` (what Tauri's own `data-tauri-drag-region` script calls) is NOT granted: the page does not use that
+  attribute; it has its own handlers.
+- Tests: `window/` unit tests parse the filled template and assert the exact five permissions, `["main"]`, the exact origin (each
+  daemon its own port), no `local` or `webviews` key, and that no capability file is in `capabilities/` nor named in `tauri.conf.json`.
+  `scripts/test-window-x11.py` runs the real host and a probe page on the daemon's origin that calls 31 commands (the five and 26 of the
+  window, webview, app, path, event, resources, menu, tray and image plugins, and one that does not exist): exactly the five answer.
+  `scripts/test-window-web.py` records every call the page makes in a run of the whole frame and asserts it is one of the five.
+
+**Fixes made in the same stage.**
+- `<data>/window-profile` (the host's WebKit data; its local storage holds the token) is known to the growth sweep: not in any cache
+  trim (WebKit's folder names are not known with certainty, so nothing is trimmed in it, `footprint.md` section 7.2) and not entered by
+  the `.tmp` rule; the daemon makes it with mode 0700 and tightens an older one.
+- The microphone is sent at 16 kHz whatever the device runs at (`web/src/voice/resample.ts`, `voice.md` section 15).
+
+**Tests.**
+- `scripts/test-window-web.py` (headless Chrome, the host faked by `window.__TAURI_INTERNALS__.invoke`, dark and light): the bar and its
+  three buttons; the drag, the double click, the eight edges and their directions, with no call to the daemon's frame routes; Maximize
+  and Restore, the state read after a resize; the corners read from a screenshot with a transparent background (four corner pixels
+  alpha 0, the middle and the edge midpoints opaque; square and opaque when maximized); the widget's top, edges and corners; the page's
+  calls are only the five; with no host: the browser window's bar is as before (Maximize, Close, 5 px edges, the daemon's drag, no host
+  mark), a tab with such an object draws nothing, an object with no `invoke` is no host.
+- `scripts/test-window-x11.py`: the real `kagent-window` on a virtual display (`xvfb-run`, `kwin_x11`, a private D-Bus, temporary XDG
+  folders, no sound server, the page served by the web suites' mock) with real mouse events (`xdotool`): the bar drags the window by the
+  pointer's way, the south east corner and the west and north edges resize, a double click and the Maximize button maximize
+  (`_NET_WM_STATE`, the screen's size) and restore, Minimize minimizes (`_NET_WM_STATE_HIDDEN`), the window has no frame, and the probe.
+
+**Not verified.** The look of the corners on the owner's compositor and GPU (the transparent corners were read from Chrome's screenshot
+and seen on a virtual display under `kwin_x11`); the feel of drag, snap and double click on real hardware and across monitors; Wayland
+(section 10.11); the flicker on a resize with NVIDIA.
+
+### 10.13 The tray, the mode switch and the places of KAgent's own window (T3; plan `plans/window-shell.md` section 6)
+
+With the browser's window nothing here applies (sections 10.2 to 10.10 stay as they are). `footprint.md` section 8 holds the lifecycle.
+
+**The tray.** The daemon's tray (`tray.rs`, the StatusNotifier icon) is the only tray: the host has none and draws nothing outside its
+window. Its Open, widget, main window, Listen and Quit entries, the hotkey and `POST /api/ui/window` all end in `AppWindows::set_mode_with`,
+which tells the host; nothing of the tray changes.
+
+**Hide and show.** A hide (the page's Close, the tray's toggle, `{mode: "hidden"}`, or the window manager's close, which the host reports as
+`closeRequested` and the daemon takes as a hide) is the host's own `hide`: the window is unmapped, the page and a voice session in it live on
+(their timers run slower while the window is not drawn; no audio is stopped). Show maps the same window again: the same page, in the layout,
+the open conversation and the unsent composer text it had. When the host has ended meanwhile (below), show starts a new one in the mode and
+place of `window.json`, and the page opens where it was (`resume`, section 10.7).
+- **The host ends** `footprint.windowCloseAfterSecs` after the hide (default 0: at once), by `quit` and then, after 5 s, by the signal, as
+  the browser does. Never while the page is needed (`closing::page_needed`, pure, tested): a voice session lives in it (its status is not
+  `idle` or `error`: the microphone and the playback are the page's), or an approval card waits for the owner (`broker.pending()`; the browser's
+  window is closed with a card waiting, as before, because it is the daemon's: `card_notice.rs`). The question is asked again every 30 s.
+  Whether a voice session needs the page is what the daemon knows itself (an open voice connection) or what the page last reported: the
+  page reports every few seconds, so its word alone lost a session that was hidden right after it began (one run in five, 2026-12-16).
+- **A host that ended by itself** (killed, a crash): its standard output ends, the daemon drops its pipe, process and gate, takes the mode as
+  hidden (`last_visible` stays) and the next show starts a new host. A reader of an older host does nothing (a counter names each host).
+
+**The switch between the widget and the main window** is one visible step. The page's layout changes in the same window (no reload), so
+the daemon holds the window until the page painted the new layout:
+1. The daemon sends `{"cmd": "mode", "mode", "place"?, "veil": true}` when the mode's layout differs from the page's (`last_visible`), and
+   holds the gate of section 10.8 (its 3 s timeout counts from now). A host just started was given its mode and place in its first line and
+   gets nothing more; a mode change that keeps the layout (hide and show of the same mode) sends no veil.
+2. The host makes the window see-through (GTK opacity 0, and deaf to the pointer: an input shape), maps it if it was hidden, then sets the
+   always-on-top, taskbar and desktops traits and the size and place of the mode. The window stays mapped: an unmapped WebKit view runs no
+   animation frames (measured: 0 frames in 2 s hidden, 60 shown), so its page could never say it painted.
+3. The daemon sends the page its `layout` command (the tray and the route do it, as before), the page switches and posts `/api/ui/ready` after
+   two frames, `spawn_show` sees the ready (or the timeout) and sends `show`.
+4. `show` maps the window if it is not, makes it opaque again and gives it the focus. The first frame the owner can see is the new layout in
+   the new size. A window created by `launch` is held the same way (created see-through and mapped; `show` when ready).
+Without a compositor the opacity is not applied and the window is seen at once (the corners could not be transparent either).
+
+**Places.** One place per mode in `window.json` (`compact`, `full`), kept by the daemon, as before; the host's own window-state store is not
+used. The host reports `{"ev": "place", "mode", "x", "y", "w", "h", "maximized"}` (physical pixels, the window's own size: it has no frame)
+once the window has been still for 300 ms after a move or a resize, never while it is see-through, hidden, or within 700 ms of a mode
+change (those moves are the daemon's own). The daemon keeps it when the `mode` is the one it is in, the numbers are in range and sane for
+the mode (`sane_compact`, `sane_full`: the stored places of the browser's window are checked by the same functions), and it is not maximized
+(a maximized window sets the flag `maximized` and keeps the size from before). A place on a monitor that is gone and a size larger than the
+screen come back visible: `places::fit` in the host, with the monitors it sees (the primary first), puts a place that is not seen (less than
+100 by 48 px on any monitor) in the middle of the primary monitor, cuts a size to its monitor and moves the window in, leaves a place that is
+seen. With no stored place the widget starts at the bottom right of the primary monitor's work area and the main window in its middle.
+
+**What the daemon reads from the host** (`appwin/host_events.rs`; the host is a program of its own, its lines are input like any other):
+- A line is read up to 4096 bytes; a longer one is dropped to its end and nothing of it is kept (a host that never ends its line cannot grow
+  the daemon). At most 20 lines at once and 10 a second are looked at; the rest are dropped.
+- An unknown or malformed line, one of an unknown `ev`, and `permission` and `error` are ignored. `opened`, `closeRequested` and `place` act.
+  A `place` has `mode` `compact` or `full`, whole numbers (`x` and `y` within 100000 of 0, `w` and `h` from 1 to 16000), no extra checks of
+  the host's version.
+- No line is logged, quoted in an error or kept: the host never writes an address or a ticket (section 10.11), and a daemon that never
+  prints a line cannot print one either. The daemon logs "window: the host ended" and nothing of what it said.
+
+**Tests.**
+- `window/`: `places::fit` and `default_place` (a place seen is kept, a monitor gone, a size too large, no monitor known, small screens), the
+  `mode` line with `veil`, the `place` line.
+- Daemon: `appwin/host_events_tests.rs` (every line, the ranges, the bounded reader including 10 MB without a newline, the rate, a place of
+  the other mode dropped, a maximized one not kept, one place per mode), `closing::page_needed`, `tauri_host_tests.rs` (the lines of a
+  switch with and without veil, a host just started gets none, the order of the lines: open, show, mode with veil, show, hide, quit; a stand-in
+  host that writes junk and a line of 20 KB: the place of its mode is kept; a killed host is let go and a new one starts; the window manager's
+  close is a hide in the daemon).
+- `scripts/test-window-x11.py` (the real host on a virtual display with `kwin_x11` and its compositor): the switch both ways with the page
+  of the real build and a daemon; times; a frame check (below); hide and show; the places; a killed host; a hide during a voice session
+  against the fake Gemini of `scripts/test-live.py` keeps the session.
+- The frame check: the screen is sampled during a switch as fast as `xwd` allows; a frame whose window has the new size must look like the
+  settled new layout of that size (a coarse 16 by 12 grid of mean colours), never like the old layout stretched or cut.
+
+**Not verified.** The feel of the switch on the owner's screen and GPU (the sampling on a virtual display sees about 10 frames a second);
+without a compositor; Wayland (section 10.11); several monitors with different scales (places are physical pixels; the sizes of the modes
+are logical); the behaviour of WebKit's timers in a window unmapped for long (a voice session was checked for seconds, not hours).
+- **Shown only when it has its new size and the page painted that layout** (2026-12-16). Two races let one frame of the widget's size show the
+  main window's layout (1 of 235 sampled frames on a virtual display). (1) The page's `ready` says the new LAYOUT is painted, not that the
+  window has its new SIZE: the host keeps the window see-through after `show` until the window's own size event reports the size of the
+  last `mode` command and GTK painted 3 frames in it and 80 ms passed (the web process repaints a moment after GTK), at most 500 ms after
+  `show` (a window manager that refuses the size cannot keep the window invisible). A `mode` command voids a `show` still waiting. The
+  `mode` command changes the size only 40 ms after the window went see-through (the compositor needs that to apply the opacity before the
+  resize), and asks for the size again (up to four times, until the window has it): the window manager sometimes drops a size that comes in the same
+  breath as a new minimum size (measured: a main window left 560 wide for seconds). (2) `POST /api/ui/ready` takes an optional
+  `{"layout": "compact" | "full"}`; the page sends the layout its paint shows, and the gate of a switch (`Gate::hold_for`) takes only a ready of
+  the layout it waits for, so a late ready of the switch before cannot open it. A ready without a layout (an older page, the browser's
+  window, the first paint of a new window) works as before. (3) Two quick calls of `POST /api/ui/window` ran at the same time: the second read
+  the layout the window had before the first ended, took it for no change, and resized the window without the veil. A switch (the mode and
+  the page's layout command) now holds `AppWindows::switching()`.
+  Check: `scripts/window_rapid_lib.py` (called by `test-window-x11.py`) does 48 switches, 36 of them 100 to 200 ms after each other, and
+  samples the screen throughout.
+
+### 10.14 Installing KAgent's own window, the switch and the way back (T4; plan `plans/window-shell.md` section 6)
+
+**The Brave window stays the default** (`footprint.windowHost` = `browser`). The owner has not seen the new window on his screen
+yet (flicker on his graphics card, three monitors, echo); he switches it on himself, and switches back the same way.
+
+- **Where the program is found.** `kagent-window` next to `kagentd`, else on the `PATH`, else `~/.local/bin/kagent-window` (where
+  `scripts/desktop-integrate.sh` links it: a user service often has no `~/.local/bin` on its `PATH`).
+- **The choice** in Settings -> Desktop and apps, card "Window": "Brave (as today)" and "KAgent's own window". It reads
+  `GET /api/ui/window-host` -> `{setting, installed, using, fellBack, build, notKnown}`: `setting` is the key, `installed` whether the
+  program is found, `using` what hosts the window now (`browser`, `tauri` or `none` when it is closed), `fellBack` whether the way back
+  below is in force, `build` the exact command, `notKnown` what has not been tried on his screen. When the program is not installed
+  the card says so and shows `build`, and the choice is still saved (the daemon opens the browser, as section 10.11 says). The key is a
+  protected setting of the `settings` tool (the whole `footprint` section is): the agent can read it and never change it.
+- **When it applies.** The next time the window opens, or at once with the button "Switch now": `POST /api/ui/window-host/apply`
+  puts the way back out of force, closes the window if it is open and opens it again in the mode it had, with the other host. The
+  conversation lives in the daemon and the page resumes it; a running voice session in the page ends (the microphone belongs to the page).
+- **The way back that always works.** When the host ends twice in a row, each time within 30 seconds of being started (a crash at
+  start, a missing library, a window that cannot be made), and not because the daemon asked it to quit, the daemon opens the Brave
+  window instead, in the mode that was wanted, says so ONCE in a toast ("KAgent's own window stopped twice at start: the Brave window
+  is open instead. Settings -> Desktop and apps -> Window.") and ONE log line, and leaves the setting as it is. While it is in force
+  every window opens in Brave. It ends when the daemon restarts, when the owner changes the setting or when he presses "Switch now".
+  A host that was started and could not even be executed counts as an end. An end after more than 30 seconds, or one the daemon asked
+  for, starts the count again.
+- **The desktop entry and the icon.** `scripts/desktop-integrate.sh` installs, when `kagent-window` exists (built in `window/target/release`,
+  or on the `PATH`), a link `~/.local/bin/kagent-window`, the entry `~/.local/share/applications/kagent-window.desktop` (it runs
+  `scripts/kagent-open.sh`: the daemon opens its window with the host that is set; an entry that started the host itself would have no
+  ticket) and the icon `~/.local/share/icons/hicolor/512x512/apps/kagent.png`. No sudo, only the owner's own folders. `--uninstall`
+  removes what the script installed (the three menu entries, the icon, the KRunner plugin, the link when it is a link) and nothing else. The icons of the project are `assets/icons/`.
+- **The Plasma widget's Open** asks `POST /api/ui/window {"mode": "full"}` with the bearer header: no token in an address any more.
+- **`app/` is gone**: the stale Tauri shell that put the token in an address. Its icons moved to `assets/icons/`.
+- **Tests.** `appwin/fallback.rs` (the count, pure), `appwin/tauri_host_tests.rs` (a stand-in host that exits at once: the second end opens the browser,
+  one toast, one log line, the setting unchanged; a host that lives or is asked to quit does not count), `window_host_api` (the status and the
+  button), `scripts/test-launchers.sh` (the installer and `--uninstall` in a temporary `HOME`), `scripts/test-settings-layout-web.py` (the card),
+  `crates/kagentd/tests/no_token_address.rs` (no file opens an address with `#token=`).
 
 ### 10.5 The look
 

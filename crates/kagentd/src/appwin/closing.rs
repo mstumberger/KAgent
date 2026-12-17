@@ -22,7 +22,10 @@ impl AppWindows {
 
     /// The settings changed: a switch turned off or a shorter delay counts from the hide that already happened.
     pub fn set_policy(&self, policy: Policy) {
-        *self.policy.lock().unwrap() = policy;
+        // A new choice of host is a new try: the way back of shell.md section 10.14 ends.
+        if std::mem::replace(&mut *self.policy.lock().unwrap(), policy).host != policy.host {
+            self.health.lock().unwrap().reset();
+        }
         self.bump();
     }
 
@@ -64,12 +67,21 @@ impl AppWindows {
     }
 
     async fn close_browser_inner(&self) {
+        // The Tauri host ends when told to (and when its input ends); the window manager is not asked (shell.md section 10.11).
+        let tauri = self.quit_host().await;
         let c = ctx();
         let id = match self.known_id() {
             Some(id) => Some(id),
+            None if tauri => None,
             None => self.window_id().await,
         };
-        if cfg!(test) {
+        if tauri {
+            let mut waited = Duration::ZERO;
+            while !self.child_ended() && waited < GRACE {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                waited += Duration::from_millis(100);
+            }
+        } else if cfg!(test) {
             // A test never closes a window of the desktop it runs on.
         } else if desktop() == Desktop::Kde {
             let _ = kagent_core::tools::apps::run_kwin_script(&c, &layout::kwin_close_script()).await;
@@ -97,7 +109,7 @@ impl AppWindows {
     }
 
     /// Whether the browser this daemon started has ended (or none was started by it).
-    fn child_ended(&self) -> bool {
+    pub(super) fn child_ended(&self) -> bool {
         let mut ch = self.child.lock().unwrap();
         match ch.as_mut() {
             Some(c) => !matches!(c.try_wait(), Ok(None)),
@@ -110,6 +122,10 @@ impl AppWindows {
 pub struct Live {
     pub windows: Arc<AppWindows>,
     pub ui: Arc<crate::ui::UiHub>,
+    /// How many approval cards wait for the owner (the broker's).
+    pub cards: Arc<dyn Fn() -> usize + Send + Sync>,
+    /// Whether a voice connection of a page is open in the daemon now (`AppState::live_sessions`).
+    pub voice_open: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Host for Live {
@@ -117,7 +133,7 @@ impl Host for Live {
         self.windows.hidden_since()
     }
     fn voice_active(&self) -> bool {
-        voice_is_active(&self.ui.voice())
+        page_needed((self.voice_open)(), &self.ui.voice(), self.windows.tauri_running(), (self.cards)())
     }
     fn policy(&self) -> Policy {
         self.windows.policy()
@@ -140,7 +156,39 @@ pub fn voice_is_active(voice: &serde_json::Value) -> bool {
     voice.get("status").and_then(serde_json::Value::as_str).is_some_and(|s| s != "idle" && s != "error")
 }
 
+/// Whether a hidden window must be left alone because the page is needed (pure, tested): a voice session lives in it (its microphone
+/// and its playback are the page's), or, with the Tauri host, an approval card waits and its page is where the owner answers it
+/// (shell.md section 10.13). The browser's window is closed with a card waiting, as before (`card_notice.rs`).
+/// `voice_open` is the daemon's own knowledge: the page reports its voice state only every few seconds, so a window hidden right after a
+/// session started would be closed with the owner talking in it.
+pub fn page_needed(voice_open: bool, voice: &serde_json::Value, tauri_host: bool, cards_waiting: usize) -> bool {
+    voice_open || voice_is_active(voice) || (tauri_host && cards_waiting > 0)
+}
+
 /// Start the loop: the window is closed when it has been hidden.
-pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>) {
-    tokio::spawn(async move { lifecycle::run(&Live { windows, ui }).await });
+pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>, cards: Arc<dyn Fn() -> usize + Send + Sync>, voice_open: Arc<dyn Fn() -> bool + Send + Sync>) {
+    tokio::spawn(async move { lifecycle::run(&Live { windows, ui, cards, voice_open }).await });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_page_is_needed_for_a_voice_session_and_for_a_waiting_card_of_the_tauri_host_only() {
+        let idle = json!({"status": "idle"});
+        let live = json!({"status": "live"});
+        assert!(!page_needed(false, &idle, true, 0));
+        assert!(page_needed(true, &idle, true, 0), "the connection is open and the page has not reported it yet");
+        assert!(page_needed(true, &serde_json::Value::Null, false, 0), "the same for the browser's window");
+        assert!(!page_needed(false, &serde_json::Value::Null, true, 0), "no report: no session");
+        assert!(!page_needed(false, &json!({"status": "error"}), true, 0));
+        for status in ["live", "connecting", "listening"] {
+            assert!(page_needed(false, &json!({"status": status}), false, 0), "{status}");
+        }
+        assert!(page_needed(false, &live, true, 3));
+        assert!(page_needed(false, &idle, true, 1), "a card waits: the owner answers it in the page");
+        assert!(!page_needed(false, &idle, false, 1), "the browser's window is closed as before: the card is the daemon's");
+    }
 }

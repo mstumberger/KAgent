@@ -109,10 +109,11 @@ fn only_old_tmp_files_of_an_atomic_write_go_and_not_in_the_profiles() {
     put(&d.path().join("tasks.json"), 5, 30 * DAY);
     put(&d.path().join("models/big.tmp"), 5, 30 * DAY);
     put(&d.path().join("app-profile/x.tmp"), 5, 30 * DAY);
+    put(&d.path().join("window-profile/x.tmp"), 5, 30 * DAY);
     put(&d.path().join("sessions/deeper/s.tmp"), 5, 30 * DAY);
     let r = sweep(d.path(), &Caps::default(), NOW);
     assert_eq!(names(&r, "temp files"), (2, 10));
-    for kept in ["fresh.tmp", "tasks.json", "models/big.tmp", "app-profile/x.tmp", "sessions/deeper/s.tmp"] {
+    for kept in ["fresh.tmp", "tasks.json", "models/big.tmp", "app-profile/x.tmp", "window-profile/x.tmp", "sessions/deeper/s.tmp"] {
         assert!(d.path().join(kept).exists(), "{kept}");
     }
 }

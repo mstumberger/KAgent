@@ -84,7 +84,8 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `GLOSSARY.md` | the project's words (Owner, Brain, Watcher, Screen watch...) |
 | `docs/PLAN.md` | product background; read only when a stage says so |
 | `plasmoid/org.kde.kagent.voice/` | KDE Plasma 6 widget (QML): voice waveform from `/api/voice/levels`, alert badge |
-| `app/` | Tauri shell (separate cargo workspace; needs GTK/WebKit dev headers) |
+| `window/` | KAgent's own window, the Tauri host `kagent-window` (separate cargo workspace; needs GTK/WebKit dev headers; `docs/WINDOW.md`, `docs/specs/shell.md` sections 10.11 to 10.14) |
+| `assets/icons/` | the application icons (`scripts/make-icons.sh`) |
 | `scripts/` | smoke-api.sh, test-live.py (fake Gemini), desktop-integrate.sh (kde-integrate.sh = alias), kagent-overlay.sh, install-heartbeat.sh, import-zcode-providers.py |
 
 Specs win over stage text when they disagree; fix the stage text in the same session.

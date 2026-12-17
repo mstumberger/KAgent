@@ -19,11 +19,13 @@ pub struct Policy {
     pub close_after: Duration,
     /// The memory flags of the plan on the browser's command line.
     pub flags: bool,
+    /// `footprint.windowHost`: the browser or the Tauri host (shell.md section 10.11).
+    pub host: super::tauri_host::WindowHost,
 }
 
 impl Default for Policy {
     fn default() -> Self {
-        Self { keep_warm: false, close_after: Duration::ZERO, flags: true }
+        Self { keep_warm: false, close_after: Duration::ZERO, flags: true, host: super::tauri_host::WindowHost::Browser }
     }
 }
 

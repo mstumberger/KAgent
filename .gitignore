@@ -1,9 +1,10 @@
 /target
 /web/node_modules
 /web/dist
-/app/src-tauri/target
 __pycache__/
 .idea/
 plans/
 /extension/dist
 /extension/tests/dist
+/window/gen
+/window/target

@@ -15,6 +15,8 @@ pub struct Gate {
 #[derive(Debug)]
 struct Held {
     ready: bool,
+    /// The layout this hold waits for (a switch of a running window); `None`: a ready of any layout opens it.
+    want: Option<super::Mode>,
     /// Starts when the window is seen (a browser that takes seconds to map is not timed out before it exists).
     deadline: Option<Instant>,
 }
@@ -33,7 +35,13 @@ pub enum Step {
 impl Gate {
     /// The window is about to be (or is) invisible until the page is ready.
     pub fn hold(&mut self) {
-        self.held = Some(Held { ready: false, deadline: None });
+        self.held = Some(Held { ready: false, want: None, deadline: None });
+    }
+
+    /// `hold`, for a switch to `mode`: only a ready that names that layout (or none) opens it. A ready of the switch before, late,
+    /// painted the other layout and says nothing of this one (shell.md section 10.14).
+    pub fn hold_for(&mut self, mode: super::Mode) {
+        self.held = Some(Held { ready: false, want: Some(mode), deadline: None });
     }
 
     /// The window exists: the timeout counts from now (once).
@@ -43,9 +51,11 @@ impl Gate {
         }
     }
 
-    /// The page says it painted. Returns whether anything was held.
-    pub fn ready(&mut self) -> bool {
+    /// The page says it painted `layout` (`None`: an older page, or the browser's window: any hold is opened, as before). A ready of
+    /// another layout than the one waited for is dropped and answers false.
+    pub fn ready_layout(&mut self, layout: Option<super::Mode>) -> bool {
         match self.held.as_mut() {
+            Some(h) if layout.is_some() && h.want.is_some() && h.want != layout => false,
             Some(h) => {
                 h.ready = true;
                 true

@@ -13,7 +13,7 @@ fn the_owners_content_survives_a_sweep_with_every_cap_at_its_smallest() {
         "changes/chg_1.json", "changes/chg_1.bak", "audit.jsonl", "audit.20260101T000000Z.jsonl", "alerts.json", "tasks.json", "scorecard.jsonl", "tickets/T-1.json",
         "tracker.sqlite", "usage.sqlite", "markets.sqlite", "net.sqlite", "memory-vectors.json", "calendar-state.json", "window.json", "last-kernel", "heartbeat",
         "models/m.gguf", "browser-profile/Default/Cookies", "browser-profile/Default/Cache/data_0", "sentinel/baseline.json", "sentinel/honeytokens.json",
-        "app-profile/Default/Cookies", "app-profile/Local State", "reader-profile/Default/Preferences", "worktrees/w/file",
+        "app-profile/Default/Cookies", "window-profile/localstorage/x.localstorage", "window-profile/Cache/data_0", "window-profile/WebKitCache/a", "app-profile/Local State", "reader-profile/Default/Preferences", "worktrees/w/file",
     ];
     for k in keep {
         put(&d.path().join(k), if k.ends_with(".gguf") || k.contains("Cache") { big } else { 50 }, old);

@@ -4,16 +4,38 @@
 # push-to-talk shortcut (Super+Alt+Space) and the Window Calls hint.
 # Run it again to update an older installation: the entries are rewritten in place (the menu entry
 # "KAgent" no longer carries the API token on its command line: token-guard.md section 4.1).
+#
+#   scripts/desktop-integrate.sh              install (and update)
+#   scripts/desktop-integrate.sh --uninstall  remove everything this script installed
+#
+# KAgent's own window (shell.md section 10.14): when the program `kagent-window` exists (KAGENT_WINDOW_BIN, else
+# window/target/release/kagent-window, else on the PATH) it is linked into ~/.local/bin (where the daemon looks), and its menu entry
+# and icon are installed. No sudo: only the owner's own folders.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-apps="$HOME/.local/share/applications"; mkdir -p "$apps"
+apps="$HOME/.local/share/applications"
+bindir="$HOME/.local/bin"
+icondir="$HOME/.local/share/icons/hicolor/512x512/apps"
+icons="$repo/assets/icons"
+runners="$HOME/.local/share/krunner/dbusplugins"
+
+if [[ "${1:-}" == "--uninstall" ]]; then
+  # Only what this script made: the entries, the icon, the KRunner plugin, and the link when it is a link (a real file stays).
+  rm -f "$apps/kagent.desktop" "$apps/kagent-talk.desktop" "$apps/kagent-window.desktop" "$icondir/kagent.png" "$runners/kagent.desktop"
+  [[ -L "$bindir/kagent-window" ]] && rm -f "$bindir/kagent-window"
+  update-desktop-database "$apps" 2>/dev/null || true
+  echo "Removed the KAgent menu entries, the icon, the KRunner plugin and the kagent-window link."
+  echo "A GNOME push-to-talk shortcut, if you made one, is in Settings -> Keyboard -> Custom Shortcuts."
+  exit 0
+fi
+mkdir -p "$apps"
 cat > "$apps/kagent-talk.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=KAgent Talk
 Comment=Open the KAgent overlay and start talking
 Exec=$repo/scripts/kagent-overlay.sh --talk
-Icon=$repo/app/src-tauri/icons/icon.png
+Icon=$icons/icon.png
 Categories=Utility;
 DESK
 cat > "$apps/kagent.desktop" <<DESK
@@ -22,9 +44,34 @@ Type=Application
 Name=KAgent
 Comment=Local system agent
 Exec=$repo/scripts/kagent-open.sh
-Icon=$repo/app/src-tauri/icons/icon.png
+Icon=$icons/icon.png
 Categories=System;Utility;
 DESK
+# KAgent's own window: the program, when it exists.
+host="${KAGENT_WINDOW_BIN:-}"
+if [[ -z "$host" ]]; then
+  host="$repo/window/target/release/kagent-window"
+  [[ -f "$host" ]] || host="$(command -v kagent-window 2>/dev/null || true)"
+fi
+if [[ -n "$host" && -f "$host" && -x "$host" ]]; then
+  mkdir -p "$bindir" "$icondir"
+  host="$(cd "$(dirname "$host")" && pwd)/$(basename "$host")"
+  if [[ "$host" != "$bindir/kagent-window" ]]; then ln -sfn "$host" "$bindir/kagent-window"; fi
+  cp "$icons/icon.png" "$icondir/kagent.png"
+  cat > "$apps/kagent-window.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=KAgent window
+Comment=Show KAgent's window (the program chosen in Settings -> Desktop and apps -> Window)
+Exec=$repo/scripts/kagent-open.sh
+Icon=kagent
+Categories=System;Utility;
+DESK
+  echo "KAgent's own window: linked $bindir/kagent-window, added the menu entry and the icon. Choose it in Settings -> Desktop and apps -> Window."
+else
+  rm -f "$apps/kagent-window.desktop"
+  echo "KAgent's own window is not built (see docs/WINDOW.md); the Brave window stays."
+fi
 update-desktop-database "$apps" 2>/dev/null || true
 desktop="${XDG_CURRENT_DESKTOP:-}"
 echo "Added KAgent and KAgent Talk to the app menu."
@@ -55,7 +102,7 @@ case "${desktop,,}" in
     ;;
 esac
 # KDE: KRunner plugin (Alt+Space "ka <question>"): served by kagentd on D-Bus.
-runners="$HOME/.local/share/krunner/dbusplugins"; mkdir -p "$runners"
+mkdir -p "$runners"
 cat > "$runners/kagent.desktop" <<DESK
 [Desktop Entry]
 Name=KAgent

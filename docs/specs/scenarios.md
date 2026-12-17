@@ -1315,6 +1315,48 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    (`/api/ui/window {maximize: "toggle"}`), main to widget: 0 at every step. Done 2026-12-06 by the agent (IMPLEMENTATION.md, the W3 entry).
 9. The owner, on his window: click the widget, drag it, resize it: no title bar; expand: no blink; drag the main window by its top strip, double click it,
    Maximize and Restore, resize from an edge: no title bar at any time.
+10. **[auto]** The Tauri host (`shell.md` section 10.11): `cargo test --manifest-path window/Cargo.toml` (7: the lines of the protocol, a bad line refused
+    without quoting it, the traits of each mode, the daemon's origin only, navigation, new windows to the system browser, the microphone only).
+    `appwin/tauri_host_tests.rs` (6): the host only when the setting says `tauri` and it is installed; the lines; the scope; a stand-in host finds
+    neither the ticket nor a 64-hex secret in its own command line and environment and gets the ticket on standard input; a running host gets
+    `mode`, `show` only after the page is ready, `hide`, `quit`. The browser's tests unchanged.
+11. **[real, a virtual display only]** T1: a throwaway debug daemon (`KAGENT_HOME` temporary, its own port, `footprint.windowHost: "tauri"`) under
+    `xvfb-run` with `kwin_x11` and a private D-Bus: `{mode: "full"}` starts `kagent-window` with its path alone, the ticket is accepted, the window
+    is 1200x820 and mapped; compact 340x460; hidden unmaps it and the host ends; compact again starts a new one. Done 2026-12-15 by the agent.
+12. The owner, on his screen, with `windowHost` set to `tauri`: the window has no title bar and no outline; move it with Alt+drag and resize it
+    with Alt+right-drag 20 times (no flicker, no black or white frames; again with `WEBKIT_DISABLE_DMABUF_RENDERER=1`); Listen from the tray
+    starts voice with no click and Gemini understands him with the speakers on (no echo); the widget shown and idle for a minute uses under
+    300 MB and 2 % of a core (`kagent-window`, `WebKitWebProcess`, `WebKitNetworkProcess`); a long conversation scrolls without stalls.
+13. **[auto]** T2, the frame the page draws (`shell.md` section 10.12): `scripts/test-window-web.py` (headless Chrome, the host faked; dark and light): the bar with
+    Minimize, Maximize and Close window; the drag and the double click call the host and not the daemon; the eight edges are 6 px (corners 12) and each calls its
+    direction; Maximize and Restore, the state read again after a resize; four transparent corner pixels and an opaque middle in a screenshot with a transparent
+    background, square and opaque when maximized; the widget's top and corners; the page calls only the five commands; with no host the browser window's bar, edges
+    and drag are as before and a tab draws nothing. `cargo test --manifest-path window/Cargo.toml` (10: the capability holds exactly five permissions, `["main"]`,
+    the daemon's own origin, and is not loaded by the build). `scripts/test-shell-web.py` unchanged.
+14. **[real, a virtual display only]** T2: `KAGENT_DIST=web/dist python3 scripts/test-window-x11.py` (after `cargo build --manifest-path window/Cargo.toml`): the real host under
+    `xvfb-run` and `kwin_x11`, real mouse events: the bar drags the window by the pointer's way, three resizes (south east corner, west edge, north edge) move the right
+    sides, a double click and the Maximize button maximize and restore (`_NET_WM_STATE`), Minimize minimizes, the window has no frame, and a probe page on the daemon's origin
+    calls 31 commands: exactly `start_dragging`, `start_resize_dragging`, `minimize`, `toggle_maximize`, `is_maximized` answer. Done 2026-12-15 by the agent.
+15. The owner, on his screen, with `windowHost` set to `tauri`: the corners are round and show the desktop behind them, square when maximized; drag the bar across monitors, snap
+    to an edge, double click, Maximize, Minimize and restore from the taskbar, Close hides to the tray; resize from every edge and corner (no flicker, no black frames); the
+    widget's top drags it.
+16. **[auto]** The mic at 16 kHz: `node scripts/test-resample.mjs` (22 checks, see `voice.md` section 15.1).
+17. **[auto]** T3 (`shell.md` section 10.13): `cargo test -p kagentd appwin::` and `cargo test --manifest-path window/Cargo.toml`: the host's lines (a switch with a veil, a host just started gets none), `places::fit` (a place seen is kept, a monitor gone, a size too large), the host's output read by the daemon (ranges, a line of 20 KB and 10 MB without a newline, the rate, a place of the other mode dropped, a maximized one not kept), a killed host replaced, the window manager's close as a hide, `closing::page_needed` (voice, a waiting card).
+18. **[real, a virtual display only]** T3: `KAGENT_DIST=web/dist python3 scripts/test-window-x11.py` (after `cargo build -p kagentd` and `CARGO_TARGET_DIR=target cargo build --manifest-path window/Cargo.toml`): the real host started by a real daemon (`windowHost` tauri) under `xvfb-run` and a compositing `kwin_x11`: ten switches with a frame check and times, the same host process, no title bar, the traits of each mode, a move and a resize kept in `window.json` per mode, the host ending after a hide and a new one at the stored place, a place on a monitor that is gone and a size over the screen made visible, a killed host and a new one, and a hide during a voice session against a fake Gemini (same host, same connection, frames still going up, the host ending only after the session). Done 2026-12-15 by the agent: 37/37.
+19. The owner, on his screen, with `windowHost` set to `tauri`: switch the widget and the main window from the page and from the tray 20 times (no frame of the old layout in the new size, no flash, no title bar); hide during a voice session and show again (the session went on); close with Alt+F4 (the window hides); move the window to another monitor, unplug it, show (it is visible); kill the host (`kill -9`) and open again from the tray.
+20. **[auto]** T4 (`shell.md` section 10.14): `appwin/host_switch_tests.rs` (the way back: a stand-in host that exits at once, twice, opens the browser
+    in the wanted mode with ONE toast and the setting unchanged; a quit the daemon asked for is no failure; a new choice or "Switch now" ends it; the status
+    for the screen; the host found in `~/.local/bin`; two switches never run at once), `appwin/fallback.rs` (the count with an injected clock),
+    `appwin/ready_tests.rs` (a stale ready of the other layout does not open the gate), `crates/kagentd/tests/no_token_address.rs` (no file outside tests and
+    specs opens an address with `#token=`; the Plasma widget's Open posts to `/api/ui/window`), `scripts/test-launchers.sh` (the installer links the program, writes the
+    entry and the icon; `--uninstall` removes them and nothing else; with no program nothing is installed; a temporary `HOME` only), `scripts/test-settings-layout-web.py`
+    (the Window card: the two choices, the sentence and the exact command when not installed, what is not known, "Switch now", the way back said).
+21. **[real, a virtual display only]** T4, the switch race: `python3 scripts/test-window-x11.py` (39 checks) now also does 48 switches, 36 of them 100 to 200 ms after
+    each other (`scripts/window_rapid_lib.py`): the host of T3 gave 7 bad frames in 276 (and 2 in 285 in the calm switches); the fix gave 0 in five of six runs.
+22. The owner, with the program built (`docs/WINDOW.md`): `scripts/desktop-integrate.sh` (the menu entry "KAgent window" appears), choose "KAgent's own window" in
+    Settings -> Desktop and apps -> Window, press Switch now; then the checklist of `docs/WINDOW.md` section 4. Kill the program twice at once
+    (`pkill kagent-window` right after each start): the Brave window opens, one toast, the choice stays. The Plasma widget's Open (needs a Plasma session: not run
+    by the builder) shows the window.
 
 ## R5 Growth limits, model keep-alive and battery (footprint.md section 7)
 
