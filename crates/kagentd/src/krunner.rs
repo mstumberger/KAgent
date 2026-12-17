@@ -44,9 +44,14 @@ fn notify(title: &str, body: &str, urgency: &str) {
         .spawn();
 }
 
-fn open_ui(st: &AppState, session: Option<&str>) {
-    let url = format!("http://127.0.0.1:7878/#token={}{}", st.token, session.map(|s| format!("&session={s}")).unwrap_or_default());
-    let _ = kagent_core::footprint::std_command("xdg-open").arg(url).spawn();
+/// "Open in KAgent": the daemon's own window, full, at the conversation. No browser is started with an
+/// address (it held the token: token-guard.md section 4.1); the window opens with a one-time ticket when it
+/// is not running.
+async fn open_ui(st: &AppState, session: Option<&str>) {
+    crate::tray::set_window(st, crate::appwin::Mode::Full).await;
+    if let Some(s) = session {
+        st.ui.command("show", serde_json::json!({"view": "", "session": s}));
+    }
 }
 
 #[zbus::interface(name = "org.kde.krunner1")]
@@ -82,7 +87,7 @@ impl Runner {
                 st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
                 notify("KAgent", &format!("Stopped {n} running task(s)."), "normal");
             }
-            "open" => open_ui(&st, None),
+            "open" => open_ui(&st, None).await,
             "doctor" | "health" => {
                 let ctx = kagent_core::tool::ToolContext::standalone(std::time::Duration::from_secs(30), 24_000);
                 let r = kagent_core::tools::timeline::checkup(&ctx).await;
@@ -113,7 +118,7 @@ async fn ask(st: Arc<AppState>, question: String, open: bool) {
         return notify("KAgent", &format!("could not start: {e}"), "critical");
     }
     if open {
-        open_ui(&st, Some(&meta.id));
+        open_ui(&st, Some(&meta.id)).await;
     }
     // Approval cards still reach the desktop while the turn waits for the user.
     let sid = meta.id.clone();

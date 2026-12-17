@@ -1,0 +1,90 @@
+/* The sidebar's top bar and status row (SidebarBar.tsx, shell.md section 10.2): the controls of the former title bar. */
+.sb-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 0;
+}
+.sb-bar .nav-buttons {
+  display: inline-flex;
+  gap: 2px;
+}
+.sb-bar .nav-buttons .icon-tab {
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-s);
+}
+.sb-bar .nav-buttons .icon-tab:disabled {
+  opacity: 0.4;
+}
+.sb-win {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.sb-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 0;
+}
+.sb-status:empty {
+  display: none;
+}
+.sb-icon-btn.danger {
+  color: var(--bad);
+}
+
+/* the rail: one column of icon buttons */
+.sb-bar.rail,
+.sb-bar.rail .nav-buttons,
+.sb-bar.rail .sb-win,
+.sb-status.rail,
+.sb-status.rail .voice-chip {
+  flex-direction: column;
+  align-items: center;
+}
+.sb-bar.rail {
+  padding: 8px 6px 0;
+}
+.sb-bar.rail .sb-win {
+  margin-left: 0;
+  margin-top: 4px;
+}
+.sb-status.rail {
+  padding: 4px 6px 0;
+  gap: 4px;
+}
+.sb-status.rail .voice-chip {
+  margin: 0;
+  padding: 2px 0;
+  gap: 0;
+}
+.sb-status.rail .watch-min,
+.sb-status.rail .tracker-label {
+  display: none;
+}
+
+/* the menus of the chips: fixed to the window (a short window scrolls the sidebar, which would clip them), under the
+   status row of the expanded sidebar, or to the right of the rail */
+.sb-status .watch-pop,
+.sb-status .tracker-pop,
+.sb-status .watch-chip.compact .watch-pop,
+.sb-status .tracker-chip.compact .tracker-pop {
+  position: fixed;
+  top: 92px;
+  left: 8px;
+  right: auto;
+  width: min(320px, calc(100vw - 16px));
+}
+.sb-status.rail .watch-chip.compact .watch-pop,
+.sb-status.rail .tracker-chip.compact .tracker-pop {
+  top: 8px;
+  left: 58px;
+  width: min(320px, calc(100vw - 66px));
+}

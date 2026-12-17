@@ -79,6 +79,10 @@ type AuditRecord = /* config.md section 6 */;
 | POST `/api/voice/demo` | | 202; plays ~6 s of synthetic speech levels (test visualizers without voice) |
 | POST `/api/voice/listen-start` | `{marker}` | `{start: bool}`: `true` once, for the marker the daemon made when it opened the window at login (valid 2 minutes); `false` for a wrong, used or old one (`voice.md` section 14.3) |
 | POST `/api/voice/listen-marker` | none | `{marker}`: a marker for the owner's own click (the tray's Listen with no window, `scripts/kagent-overlay.sh --talk`); the caller opens the window with `listen=<marker>`; same rules as above, but the session it starts is not "started at login" (`voice.md` section 14.3) |
+| POST `/api/ui/ticket` | none | `{ticket, expiresInSecs: 30}`: a one-time ticket for a launcher that opens a window with `#ticket=<id>` (`shell.md` section 10.4) |
+| POST `/api/ticket/redeem` | `{ticket}` | `{token}` once. No bearer (the ticket is the credential): loopback peer only, no `Origin` or the daemon's own, the Host check still applies. 401 `ticket_refused` for a used, expired or unknown ticket; 403 for another peer or origin (`shell.md` section 10.4) |
+| POST `/api/ui/window` | `{mode: compact\|full\|hidden}` | `{ok}`: the daemon's window into that mode (started when needed) |
+| POST `/api/ui/frame` | `{drag: "move"\|"resize:<edge>"\|"stop"}` | `{ok}`; the widget only: an in-process drag of the compact window (`shell.md` section 10.3). In full or hidden mode `{ok: false, error}`: the window manager moves the main window |
 | GET `/api/voice/providers` | | `{providers: [catalog entry + hasKey], stt: {provider, model, url, missing}, tts: {provider, model, voice, url, missing}, engine, usage}` (`voice-providers.md` section 6); a key is never in it |
 | PUT `/api/voice/providers/:id/key` | `{key}` | `{id, hasKey: true}`; 404 outside the catalog; 400 for a key that is not one printable token |
 | DELETE `/api/voice/providers/:id/key` | | `{id, hasKey: false}` |

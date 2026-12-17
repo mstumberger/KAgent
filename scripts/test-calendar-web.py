@@ -11,7 +11,7 @@ import websockets
 ROOT = os.getcwd()
 DIST = os.environ.get("KAGENT_DIST") or f"{ROOT}/web/dist"
 SHOTS = "/tmp/kagent-s45-shots"
-PORT, CDP = 18801, 9333
+PORT, CDP = int(os.environ.get("KAGENT_TEST_PORT", "18801")), int(os.environ.get("KAGENT_TEST_CDP", "9333"))
 from picker_web_lib import STUB, port_busy, stub  # noqa: E402
 DAEMON = "http://127.0.0.1:7878"
 OWNER = "owner@example.com"
@@ -82,6 +82,9 @@ class Mock(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if path.startswith("/__calls"):
             return self.send(200, {"calls": MODE["calls"]})
+        if path == "/api/ticket/redeem" and method == "POST":
+            # The window's one-time ticket (shell.md section 10.4), exchanged for the suite's token.
+            return self.send(200, {"token": "abc123"})
         if path.startswith("/api/calendar"):
             MODE["calls"].append(f"{method} {path} {json.dumps(body)}")
             if path == "/api/calendar" and method == "GET":
@@ -228,7 +231,7 @@ async def main():
                 set_mode(mode, **kw)
                 await page.send("Page.navigate", url="about:blank")
                 await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ localStorage.setItem('kagent.theme','{theme}'); }} catch (e) {{}} window.__opened=[]; window.open=(u)=>{{window.__opened.push(u);return null}};")
-                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/#token=abc123&view=settings&section=calendar")
+                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/#ticket=abc123&view=settings&section=calendar")
                 await page.until("!!document.querySelector('.cal-status')", f"the connection card ({mode}, {theme})")
                 await asyncio.sleep(0.4)
 

@@ -82,7 +82,7 @@ async def main():
                 mem = (f"localStorage.setItem('kagent.picker', {json.dumps(json.dumps(remember))});" if remember else "localStorage.removeItem('kagent.picker');") + "localStorage.removeItem('kagent.chooser.recent');"
                 await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ localStorage.setItem('kagent.theme','{theme}'); {mem} }} catch (e) {{}}")
                 configure(**cfg)
-                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/{query}#token=abc123")
+                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/{query}#ticket=abc123")
                 ready = ".widget-status" if "overlay" in query else ".mm-trigger"
                 await page.until(f"!!document.querySelector('{ready}') && document.querySelectorAll('.mm-trigger, .widget-model').length > 0 && !document.body.innerText.includes('No token')", f"the page ({theme}, {query})")
                 await asyncio.sleep(0.5)

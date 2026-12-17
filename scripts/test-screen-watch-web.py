@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S48: the screen watch chip in the title bar and the card of the settings page, in headless Chrome against a mocked API.
+"""S48: the screen watch chip in the sidebar's status row (the title bar until 2026-11-30) and the card of the settings page, in headless Chrome against a mocked API.
 
 The mock and the page driver are picker_web_lib.py (its screen watch routes answer the watch, its model line, and Stop).
 Checks: the chip appears when the daemon says a watch runs (at load and from the event), counts down, its popover shows the goal,
@@ -45,7 +45,7 @@ async def main():
             await show(theme, "chip", watch=running())
             t = f"{theme}/1200x820"
             await page.until(f"!!document.querySelector('{CHIP}')", "the chip from GET /api/screen-watch")
-            results[f"{t}: the chip is in the title bar next to the voice chip's place"] = await page.js(f"(() => {{ const c = document.querySelector('{CHIP}'); return !!c.closest('header') && c.getBoundingClientRect().top < 60; }})()")
+            results[f"{t}: the chip is in the sidebar's status row, next to the voice chip's place"] = await page.js(f"(() => {{ const c = document.querySelector('{CHIP}'); return !!c.closest('aside#sidebar .sb-status') && c.getBoundingClientRect().top < 100; }})()")
             results[f"{t}: it shows an eye and the minutes left"] = await page.js(f"!!document.querySelector('{CHIP} svg') && /^(19|20) min$/.test({LABEL})")
             results[f"{t}: its title is the goal"] = await page.js(f"document.querySelector('{CHIP} button').title === 'tell me when the build in the terminal finishes'")
             results[f"{t}: it is named for a screen reader"] = await page.js(f"document.querySelector('{CHIP} button').getAttribute('aria-label').startsWith('Screen watch: ')")
@@ -111,7 +111,7 @@ async def main():
         await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
         seen = {}
         for view in ("settings", "tasks", "alerts", "security", "system", "changes", "voice"):
-            await page.js(f"location.hash = '#token=abc123&view={view}'; location.reload()")
+            await page.js(f"location.hash = '#ticket=abc123&view={view}'; location.reload()")
             await asyncio.sleep(0.8)
             await page.until("!!document.querySelector('#sidebar-toggle')", f"the {view} view")
             seen[view] = await page.js(f"!!document.querySelector('{CHIP}')")
