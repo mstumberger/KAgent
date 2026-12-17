@@ -103,20 +103,23 @@ async fn the_client_cannot_write_outside_the_allowlist() {
         ("DELETE", "/ip/firewall/address-list/*1?x", Value::Null),
         ("PATCH", &patch, json!({"timeout": "1d"})),
         ("POST", "/system/reboot", json!({})),
-        ("POST", "/tool/sniffer/start", json!({})),
+        ("POST", "/tool/sniffer/start", json!({"interface": "all"})),
+        ("POST", "/tool/sniffer/save", json!({})),
         ("POST", "/system/script/run", json!({".id": "*1"})),
     ];
     for (m, p, b) in &refused {
         assert!(r.net.router.write(m, p, b.clone()).await.is_err(), "{m} {p} must be refused");
-        assert!(super::super::mikrotik::allowed_write(m, p, b).is_err());
+        assert!(crate::net::allow::allowed_write(m, p, b).is_err());
     }
     for bad_read in ["/ip/firewall/address-list?list=x", "/ip/firewall/address-list/../../user"] {
         assert!(r.net.router.get(bad_read).await.is_err(), "{bad_read}");
     }
     assert!(r.fake.requests().is_empty(), "a refused write never reaches the router: {:?}", r.fake.requests());
     // The allowed ones.
-    for list in super::super::mikrotik::KAGENT_LISTS {
-        assert!(r.net.router.write("PUT", "/ip/firewall/address-list", json!({"list": list, "address": "203.0.113.10", "timeout": "1h", "comment": "kagent: t"})).await.is_ok());
+    for list in crate::net::allow::KAGENT_LISTS {
+        // The lockdown's list holds only its one entry (section 22.2).
+        let address = if list == "kagent-lockdown" { "0.0.0.0/0" } else { "203.0.113.10" };
+        assert!(r.net.router.write("PUT", "/ip/firewall/address-list", json!({"list": list, "address": address, "timeout": "1h", "comment": "kagent: t"})).await.is_ok());
     }
     assert!(r.net.router.write("DELETE", &format!("/ip/firewall/address-list/{id}"), Value::Null).await.is_ok());
     assert_eq!(r.fake.writes().len(), 4);
@@ -148,7 +151,9 @@ async fn the_router_password_appears_in_no_output_log_or_record() {
     let logs = Capture::default();
     let sub = tracing_subscriber::fmt().with_writer(logs.clone()).with_max_level(tracing::Level::TRACE).with_ansi(false).finish();
     let _guard = tracing::subscriber::set_default(sub);
-    // A log line that another test reached first, with no subscriber, is remembered as "nobody listens": ask every line again.
+    // With one subscriber alive, a log line that another test's thread reaches first is remembered as "nobody listens" for every
+    // thread. A second one, kept to the end, makes tracing ask both; then every line already remembered is asked again.
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     tracing::callsite::rebuild_interest_cache();
     let r = rig(true).await;
     let basic = base64::engine::general_purpose::STANDARD.encode(format!("kagent-rw:{FAKE_PASSWORD}"));

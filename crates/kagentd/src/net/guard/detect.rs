@@ -25,7 +25,8 @@ impl Net {
             return;
         }
         let trusted = Trusted::new(&registry.list("trusted"));
-        let blocks: Vec<(Prefix, i64)> = registry.active_rows(now()).iter().filter_map(|r| Prefix::parse(&r.target).ok().map(|p| (p, r.created))).collect();
+        // The lockdown's `0.0.0.0/0` is no block: it would make every address a leak (section 22.7).
+        let blocks: Vec<(Prefix, i64)> = registry.active_rows(now()).iter().filter(|r| r.list != super::LOCKDOWN_LIST).filter_map(|r| Prefix::parse(&r.target).ok().map(|p| (p, r.created))).collect();
         let hosts: HashMap<String, String> = store.devices().iter().map(|v| (v["ip"].as_str().unwrap_or("").to_string(), clean::line(v["hostname"].as_str().unwrap_or(""), clean::HOST))).collect();
         let names = |addr: &str| self.guard.names.as_ref().map(|n| n.names(addr)).unwrap_or_default();
         let first = |dev: &str, net: &str| store.first_seen_dest(dev, net, bucket);
@@ -40,6 +41,11 @@ impl Net {
     pub(crate) async fn guard_poll(&self) {
         let d = self.guard.detect();
         self.reconcile().await;
+        // A sniffer KAgent left running (a crash, a router that did not answer the stop) is stopped; the owner's never (section 23.4).
+        self.dns_cleanup().await;
+        if let Some(q) = &self.guard.sniff.store {
+            q.prune(now(), d.dns.retention_hours, super::dnsq::MAX_ROWS);
+        }
         if let Some(names) = &self.guard.names {
             match self.router.get_where("/ip/dns/cache", &[(".proplist", "name,type,data")]).await {
                 Ok(v) => {

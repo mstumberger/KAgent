@@ -1075,7 +1075,12 @@ answered by a click; by voice only when `voiceOk`) and `voiceOk`.
 | POST `/api/netguard/blocks` | `{target, minutes, reason?, alertId?, dryRun?}` | `{ok, blockId, until, containment}`, a dry run's plan, or `{error: {code: "refused" or "router", message}}` (400, 502) | N6 |
 | DELETE `/api/netguard/blocks/:id` | | unblock of exactly that entry | N6 |
 | POST `/api/netguard/quarantine` | `{device, minutes, reason?, alertId?, dryRun?}` (IP or MAC) | as the block | N6 |
-| POST, DELETE `/api/netguard/lockdown` | `{minutes}` (5 to 60) | | N8 |
+| GET `/api/netguard/lockdown` | | `{active, secondsLeft, until, blockId, madeByKAgent, rule, routerOk, blockingEnabled, minutes}`: the remaining time read from the router (`network-guard.md` section 22.4) | N8 |
+| POST `/api/netguard/lockdown` | `{minutes, dryRun?}` (5 to 60, default 10) | `{ok, blockId, until, text}`, a dry run's `{ok, minutes, timeout, until}`, or 400 `refused` (switch off, the `kagent:lockdown` rule missing, minutes out of range, one already on) and 502 `router` (the router does not answer) | N8 |
+| DELETE `/api/netguard/lockdown` | | End now: `{ok, removed, text}`, deletes exactly the registry's lockdown entry | N8 |
+| GET `/api/netguard/dns?device=&minutes=` | | `{device, rows: [{ts, name, type, qtype}], session}`, cleaned (`network-guard.md` section 23.5) | N9 |
+| GET `/api/netguard/dns/session` | | `{enabled, running, device, until, secondsLeft, received, dropped, foreign, sessionMinutes, lastError}` | N9 |
+| POST, DELETE `/api/netguard/dns/session` | `{device, minutes, dryRun?}` | start a session of the router's sniffer for one device (1 to `dns.sessionMinutes` minutes), or Stop it | N9 |
 | POST `/api/netguard/remove-all` | | | N6 |
 | PUT `/api/netguard/lists/:kind` | `{values: [{value, note}]}` | `{ok, count}`; POST `{value, note}` adds one, DELETE `?value=` removes one; 409 `unblock_first` | N6 |
 | PUT `/api/netguard/devices/:mac/name` | `{name}` | the owner's name of a device | N6 |
@@ -1083,5 +1088,5 @@ answered by a click; by voice only when `voiceOk`) and `voiceOk`.
 | POST `/api/netguard/pause` | `{minutes}` (1 to 480) | | N6 |
 
 Every mutating route is the owner's (the session token); an agent token gets the read routes only, and only when the owner allows the
-`network` group for agents (S-30). Every string from the network in an answer is cleaned (`network-guard.md` section 7); the page shows it
+`network` group for agents (S-30). No tool reaches the lockdown or a DNS session: they are these routes only. Every string from the network in an answer is cleaned (`network-guard.md` section 7); the page shows it
 as text.

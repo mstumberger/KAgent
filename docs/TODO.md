@@ -424,8 +424,29 @@ router enforces. One branch and one PR for the feature, a commit per stage.
   again; card only outside `full`, for a range, an unknown or ambiguous device, a name that is not plain and a target he did not say in
   the last 5 minutes; pipeline and `routed` click only; `guard_pause` with a plain yes. Not verified: the real Gemini (that its transcript
   of an address keeps the digits), the real router (the confirmed block in the live test is refused at the router step), Slovenian.
-- [ ] N8 Lockdown.
-- [ ] N9 Per-device DNS through the router's sniffer stream.
+- [x] N8 Lockdown.
+  Built: the red button of the Network view with the minutes (5 to 60, 10 by default) and a confirm sheet that says what stops (KAgent's
+  cloud models and Telegram too) and what keeps working; one entry `0.0.0.0/0` in `kagent-lockdown` with the router's own timeout; a
+  countdown from the router's remaining time (also after a restart of KAgent); End now removes exactly that entry; refused without the
+  owner's `kagent:lockdown` rule, while the router does not answer, and with blocking off; no tool, agent token, worker or voice reaches it.
+  After the review: IPv6 is cut too (`::/0` in the IPv6 list, with the owner's IPv6 rule; without it the sheet and the card say IPv6 is
+  not cut, and a failed IPv6 write says only IPv4 is cut); `undo_change` acts only on its own record's row, and a lockdown ends only by the
+  owner's click (End now, or Undo in the Changes list of his window).
+  After the second review: the card's headline comes from both halves (cut, over IPv4 only, over IPv6 only, not cut); End now and Undo
+  end both halves or say which is still on; a model's refused undo leaves the record as it was; an IPv6 entry applied after a failed
+  answer is taken over; the caps count both entries; the DNS restore never turns a stream on.
+  Not verified: the real router (the forward rules are from the plan; the IPv6 menu's REST paths; whether fast-tracked connections are cut;
+  the format of the remaining time in a REST answer).
+- [x] N9 Per-device DNS through the router's sniffer stream.
+  Built: the DNS card (the switch `netguard.dns.enabled`, a device, the minutes, Watch with a sheet about FastTrack and DNS over HTTPS, a
+  countdown, Stop, the names as text); the session sets the router's sniffer for one device's DNS port, accepts TZSP on UDP 37008 from the
+  router's address only, keeps the question names 24 hours (200,000 rows at most), and always stops the sniffer (at its time, on Stop,
+  when KAgent stops, at the next start; a stop that fails is sent again and raises an alert); a sniffer the owner runs is never touched;
+  the read-only tool `dns_queries`. After the review: sessions of at most 10 minutes; the owner's own sniffer settings written back at
+  every end; Stop tries again after a stop that failed; a start whose `set` never applied sends no stop; the router's text cleaned before
+  the log and the journal; a failing socket cannot spin a core. Not verified: the real router (the REST shape of `/tool/sniffer`, its
+  policies, its CPU cost, that FastTrack comes back after the stop, TZSP as the router sends it, whether the sniffer has a time limit of
+  its own: if KAgent dies and does not come back it runs until KAgent starts again).
 - [ ] N10 Capture on this PC through the root helper (`priv-ops.md` section 9); class I of the allow list in code.
 - [ ] N11 The incident skill, scenarios, docs.
 - [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).

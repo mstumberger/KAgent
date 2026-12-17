@@ -155,6 +155,20 @@ impl Registry {
         st.query_map([since], |r| Ok((row_of(r)?, r.get(8)?, r.get(9)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
     }
 
+    /// The failed attempts of a list that have not expired: an entry the router applied after all, while the lookup failed too, is
+    /// one of them (section 22.7).
+    pub fn failed(&self, list: &str, now: i64) -> Vec<BlockRow> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT id,list,target,router_id,COALESCE(reason,''),COALESCE(by,''),created,expires FROM guard_blocks WHERE list=?1 AND end_reason='failed' AND router_id='' AND expires > ?2 ORDER BY created DESC") else { return vec![] };
+        st.query_map(params![list, now], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// Take over a failed attempt's entry: the row gets the router's `.id` and is active again. Only a row that is still a failed one.
+    pub fn adopt(&self, id: &str, router_id: &str) -> bool {
+        let n = self.conn.lock().unwrap().execute("UPDATE guard_blocks SET router_id=?2, ended=NULL, end_reason=NULL WHERE id=?1 AND end_reason='failed' AND router_id=''", params![id, router_id]);
+        n.is_ok_and(|n| n == 1)
+    }
+
     pub fn set_alert(&self, id: &str, alert: &str) {
         let _ = self.conn.lock().unwrap().execute("UPDATE guard_blocks SET alert_id=?2 WHERE id=?1", params![id, alert]);
     }

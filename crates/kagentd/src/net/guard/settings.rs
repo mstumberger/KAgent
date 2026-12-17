@@ -92,6 +92,22 @@ impl Default for RetentionDays {
     }
 }
 
+/// `netguard.dns` (section 23): the owner's switch for DNS sessions of the router's sniffer, how long the questions are kept, and the
+/// longest session (1 to 10 minutes: the owner decided on short sessions, plans/network-guard.md D5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct DnsConfig {
+    pub enabled: bool,
+    pub retention_hours: u32,
+    pub session_minutes: u32,
+}
+
+impl Default for DnsConfig {
+    fn default() -> Self {
+        Self { enabled: false, retention_hours: 24, session_minutes: 10 }
+    }
+}
+
 /// Which network alerts are said in an open live voice session (section 13.3, S-23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -114,11 +130,13 @@ pub struct NetguardSection {
     pub spoken: Spoken,
     /// At most this many network alerts said in 10 minutes (N5).
     pub spoken_per10_min: u32,
+    /// DNS per device (N9).
+    pub dns: DnsConfig,
 }
 
 impl Default for NetguardSection {
     fn default() -> Self {
-        Self { blocking: BlockingConfig::default(), enabled: true, detection: DetectionConfig::default(), retention_days: RetentionDays::default(), spoken: Spoken::High, spoken_per10_min: 3 }
+        Self { blocking: BlockingConfig::default(), enabled: true, detection: DetectionConfig::default(), retention_days: RetentionDays::default(), spoken: Spoken::High, spoken_per10_min: 3, dns: DnsConfig::default() }
     }
 }
 
@@ -133,6 +151,12 @@ impl NetguardSection {
         if !(1..=10).contains(&self.spoken_per10_min) {
             return Err(invalid("spokenPer10Min is 1 to 10".into()));
         }
+        if !(1..=168).contains(&self.dns.retention_hours) {
+            return Err(invalid("dns.retentionHours is 1 to 168".into()));
+        }
+        if !(1..=10).contains(&self.dns.session_minutes) {
+            return Err(invalid("dns.sessionMinutes is 1 to 10".into()));
+        }
         Ok(())
     }
 }
@@ -143,18 +167,20 @@ pub struct Detect {
     pub enabled: bool,
     pub cfg: DetectionConfig,
     pub names_days: u32,
+    /// `netguard.dns` (N9).
+    pub dns: DnsConfig,
 }
 
 impl Default for Detect {
     fn default() -> Self {
-        Self { enabled: true, cfg: DetectionConfig::default(), names_days: 7 }
+        Self { enabled: true, cfg: DetectionConfig::default(), names_days: 7, dns: DnsConfig::default() }
     }
 }
 
 /// The detection settings. A section that does not validate counts as the defaults (the loader refuses it anyway).
 pub fn detect(s: &Settings) -> Detect {
     match s.section::<NetguardSection>("netguard") {
-        Ok(n) if n.validate().is_ok() => Detect { enabled: n.enabled, cfg: n.detection, names_days: n.retention_days.names },
+        Ok(n) if n.validate().is_ok() => Detect { enabled: n.enabled, cfg: n.detection, names_days: n.retention_days.names, dns: n.dns },
         _ => Detect::default(),
     }
 }
@@ -249,6 +275,18 @@ mod tests {
         assert_eq!(spoken(&with(json!({"netguard": {"spoken": "review"}}))).0, Spoken::Review);
         let mut s = Settings::defaults();
         for bad in [json!({"netguard": {"spoken": "all"}}), json!({"netguard": {"spokenPer10Min": 0}}), json!({"netguard": {"spokenPer10Min": 11}}), json!({"netguard": {"spoken": true}})] {
+            assert!(s.patch(bad.clone()).is_err(), "{bad}");
+        }
+    }
+
+    /// Section 9 (N9): the DNS keys have their defaults, their range and a reader.
+    #[test]
+    fn dns_keys_have_defaults_limits_and_a_reader() {
+        assert_eq!(detect(&Settings::defaults()).dns, DnsConfig { enabled: false, retention_hours: 24, session_minutes: 10 });
+        // The owner decided on sessions of at most 10 minutes (plans/network-guard.md, D5).
+        assert_eq!(detect(&with(json!({"netguard": {"dns": {"enabled": true, "retentionHours": 168, "sessionMinutes": 10}}}))).dns, DnsConfig { enabled: true, retention_hours: 168, session_minutes: 10 });
+        let mut s = Settings::defaults();
+        for bad in [json!({"netguard": {"dns": {"retentionHours": 0}}}), json!({"netguard": {"dns": {"retentionHours": 169}}}), json!({"netguard": {"dns": {"sessionMinutes": 11}}}), json!({"netguard": {"dns": {"sessionMinutes": 60}}}), json!({"netguard": {"dns": {"sessionMinutes": 0}}}), json!({"netguard": {"dns": {"port": 53}}})] {
             assert!(s.patch(bad.clone()).is_err(), "{bad}");
         }
     }

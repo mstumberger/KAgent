@@ -7,11 +7,15 @@ pub mod clean;
 pub mod conns;
 pub mod contain;
 pub mod detect;
+pub mod dns_tool;
 pub mod dnsnames;
+pub mod dnsparse;
+pub mod dnsq;
 pub mod http;
 pub mod http_owner;
 pub mod qtools;
 pub mod limits;
+pub mod lockdown;
 pub mod owner;
 pub mod procs;
 pub mod quarantine;
@@ -21,8 +25,12 @@ pub mod reconcile;
 pub mod registry;
 pub mod rules;
 pub mod settings;
+pub mod sniff;
+mod sniff_end;
+pub mod sniff_router;
 pub mod targets;
 pub mod tools;
+pub mod tzsp;
 pub mod view;
 
 #[cfg(test)]
@@ -34,7 +42,19 @@ mod tests_actions;
 #[cfg(test)]
 mod tests_closed;
 #[cfg(test)]
+mod tests_dns;
+#[cfg(test)]
+mod tests_dns2;
+#[cfg(test)]
+mod tests_parse;
+#[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_lockdown;
+#[cfg(test)]
+mod tests_lockdown6;
+#[cfg(test)]
+mod tests_halves;
 #[cfg(test)]
 mod tests_names;
 #[cfg(test)]
@@ -45,6 +65,8 @@ mod tests_rules;
 mod tests_text;
 #[cfg(test)]
 mod tests_tls;
+#[cfg(test)]
+mod tests_undo;
 
 use std::net::IpAddr;
 use std::path::Path;
@@ -65,6 +87,8 @@ use targets::{Facts, Prefix};
 pub const BLOCK_LIST: &str = "kagent-block";
 /// The list of quarantined devices (network-guard.md section 15.1, 21.2).
 pub const QUARANTINE_LIST: &str = "kagent-quarantine";
+/// The lockdown's list: one entry `0.0.0.0/0` that the owner's forward rule matches (network-guard.md section 22).
+pub const LOCKDOWN_LIST: &str = "kagent-lockdown";
 
 pub struct Guard {
     cfg: RwLock<BlockingConfig>,
@@ -83,6 +107,8 @@ pub struct Guard {
     pub block_lock: tokio::sync::Mutex<()>,
     /// Entries of KAgent's lists that KAgent did not make, as the last reconcile saw them (section 21.4).
     pub unknown: RwLock<Vec<Value>>,
+    /// The DNS sessions of the router's sniffer and their table (N9, section 23).
+    pub sniff: sniff::Sniffer,
     /// Until when the detection rules are paused (unix seconds, 0 for not paused; section 21.1).
     pub pause_until: std::sync::atomic::AtomicI64,
     /// This PC's addresses and resolvers in tests (the real ones are read from `/proc` and `/etc`).
@@ -127,6 +153,7 @@ impl Guard {
             block_lock: Default::default(),
             unknown: Default::default(),
             pause_until: Default::default(),
+            sniff: sniff::Sniffer::new(data_dir),
             #[cfg(test)]
             local: Default::default(),
         }

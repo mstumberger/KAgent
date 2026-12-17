@@ -55,7 +55,16 @@ async fn lists(State(n): State<Arc<Net>>) -> Response {
     Json(view::lists(&n)).into_response()
 }
 
-/// The routes, relative to `/api`. (`/netguard/dns` comes with N9, the mutating routes with N6 and N8.)
+/// A device's DNS questions from the sessions the owner ran (section 23.5).
+async fn dns(State(n): State<Arc<Net>>, Query(q): Q) -> Response {
+    let minutes = q.get("minutes").and_then(|m| m.parse::<i64>().ok()).unwrap_or(60);
+    match n.dns_rows(q.get("device").map(String::as_str).unwrap_or(""), minutes) {
+        Ok(v) => Json(v).into_response(),
+        Err(m) => (StatusCode::BAD_REQUEST, Json(json!({"error": {"code": "bad_request", "message": m}}))).into_response(),
+    }
+}
+
+/// The routes, relative to `/api`. (The mutating routes are `http_owner`.)
 pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
     Router::new()
         .route("/netguard", get(overview))
@@ -65,5 +74,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>(net: Arc<Net>) -> Router<S> {
         .route("/netguard/names", get(names))
         .route("/netguard/blocks", get(blocks))
         .route("/netguard/lists", get(lists))
+        .route("/netguard/dns", get(dns))
         .with_state(net)
 }

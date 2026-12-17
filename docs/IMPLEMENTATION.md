@@ -4132,6 +4132,103 @@ moves), and the API token leaves every command line.
   `list_alerts`. Counts: `net::` 32 -> 42 (the 3 TLS tests included), all kagentd test binaries 2222 passed
   (3 ignored), kagent-core 1009. Not verified: the verifier against the real router's certificate and TLS 1.2 only stack.
 
+### 2026-12-16 - The network guard: the second review of the lockdown (`specs/network-guard.md` sections 22 and 23; fakes only)
+
+The second review left four points; each got a test that failed on the old code first (the undo ones failed to compile there).
+- Halves (`lockdown.rs`, `Lockdown.tsx`): the status reports each half on its own (`ipv4`, `ipv6`: `active`, `rule`, `cut`) and `cut`
+  from both (`all`, `ipv4`, `ipv6`, `none`); a half whose rule is missing or disabled is not cut. Before, with only the IPv6 entry left
+  (End now removed IPv4 and the IPv6 delete failed) the card said "The house is off the internet" while IPv4 was open. The card builds
+  its headline from `cut` and names the half that is not cut and why. End now always tries both halves and says which one is STILL ON;
+  each half's undo record names the other half's row (`pairId`), so the owner's Undo of either ends both, never a newer lockdown.
+- Undo (`kagent-core/src/tool.rs`, `tools/undo.rs`): `UndoHandler::undo_from` returns `UndoOutcome` (`Done`, `Failed`, `Refused`); a
+  refusal touched nothing, so `run_undo` saves nothing and the record stays `Applied` (the owner's Undo still works); a real failure is
+  still saved as `UndoFailed`. Handlers with only `undo` map to `Done` or `Failed` as before.
+- DNS restore (`allow.rs`, `sniff_router.rs`): a restore never writes `streaming-enabled=yes` (the allowlist refuses it, `saved` keeps
+  the stream off, the watch sheet says the owner switches a stream on again); each field has an exact form (an address as the router
+  prints it, no leading zeros, ports 1 to 65535, ranges low to high, names from a letter), and a map that fails any field writes only
+  `streaming-enabled=no`.
+- Orphan IPv6 entry (`reconcile.rs`, `registry.rs`): an entry of `kagent-lockdown` (either menu) that no row ever named, with a failed
+  row's exact target and KAgent's comment, while the row has not expired, is taken over by that row, so End now removes it; an entry made
+  by hand is never adopted. The caps count both entries (`limits::check_caps_n`) after the rules are read and before the first write.
+- **Checks**: `cargo test -p kagentd net::` 128 -> 133 (4 in `tests_halves`, 1 DNS restore; the allowlist, `saved`, caps and undo
+  tests extended; each new one failed on the old code first), `kagent-core` `tools::undo::tests` 2 new; `cargo test -p kagent-core -p
+  kagentd --no-fail-fast` 3919 passed, 0 failed; `scripts/test-network-web.py` 361 -> 409 checks (six headline cases, dark and light,
+  1200 and 360 px, screenshots looked at; one earlier run hit a countdown read during a re-render and passed on the rerun); the gate's
+  `--only` steps `hygiene`, `silenced` and `clippy` with `--base v003/281-small-items-4`.
+- **Not verified**: the real router, as the entries below list; that a failed IPv6 write the router applied keeps KAgent's comment as
+  sent (the adoption relies on it).
+
+### 2026-12-16 - The network guard: the review of N8 and N9 (`specs/network-guard.md` sections 5, 22 and 23; fakes only)
+
+A security review of N8 and N9 found eight faults; each got a test that failed on the old code first (the ones of the DNS end failed to
+compile there: their types did not exist).
+- Undo (`actions.rs`): `undo_change` acts only on the registry row its record names (`blockId`) and is refused once that row has ended;
+  before, it removed the record's ADDRESS, so an old lockdown record ended the lockdown on now, and an old block or quarantine record a
+  newer one of the same address. Ending a lockdown is the owner's click only: `UndoHandler::undo_from` (a default method in
+  `kagent-core/src/tool.rs`, `run_undo` passes the call's context) tells the owner's window (session `ui`, call id `ui_...`, the Changes
+  route) from a model's call (chat in any mode, voice, a worker, an agent token); the handler without a caller refuses too. A refused
+  model undo leaves the record as "undo failed" (the journal's rule): the owner ends the lockdown with End now.
+- IPv6 (`lockdown.rs`, `allow.rs`, `contain.rs`, `reconcile.rs`, `fake.rs`): a second entry `::/0` with the same timeout in the IPv6
+  list `kagent-lockdown`, matched by the same rule in `/ipv6/firewall/filter` (a new setup line); the allowlist takes in
+  `/ipv6/firewall/address-list` only that address, that list, 5 to 60 minutes and a comment, and DELETE by id; `::/0` is refused in the
+  IPv4 menu. The IPv4 entry first, the IPv6 one only after it; End now removes both; both are read back after a restart and looked up
+  after a write that timed out; the reconcile reads the IPv6 list and looks an `.id` up in its own menu. Without the IPv6 rule the
+  lockdown starts and the sheet, the card and the running state say IPv6 traffic is not cut; when the IPv6 write fails the answer says
+  ONLY IPv4 is cut. RouterOS facts from `plans/network-guard-facts.md` only: it does not name the IPv6 menu's paths, so they are on the
+  not-verified list.
+- DNS (`sniff.rs`, `sniff_end.rs` split out, `sniff_router.rs`, `allow.rs`, `settings.rs`): `dns.sessionMinutes` is 1 to 10 (the
+  owner's D5, plan line 583; the spec, `config.md` and the page's choices 1, 2, 5, 10); Stop after a stop that failed tries again (the
+  card shows "may still be running" with Stop again, `stuck` in the session status); the owner's own five sniffer fields are read
+  before the start, kept in the marker (`saved`) and written back at every end, only after a stop that worked (so a sniffer that may
+  still run keeps KAgent's settings and is still known as KAgent's); a start whose `set` never applied sends no stop and no write back;
+  the allowlist takes the owner's settings back (switches, a filter of at most 16 addresses, ports, a stream server of the LAN) and
+  nothing wider; the router's text goes through `clean::line(.., LOG)` before tracing, the journal's `after` and the card, here and in
+  `actions.rs`; a failing socket pauses 10 ms doubling to 1 s and ends the session after 60 errors in a row (reason `socket`). The facts
+  file names no time limit of the sniffer on the router's side, so the watch sheet says it runs until KAgent starts again if KAgent dies
+  and does not come back; on the not-verified list.
+- **Checks**: `cargo test -p kagentd net::` 114 -> 128 (3 undo, 5 IPv6, 6 DNS end; every one failed on the old code first);
+  `cargo test -p kagent-core -p kagentd --no-fail-fast` 3874 passed, 0 failed; `scripts/test-network-web.py` 313 -> 361 checks (the
+  sheet and the card without the IPv6 rule, the DNS sheet's new lines, the minutes up to 10, a stuck session with Stop again; dark and
+  light, 1200 and 360 px, screenshots looked at); the gate's `--only` steps `hygiene`, `silenced` and `clippy` passed. The whole gate and
+  the suites are run by the main session afterwards.
+- **Not verified**: the real router: the IPv6 menu (`/ipv6/firewall/address-list` and `/ipv6/firewall/filter` over REST, that an IPv6
+  list takes `::/0` with a timeout, that its `.id`s are numbered apart from the IPv4 menu's, that the IPv6 forward rule cuts IPv6
+  traffic); whether the sniffer has a time limit of its own; that `set` takes the owner's fields back in the form they were read; and
+  everything the N8 and N9 entry below lists.
+
+### 2026-12-16 - The network guard, N8 and N9: the lockdown, and which device asked for which name (`specs/network-guard.md` sections 22 and 23; fakes only)
+
+- N8: `net/guard/lockdown.rs` (the checks, start through the shared `actions::commit`, End now through `actions::remove` with exactly the
+  registry's `.id`, the status with the router's remaining time), `net/allow.rs` (the write allowlist moved out of `mikrotik.rs`;
+  `kagent-lockdown` takes only `0.0.0.0/0` for 5 to 60 minutes, `0.0.0.0/0` nowhere else), `http_owner.rs` (GET, POST with a dry run,
+  DELETE `/api/netguard/lockdown`), `reconcile.rs` (the third list), `detect.rs` (the leak rule ignores the lockdown entry); web:
+  `views/network/Lockdown.tsx`, the sheet's words in `guardWords.ts`.
+- N9: `net/guard/tzsp.rs` and `dnsparse.rs` (the parser: TZSP, Ethernet with two VLAN tags, IPv4 without fragments, IPv6 without
+  extension headers, UDP to 53, the questions of a query; pointers only backwards and at most 16, `\DDD` for every byte but letters,
+  digits, `-` and `_`), `sniff.rs` (the session: the checks, the marker before the first write, the receive loop that drops every other
+  sender, the end with the stop sent up to 4 times and the stream off, Stop, the end at exit, the clean-up at the poll),
+  `sniff_router.rs` (the router's side, KAgent's own sniffer told from the owner's), `dnsq.rs` (the table, 24 hours, 200,000 rows),
+  `dns_tool.rs` (`dns_queries`), `settings.rs` (`netguard.dns`), `allow.rs` (the three POSTs with exact fields), `main.rs` (the stop at
+  exit); web: `views/network/DnsCard.tsx`.
+- **Decisions**: the lockdown counts toward the caps like any entry and needs the blocking switch; unlike a block it is REFUSED without the
+  owner's `kagent:lockdown` rule (it would cut nothing in an emergency) and while the router does not answer. End now is one click (it
+  only lowers the risk); `undo_change` of the lockdown record ends it too. The journal names `network_lockdown` and
+  `network_lockdown_end` are not tools; a test walks the daemon's whole registry (`tool_catalog::full_registry`) and finds no tool that
+  starts a lockdown. The DNS switch is `netguard.dns.enabled` (its own, not the blocking switch); a session is 1 to
+  `dns.sessionMinutes` (default 10, the owner may raise it to 60 as section 9 allows); HTTPS and a pinned certificate are needed as for
+  every write. KAgent's sniffer is the one with the marker file AND the settings KAgent set; a running sniffer refuses a start, and
+  without the marker nothing is ever touched. After the stop the stream is switched off (`streaming-enabled=no`). A start whose answer
+  failed is looked up before anything is said. The stream port is bound on the address the system uses toward the router, only during a
+  session. Fixtures: TZSP from Wikipedia ("TZSP") and the sniffer's fields from the MikroTik manual (packet sniffer page), read
+  2026-12-16, from documentation, not recorded.
+- **Checks**: `cargo test -p kagentd net::` 90 -> 114 (8 for N8, 16 for N9); `scripts/test-network-web.py` 237 -> 313 checks (the cards in `scripts/network_guard_web.py`), `scripts/test-shell-web.py` 173 of 173; the gate
+  (`--fast`): clippy, 4108 workspace tests, web types and build, daemon and 18 of 19 suites passed; `test-live.py` failed twice at its
+  `return` scenario ("the outcome frame"), which this work does not touch: `41ecd805` on the base fixes `live/returns.rs` and came
+  after this branch was made from `aae04aed` (not run with it here). Three gate findings were fixed at their cause in their own commit.
+- **Not verified**: the real router: the REST shape of `/tool/sniffer` and of a dynamic entry's remaining `timeout`, which policies the
+  sniffer needs (`sniff` and probably `write`), that the forward rule of a lockdown cuts fast-tracked connections, that TZSP arrives as
+  documented, the sniffer's CPU cost, and that stopping it brings FastTrack back; DNS over HTTPS devices show nothing (by design).
+
 ### 2026-12-16 - The network guard, N5 and N7: the network by voice (`specs/network-guard.md` section 13; fakes only)
 
 - N5: `live/alert_voice.rs` (the queue, the caps and the fold, the policy of `netguard.spoken` and `watchers.spoken`, the fixed sentences),
@@ -4293,7 +4390,9 @@ v0.0.3, the network guard (`specs/network-guard.md`)
 - [x] N6 owner actions: block, quarantine, undo, lists, reconcile, the switch (section E, 2026-12-16; against a fake router only)
 - [x] N5 voice, read-only: the tools, the context line, spoken alerts, `watchers.spoken` (section E, 2026-12-16; fakes only)
 - [x] N7 voice actions with KAgent's read-back, `guard_pause` (section E, 2026-12-16; fakes only)
-- [ ] N8 to N11 (N12 dropped; N13 and N14 get their own specs)
+- [x] N8 lockdown: a click, an end, the router's own timeout (section E, 2026-12-16; against a fake router and a mock only)
+- [x] N9 DNS per device through the router's sniffer stream (section E, 2026-12-16; against a fake router, loopback and a mock only)
+- [ ] N10, N11 (N12 dropped; N13 and N14 get their own specs)
 
 ## G. Owner actions (things KAgent prints, you run)
 

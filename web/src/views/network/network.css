@@ -75,3 +75,9 @@
 .net-sheet dd { margin: 0; overflow-wrap: anywhere; }
 .net-sheet .net-state { margin-top: 10px; }
 .net-grid.devices .net-grid-row input { width: 100%; box-sizing: border-box; }
+.net-lock .row { margin-top: 8px; }
+.net-lock [data-countdown] { font-variant-numeric: tabular-nums; }
+.net-grid.dns .net-grid-row { grid-template-columns: minmax(5.2em, .7fr) minmax(0, 3fr) minmax(3.6em, .6fr); }
+@media (max-width: 700px) {
+  .net-grid.dns .net-grid-row { grid-template-columns: minmax(5.2em, .9fr) minmax(0, 2.2fr) minmax(3.6em, .6fr); }
+}

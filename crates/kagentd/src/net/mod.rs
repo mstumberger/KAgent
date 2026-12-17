@@ -1,6 +1,7 @@
 //! LAN monitoring through a MikroTik router (S15): Traffic Flow collector, device and
 //! router-log watchers, router tools. Everything is idle until a router is configured.
 
+pub mod allow;
 pub mod flows;
 pub mod guard;
 pub mod mikrotik;
@@ -241,8 +242,12 @@ pub fn setup_lines(pc_ip: &str) -> Vec<String> {
         "# Quarantine: drop a quarantined device's traffic except to the router itself.",
         "/ip firewall raw add chain=prerouting src-address-list=kagent-quarantine dst-address-type=!local action=drop comment=kagent:quarantine   ;# (plan)",
         "",
-        "# Lockdown (a later stage): drop forwarded traffic of the LAN toward the internet while the entry lives.",
+        "# Lockdown (the red button of the Network view): drop forwarded traffic of the LAN toward the internet while the entry lives.",
         "/ip firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   ;# (plan)",
+        "/ipv6 firewall filter add chain=forward src-address-list=kagent-lockdown out-interface-list=WAN action=drop comment=kagent:lockdown   ;# (plan) without it IPv6 is not cut",
+        "",
+        "# DNS per device (only when you allow DNS sessions on the Network view): the write user may also run the sniffer.",
+        "/user group set kagent-rw policy=read,write,api,rest-api,sniff,!policy,!sensitive,!reboot,!test   ;# (plan)",
         "",
         "# Notes: FastTracked connections bypass filter rules, and whether raw rules see FastTracked traffic is not verified: test one block once.",
         "",

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::exec::exec;
 use super::read_trim;
 use crate::journal::ChangeStatus;
-use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
+use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, UndoOutcome};
 
 // ---------------------------------------------------------------- measure
 
@@ -119,7 +119,11 @@ pub async fn run_undo(ctx: &ToolContext, change_id: &str) -> anyhow::Result<Tool
         let r = services.priv_client.call(ctx, &undo).await?;
         (r.ok, format!("{}{}", r.stdout.trim(), r.message.map(|m| format!("\n{m}")).unwrap_or_default()))
     } else if let Some(handler) = handler {
-        handler.undo(&undo).await
+        match handler.undo_from(&undo, ctx).await {
+            // Nothing was touched: the change stays `Applied`, so the owner's own Undo still works.
+            UndoOutcome::Refused(why) => return Ok(ToolOutput::error(format!("refused: the undo of {} ({}) was not run, and the change stays as it was\n{why}", change.id, change.summary))),
+            o => (o.ok(), o.detail().to_string()),
+        }
     } else {
         match undo.get("action").and_then(Value::as_str) {
             Some("restore_file") => {
@@ -227,3 +231,7 @@ impl Tool for ListChanges {
     }
 }
 
+
+#[cfg(test)]
+#[path = "undo_tests.rs"]
+mod tests;
