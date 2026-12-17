@@ -2,8 +2,6 @@
 //! SHA-256, so reading the file gives nothing to send. The code lives in memory: a restart forgets it.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -118,10 +116,7 @@ impl Keys {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let tmp = self.path.with_extension("tmp");
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|e| e.to_string())?;
-        f.write_all(&bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+        kagent_core::atomic::write_with(&self.path, &bytes, kagent_core::atomic::Options::PRIVATE).map_err(|e| e.to_string())
     }
 
     pub fn list(&self) -> Vec<KeyView> {

@@ -14,7 +14,6 @@ use axum::response::{IntoResponse, Response};
 use kagent_core::session::SessionStore;
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
-use tokio::io::AsyncWriteExt;
 
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::AppState;
@@ -185,16 +184,7 @@ impl Widgets {
 /// Writes `bytes` to `path` as 0600, through a temporary file and a rename: a reader never
 /// sees half a fragment, and a file that existed with other rights is replaced whole.
 async fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).await?;
-    let written = async { file.write_all(bytes).await?; file.flush().await }.await;
-    drop(file);
-    if let Err(e) = written {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(e.into());
-    }
-    tokio::fs::rename(&tmp, path).await?;
+    kagent_core::atomic::write_with_async(path, bytes.to_vec(), kagent_core::atomic::Options::PRIVATE).await?;
     Ok(())
 }
 

@@ -242,17 +242,10 @@ impl Settings {
     }
 
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::PermissionsExt;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("tmp");
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(serde_json::to_vec_pretty(self)?.as_slice())?;
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        drop(f);
-        std::fs::rename(tmp, path)?;
+        kagent_core::atomic::write_with(path, serde_json::to_vec_pretty(self)?.as_slice(), kagent_core::atomic::Options::PRIVATE)?;
         Ok(())
     }
 

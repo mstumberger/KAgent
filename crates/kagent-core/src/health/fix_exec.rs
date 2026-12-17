@@ -83,9 +83,7 @@ async fn run_item(item: &Item, env: &Env, ctx: &ToolContext, runner: &dyn Runner
                 Err(e) => return skip(item, e),
             };
             let new = session::remove_groups(&text, &drop);
-            let tmp = PathBuf::from(format!("{}.kagent-tmp", file.display()));
-            if let Err(e) = std::fs::write(&tmp, &new).and_then(|_| std::fs::rename(&tmp, file)) {
-                let _ = std::fs::remove_file(&tmp);
+            if let Err(e) = crate::atomic::write(file, new.as_bytes()) {
                 return skip(item, format!("the write failed ({e}); the backup {} is intact", backup.display()));
             }
             let undo = json!({"kind": "user", "action": "restore_file", "path": file, "backup": backup});

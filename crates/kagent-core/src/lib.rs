@@ -1,6 +1,7 @@
 //! KAgent core: protocol, tools, agent loop, permissions, sessions.
 
 pub mod agent;
+pub mod atomic;
 pub mod audit;
 pub mod compact;
 pub mod context;

@@ -173,16 +173,9 @@ pub fn save(folder: &Path, date: NaiveDate, version: &str, rows: Vec<Row>) -> Re
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("the folder cannot be made: {}", e.kind()))?;
     }
-    let tmp = path.with_extension(format!("json.kagent-tmp-{}", std::process::id()));
-    let write = || -> std::io::Result<()> {
-        std::fs::write(&tmp, text.as_bytes())?;
-        if let Ok(meta) = std::fs::metadata(&path) {
-            std::fs::set_permissions(&tmp, meta.permissions())?;
-        }
-        std::fs::rename(&tmp, &path)
-    };
-    write().map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
+    // The rights of the file the owner has stay (a temporary file of its own is made with them).
+    let mode = std::fs::metadata(&path).ok().map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o7777);
+    kagent_core::atomic::write_with(&path, text.as_bytes(), kagent_core::atomic::Options { mode, sync: false }).map_err(|e| {
         format!("the file cannot be written: {}", e.kind())
     })?;
     Ok(Loaded { version: version_of(text.as_bytes()), file, exists: true })

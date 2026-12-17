@@ -131,11 +131,8 @@ impl AlertManager {
     }
 
     fn save(&self, alerts: &[Alert]) {
-        let tmp = self.path.with_extension("tmp");
         if let Ok(b) = serde_json::to_vec_pretty(alerts) {
-            if std::fs::write(&tmp, b).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.path);
-            }
+            let _ = kagent_core::atomic::write(&self.path, &b);
         }
     }
 

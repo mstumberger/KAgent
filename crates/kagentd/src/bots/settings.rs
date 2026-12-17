@@ -119,15 +119,10 @@ impl Pairing {
 /// A file of 0600, written whole. It is created private, so its content is never
 /// readable by others, not even between its creation and a `chmod`.
 pub(super) fn write_private(path: &Path, bytes: Vec<u8>) -> anyhow::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-    f.write_all(&bytes)?;
-    std::fs::rename(&tmp, path)?;
+    kagent_core::atomic::write_with(path, &bytes, kagent_core::atomic::Options::PRIVATE)?;
     Ok(())
 }
 
