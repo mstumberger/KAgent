@@ -523,7 +523,7 @@ async fn run() -> anyhow::Result<()> {
             // A window left open by the previous daemon keeps its layout (forcing the widget
             // here once squeezed the full window's content into widget mode at full size).
             if !st.windows.adopt_existing().await {
-                tray::set_window(&st, appwin::Mode::Compact, false).await;
+                tray::set_window(&st, appwin::Mode::Compact).await;
             }
         });
     }
