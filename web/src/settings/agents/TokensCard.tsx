@@ -1,9 +1,10 @@
 // Settings -> Agents -> Agent tokens (agent-integration.md section 2): make a token (shown once), list them with what each may do and
-// when it was used, change its groups, Revoke.
+// when it was used, change its groups, Revoke. A token locked after a flood, and the lock of wrong tokens, show here with Unlock
+// (section 3.2).
 import { useState } from "react";
 import { Badge, Confirm, GroupCard } from "../ui";
 import { when } from "./format";
-import { agentsApi, TOKEN_FILE, type AgentToken, type AgentsView, type MadeToken } from "./api";
+import { agentsApi, TOKEN_FILE, type AgentLock, type AgentToken, type AgentsView, type MadeToken } from "./api";
 import Select from "../Select";
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -64,6 +65,32 @@ function GroupEditor({ token, view, onDone, report }: { token: AgentToken; view:
   );
 }
 
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** What a lock says: until when, and why. */
+function lockText(l: AgentLock): string {
+  return l.reason === "wrong"
+    ? `Wrong agent tokens are refused until ${clock(l.until)}: too many came in a minute. Real agent tokens still work.`
+    : `Locked until ${clock(l.until)}: it kept running into its limits.`;
+}
+
+function UnlockButton({ lock, reload, report }: { lock: AgentLock; reload: () => void; report: (text: string, failed?: boolean) => void }) {
+  const unlock = async () => {
+    try {
+      await agentsApi.unlock(lock.tokenId);
+      report(lock.reason === "wrong" ? "Wrong agent tokens are no longer refused" : `Unlocked ${lock.name}`);
+      reload();
+    } catch (e) {
+      report(`Not unlocked: ${reason(e)}`, true);
+    }
+  };
+  return (
+    <button type="button" onClick={() => void unlock()}>
+      Unlock
+    </button>
+  );
+}
+
 export function TokensCard({ view, reload, report }: { view: AgentsView | null; reload: () => void; report: (text: string, failed?: boolean) => void }) {
   const [name, setName] = useState("");
   const [days, setDays] = useState(0);
@@ -99,6 +126,10 @@ export function TokensCard({ view, reload, report }: { view: AgentsView | null; 
   };
 
   const tokens = view?.tokens ?? [];
+  const locks = view?.locks ?? [];
+  const lockOf = (id: string) => locks.find((l) => l.tokenId === id);
+  // The lock of wrong tokens, and of a token the list does not show (a research run's), stand above the list.
+  const loose = locks.filter((l) => !tokens.some((t) => t.id === l.tokenId));
   return (
     <GroupCard title="Agent tokens" description="Another agent (Claude Code, Codex, Cursor...) gets a token of its own. It can read this machine and ask for a change; only you approve one, here, never through the agent. A token reaches nothing else of KAgent.">
       <form
@@ -146,17 +177,29 @@ export function TokensCard({ view, reload, report }: { view: AgentsView | null; 
           </div>
         </div>
       )}
+      {loose.map((l) => (
+        <div key={l.tokenId} className="ag-lock row" role="alert" data-lock={l.tokenId}>
+          <span>
+            <Badge tone="bad">locked</Badge> {l.reason === "wrong" ? "" : `${l.name}: `}
+            {lockText(l)}
+          </span>
+          <UnlockButton lock={l} reload={reload} report={report} />
+        </div>
+      ))}
       {tokens.length === 0 ? (
         <p className="hint">No agent has a token.</p>
       ) : (
         <ul className="ag-tokens" aria-label="Agent tokens">
-          {tokens.map((t) => (
+          {tokens.map((t) => {
+            const lock = lockOf(t.id);
+            return (
             <li key={t.id} className="ag-token" data-token={t.id}>
               <div className="ag-token-head">
                 <span className="ag-token-text">
                   <span>
-                    {t.name} {t.expiresAt && new Date(t.expiresAt).getTime() < now ? <Badge tone="bad">expired</Badge> : <Badge tone="ok">active</Badge>}
+                    {t.name} {t.expiresAt && new Date(t.expiresAt).getTime() < now ? <Badge tone="bad">expired</Badge> : lock ? <Badge tone="bad">locked</Badge> : <Badge tone="ok">active</Badge>}
                   </span>
+                  {lock && <span className="hint ag-locked">{lockText(lock)}</span>}
                   <span className="hint">
                     Made {when(t.createdAt)}. Last used {when(t.lastUsedAt)}. Expires {when(t.expiresAt, "never")}.
                   </span>
@@ -166,6 +209,7 @@ export function TokensCard({ view, reload, report }: { view: AgentsView | null; 
                   </span>
                 </span>
                 <span className="row">
+                  {lock && <UnlockButton lock={lock} reload={reload} report={report} />}
                   <button type="button" onClick={() => setEditing(editing === t.id ? null : t.id)}>
                     Groups
                   </button>
@@ -186,7 +230,8 @@ export function TokensCard({ view, reload, report }: { view: AgentsView | null; 
                 />
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {revoking && (

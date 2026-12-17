@@ -47,6 +47,7 @@ from types import SimpleNamespace
 import websockets
 import daemon_lib
 import live_return
+import socket_ticket_lib
 
 # The daemon never runs on the owner's 7878 (daemon_lib.guard): KAGENT_TEST_PORT names its port, the fake Gemini and the fake chat
 # server follow it (+100, +101); without it all three are free ports.
@@ -427,7 +428,8 @@ async def live_session(session, script, drive):
     state["script"] = script
     state["fake_error"] = None
     state["script_done"] = False
-    url = f"ws://127.0.0.1:{DAEMON_PORT}/live?token={state['token']}&session={session}"
+    # What the page does: a one-time ticket for this session, asked for with the bearer header (token-guard.md section 4.2).
+    url = socket_ticket_lib.socket_url(state["base"], DAEMON_PORT, state["token"], "live", session)
     async with websockets.connect(url) as ws:
         got = []
 
@@ -835,6 +837,10 @@ async def main():
         api("PUT", "/api/settings", {"voice": {"toolGroups": ["desktop", "router"]}})
         checks["voice.toolGroups takes known groups"] = api("GET", "/api/state")["settings"]["voice"]["toolGroups"] == ["desktop", "router"]
 
+        # The doors of the two sockets, and the token in no log line, command line or environment of the daemon (token-guard.md 4.2).
+        checks.update(await socket_ticket_lib.door_checks(state["base"], DAEMON_PORT, state["token"], session))
+        log.flush()
+        checks.update(socket_ticket_lib.token_nowhere(state["token"], daemon.pid, log.name))
         ok = all(checks.values())
         for k, v in checks.items():
             print(("PASS " if v else "FAIL ") + k)

@@ -12,6 +12,14 @@
   gap: 4px;
 }
 
+.ag-lock {
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--bad, #d33);
+  border-radius: 8px;
+}
+
 .ag-new {
   display: flex;
   flex-direction: column;

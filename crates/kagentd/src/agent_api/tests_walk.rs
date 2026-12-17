@@ -81,6 +81,9 @@ fn fill(path: &str) -> String {
 #[tokio::test]
 async fn the_owners_token_is_refused_by_every_agent_route_and_is_in_no_answer_of_them() {
     let r = rig().await;
+    // The walk presents the owner's token (a wrong value at this door) 45 times: the flood lock (tests_flood.rs) would answer 429 to
+    // the later ones, and this walk asserts the door's own 401.
+    r.api.flood.set_rules(super::flood::Rules { slow_after: 10_000, lock_after: 10_000, ..Default::default() });
     let token = r.token("hostile");
     let paths: Vec<String> = agent_paths().iter().map(|p| fill(p)).collect();
     for path in &paths {

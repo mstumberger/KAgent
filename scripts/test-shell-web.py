@@ -242,6 +242,50 @@ async def tickets(env, results, theme):
     await page.shot(f"refused-{theme}")
 
 
+SOCKET_TICKETS = {"fail": 0, "asked": 0}
+
+
+def socket_ticket_route(method, path, body):
+    """The ticket of the sockets (token-guard.md section 4.2): a new one each time; `fail` answers 503 that many times (the network
+    or the daemon gone for a moment)."""
+    if path == "/api/socket-ticket" and method == "POST":
+        SOCKET_TICKETS["asked"] += 1
+        if SOCKET_TICKETS["fail"] > 0:
+            SOCKET_TICKETS["fail"] -= 1
+            return 503, {"error": {"code": "unavailable", "message": "the daemon is starting"}}
+        return 200, {"ticket": f"{SOCKET_TICKETS['asked']:064x}", "expiresInSecs": 30}
+    return None
+
+
+lib.ROUTES.append(socket_ticket_route)
+# After the stand-in socket of picker_web_lib: every address the page opens is recorded.
+RECORD_SOCKETS = "(() => { const F = window.WebSocket; window.__wsurls = []; window.WebSocket = function (url, ...rest) { window.__wsurls.push(String(url)); return new F(url, ...rest); }; Object.assign(window.WebSocket, { OPEN: 1, CONNECTING: 0, CLOSING: 2, CLOSED: 3 }); })();"
+
+
+async def socket_tickets(env, results, theme):
+    """The events socket opens with a one-time ticket and never the token (token-guard.md section 4.2); after a network break, and
+    after the daemon went away and came back, the page asks a new ticket and connects again by itself."""
+    t, page = theme, env.page
+    SOCKET_TICKETS.update(fail=0, asked=0)
+    await env.open(theme, init=RECORD_SOCKETS, **DATA)
+    await page.until("window.__wsurls.some(u => u.includes('/ws?'))", "the events socket")
+    first = [u for u in await page.js("window.__wsurls") if "/ws?" in u]
+    token = await page.js("localStorage.getItem('kagent.token')")
+    results[f"{t}: the events socket opens with a ticket and the token is in no socket address"] = bool(token) and len(first) == 1 and "/ws?ticket=" in first[0] and all(token not in u for u in await page.js("window.__wsurls"))
+    # A network break: the socket closes and the first ticket request fails; the page tries again with its backoff.
+    SOCKET_TICKETS["fail"] = 1
+    asked = SOCKET_TICKETS["asked"]
+    await page.js("window.__socks.filter(s => s.onclose).forEach(s => s.onclose()); 0")
+    await page.until("window.__wsurls.filter(u => u.includes('/ws?')).length >= 2", "the socket again after a network break", 12)
+    urls = [u for u in await page.js("window.__wsurls") if "/ws?" in u]
+    results[f"{t}: after a network break the page asks a new ticket and connects again by itself"] = SOCKET_TICKETS["asked"] == asked + 2 and urls[1] != urls[0] and "ticket=" in urls[1]
+    # The daemon restarted: the socket closes, a new ticket opens a new one; nothing is shown to the owner.
+    await page.js("window.__socks.slice(-1).forEach(s => s.onclose && s.onclose()); 0")
+    await page.until("window.__wsurls.filter(u => u.includes('/ws?')).length >= 3", "the socket again after a daemon restart", 12)
+    urls = [u for u in await page.js("window.__wsurls") if "/ws?" in u]
+    results[f"{t}: after a daemon restart a fresh ticket opens the socket, the owner does nothing"] = len(set(urls)) == 3 and not await page.js("!!document.querySelector('.gate [role=alert]')")
+
+
 OT = "/home/virus/code/other"
 CONVO = dict(DATA, dirs=[M.KA, OT], running=["s2"], projects=[{"path": M.KA, "name": "kagent", "agentsMd": True}, {"path": OT, "name": "other", "agentsMd": False}])
 ROWS = "[...document.querySelectorAll('.sb-item .sb-title')].map(e => e.textContent)"
@@ -544,12 +588,14 @@ async def main():
         for theme in ("dark", "light"):
             await router(env, results, theme)
             await tickets(env, results, theme)
+            await socket_tickets(env, results, theme)
             await window_ready(env, results, theme)
             await main_bar(env, results, theme)
             await conversations(env, results, theme)
         await matrix(env, results)
-        # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for; the 401 the used ticket.
-        errors = [e for e in env.page.errors if "404" not in e and "409" not in e and "401" not in e]
+        # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for; the 401 the used ticket; the 503
+        # the socket ticket refused on purpose during the network break.
+        errors = [e for e in env.page.errors if "404" not in e and "409" not in e and "401" not in e and "503" not in e]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

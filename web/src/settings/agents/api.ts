@@ -39,6 +39,17 @@ export interface RecentRequest {
   status: number;
 }
 
+/** A count locked after a flood (agent-integration.md section 3.2): a token that kept running into its limits, or wrong tokens. */
+export interface AgentLock {
+  /** The token's id, or `wrong` for the count of wrong tokens. */
+  tokenId: string;
+  name: string;
+  until: string;
+  secs: number;
+  level: number;
+  reason: "limits" | "wrong";
+}
+
 /** `GET /api/agent-tokens`. */
 export interface AgentsView {
   tokens: AgentToken[];
@@ -50,6 +61,8 @@ export interface AgentsView {
   eligible: string[];
   recent: RecentRequest[];
   proposals: ProposalView[];
+  /** The locks that hold now. */
+  locks?: AgentLock[];
   limits: { requestsPerMinute: number; concurrentCalls: number; answerBytes: number; bytesPerMinute: number };
 }
 
@@ -63,6 +76,7 @@ export const agentsApi = {
   create: (name: string, expiresInDays: number | null) => api.post<MadeToken>("/api/agent-tokens", expiresInDays ? { name, expiresInDays } : { name }),
   allow: (id: string, allow: TokenAllow) => api.put<AgentToken>(`/api/agent-tokens/${encodeURIComponent(id)}`, { allow }),
   revoke: (id: string) => api.del<void>(`/api/agent-tokens/${encodeURIComponent(id)}`),
+  unlock: (id: string) => api.post<{ ok: boolean }>(`/api/agent-tokens/${encodeURIComponent(id)}/unlock`),
 };
 
 /** The file the `kagent` command and `kagentd mcp` read the token from, unless told otherwise. */

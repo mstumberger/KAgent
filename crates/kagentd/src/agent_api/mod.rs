@@ -4,6 +4,7 @@
 
 pub mod allow;
 pub mod door;
+pub mod flood;
 pub mod limits;
 pub mod owner;
 pub mod proposals;
@@ -20,6 +21,8 @@ pub mod write;
 pub(crate) mod tests;
 #[cfg(test)]
 mod tests_cli;
+#[cfg(test)]
+mod tests_flood;
 #[cfg(test)]
 mod tests_mcp;
 #[cfg(test)]
@@ -77,6 +80,8 @@ pub struct Deps {
 pub struct AgentApi {
     pub tokens: tokens::Tokens,
     pub limits: limits::Limits,
+    /// Slows, then locks a token that floods, and wrong tokens (agent-integration.md section 3.2).
+    pub flood: flood::Flood,
     pub proposals: proposals::Proposals,
     pub agent: Arc<Agent>,
     pub settings: Arc<RwLock<Settings>>,
@@ -90,6 +95,7 @@ impl AgentApi {
         Arc::new(Self {
             tokens: tokens::Tokens::load(d.tokens_path),
             limits: Default::default(),
+            flood: Default::default(),
             proposals: Default::default(),
             agent: d.agent,
             settings: d.settings,
@@ -122,6 +128,30 @@ impl AgentApi {
             if let Err(e) = audit.append(kagent_core::audit::AuditKind::Agent, &format!("agent:{}", token.id), data) {
                 tracing::warn!("audit append failed: {e:#}");
             }
+        }
+        self.changed();
+    }
+
+    /// A count was just locked (agent-integration.md section 3.2): one audit record, the window reads the list again, and the owner
+    /// is told once, with a button that unlocks it.
+    pub fn locked(&self, lock: &flood::Locked) {
+        if let Some(audit) = self.agent.audit() {
+            let data = serde_json::json!({"token": lock.name, "tokenId": lock.key, "lock": true, "secs": lock.secs, "level": lock.level});
+            if let Err(e) = audit.append(kagent_core::audit::AuditKind::Agent, &format!("agent:{}", lock.key), data) {
+                tracing::warn!("audit append failed: {e:#}");
+            }
+        }
+        tracing::warn!(token = %lock.key, secs = lock.secs, level = lock.level, "agent door: a count was locked");
+        if lock.tell {
+            let minutes = lock.secs.div_ceil(60);
+            let length = if minutes == 1 { "1 minute".to_string() } else { format!("{minutes} minutes") };
+            let text = if lock.key == flood::WRONG {
+                format!("Wrong agent tokens: too many in a minute. Unknown tokens are refused for {length}; real agent tokens still work.")
+            } else {
+                format!("Agent token '{}' kept running into its limits and is locked for {length}.", lock.name)
+            };
+            let notice = AgentEvent::keyed_notice("warn", text, format!("agent-lock:{}", lock.key)).with_action("Unlock", &format!("/api/agent-tokens/{}/unlock", lock.key), serde_json::json!({}));
+            let _ = self.events.send(notice);
         }
         self.changed();
     }

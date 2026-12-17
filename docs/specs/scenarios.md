@@ -2225,3 +2225,29 @@ since yesterday? have Claude Code research it", approve the card, and read the r
 
 The owner's (nothing of it was run by the builder): ask a real model "what is new in KAgent" in English, in Slovenian and by voice and read
 whether it names the version and keeps to the list; read `docs/GUIDE.md` against the real windows; after a merge run the command in `AGENTS.md`.
+
+## A-ws, A-flood Token security: sockets open with a ticket, a token that floods is locked (token-guard.md 4.2 and 4.3, agent-integration.md 3.2 and 11)
+
+1. **[auto]** `socket_ticket::tests`: a ticket works once, expires at 30 s, is bound to its socket and a voice ticket to its session (and is used
+   up when shown elsewhere), a guessed or malformed one uses nothing up, at most 32 are kept; the route checks its body; only no Origin or the
+   daemon's own may open a socket; over a real loopback socket both `/ws` and `/live` open once with their ticket and refuse a replay (401), a
+   foreign origin (403, no ticket used up), no ticket (401), and tell an old page to reload (close 4001).
+2. **[auto]** `scripts/test-live.py` and `test-pipeline.py` against a test daemon: every voice connection asks a ticket; the door checks of the
+   two sockets; the token is in no log line, not in the daemon's command line or environment; after a daemon restart a new ticket opens the
+   events socket and voice (pipeline).
+3. **[auto]** `scripts/test-shell-web.py`: the page's events socket opens with a ticket and never the token; after a network break (the ticket
+   request fails once) and after the daemon went away it asks a new ticket and connects again by itself, with no gate shown.
+4. **[auto]** `crates/kagentd/tests/no_token_address.rs`: no file outside tests opens a socket with `token=` in its address (the old event and
+   voice openings are caught by the scan's own test).
+5. **[auto]** `agent_api::flood` and `agent_api::tests_flood`: strikes slow, then lock, the lock grows to its most and starts again after an hour,
+   the owner is told once, unlock and revoke clear a count, counts are bounded; through the real door wrong tokens are slowed and locked while
+   a real token passes and the owner's routes answer at once; a token over its limit is locked, told once, written to the audit log once, and
+   unlocked by the owner's route.
+6. **[auto]** `server::route_walk`: every route of every router file is in the credential table; a new file or a new route outside the API table
+   fails; each door answers as its row says for no credential, the owner's token, an agent token and a run token.
+7. **[auto]** `scripts/test-agents-web.py`, dark and light: a locked token shows locked, until when and why with Unlock; the wrong-token line;
+   both Unlock buttons and the notice's Unlock post the unlock route.
+
+The owner's (not run by the builder): after the update, a window that was open before shows "reload" and works after Ctrl+R; the widget and
+voice reconnect after `systemctl --user restart kagentd` without a click; an outside agent with a token that loops is locked and the notice's
+Unlock frees it.

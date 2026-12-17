@@ -417,6 +417,8 @@ description was fixed). Same for `xdg-open` in the KRunner "Open", the menu entr
   there: other programs could read it. Open KAgent from the tray." No old launch line is kept working: every launcher
   KAgent ships uses a ticket, and the widget is the daemon's own window. (The Plasma widget in `plasmoid/` still opens
   `/#token=`; its Open button shows that sentence until it is moved to a ticket: `docs/TODO.md`.)
+- **The sockets**: `/ws` and `/live` open with a ticket of their own (`POST /api/socket-ticket`, `token-guard.md`
+  section 4.2), so the token is in no address the page opens either.
 - **Never logged**: neither a ticket nor the token is written to a log line, an error, a scope description or an
   address that stays in the history; the daemon logs "window ticket accepted" or "refused" without the value.
 - `kagentd`'s start line no longer prints the token: "open KAgent from the tray, or run `scripts/kagent-open.sh`".

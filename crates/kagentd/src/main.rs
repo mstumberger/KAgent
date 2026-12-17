@@ -85,6 +85,7 @@ mod health_api;
 mod health_weekly;
 mod sentinel;
 mod server;
+mod socket_ticket;
 mod settings;
 mod settings_apply;
 mod settings_tool;
@@ -137,6 +138,8 @@ pub struct AppState {
     pub ui: Arc<ui::UiHub>,
     /// KAgent's own app windows (main UI, orb widget).
     pub windows: Arc<appwin::AppWindows>,
+    /// The one-time tickets that open `/ws` and `/live` (token-guard.md section 4.2).
+    pub socket_tickets: Arc<socket_ticket::SocketTickets>,
     pub tasks: Arc<tasks::TaskStore>,
     /// Desktop (and later Telegram) notifications, one path for every caller.
     pub notifier: Arc<notify::Notifier>,
@@ -856,6 +859,7 @@ async fn run() -> anyhow::Result<()> {
         ui: ui_hub,
         tasks: task_store,
         windows: Arc::new(appwin::AppWindows::new(&paths.data, paths::port())),
+        socket_tickets: Default::default(),
         sentinel,
         alerts,
         notifier,

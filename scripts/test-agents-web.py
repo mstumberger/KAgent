@@ -11,14 +11,14 @@ from picker_web_lib import Env, calls, report
 HASH = "&view=settings&section=outside-agents"
 GROUPS = ["system", "kernel", "services", "files", "hardware", "change"]
 DEF = {"read": ["system", "kernel", "services", "files", "hardware"], "propose": ["services", "change"]}
-STATE = {"tokens": [], "recent": [], "proposals": [], "defaults": dict(DEF)}
+STATE = {"tokens": [], "recent": [], "proposals": [], "defaults": dict(DEF), "locks": []}
 SECRET = "at_" + "ab" * 32
 REASON = "the **service** hangs <img src=x onerror=window.__pwned=1> [click](http://evil.example)"
 
 
 def view():
     return {"tokens": STATE["tokens"], "defaults": STATE["defaults"], "configured": {"read": [], "propose": []}, "eligible": GROUPS, "recent": STATE["recent"],
-            "proposals": STATE["proposals"], "limits": {"requestsPerMinute": 60, "concurrentCalls": 4, "answerBytes": 16384, "bytesPerMinute": 262144}}
+            "proposals": STATE["proposals"], "locks": STATE["locks"], "limits": {"requestsPerMinute": 60, "concurrentCalls": 4, "answerBytes": 16384, "bytesPerMinute": 262144}}
 
 
 def route(method, path, body):
@@ -29,6 +29,11 @@ def route(method, path, body):
         t = {"id": "a_1a2b3c4d", "name": body["name"], "createdAt": "2026-11-29T09:00:00Z", "expiresAt": "2026-12-29T09:00:00Z" if body.get("expiresInDays") else None, "lastUsedAt": None, "allow": {}}
         STATE["tokens"].append(t)
         return 201, dict(t, token=SECRET)
+    if path.startswith("/api/agent-tokens/") and path.endswith("/unlock") and method == "POST":
+        lib.CALLS.append(f"POST {path}")
+        tid = path.split("/")[3]
+        STATE["locks"] = [l for l in STATE["locks"] if l["tokenId"] != tid]
+        return 200, {"ok": True}
     if path.startswith("/api/agent-tokens/") and method == "PUT":
         lib.CALLS.append(f"PUT {path} {json.dumps(body, sort_keys=True)}")
         STATE["tokens"][0]["allow"] = body["allow"]
@@ -63,7 +68,7 @@ async def checks(env, results, theme):
     page = env.page
     t = f"1200x820 {theme}"
     await env.size(1200, 820)
-    STATE.update(tokens=[], recent=[], proposals=[], defaults=dict(DEF))
+    STATE.update(tokens=[], recent=[], proposals=[], defaults=dict(DEF), locks=[])
     lib.APPROVALS[:] = []
     await env.open(theme, hash=HASH)
     await page.until("[...document.querySelectorAll('.ui-card h3')].some(h => h.textContent === 'Agent tokens')", "the tokens card")
@@ -138,10 +143,48 @@ async def checks(env, results, theme):
     results[f"{t}: confirming revokes the token (DELETE)"] = "DELETE /api/agent-tokens/a_1a2b3c4d" in calls()
 
 
+LOCKS = [
+    {"tokenId": "wrong", "name": "wrong agent tokens", "until": "2026-11-29T10:05:00Z", "secs": 60, "level": 1, "reason": "wrong"},
+    {"tokenId": "a_1", "name": "claude-code", "until": "2026-11-29T10:12:00Z", "secs": 120, "level": 2, "reason": "limits"},
+]
+
+
+async def locks(env, results, theme):
+    """A token locked after a flood and the lock of wrong tokens (agent-integration.md section 3.2): shown, unlocked by the owner, and
+    the notice's Unlock button posts to the same route."""
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    STATE.update(tokens=[{"id": "a_1", "name": "claude-code", "createdAt": "2026-11-29T09:00:00Z", "expiresAt": None, "lastUsedAt": None, "allow": {}}], recent=[], proposals=[], locks=[dict(l) for l in LOCKS])
+    lib.APPROVALS[:] = []
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('.ag-token') && !!document.querySelector('.ag-lock')", "the locked token and the lock of wrong tokens")
+    row = await page.js("document.querySelector('.ag-token').innerText")
+    line = await page.js("document.querySelector('.ag-lock[data-lock=wrong]').innerText")
+    results[f"{t}: a locked token says locked, until when and why, with Unlock"] = "locked" in row and "Locked until" in row and "kept running into its limits" in row and "Unlock" in row and "active" not in row
+    results[f"{t}: the lock of wrong tokens is a line above the list that says real tokens still work, with Unlock"] = "Wrong agent tokens are refused until" in line and "Real agent tokens still work" in line and "Unlock" in line
+    await page.shot(f"locked-{theme}")
+    await page.js("[...document.querySelectorAll('.ag-token button')].find(b => b.textContent.trim() === 'Unlock').click()")
+    await page.until("document.querySelector('.ag-token').innerText.includes('active')", "the token unlocked")
+    results[f"{t}: Unlock of a token posts its unlock route and the token is active again"] = "POST /api/agent-tokens/a_1/unlock" in calls()
+    await page.js("[...document.querySelectorAll('.ag-lock button')].find(b => b.textContent.trim() === 'Unlock').click()")
+    await page.until("!document.querySelector('.ag-lock')", "the wrong-token line gone")
+    results[f"{t}: Unlock of the wrong tokens posts the route of the wrong count and the line is gone"] = "POST /api/agent-tokens/wrong/unlock" in calls()
+    # The notice the daemon raises once, with its button.
+    STATE["locks"] = [dict(LOCKS[1])]
+    await emit(page, {"type": "notice", "level": "warn", "kind": "error", "key": "agent-lock:a_1", "text": "Agent token 'claude-code' kept running into its limits and is locked for 1 minute.",
+                      "action": {"label": "Unlock", "path": "/api/agent-tokens/a_1/unlock", "body": {}}})
+    await page.until("[...document.querySelectorAll('.toast')].some(x => x.innerText.includes('locked for 1 minute'))", "the notice")
+    before = calls().count("POST /api/agent-tokens/a_1/unlock")
+    await page.js("[...[...document.querySelectorAll('.toast')].find(x => x.innerText.includes('locked for 1 minute')).querySelectorAll('button')].find(b => b.textContent.trim() === 'Unlock').click()")
+    await asyncio.sleep(0.5)
+    results[f"{t}: the notice's Unlock button posts the unlock route"] = calls().count("POST /api/agent-tokens/a_1/unlock") == before + 1
+
+
 async def narrow(env, results, theme):
     page = env.page
     await env.size(700, 500)
-    STATE.update(tokens=[{"id": "a_1", "name": "claude-code", "createdAt": "2026-11-29T09:00:00Z", "expiresAt": None, "lastUsedAt": None, "allow": {}}], recent=[], proposals=[])
+    STATE.update(tokens=[{"id": "a_1", "name": "claude-code", "createdAt": "2026-11-29T09:00:00Z", "expiresAt": None, "lastUsedAt": None, "allow": {}}], recent=[], proposals=[], locks=[])
     lib.APPROVALS[:] = []
     await env.open(theme, hash=HASH)
     await page.until("!!document.querySelector('.ag-token')", "the page at 700x500")
@@ -154,6 +197,7 @@ async def main():
     async with Env("kagent-agents", tempfile.gettempdir() + "/kagent-v003-agents-web-shots") as env:
         for theme in ("dark", "light"):
             await checks(env, results, theme)
+            await locks(env, results, theme)
             await narrow(env, results, theme)
         errors = list(env.page.errors)
         results["no console errors"] = not errors

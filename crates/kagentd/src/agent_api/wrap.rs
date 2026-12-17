@@ -34,6 +34,14 @@ impl AgentError {
     pub fn unauthorized() -> Self {
         Self(StatusCode::UNAUTHORIZED, "unauthorized", "missing, wrong, revoked or expired agent token".into())
     }
+    /// 429 `locked`: the token (or every wrong token) is locked after a flood (agent-integration.md section 3.2).
+    pub fn locked(secs: u64) -> Response {
+        let mut res = Self(StatusCode::TOO_MANY_REQUESTS, "locked", format!("this token is locked after too many refused requests: wait {secs} seconds, or ask the owner to unlock it in Settings -> Agents")).into_response();
+        if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+            res.headers_mut().insert(header::RETRY_AFTER, v);
+        }
+        res
+    }
     pub fn rate_limited(secs: u64, what: &str) -> Response {
         let mut res = Self(StatusCode::TOO_MANY_REQUESTS, "rate_limited", format!("{what}: wait {secs} seconds and try again")).into_response();
         if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
