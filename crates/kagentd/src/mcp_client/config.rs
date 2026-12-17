@@ -29,6 +29,21 @@ pub struct ToolPref {
     pub accepted_description: String,
 }
 
+/// How a server at an address is signed in to (mcp-client.md section 9.2): the owner's headers (or none), or OAuth.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Auth {
+    #[default]
+    Headers,
+    Oauth,
+}
+
+impl Auth {
+    fn is_headers(&self) -> bool {
+        *self == Self::Headers
+    }
+}
+
 /// What a server is: a local command over stdio, or an address (mcp-client.md section 8).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,6 +90,9 @@ pub struct ServerConfig {
     /// `http` only: the owner says the server is on his machine or network.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local: bool,
+    /// `http` only: `oauth` when the server is signed in to (section 9); the tokens are in the sign-in store, never here.
+    #[serde(default, skip_serializing_if = "Auth::is_headers")]
+    pub auth: Auth,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
@@ -118,8 +136,8 @@ impl ServerConfig {
         if self.kind == Kind::Http {
             return self.check_http();
         }
-        if !self.url.is_empty() || !self.headers.is_empty() || self.local {
-            return Err("a url, headers or local belong to a server of type http".into());
+        if !self.url.is_empty() || !self.headers.is_empty() || self.local || self.auth != Auth::Headers {
+            return Err("a url, headers, local or auth belong to a server of type http (a program on this machine takes its secrets from its environment)".into());
         }
         if self.command.trim().is_empty() || self.command.contains(['\n', '\0']) {
             return Err("the command is empty or has a line break".into());
@@ -148,6 +166,9 @@ impl ServerConfig {
             remote::valid_header_name(h)?;
             if !seen.insert(h.to_ascii_lowercase()) {
                 return Err(format!("the header {h} is given twice"));
+            }
+            if self.auth == Auth::Oauth && h.eq_ignore_ascii_case("authorization") {
+                return Err("a server you sign in to gets its Authorization header from the sign-in: take the header out".into());
             }
         }
         Ok(())
@@ -312,6 +333,10 @@ mod tests {
         assert_eq!(McpConfig::load(&path).unwrap(), cfg);
         std::fs::write(&path, r#"{"servers":[{"name":"a","command":"x","args":[],"env":["T"],"cwd":"","enabled":true,"tools":{}}]}"#).unwrap();
         assert_eq!(McpConfig::load(&path).unwrap().servers[0].kind, Kind::Stdio, "a file of before the field");
+        let signed = McpConfig { servers: vec![ServerConfig { headers: vec!["X-Team".into()], auth: Auth::Oauth, ..remote_server("s", "https://s.example/mcp") }] };
+        signed.save(&path).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains(r#""auth": "oauth""#));
+        assert_eq!(McpConfig::load(&path).unwrap(), signed, "an oauth entry round-trips; another header is fine");
         for bad in [
             r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","command":"x"}]}"#,
             r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","headers":["Host"]}]}"#,
@@ -320,6 +345,9 @@ mod tests {
             r#"{"servers":[{"name":"a","type":"http","url":"https://127.0.0.1/m"}]}"#,
             r#"{"servers":[{"name":"a","command":"x","url":"https://x.example/m"}]}"#,
             r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","headres":[]}]}"#,
+            r#"{"servers":[{"name":"a","command":"x","auth":"oauth"}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","auth":"oauth","headers":["authorization"]}]}"#,
+            r#"{"servers":[{"name":"a","type":"http","url":"https://x.example/m","auth":"basic"}]}"#,
         ] {
             std::fs::write(&path, bad).unwrap();
             assert!(McpConfig::load(&path).is_err(), "{bad}");

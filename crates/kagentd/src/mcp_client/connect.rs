@@ -7,7 +7,8 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::config::{Kind, ServerConfig};
-use super::http_wire::{Admit, HttpWire};
+use super::config::Auth;
+use super::http_wire::{Admit, Bearer, HttpWire};
 use super::remote;
 use super::session::Client;
 use super::untrusted;
@@ -25,10 +26,10 @@ impl Admit for Open {
     }
 }
 
-/// The client of an `http` entry; `values` are its header values.
-pub fn http_client(cfg: &ServerConfig, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, max_line: usize) -> Result<Arc<Client>, String> {
+/// The client of an `http` entry; `values` are its header values, `bearer` the token of a signed-in server.
+pub fn http_client(cfg: &ServerConfig, values: &BTreeMap<String, String>, admit: Arc<dyn Admit>, bearer: Option<Arc<dyn Bearer>>, max_line: usize) -> Result<Arc<Client>, String> {
     let url = remote::check_url(&cfg.url, cfg.local)?;
-    let wire = HttpWire::new(url, cfg.local, values, admit, max_line)?;
+    let wire = HttpWire::new(url, cfg.local, values, admit, bearer, max_line)?;
     Ok(Client::with_wire(Box::new(wire)))
 }
 
@@ -44,13 +45,16 @@ pub struct TestReport {
 impl Mcp {
     /// Connect to an entry, list its tools and end the connection. Nothing is saved, started or switched on, and the state of a
     /// saved server of the same name does not move.
-    pub async fn test(&self, cfg: &ServerConfig, values: &BTreeMap<String, String>) -> Result<TestReport, String> {
+    pub async fn test(self: &Arc<Self>, cfg: &ServerConfig, values: &BTreeMap<String, String>) -> Result<TestReport, String> {
         if cfg.kind != Kind::Http {
             return Err("only a server at an address can be tested without starting it".into());
         }
         cfg.check()?;
         let limits = &self.deps.limits;
-        let client = http_client(cfg, values, self.deps.admit.clone(), limits.max_line)?;
+        // A saved server that is signed in to is tested with its token; an unsaved entry has none.
+        let saved = self.server_config(&cfg.name).is_some_and(|s| s.auth == Auth::Oauth && s.url == cfg.url);
+        let bearer = saved.then(|| self.bearer_of(&cfg.name));
+        let client = http_client(cfg, values, self.deps.admit.clone(), bearer, limits.max_line)?;
         let run = async {
             let init = client.initialize(limits.init).await.map_err(|e| e.text().to_string())?;
             let tools = client.list_tools(limits.list).await.map_err(|e| e.text().to_string())?;
@@ -60,6 +64,9 @@ impl Mcp {
         let report: Result<TestReport, String> = run.await;
         client.close().await;
         client.fail("the test ended");
-        report.map_err(|e| self.redact(&e))
+        report.map_err(|e| match super::oauth::sign_in_reason(&e) {
+            Some(why) => format!("{why}: sign in on the server's card (or: kagent mcp login {})", cfg.name),
+            None => self.redact(&e),
+        })
     }
 }

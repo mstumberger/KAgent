@@ -201,6 +201,8 @@ fn the_files_of_the_mcp_servers_are_protected_and_their_values_are_a_credential(
     assert!(protected_command(&format!("echo '{{}}' > {}/mcp.json", f.config), None));
     assert!(is_credential(&format!("{}/mcp.secret", f.config)), "the values are a credential file");
     assert!(credential_command(&format!("cat {}/mcp.secret", f.config), None));
+    assert!(is_credential(&format!("{}/mcp-oauth.secret", f.config)), "the sign-in tokens of MCP servers are a credential file");
+    assert!(credential_command(&format!("cat {}/mcp-oauth.secret", f.config), None));
     assert!(!is_credential(&format!("{}/mcp.json", f.config)), "the list of servers is readable: it holds no value");
 }
 

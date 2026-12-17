@@ -663,9 +663,17 @@ Servers at an address (`mcp-client.md` section 8), owner token only (an agent to
 | `POST /api/import/mcp` | `{key, name?, local?, values?: {Header: value}, confirm?: bool}` | without `confirm`: the checked entry as above plus `ok`; with it: adds that one server (values copied from the file to `mcp.secret`, every tool off) and answers `{added, view}`; 400 while a problem or a placeholder is left; 404 for a key the file no longer has |
 | `GET /api/mcp` per server at an address | | also `changeStream: "connecting"\|"open"\|"none"\|"ended"` and `changeStreamNote` (`mcp-client.md` section 8.7); `null` for a program |
 | `POST /api/mcp/servers/:name/tools` | `{enable?: "all"\|"read-only-hinted"\|[tool], disable?: [tool], dryRun?}` | `{changed: [{name, description (first line), readOnlyHint}], view}`; marks nothing read-only; `dryRun` changes nothing |
+| `GET /api/mcp` per server at an address | | also `auth: "oauth"\|"headers"` and `oauth`: `null`, or `{state: "signed-in"\|"sign-in"\|"waiting", until, renews, again, authOrigin, scopes, endsAt}` for a server signed in to or one that asks for it; the server `state` may be `sign-in` (`error` is then its sentence). Never a token, never the browser's address (`mcp-client.md` section 9) |
+| `POST /api/mcp/servers` | the address body with `auth: "oauth"` | an entry that is signed in to: no `Authorization` header allowed; the owner signs in after saving |
+| `POST /api/mcp/servers/:name/oauth/start` | `{approve?: {origins: [origin], local?}}` | one of `{step: "confirm", sentence, mcpOrigin, origins, authOrigin, tokenOrigin, scopes, localHosts}` (nothing is asked of another origin before the yes), `{step: "client", redirect, authOrigin}` (register by hand), `{step: "browser", url, endsAt}` (the page opens `url`; the one-time listener waits until `endsAt`); 400 with the sentence for every refusal of discovery (`mcp-client.md` section 9.4) |
+| `POST /api/mcp/servers/:name/oauth/client` | `{clientId, clientSecret?}` | `{ok}`; only after a `client` step (the redirect shown is kept with the client) |
+| `POST /api/mcp/servers/:name/oauth/wait` | `{seconds?}` (at most 100, default 30) | `{state: "waiting"\|"signed-in"\|"failed"\|"cancelled"\|"timed-out"\|"none", error}` |
+| `POST /api/mcp/servers/:name/oauth/cancel` | | `{cancelled}`: the listener closes at once |
+| `POST /api/mcp/servers/:name/oauth/logout` | | the view; the refresh token is revoked when the metadata names where, the tokens and a registered client are deleted |
 
 The master switch is `PUT /api/settings {"mcp": {"enabled": bool}}`. Events: a `notice` with key `mcp:<server>:failed` when a server
-is cut off, and `mcp:<server>:<tool>` when a tool's description changed (the tool is then off).
+is cut off or waits for a sign-in ("MCP server <name>: sign in again. Sign in on the MCP servers page"), and `mcp:<server>:<tool>` when a
+tool's description changed (the tool is then off). The one-time listener of a sign-in is on `127.0.0.1`, a random port, not under `/api`.
 
 ### Import (Settings -> Import)
 

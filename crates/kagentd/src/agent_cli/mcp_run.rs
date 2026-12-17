@@ -16,6 +16,10 @@ pub struct Ctx {
     /// How long `add` waits for the server to connect (it starts in the daemon's background), and how often it asks.
     pub wait: Duration,
     pub poll: Duration,
+    /// One line typed by the owner (the yes of `login`).
+    pub line: Box<dyn Fn() -> String + Send + Sync>,
+    /// Open an address in the owner's browser; false when it could not.
+    pub open: Box<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Ctx {
@@ -29,6 +33,12 @@ impl Ctx {
             }),
             wait: Duration::from_secs(20),
             poll: Duration::from_millis(400),
+            line: Box::new(|| {
+                let mut text = String::new();
+                let _ = std::io::stdin().read_line(&mut text);
+                text
+            }),
+            open: Box::new(super::mcp_login::open_browser),
         }
     }
 }
@@ -66,7 +76,7 @@ pub fn add_body(spec: &AddSpec, ctx: &Ctx) -> Result<Value, String> {
     Ok(Value::Object(body))
 }
 
-fn refusal(reply: &Reply) -> String {
+pub(super) fn refusal(reply: &Reply) -> String {
     match reply.status {
         0 => reply.body["error"]["message"].as_str().unwrap_or("KAgent does not answer").to_string(),
         401 => "the daemon did not accept the owner's token (HTTP 401): is it the token of the running KAgent?".to_string(),
@@ -79,7 +89,7 @@ fn refusal(reply: &Reply) -> String {
     }
 }
 
-fn ok(reply: &Reply) -> bool {
+pub(super) fn ok(reply: &Reply) -> bool {
     (200..300).contains(&reply.status)
 }
 
@@ -118,6 +128,9 @@ fn get_text(s: &Value) -> String {
     let mut out = format!("{}: {} ({}), {on}/{all} tools on\n{}", s["name"].as_str().unwrap_or("?"), s["state"].as_str().unwrap_or("?"), s["type"].as_str().unwrap_or("stdio"), target(s));
     if s["local"] == true {
         out.push_str("\non my network: yes");
+    }
+    if let Some(line) = super::mcp_login::state_line(s) {
+        out.push_str(&format!("\nsign-in: {line}"));
     }
     if let Some(e) = s["error"].as_str() {
         out.push_str(&format!("\nerror: {e}"));
@@ -233,6 +246,8 @@ pub async fn run(cmd: McpCmd, c: &Client, ctx: &Ctx, mut progress: impl FnMut(St
                 (exit::FAILED, String::new())
             }
         }
+        McpCmd::Login(spec) => super::mcp_login::login(&spec, c, ctx, &mut progress).await,
+        McpCmd::Logout(name) => simple(&mut progress, c.post(&format!("/api/mcp/servers/{name}/oauth/logout"), &json!({})).await, format!("signed out of {name}: its tokens are deleted")),
         McpCmd::Tools { name, enable, disable } => {
             if enable.is_none() && disable.is_empty() {
                 let r = view_of().await;
@@ -274,7 +289,7 @@ fn simple(progress: &mut impl FnMut(String), r: Reply, done: String) -> (i32, St
     if ok(&r) { (exit::OK, done) } else { fail_with(progress, &r) }
 }
 
-fn fail_with(progress: &mut impl FnMut(String), r: &Reply) -> (i32, String) {
+pub(super) fn fail_with(progress: &mut impl FnMut(String), r: &Reply) -> (i32, String) {
     progress(refusal(r));
     (exit::FAILED, String::new())
 }

@@ -11,7 +11,7 @@ can still reach whatever the owner can (section 5).
 
 `<config>/token`, `<config>/router.secret`, `<config>/telegram.secret`,
 `<config>/search.secret`, `<config>/calendar.json` (the Google connection: client secret and
-refresh token, S45) and `<config>/maps.secret` (the Maps key, S45), `<config>/mcp.secret` and `<config>/agent-tokens.json` (the hashes of the agent tokens, v0.0.3: a hash is not a token, but the list says who may ask). Where they are follows `kagentd/src/paths.rs` (`KAGENT_HOME`,
+refresh token, S45) and `<config>/maps.secret` (the Maps key, S45), `<config>/mcp.secret`, `<config>/mcp-oauth.secret` (the sign-in tokens of MCP servers at an address, `mcp-client.md` section 9.8) and `<config>/agent-tokens.json` (the hashes of the agent tokens, v0.0.3: a hash is not a token, but the list says who may ask). Where they are follows `kagentd/src/paths.rs` (`KAGENT_HOME`,
 else XDG); the rules read the environment at each check.
 
 - `read_file` refuses them with an error and without a card, in every mode: "refused, the
