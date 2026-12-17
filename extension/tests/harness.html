@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>markdown harness</title>
+<script type="module">
+import { toMarkdown } from "/tests/dist/markdown.js";
+const names = ["article", "table", "code", "lists", "hostile"];
+const out = [];
+window.__ran = 0;
+for (const name of names) {
+  const html = await (await fetch(`/tests/fixtures/${name}.html`)).text();
+  const want = await (await fetch(`/tests/fixtures/${name}.md`)).text();
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const got = toMarkdown(doc.body, { base: "https://example.com/page" });
+  out.push({ name, ok: got.trim() === want.trim(), got, want });
+}
+// A selection of a live page is cloned into a fragment, not parsed: a partial list and a text run at the top.
+document.body.innerHTML = "<div id=sel><p>Intro <b>bold</b></p><ul><li>one</li><li>two</li></ul></div>";
+const range = document.createRange();
+range.selectNodeContents(document.getElementById("sel"));
+const part = toMarkdown(range.cloneContents(), { base: "https://example.com/" });
+out.push({ name: "fragment", ok: part === "Intro **bold**\n\n- one\n- two", got: part, want: "Intro **bold**\n\n- one\n- two" });
+window.__md = out;
+window.__done = true;
+</script>

@@ -86,14 +86,19 @@ async fn page_cache(req: Request, next: Next) -> Response {
     res
 }
 
-async fn bearer_auth(state: axum::extract::State<Arc<AppState>>, req: Request, next: Next) -> Response {
+/// The bearer check of every `/api` route. Only the daemon's own token passes it: a capture key (`capture/`) is not that token.
+pub fn guard_api<S: Clone + Send + Sync + 'static>(routes: Router<S>, token: Arc<String>) -> Router<S> {
+    routes.layer(middleware::from_fn_with_state(token, bearer_auth))
+}
+
+async fn bearer_auth(axum::extract::State(own): axum::extract::State<Arc<String>>, req: Request, next: Next) -> Response {
     let token = req
         .headers()
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "));
     match token {
-        Some(t) if token_eq(t, &state.token) => next.run(req).await,
+        Some(t) if token_eq(t, &own) => next.run(req).await,
         _ => (
             StatusCode::UNAUTHORIZED,
             [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -272,14 +277,20 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/hooks/{id}", put(crate::hooks::http::update).delete(crate::hooks::http::delete))
         .route("/hooks/{id}/test", post(crate::hooks::http::test))
         .route("/widgets/{session}/{id}", get(crate::widgets::get_widget))
+        .route("/extension", get(crate::capture::http::get))
+        .route("/extension/pairing-code", post(crate::capture::http::pairing_code))
+        .route("/extension/keys/{id}", delete(crate::capture::http::delete_key))
         // A path under /api that matches no route is a 404 of the API, never the page (shell.md section 7).
-        .fallback(api_not_found)
-        .layer(middleware::from_fn_with_state(state.clone(), bearer_auth));
+        .fallback(api_not_found);
+    let api_routes = guard_api(api_routes, Arc::new(state.token.clone()));
 
     // The one calendar route without the bearer token: Google sends the owner's browser here
     // (calendar.md section 1). It takes a known `state` and a loopback peer only.
+    // The capture routes of the browser extension (extension.md section 4): their own door (a capture key and its origin), mounted
+    // beside the nested API so that a capture key is never offered to a route of it.
     let app = Router::new()
         .route("/api/calendar/oauth/callback", get(crate::calendar::http::callback))
+        .merge(crate::capture::routes::routes(state.capture.clone()))
         .nest("/api", api_routes)
         .route("/ws", any(ws::ws_handler))
         .route("/live", any(crate::live::ws_live));

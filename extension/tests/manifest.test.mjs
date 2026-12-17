@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// The manifest and the built files, checked against docs/specs/extension.md sections 2 and 8.1: the permissions are exactly the four, the
+// only host is the daemon, no content script is declared, the CSP is strict, the id is the fixed one, and no built file reaches for remote
+// code, `eval` or `innerHTML`.   node extension/tests/manifest.test.mjs [--out <dir of a build>]   (builds one into a temp folder by default)
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const given = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : null;
+const dir = given ?? mkdtempSync(join(tmpdir(), "kagent-ext-manifest-"));
+if (!given) {
+  const r = spawnSync("node", [join(here, "..", "build.mjs"), "--out", dir], { stdio: "inherit" });
+  if (r.status !== 0) process.exit(1);
+}
+
+let failed = 0;
+let passed = 0;
+function check(name, ok, detail = "") {
+  if (ok) passed += 1;
+  else {
+    failed += 1;
+    console.error(`FAIL ${name} ${detail}`);
+  }
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+check("manifest v3", m.manifest_version === 3);
+check("permissions are exactly the four", same([...m.permissions].sort(), ["activeTab", "contextMenus", "scripting", "storage"]), JSON.stringify(m.permissions));
+const hosts = m.host_permissions;
+const test = hosts.length === 2;
+check("the only host is the daemon", hosts[0] === "http://127.0.0.1:7878/*" && (hosts.length === 1 || (test && /^http:\/\/127\.0\.0\.1:\d{2,5}\/\*$/.test(hosts[1]))), JSON.stringify(hosts));
+for (const k of ["content_scripts", "web_accessible_resources", "externally_connectable", "optional_permissions", "optional_host_permissions", "declarative_net_request", "devtools_page", "chrome_url_overrides", "side_panel", "sandbox"]) {
+  check(`no ${k}`, !(k in m));
+}
+check("no <all_urls> or wildcard host anywhere", !/<all_urls>|\*:\/\/|https?:\/\/\*/.test(JSON.stringify(m)));
+check("the csp is strict", m.content_security_policy?.extension_pages === "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+check("one command, the action", same(Object.keys(m.commands ?? {}), ["_execute_action"]) && m.commands._execute_action.suggested_key.default === "Alt+Shift+K");
+check("the service worker is a module", m.background?.service_worker === "background.js" && m.background?.type === "module" && !m.background?.scripts);
+check("no `tabs` permission and no history", !m.permissions.includes("tabs") && !m.permissions.includes("history"));
+
+// The fixed id: the first 16 bytes of the SHA-256 of the DER key, hex, 0-f as a-p.
+const der = Buffer.from(m.key, "base64");
+const id = [...createHash("sha256").update(der).digest("hex").slice(0, 32)].map((c) => String.fromCharCode(97 + Number.parseInt(c, 16))).join("");
+check("the id is the fixed one", id === "fgpnachakbdlgiicefchelmchkodhplg", id);
+check("the key is a public key (no private block)", !/PRIVATE/.test(JSON.stringify(m)) && der.length > 200 && der.length < 600);
+
+for (const f of readdirSync(dir).filter((n) => /\.(js|html)$/.test(n))) {
+  const text = readFileSync(join(dir, f), "utf8");
+  check(`${f}: no eval, Function or document.write`, !/\beval\s*\(|new\s+Function\s*\(|document\.write\s*\(|importScripts\s*\(/.test(text));
+  check(`${f}: no innerHTML, outerHTML or insertAdjacentHTML`, !/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML/.test(text));
+  const urls = (text.match(/https?:\/\/[^\s"'`)]+/g) ?? []).filter((u) => !u.startsWith("http://127.0.0.1:"));
+  check(`${f}: no remote address`, urls.length === 0, urls.join(" "));
+  if (f.endsWith(".html")) check(`${f}: no inline script or handler`, !/<script(?![^>]*\ssrc=)|\son[a-z]+\s*=/i.test(text));
+}
+if (!given) rmSync(dir, { recursive: true, force: true });
+console.log(`manifest tests: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

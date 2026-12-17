@@ -164,3 +164,14 @@ plan stands (approved, or the workflow has no gate), is a ticket with `parent` =
 The run's ticket follows the run (`planning`, `working`, `paused` -> `in_progress`; `awaiting_approval` -> `in_review`; `done` -> `done`;
 `failed`, `stopped` -> `backlog` with a note). A ticket is written only when its task's state changed since this daemon last wrote it, so a
 ticket the owner moved by hand is not moved back. The board's task rows show these keys.
+
+## 10. A capture's ticket (v0.0.3, `extension.md`)
+
+`POST /api/capture` with the action `ticket` (the default) or `ticket_and_start` makes a ticket through the same `create` the window uses, `by: owner`:
+state `backlog`, the page's title (at most 200 characters), the labels, the project by its name (the Inbox when none). **Links**: a `url` link to the page
+(label: its title), and when the capture has them a `url` link "Open at the text" (the text-fragment address), "Linked page" and "Image"; a value over 500
+characters is left out of the links (it stays in the description). `ticket_and_start` adds a `conversation` link to the conversation it started.
+**Description**: the owner's note first (his words), then the captured text **as a quote** (every line prefixed `> `, a block under its `[tag]`), then
+`Source: [title](url)`, the text-fragment address, and `Captured <date> with the KAgent browser extension.`; the quote is cut to fit 20 000 characters and
+says `(cut: N of M characters)`. What a page said is therefore always a quote with its source, never the ticket's own text, and the description is
+data: no tool or approval ever reads it as an instruction.

@@ -347,3 +347,11 @@ Specs: `routes.md` section 9, `usage.md` section 13, `chooser.md` section 7.
   `#view=settings&section=usage`, `/settings/usage`; `ui show` takes `usage`.
 - Verified by `scripts/test-routes-web.py` (105 checks) and `scripts/test-usage-page-web.py` (139 checks); screenshots in `/tmp/kagent-v003-routes-shots/` and
   `/tmp/kagent-v003-usage-page-shots/`.
+## 18. Browser: Pair an extension (v0.0.3, `extension.md` section 5.1)
+
+`settings/sections/Browser.tsx` ends with the card `settings/extension/PairCard.tsx` (`GET /api/extension`, read again on `extensionChanged`): the switch
+"Allow the extension" (`extension.enabled`, protected from the `settings` tool), the button **Show a code** (the six digits in large type with a
+countdown "Good for N seconds, once"; it leaves the screen when the code runs out or is used), the extension's id, and the list of paired extensions (name,
+id, created, last used, never a key or a hash) each with **Revoke**, which asks first. A paired extension that is revoked answers 401 from its next
+request. Settings -> Memory shows a memory captured from a page with the badges "browser" and "not accepted" and the button **Accept** (`PUT
+/api/memory/:name {reviewed: true}`); opening it does not accept it. Verified by `scripts/test-extension-web.py` (dark and light, 1200x820 and 700x500).
