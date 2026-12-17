@@ -189,6 +189,11 @@ impl Calls {
         state
     }
 
+    /// Whether a function call of the session has no response yet (an outcome waits for it, factory.md section 6.4).
+    pub fn open(&self) -> bool {
+        !self.running.lock().unwrap().is_empty()
+    }
+
     pub fn finish(&self, id: &str) {
         self.running.lock().unwrap().remove(id);
     }

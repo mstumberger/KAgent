@@ -12,7 +12,7 @@ pub mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
-mod tests_go;
+pub(crate) mod tests_go;
 
 use std::sync::{Arc, RwLock, Weak};
 
@@ -80,6 +80,8 @@ pub struct Desk {
     pub(super) lock: tokio::sync::Mutex<()>,
     /// The workflow engine the owner's go starts the build in (`go.rs`).
     pub(super) engine: std::sync::OnceLock<Arc<kagent_core::workflow::Engine>>,
+    /// Where the end of a plan run is told (factory.md section 6).
+    pub(super) outcomes: std::sync::OnceLock<Arc<super::outcome::Outcomes>>,
     me: Weak<Desk>,
     #[cfg(test)]
     pub(crate) day: std::sync::Mutex<Option<chrono::NaiveDate>>,
@@ -134,9 +136,21 @@ pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
 
 impl Desk {
     pub fn new(tickets: Arc<Tickets>, agent: Arc<Agent>, settings: Arc<RwLock<Settings>>, dir: std::path::PathBuf) -> Arc<Self> {
-        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
+        let desk = Arc::new_cyclic(|me| Self { tickets: tickets.clone(), agent, settings, files: store::Files { dir }, lock: tokio::sync::Mutex::new(()), engine: std::sync::OnceLock::new(), outcomes: std::sync::OnceLock::new(), me: me.clone(), #[cfg(test)] day: std::sync::Mutex::new(None) });
         tickets.attach_desk(&desk);
         desk
+    }
+
+    /// The outcomes the end of a plan run goes to (factory.md section 6.1).
+    pub fn attach_outcomes(&self, outcomes: Arc<super::outcome::Outcomes>) {
+        let _ = self.outcomes.set(outcomes);
+    }
+
+    /// Tell the end of a plan run: `planned` or `failed`.
+    pub(super) fn ended(&self, entry: &Entry) {
+        if let Some(o) = self.outcomes.get() {
+            o.plan_ended(entry);
+        }
     }
 
     pub(super) fn me(&self) -> Option<Arc<Desk>> {

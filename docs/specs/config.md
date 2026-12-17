@@ -879,4 +879,6 @@ spend in a local day. A model priced in another currency is not converted (the g
 
 The section is typed (`deny_unknown_fields`) and PROTECTED: `desk` is in `PROTECTED_KEYS` of the `settings` tool. Files:
 `<data>/desk/<key>.json` (the desk's state of a ticket, 0600, atomic), `<data>/desk/<key>/plan-<round>.md` (the plans, 0600) and
-`<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts).
+`<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts). `<data>/outcomes.json` (`factory.md`
+section 6): the last 200 outcomes (`{id, key, event, sentences, told, toasted, ...}`, 0600, atomic), so an outcome is made and told once
+over restarts.

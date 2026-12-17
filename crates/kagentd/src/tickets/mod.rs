@@ -9,6 +9,7 @@ pub mod conversation;
 pub mod desk;
 pub mod kind;
 mod ops;
+pub mod outcome;
 pub mod resolve;
 mod tool_add;
 mod tool_conv;

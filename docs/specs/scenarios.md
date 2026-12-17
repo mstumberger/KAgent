@@ -1870,3 +1870,26 @@ folder, never the real program; `scripts/test-tickets-web.py` for the pane):
 
 The owner's (nothing of it was run by the builder): make a ticket of a real project by voice or in chat, read the plan Claude Code writes on
 the ticket, click Go, and read the diff of the run's worktree on the board.
+
+## S-factory-5 The return: an outcome the owner hears, and his spoken go (factory.md section 6)
+
+Automated (`kagentd` `tickets/outcome/tests.rs`, `live/returns.rs`, `live/hand_off/tests_subject.rs`, `live/instruction.rs`; a fake `claude`
+script, never the real program; `scripts/test-live.py` scenario `return` with the fake Gemini):
+1. **[auto]** A plan ready, a plan run that failed, a build done, failed or stopped, a worker's question and a parked build each make one
+   outcome of three sentences from the desk's state and the run's record; no plan text, report, reason, question text or command is in it;
+   routine progress makes none; one outcome per event over a restart; each is a note on the ticket.
+2. **[auto]** With no live session the outcome is a toast (key `outcome:<key>`); the next live session starts with "while you were away",
+   at most three, the rest "on their tickets", each said once.
+3. **[auto]** A project whose rule forbids the live model: the voice says "KA-14 is ready, look at it in the window." and nothing of its content.
+4. **[auto]** In a live session the outcome is not sent while the owner speaks, while a function call is open or while a question waits; it
+   goes as ONE user turn with `turnComplete: true` and the data frame; told when the model's audio begins; a roll before the audio sends it
+   again, after the audio never; a silent model gets the fixed `[SAY]` once, then a toast.
+5. **[auto]** "Go" after the outcome is read back ("I start building KA-14 by the plan you heard. Say go, or no."); the second go from his own
+   transcript starts one build with the plan's hash (the note says "by voice").
+6. **[auto]** Nothing starts for: the call's words without his speech (text of a plan or the frame), a "go" he said before the outcome, a yes
+   after another question, a go after another subject, a go with no outcome, a `security` plan, a stale plan, a build outcome, a ruled
+   project; "later" and "no" leave it on the ticket; "what did it change?" repeats the outcome and keeps it his subject.
+
+The owner's (nothing of it was run by the builder): with a real Gemini live session open, make a ticket by voice, keep talking, and hear the
+plan told at a pause in the model's own words; say "go", hear the read-back, say "go" again and see the build on the board. Close the session,
+let a build end, and hear "while you were away" in the next one.

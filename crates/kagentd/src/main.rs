@@ -160,6 +160,8 @@ pub struct AppState {
     pub tickets: Arc<tickets::Tickets>,
     /// The desk (factory.md section 5): the plan of a ready ticket by Claude Code, and the owner's go.
     pub desk: Arc<tickets::desk::Desk>,
+    /// What the owner waits for and how he hears it (factory.md section 6): notes, toasts, the live voice.
+    pub outcomes: Arc<tickets::outcome::Outcomes>,
     /// The browser extension's capture keys and routes (extension.md).
     pub capture: Arc<capture::Capture>,
     /// What outside agents may ask (agent-integration.md): their tokens, the routes of `/api/agent/*`, the proposals.
@@ -672,6 +674,10 @@ async fn run() -> anyhow::Result<()> {
     // The desk (factory.md section 5): after the coders' recovery, so a plan run a daemon before this one left is seen as gone.
     let desk = tickets::desk::Desk::new(tickets.clone(), agent.clone(), settings_arc.clone(), paths.data.join("desk"));
     desk.attach_engine(runs.engine.clone());
+    // Outcomes (factory.md section 6): the end of a plan run and the states of a build, told once.
+    let outcomes = tickets::outcome::Outcomes::new(tickets.clone(), events.clone(), paths.data.join("outcomes.json"));
+    desk.attach_outcomes(outcomes.clone());
+    outcomes.follow(runs.engine.clone(), events.subscribe());
     let left = desk.recover().await;
     if left > 0 {
         tracing::info!("{left} plan run(s) of the desk were cut off by the restart");
@@ -842,6 +848,7 @@ async fn run() -> anyhow::Result<()> {
         agent_api,
         tickets,
         desk,
+        outcomes,
         runs,
         screen_watch,
         growth: footprint_growth::Growth::new(paths.data.clone(), settings_arc.clone()),
