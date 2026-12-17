@@ -187,6 +187,8 @@ export interface ProviderView {
   api: { type: string; baseUrl: string; headers: Record<string, string> };
   apiKeyMasked: string;
   hasKey: boolean;
+  /** The named keys of the provider: names only, never a key (routes.md section 4). */
+  credentials?: { name: string; hasKey: boolean }[];
   models: ModelRow[];
   modelsFetchedAt?: string | null;
   lastError: string;

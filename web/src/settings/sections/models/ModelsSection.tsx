@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Icon from "../../../components/Icon";
 import { api, type NewProvider, type ProviderView, type Template } from "../../../api";
 import type { PickerModel } from "../../../picker";
+import type { RouteListed, RouteView } from "../../../routes";
 import { useStore } from "../../../store";
 import type { SectionProps } from "../../registry";
 import { EmptyState, SectionPage } from "../../ui";
@@ -12,6 +13,7 @@ import AddProvider from "./AddProvider";
 import Defaults from "./Defaults";
 import ProviderCard from "./ProviderCard";
 import ProviderList from "./ProviderList";
+import RoutesCard from "./RoutesCard";
 import type { Run } from "./present";
 
 export default function ModelsSection({ title, description }: SectionProps) {
@@ -20,6 +22,8 @@ export default function ModelsSection({ title, description }: SectionProps) {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [providers, setProviders] = useState<ProviderView[]>([]);
   const [chat, setChat] = useState<PickerModel[]>([]);
+  const [listed, setListed] = useState<RouteListed[]>([]);
+  const [routes, setRoutes] = useState<RouteView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [working, setWorking] = useState(false);
@@ -28,7 +32,11 @@ export default function ModelsSection({ title, description }: SectionProps) {
   // Everything is read again when `round` moves: after a provider changed.
   useEffect(() => {
     void api.get<{ templates: Template[] }>("/api/providers/templates").then((t) => setTemplates(t.templates));
-    void api.get<Record<string, PickerModel[]>>("/api/models").then((m) => setChat(m.chat ?? []));
+    void api.get<{ chat?: PickerModel[]; routes?: RouteListed[] }>("/api/models").then((m) => {
+      setChat(m.chat ?? []);
+      setListed(m.routes ?? []);
+    });
+    void api.get<{ routes: RouteView[] }>("/api/routes").then((r) => setRoutes(r.routes ?? []), () => setRoutes([]));
     void api.get<{ providers: ProviderView[] }>("/api/providers").then((p) => {
       setProviders(p.providers);
       setSelectedId((cur) => (p.providers.some((x) => x.id === cur) ? cur : (p.providers[0]?.id ?? null)));
@@ -101,7 +109,8 @@ export default function ModelsSection({ title, description }: SectionProps) {
           )}
         </section>
       </div>
-      <Defaults chat={chat} providers={providers} />
+      <Defaults chat={chat} providers={providers} routes={listed} />
+      <RoutesCard routes={routes} chat={chat} providers={providers} reload={reload} />
     </SectionPage>
   );
 }

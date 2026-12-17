@@ -3702,6 +3702,36 @@ Stage C1 of `plans/mcp-client.md` and stages M1 and M2 of `plans/importer.md` (l
 - **Not verified**: no real MCP server was started and no real session was imported (the fixtures are hand-written in the shape of the sources); the first import is
   the test. A real ZCode database over 1 GB was only asked for its schema.
 
+### Session 2026-11-29 (v0.0.3: routes, named credentials, the reserve, the Usage page; `specs/routes.md`, `usage.md` sections 11 to 14, `chooser.md` section 7)
+
+- **Rule from the coordinator, kept in the code and on the page**: rotation is for reliability and for the owner's own several credentials. No account is created,
+  no identity cycled, no client hidden, no proxy rotated; `spread` (round-robin over free quotas) is not built for that reason. The Add-credential dialog and the Routes
+  card say so.
+- **A route is a model ref** (`route::<name>`), so every place that takes a model takes one without a line of its own: the store resolves it through a route source the
+  daemon installs (`ProviderStore::set_route_source`), in the order the route book gives now. Only the loop walks the entries over a turn (`agent/routes.rs`, the `Routes`
+  trait): the first usable entry answers, a failure of the kinds the loop already treats as "try the fallback" moves to the next once. `fallbackModel` is the second entry
+  of the same walk, so the old setting needed no migration. A turn walks a route at most once because the queue is consumed.
+- **A cooling entry is left out only while another can be used** (60 s doubling to 30 minutes, cleared by an answer): a lone model is never refused for a minute. An entry
+  that is `out` is skipped for good until its reset and a walk with nothing left ends the turn with the reasons, before any request. A plain model that is only switched
+  off keeps the old behaviour (the request fails with its own error).
+- **A credential is a name beside the provider's key**: `providers.json` has `credentials`, the keyring id is `<provider>#<name>`, a concrete ref is
+  `<provider>#<name>::<model>`. Counters, limits and headers are kept per account (`gemini#work`), and a known limit of the provider counts against each account on its own.
+  No answer, log record, notice or `Debug` carries a key; `Credential`'s `Debug` prints its name and whether it has one.
+- **U3**: the usage hub is the route book's gate. The reserve (`usage.reservePct`, 0 to 50, **default 10**, the plan's default) holds `task` and `subagent` calls back at
+  `100 - reserve` percent of a limit that has a total; a limit with no total is out or not. Free for the `settings` tool (raising it only keeps more for the owner).
+  `routing` is PROTECTED.
+- **The record of a walk is in memory** (500 steps, `GET /api/routes/log`), not stored: a restart starts empty. Open question for the owner.
+- **Settings patch**: `null` for a route name removes it (merge patch cannot); a model setting that names a route that does not exist or has the other job is refused,
+  and a route a setting still names cannot be removed. Checked only when the change touches `routing` or a model setting, so a stale value never blocks an unrelated
+  change and never stops the daemon at load.
+- **The Usage page** is a settings section (`usage`, after Local models), not a view; the report is `GET /api/usage/report` over the day rows; the chart is plain SVG; the export
+  is written by the browser from the table as shown (CSV: RFC 4180, a formula-looking cell gets a quote in front; JSON: the same rows).
+- **Known limits in place**: a total saves when left; the Save button stays (a new row and the selects still use it) so the old suite keeps passing.
+- **Commits**: Spec; Providers (credentials); Routes (the list and the walk); Routes (out and the reserve); Settings (the page and the chooser); Usage (the page); Docs.
+- **Not built**: `spread`, routes for the live model, a credential's own address, a route inside a route, storing the record, P6 and P7, U4 beyond OpenRouter's credit, Copilot.
+- **Not verified**: no request to any provider was made; the loop's walk ran on the scripted model and the fake clock; the gated run (`KAGENT_IT=1`) passed with
+  no failure but whether Ollama answered was not checked. The daemon was not started: the owner's was running, so the web suites ran against the mock and the stand-in.
+
 ## F. Progress
 
 - [x] S0 compile drafts

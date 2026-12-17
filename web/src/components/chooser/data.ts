@@ -1,6 +1,7 @@
 // The data side of the model chooser (chooser.md section 3): the chips, the search, the grouping by provider and
 // the words a row shows. Pure functions, so the component files hold only the screen.
 import type { PickerModel } from "../../picker";
+import { ROUTES_GROUP } from "../../routes";
 import { bareId, contextLabel, priceLabel } from "../../settings/sections/models/present";
 
 export { priceLabel };
@@ -18,6 +19,7 @@ export type ChipKey = (typeof CHIPS)[number]["key"];
 
 /** The id of the "Recent" entry of the provider column. */
 export const RECENT = "__recent";
+export { ROUTES_GROUP };
 
 /** What a chip asks of a model. */
 export function hasChip(m: ChooserModel, chip: ChipKey): boolean {
@@ -38,6 +40,7 @@ export function hasChip(m: ChooserModel, chip: ChipKey): boolean {
 /** The words a search term may hit: the model, its provider, and the properties it has. */
 function haystack(m: ChooserModel): string {
   const words = [bareId(m.id), m.name, m.providerName, m.providerId];
+  if (m.route) words.push("route", "routes");
   if (m.free) words.push("free");
   if (m.local) words.push("local");
   if (m.config.supportsImage) words.push("vision", "image", "images");
@@ -79,6 +82,9 @@ export function groupsOf(models: ChooserModel[], query: string, chips: ReadonlyS
   }
   const kept = recent.map((ref) => shown.find((m) => m.ref === ref)).filter((m): m is ChooserModel => !!m);
   if (kept.length) out.unshift({ id: RECENT, name: "Recent", local: false, free: false, models: kept });
+  // The routes are the first group (routes.md section 9): a route is not a provider and has no limits ring.
+  const routes = out.findIndex((g) => g.id === ROUTES_GROUP);
+  if (routes > 0) out.unshift(...out.splice(routes, 1));
   return out;
 }
 

@@ -29,6 +29,8 @@ pub fn patch_and_save(
 ) -> Result<Settings, HttpError> {
     // A model must have the role of the job it is given (models.md section 4).
     crate::api::check_model_roles(providers, &patch)?;
+    // Routes (routes.md section 1): every entry's model exists and can do the job.
+    crate::routes::settings::check_models(providers, &patch).map_err(bad_request)?;
     let wants_autostart = patch.get("startup").and_then(|v| v.get("autostart")).and_then(Value::as_bool);
     let mut s = settings.write().unwrap();
     let before = s.clone();

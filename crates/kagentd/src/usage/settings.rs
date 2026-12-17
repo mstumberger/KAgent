@@ -34,16 +34,30 @@ pub struct KnownLimit {
 }
 
 /// `knownLimits`: provider id -> its limits.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UsageSection {
     pub known_limits: BTreeMap<String, Vec<KnownLimit>>,
+    /// The share of each limit, in percent, that unattended work (tasks, runs, subagents) leaves to the owner's own turns (usage.md section 12).
+    pub reserve_pct: u8,
+}
+
+/// The default reserve: 10 percent kept for the owner (the plan's default).
+pub const DEFAULT_RESERVE_PCT: u8 = 10;
+
+impl Default for UsageSection {
+    fn default() -> Self {
+        Self { known_limits: BTreeMap::new(), reserve_pct: DEFAULT_RESERVE_PCT }
+    }
 }
 
 impl UsageSection {
     /// A total is 1 to a trillion; a provider has one limit per window and unit.
     pub fn validate(&self) -> Result<(), SectionError> {
         let bad = |message: String| SectionError::Invalid { key: "usage".into(), message };
+        if self.reserve_pct > 50 {
+            return Err(bad(format!("reservePct is 0 to 50, not {}", self.reserve_pct)));
+        }
         for (provider, limits) in &self.known_limits {
             for (i, l) in limits.iter().enumerate() {
                 if l.total == 0 || l.total > 1_000_000_000_000 {
@@ -89,5 +103,12 @@ mod tests {
         let mut s = Settings::defaults();
         assert!(s.patch(json!({"usage": {"knownLimits": {"gemini": [{"window": "day", "unit": "requests", "total": 5}, {"window": "day", "unit": "requests", "total": 6}]}}})).is_err(), "two for one window and unit");
         assert!(Settings::defaults().patch(json!({"usage": {"knownLimitz": {}}})).is_err(), "a typo in the section fails loudly");
+        // The reserve for unattended work: 10 by default, 0 to 50.
+        assert_eq!(Settings::defaults().usage_config().reserve_pct, 10);
+        let mut s = Settings::defaults();
+        s.patch(json!({"usage": {"reservePct": 0}})).unwrap();
+        assert_eq!(s.usage_config().reserve_pct, 0);
+        assert!(s.patch(json!({"usage": {"reservePct": 51}})).is_err());
+        assert!(s.patch(json!({"usage": {"reservePct": -1}})).is_err());
     }
 }

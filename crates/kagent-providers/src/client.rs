@@ -143,7 +143,7 @@ impl ProvidersClient {
         let Some(sink) = &self.usage else { return };
         let seen = chrono::Utc::now();
         let limits = crate::usage::limits_of_response(status, headers, body, seen);
-        sink.observed(&resolved.provider.id, crate::usage::Observation { status, limits, seen });
+        sink.observed(&resolved.account(), crate::usage::Observation { status, limits, seen });
     }
 
     async fn complete_inner(
@@ -228,7 +228,7 @@ impl ProvidersClient {
         }
         let response = reducer.finish()?;
         if let Some(sink) = &self.usage {
-            sink.counted(&resolved.provider.id, &resolved.model.id, kagent_core::model::current_source(), &response.usage);
+            sink.counted(&resolved.account(), &resolved.model.id, kagent_core::model::current_source(), &response.usage);
         }
         Ok(response)
     }
