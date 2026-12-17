@@ -169,11 +169,19 @@ impl Mcp {
                                 Ok(tools) => mcp.apply_listing(&name, tools),
                                 Err(_) => return,
                             }
+                            tokio::select! {
+                                _ = tokio::time::sleep(mcp.deps.limits.relist_gap) => {}
+                                _ = client.wait_fault() => return,
+                            }
                         }
                         _ = client.wait_fault() => return,
                     }
                 }
             });
+        }
+        // The optional GET stream of a server at an address, for `tools/list_changed` (section 8.7).
+        if cfg.kind == Kind::Http {
+            client.listen(self.deps.limits.restart_delays);
         }
         Ok(client)
     }

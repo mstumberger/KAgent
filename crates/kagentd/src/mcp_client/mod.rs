@@ -6,6 +6,7 @@ pub mod config;
 pub mod connect;
 pub mod http;
 pub mod http_remote;
+mod http_stream;
 pub mod http_wire;
 pub mod ops;
 pub mod paste;
@@ -26,7 +27,11 @@ mod http_guard_tests;
 #[cfg(test)]
 mod http_safety_tests;
 #[cfg(test)]
+mod http_stream_tests;
+#[cfg(test)]
 mod http_tests;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -53,6 +58,8 @@ pub struct Limits {
     pub call_default: Duration,
     pub call_max: Duration,
     pub max_line: usize,
+    /// A re-list of tools begins at least this long after the last one began (a server cannot make KAgent list without end).
+    pub relist_gap: Duration,
     /// A result is cut to this many characters.
     pub result_chars: usize,
     /// The wait before the first, second and third restart; a fourth start in `window` is refused.
@@ -69,6 +76,7 @@ impl Default for Limits {
             call_default: Duration::from_secs(60),
             call_max: Duration::from_secs(300),
             max_line: 4 * 1024 * 1024,
+            relist_gap: Duration::from_secs(2),
             result_chars: 100_000,
             restart_delays: [Duration::from_secs(1), Duration::from_secs(5), Duration::from_secs(30)],
             window: Duration::from_secs(600),

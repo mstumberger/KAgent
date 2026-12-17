@@ -13,7 +13,7 @@ use super::{Deps, Limits, Mcp, State};
 pub(crate) const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/mcp_client/fixtures/fake_server.py");
 
 pub(crate) fn fast() -> Limits {
-    Limits { init: Duration::from_secs(5), list: Duration::from_secs(5), call_default: Duration::from_secs(5), call_max: Duration::from_secs(10), restart_delays: [Duration::from_millis(10); 3], ..Limits::default() }
+    Limits { init: Duration::from_secs(5), list: Duration::from_secs(5), call_default: Duration::from_secs(5), call_max: Duration::from_secs(10), restart_delays: [Duration::from_millis(10); 3], relist_gap: Duration::ZERO, ..Limits::default() }
 }
 
 pub(crate) struct Rig {

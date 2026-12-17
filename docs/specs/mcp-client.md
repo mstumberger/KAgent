@@ -2,7 +2,7 @@
 
 Plan: `plans/mcp-client.md` (local). KAgent is an MCP server since S12 (`kagentd mcp`, `mcp.rs`); this is the other
 direction: KAgent uses the tools of MCP servers that run as local commands over stdio, through its own permission engine.
-Servers at an address (HTTP with a header token) are section 8 (C2). Out of scope: OAuth, direct calls from modules and the importer's MCP step (C3, M4).
+Servers at an address (HTTP with a header token) are section 8 (C2). Out of scope: OAuth and direct calls from modules (C3). The importer's step for servers at an address is `import.md` section 8.
 
 An MCP server is somebody else's program. It runs with the owner's rights, and what it says about itself (its tool names, their
 descriptions, their schemas) and what it returns is untrusted text. Everything below follows from that.
@@ -178,9 +178,7 @@ rules, the page and the command line. The protocol facts were read from the spec
   not a reason to fall back. Its data is a URI, resolved against the URL; another origin (scheme, host or port) is REFUSED. Every
   later message is POSTed to it (any 2xx), and every server message, responses too, arrives as a `message` event of that stream,
   which stays open until the end. The stream ending is a fault of the connection.
-- **Not built**: the optional GET stream for server messages of the new transport (tool lists are read at the start, after a
-  `list_changed` seen on a POST stream, and by the page's Refresh and Reconnect); resuming a stream with `Last-Event-ID`; OAuth
-  (C2d); the importer's step for `http` entries. No client is kept between requests: each request has its own connection (8.3).
+- **Not built**: OAuth (C2d). The optional GET stream and `Last-Event-ID` are section 8.7. No client is kept between requests: each request has its own connection (8.3).
 - **Redirects are never followed**: a `3xx` fails the server with "the server redirected to <host>; the token was not sent there"
   and the request is not repeated anywhere. `401` and `403`: state `failed`, "the server refused the token (HTTP 401)". `429` and
   `5xx`: the call fails with the status ("the server answered HTTP 503"; the server stays); at connecting a failure counts as a start
@@ -243,3 +241,60 @@ message, a changed description, an `endpoint` on another origin). Each rule of 8
 allowed with `local`, and the request goes to the pinned address with one lookup); Stop ends a waiting call; paste has the three shapes,
 placeholders, unknown keys and a bad name; each command is parsed, its request and output checked, and refused with an agent token; the
 two bulk buttons mark nothing read-only; an agent token is `403` on every new route. The page is `scripts/test-mcp-remote-web.py`.
+
+### 8.7 The change stream (the optional GET stream)
+
+Each sentence is marked: **(spec)** is read from the specification pages (`plans/mcp-http-facts.md`, read 2026-11-30), **(KAgent)** is
+KAgent's own choice where the pages are silent or say MAY.
+
+- **Purpose** (KAgent): one thing, to notice `notifications/tools/list_changed` without polling. Nothing else on the stream is used.
+- **When it is opened** (spec: the client MAY open it after initialization; KAgent): once, when a server at an address reaches
+  `running` (its tools were listed and the state is set), and only for the new transport. Not for a Test, not for a disabled, off or
+  failed server, not before `notifications/initialized`. The older HTTP+SSE transport (spec) already has its one GET stream, which
+  carries every message and stays as it is: no second one is opened, and its card says "listens for changes".
+- **The request** (spec): `GET` of the endpoint with `Accept: text/event-stream`, the `Mcp-Session-Id` when there is one, and
+  `MCP-Protocol-Version`. (KAgent) the owner's headers go with it, to the server's own origin only, through the same pinned address as
+  every request (`Admit`, one lookup); no redirect is followed (a `3xx` ends the stream: "the server redirected to <host>; the token
+  was not sent there"); `401` and `403` end it with the refused-token sentence. A reply that takes more than 20 s to begin is a failure.
+- **The answer** (spec): the server MUST answer `text/event-stream` or `405`. (KAgent) a `405`, or any other `4xx` except a `404` that
+  carried a session id, is "no change stream" and is quiet: state `none`, no notice, no error, no retry, the server stays `running`.
+  Another media type is an ended stream with a sentence. `429` and `5xx` are retried like a break (below).
+- **What is read** (spec: the server MAY send requests and notifications there, and MUST NOT send a response unless resuming):
+  - a notification `notifications/tools/list_changed` triggers the shared re-list (`run.rs`: `tools/list` again, then
+    `apply_listing`). (KAgent) The notification can do nothing else: it never enables a tool, changes a setting, writes a file or
+    reaches a model. Any other notification is dropped.
+  - a request of the server (`sampling`, `roots`, `elicitation`, anything) is refused exactly as on a POST stream: `-32601` sent by a
+    POST (`ping` gets `{}`).
+  - (KAgent) a RESPONSE on the stream is dropped, never delivered: it could not answer a request KAgent made on a POST, and a hostile
+    server must not be able to answer a pending call with an invented result by naming its id. (The pages allow responses only when
+    resuming a stream that carried one; KAgent never resumes a POST stream, it fails the call, so it has none to resume.)
+  - an event that is not a message (`event:` other than `message`), a comment or a keep-alive is dropped.
+  - an event that is not JSON-RPC ends the stream with a sentence.
+- **Re-listing** (existing rule, section 5): a tool whose name, description or schema changed since the owner switched it on goes
+  back to review and is switched off with a notice; a new tool is off. (KAgent) At most one re-list runs at a time and a notification
+  that arrives during it counts as one more; a re-list begins at least `relist_gap` (2 s) after the last one began, so a server that
+  announces changes without end cannot make KAgent list tools without end.
+- **Resuming** (spec: event ids MAY be attached; the client resumes by `GET` with `Last-Event-ID`, never by posting again; the server
+  MAY replay): KAgent keeps the last `id:` of the stream. When the stream breaks (the body ends or cannot be read) it reconnects with
+  `Last-Event-ID: <that id>` by GET, after the waits of the restart rule (1 s, 5 s, 30 s). (KAgent) Without an id to send, the
+  reconnect is followed by ONE re-list, because a change may have been missed; with an id the server's replay (or its silence) is
+  trusted and nothing is listed extra. An id that is not visible ASCII or is over 512 characters is not sent. After 3 reconnects in a
+  row that delivered no event the stream ends with "the change stream broke and could not be resumed". A reconnect that delivers an
+  event resets the count.
+- **A session that ended** (spec: the server MAY end a session at any time and then MUST answer that id with `404`; on a `404` for a
+  request that carried the id the client MUST start a new session): a `404` to the GET that carried the id starts ONE new session
+  (the same code as for a POST: `initialize` without the id, then `notifications/initialized`) and the GET is repeated once without
+  `Last-Event-ID` (a new session has no stream to resume), followed by one re-list. A `404` without an id is "no change stream".
+- **Limits** (KAgent; an HTTP stream may be endless by design, so every limit is on what it makes KAgent do or hold): one event is at
+  most the line limit (4 MiB) and bytes that make no event count against it (`sse_pump::SseReader`, the same as a POST stream); in all
+  at most 600 events and 16 MiB per minute, else "the change stream sent too much (over 600 events or 16 MiB a minute)" and it ends; the
+  memory held is one event and one read. A limit, a bad event or a refused redirect ENDS THE STREAM with a sentence and leaves the
+  server running (the stream is optional; unlike a POST, a fault of it is not a fault of the server).
+- **End** (KAgent): the stream ends with its connection: the owner's Stop, Disable, Remove, the kill switch (`Agent::stop_all`), a
+  failed server, a restart and the daemon's exit all fail the connection, and every wait of the stream is raced against that, so it ends
+  at once and nothing keeps a disabled or failed server connected.
+- **State** (`GET /api/mcp`, per server at an address: `changeStream`): `connecting` (not open yet or being resumed), `open`
+  ("listens for changes"), `none` ("no change stream (the server does not offer one)"), `ended` with `changeStreamNote` (the sentence).
+  A program on this machine has none (`null`). The sentence passes the redactor and the untrusted-text rules like every error.
+- **Tests**: the fake server of `http_fake.rs` takes a script of answers to GET (405, events then end, events then hold, endless junk,
+  an oversized event, a redirect to a second listener that must see no request). Each rule above has a test named after it.

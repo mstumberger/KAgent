@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::config::{self, ServerConfig, ServerSecrets, ToolPref};
+use super::config::{self, Kind, ServerConfig, ServerSecrets, ToolPref};
 use super::remote;
 use super::{Mcp, State};
 
@@ -41,7 +41,14 @@ impl Mcp {
                 })
             })
             .collect();
+        // The change stream: only a server at an address that runs has one to report.
+        let stream = (s.kind == Kind::Http && state == State::Running).then(|| self.server(&s.name).and_then(|sv| sv.rt.lock().unwrap().client.clone()).map(|c| c.stream())).flatten();
+        let note = match &stream {
+            Some(super::session::Stream::Ended(n)) => Some(self.redact(n)),
+            _ => None,
+        };
         json!({
+            "changeStream": stream.as_ref().map(super::session::Stream::word), "changeStreamNote": note,
             "name": s.name, "type": s.kind.word(), "url": s.url, "headers": s.headers, "local": s.local, "command": s.command, "args": s.args, "env": s.env, "cwd": s.cwd, "enabled": s.enabled,
             "state": state.word(), "error": error, "tools": tools, "log": self.log_tail(&s.name, 40),
         })

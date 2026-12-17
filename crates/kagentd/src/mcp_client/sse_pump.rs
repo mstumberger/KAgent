@@ -25,7 +25,12 @@ pub struct SseReader {
     since_event: usize,
     max: usize,
     done: bool,
+    /// Every byte read from the body so far.
+    total: u64,
 }
+
+/// The sentence of a body that could not be read to its end (the connection broke): a stream that is resumed, not a limit.
+pub const READ_BROKEN: &str = "the answer could not be read to its end";
 
 fn too_long(max: usize) -> String {
     format!("a message over {} MiB", (max / (1024 * 1024)).max(1))
@@ -33,7 +38,7 @@ fn too_long(max: usize) -> String {
 
 /// The next chunk of a body, or `None` at its end, or when the connection faulted meanwhile.
 async fn chunk(resp: &mut reqwest::Response, client: Option<&Arc<Client>>) -> Result<Option<Vec<u8>>, String> {
-    let next = async { resp.chunk().await.map(|c| c.map(|b| b.to_vec())).map_err(|_| "the answer could not be read to its end".to_string()) };
+    let next = async { resp.chunk().await.map(|c| c.map(|b| b.to_vec())).map_err(|_| READ_BROKEN.to_string()) };
     match client {
         Some(c) => tokio::select! {
             _ = c.wait_fault() => Ok(None),
@@ -45,7 +50,17 @@ async fn chunk(resp: &mut reqwest::Response, client: Option<&Arc<Client>>) -> Re
 
 impl SseReader {
     pub fn new(resp: reqwest::Response, max: usize) -> Self {
-        Self { resp, parser: SseParser::new(), carry: Vec::new(), queue: VecDeque::new(), since_event: 0, max, done: false }
+        Self { resp, parser: SseParser::new(), carry: Vec::new(), queue: VecDeque::new(), since_event: 0, max, done: false, total: 0 }
+    }
+
+    /// The `id` of the last event that ended, to resume with.
+    pub fn last_event_id(&self) -> Option<&str> {
+        self.parser.last_event_id()
+    }
+
+    /// Bytes read from the body so far.
+    pub fn bytes(&self) -> u64 {
+        self.total
     }
 
     /// The next event, `None` when the stream ended.
@@ -60,6 +75,7 @@ impl SseReader {
             match chunk(&mut self.resp, client).await? {
                 Some(bytes) => {
                     self.since_event += bytes.len();
+                    self.total += bytes.len() as u64;
                     self.carry.extend_from_slice(&bytes);
                     if let Some(i) = self.carry.iter().rposition(|b| *b == b'\n') {
                         let whole: Vec<u8> = self.carry.drain(..=i).collect();

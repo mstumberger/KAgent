@@ -117,6 +117,54 @@ def import_route(method, path, body):
     return 404, {"error": {"code": "not_found", "message": path}}
 
 
+OFFERS = {}
+ADDED = []
+SECRET_WORD = "typed-FAKE-value"
+BASE = {
+    "claude:user:gozd": {"original": "gozd", "url": "https://gozd.example/mcp", "headers": ["Authorization"], "where": "Claude Code, for all projects (.claude.json)"},
+    "claude:user:Old Style": {"original": "Old Style", "url": "https://old.example/sse", "headers": ["X-Api-Key"], "where": "Claude Code, for all projects (.claude.json)", "default": "old-style"},
+    "claude:user:viaenv": {"original": "viaenv", "url": "https://env.example/mcp", "headers": ["Authorization"], "where": "Claude Code, project /home/me/code/app (.mcp.json)", "var": "GOZD_TOKEN"},
+    "claude:user:lan": {"original": "lan", "url": "https://10.0.0.5/mcp", "headers": [], "where": "Claude Code, for all projects (.claude.json)", "lan": True},
+    "claude:user:leaky": {"original": "leaky", "url": "https://leak.example/mcp?api_key=...&page=...", "headers": [], "where": "Claude Code, for all projects (.claude.json)", "bad": "the query parameter 'api_key' looks like a secret, and an address is shown and logged: put it in a header"},
+}
+
+
+def offer_of(key, body=None):
+    b = BASE[key]
+    body = body or {}
+    name = body.get("name") or b.get("default") or b["original"]
+    values = body.get("values") or {}
+    local = bool(body.get("local"))
+    problems = []
+    if b.get("lan") and not local:
+        problems.append("10.0.0.5 is on this machine or a local network: tick \"this server is on my network\" to allow it")
+    if b.get("bad"):
+        problems.append(b["bad"])
+    placeholders = [] if (not b.get("var") or values.get("Authorization")) else [{"header": "Authorization", "vars": [b["var"]]}]
+    return {"key": key, "agent": "Claude Code", "where": b["where"], "original": b["original"], "name": name, "renamed": name != b["original"], "suggestedName": None, "url": b["url"],
+            "headers": b["headers"], "placeholders": placeholders, "local": local, "needsLocal": bool(b.get("lan")), "ignored": ["timeout"] if key.endswith("gozd") else [], "problems": problems,
+            "ok": not problems and not placeholders}
+
+
+def import_mcp_route(method, path, body):
+    if path != "/api/import/mcp":
+        return None
+    if method != "GET":
+        lib.CALLS.append(f"{method} {path} {json.dumps(body, sort_keys=True)}")
+    if method == "GET":
+        return 200, {"files": [{"agent": "Claude Code", "path": "/home/me/.claude.json", "entries": len(OFFERS), "error": None}], "programs": 2, "entries": [offer_of(k) for k in BASE if k not in ADDED]}
+    if body["key"] not in BASE or body["key"] in ADDED:
+        return 404, {"error": {"code": "not_found", "message": "that server is not in the other agent's files any more"}}
+    o = offer_of(body["key"], body)
+    if not body.get("confirm"):
+        return 200, o
+    if not o["ok"]:
+        return 400, {"error": {"code": "invalid_input", "message": "not ready"}}
+    ADDED.append(body["key"])
+    return 200, {"added": [o["name"]], "view": MCP}
+
+
+lib.ROUTES.append(import_mcp_route)
 lib.ROUTES.append(import_route)
 IMPORT = "&view=settings&section=import"
 
@@ -335,9 +383,64 @@ async def import_checks(env, results, theme, w, h):
     results[f"{t}: a job that fails says why and Import stays off"] = await page.js("document.querySelector('.imp-error').textContent.includes('database is locked') && ![...document.querySelectorAll('.imp-actions button')].find(b => b.textContent.trim() === 'Import' && !b.disabled)")
 
 
+async def import_mcp_checks(env, results, theme, w, h):
+    """The MCP step of the guide (import.md section 8): read on the press, no value shown, one server at a time."""
+    page = env.page
+    t = f"import mcp {theme} {w}x{h}"
+    await env.size(w, h)
+    lib.CALLS.clear()
+    ADDED.clear()
+    SCAN.update(scan_of(True))
+    await env.open(theme, ready=".ui-section-scroll", hash=IMPORT)
+    await page.until("document.querySelectorAll('[data-source]').length === 2 && !document.body.textContent.includes('Counting')", "the guide")
+    results[f"{t}: nothing of another agent's MCP configuration is read before the button is pressed"] = not [c for c in calls() if "/api/import/mcp" in c]
+    await page.js(f"{BTN('Look for MCP servers')}.click()")
+    await page.until("!!document.querySelector('[data-mcp-offer]')", "the offers")
+    offer = lambda key: f"document.querySelector('[data-mcp-offer={js_str(key)}]')"
+    results[f"{t}: the step lists the servers at an address and counts the programs, which it does not offer"] = await page.js(
+        "document.querySelectorAll('[data-mcp-offer]').length === 5 && document.body.textContent.includes('2 more start a program')")
+    results[f"{t}: an entry shows its address, the header NAMES and that the value will be copied"] = await page.js(
+        f"{offer('claude:user:gozd')}.textContent.includes('https://gozd.example/mcp') && {offer('claude:user:gozd')}.textContent.includes('Headers: Authorization') && "
+        f"{offer('claude:user:gozd')}.textContent.includes('will be copied from the other agent') && {offer('claude:user:gozd')}.textContent.includes('ignored: timeout')")
+    results[f"{t}: a name that broke the rule is offered corrected and says what it was called"] = await page.js(
+        f"{offer('claude:user:Old Style')}.querySelector('input[type=text]').value === 'old-style' && {offer('claude:user:Old Style')}.textContent.includes('called Old Style there')")
+    results[f"{t}: a secret in an address is never shown and the entry cannot be confirmed"] = await page.js(
+        f"{offer('claude:user:leaky')}.textContent.includes('api_key=...') && {offer('claude:user:leaky')}.textContent.includes('put it in a header') && {offer('claude:user:leaky')}.querySelector('button.primary').disabled")
+    await page.shot(f"import-mcp-{theme}-{w}")
+
+    # A placeholder: named, and no confirm until a value is typed (in a masked field).
+    results[f"{t}: a placeholder is named and Confirm waits"] = await page.js(
+        f"{offer('claude:user:viaenv')}.textContent.includes('Needs a value: Authorization (from GOZD_TOKEN)') && {offer('claude:user:viaenv')}.querySelector('button.primary').disabled && "
+        f"{offer('claude:user:viaenv')}.querySelector('input[type=password]') !== null")
+    await type_in(page, "[data-mcp-offer='claude:user:viaenv'] input[type=password]", "Bearer " + SECRET_WORD)
+    await page.js(f"{offer('claude:user:viaenv')}.querySelector('input[type=password]').dispatchEvent(new FocusEvent('focusout', {{bubbles: true}}))")
+    await page.until(f"!{offer('claude:user:viaenv')}.querySelector('button.primary').disabled", "confirm enabled after the value")
+    results[f"{t}: the value typed is checked by the daemon and never shown"] = await page.js(f"!document.body.textContent.includes({js_str(SECRET_WORD)})")
+    await page.js(f"{offer('claude:user:viaenv')}.querySelector('button.primary').click()")
+    await page.until("!!document.querySelector('[data-added]')", "the server added")
+    sent = [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("POST /api/import/mcp")]
+    confirm = [b for b in sent if b.get("confirm")]
+    results[f"{t}: Confirm adds ONE server: key, name, tick and the typed value, nothing for the others"] = len(confirm) == 1 and confirm[0]["key"] == "claude:user:viaenv" and confirm[0]["values"] == {"Authorization": "Bearer " + SECRET_WORD} and confirm[0]["name"] == "viaenv"
+    results[f"{t}: it says the server is added with every tool off and the offer is gone"] = await page.js(
+        f"document.querySelector('[data-added=viaenv]').textContent.includes('every tool off') && !{offer('claude:user:viaenv')} && !document.body.textContent.includes({js_str(SECRET_WORD)})")
+
+    # A local address needs the tick.
+    results[f"{t}: a local address cannot be confirmed without the tick"] = await page.js(f"{offer('claude:user:lan')}.querySelector('button.primary').disabled && {offer('claude:user:lan')}.textContent.includes('on this computer or a local network')")
+    await page.js(f"{offer('claude:user:lan')}.querySelector('input[type=checkbox]').click()")
+    await page.until(f"!{offer('claude:user:lan')}.querySelector('button.primary').disabled", "the tick accepted")
+    await page.js(f"{offer('claude:user:lan')}.querySelector('button.primary').click()")
+    await page.until("!!document.querySelector('[data-added=lan]')", "lan added")
+    lan = [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("POST /api/import/mcp")][-1]
+    results[f"{t}: the tick is sent with the confirm"] = lan["key"] == "claude:user:lan" and lan["local"] is True and lan["confirm"] is True
+    results[f"{t}: no server was added before its own confirm"] = len([c for c in calls() if '"confirm": true' in c]) == 2 and not [c for c in calls() if c.startswith("POST /api/mcp")]
+
+
 async def main():
     results = {}
     async with Env("kagent-mcp-import", SHOTS) as env:
+        for theme in ("dark", "light"):
+            await import_mcp_checks(env, results, theme, 1200, 820)
+        await import_mcp_checks(env, results, "dark", 700, 500)
         for theme in ("dark", "light"):
             await mcp_checks(env, results, theme, 1200, 820)
         await mcp_checks(env, results, "dark", 700, 500)

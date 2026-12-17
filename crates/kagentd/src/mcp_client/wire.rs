@@ -36,6 +36,8 @@ pub trait Wire: Send + Sync {
     fn transport(&self) -> &'static str {
         "stdio"
     }
+    /// The optional stream of server messages (HTTP: the GET stream); runs until the connection ends. Others have none.
+    async fn listen(&self, _client: &Arc<Client>, _delays: [std::time::Duration; 3]) {}
     /// The end of the connection (HTTP: the DELETE of the session).
     async fn close(&self) {}
 }
