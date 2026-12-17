@@ -472,8 +472,8 @@ takes an artifact of the conversation whose type is `application/pdf` (artifacts
 set and nothing else (section 10.2). `libpdfium.so` is in the folder of the `lit` binary (`<data>/ocr/lit/`); the program finds it there: verified with the real `lit` in an empty
 environment run from another folder (no `LD_LIBRARY_PATH` is needed and none is set). The run starts the program by its full path.
 - The limit of a run is 20 s plus 3 s for each requested page, at most 120 s (a read of an image is still 20 s). The cap on its output is the 4 MB of section 10.2.
-- **A password-protected or damaged PDF is a clear error, never a hang**: `Pdf(PasswordRequired)` is "the PDF is password-protected: KAgent does not take passwords; remove the
-  password first"; `Pdf(InvalidFormat)` and any other `Pdf(...)` is "the PDF is damaged or is not a PDF (<the helper's word>)". A page that cannot be read in a multi-page call
+- **A password-protected or damaged PDF is a clear error, never a hang**: `Pdf(PasswordRequired)` asks the owner for the password in the window (section 12.10); where he
+  cannot be asked it is "the PDF is password-protected: open it in the window, where KAgent asks you for its password"; `Pdf(InvalidFormat)` and any other `Pdf(...)` is "the PDF is damaged or is not a PDF (<the helper's word>)". A page that cannot be read in a multi-page call
   is named and the others are returned (`--continue-on-page-error` is not used: each page is its own run, section 12.2).
 - The file is read where it is (a path) or written to `<data>/ocr/tmp/` and removed after (an artifact), as images are.
 
@@ -487,7 +487,7 @@ helper gets the cleared environment of section 10.2.
 ### 12.5 Not in this stage
 
 - A PDF attached to a message of a turn: built in section 12.8 (v0.0.3). Pages of a scanned PDF as pictures for a Brain that reads images (a page renderer) are not built.
-- The Slovenian second read per page (12.1), a password argument, a table's cells with boxes, images inside PDFs, other document types than PDF, DOCX and ODT (a spreadsheet, a presentation; DOCX and ODT are 12.9).
+- The Slovenian second read per page (12.1), a table's cells with boxes, images inside PDFs, other document types than PDF, DOCX and ODT (a spreadsheet, a presentation; DOCX and ODT are 12.9).
 
 ### 12.6 Artifacts of kind `document`
 
@@ -566,3 +566,54 @@ content, never by the name: the file starts with `PK\x03\x04`, and it has `word/
   twice, encryption, method, zip64, a directory outside the file), the XML cases (a DTD with an external entity, a lol-style entity, depth, a cut, the fallback and
   deleted text left out), and the tool (the fence, `pages`, the refusals). **Not verified:** documents from Word itself, a docx with a text box through `mc:AlternateContent` made
   by a real Word, a password-protected file from a real program, and anything over 40 MB.
+
+### 12.10 A PDF with a password (A-ocr-pw, v0.0.3, security work)
+
+The owner types the password into a card of KAgent's own; no model ever sees it, asks for it or repeats it.
+
+- **Who asks.** When the helper says the document needs a password (`Pdf(PasswordRequired)`, or a password that no longer fits),
+  `read_text` asks the owner **itself**, and only from the window: a chat turn of a conversation that is not Telegram's, not the live
+  voice model, not a task, a subagent, a worker or an outside agent (decided by the conversation: a chat with no parent, and by the call:
+  one of the live voice model or of an outside agent runs unscoped, routes.md 12.11, and gets no card). Everywhere
+  else the call is `not done` with "The PDF has a password, and the owner types it only in KAgent's window: tell the owner to open it
+  in the window and ask there for it to be read." The tool has no password field (its schema
+  refuses unknown fields) and its description says: "KAgent asks the owner for it on a card of its window and keeps it for that one
+  call; never ask for a password, never write one anywhere, and from voice or Telegram tell the owner to open it in the window."
+- **The card.** The event `documentPassword {sessionId, id, name, attempt, tries, state}` (`state`: `asked`, then `closed`) puts a card
+  into the conversation open in the window: "Password for <name>", "This PDF has a password. Type it here to read it: the password goes
+  to the reader on this machine for this one read and is kept nowhere; the model never sees it. The text of the document is kept in
+  this conversation and sent to its model like any other document. The reader runs on this machine with your rights.", a password field (`type=password`, no
+  autocomplete, no spell check, emptied when sent), Open and Cancel. After a wrong one the next card says "The password was wrong. Try
+  2 of 3." The name is the file's last component or the artifact's name (or id). A card exists only while the window is open on
+  that conversation when it is asked: after a reload it is gone, and the call ends at its time limit.
+- **The answer.** `POST /api/document-password/:id` with `{"password": "..."}` or `{"cancel": true}`, the owner's token only (not an
+  agent token, not the agent API). The body is read as bytes and parsed here: an error never echoes it. 200 `{ok: true}`; 404 for an id
+  that does not wait; 400 for a body that is not one of the two (fixed words), for an empty password or one over 1024 bytes or with a
+  NUL. The call waits at most 5 minutes; Cancel or the time ends it `not done` with "The owner did not give the password of the PDF
+  (the card was cancelled or not answered), so it was not read."
+- **Where it goes.** The password is held in memory for that one call: handed by the route to the waiting call through a one-shot
+  channel, written to the helper's **standard input**, then overwritten. It is never on a command line, in an environment, in a file,
+  in a log line, the change journal, the audit, an event, the transcript, a tool result, an error text, Telegram or a model request.
+- **The helper.** `lit` takes a password only as `--password <password>` on its command line (its README, read 2026-12-16), which any
+  process of the machine can read: it is never given one. KAgent's own helper `kagentd pdf-unlock <libpdfium.so> <in> <out>` is started
+  by its full path with an empty environment, reads the password from standard input, opens the document with the `libpdfium.so`
+  that ships beside `lit` (`FPDF_LoadMemDocument`) and saves an unlocked copy (`FPDF_SaveAsCopy` with `FPDF_REMOVE_SECURITY`) as a new
+  0600 file in `<data>/ocr/tmp/`. Its exit code says what happened (0 saved, 10 wrong password, 11 damaged, 12 the library could not
+  be used, 13 the arguments or a limit); it prints no password. Before it reads the password it sets no core file (`RLIMIT_CORE` 0),
+  makes itself not dumpable (`PR_SET_DUMPABLE` 0: no other process of the owner can read its memory) and caps its address space at
+  2 GB; if one of them fails it stops without reading. The copy is at most 80 MB: pdfium's save fails past it. Copies a call left
+  when KAgent stopped in the middle of it (`open-*.pdf`, `locked-*.pdf`, `read-*.pdf` in `<data>/ocr/tmp`) are removed when KAgent starts. `lit` reads the copy exactly as an artifact (12.3), and the copy is removed in every outcome.
+- **Tries.** At most 3 for one call. A wrong password: the next card. The third: `not done` with "The password of the PDF was wrong 3
+  times, so it was not read." A damaged document after a right password: the sentence of 12.3.
+- **Not built.** A password for a PDF attached to a message (12.8: its block says "not read: the PDF is password-protected: ask
+  me to read it with read_text in the window"), for a docx or an odt (12.9), keeping a password for a second call.
+- **Tests.** `ocr::tests_password`: a stand-in helper and a stand-in `lit` that record their arguments and environment; the
+  password reaches only the helper's standard input; the tool result, every event and every file left in the test's folder (the
+  conversation, the OCR folder, the logs of the stand-ins) are searched for the password and never have it; a wrong password then
+  the right one; three wrong; Cancel; Telegram, voice, a task and a subagent get the sentence and no card. `ocr::password`: the
+  route's body (fixed words that never echo it, 404, empty, over 1024 bytes, a NUL) and the time limit (short in the test). The route
+  is behind the owner's token like every `/api` route (an agent token is refused there, `server.rs`). Gated `KAGENT_IT_OCR=1`: a PDF
+  encrypted with a password by LibreOffice inside the test (its own profile), refused with a wrong password, unlocked with the right
+  one by the real helper code and the real `libpdfium.so` into a 0600 copy, and read by the real `lit`. The log of a call with a
+  wrong and a right password is captured and holds neither; a live voice call gets no card; the leftovers are removed at the start;
+  a copy past the cap fails the save. Not tested: the limits the helper sets on itself (they would bind the test process).

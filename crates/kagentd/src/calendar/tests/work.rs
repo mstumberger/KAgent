@@ -78,6 +78,7 @@ fn card(kind: ApprovalKind, root: bool, agent: bool) -> ApprovalRequest {
         agent: agent.then(|| AgentAsk { name: "ci-bot".into(), reason: "please".into(), token_id: String::new(), proposal_id: String::new() }),
         root_action: root,
         voice_ok: false,
+        click_only: false,
     }
 }
 

@@ -10,6 +10,9 @@ pub mod lit;
 pub mod office;
 pub mod office_xml;
 pub mod office_zip;
+pub mod password;
+pub mod unlock;
+pub mod unlocking;
 pub mod locations;
 pub mod pdf;
 pub mod pdf_render;
@@ -37,6 +40,8 @@ pub(crate) mod pdf_fixture;
 mod tests_pdf;
 #[cfg(test)]
 mod tests_attach;
+#[cfg(test)]
+mod tests_password;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]
@@ -134,15 +139,20 @@ pub struct Ocr {
     /// The downloads and the events, once the daemon has made them (`connect`).
     pub(crate) link: std::sync::OnceLock<install::Link>,
     pub(crate) phase: Mutex<install::Phase>,
+    /// The cards that wait for the password of a PDF (ocr.md section 12.10).
+    pub passwords: password::Passwords,
 }
 
 impl Ocr {
     pub fn new(data: &Path, settings: Arc<RwLock<Settings>>) -> Arc<Self> {
-        Self::with_locations(Locations::resolve(data), settings)
+        let loc = Locations::resolve(data);
+        // A call KAgent stopped in the middle of left its copies of a PDF with a password (ocr.md section 12.10).
+        unlocking::clean_leftovers(&loc.root);
+        Self::with_locations(loc, settings)
     }
 
     pub fn with_locations(loc: Locations, settings: Arc<RwLock<Settings>>) -> Arc<Self> {
-        Arc::new(Self { loc, settings, langs: Mutex::new(None), version: Mutex::new(None), link: Default::default(), phase: Mutex::new(install::Phase::Idle) })
+        Arc::new(Self { loc, settings, langs: Mutex::new(None), version: Mutex::new(None), link: Default::default(), phase: Mutex::new(install::Phase::Idle), passwords: Default::default() })
     }
 
     pub fn engine_setting(&self) -> Engine {

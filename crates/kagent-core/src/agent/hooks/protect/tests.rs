@@ -84,9 +84,13 @@ fn the_file_tools_see_a_protected_file_in_every_written_form() {
     for path in [f.settings.clone(), format!("{}/telegram.json", f.config), format!("{}/telegram-strangers.json", f.config), format!("{}/audit.jsonl", f.data), format!("{}/audit.20261204T070000123Z.jsonl", f.data), format!("{}/tasks.json", f.data), agents.clone(), format!("{agents}/general.md"), format!("{}/workflows", f.config), format!("{}/workflows/mine.yaml", f.config), format!("{}/workflows/../workflows/new.yaml", f.config)] {
         assert!(is_protected(&path), "{path}");
     }
+    // The conversations (routes.md section 12.12.4): a write tool could take the project off one, and its rule with it.
+    for path in [format!("{}/sessions", f.data), format!("{}/sessions/x.jsonl", f.data), format!("{}/sessions/x.meta.json", f.data), format!("{}/sessions/x/images/a.png", f.data)] {
+        assert!(is_protected(&path), "{path}");
+    }
     assert!(is_protected(&format!("{}/agents/../settings.json", f.config)), "`..` is resolved");
     assert!(is_protected(&format!("{}/./settings.json", f.config)));
-    for path in [format!("{}/settings.json.bak", f.config), format!("{}/skills/x/SKILL.md", f.config), format!("{}/alerts.json", f.data), format!("{}/sessions/x.jsonl", f.data), format!("{}/audit.notes.jsonl", f.data)] {
+    for path in [format!("{}/settings.json.bak", f.config), format!("{}/skills/x/SKILL.md", f.config), format!("{}/alerts.json", f.data), format!("{}/audit.notes.jsonl", f.data)] {
         assert!(!is_protected(&path), "{path}");
     }
     assert!(!is_protected("/tmp/settings.json"), "another program's settings file");

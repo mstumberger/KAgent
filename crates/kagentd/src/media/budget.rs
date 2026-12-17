@@ -103,6 +103,22 @@ pub fn unattended_origin(origin: SessionOrigin) -> bool {
 }
 
 impl Media {
+    /// Why the conversation's project may not send to the media `provider`'s `model` (a speech provider is `voice:<id>`).
+    async fn rule_refusal(&self, tool: &str, session: &str, provider: &str, model: &str) -> Option<String> {
+        use crate::project_rules::outside;
+        let project = match outside::session_project(&self.sessions, session).await {
+            Ok(project) => project?,
+            Err(()) => return outside::untold(&self.settings, "not sent"),
+        };
+        match provider.strip_prefix("voice:") {
+            Some(id) => {
+                let kind = if tool == "transcribe" { kagent_providers::voice::Kind::Stt } else { kagent_providers::voice::Kind::Tts };
+                outside::speech_refusal(&self.settings, &self.providers, &project, id, kind, "not sent")
+            }
+            None => outside::model_refusal(&self.providers, &project, &format!("{provider}::{model}")),
+        }
+    }
+
     async fn is_unattended(&self, session: &str) -> bool {
         if matches!(current_source(), CallSource::Task | CallSource::Subagent) {
             return true;
@@ -120,6 +136,10 @@ impl Media {
 
     /// Whether the call may be sent, and the hold it keeps while it runs. `who` is `"flux (Pictures)"`: the model in the sentences.
     pub async fn authorize(&self, tool: &str, estimate: &Estimate, session: &str, provider: &str, model: &str, who: &str) -> Result<Ticket, Refusal> {
+        // The conversation's project rule decides the media model before anything is counted or spent (routes.md section 12.12.3).
+        if let Some(what) = self.rule_refusal(tool, session, provider, model).await {
+            return Err(Refusal { what, next: "tell the owner: the project's rule is his to change in Settings -> Projects, or he picks an allowed model in Settings -> Models -> Media. Do not try another model to get around it".into() });
+        }
         let unattended = self.is_unattended(session).await;
         let meta = SpendMeta { kind: tool.into(), provider: provider.into(), model: model.into(), source: current_source().as_str().into(), session: session.into() };
         // The calls of this conversation (media.md section 8.8): counted first; the row goes again when the money is refused.

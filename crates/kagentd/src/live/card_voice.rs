@@ -28,6 +28,8 @@ pub enum Voice {
 /// The rule for `card` in a session of `engine`.
 pub fn voice_of(engine: Engine, card: &ApprovalRequest) -> Voice {
     match engine {
+        // A card of a project's rule is allowed by a click only (routes.md section 12.12.2).
+        _ if card.click_only => Voice::Click,
         Engine::Live if card.privileged || card.destructive => Voice::Strong,
         Engine::Live => Voice::Plain,
         Engine::Pipeline if card.root_action || card.privileged || card.destructive || is_guard(&card.tool) => Voice::Click,
@@ -74,6 +76,7 @@ mod tests {
             agent: None,
             root_action: false,
             voice_ok: false,
+            click_only: false,
         }
     }
 
@@ -88,6 +91,9 @@ mod tests {
         assert_eq!(voice_of(Engine::Live, &ApprovalRequest { privileged: true, ..card() }), Voice::Strong);
         assert_eq!(voice_of(Engine::Live, &ApprovalRequest { destructive: true, ..card() }), Voice::Strong);
         assert_ne!(voice_of(Engine::Live, &ApprovalRequest { root_action: true, privileged: true, ..card() }), Voice::Click, "the broker refuses that yes in live");
+        for engine in [Engine::Live, Engine::Pipeline] {
+            assert_eq!(voice_of(engine, &ApprovalRequest { click_only: true, ..card() }), Voice::Click, "a rule's card in {engine:?}");
+        }
     }
 
     /// Root, privileged, destructive and network guard cards are a click in pipeline voice: no word answers them.

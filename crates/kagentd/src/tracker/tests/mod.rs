@@ -6,6 +6,7 @@ mod engine;
 mod evidence;
 mod scope;
 mod tool;
+mod tool_rule;
 
 use std::sync::{Arc, Mutex};
 

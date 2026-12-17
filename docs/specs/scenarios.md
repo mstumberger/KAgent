@@ -2496,3 +2496,34 @@ The owner's (not run by the builder): Re-run on a real finished run after editin
 4. **[auto]** `agent_api/tests_walk.rs`: an agent token is 403 on `/api/import/commands` (it is in the table the walk reads).
 5. **[auto]** `scripts/test-mcp-import-web.py`, dark and light at 1200 and 360 px (and 700 dark): nothing read before the button, the command card with its `!` lines, `@` references and ignored settings as text, arguments explained, a name that exists cannot be picked, only the picked key is sent, the result says they are off; the ZCode program offer with its command, variable names and the line "added OFF"; Copilot CLI as the third source.
 6. The owner (not verified here: no real file was read): press "Look for commands" in Settings -> Import and read what your commands look like; import one and see it off in Settings -> Skills; press "Look for MCP servers" and add a program of ZCode, see it OFF in MCP servers; run `kagentd import --from copilot --dry-run`.
+
+## A-hr8low, A-h8high, A-ocr-pw: a project's rule at every door, and a PDF with a password (routes.md 12.12, ocr.md 12.10)
+
+1. **[auto]** `doors::tests`: every tool of the registry and of `group_of` has a door; a new name without one fails the walk.
+2. **[auto]** `tests/rule_doors.rs`: in a ruled conversation `web_search` and `screen` ask on a card that cannot be remembered even
+   with a stored Always and full control; Allow once runs the call once; Deny gives the rule's sentence without the query; a tool with
+   no decision does not run; with no project or a project without a rule nothing asks; `read_file` of a ruled project's conversation
+   file is refused at a remote model and read at an allowed one.
+3. **[auto]** `bots::tests::rules`: a card of a ruled conversation, forwarded or asked from Telegram, sends only "A request waits for
+   you in the window"; a conversation with no rule is forwarded as before.
+4. **[auto]** `media::tests_rule`, `project_rules::outside`: `create_image` of a ruled project is refused before any request; an allowed
+   provider and a conversation with no project are sent; the live model and pipeline speech providers are refused at a remote address
+   or when they cannot be told, allowed on this machine or under `any`.
+5. **[auto]** `tracker::tests::tool_rule`, `tools::undo` tests: `time` day, week and evidence give a turn the rule does not allow the
+   hours without the project's name or ticket key; `list_changes` leaves a ruled project's changes out and says so; `undo_change` of
+   such a change is unknown.
+6. **[auto]** `ocr::tests_password`, `ocr::password`: the owner's card, a wrong password then the right one, three wrong, Cancel; Telegram,
+   voice, a task and a subagent get "open it in the window" and no card; the password is in no answer, event, command line,
+   environment or file; the route's body errors never echo it. Gated `KAGENT_IT_OCR=1`: a PDF encrypted by LibreOffice is refused with
+   a wrong password, unlocked by the real helper code and the real `libpdfium.so` into a 0600 copy and read by the real `lit`.
+7. **[auto]** `scripts/test-project-rules-web.py` (the doors line and the new "not covered" rows) and
+   `scripts/test-document-password-web.py` (the card), dark and light, 1200 and 340/360 px.
+8. **[auto]** Review: `tests/rule_doors.rs`: a rule's card is not allowed by voice, Telegram, a rule or a timeout, and is denied by voice
+   and Telegram; `read_text` of a ruled conversation's file is refused like `read_file`; a tool's lookup does not run before the card;
+   an unreadable record or parent is ruled and the project is found through every parent. `what_changed` withholds like
+   `list_changes`; `<data>/sessions` is protected; `project_rules::outside` refuses voice for an orphan or a grandchild.
+   `ocr::tests_password`: no card in a live voice call; the log of a password call holds no password; leftovers go at the start;
+   `ocr::unlock`: a copy past the cap fails the save.
+
+The owner's (not run by the builder): a real Telegram chat with a ruled project; a real web search allowed once; a password-protected
+PDF of his own read from the window.

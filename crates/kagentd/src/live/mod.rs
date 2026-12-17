@@ -107,6 +107,13 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
     // What the owner said last, kept only to hear "stop listening" in the session started at login.
     let mut said_tail = String::new();
     let _ = out.send(json!({"type": "session", "sessionId": session}));
+    // A conversation of a ruled project talks only to voice models its rule allows (routes.md section 12.12.3).
+    if let Some(why) = crate::project_rules::outside::voice_refusal(&st.settings, &st.providers, st.agent.store(), &session).await {
+        status(&out, &st, &session, "error", &why);
+        drop(out);
+        let _ = writer.await;
+        return Ok(());
+    }
     // Which engine runs is read when the session connects (voice.md section 15.1).
     if st.settings.read().unwrap().voice_config().engine == VoiceEngine::Pipeline {
         let detail = pipeline::run(st.clone(), session.clone(), b_rx, out.clone(), login_idle.map(|idle| pipeline::Login { idle }), greeting.take()).await;
@@ -177,6 +184,11 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> a
             break;
         }
         status(&out, &st, &session, if ever_connected { "rolling" } else { "connecting" }, "");
+        // Again at each connection: the conversation may have moved into a ruled project (routes.md section 12.12.3).
+        if let Some(why) = crate::project_rules::outside::voice_refusal(&st.settings, &st.providers, st.agent.store(), &session).await {
+            status(&out, &st, &session, "error", &why);
+            break;
+        }
         let target = match resolve_target(&st) {
             Ok(t) => t,
             Err(e) => {

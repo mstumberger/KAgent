@@ -80,10 +80,18 @@ pub struct PdfRead {
 }
 
 /// What a failed run of `lit` on a document says, in words for the owner.
+/// What `lit` saying the PDF needs a password becomes; `read_text` asks the owner on a card then (ocr.md section 12.10).
+pub const PASSWORD_REQUIRED: &str = "the PDF is password-protected";
+
+/// Whether a read failed for the password alone.
+pub fn needs_password(e: &OcrError) -> bool {
+    matches!(e, OcrError::Failed(s) if s == PASSWORD_REQUIRED)
+}
+
 pub fn run_error(e: RunError, limit: Duration) -> OcrError {
     match e {
         RunError::Timeout => OcrError::Failed(format!("reading the document took longer than {} seconds and was stopped: ask for fewer pages", limit.as_secs())),
-        RunError::Exit(_, said) if said.contains("PasswordRequired") || said.contains("Password") => OcrError::Failed("the PDF is password-protected: KAgent does not take passwords; remove the password first".into()),
+        RunError::Exit(_, said) if said.contains("PasswordRequired") || said.contains("Password") => OcrError::Failed(PASSWORD_REQUIRED.into()),
         RunError::Exit(_, said) if said.contains("Pdf(") => OcrError::Failed(format!("the PDF is damaged or is not a PDF ({})", said.trim_start_matches("Error: "))),
         other => OcrError::Failed(format!("OCRia: {other}")),
     }

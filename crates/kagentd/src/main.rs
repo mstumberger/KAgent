@@ -233,6 +233,8 @@ fn main() {
             }
         }
         "replay" => replay_cli::run(&std::env::args().skip(2).collect::<Vec<_>>()),
+        // The helper that opens a PDF with its password, read from standard input (ocr.md section 12.10).
+        "pdf-unlock" => std::process::exit(ocr::unlock::main(&std::env::args().skip(2).collect::<Vec<_>>())),
         other => cli::run(other),
     }
 }
@@ -496,6 +498,10 @@ async fn run() -> anyhow::Result<()> {
     route_book.install();
     // A provider rule per project (routes.md section 12): the providers refuse a request of a project its rule does not allow.
     project_rules::install(&providers, settings_arc.clone());
+    // What a call may receive of a project at the doors of routes.md section 12.12: the ruled folders, the sessions' projects, and
+    // the tools (time, list_changes, the file tools) reach the decision through the tool services.
+    project_rules::install_content(&content_rules, settings_arc.clone(), paths.config.clone(), paths.data.clone());
+    *services.content.write().unwrap() = Some(content_rules.clone());
     route_book.set_gate(usage.clone());
     // The voice providers (voice-providers.md): their keys are read into memory now.
     let speech = speech::Speech::new(settings_arc.clone(), usage.clone(), paths.config.clone());
@@ -798,6 +804,7 @@ async fn run() -> anyhow::Result<()> {
     disk_cleanup_api::install(settings_arc.clone(), paths.clone());
     let ocr = ocr::Ocr::new(&paths.data, settings_arc.clone());
     ocr.connect(local_models.clone(), events.clone());
+    ocr.passwords.connect(events.clone());
     agent.set_local_reader(ocr::reader::Reader::new(ocr.clone()));
     let open_cards: Arc<dyn Fn(&str) -> usize + Send + Sync> = {
         let agent = agent.clone();

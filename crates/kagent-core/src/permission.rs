@@ -316,6 +316,10 @@ pub struct ApprovalRequest {
     /// A root action the owner may confirm by voice: mode `full`, asked from voice, a sayable command.
     #[serde(default)]
     pub voice_ok: bool,
+    /// A card a project's rule raised (routes.md section 12.12.2): allowed by the owner's click only, never by voice, Telegram or a
+    /// stored rule; a no from anywhere denies it.
+    #[serde(default)]
+    pub click_only: bool,
 }
 
 /// Who asks on a card of an outside agent. `reason` is the agent's own text: untrusted, shown as its claim, never as markdown or links.

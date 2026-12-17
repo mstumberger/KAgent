@@ -44,6 +44,8 @@ pub mod project;
 pub mod recalled;
 pub mod restore;
 pub mod project_rules;
+pub(crate) mod rule_doors;
+pub use rule_doors::MAX_PARENTS;
 mod recording;
 pub mod results;
 mod root_calls;

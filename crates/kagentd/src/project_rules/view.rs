@@ -11,14 +11,14 @@ use super::Policy;
 
 /// What the rule does not cover (routes.md section 12.1), with what each sends.
 pub const NOT_COVERED: &[(&str, &str)] = &[
-    ("Web search and web fetch", "the search query to the search engine, the address to the site"),
-    ("MCP servers at an address", "the arguments of their tool calls"),
-    ("Telegram", "the messages a conversation sends there"),
-    ("Media tools (create_image, create_audio, transcribe)", "the prompt or the file, to the media provider"),
-    ("The live voice model", "what is said on its socket"),
-    ("What is on the screen or in KAgent's page", "screen, ui snapshot and reading the screen's text send what is open, a conversation of this project included"),
+    ("Commands (the shell and the terminal)", "they run as you and can read or send anything; the rule is not a sandbox"),
+    ("Typing or copying into another program", "what that program does with the text is its own"),
+    ("The screen in other conversations, and the screen watch in the background", "what is open on the screen, this project included, goes to their models"),
     ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter"),
 ];
+
+/// What the rule does at the doors that are not providers (routes.md section 12.12.7).
+pub const DOORS: &str = "In this project's conversations: web search and fetch, MCP servers, the browser, chat apps, Google and the screen are asked first and allowed once by you; media and voice only with models this rule allows; Telegram gets nothing of it; the time tool and the list of changes elsewhere withhold it.";
 
 /// What the rule does with the memories written in the project's turns (memory.md section 12.3).
 pub const MEMORIES: &str = "Memories of this project are recalled only into conversations whose models this rule allows.";
@@ -61,6 +61,7 @@ pub fn view(policy: &Policy, workflows: Option<(&Engine, Vec<Definition>)>, code
         "coders": coders,
         "memories": MEMORIES,
         "follows": FOLLOWS,
+        "doors": DOORS,
         "notCovered": NOT_COVERED.iter().map(|(what, sends)| json!({"what": what, "sends": sends})).collect::<Vec<_>>(),
         "refusedNow": {"brain": brain, "workflows": workflows},
     })

@@ -168,6 +168,7 @@ impl Asker for Card {
             agent: None,
             root_action: false,
             voice_ok: false,
+            click_only: false,
         };
         let (request_id, summary) = (request.request_id.clone(), request.summary.clone());
         let (decision, via) = agent.broker().request_via(request, cancel).await;

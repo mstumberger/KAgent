@@ -104,7 +104,8 @@ pub fn lines_of(checkup: &Value) -> (Option<u64>, Vec<DoctorLine>) {
 impl BotDesk for DaemonAgent {
     async fn sessions(&self, limit: usize) -> Vec<SessionRow> {
         let agent: &Arc<Agent> = &self.agent;
-        agent.store().list().await.unwrap_or_default().into_iter().take(limit).map(|m| SessionRow { id: m.id, title: m.title }).collect()
+        // A conversation of a ruled project is not named on Telegram (routes.md section 12.12.5).
+        agent.store().list().await.unwrap_or_default().into_iter().filter(|m| !self.project_withheld(m.project.as_deref())).take(limit).map(|m| SessionRow { id: m.id, title: m.title }).collect()
     }
 
     async fn current_model(&self, session: Option<&str>) -> String {
@@ -144,7 +145,7 @@ impl BotDesk for DaemonAgent {
     }
 
     fn tickets(&self) -> Vec<TicketRow> {
-        let mut open: Vec<_> = self.tickets.list(&Filter::default()).tickets.into_iter().filter(|t| !matches!(t.state, State::Done | State::Dropped)).collect();
+        let mut open: Vec<_> = self.tickets.list(&Filter::default()).tickets.into_iter().filter(|t| !matches!(t.state, State::Done | State::Dropped) && !self.project_withheld(t.project.as_deref())).collect();
         open.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
         open.into_iter().map(|t| TicketRow { key: t.key, state: t.state.word().to_string(), title: t.title }).collect()
     }

@@ -136,6 +136,7 @@ fn the_summary_loses_the_prefix_kagent_put_on_it() {
         agent: Some(AgentAsk { name: "claude-code".into(), reason: "the service hangs".into(), token_id: String::new(), proposal_id: String::new() }),
         root_action: false,
         voice_ok: false,
+        click_only: false,
     };
     assert_eq!(plain_summary(&r), "restart nginx");
     r.agent = None;

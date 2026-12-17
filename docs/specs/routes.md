@@ -194,17 +194,16 @@ Does **not** protect against (said on the page, not only here):
   plan gate, at the run's start and when its process would start) unless the rule names that coder profile with an explicit allow and
   the owner's own words for where it sends the project (12.2). The default is refused.
 - **Tools that send content elsewhere are not providers**: `web_search` sends its query to the search engine, `web_fetch` sends a URL
-  to a site, an MCP server at an address receives the arguments of its tool calls, Telegram receives the messages a conversation
-  echoes there, the media tools (`create_image`, `create_audio`, `transcribe`) send their prompt or file to the media provider, the live
-  voice model gets what is said on its socket. The rule does not block them in this version: the page lists them as "not covered by
-  this rule" with what each sends. A rule that claims more than it enforces is worse than a narrow one. The plan's sketch for H8 says
-  the same ("tool calls that reach the network are outside it").
+  to a site, an MCP server of others receives the arguments of its tool calls, Telegram receives the messages a conversation
+  echoes there. Since 12.12 they follow the rule too: in a conversation of a ruled project such a call runs only when the owner allows
+  it once on its card, and Telegram gets nothing of a ruled project. The media tools (`create_image`, `create_audio`, `transcribe`) and
+  the live voice model talk to providers, so the provider rule decides them (12.12.3). What stays open is listed in 12.12.8.
 - **The memory store** is covered by its memories' projects (`memory.md` section 12): a memory keeps the project of the turn that
   wrote it, its vector is made only by an embedding model the rule allows, and it is recalled only into turns whose models the rule
   allows. A memory saved before that has no project and is not covered.
 - **Content of a project used in another conversation** is covered for its conversations (the `sessions` tool and `session_search`),
-  the skills the agent wrote in its turns, its tickets and its workflow runs, as for its memories (12.11). Still not covered: the names in the time tool, the owner's screen and page
-  (`screen`, `ui snapshot`), and KAgent's data folder read with the file tools or the shell (12.11.3).
+  the skills the agent wrote in its turns, its tickets and its workflow runs, as for its memories (12.11); the names in the time tool, the
+  summaries of `list_changes` and KAgent's data folder read with the file tools since 12.12. Still not covered: the shell (12.12.8).
 - A provider the rule allows that misbehaves (keeps or trains on what it gets): the rule chooses providers, it does not judge them.
 - Content the owner pastes into a conversation that has no project: such a conversation carries none (12.3).
 - What was sent before a rule was set or before a conversation moved into a project stays sent.
@@ -286,7 +285,9 @@ refused ("the project rules cannot be read"); a request with no project is not a
 | Memory vectors made in the background (after a save, a model change, a rebuild) | each memory's request carries the memory's project (`memory.md` section 12.2); a refused one is not sent, the memory stays saved and is marked "not embedded" |
 | A memory recalled into another turn (the prompt, `memory_search`, `memory_get`, the live voice context) | the recall filter (`memory.md` section 12.3): only into turns whose models the memory's rule allows; fails closed. The provider layer cannot do it: it checks the turn's project |
 | A conversation, a skill or a ticket of a project given to another turn (`sessions`, `session_search`, the skills index, `load_skill`, a `/skill` message, `tickets list`) | the same decision as recall (12.11): left out, or answered as one that does not exist; fails closed |
-| `web_search`, `web_fetch`, MCP at an address, Telegram, media tools, the live voice model | **not covered** (12.1) |
+| `web_search`, `web_fetch`, MCP servers of others, the browser, chat apps, Google, the screen | asked first in a ruled conversation: the owner allows once (12.12.2) |
+| Media tools, the live voice model, pipeline speech | the provider rule on their model or speech provider (12.12.3) |
+| Telegram | nothing of a ruled project is sent (12.12.5) |
 | Training's teacher model (`training.md`) | carries no project (a skill, not a project); not covered |
 | The provider's Test button on the Models page | the owner's own request, no project |
 
@@ -356,9 +357,8 @@ plan gate's refused worker and the chat's refusal block, dark, light and narrow.
 
 ### 12.10 Not built
 
-Rules per file or per folder inside a project beyond the deepest-rule match; redaction; blocking `web_search`, `web_fetch`, MCP,
-Telegram or the media tools under a rule; the doors left open in 12.11.3; a default rule other than `any` (the owner's decision 9: a
-default of local only would stop every current project).
+Rules per file or per folder inside a project beyond the deepest-rule match; redaction; the doors that stay open in 12.12.8; a default
+rule other than `any` (the owner's decision 9: a default of local only would stop every current project).
 
 ### 12.11 A project's rule covers its conversations, skills and tickets in other turns (v0.0.3, security work, the second follow-up)
 
@@ -425,17 +425,18 @@ Every tool or prompt source that reads one conversation's text into another turn
 | Exports by the owner (the page) | `kagentd/src/api.rs` | not restricted: no model |
 | The agent API and its MCP server | `kagentd/src/agent_api/allow.rs` (`NEVER`) | not a door: `sessions`, `session_search`, `tickets`, `load_skill`, `skill_save`, `skill_delete` and the memory tools are refused there |
 | `workflow_status` (a run by id, or every run when the conversation has no project) and the questions and reports of a run's workers reaching the session that started it | `kagent-core/src/tools/workflow.rs`, `kagent-core/src/workflow/visible.rs` (`Engine::may_receive_run`, `run_for`, `list_for`, `origin_hears`), `workflow/mailbox.rs` (`ask`), `workflow/drive.rs` (`tell_origin`) | closed here, with the same decision (the engine holds the daemon's `ContentRules`; none installed, as in a rig: nothing is restricted) |
-| The time tool's "By project" and "By ticket" | `kagentd/src/tracker/tool.rs` | **left open**, low: project names, ticket keys and durations, no titles or text |
-| `list_changes` | `kagent-core/src/tools/undo.rs` | **left open**, low: the journal's one-line summaries (a path that was edited) |
+| The time tool's "By project" and "By ticket" | `kagentd/src/tracker/tool.rs` | closed in 12.12.6 |
+| `list_changes` | `kagent-core/src/tools/undo.rs` | closed in 12.12.6 |
 | The scorecard of workflows | `workflow_status {scorecard}` | closed here (rows of withheld runs are left out) |
-| `ui snapshot`, `screen`, `read_text {screen}` | `kagentd/src/ui.rs`, the screen tools | **left open**: what the owner has open on the screen or in the page, a ruled conversation included (as `screen` is, 12.1) |
-| `read_file`, `search_files`, `shell` on KAgent's data folder (sessions, tickets, skills, memory files) | the file tools, the shell | **left open**: the agent runs as the owner (`token-guard.md` section 5); the rule is not a sandbox |
-| Telegram's notices, approval cards and run updates | `kagentd/src/bots/` | **left open** (12.1): Telegram is not a provider |
+| `ui snapshot`, `screen`, `read_text {screen}` | `kagentd/src/ui.rs`, the screen tools | closed in a ruled conversation (12.12.2); open elsewhere (12.12.8) |
+| `read_file`, `list_dir`, `search_files`, `edit_file` on KAgent's data folder | the file tools | closed in 12.12.4 |
+| `shell` on KAgent's data folder | the shell | **left open**: the agent runs as the owner (`token-guard.md` section 5); the rule is not a sandbox |
+| Telegram's approval cards, answers, lists and run updates | `kagentd/src/bots/` | closed in 12.12.5 |
 
 #### 12.11.3 Not covered, and the page
 
 The rule card's "not covered" list after this work: web search and web fetch; MCP servers at an address; Telegram; the media tools;
-the live voice model; **what is on the screen or in the page**; coding agents not allowed. The row "This project's content used in another conversation" is gone: what of it
+the live voice model; **what is on the screen or in the page**; coding agents not allowed. 12.12.7 shortens it again. The row "This project's content used in another conversation" is gone: what of it
 follows the rule is said by the line of 12.8.
 
 #### 12.11.4 Tests
@@ -447,3 +448,154 @@ name, no ticket key or title); acme's own turn gets everything; a turn the rule 
 outside agent get nothing of acme even after an allowed pipeline turn in the same session; the agent cannot change or clear a skill's
 project by `skill_save`, `skill_delete`, the file tools, the shell or the agent API. A mutation check: `may_receive` made to answer
 yes fails tests at every door. Projects without a rule: every existing test of these tools passes unchanged.
+
+### 12.12 A project's rule at every door (v0.0.3, security work, the third follow-up)
+
+Two ways remained for a project's content to leave past the provider layer: a conversation of a ruled project **sends** to a place
+that is not a provider (a search engine, a site, an MCP server of others, a chat app, Telegram, a media or voice model, the screen
+read by a model), and a ruled project's content **reaches another turn** through a tool that 12.11 did not close (the time tool,
+`list_changes`, KAgent's own data read with the file tools). This section closes both. A conversation with no project, and a
+project with no rule or the rule `any`, behave exactly as before; so does everything when no project has a rule.
+
+"A ruled conversation" below: a session whose folder (12.3; a subagent's and a worker's is their parent's or their run's) has a rule
+other than `any`, or any session with a folder while the rules cannot be read (fail closed). It is the conversation's own folder that
+decides, for every caller: the Brain, a subagent, a worker, the live voice model and an outside agent alike.
+
+#### 12.12.1 Every tool has a decision (`kagent_core::doors`)
+
+`door_of(name, input)` gives each tool one of:
+
+| Door | Meaning | Tools |
+|---|---|---|
+| `Inside` | stays on this machine or reaches only the turn's own models, which the provider layer checks | the system, kernel, services, hardware, change, router, network, security tools; `write`, `write_file`; the agent's own tools (todo, plan, ask, `tool_search`, settings, usage, local models, market, tasks, notify, widgets, terminal UI actions); `open` of a file; `read_text` of an image, a file or an artifact; the code graph's MCP tools |
+| `Own` | the tool decides with the rule itself | `sessions`, `session_search`, the memory tools, the skills tools, `tickets`, the workflow tools, `agent_*`, `coder_run` (12.5, 12.11); `time`, `list_changes`, `undo_change` (12.12.6); `create_image`, `create_audio`, `transcribe`, `recipe_run` (12.12.3) |
+| `Outside` | sends what the model wrote to a place the rule does not name | `web_search`, `web_fetch`, MCP tools of servers the owner added, `browser`, `message`, `calendar_change`, `calendar_events`, `calendar_report`, `place_search`, `open` of an `http(s)` address |
+| `Screen` | a picture or the text of the screen or of KAgent's page: which projects it shows cannot be decided | `screen`, `screen_watch`, `ui` (`snapshot`, `state`, `logs`), `read_text {screen}`, `windows` (window titles) |
+| `Files` | decided by the path (12.12.4) | `read_file`, `list_dir`, `search_files`, `edit_file` |
+| `Unbounded` | commands as the owner, or text typed into another program: not covered (12.12.8) | `shell`, `terminal`, `input`, `clipboard` |
+
+A tool with **no decision** (a new one) is refused in a ruled conversation: "not executed: <tool> has no decision about project rules
+yet, so it does not run in a conversation of a project with a rule". A test walks the core's registry and every name `group_of` knows,
+and fails for a tool without a decision.
+
+#### 12.12.2 `Outside` and `Screen`: the owner allows once
+
+In a ruled conversation such a call is checked **at execution**, after the hooks and before the permission engine's own decision: it
+raises its card whatever the permission mode, a stored rule or a session allowance says, and the card can be allowed **once only**
+(no "for this conversation", no Always; by click only: the card carries `clickOnly`, and the broker refuses an allow by voice, either
+voice engine, Telegram or a stored rule, in every mode; a no from any of them denies it). A lookup the tool does for its card (`prime`,
+such as `calendar_change` reading the event at Google) waits behind the same door: it runs only where the door lets the call pass.
+Its reason names the rule and what goes where, never the
+content: `project acme allows only local providers; web_search sends the search query to the search engine, which the rule does not
+cover: allow it once?`. A denial, or a place where no card can be raised (a research run), ends the call with one sentence:
+
+    not executed: project acme allows only local providers; web_search would send the search query to the search engine, which the rule does not cover (the owner can allow it once on its card)
+
+A card of a ruled conversation never goes to Telegram (12.12.5).
+
+**Which conversation's rule.** The conversation's own folder, else the nearest parent's (at most 8 parents up). A record on the way that
+cannot be read, or a chain longer than that, cannot tell its project: while any project has a rule (or the rules cannot be read) such a
+conversation is treated as under a rule ("the project of this conversation cannot be told"). With no rule anywhere it is as before. The tool is still offered to the model: the refusal is at execution.
+
+What each sends: `web_search` the query to the search engine; `web_fetch` and `open` the address to the site; an MCP tool its arguments
+to the server; `browser` addresses and typed text to the pages of the owner's browser; `message` the text to a person in a chat app;
+the calendar tools the event's words or the query to Google; the `Screen` tools what is on the screen or in the page, which may show
+another project.
+
+#### 12.12.3 Media and voice: the provider rule on their model
+
+- **Media** (`create_image`, `create_audio`, `transcribe`, the media steps of `recipe_run`): `Media::authorize` asks
+  `ProviderStore::project_refusal(project, "<provider>::<model>")` for the conversation's folder **before** anything is counted or
+  spent. A refused model ends the call `not done` with the sentence of 12.5 (`not sent: project acme allows only local providers;
+  gpt-image-1 is at OpenAI (https://api.openai.com/v1)`). A speech provider (`transcribe`) is decided as pipeline speech below.
+- **The live voice model**: at each connection of a live session (`live/mod.rs`, before the socket to the model opens) the session's
+  folder is read; when its rule refuses `liveModel` the session does not connect and its status is `error` with the sentence. A voice
+  session with no project is unchanged. A conversation moved into a ruled project during a live session is decided at the next
+  connection (the roll of section 7 of `voice.md` reconnects at least every 10 minutes): stated limit.
+- **Pipeline voice**: the Brain is a provider request (12.5). Speech-to-text and text-to-speech are not in the provider store: under
+  `localOnly` one is allowed when its address is local (12.4: `is_local_url`), under `allow` when its id (`openai`, `groq`, `local`)
+  is in the rule's `providers`. Otherwise the session does not start: `not started: project acme allows only local providers; speech to
+  text is at OpenAI (https://api.openai.com/v1)`.
+
+#### 12.12.4 KAgent's own data through the file tools
+
+KAgent's folders (`<data>` and `<config>`, config.md section 1) hold every project's conversations, tickets, runs, memories, the
+journal and the audit. For `read_file`, `list_dir`, `search_files`, `edit_file` and `read_text` of a file (`image.file`; an image or
+artifact of the conversation is its own) the path is made real (links resolved) and:
+
+- a file of one conversation (`<data>/sessions/<id>.jsonl`, `<id>.meta.json`, `<id>/...`) is given as that conversation's content
+  (12.11 decision: its folder, the call's scope);
+- any other path in `<data>` or `<config>`, or a search over a folder above them that would go into them (no `rg`, or no hidden
+  folder on the way), is given only when **every** ruled project allows the call's turn (the 12.11 decision for each);
+- otherwise nothing changes.
+
+A refusal: `not executed: <path> is KAgent's own data and holds the content of projects under a rule, which is not given to this
+conversation; the owner reads it on KAgent's pages`. No card: the owner has the pages. The shell is not covered (12.12.8).
+
+The conversations folder `<data>/sessions` is protected against the write tools like `<data>/runs` (`hooks/protect.rs`): a write
+there always asks, so a model cannot take the project, and its rule, off a conversation by rewriting its record. The other tools that
+take a path were checked: the media tools take ids of the conversation's own files, `open` and `open_in_editor` hand a file to a
+program without reading it into the conversation; only `read_text` reads a file, and it has this door.
+
+#### 12.12.5 Telegram
+
+Telegram is a place the rule does not name, so nothing of a ruled project goes there:
+
+- an approval card of a ruled conversation: the chat gets `A request waits for you in the window: a project's rule keeps it off
+  Telegram.`; the card stays in the window;
+- the answer of a turn of a ruled conversation (a Telegram conversation the owner moved into a ruled project): `The answer is in the
+  window: a project's rule keeps it off Telegram.`;
+- `/sessions` and `/tickets` leave out the conversations and tickets of ruled projects; `/runs` and the run messages (the live
+  message, questions, decisions, the end) leave out runs of ruled projects, so a run of such a project is followed in the window only.
+
+Run results reach Telegram only through these paths (`workflows.md` section 21).
+
+#### 12.12.6 The time tool, `list_changes`, `undo_change`
+
+These answer with names and one-line summaries of other conversations, so each item is decided by the 12.11 decision with the call's
+scope:
+
+- `time`: a work block whose folder's project the turn may not receive is counted into one entry `withheld by a project's rule
+  <duration>` in "By project", and its ticket into the same entry in "By ticket" (a key worked on in any withheld block of the day is
+  withheld). The evidence of a day shows such a block with its times and one item `withheld by a project's rule` in place of its project and items; items
+  not in a block are shown only when every ruled project allows the turn. The planned worklog rows and the Jira hours of a withheld
+  key say `(withheld by a project's rule)` in its place. Totals stay whole: the hours add up, so the withheld part is said, without a
+  name. This is the one place where the model learns that something was withheld (12.11 says nothing otherwise), because a total
+  that does not add up would be wrong.
+- `list_changes`: a change made in a conversation the turn may not receive is left out, and a last line says `Some changes are not
+  listed: a project's rule keeps them from this conversation.` `undo_change` of its id answers as for an id that does not exist, and
+  its card shows nothing of it. `what_changed` lists KAgent's own changes with the same filter and ends with the same line.
+- The other readers of the journal, the conversations and the tracker were checked: the routes of the owner's pages (`/api/changes`,
+  the diff, the tickets' change list) are the owner's; an outside agent sees only its own token's changes; the conversations reach a
+  model through `sessions`, `session_search` and the saved outputs, decided in 12.11; the tracker reaches a model only through `time`
+  (its settings are screen only).
+
+#### 12.12.7 The page
+
+The rule card's "not covered" list becomes: commands (the shell and the terminal) run as the owner; what is typed or copied into
+another program; the screen watch running in the background; coding agents not allowed below. The line of 12.8 gets a second line:
+"In this project's conversations: web, MCP servers, the browser, chat apps, Google and the screen are asked first and allowed once by
+you; media and voice only with models this rule allows; Telegram gets nothing of it; the time tool and the list of changes elsewhere
+withhold it."
+
+#### 12.12.8 What stays open, and why
+
+- **The shell and the terminal** run commands as the owner; a command can read or send anything (token-guard.md section 5). The
+  rule is not a sandbox.
+- **Typing and copying into another program** (`input`, `clipboard`): what that program does with the text is its own.
+- **The screen outside a ruled conversation**: a conversation of another project or of none may see the screen while it shows a
+  ruled project; deciding it would stop the screen in every conversation once any project has a rule (the owner's "a project without
+  a rule behaves as today").
+- **The screen watch in the background** sends frames to its model with no conversation behind it; its start by the tool is covered.
+- **Content a rule let into another turn** (12.11, a turn whose models the rule allows) can be sent out by that turn's tools, which
+  are decided by that turn's project.
+- **A conversation moved into a ruled project during a live voice session**: decided at the next connection (12.12.3).
+
+#### 12.12.9 Tests
+
+For each door a test that fails on the old code: a call in a ruled conversation is refused at execution with the sentence (the fake
+destination records nothing), a click on "allow once" runs it once and the next call asks again, a project without a rule and a
+conversation without a project run as before. Media and the live model: a refused model is not called; an allowed one is. The file
+tools: a session file of acme from a turn of beta, a ticket file, a search over the data folder. Telegram: the card, the answer, the
+lists and a run of acme never reach the fake Bot API. The time tool and `list_changes` with acme's blocks and changes. The walk over
+every tool name (12.12.1).

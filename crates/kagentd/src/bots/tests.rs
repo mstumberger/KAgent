@@ -25,6 +25,7 @@ mod pins;
 mod routes;
 mod voice;
 mod runs;
+mod rules;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const OTHER: &str = "987654321:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -154,6 +155,7 @@ fn card(request: &str, destructive: bool, privileged: bool) -> ApprovalRequest {
         preview: None, agent: None,
         root_action: false,
         voice_ok: false,
+        click_only: false,
     }
 }
 

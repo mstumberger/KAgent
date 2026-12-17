@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::exec::exec;
 use super::read_trim;
-use crate::journal::ChangeStatus;
+use crate::journal::{Change, ChangeStatus};
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, UndoOutcome};
 
 // ---------------------------------------------------------------- measure
@@ -108,6 +108,10 @@ impl Default for UndoChange {
 pub async fn run_undo(ctx: &ToolContext, change_id: &str) -> anyhow::Result<ToolOutput> {
     let services = ctx.services()?;
     let mut change = services.journal.get(change_id)?;
+    // A change of a conversation the call may not receive is answered as an id that does not exist (routes.md section 12.12.6).
+    if !may_see(ctx, &change) {
+        return Err(std::io::Error::from_raw_os_error(2).into());
+    }
     if change.status != ChangeStatus::Applied {
         return Ok(ToolOutput::error(format!("change {change_id} is {:?}; only applied changes can be undone", change.status)));
     }
@@ -182,6 +186,10 @@ impl Tool for UndoChange {
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let id = input.get("change_id")?.as_str()?;
         let c = ctx.services().ok()?.journal.get(id).ok()?;
+        // A withheld change is unknown to this call (routes.md section 12.12.6): nothing of it on the card either.
+        if !may_see(ctx, &c) {
+            return None;
+        }
         Some(format!("{}\nstatus: {:?}\nundo: {}", c.summary, c.status, c.undo.map(|u| u.to_string()).unwrap_or_else(|| "none".into())))
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -219,18 +227,48 @@ impl Tool for ListChanges {
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(20).min(200) as usize;
-        let changes = ctx.services()?.journal.list(limit);
-        if changes.is_empty() {
+        let all = ctx.services()?.journal.list(if ctx.content_rules().is_some() { 1000 } else { limit });
+        if all.is_empty() {
             return Ok(ToolOutput::ok("no changes recorded yet"));
         }
-        let rows: Vec<String> = changes
+        // The summaries name what other conversations changed: a change of a conversation the call may not receive is left out.
+        let (mut shown, mut withheld) = (Vec::new(), false);
+        for c in &all {
+            if shown.len() == limit {
+                break;
+            }
+            if may_see(&ctx, c) {
+                shown.push(c);
+            } else {
+                withheld = true;
+            }
+        }
+        let mut rows: Vec<String> = shown
             .iter()
             .map(|c| format!("{} {} {:?}{} {}", c.id, c.ts.format("%Y-%m-%d %H:%M"), c.status, if c.undo.is_some() { "" } else { " (no undo)" }, c.summary))
             .collect();
+        if rows.is_empty() {
+            rows.push("no changes to show".into());
+        }
+        if withheld {
+            rows.push(WITHHELD.into());
+        }
         Ok(ToolOutput::ok(rows.join("\n")))
     }
 }
 
+/// The last line of `list_changes` when a project's rule kept a change from the call (routes.md section 12.12.6).
+pub const WITHHELD: &str = "Some changes are not listed: a project's rule keeps them from this conversation.";
+
+/// Whether the call may see `change`: made in its own conversation, or in one whose project's content it may receive.
+pub(crate) fn may_see(ctx: &ToolContext, change: &Change) -> bool {
+    match ctx.content_rules() {
+        // A change made outside a conversation (the owner's page) carries no project.
+        Some(_) if change.session_id.is_empty() => true,
+        Some(rules) => rules.may_receive_session_in(&ctx.session_id, &change.session_id),
+        None => true,
+    }
+}
 
 #[cfg(test)]
 #[path = "undo_tests.rs"]
