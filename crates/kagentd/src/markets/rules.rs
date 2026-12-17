@@ -22,9 +22,12 @@ pub enum Condition {
     AboveAverage,
     VolatilityRatio,
     VolumeRatio,
+    PositionGainPct,
+    PositionGainMoney,
+    StopDistance,
 }
 
-pub const ALL: [Condition; 9] = [
+pub const ALL: [Condition; 12] = [
     Condition::Drawdown,
     Condition::Fall,
     Condition::Rise,
@@ -34,6 +37,9 @@ pub const ALL: [Condition; 9] = [
     Condition::AboveAverage,
     Condition::VolatilityRatio,
     Condition::VolumeRatio,
+    Condition::PositionGainPct,
+    Condition::PositionGainMoney,
+    Condition::StopDistance,
 ];
 
 impl Condition {
@@ -48,11 +54,37 @@ impl Condition {
             Self::AboveAverage => "above_average",
             Self::VolatilityRatio => "volatility_ratio",
             Self::VolumeRatio => "volume_ratio",
+            Self::PositionGainPct => "position_gain_pct",
+            Self::PositionGainMoney => "position_gain_money",
+            Self::StopDistance => "stop_distance",
         }
     }
 
     pub fn parse(word: &str) -> Option<Self> {
         ALL.iter().copied().find(|c| c.name() == word)
+    }
+
+    /// A rule on the owner's holdings (markets.md 14.5): it reads his position, not only the price.
+    pub fn is_position(self) -> bool {
+        matches!(self, Self::PositionGainPct | Self::PositionGainMoney | Self::StopDistance)
+    }
+
+    /// The sentence for a `value` the condition refuses, or none. Positions take a sign (a gain or a loss); the rest use `value_range`.
+    fn value_problem(self, v: f64) -> Option<String> {
+        let c = self.name();
+        let sign_ok = |lo: f64, hi: f64| v.is_finite() && v.abs() >= lo && v.abs() <= hi;
+        match self {
+            Self::PositionGainPct if !(sign_ok(0.5, 1000.0) && v >= -95.0) => Some(format!("value for {c} is 0.5 to 1000 (a gain) or -95 to -0.5 (a loss), in percent")),
+            Self::PositionGainMoney if !sign_ok(0.01, 1e12) => Some(format!("value for {c} is 0.01 to 1e12 (a gain) or -1e12 to -0.01 (a loss)")),
+            Self::PositionGainPct | Self::PositionGainMoney => None,
+            _ => {
+                let (lo, hi, what) = self.value_range();
+                if v.is_finite() && v >= lo && v <= hi {
+                    return None;
+                }
+                Some(if what.starts_with("a price") { format!("value for {c} is a price above 0") } else { format!("value for {c} is {} to {} ({what})", num(lo), num(hi)) })
+            }
+        }
     }
 
     /// The range of `value` and what it is.
@@ -65,13 +97,15 @@ impl Condition {
             Self::AboveAverage => (0.0, 1000.0, "percent"),
             Self::VolatilityRatio => (1.1, 20.0, "times"),
             Self::VolumeRatio => (1.1, 100.0, "times"),
+            Self::StopDistance => (0.0, 50.0, "percent"),
+            Self::PositionGainPct | Self::PositionGainMoney => (0.0, 0.0, ""),
         }
     }
 
     /// The range of `days`; none for the price lines.
     pub fn days_range(self) -> Option<(u32, u32)> {
         match self {
-            Self::PriceBelow | Self::PriceAbove => None,
+            Self::PriceBelow | Self::PriceAbove | Self::PositionGainPct | Self::PositionGainMoney | Self::StopDistance => None,
             Self::Fall | Self::Rise => Some((1, 400)),
             Self::Drawdown | Self::BelowAverage | Self::AboveAverage => Some((2, 400)),
             Self::VolatilityRatio => Some((5, 200)),
@@ -122,6 +156,10 @@ impl Rule {
             Condition::AboveAverage => format!("{t} is at least {v} % over the average close of the last {d} days"),
             Condition::VolatilityRatio => format!("the daily changes of {t} over {d} days vary at least {v} times as much as in the {d} days before"),
             Condition::VolumeRatio => format!("the volume of {t} on the last closed day is at least {v} times the average of the {d} days before it"),
+            Condition::PositionGainPct => format!("your {t} position is at least {} % {} its cost", num(self.value.abs()), if self.value < 0.0 { "below" } else { "above" }),
+            Condition::PositionGainMoney => format!("your {t} position is at least {} {} its cost", price(self.value.abs()), if self.value < 0.0 { "below" } else { "above" }),
+            Condition::StopDistance if self.value == 0.0 => format!("{t} is at or under your stop"),
+            Condition::StopDistance => format!("{t} is at or within {v} % above your stop"),
         }
     }
 
@@ -130,7 +168,7 @@ impl Rule {
         let mut out = format!("{} {}", self.ticker, self.condition.name());
         let unit = match self.condition {
             Condition::VolatilityRatio | Condition::VolumeRatio => "x",
-            Condition::PriceBelow | Condition::PriceAbove => "",
+            Condition::PriceBelow | Condition::PriceAbove | Condition::PositionGainMoney => "",
             _ => "%",
         };
         out.push_str(&format!(" {}{unit}", num(self.value)));
@@ -156,9 +194,8 @@ impl Rule {
             return Err(format!("{} is not on the watchlist", self.ticker));
         }
         let c = self.condition.name();
-        let (lo, hi, what) = self.condition.value_range();
-        if !self.value.is_finite() || self.value < lo || self.value > hi {
-            return Err(if what.starts_with("a price") { format!("value for {c} is a price above 0") } else { format!("value for {c} is {} to {} ({what})", num(lo), num(hi)) });
+        if let Some(why) = self.condition.value_problem(self.value) {
+            return Err(why);
         }
         match self.condition.days_range() {
             None if self.days != 0 => return Err(format!("{c} has no window: leave days out")),

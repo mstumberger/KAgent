@@ -42,7 +42,7 @@ impl RuleInput {
 }
 
 impl Markets {
-    fn tickers(&self) -> Vec<String> {
+    pub(crate) fn tickers(&self) -> Vec<String> {
         self.watchlist().assets.into_iter().map(|a| a.ticker).collect()
     }
 

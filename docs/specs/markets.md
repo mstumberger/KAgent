@@ -1,4 +1,4 @@
-# Spec: market watch (F1 to F4, v0.0.3)
+# Spec: market watch (F1 to F5 typed holdings, v0.0.3)
 
 Plan: `plans/market-watch.md` (local, not committed). Owner's wish: news and prices of his own watchlist, classified, told at once or in
 a digest, with the evidence kept. Optional, **off until the owner switches it on, on the screen**. Terms: `GLOSSARY.md`.
@@ -191,7 +191,7 @@ off fetches nothing. Web: `scripts/test-markets-web.py`, dark and light.
 
 ## 12. Not in scope
 
-F5; orders of any kind; any key that can trade; scraping behind a login; price forecasts; holdings and amounts.
+Orders of any kind; any key that can trade; scraping behind a login; price forecasts. From F5 (section 14) only holdings the owner types in exist; exchange or broker keys of any kind, imports, the economic calendar, tax reports and currency conversion are not built.
 
 ## 13. The owner's rules, context from history, the backtest (F4)
 
@@ -209,8 +209,8 @@ latest quote (kept 48 hours). Nothing else: there is no new data source. So:
   the highest daily **close** in the window (not the intraday high), so live evaluation and the backtest read the same numbers.
 - History is as long as the source gave and the daemon has been running: a crypto asset has up to about 2 years at first, a stock about 100 days
   (about 70 trading days), so "200-day average" on a stock cannot be evaluated yet and says so ("needs 200 days of history; has 98").
-- Not expressible yet: position gain or loss (needs F5 holdings), a trailing stop from the owner's own entry date (`drawdown` with a window is the
-  nearest), intraday rules, rules on two assets, news in a rule, a "3 % from your stop" alert (the list shows how far each rule is; no separate alert).
+- Position gain or loss and the distance from the owner's stop are expressible since F5 (14.5). Not expressible yet: a trailing stop from the owner's own entry date (`drawdown` with a window is the
+  nearest), intraday rules, rules on two assets, news in a rule.
 - Prices are in the source's quote currency (USD for Kraken and Alpha Vantage); there is no conversion. Days are UTC days. No market hours: a stock has no
   candle on a weekend or a holiday and that is not a gap.
 
@@ -326,7 +326,7 @@ The rule name is shown between `“` and `”` like any quoted text. The tool is
   alerts are made from the ticker, the condition, numbers and the owner's own name for it, never from a feed or a provider name. The context block holds
   numbers, the ticker, days and the owner's rule name (quoted). A test puts an instruction in an instrument's name and a headline and finds neither in
   any rule text, context block or tool result.
-- The rule file holds no key, amount or holding (F5 is not built). A cloud Brain gets rules and backtests only after the same ask-first as the rest of the
+- The rule file holds no key, amount or holding: a rule on a position (14.5) holds a percent or an amount the owner chose as a threshold, never a quantity, a cost or a total. A cloud Brain gets rules and backtests only after the same ask-first as the rest of the
   tool (section 8).
 - Rule texts and results pass `guard::seal`, so the forbidden words (section 1) never appear in KAgent's words; wording is `fired`, `is below`, `after 5
   days: higher 5, lower 3`, never `will`, `should`, `safe`, `buy the dip`.
@@ -336,7 +336,7 @@ The rule name is shown between `“` and `”` like any quoted text. The tool is
 `GET /api/markets/rules`, `POST /api/markets/rules` (created off), `PUT /api/markets/rules/{id}` (an edit switches it off), `PUT /api/markets/rules/{id}/enabled
 {enabled}`, `DELETE /api/markets/rules/{id}`, `POST /api/markets/rules/backtest {ruleId}` or `{rule: {...fields}}` (not saved). All are in the owner's
 table of `server.rs`, so an agent token is refused with 403 by the walk of `agent_api/tests_walk.rs`; the `settings` tool has no key for them; the
-`market` tool has the two read actions only. Tests: `rules::tests::only_the_owner_can_write_rules`.
+`market` tool has the read actions only (`rules`, `backtest`, and since F5 `holdings`, 14.7). Tests: `rules::tests::only_the_owner_can_write_rules`.
 
 ### 13.9 UI
 
@@ -352,3 +352,139 @@ Invented price series in a temporary home and a fake clock; each condition with 
 holes; the no-look-ahead test (a history whose last day is a crash that changes the answer for every earlier day if the walk peeks); division by zero,
 empty, a single point, constant, NaN and negative closes; context numbers on a known series (including "too few"); the alert text clean of the forbidden
 words; the owner-only boundary (agent token, `settings` tool, `market` tool); the web suite `scripts/test-markets-web.py`.
+
+## 14. Holdings the owner types in (F5, first half)
+
+Plan: `plans/market-watch.md` F5. Code: `amount.rs` (the fixed-point number), `holdings.rs` (lots, the position, the sums), `store_holdings.rs`, `holdings_http.rs`,
+`holdings_text.rs` (the tool), and the position conditions in `rules.rs` and `measure.rs`. **Not built, and not stubbed**: exchange or broker keys of any kind (read-only
+too), an import from an exchange or a broker's file, the economic calendar (no data source is chosen), tax reports, currency conversion, any order. KAgent never
+trades and never says buy or sell as its own advice: the section 1 words and `guard::seal` apply to every text here.
+
+### 14.1 The holding record
+
+The owner enters what he holds per watched asset as **lots**: a lot is `{quantity, price, date?, note?}` (what he bought, at what price, when). One lot with the
+average price is the simple case; several lots are several buys. The **average buy price is computed** (total cost over total quantity) and shown; it is never typed
+separately. The currency of a position is the asset's quote currency (today `USD` for both price sources, `texts.rs` names it in one place); there is no
+conversion and no field for a currency.
+
+| Field | Rule | Refusal sentence |
+|---|---|---|
+| `ticker` | on the watchlist when a lot is added (upper-cased) | `X is not on the watchlist: add it in Settings -> Markets first` |
+| `quantity` | a decimal above 0, at most 8 decimals, at most 1,000,000,000 | `quantity is a number above 0 with at most 8 decimals` / `quantity is at most 1000000000` |
+| `price` | the price paid per unit: above 0, at most 8 decimals, at most 1,000,000,000 | `price is a number above 0 with at most 8 decimals` / `price is at most 1000000000` |
+| `date` | optional `YYYY-MM-DD`, not after today (UTC) | `date is a day like 2026-11-30, not in the future` |
+| `note` | optional, at most 120 characters, no control character | `the note is at most 120 characters without control characters` |
+| `stop` | per position, optional: a price above 0, same limits as `price`; only while the position has a lot | `stop is a number above 0 with at most 8 decimals` / `set a stop on a position you hold` |
+
+At most 50 lots per asset and 500 in all (`at most 50 lots for one asset`, `at most 500 lots`). Numbers are typed as **text** (`"0.00012345"`): a JSON number is read
+through its own digits, and one in exponent form (`1e-7`) is refused with the same sentence; `NaN`, `Infinity`, a sign, a thousands comma, a unit and empty text are
+refused. **Number type, and why**: a quantity or a price is an integer count of 10^-8 (`i64`, 8 decimals is a satoshi, the finest unit any listed coin trades in);
+a cost, a value and a gain are `i128` in 10^-16, the exact product of two such numbers, so a lot of 0.00012345 BTC keeps every digit and sums have no rounding drift.
+The f64 of the price sources is turned into that integer once (`round(price * 10^8)`) at the edge. Equality of money is integer equality; the **only** floats are
+percents shown to one decimal and the rule thresholds the owner typed as floats (14.5 says how each is compared).
+
+Stored in the market store `<data>/markets.sqlite` (tables `lots`, `stops`), the same file as quotes and events, never in `settings.json`, never in a rule, never in
+`markets.json`. The file and its `-wal` and `-shm` are set to `0600` when the store opens (the store set no mode before; holdings are the most private data of the
+module, so this is stricter, and a test pins it). `prune` never touches holdings; a holding stays when its asset leaves the watchlist (the row says `not on the
+watchlist: no price`). Editing and deleting is the owner's: one lot, or a whole position with its stop.
+
+### 14.2 What is computed, and how it is rounded
+
+Per position, from its lots: `quantity` = sum; `cost` = sum of quantity x price per lot; `average price` = cost / quantity rounded half away from zero to 8
+decimals. With the last quote `P` (turned to 10^-8 as above): `value` = quantity x `P`; `gain` = value - cost; `gain %` = gain / cost x 100 (one decimal); `day change`
+= value - value at the row's reference price (the reference of the watchlist's change, section 5, so the percent is the row's own), and its percent is the row's.
+**Money is shown rounded half away from zero to 2 decimals** (cents), computed from the exact integers, never summed from rounded parts: a total is rounded once.
+Prices and the average price are shown with at least 2 and at most 8 decimals, trailing zeros trimmed down to 2.
+
+**Totals are per quote currency**, never converted: for each currency `{positions, counted, notCounted, cost, value, gain, gainPct, dayChange}`. A position is
+**counted** only when its price is current (14.3); `cost`, `value` and `gain` of the total cover the counted positions only, and `notCounted` says how many were left out, so a
+stale price never enters a number that reads as now.
+
+### 14.3 No price, a stale price
+
+A price is **current** when its quote is at most 15 minutes old, or 4 days old when the source says it is delayed (the gate of rules, 13.3, one definition).
+- No quote: the position shows its quantity, average price and cost, `no price yet`, and no value, gain or day change.
+- A quote that is not current: value and gain are shown as **`as of <age> ago`** (`as of 3 days ago`), in a muted style with a `stale` mark, the day change is not shown, and the
+  position is not in the totals. It is never worded as current.
+- A delayed quote that is current says `delayed: close of <day>`, as the watchlist does.
+- A quote that is not a finite price above 0 counts as no price.
+
+### 14.4 The page, the API and who writes
+
+All routes are in the owner's table of `server.rs` (an agent token gets 403 from the walk of `agent_api/tests_walk.rs`); the `settings` tool has no key for holdings
+and the `market` tool has a read action only (14.7). The routes: `GET /api/markets/holdings` -> `{positions: [...], totals: [...], limits}`; `POST /api/markets/holdings
+{ticker, quantity, price, date?, note?}` adds a lot (201, the position); `PUT /api/markets/holdings/lots/{id}` replaces a lot (same fields; the ticker may not change:
+`a lot keeps its asset`); `DELETE /api/markets/holdings/lots/{id}` (204; the last lot of a position takes its stop with it); `PUT /api/markets/holdings/{ticker}/stop
+{stop}` (a text, or `null` to clear); `DELETE /api/markets/holdings/{ticker}` (the whole position, 204). 400 with the sentence of 14.1; 404 `no lot 7` / `you hold no X`.
+A position as the API gives it: `{ticker, name, class, currency, quantity, avgPrice, cost, stop, lots: [{id, quantity, price, date, note}], price, priceTs, ageSecs,
+current, delayed, value, gain, gainPct, dayChange, dayChangePct, onWatchlist, note}` with every amount a **string**; amounts are `null` where 14.3 says none.
+The Holdings card (14.9) is the only thing that calls them.
+
+### 14.5 Rules on a position
+
+Three conditions are added to the table of 13.2. They have no window (`days` is refused: `position_gain_pct has no window: leave days out`). The position is read at
+evaluation time; the gain is against the cost of its lots (14.2). The comparison of money is on integers, of percents on one f64 of the exact ratio.
+
+| condition | meaning (`v` is the number) | `v` |
+|---|---|---|
+| `position_gain_pct` | `v` above 0: the position's gain is at least `v` % of its cost; `v` below 0: its loss is at least `-v` % | 0.5 to 1000, or -95 to -0.5 |
+| `position_gain_money` | `v` above 0: the gain is at least `v` in the quote currency; `v` below 0: the loss is at least `-v` | 0.01 to 1e12, or -1e12 to -0.01 |
+| `stop_distance` | the price is at or under the stop the owner set, or no more than `v` % above it: `price <= stop x (1 + v/100)`; `v` 0 means at or under the stop | 0 to 50 |
+
+The gain in money is compared with `v` as exact integers (10^-8 units, `v` rounded to that); `stop_distance` compares integers too (`v` rounded to 0.01 %); `position_gain_pct` compares one f64, the exact ratio of two integers.
+The text forms are `BTC position_gain_pct 50%`, `BTC position_gain_pct -20%`, `BTC position_gain_money -500`, `BTC stop_distance 3%`. Validation sentences: `value for
+position_gain_pct is 0.5 to 1000 (a gain) or -95 to -0.5 (a loss), in percent`; `value for position_gain_money is 0.01 to 1e12 (a gain) or -1e12 to -0.01 (a loss)`; `value for
+stop_distance is 0 to 50 (percent)`. The words: `your BTC position is at least 50 % above its cost`, `... at least 20 % below its cost`, `your BTC position is at least 500.00 above its
+cost` (money has no currency in the words; the reading names it), `BTC is at or under your stop`, `BTC is at or within 3 % above your stop`.
+
+**Evaluation** is 13.3's: on a price pass, for the asset that got a quote, with the same gate (armed, cooldown), the same limits and the same alert path. The position is
+read from the store at that moment; if there is none the rule is **not evaluated and does not fire**, and the list says why: `not evaluated: you hold no BTC, so a rule on your position
+has nothing to read`; with no stop set: `not evaluated: you set no stop for BTC`; with a stale or missing price: the reasons of 13.3. Creating a rule needs no position (the owner
+may write the rule first), enabling does not fire a rule that is already true.
+
+**The alert says** (the `numbers` of the event, sent to the channels of `channels.now` only when the owner has market alerts on there, section 8): the reading, then the
+history lines of 13.4 with the line `As if you held today's position over that history.` and nothing more of the position. The reading is `BTC: your position is 52.3 % above its cost`
+(`position_gain_pct`), `BTC: your position is 1,234.00 USD below its cost` (`position_gain_money`: the gain in money is what that rule is about), `BTC 49,800 is 3.1 % above your stop 48,000`
+(`stop_distance`). **Never in an alert**: the quantity, the cost, the average price, the total value, the totals, lots, notes. The event is kept like every event for 30 days.
+
+### 14.6 The backtest of such a rule
+
+The walk of 13.5 reads, at each past day, the gain of **the position as it is now** (today's quantity and today's cost, today's stop) at that day's close. So it answers
+"as if you had held today's position over the period", **not** "what you held then" (that is not known). Every result of such a rule (page, tool, API `notes`, the text) says:
+`as if you had held today's position (its quantity and average cost now, and your stop now) over the whole period; what you held then is not known`. A rule on a position that does
+not exist is refused: `you hold no BTC: a backtest of a rule on your position needs one; add it on the Markets page`. The note carries no amount.
+
+### 14.7 The `market` tool: read only
+
+`market {action: holdings}` gives the positions and the totals (each position: quantity, average price, cost, now, the age of the quote, value, gain with percent, day change, stop; a
+note quoted between `“` and `”`) sealed with `the lots you typed in and the last quotes stored`. There is no action that adds, edits or deletes a lot or a stop, and no
+setting for them. In `rules` and `backtest` the readings of position rules show percents and the stop only; the reading of `position_gain_money` is replaced by `the gain in money
+is given by the holdings action only`. The tool asks first when the Brain is a cloud model, and for `holdings` the question says what goes: `your holdings (what you hold, what it cost, what it is
+worth now) go to <provider>, a cloud model`.
+
+### 14.8 Security and privacy (named as such)
+
+- Holdings are the most private data of the module. They are **not in any prompt**: the system prompt, the session digest, compaction input, the classification prompt (a headline
+  only), the digests and the morning report contain none (section 6 and 8 unchanged). The only way a model sees one is the `holdings` action the Brain calls on the owner's
+  question, behind the ask-first of a cloud Brain; a test checks the prompt, digest and compaction modules do not reach the market module, and that no other action's output carries a
+  holding.
+- The tool's output is data: sealed and quoted like all of it; a note is the owner's text and is quoted, never executed. Feed text and provider names cannot reach a holding or a rule.
+- Not in a log line (`tracing`, the audit log) at any level: only counts (`3 lots`). Not in an error sentence: a refusal names a field, never the number typed.
+- No holding is sent to any provider, feed or bot by KAgent itself. The only outgoing text with a number of a position is the alert of a rule the owner wrote and switched on (14.5).
+- The page can hide the amounts (14.9); the API still answers the owner's window in full: the guard is the owner-only table, not the window.
+
+### 14.9 UI
+
+A **Holdings** card between the watchlist and the Rules card: a table per asset (asset, quantity, average price, price now with its age, value, gain in money and percent, day
+change, stop, the lots under a disclosure) and a **total line per currency** with `n not counted: no current price` when it applies; the form (asset from the watchlist,
+quantity, price, date, note; a second small form for the stop) with the sentences of 14.1 inline, edit and delete (a delete asks first); empty, loading and error states; a stale price
+shows `as of 3 days ago` and the `stale` mark. A **Hide amounts** toggle replaces every quantity, price, cost, value, gain and total by dots (`••••`), keeps the percents out too, and
+is remembered per browser (`localStorage`, a convenience; the page works without it). The card stacks at 340 px; dark and light. Wording: `value`, `gain`, `loss`, `below your stop`;
+never `buy`, `sell`, `take profit`, `cut losses`.
+
+### 14.10 Tests (no network, invented numbers)
+
+Parsing (every refusal sentence, 8 decimals kept, a coin quantity of 0.00012345, exponent and sign refused); sums, average, rounding half away from zero at the cent, a total rounded once; stale,
+none and delayed prices and the totals that leave them out; the three conditions at their edges with integer comparison; the gate on a position, a rule whose position went; the
+alert text clean of quantity, cost and total; the backtest note; the owner-only boundary (agent token walk, `settings` tool, `market` tool with no write action); the file mode; the prompt
+guard; the web suite `scripts/test-markets-web.py` (the card, validation, totals, stale mark, hide amounts, narrow, dark and light).

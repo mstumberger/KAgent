@@ -5,6 +5,7 @@
 
 use chrono::{Datelike, NaiveDate};
 
+use super::holdings::Pos;
 use super::prices::Candle;
 use super::rules::{Condition, Rule};
 use super::texts::price;
@@ -95,8 +96,17 @@ fn returns(series: &[Pt], end: i64, days: i64) -> Vec<f64> {
 }
 
 /// The reading of `rule` at the last point of `series` (oldest first, cleaned). `Err` is why there is none: not enough history, a hole, no movement.
+#[cfg(test)]
 pub fn measure(series: &[Pt], rule: &Rule) -> Result<Reading, String> {
+    measure_with(series, rule, None)
+}
+
+/// The same, with the position a rule on the owner's holdings reads (markets.md 14.5); the other conditions ignore it.
+pub fn measure_with(series: &[Pt], rule: &Rule, pos: Option<&Pos>) -> Result<Reading, String> {
     let cur = series.last().ok_or("there is no stored daily history yet")?;
+    if rule.condition.is_position() {
+        return super::measure_pos::reading(cur, rule, pos.ok_or_else(|| super::measure_pos::none(&rule.ticker))?);
+    }
     let (p, t, v, d) = (cur.close, rule.ticker.as_str(), rule.value, i64::from(rule.days));
     let fmt = |x: f64| price(x);
     match rule.condition {
@@ -152,6 +162,7 @@ pub fn measure(series: &[Pt], rule: &Rule) -> Result<Reading, String> {
             let ratio = last.volume.unwrap_or(0.0) / avg;
             Ok(Reading { fired: ratio >= v, value: ratio, text: format!("{t}: volume of {} was {ratio:.1} times the average of the {d} days before it", day_str(last.day)) })
         }
+        Condition::PositionGainPct | Condition::PositionGainMoney | Condition::StopDistance => unreachable!("rules on a position return above"),
     }
 }
 

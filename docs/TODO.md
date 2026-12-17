@@ -140,7 +140,8 @@ first three are done first.
   Telegram, the desktop and by voice; a Markets view; a block in the morning report.
   No orders are placed, no trading keys are held, and nothing is predicted.
   Built: F1 to F3 (v0.0.3): feeds with dedupe and clusters, the watchlist, prices (Kraken, and Alpha Vantage with a key) and history, classification, the urgency table, `now` alerts, digests, the `market` tool, `/markets` and `/events`, and the Markets tab and settings page (`specs/markets.md`); 
-  Built: F4 (v0.0.3): the owner's rules (nine conditions over daily closes, created off, owner only), dip and exit context from stored history in the alert, the backtest with no look-ahead (`specs/markets.md` section 13), the Rules card and the `rules` and `backtest` tool actions; F5 (holdings, exchange keys, the economic calendar) is not built.
+  Built: F4 (v0.0.3): the owner's rules (nine conditions over daily closes, created off, owner only), dip and exit context from stored history in the alert, the backtest with no look-ahead (`specs/markets.md` section 13), the Rules card and the `rules` and `backtest` tool actions.
+  Built: F5, first half (v0.0.3): holdings the owner types in (lots, the average computed, value, gain and day change, a total per quote currency, stale prices marked and left out of totals, hide amounts), three rules on a position (`position_gain_pct`, `position_gain_money`, `stop_distance`) with the backtest note, the Holdings card and the `holdings` tool action (`specs/markets.md` section 14). Not built: exchange or broker keys of any kind, imports, the economic calendar (no data source chosen), tax reports, currency conversion.
 - [x] Local OCR: text read from images on this machine, on the processor, with
   positions (a small OCR model downloaded from the Local models page; the model, its
   licence and format are checked first, and it must read better than Tesseract in a

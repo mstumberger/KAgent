@@ -25,6 +25,11 @@ pub fn price(p: f64) -> String {
     }
 }
 
+/// The currency of an asset's prices: both price sources quote in US dollars; no conversion exists (markets.md 14.1).
+pub fn currency(_class: super::types::AssetClass) -> &'static str {
+    "USD"
+}
+
 pub fn clock(ts: i64) -> String {
     DateTime::from_timestamp(ts, 0).map(|d| d.format("%H:%M UTC").to_string()).unwrap_or_default()
 }

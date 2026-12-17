@@ -1,7 +1,9 @@
 //! The numbers an alert of an owner's rule carries (markets.md section 13.4): what the rule measured now, and what the stored history says about
 //! the same rule in the past, as plain counts with the sample size always shown. Never a forecast: the lines say what happened, not what comes.
 
-use super::backtest::{self, run, Backtest, Horizon};
+use super::backtest::{self, run_with, Backtest, Horizon};
+#[cfg(test)]
+use super::backtest::run;
 use super::guard::{quote, seal};
 use super::measure::{clean, Reading};
 use super::rules::Rule;
@@ -94,7 +96,11 @@ impl Markets {
         let (closed, _) = clean(&self.store.candles(&rule.ticker, 5000));
         let today = series.last().map(|p| p.day).unwrap_or(0);
         let closed: Vec<_> = closed.into_iter().filter(|p| p.day < today).collect();
-        lines.extend(past_lines(&run(&closed, 0, rule)));
+        let pos = rule.condition.is_position().then(|| self.position(&rule.ticker)).flatten();
+        if pos.is_some() {
+            lines.push("As if you held today's position over that history.".into());
+        }
+        lines.extend(past_lines(&run_with(&closed, 0, rule, pos.as_ref())));
         lines
     }
 
@@ -110,6 +116,7 @@ impl Markets {
                 let st = self.rule_state(&r.id);
                 let fired = if st.last_fired > 0 { format!("last fired {}", super::texts::clock(st.last_fired)) } else { "never fired".into() };
                 let now = match self.read_rule(r) {
+                    Ok(_) if r.condition == super::rules::Condition::PositionGainMoney => "now: the gain in money is given by the holdings action only".to_string(),
                     Ok(x) => format!("now: {}", x.text),
                     Err(why) => format!("not evaluated: {why}"),
                 };
@@ -125,8 +132,12 @@ impl Markets {
         if raw.is_empty() {
             return Err(format!("there is no stored daily history for {} yet; it is read from the price source after market watch is switched on", rule.ticker));
         }
+        let pos = rule.condition.is_position().then(|| self.position(&rule.ticker));
+        if matches!(pos, Some(None)) {
+            return Err(format!("you hold no {}: a backtest of a rule on your position needs one; add it on the Markets page", rule.ticker));
+        }
         let (series, skipped) = clean(&raw);
-        Ok(run(&series, skipped, rule))
+        Ok(run_with(&series, skipped, rule, pos.flatten().as_ref()))
     }
 }
 
