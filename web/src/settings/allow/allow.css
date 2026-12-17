@@ -1,0 +1,142 @@
+/* Settings -> Tools -> Allowed commands. Shared controls keep their rules in controls.css. */
+.al-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.al-entry {
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.3));
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.al-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.al-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.al-words {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.al-refused {
+  overflow-wrap: anywhere;
+}
+
+.al-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+  min-width: 0;
+}
+
+.al-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.al-field input {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+}
+
+.al-args {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.al-arg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.al-arg input:not([type="number"]) {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.al-arg input[type="number"],
+.al-range input {
+  width: 6em;
+}
+
+.al-n {
+  min-width: 2.5em;
+}
+
+.al-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.al-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.al-error {
+  color: var(--bad, #e5484d);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.al-try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.al-try input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.al-try [role="status"] {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.al-match {
+  color: var(--ok, #30a46c);
+}
+
+.al-not-carried {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.al-not-carried ul {
+  margin: 0;
+  padding-left: 18px;
+}

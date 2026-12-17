@@ -45,7 +45,7 @@ fn codex_auth() -> PathBuf {
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
-        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json")].map(|p| lexical(&p)).to_vec(),
+        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json")].map(|p| lexical(&p)).to_vec(),
         folders: [config.join("agents"), config.join("workflows"), config.join("coders")].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),

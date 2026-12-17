@@ -390,7 +390,9 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   in the chat, Stop only while downloading, the confirmation rule of the owner's decision 1 (section 8).
 - [x] U2 The root shell wired: the `shell` tool's `sudo` option through `shell_root` when the owner's gate file exists; refused before any
   card when off; Settings -> General -> Root (section 7).
-- [ ] U3 The allow list of commands (owner-only, also from voice). Not started.
+- [x] U3 The allow list of commands (`specs/allow-list.md`): owner-only entries of one program and anchored argument patterns, matched
+  on the parsed command and run without a shell; also from voice; the old shell Always rules carried over once or listed as not carried.
+  Built on `v0.0.3`. Not verified: with the owner's real settings, by voice on a real session, on another distribution's `/usr/bin`.
 - [x] U4 After an upgrade the health check sees the new state (it reads pending updates fresh; the result says what still waits).
   Built: U1, U2, U4 on `v0.0.3`. Not verified on a real system: every argv, a real update and upgrade, the root shell through real
   sudo; the owner reinstalls the helper first (`IMPLEMENTATION.md` section G).

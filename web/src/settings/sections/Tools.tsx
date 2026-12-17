@@ -1,5 +1,5 @@
-// Tools and permissions: the permission mode, the always-allow rules and the tool
-// groups of a chat and of the MCP server. The per-tool overrides sit in the contracts;
+// Tools and permissions: the permission mode, the allowed commands of the shell tool (allow-list.md), the
+// always-allow rules of the other tools and the tool groups of a chat and of the MCP server. The per-tool overrides sit in the contracts;
 // the limits of a turn (S40) are the last card.
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ToolView } from "../../api";
@@ -9,6 +9,7 @@ import { Field, GroupCard, Row, SectionPage } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import ToolContracts from "./ToolContracts";
+import { AllowListCard } from "../allow/AllowListCard";
 import { groupAbout, groupLabel } from "../groups";
 
 const MODES = ["read-only", "ask", "trusted", "full"];
@@ -19,7 +20,7 @@ const number = (v: string): Numberish => (v.trim() === "" ? null : Number(v));
 
 export default function Tools({ title, description }: SectionProps) {
   const settings = useStore().state?.settings;
-  const { save } = useSettingPatch();
+  const { save, report } = useSettingPatch();
   const [tools, setTools] = useState<ToolView[]>([]);
   const [round, setRound] = useState(0);
   const [limits, setLimits, limitsDirty] = useDraft<{ maxIterations: Numberish; approvalTimeoutSec: Numberish }>({
@@ -43,6 +44,8 @@ export default function Tools({ title, description }: SectionProps) {
 
   const mode = settings?.permissionMode ?? "ask";
   const rules = settings?.rules ?? [];
+  // A rule of the shell tool allows nothing since the allow list (allow-list.md section 7): only the other tools' are shown.
+  const kept = rules.map((r, i) => ({ r, i })).filter(({ r }) => r.tool !== "shell");
   const overrides = settings?.toolOverrides ?? {};
   const chat = settings?.toolGroups ?? [];
   const mcp = settings?.mcpToolGroups ?? [];
@@ -93,10 +96,15 @@ export default function Tools({ title, description }: SectionProps) {
         </p>
       </GroupCard>
 
-      <GroupCard title="Always-allow rules" description="Made when you answer a card with &quot;always allow&quot;. Each lets one tool run one kind of call without a card.">
-        {rules.length === 0 && <div className="hint">none yet</div>}
+      <AllowListCard report={report} />
+
+      <GroupCard
+        title="Always-allow rules"
+        description="Made when you answer a card of a tool other than the shell with &quot;always allow&quot;. Each lets one tool run one kind of call without a card. A shell command's Always adds an allowed command above."
+      >
+        {kept.length === 0 && <div className="hint">none yet</div>}
         <div className="ui-rules">
-          {rules.map((r, i) => (
+          {kept.map(({ r, i }) => (
             <div key={`${r.tool}:${r.prefix}`} className="ui-rule">
               <span>
                 {r.tool}: <code>{r.prefix}...</code>

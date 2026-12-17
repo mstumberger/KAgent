@@ -345,6 +345,12 @@ The lookup is a read; when it finds nothing the words of the model stand and the
   answers it. Pipeline voice reads it with KAgent's own text to speech from the card.
 - Only "confirm", "approve" and the Slovenian words of `approve.rs` STRONG answer a root card; "yes, <action>" does not.
 
+### Amendment 2026-12-05: the allow list of commands (`allow-list.md` section 9)
+
+A shell call that matches one of the owner's allowed commands is not asked out loud and raises no card, in
+every voice engine, whatever the permission mode allows (the owner's decision: every entry applies from voice).
+A destructive or root command is never matched, and a call that matches nothing is asked as before.
+
 ## 13. A call after a noise fragment (agent-loop.md A.2, 2026-11-28)
 
 Why: the live transcript turns background noise into short sentences in other languages

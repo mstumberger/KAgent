@@ -1613,3 +1613,30 @@ without pause; the reinstall commands start with the `git status` check.
 
 The owner's: 4. In a live voice session in `full`, ask for a root shell command: the card appears, KAgent says it is on the
 screen, and "confirm" does not run it; a click does. 5. Ask for an upgrade by voice: the card is on the screen before the question.
+
+## U3 The allow list of commands (allow-list.md)
+
+Automatic: `kagent-core` `allowlist/tests.rs` (every class of section 4 refused when added: root and setuid, shells, interpreters,
+starters, build tools, the options that run code, destructive, KAgent's own files, credentials and API, text that is not plain; a
+program that someone else could replace; the limits of the patterns; the narrowest entry of a command; an entry checked again on
+load), `allowlist/tests_match.rs` (operators, substitutions, redirects, globs, braces, `~`, comments, escapes, new lines, hidden
+characters, assignments and prefixes never match; every class refused again at match time; the program as stored; `..`, `.`,
+`//`, a link out of the folder and a dangling link in path patterns; integers, names and the trailing list),
+`permission/tests_listed.rs` (read-only mode, destructive, privileged, root, always-ask, an `ask` override, plan mode, Telegram and
+an outside agent), `tests/allow_list.rs` (a listed command runs without a card and the audit names the entry; read-only mode; a task,
+a Telegram session and an outside agent ask; the card's Always makes the exact command on a click only, never by voice),
+`tests/allow_list_path.rs` (a program planted first in `$PATH` is not what an entry runs); `kagentd` `allow_list/tests.rs` (add, edit,
+remove, the engine follows; uses counted; an entry written by hand is refused on load; the routes refuse an agent token; the file
+is protected), `allow_list/tests_migrate.rs` (a two-word rule becomes exactly those words, the unsafe ones are listed with the
+reason, other tools' rules stay, the backup, once), `settings_tool/tests_rules.rs` (the `settings` tool cannot reach the list or
+the rules), the voice gate in `tests/allow_list.rs`; `scripts/test-allowlist-web.py` (the editor, dark and light, 1200x820 and
+360x640).
+
+The owner's:
+1. After the first start with U3: Settings -> Tools -> Allowed commands lists the shell rules that were carried over, and "Not
+   carried over" the others with the reason; `~/.config/kagent/allow-list-rules-backup.json` holds the old rules.
+2. Add `hostname` with the argument exactly `-s`. In mode `ask`, ask the chat to run `hostname -s`: it runs without a card, and
+   the entry says "Used once". Ask for `hostname -s; id`: a card.
+3. The same by voice in mode `ask`: no question is asked for `hostname -s`.
+4. Try to add `sudo`, `bash` and `rm`: each is refused with its reason.
+
