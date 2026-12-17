@@ -1,0 +1,1 @@
+Each task runs in its own scope and stops when the owner says so. Invoice No. 2026-0417 totals 1,284.50 EUR including 22% VAT. The meeting moved to room B-204 and starts at 9:45 instead of 9:30.

@@ -1,0 +1,15 @@
+$ ls -la ~/projects
+total 48
+drwxr-xr-x  6 user user 4096 Nov 27 09:14 .
+drwxr-xr-x 31 user user 4096 Nov 28 18:02 ..
+-rw-r--r--  1 user user  612 Nov 20 11:31 Cargo.toml
+-rw-r--r--  1 user user 1843 Nov 26 16:45 README.md
+drwxr-xr-x  3 user user 4096 Nov 22 08:12 src
+$ git status --short
+ M src/main.rs
+?? notes.txt
+$ cargo test
+   Compiling demo v0.3.1 (/home/user/projects/demo)
+    Finished test [unoptimized] target(s) in 4.82s
+running 12 tests
+test parser::tests::reads_header ... ok

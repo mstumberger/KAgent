@@ -1,0 +1,1 @@
+Nastavitve shranite s klikom na gumb Shrani, spremembe pa prekličete z gumbom Prekliči. Računalnik je ustavil prenos, ker v mapi ni več prostora.

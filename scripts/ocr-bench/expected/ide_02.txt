@@ -1,0 +1,9 @@
+1 def fibonacci(n: int) -> list[int]:
+2     """Return the first n Fibonacci numbers."""
+3     result = [0, 1]
+4     while len(result) < n:
+5         result.append(result[-1] + result[-2])
+6     return result[:n]
+7
+8 if __name__ == "__main__":
+9     print(fibonacci(10))

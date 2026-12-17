@@ -1,0 +1,5 @@
+Host Status Uptime Load
+alpha up 41d 0.12
+bravo up 9d 0.87
+charlie down 0d 0.00
+delta up 103d 0.45

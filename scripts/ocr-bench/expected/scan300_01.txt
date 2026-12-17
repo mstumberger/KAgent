@@ -1,0 +1,1 @@
+Warning: the certificate expires in 14 days, renew it before 2027-01-15. The quick brown fox jumps over the lazy dog 0123456789 times. Network traffic stayed below two megabits per second all afternoon.
