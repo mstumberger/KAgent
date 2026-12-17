@@ -130,6 +130,7 @@ async fn the_master_switch_hides_every_tool() {
         events,
         master: Arc::new(move || flag.load(std::sync::atomic::Ordering::SeqCst)),
         redact: None,
+        admit: Arc::new(super::connect::Open),
         limits: super::tests::fast(),
     });
     mcp.add(server("fake", "normal", &[]), Default::default()).await.unwrap();

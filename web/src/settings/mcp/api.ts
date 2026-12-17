@@ -24,6 +24,12 @@ export interface McpTool {
 
 export interface McpServer {
   name: string;
+  /** `http`: a server at an address. Older answers have no type: a program. */
+  type?: "stdio" | "http";
+  url?: string;
+  /** The header NAMES only: a value is never sent back. */
+  headers?: string[];
+  local?: boolean;
   command: string;
   args: string[];
   /** The names only: the values are never sent back. */
@@ -51,11 +57,63 @@ export interface NewServer {
   cwd: string;
 }
 
+/** A server at an address (mcp-client.md section 8). */
+export interface NewRemote {
+  name: string;
+  type: "http";
+  url: string;
+  headers: Record<string, string>;
+  local: boolean;
+}
+
+export interface TestResult {
+  ok: boolean;
+  error: string | null;
+  transport?: string;
+  serverName?: string;
+  serverVersion?: string;
+  tools?: number;
+}
+
+export interface PastedServer {
+  original: string;
+  name: string;
+  suggestedName: string | null;
+  type: "stdio" | "http";
+  url: string;
+  command: string;
+  args: string[];
+  local: boolean;
+  headers: string[];
+  env: string[];
+  placeholders: string[];
+  ignored: string[];
+  problems: string[];
+}
+
+export interface PastePreview {
+  ok: boolean;
+  servers: PastedServer[];
+}
+
+export interface BulkChange {
+  name: string;
+  action: "enable" | "disable";
+  description: string;
+  readOnlyHint: boolean | null;
+}
+
+export type BulkWhich = "all" | "read-only-hinted";
+
 const server = (name: string) => `/api/mcp/servers/${encodeURIComponent(name)}`;
 
 export const mcpApi = {
   view: () => api.get<McpView>("/api/mcp"),
-  add: (body: NewServer) => api.post<McpView>("/api/mcp/servers", body),
+  add: (body: NewServer | NewRemote) => api.post<McpView>("/api/mcp/servers", body),
+  test: (body: NewRemote | { name: string }) => api.post<TestResult>("/api/mcp/test", body),
+  paste: (text: string, rename: Record<string, string>) => api.post<PastePreview>("/api/mcp/paste", { text, rename }),
+  pasteConfirm: (text: string, rename: Record<string, string>) => api.post<{ added: string[]; view: McpView }>("/api/mcp/paste", { text, confirm: true, rename }),
+  bulk: (name: string, enable: BulkWhich, dryRun: boolean) => api.post<{ changed: BulkChange[]; view: McpView }>(`${server(name)}/tools`, { enable, dryRun }),
   setEnabled: (name: string, enabled: boolean) => api.put<McpView>(server(name), { enabled }),
   remove: (name: string) => api.del<void>(server(name)),
   restart: (name: string) => api.post<{ ok: boolean; error: string | null; view: McpView }>(`${server(name)}/restart`),
@@ -87,3 +145,44 @@ export function problemOf(name: string, command: string, envText: string): strin
   return parseEnv(envText).problem;
 }
 
+
+const NAME_RULE = /^[a-z][a-z0-9-]{0,19}$/;
+
+/** An address of this machine or a local network (the daemon decides for real; this only ticks the box and says so). */
+export function isLocalAddress(raw: string): boolean {
+  let host = "";
+  try {
+    host = new URL(raw.trim()).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  host = host.replace(/^\[|\]$/g, "");
+  if (host === "localhost" || /\.(localhost|local|internal)$/.test(host)) return true;
+  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return host === "::1" || host === "::" || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+}
+
+/** What the form of an address checks before it asks; the daemon checks again. */
+export function remoteProblem(name: string, url: string, rows: { name: string; value: string }[]): string {
+  if (!NAME_RULE.test(name)) return "The name is 1 to 20 characters: a lower case letter, then lower case letters, digits and hyphens.";
+  if (!/^https?:\/\//i.test(url.trim())) return "The address starts with https:// (http:// only for this computer).";
+  const used = rows.filter((r) => r.name.trim() || r.value);
+  for (const r of used) {
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(r.name.trim())) return `"${r.name.trim().slice(0, 30)}" is not a header name.`;
+    if (!r.value) return `Give the value of ${r.name.trim()}.`;
+  }
+  return "";
+}
+
+/** The entry in the usual shape, with `<token>` in place of every secret (nothing secret is in the view). */
+export function asJson(s: McpServer): string {
+  const entry =
+    s.type === "http"
+      ? { type: "http", url: s.url ?? "", headers: Object.fromEntries((s.headers ?? []).map((h) => [h, "<token>"])) }
+      : { command: s.command, args: s.args, env: Object.fromEntries(s.env.map((n) => [n, "<token>"])) };
+  return JSON.stringify({ mcpServers: { [s.name]: entry } }, null, 2);
+}

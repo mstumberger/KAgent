@@ -1,15 +1,32 @@
 //! KAgent as an MCP client (mcp-client.md): the servers the owner added (local commands over stdio), the child process of each, the
 //! protocol, the limits, and the state the page shows. The tools they offer to the model are in `tools.rs`.
 
+pub mod address;
 pub mod config;
+pub mod connect;
 pub mod http;
+pub mod http_remote;
+pub mod http_wire;
+pub mod ops;
+pub mod paste;
 pub mod process;
 pub mod proto;
+pub mod remote;
 mod run;
 pub mod session;
+pub mod sse_pump;
 pub mod tools;
 pub mod untrusted;
 mod view;
+pub mod wire;
+#[cfg(test)]
+mod http_fake;
+#[cfg(test)]
+mod http_guard_tests;
+#[cfg(test)]
+mod http_safety_tests;
+#[cfg(test)]
+mod http_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -72,6 +89,8 @@ pub struct Deps {
     /// `settings.mcp.enabled`.
     pub master: Arc<dyn Fn() -> bool + Send + Sync>,
     pub redact: Option<Arc<dyn Fn(&str) -> String + Send + Sync>>,
+    /// The rules about where a server at an address may be reached (`connect::Open` has none).
+    pub admit: Arc<dyn http_wire::Admit>,
     pub limits: Limits,
 }
 
@@ -136,6 +155,8 @@ pub struct Mcp {
     pub(crate) cfg: Mutex<McpConfig>,
     pub(crate) load_error: Mutex<Option<String>>,
     pub(crate) servers: Mutex<HashMap<String, Arc<Server>>>,
+    /// Every value of the secret file (and the token part of a header value): removed from every text that leaves this module.
+    secret_values: Mutex<Vec<String>>,
 }
 
 /// The hash the owner's acceptance of a tool is made against.
@@ -155,7 +176,8 @@ impl Mcp {
             Ok(cfg) => (cfg, None),
             Err(e) => (McpConfig::default(), Some(e)),
         };
-        let mcp = Arc::new(Self { deps, cfg: Mutex::new(cfg), load_error: Mutex::new(error), servers: Mutex::new(HashMap::new()) });
+        let mcp = Arc::new(Self { deps, cfg: Mutex::new(cfg), load_error: Mutex::new(error), servers: Mutex::new(HashMap::new()), secret_values: Mutex::new(Vec::new()) });
+        mcp.refresh_secrets();
         let names: Vec<String> = mcp.cfg.lock().unwrap().servers.iter().map(|s| s.name.clone()).collect();
         for name in names {
             mcp.make_server(&name);
@@ -213,11 +235,36 @@ impl Mcp {
         self.server(name).map(|s| s.rt.lock().unwrap().tools.clone()).unwrap_or_default()
     }
 
+    /// Read the values of the secret file again (after an add or a remove).
+    pub(crate) fn refresh_secrets(&self) {
+        let mut found: Vec<String> = Vec::new();
+        for server in config::load_secrets(&self.deps.secret_path).into_values() {
+            for value in server.env.into_values().chain(server.headers.into_values()) {
+                // `Bearer <token>`: the token alone is redacted too.
+                if let Some((_, rest)) = value.split_once(' ') {
+                    found.push(rest.trim().to_string());
+                }
+                found.push(value);
+            }
+        }
+        found.retain(|v| v.len() >= 4);
+        found.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        found.dedup();
+        *self.secret_values.lock().unwrap() = found;
+    }
+
+    /// The daemon's redactor, then every secret value of every server.
     pub fn redact(&self, text: &str) -> String {
-        match &self.deps.redact {
+        let mut out = match &self.deps.redact {
             Some(f) => f(text),
             None => text.to_string(),
+        };
+        for value in self.secret_values.lock().unwrap().iter() {
+            if out.contains(value.as_str()) {
+                out = out.replace(value.as_str(), "<redacted: MCP secret>");
+            }
         }
+        out
     }
 
     pub fn log_tail(&self, name: &str, n: usize) -> Vec<String> {

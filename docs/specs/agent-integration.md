@@ -29,7 +29,7 @@ change the permission mode, answer its own approval cards. Now an outside agent 
   in the token guard's credential list (`token-guard.md`): `read_file` refuses it, `list_dir` shows its name only.
 - The door (`agent_api/door.rs`): the bearer value is hashed and compared with every record in constant time; an expired or unknown
   token is 401 `unauthorized`. The owner's token is NOT accepted on `/api/agent/*` either (the two doors are separate). Every other
-  route of the daemon compares the bearer value with the owner's token, so an agent token is refused there (401); the route-table walk
+  route of the daemon compares the bearer value with the owner's token, so an agent token is refused there (403 `forbidden` for a value of the shape `at_...`, 401 for any other wrong or missing one); the route-table walk
   test (`agent_api/tests_walk.rs`) proves it for every route, every method.
 - The daemon never hands out the owner's token to an agent route: `AgentApi` is built without it, and every answer passes the
   daemon's redactor (`ToolServices.redact`) again.
@@ -139,6 +139,16 @@ Exit codes (stable; an agent branches on them): 0 ok, 1 an error of the call its
 daemon, or the token is not accepted: unknown, revoked, expired), 4 denied by the owner, 5 refused (not permitted for agents, not
 allowed, rate limited), 6 timed out waiting for approval (the proposal is still pending, its id is in the output), 7 needs approval (a
 `call` of a tool that is not read-only: propose it; or `apply --wait 0` that is pending).
+
+### 7.1 `kagent mcp` (the owner's, not an agent's)
+
+`kagent mcp list|get|add|add-json|remove|enable|disable|test|tools` manage the MCP servers KAgent uses (`mcp-client.md` section 8.5). They
+are the one part of the command that uses the OWNER's token (`<config>/token`, mode 600, or `KAGENT_OWNER_TOKEN_FILE`), because adding a
+server decides what runs and what the agent may call: with only an agent token (`KAGENT_AGENT_TOKEN`, or a token `at_...` where the
+owner's belongs) they refuse before any request, exit 1, and the daemon answers an agent token on the routes with 403 anyway. Exit codes:
+0 done, 1 refused or failed, 2 usage (the codes 3 to 7 above belong to the agent commands). An outside agent that runs as the owner can
+read that file as it can read any file of the owner's account; the protection is that the daemon's own tools and every model-facing
+path cannot, which is the token guard.
 
 ## 8. MCP (`kagentd mcp`)
 

@@ -61,7 +61,7 @@ async fn an_agent_token_is_refused_by_every_route_of_the_owners_api() {
         let path = path.replace(['{', '}'], "");
         for method in [Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::PATCH] {
             let res = r.client.request(method.clone(), format!("{base}{path}")).header("authorization", format!("Bearer {token}")).send().await.unwrap();
-            assert_eq!(res.status().as_u16(), 401, "{method} {path}");
+            assert_eq!(res.status().as_u16(), 403, "{method} {path}: an agent token is refused as one (403)");
             let text = res.text().await.unwrap();
             assert!(!text.contains(OWNER_TOKEN) && !text.contains("reached"), "{path}: {text}");
             checked += 1;

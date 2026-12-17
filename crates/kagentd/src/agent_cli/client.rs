@@ -61,4 +61,20 @@ impl Client {
     pub async fn post(&self, path: &str, body: &Value) -> Reply {
         self.send(self.http.post(format!("{}{path}", self.base)).json(body)).await
     }
+
+    pub async fn put(&self, path: &str, body: &Value) -> Reply {
+        self.send(self.http.put(format!("{}{path}", self.base)).json(body)).await
+    }
+
+    /// A `204` has no body: it is an answer of `ok`.
+    pub async fn delete(&self, path: &str) -> Reply {
+        match self.http.delete(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await {
+            Ok(res) if res.status().as_u16() == 204 => Reply { status: 204, body: json!({"ok": true}) },
+            Ok(res) => {
+                let status = res.status().as_u16();
+                Reply { status, body: res.json::<Value>().await.unwrap_or_else(|_| json!({"ok": false, "error": {"code": "bad_answer", "message": "the daemon's answer is not JSON"}})) }
+            }
+            Err(e) => Reply::unreachable(format!("KAgent does not answer on {}: {}. Is the daemon running?", self.base, if e.is_connect() { "connection refused".to_string() } else { e.to_string() })),
+        }
+    }
 }

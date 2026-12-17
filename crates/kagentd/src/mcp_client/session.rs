@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{oneshot, watch, Mutex as AsyncMutex, Notify};
+use tokio::io::{AsyncBufRead, AsyncWrite};
+use tokio::sync::{oneshot, watch, Notify};
 
 use super::proto::{self, CallOutput, LineError, RemoteTool};
+use super::wire::{SendError, StdioWire, Wire};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallError {
@@ -35,7 +36,7 @@ enum Reply {
 }
 
 pub struct Client {
-    writer: AsyncMutex<Box<dyn AsyncWrite + Send + Unpin>>,
+    wire: Box<dyn Wire>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
     next: AtomicU64,
     fault: watch::Sender<Option<String>>,
@@ -46,10 +47,15 @@ pub struct Client {
 impl Client {
     /// Start the reading task over `reader`; requests go to `writer`. `max_line` bounds one message.
     pub fn start(reader: impl AsyncBufRead + Send + Unpin + 'static, writer: impl AsyncWrite + Send + Unpin + 'static, max_line: usize) -> Arc<Self> {
-        let client = Arc::new(Self { writer: AsyncMutex::new(Box::new(writer)), pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1), fault: watch::channel(None).0, list_changed: Notify::new() });
+        let client = Self::with_wire(Box::new(StdioWire::new(writer)));
         let reading = client.clone();
         tokio::spawn(async move { reading.read_loop(reader, max_line).await });
         client
+    }
+
+    /// A client over any wire; whoever owns the wire feeds the answers to `handle_value`.
+    pub fn with_wire(wire: Box<dyn Wire>) -> Arc<Self> {
+        Arc::new(Self { wire, pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1), fault: watch::channel(None).0, list_changed: Notify::new() })
     }
 
     /// The reason the server was cut off, once it was.
@@ -107,8 +113,13 @@ impl Client {
         }
     }
 
-    async fn handle(&self, line: &[u8]) -> Result<(), String> {
+    async fn handle(self: &Arc<Self>, line: &[u8]) -> Result<(), String> {
         let v: Value = serde_json::from_slice(line).map_err(|_| "a line on its output is not JSON".to_string())?;
+        self.handle_value(v).await
+    }
+
+    /// One message of the server: an answer to a request, a request of its own, or a notification.
+    pub async fn handle_value(self: &Arc<Self>, v: Value) -> Result<(), String> {
         let Some(obj) = v.as_object() else { return Err("a line on its output is not a JSON-RPC message".into()) };
         let id = obj.get("id").filter(|i| !i.is_null());
         match (obj.get("method").and_then(Value::as_str), id) {
@@ -131,7 +142,12 @@ impl Client {
                 } else {
                     json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "method not found"}})
                 };
-                self.send(&reply).await.map_err(|e| format!("it could not be written to: {e}"))
+                match self.send(&reply).await {
+                    Ok(()) => Ok(()),
+                    Err(SendError::Fault(e)) => Err(e),
+                    // A refused reply to a request of the server is not a reason to drop the connection.
+                    Err(SendError::Failed(_)) => Ok(()),
+                }
             }
             (Some("notifications/tools/list_changed"), None) => {
                 self.list_changed.notify_one();
@@ -142,40 +158,66 @@ impl Client {
         }
     }
 
-    async fn send(&self, message: &Value) -> std::io::Result<()> {
-        let mut line = serde_json::to_vec(message).unwrap_or_default();
-        line.push(b'\n');
-        let mut w = self.writer.lock().await;
-        w.write_all(&line).await?;
-        w.flush().await
+    async fn send(self: &Arc<Self>, message: &Value) -> Result<(), SendError> {
+        self.wire.send(self, message).await
     }
 
-    pub async fn notify(&self, method: &str, params: Value) {
+    pub fn transport(&self) -> &'static str {
+        self.wire.transport()
+    }
+
+    /// The end of the connection: an HTTP session is deleted (the faults of it do not matter).
+    pub async fn close(&self) {
+        self.wire.close().await;
+    }
+
+    /// A request that waits for an answer the server will not send (its stream ended): it gets this sentence.
+    pub fn answer_missing(&self, id: u64, why: &str) {
+        if let Some(tx) = self.pending.lock().unwrap().remove(&id) {
+            let _ = tx.send(Reply::Rpc(why.to_string()));
+        }
+    }
+
+    pub async fn notify(self: &Arc<Self>, method: &str, params: Value) {
         let _ = self.send(&proto::notification(method, params)).await;
     }
 
-    /// One request. A server that does not answer in `timeout` is cut off.
-    pub async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, CallError> {
+    /// One request. A server that does not answer in `timeout` is cut off. Every wait is raced against the connection's fault, so
+    /// the owner's Stop and the kill switch (which fail the connection) end a waiting call at once.
+    pub async fn request(self: &Arc<Self>, method: &str, params: Value, timeout: Duration) -> Result<Value, CallError> {
         if let Some(reason) = self.faulted() {
             return Err(CallError::Fault(reason));
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
-        if let Err(e) = self.send(&proto::request(id, method, params)).await {
-            self.pending.lock().unwrap().remove(&id);
-            let reason = format!("it could not be written to: {e}");
-            self.fail(reason.clone());
-            return Err(CallError::Fault(self.faulted().unwrap_or(reason)));
-        }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(Reply::Ok(v))) => Ok(v),
-            Ok(Ok(Reply::Rpc(m))) => Err(CallError::Rpc(m)),
-            Ok(Ok(Reply::Fault(m))) => Err(CallError::Fault(m)),
-            Ok(Err(_)) => Err(CallError::Fault(self.faulted().unwrap_or_else(|| "the connection was dropped".into()))),
+        let message = proto::request(id, method, params);
+        let exchange = async {
+            self.send(&message).await?;
+            Ok::<_, SendError>(rx.await)
+        };
+        let raced = tokio::select! {
+            biased;
+            reason = self.wait_fault() => return self.gone(id, reason),
+            done = tokio::time::timeout(timeout, exchange) => done,
+        };
+        match raced {
+            Ok(Ok(Ok(Reply::Ok(v)))) => Ok(v),
+            Ok(Ok(Ok(Reply::Rpc(m)))) => Err(CallError::Rpc(m)),
+            Ok(Ok(Ok(Reply::Fault(m)))) => Err(CallError::Fault(m)),
+            Ok(Ok(Err(_))) => Err(CallError::Fault(self.faulted().unwrap_or_else(|| "the connection was dropped".into()))),
+            Ok(Err(SendError::Failed(m))) => {
+                self.pending.lock().unwrap().remove(&id);
+                Err(CallError::Rpc(m))
+            }
+            Ok(Err(SendError::Fault(reason))) => {
+                self.pending.lock().unwrap().remove(&id);
+                self.fail(reason.clone());
+                Err(CallError::Fault(self.faulted().unwrap_or(reason)))
+            }
             Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
-                self.notify("notifications/cancelled", json!({"requestId": id, "reason": "timeout"})).await;
+                let _ = tokio::time::timeout(Duration::from_secs(2), self.notify("notifications/cancelled", json!({"requestId": id, "reason": "timeout"}))).await;
                 let reason = format!("no answer to {method} in {}", proto::human(timeout));
                 self.fail(reason.clone());
                 Err(CallError::Fault(self.faulted().unwrap_or(reason)))
@@ -183,14 +225,24 @@ impl Client {
         }
     }
 
-    pub async fn initialize(&self, timeout: Duration) -> Result<(), CallError> {
-        self.request("initialize", proto::initialize_params(), timeout).await?;
+    fn gone(&self, id: u64, reason: String) -> Result<Value, CallError> {
+        self.pending.lock().unwrap().remove(&id);
+        Err(CallError::Fault(reason))
+    }
+
+    /// `initialize`: the answer is checked by the wire (an HTTP server's protocol version) and handed back (its name and version).
+    pub async fn initialize(self: &Arc<Self>, timeout: Duration) -> Result<Value, CallError> {
+        let result = self.request("initialize", proto::initialize_params(self.wire.offer()), timeout).await?;
+        if let Err(why) = self.wire.negotiated(&result) {
+            self.fail(why.clone());
+            return Err(CallError::Fault(why));
+        }
         self.notify("notifications/initialized", json!({})).await;
-        Ok(())
+        Ok(result)
     }
 
     /// Every page of `tools/list`, within the limits of `proto`.
-    pub async fn list_tools(&self, timeout: Duration) -> Result<Vec<RemoteTool>, CallError> {
+    pub async fn list_tools(self: &Arc<Self>, timeout: Duration) -> Result<Vec<RemoteTool>, CallError> {
         let mut all: Vec<RemoteTool> = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..proto::MAX_PAGES {
@@ -210,7 +262,7 @@ impl Client {
         Ok(all)
     }
 
-    pub async fn call_tool(&self, name: &str, arguments: Value, timeout: Duration) -> Result<CallOutput, CallError> {
+    pub async fn call_tool(self: &Arc<Self>, name: &str, arguments: Value, timeout: Duration) -> Result<CallOutput, CallError> {
         let result = self.request("tools/call", json!({"name": name, "arguments": arguments}), timeout).await?;
         Ok(proto::parse_call(&result))
     }
