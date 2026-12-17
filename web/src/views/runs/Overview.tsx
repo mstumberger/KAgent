@@ -9,8 +9,9 @@ import { ChecksCard } from "./Checks";
 import { UsageLine } from "./Usage";
 import { RunBudget } from "./Budget";
 import { JoinedBranch } from "./Team";
+import { PinsCard } from "./Pins";
 
-export default function Overview({ run, onError, onChanged }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void }) {
+export default function Overview({ run, onError, onChanged, onOpen }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void; onOpen?: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   const active = activeStep(run);
   const act = (f: () => Promise<Run>) => {
@@ -68,6 +69,7 @@ export default function Overview({ run, onError, onChanged }: { run: Run; onErro
       <RunBudget run={run} />
       <Stack run={run} onError={onError} onChanged={onChanged} />
       <JoinedBranch run={run} />
+      <PinsCard run={run} onError={onError} onOpen={onOpen} />
       {run.report && (
         <>
           <h3>Report</h3>

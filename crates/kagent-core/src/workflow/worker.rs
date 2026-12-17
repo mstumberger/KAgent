@@ -65,7 +65,7 @@ impl Engine {
                 return Err(Stop::Budget(hold));
             }
         }
-        let mut profile = if coder { None } else { Some((self.profiles)(&worker.profile).ok_or_else(|| Stop::Failed(format!("no profile '{}'", worker.profile)))?) };
+        let mut profile = if coder { None } else { Some(self.profile_for_run(&run, &worker.profile).ok_or_else(|| Stop::Failed(format!("the profile '{}' no longer exists: a worker never runs with a recorded copy of one that is gone", worker.profile)))?) };
         // A planner and a reviewer cannot change anything, whatever their profile says (workflows.md section 3.1).
         if matches!(role, Role::Planner | Role::Reviewer) {
             if let Some(p) = profile.as_mut() {
@@ -104,7 +104,7 @@ impl Engine {
         };
         let session = match (resumed, profile) {
             (Some(s), _) => s,
-            (None, None) => self.start_coder_worker(role, worker, &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
+            (None, None) => self.start_coder_worker(role, worker, run.pins.as_ref(), &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
             (None, Some(profile)) => {
                 let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest: run.compare.is_some() && role == Role::Reviewer, strong: None };
                 match self.agent.start_child_in(req, folder.clone(), Some(created)).await {

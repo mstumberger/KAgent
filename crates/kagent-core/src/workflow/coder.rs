@@ -15,7 +15,14 @@ impl Engine {
     /// The coder profile a worker names, with the rules of a workflow: a planner and a reviewer change nothing (a `plan`
     /// profile), and no profile that skips the tool's own checks.
     pub(super) fn coder_profile_for(&self, role: Role, worker: &WorkerRef) -> Result<CoderProfile, String> {
-        let profile = self.agent.coder_profile(&worker.profile).ok_or_else(|| format!("no coding agent profile '{}'", worker.profile))?;
+        self.coder_profile_pinned(role, worker, None)
+    }
+
+    /// The same, from the profile a run recorded when there is one (workflows.md section 28).
+    pub(super) fn coder_profile_pinned(&self, role: Role, worker: &WorkerRef, pins: Option<&super::pins::Pins>) -> Result<CoderProfile, String> {
+        // Today's profile decides what the coder may do; a run's pins give only its model (workflows.md section 28).
+        let today = self.agent.coder_profile(&worker.profile).ok_or_else(|| format!("no coding agent profile '{}'", worker.profile))?;
+        let profile = pins.map_or(today.clone(), |p| p.coder_today(today));
         if profile.skip_permissions {
             return Err(format!("the profile '{}' skips the tool's own permission checks: a workflow never runs one", profile.name));
         }
@@ -47,8 +54,8 @@ impl Engine {
     }
 
     /// Start the coder of a step: its session (a child of the run's session), or why it did not start.
-    pub(super) async fn start_coder_worker(self: &Arc<Self>, role: Role, worker: &WorkerRef, run_session: &str, project: &str, description: String, prompt: String, created: Box<dyn FnOnce(&str) + Send>) -> Result<String, Stop> {
-        let profile = self.coder_profile_for(role, worker).map_err(|e| Stop::Failed(format!("the {} could not start: {e}", role.word())))?;
+    pub(super) async fn start_coder_worker(self: &Arc<Self>, role: Role, worker: &WorkerRef, pins: Option<&super::pins::Pins>, run_session: &str, project: &str, description: String, prompt: String, created: Box<dyn FnOnce(&str) + Send>) -> Result<String, Stop> {
+        let profile = self.coder_profile_pinned(role, worker, pins).map_err(|e| Stop::Failed(format!("the {} could not start: {e}", role.word())))?;
         let request = CoderRequest { parent: run_session.to_string(), description, prompt, profile, project: PathBuf::from(project), model: None };
         match self.agent.start_coder_tagged(request, Some(created)).await {
             Ok(view) => Ok(view.id),

@@ -1,0 +1,125 @@
+//! "Re-run with the same pins" (workflows.md section 28): the pins of a run are written when it starts, and a new run can be started from
+//! them. It is the owner's act (the route is his), it goes through every check a new run goes through (the project's provider rule, the
+//! check commands' approval, the limit of active runs), and it takes nothing from the old run but what was recorded: not its approvals, its
+//! plan, its tickets, its conversation or its schedule.
+
+use std::sync::Arc;
+
+use super::definition::{Definition, Kind};
+use super::engine::{Engine, EngineError, StartRequest};
+use super::model::Run;
+use super::pins::{hash_of, models_of, workers_of, PinnedProfile, Pins, Signed, PINS_VERSION};
+
+/// What a run that is started from pins takes from the old one.
+pub(super) struct Pinned {
+    pub definition: Definition,
+    pub pins: Pins,
+}
+
+impl Engine {
+    /// The key that signs the pins of the runs (`<config>/runs.secret`, a secret no tool can read): without one the runs are not signed and
+    /// none can be re-run.
+    pub fn set_pin_key(&self, key: Vec<u8>) {
+        *self.pin_key.lock().unwrap() = Some(key);
+    }
+
+    pub(super) fn pin_key(&self) -> Option<Vec<u8>> {
+        self.pin_key.lock().unwrap().clone()
+    }
+
+    /// The pins, signed for the run they are written into.
+    pub(super) fn signed_pins(&self, mut pins: Pins, run: &Signed) -> Pins {
+        pins.mac = String::new();
+        if let Some(key) = self.pin_key() {
+            pins.sign(&key, run);
+        }
+        pins
+    }
+
+    /// The pins of a definition as it is now: the profiles its workers resolve to, the models, the hashes.
+    pub(super) fn make_pins(&self, def: &Definition) -> Pins {
+        let mut profiles: Vec<PinnedProfile> = Vec::new();
+        let mut workers = workers_of(def);
+        // A team member reviews with the built-in reviewer, or with the plan profile of its program (workflows.md section 26.4).
+        for m in &def.team {
+            if let Ok((w, _)) = self.review_worker(m) {
+                if !workers.contains(&w) {
+                    workers.push(w);
+                }
+            }
+        }
+        for w in &workers {
+            profiles.push(match w.kind {
+                Kind::Subagent => PinnedProfile::of_subagent(&w.profile, (self.profiles)(&w.profile).as_ref()),
+                Kind::Coder => PinnedProfile::of_coder(&w.profile, self.agent.coder_profile(&w.profile).as_ref()),
+            });
+        }
+        let models = models_of(def, &|w| match w.kind {
+            Kind::Subagent => (self.profiles)(&w.profile).map(|p| p.model).unwrap_or_default(),
+            Kind::Coder => self.agent.coder_profile(&w.profile).map(|p| p.model).unwrap_or_default(),
+        });
+        Pins {
+            version: PINS_VERSION,
+            engine: env!("CARGO_PKG_VERSION").to_string(),
+            definition_hash: hash_of(def),
+            checks_hash: hash_of(&def.checks),
+            profiles,
+            models,
+            rerun_of: None,
+            mac: String::new(),
+        }
+    }
+
+    /// What a re-run of `old` would need and no longer finds today: the first thing that is missing, named. `None`: nothing is missing.
+    pub fn pins_missing(&self, old: &Run) -> Result<(), EngineError> {
+        let Some(pins) = &old.pins else {
+            return Err(EngineError::Invalid(format!("run {} has no recorded pins (it was made before runs recorded them): it cannot be re-run with the same pins", old.id)));
+        };
+        let key = self.pin_key();
+        if let Err(why) = pins.verify(key.as_deref(), &Signed { id: &old.id, workflow: &old.workflow, project: &old.project, goal: &old.goal }) {
+            return Err(EngineError::Invalid(format!("run {} cannot be re-run with the same pins: {why}", old.id)));
+        }
+        if let Some(why) = pins.unusable(&old.definition) {
+            return Err(EngineError::Invalid(format!("run {} cannot be re-run with the same pins: {why}", old.id)));
+        }
+        if !std::path::Path::new(&old.project).is_dir() {
+            return Err(EngineError::Invalid(format!("the project folder {} no longer exists: nothing is started in another one", old.project)));
+        }
+        for p in &pins.profiles {
+            let found = match p.kind {
+                Kind::Subagent => (self.profiles)(&p.name).is_some(),
+                Kind::Coder => self.agent.coder_profile(&p.name).is_some(),
+            };
+            if !found {
+                return Err(EngineError::Invalid(format!("the profile '{}' no longer exists: nothing is started with another one", p.name)));
+            }
+        }
+        for (who, model) in pins.model_refs() {
+            if let Err(why) = self.agent.model_usable(&model) {
+                return Err(EngineError::Invalid(format!("the model {model} ({who}) cannot be used now: {why}. Nothing is started with another model")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Start a new run of `id` from its recorded pins. The goal and the project are the old run's; the ticket, the conversation and the
+    /// schedule are not (a re-run starts from nothing the old run was allowed). `attended` as for any start: the owner is at the board.
+    pub async fn rerun(self: &Arc<Self>, id: &str, attended: bool) -> Result<Run, EngineError> {
+        let old = self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
+        self.pins_missing(&old)?;
+        let mut pins = old.pins.clone().ok_or_else(|| EngineError::Invalid("no pins".into()))?;
+        pins.rerun_of = Some(old.id.clone());
+        let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended };
+        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins })).await
+    }
+
+    /// The profile of a run's subagent worker: today's, with the prompt and the model the run recorded (workflows.md section 28). `None`: the
+    /// profile is gone today, and nothing is started with a recorded copy of it.
+    pub(super) fn profile_for_run(&self, run: &Run, name: &str) -> Option<crate::agent::children::Profile> {
+        let today = (self.profiles)(name)?;
+        Some(match &run.pins {
+            Some(pins) => pins.subagent_today(today),
+            None => today,
+        })
+    }
+}

@@ -48,6 +48,7 @@ pub mod join;
 pub mod ladder;
 pub mod ladder_words;
 pub mod relay;
+mod rerun;
 pub mod writeset;
 pub mod writeset_check;
 pub mod usage;
@@ -55,6 +56,7 @@ mod worker;
 pub mod worktree;
 #[cfg(test)]
 mod worktree_tests;
+pub mod pins;
 pub mod plan;
 pub mod roles;
 pub mod rule;
@@ -65,6 +67,7 @@ pub mod yaml;
 
 pub use compare::{CompareRequest, CompareState, Comparison, WorkerSpec};
 pub use definition::{Definition, Kind, Role};
+pub use store::RunStore;
 pub use model::{Run, RunState, Task, TaskState};
 pub use engine::{Clock, Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit};
 pub use git::relative as relative_files;

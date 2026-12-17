@@ -32,14 +32,14 @@ mk() { # a fresh repository with the gate copied in and one commit on master
   echo "$d"
 }
 # Stand-ins: every step that needs a toolchain passes.
-export KAGENT_GATE_CMD_CLIPPY="true" KAGENT_GATE_CMD_TESTS="echo 'test result: ok. 7 passed'" KAGENT_GATE_CMD_WEB_TYPES=true KAGENT_GATE_CMD_WEB_BUILD=true KAGENT_GATE_CMD_DAEMON=true KAGENT_GATE_CMD_SUITES=true KAGENT_GATE_CMD_RELEASE=true
+export KAGENT_GATE_CMD_CLIPPY="true" KAGENT_GATE_CMD_TESTS="echo 'test result: ok. 7 passed'" KAGENT_GATE_CMD_WINDOW=true KAGENT_GATE_CMD_WEB_TYPES=true KAGENT_GATE_CMD_WEB_BUILD=true KAGENT_GATE_CMD_DAEMON=true KAGENT_GATE_CMD_SUITES=true KAGENT_GATE_CMD_RELEASE=true
 export KAGENT_GATE_SWEEP_IGNORE="$ignore"
 gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
 
 # 1. A clean tree passes; one line per step; the last line says what was left out.
 d=$(mk clean); out=$(gate "$d"); rc=$?
 check "a clean tree passes" "$rc" "$out"
-check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 12 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
+check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 13 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
 
 # 2. A planted allow attribute.
 d=$(mk allow); printf '#[%s(dead_code)]\nfn unused() {}\n' "al""low" >"$d/src/extra.rs"; out=$(gate "$d"); rc=$?
@@ -85,7 +85,7 @@ check "an untracked file the run made fails the sweep" "$([ $rc = 1 ] && has "$o
 
 # 7. The options.
 d=$(mk opts)
-out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 11 ] && has "$out" 'suites' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 12 ] && has "$out" 'suites' && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --only tests); check "--only runs one step" "$([ $? = 0 ] && [ "$(grep -c '^\[gate\] ' <<<"$out")" = 2 ] && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --from clippy); check "--from skips the steps before it" "$(has "$out" 'PASSED; not run: hygiene silenced' && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --without suites,release); check "--without leaves steps out and says so" "$(has "$out" 'suites (--without)' && has "$out" 'release (--without)' && echo 0 || echo 1)" "$out"
@@ -103,6 +103,19 @@ out=$(cd "$d" && env -u KAGENT_GATE_CMD_WEB_TYPES PATH="$bin" bash scripts/gate.
 check "a step that cannot run here fails with the reason" "$([ $rc = 1 ] && has "$out" 'node was not found' && has "$out" '--without web-types' && echo 0 || echo 1)" "$out"
 out=$(cd "$d" && env -u KAGENT_GATE_CMD_WEB_TYPES PATH="$bin" bash scripts/gate.sh --only web-types --without web-types 2>&1); rc=$?
 check "named in --without it is left out, and the last line says so" "$([ $rc = 0 ] && has "$out" 'left out: web-types (--without)' && echo 0 || echo 1)" "$out"
+
+# 8b. The window crate: without the GTK and WebKit headers the step is left out with the reason (pkg-config stand-in that finds nothing).
+mkdir -p "$work/pk"; printf '#!/bin/sh\nexit 1\n' >"$work/pk/pkg-config"; printf '#!/bin/sh\nexit 0\n' >"$work/pk/cargo"; chmod +x "$work/pk/pkg-config" "$work/pk/cargo"
+d=$(mk window)
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_WINDOW PATH="$work/pk:$PATH" bash scripts/gate.sh --only window 2>&1); rc=$?
+check "the window step is left out, with the reason, when the headers are missing" "$([ $rc = 0 ] && has "$out" '[gate] window' && has "$out" 'left out' && has "$out" 'development headers of gtk+-3.0 are missing' && has "$out" 'PASSED; left out: window (' && echo 0 || echo 1)" "$out"
+
+# 8c. Exit code 3 of the window step is "left out" only when the step wrote its reason: a stand-in or a tool that exits 3 for another reason fails.
+d=$(mk window3)
+out=$(cd "$d" && KAGENT_GATE_CMD_WINDOW='exit 3' bash scripts/gate.sh --only window 2>&1); rc=$?
+check "an exit code 3 of the window step without its own reason is a failure" "$([ $rc = 1 ] && has "$out" 'FAIL' && ! has "$out" 'left out' && echo 0 || echo 1)" "$out"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_WINDOW PATH="$work/pk:$PATH" bash scripts/gate.sh --only window 2>&1); rc=$?
+check "the same step, run for real without the headers, is still left out with its reason" "$([ $rc = 0 ] && has "$out" 'PASSED; left out: window (the development headers' && echo 0 || echo 1)" "$out"
 
 # 9. The wrapper: exit status 75 is tried again; the wrapped command runs.
 cat >"$work/wrap.sh" <<EOF

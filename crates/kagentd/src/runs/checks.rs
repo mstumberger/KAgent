@@ -101,7 +101,7 @@ pub fn revoke_one(engine: &Arc<Engine>, id: &str) -> Result<(), HttpError> {
 
 pub async fn approve(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
     let run = approve_run(&st.runs.engine, &id, &body)?;
-    let value = serde_json::to_value(&run).unwrap_or(Value::Null);
+    let value = super::http::run_json(&run);
     let text = super::http::redact_text(st.services.redact.read().unwrap().as_ref(), &value);
     Ok((StatusCode::OK, [(axum::http::header::CONTENT_TYPE, "application/json")], text).into_response())
 }

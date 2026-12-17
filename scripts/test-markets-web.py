@@ -344,6 +344,17 @@ async def settings_more(env, results, theme):
     await page.js("document.querySelector('input[aria-label=\"Allow a cloud model for headlines\"]').click()")
     await asyncio.sleep(0.3)
     results[f"{t}: allowing a cloud model for headlines is saved, and the page says only the headline is sent"] = 'PUT /api/settings {"markets": {"cloudHeadlines": true}}' in calls() and "only the headline is sent" in await page.js("document.body.innerText")
+    # The total in one currency (markets.md section 14.11): off, switched on by the owner, a currency of three capital letters
+    results[f"{t}: the total in one currency is off by default and the card says it fetches the ECB rates only when on"] = await page.js("!document.querySelector('input[aria-label=\"Show a total in one currency\"]').checked && document.body.innerText.includes('Nothing is fetched while it is off')")
+    await page.js("document.querySelector('input[aria-label=\"Show a total in one currency\"]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: switching it on is saved"] = 'PUT /api/settings {"markets": {"fx": {"enabled": true}}}' in calls()
+    await page.js("""(() => { const i = document.querySelector('input[aria-label="Total currency"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'usd'); i.dispatchEvent(new Event('input', {bubbles: true})); })()""")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Save currency').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: the currency is upper-cased and saved"] = 'PUT /api/settings {"markets": {"fx": {"currency": "USD"}}}' in calls()
+    await page.js("document.querySelector('input[aria-label=\"Total currency\"]').scrollIntoView({block: 'center'})")
+    await page.shot(f"settings-currency-{theme}")
     results[f"{t}: no forbidden word is in the page's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('.ui-section').innerText.replace(/Published by[^\\n]*/g, '')"))
     await page.shot(f"settings-more-{theme}")
 

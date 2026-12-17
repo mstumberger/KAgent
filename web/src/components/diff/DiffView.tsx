@@ -60,7 +60,7 @@ export default function DiffView({ diff, texts, onOpenEditor, onRevert, label = 
     ).finally(() => setBusy(false));
   };
   const approve = () => {
-    if (!review || busy) return;
+    if (!review?.approve || busy) return;
     setConfirming(false);
     setBusy(true);
     review.approve().then(
@@ -127,8 +127,10 @@ export default function DiffView({ diff, texts, onOpenEditor, onRevert, label = 
         {review && (
           <span className="dv-review">
             <span className="dv-review-note" role="status" aria-live="polite">{said || (count > 0 ? `${count} ${count === 1 ? "comment" : "comments"}, not saved until sent` : "")}</span>
-            <button type="button" className="primary" disabled={count === 0 || busy} title={count === 0 ? "Comment on a line first" : "Send your comments to the worker as one note"} onClick={send}>Send to worker</button>
-            <button type="button" disabled={review.approveOff !== "" || busy} title={review.approveOff || "Accept the task as it is"} onClick={() => (count > 0 ? setConfirming(true) : approve())}>Approve</button>
+            <button type="button" className="primary" disabled={count === 0 || busy} title={count === 0 ? "Comment on a line first" : review.sendTitle ?? "Send your comments to the worker as one note"} onClick={send}>{review.sendLabel ?? "Send to worker"}</button>
+            {review.approve && (
+              <button type="button" disabled={!!review.approveOff || busy} title={review.approveOff || "Accept the task as it is"} onClick={() => (count > 0 ? setConfirming(true) : approve())}>Approve</button>
+            )}
           </span>
         )}
         <div className="dv-switch" role="group" aria-label="Layout">

@@ -434,6 +434,9 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   hasClasses?: boolean;
   /** The project's provider rule and the workers it refuses (workflows.md section 21); null without a rule that restricts. */
   providerRule?: ProviderRule | null;
+  /** What the run ran with; null for a run of before they were recorded. */
+  pins?: Pins | null;
+  rerun?: RerunView;
   /** The team at the gate: the members and what holds the approval (workflows.md section 26.3); null without a team. */
   teamView?: { members: MemberView[]; problems: string[] } | null;
   /** The run's branch of a team and the tasks joined into it, in order (section 26.5). */
@@ -441,6 +444,32 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   raised?: { run?: Limits; tasks?: Record<string, Limits> };
   /** Limits an answer or a stream went past: the overshoot is said, never hidden. */
   over?: { task: string; scope: "task" | "run"; unit: "requests" | "tokens" | "minutes"; used: number; limit: number }[];
+}
+
+/** What a run ran with (workflows.md section 28), without the recorded prompts. */
+export interface Pins {
+  version: number;
+  engine: string;
+  definitionHash: string;
+  definitionShort: string;
+  checksHash: string;
+  checksShort: string;
+  checks: number;
+  profiles: { kind: string; name: string; hash: string; short: string; model: string; recorded: boolean; withheld?: string | null; promptChars?: number | null }[];
+  models: { who: string; model: string }[];
+  rerunOf?: string | null;
+}
+
+/** Whether the run can be started again from its pins now, else why not. */
+export interface RerunView {
+  ok: boolean;
+  pinned: boolean;
+  why?: string;
+}
+
+/** `GET /api/runs/:id/pins`: the recorded profiles with their prompts (opened by the owner only). */
+export interface PinsFull {
+  pins: { profiles: { kind: string; name: string; subagent?: { prompt: string; model: string; description: string } | null; coder?: { tool: string; mode: string; model: string } | null; withheld?: string | null }[] };
 }
 
 export interface ProviderRule {
@@ -479,6 +508,9 @@ export const runsApi = {
   list: () => api.get<{ runs: RunRow[] }>("/api/runs"),
   get: (id: string) => api.get<Run>(`/api/runs/${enc(id)}`),
   start: (body: NewRun) => api.post<Run>("/api/runs", body),
+  /** Re-run with the same pins (workflows.md section 28): a new run from the recorded versions. */
+  rerun: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/rerun`, {}),
+  pins: (id: string) => api.get<PinsFull>(`/api/runs/${enc(id)}/pins`),
   stop: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/stop`, {}),
   pause: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/pause`, {}),
   resume: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/continue`, {}),

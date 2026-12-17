@@ -671,6 +671,17 @@ def tickets_route(method, path, body):
                 return err(400, "expected {build: single | team}")
             view.update(ticketBuild=body["build"])
         return 200, view
+    m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/comments", path)
+    if m and method == "POST":
+        # The owner's line comments on a ticket's diff become one note of the ticket (diff.md section 10).
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        t = next((x for x in TICKETS["tickets"] if x["key"] == m.group(1)), None)
+        if not t:
+            return err(404, f"no ticket {m.group(1)}")
+        if CFG.get("comment_error"):
+            return err(409, CFG["comment_error"])
+        t["notes"].append({"at": "2026-11-28T10:00:00Z", "by": "owner", "text": "Review comments from the owner on the changes of this ticket"})
+        return 202, {"via": "ticket", "state": "noted", "comments": len(body.get("comments", [])), "notes": len(t["notes"])}
     m = re.fullmatch(r"/api/tickets/([A-Za-z0-9]+-\d+)/related", path)
     if m and method == "GET":
         CALLS.append(f"GET {path}")
@@ -721,6 +732,13 @@ def diff_route(method, path, body):
         CALLS.append(f"GET {path}")
         d = CFG.get("change_diffs", {}).get(m.group(1))
         return (200, d) if d else err(409, "conflict", "this change has no stored copy of the file: only an edit_file or write_file change keeps one")
+    m = re.fullmatch(r"/api/changes/([^/]+)/comments", path)
+    if m and method == "POST":
+        # The owner's line comments on a journal change go to the conversation that made it (diff.md section 10).
+        CALLS.append(f"POST {path} {json.dumps(body)}")
+        if CFG.get("comment_error"):
+            return err(409, "conflict", CFG["comment_error"])
+        return 202, {"via": "conversation", "state": CFG.get("comment_state", "started"), "comments": len(body.get("comments", []))}
     m = re.fullmatch(r"/api/changes/([^/]+)/undo", path)
     if m and method == "POST":
         CALLS.append(f"POST {path}")

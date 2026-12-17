@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::guard::{quote, seal};
+use super::fx;
 use super::holdings::{totals, View};
 use super::Markets;
 
@@ -52,12 +53,25 @@ impl Markets {
             return seal("The owner has typed in no holdings. He does that on the Markets page.", "the lots you typed in");
         }
         let mut out = format!("The owner's holdings, typed in by him ({} position{}):\n{}", views.len(), if views.len() == 1 { "" } else { "s" }, views.iter().map(line).collect::<Vec<_>>().join("\n"));
-        for t in totals(&views) {
+        let all = totals(&views);
+        for t in &all {
             let j: Value = t.json();
             let s = |k: &str| j[k].as_str().unwrap_or("").to_string();
             out.push_str(&format!("\nTotal in {}: {} of {} positions have a current price; for those cost {}, value {}, gain {}{}, day change {}.{}", t.currency, t.counted, t.positions, s("cost"), s("value"), signed(&s("gain")), j["gainPct"].as_f64().map(|p| format!(" ({} %)", signed(&format!("{p:.1}")))).unwrap_or_default(), signed(&s("dayChange")), if t.counted < t.positions { format!(" {} without a current price are not in it.", t.positions - t.counted) } else { String::new() }));
         }
-        out.push_str("\nNo currency is converted: each currency has its own total.");
+        match self.fx_view(&all) {
+            None => out.push_str("\nNo currency is converted: each currency has its own total."),
+            Some(fx::View::Unknown { currency, why }) => out.push_str(&format!("\nTotal in {currency}: unknown, {why}. The totals above are per currency and none is converted.")),
+            Some(fx::View::Total(c)) => {
+                let j = c.json();
+                let s = |k: &str| j[k].as_str().unwrap_or("").to_string();
+                let source = match c.rate_date {
+                    Some(d) => format!("calculated by KAgent from the euro reference rates of the European Central Bank of {d}, for information only"),
+                    None => "no conversion was needed".to_string(),
+                };
+                out.push_str(&format!("\nTotal in {} ({source}): {} of {} positions have a current price; for those cost {}, value {}, gain {}, day change {}.", c.currency, c.counted, c.positions, s("cost"), s("value"), signed(&s("gain")), signed(&s("dayChange"))));
+            }
+        }
         seal(&out, "the lots you typed in and the last quotes stored")
     }
 }

@@ -126,6 +126,8 @@ pub struct Engine {
     pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
     /// One join into a run's branch at a time (workflows.md section 26.5).
     pub(super) join_lock: tokio::sync::Mutex<()>,
+    /// The key the pins of the runs are signed with (rerun.rs).
+    pub(super) pin_key: Mutex<Option<Vec<u8>>>,
 }
 
 impl Engine {
@@ -139,6 +141,7 @@ impl Engine {
             compare_lock: tokio::sync::Mutex::new(()),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
+            pin_key: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -328,7 +331,7 @@ impl Engine {
 
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None).await
+        self.start_inner_on(req, None, None, None).await
     }
 
     /// Start the self build of a ticket (factory.md section 10.7): the definition must work in worktrees, and the first task's worktree
@@ -337,18 +340,19 @@ impl Engine {
         if !super::worktree::valid_self_branch(self_branch) {
             return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
         }
-        self.start_inner_on(req, None, Some(self_branch.to_string())).await
+        self.start_inner_on(req, None, Some(self_branch.to_string()), None).await
     }
 
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(super) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>) -> Result<Run, EngineError> {
-        self.start_inner_on(req, candidate, None).await
+        self.start_inner_on(req, candidate, None, None).await
     }
 
-    async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>, self_branch: Option<String>) -> Result<Run, EngineError> {
-        let mut def = match &candidate {
-            Some(c) => c.definition.clone(),
-            None => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
+    pub(super) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::rerun::Pinned>) -> Result<Run, EngineError> {
+        let mut def = match (&candidate, &pinned) {
+            (_, Some(p)) => p.definition.clone(),
+            (Some(c), _) => c.definition.clone(),
+            (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
         let team = def.has_team();
         for (role, model) in &req.models {
@@ -372,6 +376,11 @@ impl Engine {
         if self_branch.is_some() && !def.isolated() {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
         }
+        // What the run runs with, written now and used by its workers (workflows.md section 28); a re-run carries the old run's.
+        let pins = match pinned {
+            Some(p) => p.pins,
+            None => self.make_pins(&def),
+        };
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
@@ -379,7 +388,7 @@ impl Engine {
         }
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
-        self.check_rule_at_start(&def, &project)?;
+        self.check_rule_at_start(&def, &project, Some(&pins))?;
         // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
         if def.isolated() {
             let p = project.clone();
@@ -397,8 +406,10 @@ impl Engine {
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         let now = Utc::now();
         let planned = def.step(Role::Planner).is_some();
+        let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let pins = self.signed_pins(pins, &super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
         let mut run = Run {
-            id: format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+            id,
             workflow: def.name.clone(),
             definition: def,
             project,
@@ -433,6 +444,7 @@ impl Engine {
             compare: candidate.as_ref().map(|c| c.tag.clone()),
             joined: None,
             self_branch,
+            pins: Some(pins),
             created_at: now,
             updated_at: now,
         };

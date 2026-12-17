@@ -35,6 +35,8 @@ pub struct FakeCoder {
     pub started: Mutex<Vec<CoderJob>>,
     pub stopped: Mutex<Vec<String>>,
     unavailable: AtomicBool,
+    /// The profiles as the owner has them today (a test narrows one between two workers); none: the built-in three.
+    pub today: Mutex<Option<Vec<CoderProfile>>>,
 }
 
 impl FakeCoder {
@@ -43,12 +45,15 @@ impl FakeCoder {
     }
 }
 
-fn profile(name: &str, mode: CoderMode) -> CoderProfile {
+pub fn profile(name: &str, mode: CoderMode) -> CoderProfile {
     CoderProfile { name: name.into(), description: String::new(), tool: CoderTool::Claude, mode, model: String::new(), skip_permissions: false }
 }
 
 impl CoderLauncher for FakeCoder {
     fn profiles(&self) -> Vec<CoderProfile> {
+        if let Some(today) = self.today.lock().unwrap().clone() {
+            return today;
+        }
         vec![profile("claude-plan", CoderMode::Plan), profile("claude-edit", CoderMode::Edit), CoderProfile { skip_permissions: true, ..profile("claude-yolo", CoderMode::Edit) }]
     }
     fn default_profile(&self) -> String {

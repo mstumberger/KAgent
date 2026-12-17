@@ -12,20 +12,21 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
 
-STEPS=(hygiene silenced format clippy tests web-types web-build daemon suites release sweep)
+STEPS=(hygiene silenced format clippy tests window web-types web-build daemon suites release sweep)
 declare -A WHAT=(
   [hygiene]="git diff --check, and no em dash in an added line"
   [silenced]="no silenced check in an added line (allow, ignore, ts-ignore, eslint-disable, noqa, skip, or-true)"
   [format]="left out: no rustfmt configuration keeps this repository's long-line style"
   [clippy]="cargo clippy --workspace --all-targets, warnings as errors, against scripts/gate-known.txt"
   [tests]="cargo test --workspace --no-fail-fast"
+  [window]="the window/ host crate (its own workspace): cargo test and cargo clippy there; left out when the GTK/WebKit headers are missing"
   [web-types]="tsc -b in web/"
   [web-build]="vite build in web/ (a fresh web/dist)"
   [daemon]="cargo build -p kagentd (the debug daemon the suites start)"
   [suites]="every scripts/test-*-web.py and the voice suites, two at a time, on that build and daemon"
   [release]="cargo build --release --workspace"
   [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
-declare -A NEEDS=([clippy]="cargo python3" [tests]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
+declare -A NEEDS=([clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
 
 FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0
 while [ $# -gt 0 ]; do
@@ -124,6 +125,24 @@ step_tests() {
   COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/tests.out" | awk '{s+=$1} END{print s+0}') tests passed"
   return $rc
 }
+# The window crate is a workspace of its own (Tauri needs the GTK and WebKit development headers, which the daemon's workspace must not). Without
+# the headers it cannot be built here: the step is "left out" and says why (exit 3 and the reason in $WORK/left.reason).
+step_window() {
+  local missing=""
+  if ! command -v pkg-config >/dev/null 2>&1; then missing="pkg-config was not found, so the GTK and WebKit development headers cannot be checked"
+  else
+    local lib
+    for lib in gtk+-3.0 webkit2gtk-4.1 javascriptcoregtk-4.1 libsoup-3.0; do
+      pkg-config --exists "$lib" 2>/dev/null || { missing="the development headers of $lib are missing (GTK and WebKitGTK)"; break; }
+    done
+  fi
+  if [ -n "$missing" ]; then echo "left out: $missing"; printf '%s' "$missing" >"$WORK/left.reason"; return 3; fi
+  ( cd window || exit 1
+    wrapped cargo test --quiet >"$WORK/window-test.out" 2>&1; rc=$?
+    cat "$WORK/window-test.out"; [ $rc = 0 ] || exit $rc
+    wrapped cargo clippy --all-targets -- -D warnings ) || return $?
+  COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/window-test.out" | awk '{s+=$1} END{print s+0}') tests passed, clippy clean"
+}
 step_web_types() { ( cd web && wrapped pnpm exec tsc -b ); }
 step_web_build() { ( cd web && wrapped pnpm exec vite build ) 2>&1 | tail -n 40; return "${PIPESTATUS[0]}"; }
 step_daemon() { wrapped cargo build -p kagentd; }
@@ -196,7 +215,7 @@ for step in "${STEPS[@]}"; do
   if [ "$FAST" = 1 ] && [ "$step" = release ]; then fmt_line "$step" "left out" 0 "--fast"; LEFT+=("release (--fast)"); continue; fi
   if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
-  t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"
+  t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"; rm -f "$WORK/left.reason"
   if [ "$step" != format ] && [ -z "${!var:-}" ] && tool=$(missing_tool "$step"); then
     printf 'cannot run here: %s was not found. Install it, or leave this step out by name: scripts/gate.sh --without %s\n' "$tool" "$step" >"$log"; rc=1
   elif [ -n "${!var:-}" ] && [ "$step" != clippy ]; then
@@ -206,7 +225,10 @@ for step in "${STEPS[@]}"; do
     "step_${step//-/_}" >"$log" 2>&1; rc=$?
   fi
   secs=$((SECONDS - t0))
+  # "Left out" needs the reason of this very run of the step: another command that happens to exit 3 (a stand-in, a failing tool) is a failure.
+  reason=""; [ "$step" = window ] && reason=$(cat "$WORK/left.reason" 2>/dev/null)
   if [ "$step" = format ] && [ $rc = 3 ]; then fmt_line "$step" "left out" "$secs" "no rustfmt configuration keeps the style"; LEFT+=("format (no rustfmt configuration keeps this repository's style)"); continue; fi
+  if [ "$step" = window ] && [ $rc = 3 ] && [ -n "$reason" ]; then why=$reason; fmt_line "$step" "left out" "$secs" "$why"; LEFT+=("window ($why)"); continue; fi
   if [ $rc = 0 ]; then fmt_line "$step" ok "$secs" "$COUNTS"; else
     fmt_line "$step" FAIL "$secs" "${COUNTS:-see below}"
     if [ -z "$FAILED" ]; then FAILED=$step; cat "$log"; elif [ "$step" = sweep ]; then cat "$log"; fi

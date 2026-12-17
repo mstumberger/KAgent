@@ -1206,6 +1206,7 @@ last, and its own report is printed when it fails even after another failure (it
 | `format` | **left out**: the repository's style is long lines that `rustfmt` cannot keep (every configuration tried, `max_width` up to 1000 and `use_small_heuristics = "Max"`, still rewrites more than a thousand places); the line says so | |
 | `clippy` | `cargo clippy --workspace --all-targets` with every finding an error: the findings of all crates are listed once (`--cap-lints warn`, because a crate that fails to lint hides the ones behind it) and compared with `scripts/gate-known.txt` (11.4) | findings, known |
 | `tests` | `cargo test --workspace --no-fail-fast` | tests passed |
+| `window` | the `window/` host crate (a workspace of its own: Tauri needs the GTK and WebKit development headers, which the daemon's workspace must not): `cargo test` and `cargo clippy --all-targets -- -D warnings` in `window/`. **Left out** with the reason when `pkg-config` or the headers of `gtk+-3.0`, `webkit2gtk-4.1`, `javascriptcoregtk-4.1` or `libsoup-3.0` are missing (exit 3 of the step; the last line says `left out: window (<reason>)`) | tests passed, clippy |
 | `web-types` | `tsc -b` in `web/` | |
 | `web-build` | `vite build` (a fresh `web/dist`) | |
 | `daemon` | `cargo build -p kagentd`, the debug daemon the suites start | |
@@ -1279,7 +1280,7 @@ expression); the failure says so.
 `scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
-that cannot run fails; the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
+that cannot run fails; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
 

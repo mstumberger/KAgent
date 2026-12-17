@@ -6,13 +6,13 @@ from decimal import Decimal, ROUND_HALF_UP
 import picker_web_lib as lib
 
 NOW = 1_795_780_800
-HOLD = {"lots": [], "stops": {}, "next": 1, "fail": False, "refuse": ""}
+HOLD = {"lots": [], "stops": {}, "next": 1, "fail": False, "refuse": "", "fx": None}
 PRICES = {"BTC": (Decimal("59654.9"), 20, False, Decimal("-2.5"), "Bitcoin"), "NVDA": (Decimal("183.41"), 5 * 86400, True, None, "Nvidia"), "ETH": (None, None, False, None, "Ethereum")}
 SEED = [("BTC", "0.5", "40000", "2026-06-01", "first buy"), ("ETH", "2", "2500", "", ""), ("NVDA", "10", "120.5", "2026-03-02", "")]
 
 
 def reset():
-    HOLD.update(lots=[], stops={}, next=1, fail=False, refuse="")
+    HOLD.update(lots=[], stops={}, next=1, fail=False, refuse="", fx=None)
 
 
 def seed():
@@ -68,7 +68,16 @@ def state():
     day = sum(Decimal(p["dayChange"].replace(",", "")) for p in counted if p["dayChange"])
     totals = [{"currency": "USD", "positions": len(ps), "counted": len(counted), "notCounted": len(ps) - len(counted), "cost": money(cost), "value": money(value), "gain": money(value - cost),
                "gainPct": round(float((value - cost) / cost * 100), 1) if cost else None, "dayChange": money(day)}] if ps else []
-    return {"positions": ps, "totals": totals, "limits": {"lots": 500, "perAsset": 50, "note": 120}}
+    converted = None
+    if HOLD["fx"] == "total" and ps:
+        rate = Decimal("1.0733")
+        t = totals[0]
+        eur = lambda s: money(Decimal(s.replace(",", "")) / rate)
+        converted = {"enabled": True, "currency": "EUR", "unknown": None, "total": {"currency": "EUR", "positions": t["positions"], "counted": t["counted"], "notCounted": t["notCounted"], "cost": eur(t["cost"]), "value": eur(t["value"]),
+                     "gain": eur(t["gain"]), "gainPct": t["gainPct"], "dayChange": eur(t["dayChange"]), "rateDate": "2026-11-27", "rates": [{"currency": "USD", "perEur": "1.0733"}]}}
+    elif HOLD["fx"] == "unknown":
+        converted = {"enabled": True, "currency": "EUR", "total": None, "unknown": "the last ECB rate is of 2026-11-20, 7 days old: a total is not made from a rate that old"}
+    return {"positions": ps, "totals": totals, "converted": converted, "limits": {"lots": 500, "perAsset": 50, "note": 120}}
 
 
 def route(method, path, body):
@@ -234,3 +243,25 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
     await js("document.querySelector('[data-testid=rule-form] button[type=submit]').click()")
     await page.until("!document.querySelector('[data-testid=rule-problem]')", "a loss is allowed")
     results[f"{t}: a negative value is a loss and is sent"] = any(c.startswith("POST /api/markets/rules ") and '"condition": "position_gain_pct"' in c and '"value": -20' in c for c in calls())
+    # Totals in one currency (markets.md section 14.11): off shows nothing, a total names the date of the rate, an old rate says unknown
+    results[f"{t}: with the conversion off there is no total in one currency and the hint says where to turn it on"] = await js("!document.querySelector('[data-testid=total-converted]') && document.querySelector('[data-testid=holdings-card]').innerText.includes('turn it on in Settings, Markets')")
+    HOLD["fx"] = "total"
+    await open_card()
+    results[f"{t}: a converted total names its currency, the date of the rate and the source, and is not the per-currency total"] = await js("""(() => { const c = document.querySelector('[data-testid=total-converted]'); return !!c && c.innerText.includes('Total in EUR') && c.querySelector('[data-testid=rate-date]').innerText.includes('2026-11-27') && c.innerText.includes('European Central Bank') && c.querySelector('[data-f=c-value]').innerText !== document.querySelector('[data-testid=total-USD] [data-f=t-value]').innerText; })()""")
+    await js("document.querySelector('[data-testid=total-converted]').scrollIntoView({block: 'center'})")
+    await page.shot(f"holdings-converted-{theme}")
+    await js("document.querySelector('[data-testid=hide-amounts]').click()")
+    await asyncio.sleep(0.2)
+    results[f"{t}: Hide amounts hides the converted total too"] = await js("(() => { const c = document.querySelector('[data-testid=total-converted]'); return [...c.querySelectorAll('[data-f]')].every(e => !/\\d/.test(e.textContent.replace(/\\([^)]*\\)/g, ''))); })()")
+    await js("document.querySelector('[data-testid=hide-amounts]').click()")
+    HOLD["fx"] = "unknown"
+    await open_card()
+    results[f"{t}: with an old rate the total is unknown, says why, and shows no number"] = await js("(() => { const c = document.querySelector('[data-testid=total-converted]'); return !!c && c.querySelector('[data-testid=converted-unknown]').innerText.includes('7 days old') && !c.querySelector('[data-f]') && !/\\d+[.,]\\d\\d/.test(c.innerText.replace(/2026-11-20|\\d+ days/g, '')); })()")
+    for w, h in ((700, 500), (360, 460)):
+        await env.size(w, h)
+        await asyncio.sleep(0.3)
+        results[f"{t} {w}x{h}: the converted line does not scroll sideways"] = await js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await js("document.querySelector('[data-testid=total-converted]').scrollIntoView({block: 'center'})")
+    await page.shot(f"holdings-converted-narrow-{theme}")
+    await env.size(1200, 820)
+    HOLD["fx"] = None

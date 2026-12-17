@@ -35,6 +35,8 @@ impl Markets {
 
     /// One pass: every feed that is due. Does nothing when the feature is off.
     pub async fn tick(&self) -> Vec<String> {
+        // The ECB rates have their own switch (markets.md section 14.11): they are read only when the owner turned the conversion on.
+        self.fx_refresh().await;
         let cfg = self.config();
         if !cfg.enabled {
             return Vec::new();
