@@ -156,7 +156,7 @@ export default function Chat() {
         {subagent ? (
           <div className="agent-readonly" role="note">
             <span>
-              Read-only: this is the session of the subagent <strong>{info.title}</strong>. Its answer arrives in the session that started it.
+              Read-only: this is the session of the {info.coder ? <>coding agent ({info.coder.tool}, profile {info.coder.profile})</> : "subagent"} <strong>{info.title}</strong>. Its answer arrives in the session that started it.
             </span>
             {info.parent && (
               <button type="button" onClick={() => void openSession(info.parent as string)}>

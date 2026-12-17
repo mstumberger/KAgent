@@ -106,3 +106,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* A coding agent (coders.md): the current action, the files and the tail of what it wrote, under its line. */
+.agent-tool { font-size: 0.75em; padding: 1px 6px; border-radius: 8px; background: var(--surface-2, #8882); opacity: 0.9; white-space: nowrap; }
+.coder-live { margin: 2px 0 0 18px; display: flex; flex-direction: column; gap: 2px; font-size: 0.85em; }
+.coder-files { opacity: 0.8; overflow-wrap: anywhere; }
+.coder-tail { list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; border-left: 2px solid var(--border, #3335); display: flex; flex-direction: column; gap: 1px; opacity: 0.85; }
+.coder-tail li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

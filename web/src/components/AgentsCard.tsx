@@ -6,10 +6,38 @@ import type { Message } from "../api";
 import Markdown from "./Markdown";
 import { stopSubagent } from "../store";
 import { openTab, subagentTab } from "./work/state";
+import type { ChildView } from "../settings/subagents/api";
 import { PREVIEW_CHARS, elapsedOf, reportsOf, type AgentCard } from "./agents";
 import "./agents.css";
 
 const LABEL = { queued: "queued", running: "running", done: "done", failed: "failed", cancelled: "cancelled" } as const;
+
+/** What a running coding agent does: its current action, the files it touched and the tail of what it wrote (read from its stream). */
+export function CoderLive({ child }: { child: AgentCard | ChildView }) {
+  const tail = child.tail ?? [];
+  const files = child.files ?? [];
+  return (
+    <div className="coder-live" data-coder-live={child.id}>
+      {child.lastAction && (
+        <div className="agent-doing" data-action-status={child.lastAction.status} title={child.lastAction.summary}>
+          {child.lastAction.status === "running" ? "Doing" : "Last"}: {child.lastAction.summary}
+        </div>
+      )}
+      {files.length > 0 && (
+        <div className="coder-files">
+          {files.length} {files.length === 1 ? "file" : "files"}: {files.slice(-3).map((f) => `${f.changed ? "edited " : "read "}${f.path.split("/").pop()}`).join(", ")}
+        </div>
+      )}
+      {tail.length > 0 && (
+        <ul className="coder-tail" aria-label="What it wrote last">
+          {tail.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function AgentsCard({ child, parentId }: { child: AgentCard; parentId: string }) {
   // The clock of a running card: it counts while the subagent works and stops when it ended.
@@ -32,6 +60,7 @@ export default function AgentsCard({ child, parentId }: { child: AgentCard; pare
           <span className="agent-dot" aria-hidden="true" />
           <span className="agent-title">{child.title}</span>
           <span className="agent-profile">{child.profile}</span>
+          {child.tool && <span className="agent-tool" data-tool={child.tool}>coding agent</span>}
           <span className={`agent-status status-${child.status}`}>{LABEL[child.status]}</span>
           <span className="agent-time">{child.status === "queued" ? "waiting for a free slot" : elapsedOf(child, now)}</span>
         </button>
@@ -41,6 +70,7 @@ export default function AgentsCard({ child, parentId }: { child: AgentCard; pare
           </button>
         )}
       </div>
+      {live && child.tool && <CoderLive child={child} />}
       {child.output.trim() !== "" && <pre className="agent-output">{[...child.output.trim()].slice(0, PREVIEW_CHARS).join("")}</pre>}
     </section>
   );
