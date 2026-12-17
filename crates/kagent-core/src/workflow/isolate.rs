@@ -66,7 +66,9 @@ impl Engine {
         let (project, id, sha) = (run.project.clone(), run.id.clone(), base_sha.clone());
         // A candidate of a comparison is named by its neutral label, never by a position (workflows.md section 22.4).
         let label = run.compare.as_ref().map(|c| c.label.clone());
-        let (path, branch) = blocking(move || worktree::create_for(&project, &id, n, &sha, label.as_deref())).await.map_err(fail)?.map_err(fail)?;
+        // A self build of the desk is on its own branch, `self/<key>-<slug>` (factory.md section 10.7).
+        let self_branch = run.self_branch.clone();
+        let (path, branch) = blocking(move || worktree::create_in(&project, &id, n, &sha, label.as_deref(), self_branch.as_deref())).await.map_err(fail)?.map_err(fail)?;
         let tree = TaskTree { n, path, branch, base_branch, base_sha, base_kind: kind.to_string(), also_depends };
         let applied = self.set_task(&run.id, &task.id, cancel, |t| t.worktree = Some(tree));
         if applied { Ok(()) } else { Err(Stop::Interrupted) }
@@ -122,7 +124,8 @@ impl Engine {
             }
             let (project, rid, n, branch) = (run.project.clone(), run.id.clone(), tree.n, tree.branch.clone());
             let label = run.compare.as_ref().map(|c| c.label.clone());
-            match blocking(move || worktree::cleanup_for(&project, &rid, n, &branch, label.as_deref())).await.map_err(EngineError::Failed)? {
+            let self_branch = run.self_branch.clone();
+            match blocking(move || worktree::cleanup_in(&project, &rid, n, &branch, label.as_deref(), self_branch.as_deref())).await.map_err(EngineError::Failed)? {
                 Cleanup::Removed => rows.push(row(true, String::new())),
                 Cleanup::Kept(why) => rows.push(row(false, why)),
             }

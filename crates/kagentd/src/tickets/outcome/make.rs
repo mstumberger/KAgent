@@ -156,6 +156,7 @@ impl Outcome {
     /// The content-free sentence of a ruled project (factory.md section 6.2).
     pub fn bare(&self) -> String {
         match self.event {
+            Event::SelfPlans => "Self-improvement plans are ready, look at them in the window.".to_string(),
             Event::PlanReady | Event::BuildDone => format!("{} is ready, look at it in the window.", self.key),
             Event::Question => format!("{} needs you, look at it in the window.", self.key),
             _ => format!("{} stopped, look at it in the window.", self.key),
@@ -193,7 +194,7 @@ pub fn frame(o: &Outcome) -> String {
 
 /// The frame of the "while you were away" block (section 6.5): the outcomes, newest last, and how many more are on their tickets.
 pub fn away_frame(list: &[Outcome], more: usize) -> String {
-    let mut body: Vec<String> = list.iter().map(|o| if o.ruled { o.bare() } else { format!("{}: {}", o.key, o.text()) }).collect();
+    let mut body: Vec<String> = list.iter().map(|o| if o.ruled { o.bare() } else if o.event == Event::SelfPlans { o.text() } else { format!("{}: {}", o.key, o.text()) }).collect();
     if more > 0 {
         body.push(format!("{more} more are on their tickets."));
     }

@@ -1,10 +1,11 @@
 # The factory flow: from a wish to finished work
 
-Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b, 5 and 7 are built**: a ticket
+Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b, 5, 7 and 8 are built**: a ticket
 that is ready, checked by code (section 3), the interview in chat and in the Tickets view (section 8), the live model that hands work off instead of starting it (section 4), the desk: a plan by
 Claude Code on the ticket and the owner's go that starts the build (section 5), and the return: the owner hears what changed and talks on,
 with a spoken go (section 6), the team that builds a ticket (part 4b: section 7), and the session review: findings of KAgent's own
-sessions the owner decides (part 7: section 9). Everything else on this page is the line it belongs to and is NOT built; each part gets its
+sessions the owner decides (part 7: section 9), and the self queue: plans on the weekend, built only on the owner's word, behind the bar for
+KAgent changing KAgent (part 8: section 10). Everything else on this page is the line it belongs to and is NOT built; each part gets its
 own section here when it is built.
 
 ## 1. The line
@@ -34,7 +35,7 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 | 5 | The outcome message and the return to voice, toast and "while you were away" | **built** (section 6) |
 | 6 | `scripts/gate.sh` and the engine running it | planned |
 | 7 | The session review as a job and its findings view | **built** (section 9) |
-| 8 | The self queue and its security bar | planned |
+| 8 | The self queue and its security bar | **built** (section 10) |
 | 9 | `WHATS-NEW` | planned |
 
 ## 3. Part 1: a ticket that is ready
@@ -417,8 +418,8 @@ was made from; `canPlan` is false for `machine`, a refused rule, and while plann
   whole plan is on ticket KA-14"). The engine's own checks apply: the project's rule for `claude-edit` and the reviewer, a git
   repository with a commit (else 400 with the engine's words), `workflows.maxRuns`.
 - The worktree and its branch are the engine's (`<project>/.kagent/worktrees/<run>-t1`, branch `kagent/<run>/t1`, `workflows.md`
-  13.6); KAgent commits there, never on the working branch, and never pushes or merges (13.8). The D.3 branch name `self/<key>-<slug>`
-  is part 8.
+  13.6); KAgent commits there, never on the working branch, and never pushes or merges (13.8). A `self` ticket's build is on the branch `self/<key>-<slug>`
+  (section 10.7).
 - The phase becomes `building` with `buildRun`; the ticket gets the note "Go by the owner: run run_ab12cd34 builds plan N." (`by:
   owner`). The run follows the ticket as every run with a ticket does (`tickets.md` section 9), except its end: a run of
   `implement-review-ticket` that ends `done` moves the ticket to **`in_review`** (not `done`) with the note "The build is done: read the
@@ -965,3 +966,180 @@ once. `scripts/test-review-web.py`: the mode in dark and light at 1200 and 360 p
 
 Files: `crates/kagentd/src/review/`, `crates/kagentd/src/tickets/desk/mod.rs` (`ticket_ready`), `web/src/views/Tickets/Review.tsx`,
 `web/src/settings/coders/ReviewCard.tsx`.
+
+## 10. Part 8: the self queue, plans on the weekend and the bar for KAgent changing KAgent
+
+Why: the owner's answer of 2026-12-06 (`plans/factory-flow.md` D.2, D.3 and section 12): on the weekend KAgent reviews its week and
+writes plans for its own improvement; **nothing is built before the owner says so**. Building KAgent with KAgent is security work, named as
+such: the bar of 10.6 to 10.8 is code, not a sentence in a prompt.
+
+### 10.1 The schedule: a built-in task, OFF until the owner turns it on
+
+- One **built-in task** of the tasks module (`automations.md`, the way of the weekly health check, `health.md` section 9.1; no second
+  scheduler): key `self-queue`, id `task_self_queue`, kind `self`, title "Self queue: the weekend plans", schedule `every <day>
+  <at>` (weekly) from `settings.selfQueue` (10.9). The settings are the truth; the switch of the Tasks page writes them back.
+- **Default OFF**, because it spends the owner's Claude Code subscription while he is away: the session review and every plan are runs on
+  his subscription. The card (10.10) and this section say so. Off means off: the task is disabled, a slot claims nothing, and the job itself
+  refuses ("the self queue is off (selfQueue.enabled)") whoever starts it, "Run now" of the Tasks page included.
+- **The weekend** of a slot is its Saturday and Sunday (Saturday 00:00 to Monday 00:00, local time). A slot that is late because the PC
+  was off or asleep is **run at the next pass of the runner while that weekend lasts** (the runner's 5-minute `missed` rule of
+  `automations.md` section 2 does not hold for this task inside its weekend); after the weekend it is `missed` as any task.
+- **Never twice**: `<data>/self/state.json` holds `lastWeekend`, the Saturday of the weekend that ran; it is written BEFORE any work, so a
+  restart in the middle, a late start, a second slot or "Run now" on the same weekend runs nothing more ("this weekend ran already
+  (2026-12-19)"). "Run now" on a weekday runs the job as the owner's click, and marks no weekend.
+
+### 10.2 What the job does (no model turn, nothing is built)
+
+1. **Review the week**: `Review::review_sessions` (section 9.6) over the finished top-level sessions of the last 7 days that were not
+   reviewed (newest first, the same rules as today's sessions), with the review's own cap of the day. The review off or going on: the row of
+   the report says so and the job goes on (step 2 needs no review). Findings are proposals as always (9.5): the owner accepts them later.
+2. **Plan the accepted `self` tickets** through the desk: tickets of kind `self`, ready, in `backlog` or `todo`, whose desk phase is
+   `waiting` or `failed` (never planned, or the last plan run did not bring a plan), oldest first, at most `plansPerWeekend` (default 10).
+   **One at a time**: the next starts only when the desk's phase of the one before is no longer `planning` (at most 60 minutes each; then
+   the queue goes on and the late one ends as the desk says). The desk's start is `Trigger::Schedule`: not held by `desk.autoPlan` (the
+   owner turned the schedule on), held by `desk.plansPerDay` and by every other check of section 5.1, which write the reason on the
+   ticket.
+3. **The reserve** (10.4) is asked before each start; when it holds, that ticket and every one after it gets the reason on the ticket and
+   nothing more is started.
+4. **ONE outcome** at the end (10.3). The desk's own outcome of each plan (6.1 `plan_ready`, `plan_failed`) is not made for a plan the
+   queue started: the desk's state carries `batch: true` for that round.
+5. **Nothing is built**: the job has no path to `Desk::go`; `Desk::go` refuses `Caller::Schedule` like every caller that is not the owner
+   ("only the owner says go, in the window"). A `security` ticket is planned like the others (5.3 marks it) and waits for the click.
+
+The task's run result is one line: `reviewed 4 sessions (2 findings); planned 3 of 3 self tickets (1 security); nothing was built`.
+
+### 10.3 The one outcome
+
+Event `self_plans`, id `self:<the Saturday>` (or `self:now:<time>` for 10.5), key `self-queue`, kind `self`, project `KAgent`; the toast and
+"while you were away" of section 6.3 (there is no single ticket, so no note on a ticket: each plan's note is on its own ticket already).
+Three sentences from recorded facts (the desk's states and the review's report, never a plan's text):
+
+| | Sentence |
+|---|---|
+| Done | `3 self-improvement plans are ready for your review: KA-3, KA-5, KA-9.` (`1 self-improvement plan is ...`; none: `No self-improvement plan was made.`) |
+| Verified | `Nothing was built; the session review read 4 sessions and proposed 2 findings.` (the review did not run: `Nothing was built; the session review did not run: <the review's words>.`) |
+| Open | `Each plan is on its ticket: Go, Ask for changes or Drop.` + ` 1 of them touches the safety of the system and needs your click.` + ` 2 more wait: <the first reason>.` |
+
+No outcome when there was nothing to plan and nothing waited. The content-free form (a ruled project, 6.2): `Self-improvement plans are
+ready, look at them in the window.` A go said after it is `window` (6.6: a go is only for one `plan_ready`).
+
+### 10.4 The reserve for unattended work
+
+`routes.md` section 6.2 keeps the last `reservePct` of a limit with a known total for the owner. Claude Code reports no share used: KAgent
+learns only that its limit is reached (`usage limit reached: <its words>`, `coders/feed.rs`) and, often, when it resets
+(`workflow::limit::reset_time`). So the reserve of the queue is: **no plan run is started while a Claude Code limit is known**:
+
+- a plan run that ended on Claude Code's usage limit (seen by the queue or by the desk) is kept in `<data>/self/limit.json` (`{until,
+  said}`, over restarts) until its reset, or for 5 hours when it gave none;
+- a workflow run that is `parked` for a limit (`workflows.md` section 13.2) holds the queue until its `parkedUntil`.
+
+The ticket says `Waits: Claude Code's usage limit was reached (<its words>); it is kept for you until 14:00.` Not verified: the share of the
+subscription's window cannot be kept by percent (KAgent cannot read it); the hold starts at the first limit seen.
+
+### 10.5 "Work on your todo"
+
+The `tickets` tool's action `plan_todo` (asks like every changing action: a card in chat, out loud from voice; `tools.md` section 19b) does
+step 2 at once for the ready `self` tickets, with the reserve and the caps, under the same one outcome at the end; it answers at once with
+the keys it will plan. It needs no schedule (the owner's word is his click) and never builds. In voice it is the live model's `tickets` call
+when the group is chosen, or the brain's in `auto`.
+
+### 10.6 Who builds it: per ticket
+
+The Plan block's choice **Who builds it: Claude Code alone | the team (<workflow>)** (section 7.1) is kept per ticket:
+`POST /api/tickets/:key/desk/build {build: "single" | "team"}` (the owner's route) writes it into the desk's state (`build`), the view
+answers it as `ticketBuild`, and the go takes, in order: the choice sent with the go, the ticket's, `desk.build`. A go by voice takes the
+ticket's, then `desk.build`. **A `security` ticket is built by Claude Code alone, on the owner's click**: a go of it with the team (sent,
+the ticket's or the setting) is refused 409 `a ticket marked security is built by Claude Code alone, on your click`, and by voice as in 5.8.
+
+### 10.7 A self build (security work)
+
+`Desk::go` of a ticket of kind `self` checks, before anything starts, in this order (each refusal is the go's error and a note on the ticket):
+
+1. The security rule of 5.8 and 10.6 (the owner's click, Claude Code alone).
+2. **One at a time**: a build of another `self` ticket whose run is active: 409 `a self build is going on: run R builds KA-n; one at a time`.
+3. **The day's cap**: `selfQueue.buildsPerDay` (default 3) self builds started today: 409 `3 self builds today, the most
+   selfQueue.buildsPerDay allows: build it tomorrow, or raise the cap.` The count is `<data>/self/builds.json` (`{day, count}`, local date,
+   over restarts), counted when the run starts.
+4. **Only in a worktree**: every implementer step of the workflow has `isolation: worktree` (the shipped `implement-review-ticket` and
+   `team-ticket` do), else 400 `a self build runs only in a worktree: workflow X works in the project's folder`.
+5. **Never in the checkout the running daemon was built from**: the daemon finds that checkout from its own executable
+   (`std::env::current_exe()`, up to the first folder that holds `.git`) and from its unit (`ExecStart=` and `WorkingDirectory=` of
+   `startup::unit_path`, the same walk). The build's folders are the worktrees `<project>/.kagent/worktrees/<run>-t<N>`: refused when that
+   folder is such a checkout, holds one (a daemon run from an older worktree of the project) or holds the daemon's executable. A coder's environment has no `CARGO_TARGET_DIR` (`coders/env.rs` allow
+   list), so a build in the worktree writes its own `target/`, never the running binary.
+6. **The branch** is `self/<key>-<slug>` (the slug: the ticket's title in lower case ASCII letters and digits joined by `-`, at most 40
+   characters, `work` when empty), made by the engine from the project's last commit (HEAD, `workflows.md` 13.6); a second task of the same
+   run gets `self/<key>-<slug>-t<N>`. The core accepts only `^self/[A-Z0-9]{1,12}-[0-9]{1,9}-[a-z0-9]+(-[a-z0-9]+)*$` (at most 80
+   characters) as such a name. A team's joined branch stays `kagent/<run>/joined` (26.8).
+7. **The owner's snapshot**: the shas of every `refs/heads/*` but `self/*` and `kagent/*`, the branch and sha of the project's checkout and
+   its `git status --porcelain`, kept in `<data>/self/guard/<key>.json`.
+
+What the build can never do is the engine's and the coder's already, and stays so: KAgent's git calls have no `push`, `merge`, `rebase`,
+`reset`, `checkout`, `branch` (`workflows.md` 13.8) and commit only in the worktree; Claude Code's `edit` mode runs only the commands of
+its allow list (no `git commit`, `git push`, `systemctl`, no restart) and has `<config>` and `<data>` as denied paths (`coders.md`
+section 3); a profile that skips its tool's checks is refused in a workflow (`coders.md` section 12). Nothing of the queue restarts or
+rebuilds the running daemon.
+
+### 10.8 Checked twice: the plan and the real diff
+
+The **safety paths** (5.3's list, used for the plan and for the diff): `permission`, `agent_api/`, `priv-ops`/`priv_ops`, `protect.rs`,
+`token-guard`/`token_guard`, `coders/env.rs`, and added by this part, each with its reason: `tickets/desk/go.rs` (the go itself: who may
+start a build), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
+calls KAgent allows).
+
+1. **In the plan** (5.3, unchanged): a plan that names one marks the ticket `security`.
+2. **In the real diff, at the end of every self build** (its run `done`, `failed` or `stopped`; once per run, `<data>/self/checked.json`):
+   the files of `git diff --name-only <base sha> <branch>` of every task's worktree, against the same list; and the owner's snapshot of
+   10.7 against his repository now. A safety file in the diff, or a snapshot that differs, marks the ticket `security` (label and the
+   desk's state, `afterBuild` in the view) and the note on the ticket SAYS IT FIRST:
+   `Security: this build changed the safety of the system (crates/kagentd/src/agent_api/x.rs) although its plan named none: read these
+   files first.` (`... as its plan said: ...` when the plan named them) and `Security: the build changed your checkout or branches
+   (refs/heads/main moved): KAgent did not undo it; look before anything else.` Nothing found: the note `Checked after the build: no safety
+   file changed, and your branches and checkout are as they were.` The Plan block shows `afterBuild` above everything else.
+
+### 10.9 Settings: `settings.selfQueue` (`config.md` section 33), protected
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | the weekend schedule runs; off: never, whoever starts it |
+| `day` | `saturday` | `saturday` or `sunday`: the day of the slot |
+| `at` | `08:00` | `HH:MM`, local time |
+| `plansPerWeekend` | `10` (1..10) | self tickets the job plans in one run |
+| `buildsPerDay` | `3` (1..10) | self builds started in one local day; one at a time always |
+
+`selfQueue` is in `PROTECTED_KEYS`: the `settings` tool cannot change it, the agent API has no route that writes settings.
+`GET /api/self-queue` (the owner's) answers `{enabled, day, at, plansPerWeekend, buildsPerDay, nextRun, lastWeekend, lastResult,
+buildsToday, building, held, running}`.
+
+### 10.10 The page
+
+- Settings -> Coding agents gets the card **Self queue** after the session review's: the switch with the sentence "Off until you turn it
+  on: on the weekend it spends your Claude Code subscription while you are away (the session review and one plan run per ticket). Nothing
+  is built before you say so.", the day (the themed dropdown), the hour, the plans per weekend, the builds a day, the next run and the last
+  result.
+- The ticket's Plan block: the per-ticket choice of 10.6 (a `security` ticket has no choice: it says "Claude Code alone (security)"), and
+  `afterBuild` first, as an alert when it found something.
+
+### 10.11 Decisions
+
+1. The weekend's late start runs while the weekend lasts; a Monday start does not (the owner reads plans on the weekend he asked for).
+2. The reserve of a Claude Code run is a known limit, not a percentage (10.4).
+3. Accepted means kind `self` in `backlog` or `todo` with no plan yet (or a failed one): an owner-made `self` ticket counts too.
+4. "Work on your todo" needs no schedule switch and gives one outcome like the weekend.
+5. A security ticket's build is Claude Code alone; the model of that build is the profile's (not changed here: not built).
+6. A snapshot that differs is reported, never undone: KAgent does not reset anything of the owner's.
+
+### 10.12 Tests
+
+`crates/kagentd/src/self_queue/` with an injected clock, the desk's fake `claude` and temporary git repositories (never the owner's sessions,
+service or folders): a weekend makes plans and builds nothing (only plan runs of the fake, no run of the engine); a restart and a late start
+on Sunday run it once, a Monday start not at all; the desk's cap, `plansPerWeekend` and a known limit stop it with the reason on the ticket;
+one outcome, not one per plan; a `security` ticket is not built by the schedule, by voice or with the team, only by the click; a build whose
+diff touches a safety path its plan did not name is marked and said first; after a build the owner's branch, checkout, config and planted
+data files are byte for byte unchanged; a build that changes the owner's checkout is reported first; off means off; the caps of builds over a
+restart and one at a time; the daemon's checkout from an executable path and a unit. `scripts/test-tickets-web.py`: the per-ticket choice
+and `afterBuild`; `scripts/test-self-queue-web.py`: the card; dark and light, 1200 and 360 px, on a fresh build; `scripts/test-shell-web.py`.
+
+Files: `crates/kagentd/src/self_queue/`, `crates/kagentd/src/tickets/desk/` (go, `Trigger::Schedule`, `batch`, `build`),
+`crates/kagentd/src/tasks/` (kind `self`), `crates/kagent-core/src/workflow/` (`self_branch`), `web/src/settings/coders/SelfQueueCard.tsx`,
+`web/src/views/Tickets/Desk.tsx`.

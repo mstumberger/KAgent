@@ -313,6 +313,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tickets/{key}/desk/go", post(crate::tickets::desk::http::post_go))
         .route("/tickets/{key}/desk/changes", post(crate::tickets::desk::http::post_changes))
         .route("/tickets/{key}/desk/drop", post(crate::tickets::desk::http::post_drop))
+        .route("/tickets/{key}/desk/build", post(crate::tickets::desk::http::post_build))
+        .route("/self-queue", get(crate::self_queue::http::get))
         .route("/review", get(crate::review::http::get))
         .route("/review/start", post(crate::review::http::post_start))
         .route("/review/findings/{id}/accept", post(crate::review::http::post_accept))

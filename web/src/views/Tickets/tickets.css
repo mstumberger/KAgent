@@ -125,7 +125,12 @@
 .tk-desk-build { display: inline-flex; gap: 6px; align-items: center; }
 .tk-desk-build > span { color: var(--dim); font-size: 12.5px; }
 .tk-desk-build .dd { max-width: 100%; }
+.tk-desk-alone { font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
 .tk-desk-ask textarea { width: 100%; margin-top: 6px; }
+/* The check after a self build (factory.md section 10.8): said first, above the plan. */
+.tk-after { border: 1px solid var(--rim); border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 12.5px; overflow-wrap: anywhere; color: var(--dim); }
+.tk-after p { margin: 2px 0; }
+.tk-after.is-flagged { border-color: var(--warn-strong); color: var(--ink); }
 
 /* The session review (factory.md section 9.8). */
 .rv { display: flex; flex-direction: column; gap: 8px; max-width: 900px; min-width: 0; }

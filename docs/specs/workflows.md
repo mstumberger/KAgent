@@ -516,8 +516,9 @@ files stay as they are.
   With it, every task of the run that has an implementer works in its own git worktree on its own branch; a run without it is as before
   (one folder, the project's).
 - **Where**: `<project>/.kagent/worktrees/<run id>-t<N>` (the plan's place, `plans/workers-and-workflows.md` section 7), on the branch
-  `kagent/<run id>/t<N>`, `N` = the task's position in the approved plan, counted from 1. **Both names are made from the run id and
-  the position only**: never from a task id, a title or any model text (a task id may be `..` or `-rf`). `.kagent/` goes into the
+  `kagent/<run id>/t<N>`, `N` = the task's position in the approved plan, counted from 1 (a `self` build of the desk: `self/<key>-<slug>`
+  for task 1 and `self/<key>-<slug>-t<N>` after it, the run's `selfBranch`, checked by the core's pattern, `factory.md` section 10.7).
+  **Both names are made from the run id and the position only** (or that checked name): never from a task id, a title or any model text (a task id may be `..` or `-rf`). `.kagent/` goes into the
   repository's `info/exclude` (the common git dir, not `.gitignore`) when it is not ignored already, so the project's `git status` stays
   clean. A project that is itself a linked worktree works the same (the common git directory holds the exclude file and the branches).
 - **Base**: a task without dependencies starts from the commit the project's HEAD was at when the run first needed a worktree

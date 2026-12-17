@@ -328,11 +328,24 @@ impl Engine {
 
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        self.start_inner(req, None).await
+        self.start_inner_on(req, None, None).await
+    }
+
+    /// Start the self build of a ticket (factory.md section 10.7): the definition must work in worktrees, and the first task's worktree
+    /// is on `self_branch` (`self/<key>-<slug>`, checked here by its pattern).
+    pub async fn start_self_run(self: &Arc<Self>, req: StartRequest, self_branch: &str) -> Result<Run, EngineError> {
+        if !super::worktree::valid_self_branch(self_branch) {
+            return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
+        }
+        self.start_inner_on(req, None, Some(self_branch.to_string())).await
     }
 
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(super) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>) -> Result<Run, EngineError> {
+        self.start_inner_on(req, candidate, None).await
+    }
+
+    async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::compare::CandidateInit>, self_branch: Option<String>) -> Result<Run, EngineError> {
         let mut def = match &candidate {
             Some(c) => c.definition.clone(),
             None => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
@@ -356,6 +369,9 @@ impl Engine {
         })
         .map_err(EngineError::Invalid)?;
         self.check_coders(&def)?;
+        if self_branch.is_some() && !def.isolated() {
+            return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
+        }
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
@@ -416,6 +432,7 @@ impl Engine {
             warned: Vec::new(),
             compare: candidate.as_ref().map(|c| c.tag.clone()),
             joined: None,
+            self_branch,
             created_at: now,
             updated_at: now,
         };

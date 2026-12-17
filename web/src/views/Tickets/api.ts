@@ -100,6 +100,19 @@ export interface DeskView {
   /** What Go starts when the owner does not pick (desk.build), and the team's workflow (factory.md section 7.1). */
   build?: DeskBuild;
   teamWorkflow?: string;
+  /** Who builds this ticket, as the owner chose on it (factory.md section 10.6). */
+  ticketBuild?: DeskBuild | null;
+  /** What the check after a self build found (factory.md section 10.8). */
+  afterBuild?: AfterBuild | null;
+}
+
+/** The second check of a self build: safety files in its diff, and what changed of the owner's branches and checkout. */
+export interface AfterBuild {
+  run: string;
+  paths: string[];
+  outside: string[];
+  planNamed: boolean;
+  at: string;
 }
 
 /** Claude Code alone, or the team of `desk.teamWorkflow`. */
@@ -150,6 +163,8 @@ export const ticketsApi = {
   deskGo: (key: string, planHash: string, build?: DeskBuild) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/go`, build ? { planHash, build } : { planHash }),
   deskChanges: (key: string, text: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/changes`, { text }),
   deskDrop: (key: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/drop`, {}),
+  /** Who builds this ticket, kept on it (factory.md section 10.6). */
+  deskBuild: (key: string, build: DeskBuild) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/build`, { build }),
 };
 
 export function errorMessage(e: unknown): string {

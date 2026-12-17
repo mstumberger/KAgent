@@ -12,8 +12,10 @@ const PREVIOUS_PLAN_CHARS: usize = 6_000;
 /// The build's goal is at most the engine's limit.
 pub const GOAL_CHARS: usize = kagent_core::workflow::engine::MAX_GOAL_CHARS;
 
-/// Paths that hold these are the safety of the system (the plan's D.3): a plan that names one marks its ticket `security`.
-const SAFETY: [&str; 8] = ["permission", "agent_api/", "priv-ops", "priv_ops", "protect.rs", "token-guard", "token_guard", "coders/env.rs"];
+/// Paths that hold these are the safety of the system (the plan's D.3, factory.md section 10.8): a plan that names one, or a self build
+/// whose diff holds one, marks its ticket `security`. Added by part 8, each for its reason: the go itself (who may start a build), the
+/// self queue's bar, the settings the agent may not change, and the git calls KAgent allows.
+pub const SAFETY: [&str; 12] = ["permission", "agent_api/", "priv-ops", "priv_ops", "protect.rs", "token-guard", "token_guard", "coders/env.rs", "tickets/desk/go.rs", "self_queue/", "settings_tool/keys.rs", "workflow/gitrun.rs"];
 
 pub const SECURITY_LABEL: &str = "security";
 
@@ -123,6 +125,8 @@ mod tests {
         let plan = "1. Change `crates/kagent-core/src/permission/engine.rs` and crates/kagentd/src/agent_api/door.rs.\n2. Update docs/specs/token-guard.md, protect.rs and src/coders/env.rs.\nThe permission check stays; ask for permission.";
         assert_eq!(safety_paths(plan), ["crates/kagent-core/src/permission/engine.rs", "crates/kagentd/src/agent_api/door.rs", "docs/specs/token-guard.md", "protect.rs", "src/coders/env.rs"]);
         assert!(safety_paths("Add a test to web/src/views/Tickets/Detail.tsx; no permission change.").is_empty());
+        let added = "crates/kagentd/src/tickets/desk/go.rs\ncrates/kagentd/src/self_queue/bar.rs\ncrates/kagentd/src/settings_tool/keys.rs\ncrates/kagent-core/src/workflow/gitrun.rs\ncrates/kagentd/src/tickets/desk/plan.rs";
+        assert_eq!(safety_paths(added).len(), 4, "the paths part 8 added, and not the desk's plan.rs");
     }
 
     #[test]

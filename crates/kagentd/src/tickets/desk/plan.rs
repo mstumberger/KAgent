@@ -72,6 +72,7 @@ impl Desk {
         e.plan_run = Some(run.clone());
         e.plan_session = Some(session.clone());
         e.brief_hash = Some(brief_hash);
+        e.batch = trigger == Trigger::Schedule;
         e.reason.clear();
         self.save(&mut e, None)?;
         let mut links = t.links.clone();
@@ -84,6 +85,17 @@ impl Desk {
             tokio::spawn(watch(me, key.to_string(), session, run));
         }
         Ok(e)
+    }
+
+    /// The self queue holds a ticket back (its cap, the reserve: factory.md section 10.2): `why` on the ticket, once, and no run.
+    /// A ticket that is planning, planned, building or dropped is left as it is.
+    pub async fn hold(&self, key: &str, why: String) -> Result<(), DeskError> {
+        let _guard = self.lock.lock().await;
+        let mut e = self.entry(key);
+        if matches!(e.phase, Phase::Planning | Phase::Planned | Phase::Building | Phase::Dropped) {
+            return Ok(());
+        }
+        self.wait(&mut e, why).map(|_| ())
     }
 
     /// Wait, with `why` on the ticket (once: the same reason twice is not noted again). The error for a click.

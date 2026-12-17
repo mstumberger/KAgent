@@ -267,6 +267,10 @@ def desk_views():
         "KA-8": dict(base, key="KA-8", kind="machine", phase="waiting", round=0, planRun=None, reason="A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started.", planBlocked="A ticket for this computer is planned by a later feature (the research run of the machine): it waits. Nothing was started."),
         "KA-9": dict(base, key="KA-9", kind="self", phase="planned", plan="Change `crates/kagentd/src/agent_api/door.rs`.", planHash="h9", stale=True, canPlan=True, security=True, securityPaths=["crates/kagentd/src/agent_api/door.rs"]),
         "KA-10": dict(base, key="KA-10", kind="project", phase="failed", reason="The plan run stopped: Claude Code's usage limit is reached (usage limit reached: resets at 5pm).", canPlan=True),
+        "KA-12": dict(base, key="KA-12", kind="self", phase="planned", plan="Change `crates/kagentd/src/tickets/desk/go.rs`.", planHash="h12", canGo=True, security=True, securityPaths=["crates/kagentd/src/tickets/desk/go.rs"], build="team", ticketBuild="team"),
+        "KA-13": dict(base, key="KA-13", kind="self", phase="building", plan="## Plan\n1. Add built.txt.", planHash="h13", buildRun="run_s13", security=True, securityPaths=["crates/kagentd/src/agent_api/x.rs"],
+                      afterBuild={"run": "run_s13", "paths": ["crates/kagentd/src/agent_api/x.rs"], "outside": [], "planNamed": False, "at": "2026-12-19T09:00:00Z"}),
+        "KA-14": dict(base, key="KA-14", kind="self", phase="planned", plan="## Plan\n1. Add built.txt.", planHash="h14", canGo=True, ticketBuild="team"),
     }
 
 
@@ -276,7 +280,54 @@ DESK_TICKETS = [
     ticket("KA-9", "Tighten the agent door", "in_review", kind="self", ready=True, labels=["self", "security"], doneWhen=["the walk passes"]),
     ticket("KA-10", "Speed up the list", "todo", kind="project", ready=True, doneWhen=["the list draws in 16 ms"]),
     ticket("KA-11", "Buy milk", "todo", kind="note", ready=True),
+    ticket("KA-12", "Let voice say go", "in_review", kind="self", ready=True, labels=["self", "security"], doneWhen=["the go tests pass"]),
+    ticket("KA-13", "Add a small file", "in_review", kind="self", ready=True, labels=["self", "security"], doneWhen=["the file is there"]),
+    ticket("KA-14", "Stop the looping start", "in_review", kind="self", ready=True, labels=["self", "from-review"], doneWhen=["one start"]),
 ]
+
+
+async def self_desk(env, results, theme, w, h):
+    """A self ticket (factory.md sections 10.6 and 10.8): who builds it is kept on the ticket; a security ticket is built by Claude Code
+    alone; the check after a self build is said first, above the plan."""
+    page = env.page
+    t = f"{theme} {w}x{h} self"
+    await env.size(w, h)
+    await env.open(theme, hash=HASH, **dict(CFG, tickets=DESK_TICKETS, ticket_desk=desk_views()))
+    open_ = lambda key: page.js(f"document.querySelector('.tk-item[data-key={key}]').click()")
+    trigger = "document.querySelector('.tk-desk-build .dd-trigger')"
+    # The ticket's own choice presets the dropdown, and a change is kept on the ticket at once.
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-14]')", "the rows")
+    await open_("KA-14")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-14' && !!document.querySelector('.tk-desk-build .dd-trigger')", "the choice")
+    results[f"{t}: the dropdown is preset from the ticket's own choice"] = await page.js(f"{trigger}.querySelector('.dd-value').textContent") == "the team (team-ticket)"
+    await page.js(f"{trigger}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
+    await page.until("document.querySelectorAll('[role=option]').length === 2", "the options")
+    await page.js("document.querySelectorAll('[role=option]')[0].click()")
+    await page.until("""(window.__calls || true) && document.querySelector('.tk-desk-build .dd-value').textContent === 'Claude Code alone'""", "the new choice")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a change of who builds it is posted to the ticket's desk"] = 'POST /api/tickets/KA-14/desk/build {"build": "single"}' in calls()
+    await page.shot(f"self-choice-{theme}-{w}")
+    # A security ticket: Claude Code alone, the dropdown is off, Go sends single whatever the ticket's choice said.
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-12]')", "the list")
+    await open_("KA-12")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-12' && !!document.querySelector('.tk-desk-build')", "the security plan")
+    sec = await page.js("(() => { const b = document.querySelector('.tk-desk-build'); return {choice: !!b.querySelector('.dd-trigger'), says: b.querySelector('.tk-desk-alone')?.textContent}; })()")
+    results[f"{t}: a security ticket is built by Claude Code alone: no choice, and it says so"] = sec == {"choice": False, "says": "Claude Code alone (security)"}
+    results[f"{t}: the security plan fits the pane"] = await page.js("(() => { const d = document.querySelector('.tk-desk').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await page.shot(f"self-security-{theme}-{w}")
+    await page.js("[...document.querySelectorAll('.tk-desk-actions button')].find(b => b.textContent === 'Go').click()")
+    await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Building'", "the build")
+    results[f"{t}: Go of a security ticket sends Claude Code alone"] = 'POST /api/tickets/KA-12/desk/go {"planHash": "h12", "build": "single"}' in calls()
+    # The check after the build: said first, above the plan, as an alert.
+    await page.js("document.querySelector('button[aria-label=\"Close the ticket\"]').click()")
+    await page.until("!!document.querySelector('.tk-item[data-key=KA-13]')", "the list")
+    await open_("KA-13")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-13' && !!document.querySelector('.tk-after')", "the check after the build")
+    after = await page.js("(() => { const a = document.querySelector('.tk-after'); const p = document.querySelector('.tk-plan'); return {flag: a.classList.contains('is-flagged'), role: a.getAttribute('role'), first: !!(a.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING), text: a.textContent}; })()")
+    results[f"{t}: a safety file in the diff is said first, above the plan, as an alert"] = after["flag"] and after["role"] == "alert" and after["first"] and after["text"].startswith("Security: this build changed the safety of the system (crates/kagentd/src/agent_api/x.rs) although its plan named none")
+    results[f"{t}: the check fits the pane"] = await page.js("(() => { const d = document.querySelector('.tk-after').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await page.shot(f"self-after-{theme}-{w}")
 
 
 async def desk(env, results, theme, w, h):
@@ -372,6 +423,7 @@ async def main():
             await narrow(env, results, theme)
             for w, h in ((1200, 820), (360, 740)):
                 await desk(env, results, theme, w, h)
+                await self_desk(env, results, theme, w, h)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/tickets" in e and ("status of 400" in e or "status of 409" in e))]
         results["no console errors"] = not errors
