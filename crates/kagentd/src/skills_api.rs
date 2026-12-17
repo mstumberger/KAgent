@@ -100,6 +100,8 @@ pub async fn create(hub: &SkillHub, value: &Value) -> Result<SkillView, Refusal>
     if plan.overwrite {
         return Err(conflict(format!("a skill named '{name}' exists already; change it instead")));
     }
+    // The owner's own skill carries no project, whatever an old record of that name says (skills.md section 13).
+    hub.owners_own(name);
     write(hub, &plan, &req, None).await?;
     Ok(hub.view(name, true).ok_or_else(|| unknown(name))?)
 }
@@ -140,6 +142,9 @@ pub async fn delete(hub: &SkillHub, name: &str) -> Result<(), Refusal> {
         plan_delete(&library, &root, name, link_ok).map_err(conflict)?
     };
     remove_skill(&plan).await.map_err(|e: std::io::Error| broken(format!("cannot remove the skill: {e}")))?;
+    if view.source == SkillSource::User {
+        hub.owners_own(name);
+    }
     hub.reload();
     Ok(())
 }
@@ -204,6 +209,15 @@ pub async fn set_enabled(State(st): State<Arc<AppState>>, Path(name): Path<Strin
         st.skills.refresh(&st.settings.read().unwrap().skills_config());
     }
     ok(Json(st.skills.view(&name, false).ok_or_else(|| not_found(format!("unknown skill '{name}'")))?))
+}
+
+/// DELETE `/api/skills/:name/project` (skills.md section 13): the owner makes a skill the agent wrote in a project a general one.
+pub async fn clear_project(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
+    match st.skills.clear_project(&name) {
+        None => Err(not_found(format!("unknown skill '{name}'"))),
+        Some(Err(e)) => Err(crate::api::internal(anyhow::anyhow!(e))),
+        Some(Ok(view)) => ok(Json(json!({ "skill": view }))),
+    }
 }
 
 pub async fn rescan(State(st): State<Arc<AppState>>) -> ApiResult<Response> {

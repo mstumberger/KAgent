@@ -160,8 +160,14 @@ impl SkillLibrary {
     /// imported, bundled, each alphabetical, while `budget_chars` lasts (whole lines
     /// only); the other names follow on one line. Empty when no skill is available.
     pub fn index(&self, budget_chars: usize) -> String {
+        self.index_where(budget_chars, &|_| true)
+    }
+
+    /// `index` of the available skills `keep` lets through (a skill of a project whose rule refuses the turn is not named at all,
+    /// skills.md section 13).
+    pub fn index_where(&self, budget_chars: usize, keep: &dyn Fn(&SkillEntry) -> bool) -> String {
         let (mut lines, mut used, mut rest) = (String::new(), 0usize, Vec::new());
-        for entry in self.available() {
+        for entry in self.available().filter(|e| keep(e)) {
             let line = if entry.description.is_empty() {
                 format!("- {}\n", entry.name)
             } else {

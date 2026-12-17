@@ -176,7 +176,13 @@ pub async fn post_message(
         return Err(HttpError(StatusCode::CONFLICT, "conflict", "the session of a subagent is read-only: talk to the session that started it".into()));
     }
     // A message that starts with `/<skill>` gives its turn that skill's body (skills.md section 6).
-    let mut opts = st.skills.turn_opts(&text);
+    // Only a skill the project rules let into this conversation's turn (skills.md section 13): the scope its turn will have.
+    let scope = {
+        let s = st.settings.read().unwrap();
+        let turn = kagent_core::agent::TurnContext { session_id: id.clone(), user_text: String::new(), project: meta.project.clone(), model_ref: meta.model.clone().unwrap_or_default() };
+        crate::turn_config::recall_scope(&turn, &s)
+    };
+    let mut opts = st.skills.turn_opts_in(&text, Some(&scope));
     opts.plan = plan;
     opts.images = images::message_images(st.agent.store(), &id, &image_ids).await?;
     let outcome = match st.agent.send_with(&id, text, via, opts).await {

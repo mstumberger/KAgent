@@ -79,6 +79,21 @@ pub struct SkillSave {
     library: Arc<RwLock<SkillLibrary>>,
     user_root: PathBuf,
     on_change: OnChange,
+    /// The project rules (skills.md section 13): the save records the turn's project; the daemon always attaches them.
+    guard: Option<super::SkillGuard>,
+}
+
+/// Why a save of `name` in the turn of project `turn` may not overwrite the skill there (skills.md section 13): it carries another
+/// project (none counts as another), so the agent could change or clear it. `Err`: the record cannot be read.
+fn other_project(guard: &super::SkillGuard, name: &str, overwrite: bool, turn: Option<&str>) -> Option<String> {
+    if !overwrite {
+        return None;
+    }
+    match guard.projects.project(name) {
+        Ok(existing) if existing.as_deref() == turn => None,
+        Ok(_) => Some(format!("a skill named '{name}' exists and belongs to another project: choose another name")),
+        Err(e) => Some(format!("the projects of the skills cannot be read ({e}); nothing is saved")),
+    }
 }
 
 impl SkillSave {
@@ -103,7 +118,18 @@ impl SkillSave {
             library,
             user_root: user_root.into(),
             on_change,
+            guard: None,
         }
+    }
+
+    pub fn with_guard(mut self, guard: super::SkillGuard) -> Self {
+        self.guard = Some(guard);
+        self
+    }
+
+    /// The refusal of the project rules for this plan, if any.
+    fn refusal(&self, plan: &SavePlan) -> Option<String> {
+        other_project(self.guard.as_ref()?, &plan.name, plan.overwrite, super::projects::turn_project().as_deref())
     }
 }
 
@@ -123,7 +149,10 @@ impl Tool for SkillSave {
         let args: SaveArgs = serde_json::from_value(input.clone()).ok()?;
         let library = self.library.read().ok()?;
         Some(match plan_save(&library, &self.user_root, &args.name, &args.description, &args.body) {
-            Ok(plan) => save_preview(&plan, &args),
+            Ok(plan) => match self.refusal(&plan) {
+                Some(reason) => format!("Not possible: {reason}"),
+                None => save_preview(&plan, &args),
+            },
             Err(reason) => format!("Not possible: {reason}"),
         })
     }
@@ -137,6 +166,15 @@ impl Tool for SkillSave {
                 Err(reason) => return Ok(ToolOutput::error(reason)),
             }
         };
+        if let Some(reason) = self.refusal(&plan) {
+            return Ok(ToolOutput::error(reason));
+        }
+        // The project is recorded before the text is written: the skill is never in a prompt without it (skills.md section 13).
+        if let Some(guard) = &self.guard {
+            if let Err(e) = guard.projects.set(&plan.name, super::projects::turn_project().as_deref()) {
+                return Ok(ToolOutput::error(format!("the projects of the skills cannot be written ({e}); nothing is saved")));
+            }
+        }
         let text = file::render(&plan.name, &args.description, &args.when_to_use, &args.body);
         let path = write_skill(&plan, &text).await.map_err(|e| anyhow::anyhow!("cannot write {}/SKILL.md: {e}", plan.dir.display()))?;
         (self.on_change)();
@@ -172,6 +210,8 @@ pub struct SkillDelete {
     library: Arc<RwLock<SkillLibrary>>,
     user_root: PathBuf,
     on_change: OnChange,
+    /// The project rules (skills.md section 13): a skill the turn may not receive is an unknown name here.
+    guard: Option<super::SkillGuard>,
 }
 
 impl SkillDelete {
@@ -187,7 +227,22 @@ impl SkillDelete {
             library,
             user_root: user_root.into(),
             on_change,
+            guard: None,
         }
+    }
+
+    pub fn with_guard(mut self, guard: super::SkillGuard) -> Self {
+        self.guard = Some(guard);
+        self
+    }
+
+    /// `plan_delete`, where a skill the turn of `session_id` may not receive answers exactly as an unknown one.
+    fn plan(&self, library: &SkillLibrary, name: &str, session_id: &str) -> Result<DeletePlan, String> {
+        let hidden = self.guard.as_ref().is_some_and(|g| library.get(name.trim()).is_some_and(|e| !g.allows_in(e, session_id)));
+        if hidden {
+            return Err(format!("unknown skill '{}'", name.trim()));
+        }
+        plan_delete(library, &self.user_root, name, false)
     }
 }
 
@@ -203,10 +258,10 @@ impl Tool for SkillDelete {
         CallAssessment::from_contract(&self.contract, summary.clone(), summary)
     }
 
-    async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+    async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let args: NameArgs = serde_json::from_value(input.clone()).ok()?;
         let library = self.library.read().ok()?;
-        Some(match plan_delete(&library, &self.user_root, &args.name, false) {
+        Some(match self.plan(&library, &args.name, &ctx.session_id) {
             Ok(plan) if plan.link => format!("Remove the link {}", plan.dir.display()),
             Ok(plan) => {
                 let mut out = format!("Delete skill '{}' and its folder {}:", plan.name, plan.dir.display());
@@ -222,16 +277,22 @@ impl Tool for SkillDelete {
         })
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let args: NameArgs = parse(input)?;
         let plan = {
             let library = self.library.read().map_err(|_| anyhow::anyhow!("skills library lock poisoned"))?;
-            match plan_delete(&library, &self.user_root, &args.name, false) {
+            match self.plan(&library, &args.name, &ctx.session_id) {
                 Ok(plan) => plan,
                 Err(reason) => return Ok(ToolOutput::error(reason)),
             }
         };
         remove_skill(&plan).await.map_err(|e| anyhow::anyhow!("cannot remove {}: {e}", plan.dir.display()))?;
+        // Its project goes with its text: a later skill of that name is a new one.
+        if let Some(guard) = &self.guard {
+            if let Err(e) = guard.projects.set(&plan.name, None) {
+                tracing::warn!("the project of skill {} stays recorded: {e}", plan.name);
+            }
+        }
         (self.on_change)();
         let mut out = format!("Deleted skill '{}' ({}).", plan.name, plan.dir.display());
         if let Some(source) = plan.unshadows {

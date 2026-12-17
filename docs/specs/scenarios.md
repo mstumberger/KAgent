@@ -1532,3 +1532,25 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    withheld; the "Search by meaning" row counts the memories not embedded. Settings -> Project rules: the line "Memories of this project are recalled only
    into conversations whose models this rule allows", and "This project's content used in another conversation" among what is not covered.
 7. The owner (not verified by the agent: no real provider): with a cloud embedding model set, save a memory in a `localOnly` project and read its mark.
+
+## HH8c A project's rule covers its conversations, skills and tickets in other turns (routes.md section 12.11)
+
+1. Project acme is `localOnly`; a conversation of acme has a title and text only it holds. A conversation with no project whose Brain is remote calls
+   `sessions list`: acme's conversation is not in the answer and the remote provider's request bodies hold neither its title nor its text; the answer says
+   nothing about what was left out. `sessions read`, `export`, `archive` and `move` with acme's id answer exactly as for an id that does not exist, and
+   `session_search` with its words finds nothing of it. The same turn on the local model, and acme's own conversation, get it.
+2. A skill the agent saves in acme's turn records acme (Settings -> Skills shows "acme" on its row). In a conversation with no project whose Brain is
+   remote it is not in the skills index of the prompt (also not in "Also available"), `load_skill` answers "unknown skill", `/acme-skill` is plain text.
+   A turn of no project, or of another project, cannot overwrite it ("belongs to another project"); `skill_delete` from a refused turn answers "unknown
+   skill". A write of `skill-projects.json` by a file tool or the shell asks in every mode.
+3. The owner opens the skill on Settings -> Skills, presses Make general, reads what it means and says yes: the project is gone and the skill is in every
+   prompt again.
+4. `tickets list` with `all_projects` in a conversation with no project whose Brain is remote: acme's tickets are not listed and not counted; the Inbox's and
+   a project's without a rule are. Acme's own conversation lists its tickets.
+5. Rules that cannot be read: nothing of acme is listed, read, searched, indexed or loaded anywhere. The live voice model and an outside agent get nothing
+   of acme even right after an allowed turn of the same session.
+6. Settings -> Project rules: under the memories line, "Also given to another conversation only where this rule allows its models: this project's
+   conversations (the sessions tool and session_search), the skills the agent wrote in it, its tickets."; "not covered" lists a workflow run's status and
+   what is on the screen or in KAgent's page instead of the old "content used in another conversation".
+7. The owner (not verified by the agent: no real provider): in a conversation with no project and a cloud Brain, ask "what did we decide in the acme chat"
+   and see that nothing of acme comes back.

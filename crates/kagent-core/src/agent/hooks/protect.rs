@@ -40,7 +40,7 @@ pub fn dirs() -> (PathBuf, PathBuf) {
 fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
-        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), config.join("mcp.json"), config.join("check-approvals.json")].map(|p| lexical(&p)).to_vec(),
+        files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json")].map(|p| lexical(&p)).to_vec(),
         folders: [config.join("agents"), config.join("workflows")].map(|p| lexical(&p)).to_vec(),
         credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("agent-tokens.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
         data: lexical(&data),
@@ -155,7 +155,8 @@ fn credential_hits(text: &str, base: &Path, protected: &Protected) -> bool {
 }
 
 /// Whether a file the file tools may write is KAgent's own configuration: `settings.json`
-/// (the hooks, the rules), a subagent profile, `telegram.json`, the audit log or the automations.
+/// (the hooks, the rules), a subagent profile, `telegram.json`, the audit log, the automations or
+/// the projects of the skills (skills.md section 13).
 pub fn is_protected(path: &str) -> bool {
     let protected = protected();
     forms(path, &Path::new(".")).iter().any(|p| protected.holds(p))

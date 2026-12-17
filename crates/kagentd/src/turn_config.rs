@@ -52,7 +52,8 @@ impl TurnConfig {
             language: &s.persona.language,
             machine: &machine,
             tool_names: &enabled,
-            skills_index: &self.skills.index(s.skills_config().index_budget_chars),
+            // Only the skills the project rules let into this turn (skills.md section 13).
+            skills_index: &self.skills.index_for(s.skills_config().index_budget_chars, Some(&scope)),
             memory_block: &memory_block,
             memory_rule,
             permission_mode: &mode,

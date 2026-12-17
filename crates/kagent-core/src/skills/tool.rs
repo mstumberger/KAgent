@@ -104,6 +104,8 @@ pub struct LoadSkill {
     contract: ToolContract,
     library: Arc<RwLock<SkillLibrary>>,
     counter: Arc<SkillCounter>,
+    /// The project rules (skills.md section 13); the daemon always attaches them.
+    guard: Option<super::SkillGuard>,
 }
 
 impl LoadSkill {
@@ -117,7 +119,14 @@ impl LoadSkill {
             ),
             library,
             counter,
+            guard: None,
         }
+    }
+
+    /// A skill of a project whose rule refuses the calling turn is an unknown name, and is not in the list of an error.
+    pub fn with_guard(mut self, guard: super::SkillGuard) -> Self {
+        self.guard = Some(guard);
+        self
     }
 }
 
@@ -126,11 +135,11 @@ struct NameArgs {
     name: Option<String>,
 }
 
-/// The enabled skills by source, for an error message.
-fn available_list(library: &SkillLibrary) -> String {
+/// The enabled skills by source that `keep` lets through, for an error message.
+fn available_list(library: &SkillLibrary, keep: &dyn Fn(&super::SkillEntry) -> bool) -> String {
     let mut out = String::from("Available skills:");
     for source in SkillSource::ALL {
-        let names: Vec<&str> = library.available().filter(|e| e.source == source).map(|e| e.name.as_str()).collect();
+        let names: Vec<&str> = library.available().filter(|e| e.source == source && keep(e)).map(|e| e.name.as_str()).collect();
         let names = if names.is_empty() { "(none)".to_string() } else { names.join(", ") };
         out.push_str(&format!("\n- {}: {}", source.label(), names));
     }
@@ -143,7 +152,7 @@ impl Tool for LoadSkill {
         &self.contract
     }
 
-    async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let args: NameArgs = parse(input)?;
         let name = args.name.unwrap_or_default();
         let name = name.trim();
@@ -151,15 +160,18 @@ impl Tool for LoadSkill {
             return Ok(ToolOutput::error("name is required"));
         }
         let library = self.library.read().unwrap();
-        match library.get(name) {
+        // One question per call: the scope of this turn, then each skill through the shared decision (routes.md section 12.11).
+        let scope = self.guard.as_ref().and_then(|g| g.rules.scope_for_call(&ctx.session_id));
+        let keep = |e: &super::SkillEntry| self.guard.as_ref().is_none_or(|g| g.allows(e, scope.as_ref()));
+        match library.get(name).filter(|e| keep(e)) {
             Some(entry) if entry.available() => {
                 let body = expand_dirs(&entry.body, &entry.dir);
                 drop(library);
                 self.counter.record(name);
                 Ok(ToolOutput::ok(body))
             }
-            Some(_) => Ok(ToolOutput::error(format!("skill '{name}' is disabled in settings (skills.disabled). {}", available_list(&library)))),
-            None => Ok(ToolOutput::error(format!("unknown skill '{name}'. {}", available_list(&library)))),
+            Some(_) => Ok(ToolOutput::error(format!("skill '{name}' is disabled in settings (skills.disabled). {}", available_list(&library, &keep)))),
+            None => Ok(ToolOutput::error(format!("unknown skill '{name}'. {}", available_list(&library, &keep)))),
         }
     }
 }
