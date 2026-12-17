@@ -547,6 +547,10 @@ Spec: `workflows.md`.
   owner's approvals of exact check commands, keyed by the canonical project folder and the SHA-256 of `{v, argv, cwd, timeout, env (sorted)}` (`workflows.md` section 16.3).
   Written only by the owner's route `POST /api/runs/:id/checks/approve`; revoked by `DELETE /api/checks/approvals/:id`. Protected like `settings.json` (a card in every
   mode for a file tool or a shell line, `hooks/protect.rs`). Never read from a project; a file that cannot be read counts as no approval.
+  H9 (`workflows.md` sections 23.4 and 23.5): each approval may carry `sandbox: {mode: "sandboxed" | "unsandboxed", grants?, network?}`, the terms it was given
+  under (none: from before H9, valid as unsandboxed), and the file holds `sandbox: [{project, mode, grants: [canonical folders], network: [command hashes], setAt}]`,
+  the owner's policy per project, written only by `PUT /api/checks/sandbox`. A project with no record is `sandboxed` unless it has approvals from before H9. A
+  file that cannot be read counts as no approval and no policy (every project then counts as sandboxed and asks again).
 - `<data>/runs/<runId>/`: `run.json` (mode 0600, atomic write, the whole run with a copy of its definition), `plan.json`, `plan.md`,
   `messages/<id>.txt` for a long message to a worker. A file that cannot be read is skipped with a warning and left on disk. A run that
   was planning or working comes back `paused` ("the daemon restarted") when the daemon starts.

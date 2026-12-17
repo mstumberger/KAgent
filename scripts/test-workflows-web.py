@@ -324,8 +324,9 @@ async def main():
             await checks_checks(env, results, theme, S, fresh, put, click, pick, HASH)
             await budget_checks(env, results, theme, S, fresh, put, click, pick, HASH)
             await score_checks(env, results, theme, S, fresh, put, click, pick, HASH)
-        # The browser logs the two refusals of the daemon that the suite provokes on purpose (status 400 of a Save); nothing else may be logged.
-        errors = [e for e in env.page.errors if not ("status of 400" in e and ("/api/workflows/plan-implement-review-copy" in e or "/api/workflows/nightly-check" in e))]
+        # The browser logs the refusals of the daemon that the suite provokes on purpose (status 400 of a Save, and of a refused sandbox
+        # folder); nothing else may be logged.
+        errors = [e for e in env.page.errors if not ("status of 400" in e and ("/api/workflows/plan-implement-review-copy" in e or "/api/workflows/nightly-check" in e or "/api/checks/sandbox" in e))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

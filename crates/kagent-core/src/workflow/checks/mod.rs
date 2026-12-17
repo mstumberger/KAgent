@@ -1,10 +1,13 @@
 //! The project's check commands (workflows.md section 16, security work): what a definition names, the rules a command must pass
 //! (an argv list, never root, never destructive, no secret variable), the hash an approval is keyed by, the files a command names,
-//! the store of the owner's approvals (`approvals.rs`), the runner (`run.rs`) and the facts it records (`facts.rs`).
+//! the store of the owner's approvals (`approvals.rs`) and sandbox policy (`policy.rs`), the runners (`run.rs`, `sandboxed.rs`) and the
+//! facts they record (`facts.rs`).
 
 pub mod approvals;
 pub mod facts;
+pub mod policy;
 pub mod run;
+pub mod sandboxed;
 pub(crate) mod step;
 
 use std::path::{Component, Path};
@@ -13,8 +16,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use approvals::{Approval, ApprovalStore, NamedFile};
-pub use facts::{CheckOutcome, CheckResult};
-pub use run::{CheckRunner, DirectRunner, RunOutput, RunSpec};
+pub use facts::{CheckOutcome, CheckResult, SandboxFacts};
+pub use policy::{Effective, ProjectPolicy, SandboxMode, Terms};
+pub use run::{CheckRunner, DirectRunner, RunOutput, RunSpec, SandboxSpec};
+pub use sandboxed::SandboxRunner;
 pub use step::{confined, scrubbed_env, ALLOWED_ENV};
 
 pub const MAX_CHECKS: usize = 8;

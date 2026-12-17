@@ -16,7 +16,7 @@ const IMPL: &str = "Implement T1: build it";
 
 fn spec(dir: &Path, body: &str, timeout: u64) -> RunSpec {
     script(dir, "c.sh", body);
-    RunSpec { argv: vec!["/bin/sh".into(), dir.join("c.sh").to_string_lossy().to_string()], dir: dir.to_path_buf(), env: vec![("PATH".into(), "/usr/bin:/bin".into())], timeout: Duration::from_secs(timeout) }
+    RunSpec { argv: vec!["/bin/sh".into(), dir.join("c.sh").to_string_lossy().to_string()], dir: dir.to_path_buf(), env: vec![("PATH".into(), "/usr/bin:/bin".into())], timeout: Duration::from_secs(timeout), sandbox: None }
 }
 
 /// A process that still runs (a zombie has ended).
@@ -104,7 +104,7 @@ async fn stdout_and_stderr_are_one_stream_in_the_order_written() {
 #[tokio::test]
 async fn a_program_that_cannot_start_is_no_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let s = RunSpec { argv: vec!["/no/such/program".into()], dir: dir.path().to_path_buf(), env: vec![], timeout: Duration::from_secs(5) };
+    let s = RunSpec { argv: vec!["/no/such/program".into()], dir: dir.path().to_path_buf(), env: vec![], timeout: Duration::from_secs(5), sandbox: None };
     let out = DirectRunner.run(s, CancellationToken::new()).await;
     assert_eq!(out.outcome, Some(CheckOutcome::Error));
     assert!(out.error.contains("could not start"));

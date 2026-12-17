@@ -143,7 +143,7 @@ impl Engine {
             cfg: Mutex::new(EngineConfig::default()),
             clock: Mutex::new(Arc::new(Utc::now)),
             approvals: Mutex::new(None),
-            check_runner: Mutex::new(Arc::new(super::checks::DirectRunner)),
+            check_runner: Mutex::new(Arc::new(super::checks::SandboxRunner::default())),
             scorecard: Mutex::new(None),
             gate: Default::default(),
         });

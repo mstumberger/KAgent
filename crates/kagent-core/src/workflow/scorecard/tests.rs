@@ -36,7 +36,7 @@ fn round(n: u32, verdict: Option<Verdict>) -> Round {
 }
 
 fn check(name: &str, required: bool, outcome: CheckOutcome) -> CheckResult {
-    CheckResult { name: name.into(), argv: vec![], cwd: None, required, outcome, exit_code: None, signal: None, seconds: 0.0, commit: None, dirty: false, head: String::new(), tail: String::new(), bytes: 0, truncated: false, scripts_changed: vec![], reason: String::new() }
+    CheckResult { name: name.into(), argv: vec![], cwd: None, required, outcome, exit_code: None, signal: None, seconds: 0.0, commit: None, dirty: false, head: String::new(), tail: String::new(), bytes: 0, truncated: false, scripts_changed: vec![], reason: String::new(), sandbox: None }
 }
 
 fn attempt(n: u32, auto: bool) -> Attempt {

@@ -33,6 +33,18 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 .wf-approval-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .wf-approval-list li { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
 .wf-approval-list code { overflow-wrap: anywhere; max-width: 100%; }
+/* The sandbox of checks (workflows.md section 23.8). */
+.wf-sandbox { margin-top: 18px; }
+.wf-sandbox-state[data-available="no"] { color: var(--bad); }
+.wf-sandbox-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wf-sandbox-project { border: 1px solid var(--line, rgba(128, 128, 128, 0.3)); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
+.wf-sandbox-project code { overflow-wrap: anywhere; max-width: 100%; }
+.wf-sandbox-grants { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.wf-sandbox-grants textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); }
+.wf-sandbox-network { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.wf-sandbox-network label span { overflow-wrap: anywhere; min-width: 0; }
+.wf-sandbox-modes { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.wf-approval-terms[data-terms="unsandboxed"] { color: var(--warn, var(--bad)); }
 
 /* The scorecard (workflows.md section 18). */
 .wf-scorecard { margin-top: 22px; }
