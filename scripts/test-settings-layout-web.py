@@ -200,7 +200,7 @@ async def close_button(env, results, theme):
 
 
 def window_calls(method, path, body):
-    if path in ("/api/ui/window", "/api/ui/frame") and method == "POST":
+    if path in ("/api/ui/window", "/api/ui/frame", "/api/ui/ready") and method == "POST":
         lib.CALLS.append(f"POST {path} {json.dumps(body)}")
         return 200, {"ok": True}
     return None

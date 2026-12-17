@@ -434,6 +434,52 @@ description was fixed). Same for `xdg-open` in the KRunner "Open", the menu entr
 - The corner guard (`rounded.rs`) does nothing while there is no widget: it wakes when the daemon starts, adopts or changes the window, scans for
   the widget with a backoff that ends, and compares the shape once a second only while the widget exists (it asked the X server about 100 times a second with no window before).
 
+### 10.8 The window appears in its mode, and only when ready (W1, W2; plan `plans/window-shell.md` section 3.3, local)
+
+Causes (plan section 3): the browser maps its window WITH the system frame and the daemon puts it in its mode 0.3 s or more later (B); the
+daemon gives up looking after 6 s and nothing runs again (C); a show during the close of the old browser is applied to the dying window (D);
+the page paints white first and the layout and the window change in two unsynchronised steps (G, H). KDE only; other window managers keep
+`wmctrl` and the Motif hint as before.
+
+**W1: a script that waits for the window.**
+- Before the browser is spawned the daemon loads a KWin script (`appwin/watch.rs`, `kwin_watch_script(mode, place, hold)`, a pure function)
+  that connects `workspace.windowAdded` and, for every window that is KAgent's, applies the mode's properties and the place at once; it also
+  goes through the windows that already exist. A window is KAgent's only when its `resourceClass` is the daemon's class (`kagent-app`) AND its
+  `windowRole` is `pop-up` (the app window); a normal tabbed Brave window of the same profile (a `target=_blank` link, a crash restore) has role
+  `browser` and is never touched.
+- The mode's properties are those of `kwin_mode_script` (compact: `noBorder = true`, `keepAbove`, `onAllDesktops`, `skipTaskbar`, `skipPager`;
+  full: the frame on), and the place is `frameGeometry` as there.
+- The script text is built from fixed text, the class (from `instance.rs`, a string made into a JSON literal) and numbers and enum values of the
+  daemon; never from a title, an address or any string a page or a model controls.
+- The daemon unloads the script once the window exists and has been put in its mode (the script acts inside the `windowAdded` call; the
+  daemon waits 300 ms after it sees the window), or after 30 s when no window appears. A launch that ends without a window logs one line
+  ("window: the browser started but no window appeared in 6 s"; the script stays loaded until its 30 s end, so a late window is still put in its mode).
+- If the script cannot be loaded (no `qdbus6`), the launch goes on as before (the mode is applied after the window is found).
+
+**W2: shown when ready, one step per switch.**
+- `web/index.html` paints the stored theme's background before any script: an inline `<style>` with `html { background: #0b1020 }` (the page's dark `--night`) and, in a
+  small inline script that reads `localStorage` `kagent.theme` ("dark", "light", else the system's `prefers-color-scheme`), sets
+  `document.documentElement.style.background` to `#eef2fa` (the light `--night`) when the theme in use is light. The Content Security Policy already allows inline style and script; it is not changed.
+- The watch script also sets `w.opacity = 0` (when `hold`), so the window is mapped invisible. The page posts `POST /api/ui/ready` after its
+  first real paint (after the ticket and the layout; two animation frames) and again after every `layout` command; the daemon then runs
+  a one-line script that sets `opacity = 1` on KAgent's window. A 3 s timeout, counted from the moment the window is seen, shows it anyway.
+- A mode switch (page button, tray, hotkey) is: opacity 0, the window change, the `layout` command to the page, the page's `ready`, opacity 1.
+  The page does not switch its own layout when it is the daemon's window: it asks the daemon and takes the `layout` command (so layout and window
+  change together). Hidden is not held. Without KDE nothing is held and nothing waits.
+- The state machine is pure (`appwin/ready.rs`, `Gate`): idle; held, with a deadline that starts when the window is seen; the page's ready releases
+  it; the deadline releases it; an injected clock in tests.
+- `POST /api/ui/ready`: bearer like every `/api` route, no body. It only releases the hold of the window's visibility; it changes nothing else and
+  answers `{ok: true}` whether or not a window is held.
+- **The close race (D):** `set_mode_with` first waits for a running `close_browser` to end (at most 20 s), then looks whether the window runs.
+
+**KWin API facts (KDE KWin 6 scripting API page, develop.kde.org/docs/plasma/kwin/api, read 2026-12-06).** Confirmed on the page: `noBorder`,
+`keepAbove`, `onAllDesktops`, `skipTaskbar`, `skipPager`, `minimized`, `frameGeometry`, `opacity` (read-write; no description given), `resourceClass`
+and `windowRole` (read-only; no description), the `workspace.windowAdded(window)` signal. NOT on the page: `workspace.windowList()` (the daemon's
+scripts have used it since M1 and it works on the owner's KWin; the new script uses it only for windows that already exist), what values `windowRole`
+has for a Brave app window (`pop-up` is from the plan's reading of the window's `WM_WINDOW_ROLE`, not verified here), that `windowRole` is set when
+`windowAdded` fires (an X11 role is set before the map), and that `opacity = 0` also hides the window from input and from the taskbar thumbnail.
+None of this was run on a real KWin.
+
 ### 10.5 The look
 
 - `backdrop-filter` is gone from the surfaces that span the window: the `header` rule (it applied to every

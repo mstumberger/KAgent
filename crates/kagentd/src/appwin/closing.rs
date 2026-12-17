@@ -12,6 +12,8 @@ use super::{ctx, layout, AppWindows, Mode};
 
 /// How long the browser has to end after the window manager asked it to close; after that it is told to end, then killed.
 const GRACE: Duration = Duration::from_secs(5);
+/// The longest a show waits for a close: the grace, the end request and the kill, with a margin.
+const CLOSE_WAIT: Duration = Duration::from_secs(20);
 
 impl AppWindows {
     pub fn policy(&self) -> Policy {
@@ -43,6 +45,25 @@ impl AppWindows {
     /// told to end after `GRACE` and killed after that. The mode stays hidden; a reopen starts a browser again in the place
     /// `window.json` stored when the window was hidden.
     pub async fn close_browser(&self) {
+        self.closing.send_replace(true);
+        self.close_browser_inner().await;
+        self.closing.send_replace(false);
+    }
+
+    /// Wait for a running `close_browser` to end (at most `CLOSE_WAIT`), so a show starts a new browser instead of using the dying one.
+    pub(super) async fn wait_closed(&self) {
+        let mut rx = self.closing.subscribe();
+        let _ = tokio::time::timeout(CLOSE_WAIT, async {
+            while *rx.borrow_and_update() {
+                if rx.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await;
+    }
+
+    async fn close_browser_inner(&self) {
         let c = ctx();
         let id = match self.known_id() {
             Some(id) => Some(id),

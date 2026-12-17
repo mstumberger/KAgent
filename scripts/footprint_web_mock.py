@@ -28,6 +28,9 @@ STATE = {"g": growth(), "slow": False}
 
 
 def route(method, path, body):
+    if path == "/api/ui/ready" and method == "POST":
+        # The app window's page says it painted (shell.md section 10.8).
+        return 200, {"ok": True}
     if path == "/api/footprint/growth" and method == "GET":
         if STATE.get("fail"):
             return 500, {"error": {"code": "internal", "message": "x"}}

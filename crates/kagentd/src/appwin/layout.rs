@@ -105,16 +105,19 @@ pub enum Place {
     Default,
 }
 
-/// KWin script that puts the app window into a mode (pure, tested).
-pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
-    let c = serde_json::to_string(class()).unwrap_or_default();
+/// What a mode sets on the window (KWin script text, fixed; shared by the one-shot and the watching script).
+pub(super) fn mode_body(mode: Mode) -> &'static str {
     // The main window has KWin's frame (KWin moves and resizes it); the widget is frameless (shell.md section 10).
-    let body = match mode {
+    match mode {
         Mode::Compact => "w.noBorder = true; w.minimized = false; w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; w.skipPager = true; workspace.activeWindow = w;",
         Mode::Full => "w.noBorder = false; w.minimized = false; w.keepAbove = false; w.onAllDesktops = false; w.skipTaskbar = false; w.skipPager = false; workspace.activeWindow = w;",
         Mode::Hidden => "w.skipTaskbar = true; w.minimized = true;",
-    };
-    let g = match (place, mode) {
+    }
+}
+
+/// Where the mode puts the window (script text from the daemon's numbers only).
+pub(super) fn place_code(mode: Mode, place: Place) -> String {
+    match (place, mode) {
         (Place::At(g), _) => format!(" w.frameGeometry = {{x: {}, y: {}, width: {}, height: {}}};", g.x, g.y, g.w, g.h),
         (Place::Default, Mode::Compact) => format!(
             " var a = workspace.clientArea(KWin.PlacementArea, workspace.activeScreen, workspace.currentDesktop); w.frameGeometry = {{x: a.x + a.width - {w} - 24, y: a.y + a.height - {h} - 24, width: {w}, height: {h}}};",
@@ -127,7 +130,13 @@ pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
             h = FULL.1
         ),
         _ => String::new(),
-    };
+    }
+}
+
+/// KWin script that puts the app window into a mode (pure, tested).
+pub fn kwin_mode_script(mode: Mode, place: Place) -> String {
+    let c = serde_json::to_string(class()).unwrap_or_default();
+    let (body, g) = (mode_body(mode), place_code(mode, place));
     format!("var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (String(w.resourceClass) !== {c}) continue;\n  {body}{g}\n}}\n")
 }
 

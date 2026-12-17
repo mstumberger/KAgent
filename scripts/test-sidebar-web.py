@@ -40,7 +40,7 @@ NO_TITLE_BAR = "!document.querySelector('.app > header, header.app-titlebar, .wi
 
 def window_calls(method, path, body):
     """The window routes of the daemon, recorded (the stand-in has none of its own)."""
-    if path in ("/api/ui/window", "/api/ui/frame") and method == "POST":
+    if path in ("/api/ui/window", "/api/ui/frame", "/api/ui/ready") and method == "POST":
         lib.CALLS.append(f"POST {path} {json.dumps(body)}")
         return 200, {"ok": True}
     return None

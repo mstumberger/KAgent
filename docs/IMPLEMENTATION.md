@@ -5445,3 +5445,18 @@ Three items, one commit each (the first two with their spec first).
   change and changes nothing else; runs are marked through their tickets; closed tickets are not marked; the `issues.onChange` setting and its `do` mode (a
   worker started by a change) are not built, that is the owner's decision.
 - Counts: `scripts/test-tickets-web.py` 89 -> 109; kagentd 2161 passed.
+
+### The window appears in its mode, and only when ready (W1, W2; 2026-12-06)
+
+- **W1** (`shell.md` section 10.8). On KDE the daemon loads a KWin script before it spawns the browser (`appwin/watch.rs`, `kwin_watch_script`): it connects
+  `workspace.windowAdded` and puts a window of class `kagent-app` AND role `pop-up` into its mode and place the moment KWin manages it, also a window that
+  already exists. A normal tabbed window of the profile is never touched. The script is unloaded once the window is there (300 ms margin) or after 30 s; a launch
+  with no window in 6 s logs one line. `launch` moved to `appwin/launch.rs`; a freshly started window goes where `window.json` stored it.
+- **W2.** The page paints the stored theme's background before any script (`web/index.html`). On a launch and on a mode switch the window is mapped invisible
+  (`opacity = 0`), and shown (`opacity = 1`) when the page posts `POST /api/ui/ready` after two animation frames, or 3 s after the window was seen
+  (`appwin/ready.rs`, the pure `Gate`; `show.rs`). A click in the window now asks the daemon first and takes the layout when the call is answered, so the window and
+  the layout change in one step. A show waits (at most 20 s) for a running close of the old browser (`closing.rs`).
+- Decisions: the KWin API page confirms `opacity`, so the opacity step is built; `windowRole` `pop-up` is the plan's reading, not checked on a real KWin. Hidden mode
+  is not held. Without KDE nothing is held. The test mocks of the `?app` suites got the `/api/ui/ready` route (a 404 is a console error); no check was changed.
+- Counts: `kagentd` 2222 -> 2242 passed (all its test binaries); `kagent-core` 1009; `scripts/test-shell-web.py` 133 -> 145, sidebar 174, settings-layout 107.
+  Not verified: everything on the real desktop (a real KWin, a real Brave, the flicker itself).

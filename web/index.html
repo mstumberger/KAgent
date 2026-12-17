@@ -15,6 +15,22 @@
       content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
     />
     <title>KAgent</title>
+    <!--
+      shell.md section 10.8: the first paint is the theme's background, before any script of the app (no white page).
+      The colours are --night of styles/base.css, dark and light. The CSP allows inline style and script.
+    -->
+    <style>
+      html { background: #0b1020; }
+    </style>
+    <script>
+      try {
+        var pref = localStorage.getItem("kagent.theme");
+        var light = pref === "light" || (pref !== "dark" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+        if (light) document.documentElement.style.background = "#eef2fa";
+      } catch (e) {
+        // storage cannot be read: the dark background stays
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
