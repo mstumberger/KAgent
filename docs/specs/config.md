@@ -26,6 +26,8 @@
 | agent browser profile | `<data>/browser-profile/` | |
 | screenshots | `<data>/screenshots/` | |
 | logs | `<data>/logs/kagentd.log` (daily rotation, 7 files) | `RUST_LOG` |
+| sealed audit | `<data>/audit.<UTC yyyymmddThhmmssZ>.jsonl` | the audit file sealed at `footprint.auditRotateMb`; never deleted (`footprint.md` section 7.5) |
+| last sweep | `<data>/footprint-sweep.json` | the report of the last growth sweep (`footprint.md` section 7.2) |
 
 All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
 
@@ -681,3 +683,19 @@ default `23:00` and `07:00`), `cargo` (a path, empty: discovered), `requireClipp
 - The weekly check removes only the two kinds of path of `health.md` section 9.4 (`kagent-*` in a RAM-backed folder, files of `<data>/ocr/tmp/`), each not younger than 24 hours.
 - `ArtifactRef.kind` may be `document` (a PDF, `ocr.md` section 12.6); `mime` is `application/pdf`.
 
+## 22. footprint (R5, `footprint.md` section 7.1)
+
+`settings.footprint` (typed section, `deny_unknown_fields`; every key is a PROTECTED key of the `settings` tool: the owner changes them on the screen or in the file, the agent reads them):
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `sweepHours` | 24 | 1..168 | hours between growth sweeps (the first 10 minutes after the start) |
+| `screenshotDays` | 7 | 0..3650 | days `screenshots/` are kept; 0 = no age limit (the 500 MB total still holds) |
+| `imageDays` | 90 | 0..3650 | days the images (64 KB or more) of sessions are kept; 0 = never trimmed |
+| `taskOutDays` | 14 | 0..3650 | days the output files of background tasks are kept; 0 = no age limit (the 100 MB total still holds) |
+| `logsMaxMb` | 50 | 5..2000 | total size of `logs/` |
+| `cacheMaxMb` | 200 | 10..5000 | cache a browser profile of the window may hold |
+| `auditRotateMb` | 50 | 1..1000 | size at which `audit.jsonl` is sealed |
+| `keepAliveMinutes` | 10 | 0..240 | keep-alive of a conversation's requests to a local Ollama model (0: unload when the answer is done) |
+| `unloadIdle` | true | | unload a local model KAgent loaded when nobody used it for its keep-alive |
+| `batterySaver` | true | | slow the background work on battery (`footprint.md` section 7.3) |

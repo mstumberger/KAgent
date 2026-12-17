@@ -1,0 +1,11 @@
+.pg h4 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.pg-power { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.pg-dot-ac { background: var(--ok, #3a9a5a); }
+.pg-dot-bat { background: var(--warn, #c9902a); }
+.pg-slowed { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2px 16px; font-size: 13px; }
+.pg-slowed li[data-slowed="true"] { color: var(--text); }
+.pg-stores { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 16px; font-size: 13px; }
+.pg-over { color: var(--danger); }
+.pg-last, .pg-models { font-size: 13px; overflow-wrap: anywhere; }
+.pg-actions { margin-top: 10px; }

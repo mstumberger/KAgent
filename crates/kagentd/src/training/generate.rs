@@ -79,7 +79,7 @@ async fn request(ctx: &Ctx, messages: &[Message], with_tools: bool) -> Result<ka
             system: prompts::SYSTEM.to_string(),
             messages: messages.to_vec(),
             tools: if with_tools { vec![prompts::tool_spec()] } else { Vec::new() },
-            options: ModelOptions { max_output_tokens: Some(OUTPUT_CAP), ..Default::default() },
+            options: ModelOptions { max_output_tokens: Some(OUTPUT_CAP), keep_alive: Some("30s".into()), ..Default::default() },
         };
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         match ctx.hub.client.complete(req, tx, ctx.live.kill.child_token()).await {

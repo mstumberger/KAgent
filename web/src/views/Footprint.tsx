@@ -1,6 +1,7 @@
 // What the daemon costs against its budgets, and the unit that can be updated (docs/specs/footprint.md). On System, Overview.
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import PowerGrowth from "./footprint/PowerGrowth";
 
 interface Check {
   name: string;
@@ -54,6 +55,7 @@ export default function Footprint() {
   if (!r) return error ? <div className="hc-error" role="alert">{error}</div> : null;
   const helpers = Object.entries(r.spawns.lastHour).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} ${n}`).join(", ");
   return (
+    <>
     <section className="card footprint">
       <h3>What KAgent costs</h3>
       <div className="hint">
@@ -80,5 +82,7 @@ export default function Footprint() {
       {done && <div className="hint fp-done" role="status">{done}</div>}
       {error && <div className="hc-error" role="alert">{error}</div>}
     </section>
+    <PowerGrowth />
+    </>
   );
 }

@@ -2,6 +2,7 @@
 //! CPU time, memory, files and threads from `/proc`, and the budgets those numbers are checked against.
 
 pub mod budget;
+pub mod growth;
 pub mod procfs;
 
 use std::collections::{BTreeMap, VecDeque};

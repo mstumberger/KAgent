@@ -17,6 +17,8 @@ pub const MAX_PARKS: u32 = 3;
 pub const WAKE_AFTER_SECS: i64 = 60;
 /// A wake-up later than this after the reset is the owner's to give (the daemon was off, the clock moved).
 pub const LATE_MINUTES: i64 = 30;
+/// What a task parked with no reset time says (the run page shows "parked until you continue").
+pub const NO_RESET_LINE: &str = "parked: usage limit, no reset time known; press Continue when the limit is over";
 /// What the resumed worker is told.
 pub const RESET_LINE: &str = "Your usage limit has reset. Continue the task you were working on.";
 
@@ -36,7 +38,7 @@ impl Engine {
         *self.clock.lock().unwrap() = clock;
     }
 
-    /// A worker of `task` ended on `hit`: park the task, or fail it (no reset time, or too many parks). `false` when the run was
+    /// A worker of `task` ended on `hit`: park the task (with a wake time when the reset is known), or fail it (too many parks). `false` when the run was
     /// stopped meanwhile.
     pub(super) fn park_task(&self, run_id: &str, task_id: &str, cancel: &CancellationToken, hit: &LimitHit) -> bool {
         let (now, auto) = (self.now(), self.config().continue_after_limit);
@@ -54,18 +56,18 @@ impl Engine {
                 fail(t, format!("usage limit again after {MAX_PARKS} parks: {}", hit.said));
                 return Some(None);
             }
-            let Some(until) = hit.until else {
-                fail(t, format!("usage limit reached and no reset time is known (no fallback route): {}", hit.said));
-                return Some(None);
-            };
+            // No reset time: parked all the same, with no wake time; only Continue (or Stop, Drop) moves it (section 13.2).
             t.parks += 1;
-            t.park = Some(Park { reason: hit.said.clone(), until: Some(until), since: now, stage: t.state, auto });
+            t.park = Some(Park { reason: hit.said.clone(), until: hit.until, since: now, stage: t.state, auto });
             t.state = TaskState::Parked;
-            Some(Some((t.title.clone(), until)))
+            Some(Some((t.title.clone(), hit.until)))
         });
         match outcome {
             Ok(Some(Some(Some((title, until))))) => {
-                let text = format!("Task {task_id} \"{title}\" is parked until {}: {}", when(until, now), hit.said);
+                let text = match until {
+                    Some(u) => format!("Task {task_id} \"{title}\" is parked until {}: {}", when(u, now), hit.said),
+                    None => format!("Task {task_id} \"{title}\" is {NO_RESET_LINE}: {}", hit.said),
+                };
                 self.parked_notice(run_id, "warn", &text);
                 true
             }
@@ -159,7 +161,7 @@ impl Engine {
             run.state = RunState::Parked;
             run.reason = match run.earliest_park() {
                 Some(t) => format!("a usage limit: continues at {}", when(t, now)),
-                None => "a usage limit".into(),
+                None => "a usage limit: no reset time known; press Continue".into(),
             };
         });
     }

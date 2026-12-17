@@ -38,6 +38,28 @@ fn get(port: u16, token: &str, path: &str) -> Option<serde_json::Value> {
     serde_json::from_str(text.split_once("\r\n\r\n")?.1.trim()).ok()
 }
 
+fn post(port: u16, token: &str, path: &str) -> Option<serde_json::Value> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
+    write!(s, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").ok()?;
+    let mut text = String::new();
+    s.read_to_string(&mut text).ok()?;
+    serde_json::from_str(text.split_once("\r\n\r\n")?.1.trim()).ok()
+}
+
+/// Old files the sweep must remove (section 7.2) in the data folder of the test's daemon: a few hundred screenshots a week old.
+fn plant_old_screenshots(home: &Path) -> usize {
+    let dir = home.join("data/screenshots");
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(10 * 86_400);
+    for i in 0..300 {
+        let p = dir.join(format!("old-{i}.png"));
+        std::fs::write(&p, vec![0u8; 2048]).unwrap();
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+    }
+    300
+}
+
 fn start() -> Option<Daemon> {
     let port = TcpListener::bind("127.0.0.1:0").ok()?.local_addr().ok()?.port();
     let home = std::env::temp_dir().join(format!("kagent-footprint-{}", std::process::id()));
@@ -76,6 +98,7 @@ fn an_idle_daemon_stays_inside_its_budgets() {
         assert!(started.elapsed() < Duration::from_secs(60), "the daemon did not answer on port {} within 60 s", d.port);
         std::thread::sleep(Duration::from_millis(250));
     };
+    let planted = plant_old_screenshots(&d.home);
     let pid = d.child.id().to_string();
     let helpers = |t: &str| get(d.port, t, "/api/footprint").map(|r| r["spawns"]["total"].as_object().map(|o| o.values().filter_map(|v| v.as_u64()).sum::<u64>()).unwrap_or(0)).unwrap_or(0);
     // The start spends its programs once (the unit sync, the first reads); the window begins after that.
@@ -97,6 +120,20 @@ fn an_idle_daemon_stays_inside_its_budgets() {
     let text = String::from_utf8_lossy(&doctor.stdout);
     println!("{text}");
     assert!(text.contains("Budgets:") && text.contains("programs started"), "doctor --self printed: {text}");
+    // The growth sweep (section 7.2) is covered: it trims what was planted, in well under 200 ms, and starts no program.
+    let programs_before = helpers(&token);
+    let t = Instant::now();
+    let swept = post(d.port, &token, "/api/footprint/sweep").expect("the sweep answered");
+    let took = t.elapsed();
+    let trimmed = swept["trimmed"].as_array().and_then(|a| a.iter().find(|t| t["store"] == "screenshots")).map_or(0, |t| t["files"].as_u64().unwrap_or(0));
+    println!("sweep: {trimmed} files in {took:?}, programs started by it: {}", helpers(&token) - programs_before);
+    assert_eq!(trimmed as usize, planted, "{swept}");
+    assert!(took < Duration::from_millis(200), "the sweep took {took:?}");
+    assert_eq!(helpers(&token), programs_before, "a sweep starts no program");
+    let growth = get(d.port, &token, "/api/footprint/growth").expect("the growth route answered");
+    assert!(growth["sweep"]["at"].as_i64().is_some() && growth["stores"].as_array().is_some_and(|a| !a.is_empty()), "{growth}");
+    assert_eq!(growth["power"]["consumers"].as_array().map(Vec::len), Some(8), "the power state lists its consumers: {growth}");
+    assert!(growth["power"]["onBattery"].is_boolean() && growth["models"]["keepAliveMinutes"] == 10, "{growth}");
     let over: Vec<&str> = checks.iter().filter(|c| !c.ok).map(|c| c.name).collect();
     assert!(over.is_empty(), "over budget: {over:?}");
 }

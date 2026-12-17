@@ -42,6 +42,8 @@ pub struct State_ {
     pub reject_create: Option<String>,
     /// What `/api/ps` lists as in memory: (name, bytes).
     pub loaded: Vec<(String, u64)>,
+    /// `expires_at` (RFC 3339) that `/api/ps` shows per loaded model name (the keeper reads it); none shows no field.
+    pub expiry: HashMap<String, String>,
     /// `(eval_count, eval_duration in ns)` that `/api/generate` reports.
     pub generate: (u64, u64),
 }
@@ -128,6 +130,15 @@ impl FakeOllama {
         self.state.lock().unwrap().loaded.push((name.into(), bytes));
     }
 
+    /// `/api/ps` says `name` expires at `at` (RFC 3339).
+    pub fn expires(&self, name: &str, at: &str) {
+        self.state.lock().unwrap().expiry.insert(name.into(), at.into());
+    }
+
+    pub fn is_loaded(&self, name: &str) -> bool {
+        self.state.lock().unwrap().loaded.iter().any(|(n, _)| n == name)
+    }
+
     pub fn generates(&self, eval_count: u64, eval_duration_ns: u64) {
         self.state.lock().unwrap().generate = (eval_count, eval_duration_ns);
     }
@@ -172,12 +183,21 @@ async fn create(State(c): State<Ctx>, Json(body): Json<Value>) -> Response {
 
 async fn ps(State(c): State<Ctx>) -> Json<Value> {
     let s = c.state.lock().unwrap();
-    Json(json!({"models": s.loaded.iter().map(|(n, b)| json!({"name": n, "model": n, "size": b, "size_vram": b})).collect::<Vec<_>>()}))
+    Json(json!({"models": s.loaded.iter().map(|(n, b)| match s.expiry.get(n) {
+        Some(at) => json!({"name": n, "model": n, "size": b, "size_vram": b, "expires_at": at}),
+        None => json!({"name": n, "model": n, "size": b, "size_vram": b}),
+    }).collect::<Vec<_>>()}))
 }
 
 async fn generate(State(c): State<Ctx>, Json(body): Json<Value>) -> Json<Value> {
     let mut s = c.state.lock().unwrap();
     s.seen.push(("POST".into(), "/api/generate".into(), body.to_string()));
+    // Ollama's documented unload: no prompt and `keep_alive` 0 lets the model go.
+    if body.get("prompt").is_none() && body["keep_alive"] == json!(0) {
+        let name = body["model"].as_str().unwrap_or("").to_string();
+        s.loaded.retain(|(n, _)| *n != name);
+        return Json(json!({"model": name, "done": true, "done_reason": "unload"}));
+    }
     let (count, duration) = if s.generate == (0, 0) { (64, 4_000_000_000) } else { s.generate };
     Json(json!({"model": body["model"], "response": "one two three", "done": true, "eval_count": count, "eval_duration": duration}))
 }

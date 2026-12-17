@@ -263,7 +263,15 @@ impl LocalModels {
             .map_err(|e| format!("{e:#}"))
     }
 
-    /// Stop the server when nothing has run on it for the idle time.
+    /// The idle time after which a server KAgent started is stopped: the setting, at most a minute on battery (footprint.md section 7.3).
+pub fn idle_limit(setting: Duration) -> Duration {
+    if kagent_core::power::allow(kagent_core::power::Consumer::LocalModels) { setting } else { setting.min(Self::BATTERY_IDLE) }
+}
+
+/// A llama-server stops after this long idle on battery.
+pub const BATTERY_IDLE: Duration = Duration::from_secs(60);
+
+/// Stop the server when nothing has run on it for the idle time.
     async fn watch_idle(self: Arc<Self>, pid: u32) {
         let mut last_busy = Instant::now();
         let mut cpu = cpu_ticks(pid);
@@ -285,7 +293,7 @@ impl LocalModels {
             if busy {
                 last_busy = Instant::now();
             }
-            let limit = self.llama.idle_after.unwrap_or_else(|| Duration::from_secs(60 * self.settings.read().unwrap().models_config().idle_minutes as u64));
+            let limit = Self::idle_limit(self.llama.idle_after.unwrap_or_else(|| Duration::from_secs(60 * self.settings.read().unwrap().models_config().idle_minutes as u64)));
             if last_busy.elapsed() >= limit {
                 tracing::info!("llama-server (pid {pid}) idle for {} s: stopped", last_busy.elapsed().as_secs());
                 let _ = self.stop_server().await;

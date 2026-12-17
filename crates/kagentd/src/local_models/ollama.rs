@@ -107,6 +107,35 @@ pub async fn loaded_names(base: &str) -> Vec<String> {
     v["models"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str().or(m["model"].as_str()).map(String::from)).collect()
 }
 
+/// A model Ollama has in memory, and when it lets it go (unix seconds), as `GET /api/ps` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loaded {
+    pub name: String,
+    pub expires_at: Option<i64>,
+}
+
+/// `GET /api/ps` with the expiry of each model. `None` when Ollama does not answer.
+pub async fn loaded(base: &str) -> Option<Vec<Loaded>> {
+    let v: serde_json::Value = client(Duration::from_secs(4)).get(format!("{base}/api/ps")).send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+    Some(
+        v["models"]
+            .as_array()?
+            .iter()
+            .filter_map(|m| {
+                let name = m["name"].as_str().or(m["model"].as_str())?.to_string();
+                let expires_at = m["expires_at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp());
+                Some(Loaded { name, expires_at })
+            })
+            .collect(),
+    )
+}
+
+/// Ollama's documented unload: `POST /api/generate {model, keep_alive: 0}` (no prompt, nothing is generated).
+pub async fn unload(base: &str, name: &str) -> Result<(), String> {
+    let r = client(Duration::from_secs(10)).post(format!("{base}/api/generate")).json(&serde_json::json!({"model": name, "keep_alive": 0})).send().await.map_err(|e| format!("Ollama did not answer: {e}"))?;
+    if r.status().is_success() { Ok(()) } else { Err(format!("Ollama answered {}", r.status())) }
+}
+
 /// A listed id and an installed name are one model: equal, or the listed id has no tag and
 /// Ollama's is `:latest` (`nomic-embed-text` is installed as `nomic-embed-text:latest`).
 pub fn same_id(listed: &str, installed: &str) -> bool {

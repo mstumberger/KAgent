@@ -141,7 +141,7 @@ async fn tool_declare_gated() {
             model_ref: "ollama::qwen2.5:7b-instruct".into(),
             system_prompt,
             max_iterations: 10,
-            options: kagent_core::model::ModelOptions { reasoning_level: None, max_output_tokens: Some(2_048), temperature: Some(0.0), response_schema: None },
+            options: kagent_core::model::ModelOptions { reasoning_level: None, max_output_tokens: Some(2_048), temperature: Some(0.0), response_schema: None, keep_alive: None },
             privilege: Default::default(),
             context_tokens: 16_384,
             fallback_model_ref: String::new(),
@@ -230,7 +230,7 @@ async fn agent_run_brief_gated() {
     let system_prompt = crate::prompt::build(&crate::prompt::PromptInput { persona_name: "KAgent", address: "", language: "en", machine: &machine, tool_names: &names, skills_index: "", memory_block: "", memory_rule: false, permission_mode: "full", now: chrono::Local::now(), brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)", declare_core: true });
     let sessions = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(4096);
-    let cfg = AgentConfig { model_ref: "ollama::qwen2.5:7b-instruct".into(), system_prompt, max_iterations: 6, options: kagent_core::model::ModelOptions { reasoning_level: None, max_output_tokens: Some(2_048), temperature: Some(0.0), response_schema: None }, privilege: Default::default(), context_tokens: 16_384, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "ollama::qwen2.5:7b-instruct".into(), system_prompt, max_iterations: 6, options: kagent_core::model::ModelOptions { reasoning_level: None, max_output_tokens: Some(2_048), temperature: Some(0.0), response_schema: None, keep_alive: None }, privilege: Default::default(), context_tokens: 16_384, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps { services: None, hooks: None, audit: None, model: Arc::new(ProvidersClient::new(store)), tools: Arc::new(stubbed(&real, &["tool_search"])), permissions: Arc::new(PermissionEngine::new(PermissionMode::Full, vec![])), broker: PermissionBroker::new(events.clone(), Duration::from_secs(30)), store: sessions.clone(), events, config: Arc::new(move |_| cfg.clone()), on_rules_changed: None });
     search.attach(&agent);
     agent.set_tool_groups(Some(crate::settings::DEFAULT_TOOL_GROUPS.iter().map(|g| g.to_string()).collect()));

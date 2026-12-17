@@ -4513,7 +4513,8 @@ Spec first (section 13), then park (A), then worktrees with the stack (B), then 
   position only. KAgent commits after each implementer round; the reviewer's diff is against the base; the report has the stack; cleanup is the owner's button and removes only a clean worktree
   whose HEAD is on its branch and never by `--force`.
 - **Decisions** (the plan left them open): N = 3 parks per task, then failed. No reset time and no fallback: failed at once (the plan said "offers Continue now"; the brief of this stage said failed,
-  and a wait with nothing to wait for is a hang). A fallback is the route walk inside the worker's own turn, so none is left when a subagent ends on a limit. A non-repository, a project with no commit
+  and a wait with nothing to wait for is a hang). **Changed the same day (R5 session, `Workflows: a limit with no reset time parks until Continue`)**: it parks with no wake time and no timer, as the plan said; Continue queues it, Stop ends it,
+  the fourth limit still fails it, a restart keeps it. A fallback is the route walk inside the worker's own turn, so none is left when a subagent ends on a limit. A non-repository, a project with no commit
   or a subfolder of a repository: the run is refused. A project with uncommitted changes: the run starts from the commit, says so, and touches nothing. Worktrees live in
   `<project>/.kagent/worktrees/<run>-t<N>` (the plan's place), `.kagent/` in `info/exclude`. A dependent task is based on its first dependency that has a branch; the others are said in the
   brief and the report (KAgent never merges). Cleanup is never automatic. A parked run does not count against `workflows.maxRuns`. The text of a worker in the stack is on lines that start with `|`; the
@@ -4524,3 +4525,28 @@ Spec first (section 13), then park (A), then worktrees with the stack (B), then 
 - **Counts**: `cargo test --workspace` (warnings as errors) 2664 -> 2693 passed; `tools::exec::tests::cancel_kills_process_group` failed in the run that counted because the orchestrator's watchdog was
   running `sleep 60` (the test counts every `sleep 60` of the machine); it is not this item's. `scripts/test-runs-web.py` 109 -> 141, `test-workflows-web.py` 77 -> 79, `test-shell-web.py` 128, on a
   fresh build; `cargo check --release -p kagentd` and `tsc --noEmit` clean.
+
+### 2026-12-04 - R5: growth limits, model keep-alive and battery (`specs/footprint.md` section 7; plan `plans/resources.md`, local)
+
+Spec first (section 7: the three tables, the settings), then the sweep and the audit seal, the keeper, the power state with its consumers, the card. A small correction to W5 came first (a limit with no reset time parks).
+
+- **Questions and answers before coding.** What already trimmed: the daily log appender keeps 7 files (`main.rs`), `net.sqlite` 14 days (`net/store.rs`), the tracker `keepDays` (`tracker/engine.rs`), markets and usage prune their rows,
+  the weekly check removes KAgent's `/tmp` leftovers (`health_weekly/run.rs`), the Disk page offers the change journal's old entries (`health.md` 7). Nothing capped: `screenshots/`, `task-out/`, the images of sessions, the window's browser caches,
+  `debug-*.log`, `*.tmp` leftovers, the write-ahead logs, and the audit file, which only grew. Keep-alive was set nowhere (`ollama.rs` has no field; the provider layer has the native `/api/chat` body). The idle flag is consumed at two
+  places (`watch/sources.rs`, `usage/quota.rs`); the power state is a second module beside it (`kagent_core::power`), because "idle" and "battery" are different questions with one stretch rule.
+  Background loops: the periodic watcher 30 s, quota 60 s, markets 30 s, screen watch `everySec`, the persistence loop 600 s, the task loop 15 s (the weekly check is a task), the llama-server idle check.
+- **The sweep never decides what is the owner's.** The table lists, per store, what goes and what never does; the plan and the specs are silent about conversations, artifacts and the change journal, so they are never touched.
+  The plan's "images and tool outputs over 64 KB are pruned after 90 days" is built for images only (`<id>.images/`, the `.json` stays): tool outputs are not stored beside sessions in this tree. Every removal goes through `safe::Root`
+  (canonical root, `symlink_metadata`, re-checked at removal). The audit log is **sealed**, never trimmed (no retention is written anywhere, and the plan says rotate): `verify` reads the files as one chain.
+- **The caps are protected keys**, although decision 4 of the plan said the agent may change the days by `settings`: the brief of this stage names the wipe risk, and `0` (never) is also the owner's. The agent reads them.
+- **Keep-alive**: the native API takes the field; the `/v1` route does not, so the keeper counts the use and unloads after idle. Another program's use is told by `expires_at` of `/api/ps` against the expiry KAgent's own request
+  makes; it cannot be told when no field was sent and the server's default is unknown or forever (then it unloads and says so: a reload is the worst case), nor when another client asked at the same instant with the same keep-alive.
+  A scheduled task's end lets its models go at once; a conversation that used the same model in that window pays a reload.
+- **Battery**: `/sys/class/power_supply` through the platform module, a seam for tests (`KAGENT_FAKE_POWER`, debug build only, like the other seams), the thread-local `power::fake` for the per-consumer tests. The plan's "screen watch
+  refuses to start without an explicit yes" is not built (the rate is slowed instead): it needs a card to ask. Security watchers, the tracker, notices and the owner's own requests are never slowed.
+- **A pre-existing cost, not R5's**: the footprint test's idle CPU row is over (2.4 % against 1.5 %, debug) on this machine because `rounded.rs` asks `AppWindows::window_id_cached` once a second and, with no app window, that scans the X
+  windows over `x11rb` every time (strace: about 100 requests a second; with `XDG_SESSION_TYPE=wayland`, which skips that loop, the same daemon uses 0.3 %). R4 (the window) is the place to fix it. The R5 rows of the test pass.
+- **Not built / not verified**: a real Ollama (a fake on loopback only), a real battery (temporary trees and the seam), a sweep of a real folder (never run against one); the Settings screen has no form for the `footprint` keys yet
+  (the owner edits the file; the System card shows the numbers); `KAGENT_FOOTPRINT=1` was run once, with the CPU row over for the reason above.
+- **Counts**: `cargo test --workspace` (warnings as errors) 2694 -> 2740; `scripts/test-runs-web.py` 141, `test-health-web.py` 91 (the System page's suite; one import line for the new mock), `test-footprint-web.py` 23 (new),
+  `test-shell-web.py` 128, on a fresh build.
