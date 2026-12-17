@@ -52,6 +52,7 @@ first three are done first.
   private chat only); a command menu (runs, sessions, model, status, alerts); one
   live message per run with buttons; voice notes in through any speech-to-text
   provider, and the answer as text and as a voice note.
+  Built: T1 and T3 (`docs/specs/bots.md` sections 10 to 12): owner-only checks on every update, the command menu, runs with a live message and their questions as buttons; not built: voice notes through a provider (T2), "more" as a file, pinning the live message.
 - [ ] Voice providers: live voice (one speech-to-speech model, as today) or pipeline
   voice (speech-to-text, the Brain, text-to-speech), switchable; a Settings page
   with the providers by kind, free and local ones first, with links; local speech
@@ -181,3 +182,14 @@ first three are done first.
   groups it by cause with the evidence, fixes what needs no root after approval with
   a backup and an undo, and shows the exact commands for what needs root. It never
   runs `sudo` and never deletes a folder a process still uses.
+- [ ] A model library: every graphics card counted (one, several, or with part of a
+  model in RAM), a list of models that fit this machine plus the owner's own list,
+  search of Hugging Face with a dialog of the model's details and files, download
+  with resume and checksum into a folder the owner chooses (default `~/models`), and
+  registration with the local runtime so the model can be used at once.
+- [ ] Training (a new Settings tab): distill a skill into a local model. The owner
+  picks a teacher (any model KAgent can call), a student that this machine can train,
+  the sources of tasks and a name; KAgent generates samples within a budget, keeps
+  only those that compile and pass their tests in a sandbox, trains an adapter when
+  the graphics card is free, measures the new model against its base on held-out
+  tasks, and offers it for a job only when it is better.

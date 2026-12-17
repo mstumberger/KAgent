@@ -24,11 +24,13 @@ pub struct TelegramSection {
     pub approval_forward_sec: u32,
     /// Root (privileged) cards may be forwarded too.
     pub allow_privileged: bool,
+    /// Runs started elsewhere (the board, the Brain) are followed in the chat too (bots.md section 12).
+    pub notify_runs: bool,
 }
 
 impl Default for TelegramSection {
     fn default() -> Self {
-        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false }
+        Self { enabled: false, notify_alerts: true, forward_approvals: false, approval_forward_sec: 20, allow_privileged: false, notify_runs: true }
     }
 }
 
@@ -55,7 +57,11 @@ impl Settings {
 pub struct Pairing {
     pub bot_username: String,
     pub chat_id: i64,
+    /// The owner's numeric user id: nothing but his own account is served (bots.md section 10).
     pub user_id: i64,
+    /// What Telegram calls the owner; shown on the page.
+    #[serde(default)]
+    pub first_name: String,
     /// RFC 3339.
     pub paired_at: String,
 }
@@ -71,6 +77,10 @@ impl Pairing {
         let path = Self::path(config_dir);
         let raw = std::fs::read(&path).ok()?;
         match serde_json::from_slice::<Self>(&raw) {
+            Ok(pairing) if pairing.user_id == 0 => {
+                tracing::warn!("{}: it names no user, so Telegram is not paired: pair again", path.display());
+                None
+            }
             Ok(pairing) => Some(pairing),
             Err(e) => {
                 tracing::warn!("{}: not read, so Telegram is not paired: {e}", path.display());
@@ -151,7 +161,7 @@ mod tests {
         assert_eq!(s.telegram_config(), TelegramSection::default(), "a missing section has the defaults: off");
         assert_eq!(
             serde_json::to_value(TelegramSection::default()).unwrap(),
-            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false}),
+            json!({"enabled": false, "notifyAlerts": true, "forwardApprovals": false, "approvalForwardSec": 20, "allowPrivileged": false, "notifyRuns": true}),
             "config.md section 11"
         );
         s.patch(json!({"telegram": {"enabled": true, "approvalForwardSec": 600}})).unwrap();
@@ -185,19 +195,25 @@ mod tests {
     fn the_pairing_record_round_trips_private_and_a_damaged_file_is_no_pairing() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Pairing::load(dir.path()), None, "no file: not paired");
-        let pairing = Pairing { bot_username: "kagent_bot".into(), chat_id: 42, user_id: 7, paired_at: "2026-11-26T10:00:00+00:00".into() };
+        let pairing = Pairing { bot_username: "kagent_bot".into(), chat_id: 42, user_id: 7, first_name: "Marko".into(), paired_at: "2026-11-26T10:00:00+00:00".into() };
         pairing.save(dir.path()).unwrap();
         assert_eq!(Pairing::load(dir.path()), Some(pairing.clone()));
         let path = Pairing::path(dir.path());
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "only the owner may read it");
         let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(raw, json!({"botUsername": "kagent_bot", "chatId": 42, "userId": 7, "pairedAt": "2026-11-26T10:00:00+00:00"}), "config.md section 11");
+        assert_eq!(raw, json!({"botUsername": "kagent_bot", "chatId": 42, "userId": 7, "firstName": "Marko", "pairedAt": "2026-11-26T10:00:00+00:00"}), "config.md section 11");
         assert!(!path.with_extension("tmp").exists(), "written whole, in one step");
 
         // Damaged (here: half a record): not a pairing, and nothing else breaks.
         std::fs::write(&path, "{\"chatId\": 42}").unwrap();
         assert_eq!(Pairing::load(dir.path()), None);
+        // A pairing of an older daemon has no user id (or none that is not 0): it serves nobody.
+        std::fs::write(&path, r#"{"botUsername": "b", "chatId": 42, "userId": 0, "pairedAt": ""}"#).unwrap();
+        assert_eq!(Pairing::load(dir.path()), None, "a pairing without a user is no pairing");
+        // One of the first version has no first name: it still pairs.
+        std::fs::write(&path, r#"{"botUsername": "b", "chatId": 42, "userId": 7, "pairedAt": ""}"#).unwrap();
+        assert_eq!(Pairing::load(dir.path()).map(|p| p.first_name), Some(String::new()));
         Pairing::forget(dir.path()).unwrap();
         assert!(!path.exists());
         Pairing::forget(dir.path()).unwrap();

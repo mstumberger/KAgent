@@ -240,7 +240,7 @@ export interface Settings {
   /** settings.browser: the DevTools port and binary of KAgent's own window (empty = detect); `backend` (S27): `own` = that window, `attach` = the owner's running browser, with `attachProfile` = its user data folder (empty: the first found) and `attachTrust` `strict` | `normal` (browser.md). */
   browser?: { port?: number; binary?: string; backend?: "own" | "attach"; attachProfile?: string; attachTrust?: "strict" | "normal" };
   /** settings.telegram (bots.md): the Telegram bot, off until the owner pairs a chat. */
-  telegram?: { enabled?: boolean; notifyAlerts?: boolean; forwardApprovals?: boolean; approvalForwardSec?: number; allowPrivileged?: boolean };
+  telegram?: { enabled?: boolean; notifyAlerts?: boolean; forwardApprovals?: boolean; approvalForwardSec?: number; allowPrivileged?: boolean; notifyRuns?: boolean };
   /** settings.calendar (calendar.md): Google Calendar and the morning report. The client secret, the token and the Maps key are not here. */
   calendar?: {
     enabled?: boolean;

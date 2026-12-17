@@ -55,6 +55,14 @@ impl TelegramApi for NoToken {
     async fn download(&self, _path: &str) -> Result<Vec<u8>, ApiError> {
         Err(no_token())
     }
+
+    async fn leave_chat(&self, _chat_id: i64) -> Result<bool, ApiError> {
+        Err(no_token())
+    }
+
+    async fn set_my_commands(&self, _chat_id: i64, _commands: &[(&str, &str)]) -> Result<bool, ApiError> {
+        Err(no_token())
+    }
 }
 
 impl Bots {
@@ -71,6 +79,7 @@ impl Bots {
                 }
                 continue;
             }
+            self.bot.publish_commands().await;
             let (api, offset) = (self.bot.api(), self.bot.offset());
             let polled = tokio::select! {
                 result = api.get_updates(offset, POLL_SEC) => Some(result),
@@ -148,7 +157,8 @@ impl Bots {
     /// The state every UI is told of (`telegramStatus`), when it changed. The detail of
     /// an error is kept as the last one.
     pub(crate) fn set_state(&self, status: PollState, detail: impl Into<String>) {
-        let detail = detail.into();
+        // Whatever Telegram or the network said, the token is not in it (bots.md section 10).
+        let detail = self.scrub(&detail.into());
         let changed = {
             let mut known = self.known.lock().unwrap();
             let changed = known.status != status || known.detail != detail;

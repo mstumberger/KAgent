@@ -43,7 +43,25 @@ fn the_engine_asks_by_origin_and_a_via_voice_turn_is_voice() {
     assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Chat), Decision::Allow { .. }));
     a.always_ask = false;
     assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Voice), Decision::Allow { .. }), "an ordinary call is allowed in full");
-    for (via, want) in [(crate::protocol::Via::Voice, Origin::Voice), (crate::protocol::Via::Text, Origin::Chat), (crate::protocol::Via::Task, Origin::Chat)] {
+    for (via, want) in [(crate::protocol::Via::Voice, Origin::Voice), (crate::protocol::Via::Telegram, Origin::Telegram), (crate::protocol::Via::Text, Origin::Chat), (crate::protocol::Via::Task, Origin::Chat)] {
         assert_eq!(Origin::of_via(via), want);
     }
+}
+
+/// bots.md section 10: the owner's words from Telegram are judged like spoken ones, and nothing they ask is remembered.
+#[tokio::test]
+async fn a_telegram_turn_asks_like_a_voice_turn_in_every_mode() {
+    assert!(raises_a_card(Origin::Telegram).await, "from Telegram: an always_ask call asks, in full too");
+    let mut a = crate::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: crate::tool::Risk::Medium, summary: String::new(), rule_key: "x".into(), destructive: false, ask_first: true };
+    for mode in [PermissionMode::Full, PermissionMode::Trusted, PermissionMode::Ask] {
+        let e = PermissionEngine::new(mode, vec![]);
+        assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Telegram), Decision::Ask { .. }), "{mode:?}: asks the first time in a conversation, so every time from Telegram");
+        a.ask_first = false;
+        a.destructive = true;
+        assert!(matches!(e.evaluate_from("s", "t", &a, Origin::Telegram), Decision::Ask { .. }), "{mode:?}: destructive asks");
+        a.destructive = false;
+        a.ask_first = true;
+    }
+    assert!(Origin::Telegram.is_remote() && Origin::Voice.is_remote() && !Origin::Chat.is_remote() && !Origin::Agent.is_remote());
+    assert_eq!(Origin::Telegram.label(), "telegram");
 }

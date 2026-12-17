@@ -35,7 +35,7 @@ fn placeholder(queued: usize) -> String {
 
 impl Bot {
     /// The session of the chat, reused until `/new`; a new one when the old one is gone.
-    async fn session(&self) -> anyhow::Result<String> {
+    pub(super) async fn session(&self) -> anyhow::Result<String> {
         let known = self.inner.lock().unwrap().session.clone();
         if let Some(id) = known {
             if self.agent.session_exists(&id).await {
@@ -197,7 +197,7 @@ impl Bot {
     /// A voice note: transcribed when a Gemini chat model is enabled; the transcript is handled as text.
     pub(super) async fn voice(self: &Arc<Self>, chat: i64, voice: &Voice) {
         let Some(transcriber) = self.agent.transcriber() else {
-            return self.say(chat, "Voice notes need a Gemini model. Enable one in Settings > Models, or type instead.").await;
+            return self.say(chat, "Voice messages are not supported yet. Please type your message.").await;
         };
         let heard: Result<String, String> = async {
             let file = self.api().get_file(&voice.file_id).await.map_err(|e| e.to_string())?;

@@ -6,18 +6,14 @@
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use kagent_core::permission::{ApprovalDecision, ApprovalRequest};
-use kagent_core::protocol::TurnStatus;
 use tokio::sync::{watch, Notify};
 
 use super::telegram_api::{ApiError, CallbackQuery, Chat, Clock, Keyboard, Markup, Message, RemoteFile, TelegramApi, Update, User};
-use super::voice::Transcriber;
-use super::{BotAgent, Status, TurnEnd};
 
 /// Never longer than this does a test wait for something the bot should have done.
 pub const PATIENCE: Duration = Duration::from_secs(5);
@@ -25,6 +21,8 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 /// One message the bot sent, or one edit of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
+    /// The id of the message that was sent, or of the one that was edited.
+    pub id: i64,
     pub chat: i64,
     /// The message that was edited; `None` for a new message.
     pub edit: Option<i64>,
@@ -48,6 +46,10 @@ pub struct FakeApi {
     /// The paths `download` was asked for.
     pub downloads: Mutex<Vec<String>>,
     pub answered: Mutex<Vec<(String, Option<String>)>>,
+    /// The chats the bot was told to leave.
+    pub left: Mutex<Vec<i64>>,
+    /// What `setMyCommands` was given: (chat, command names).
+    pub commands: Mutex<Vec<(i64, Vec<String>)>>,
     /// The offset of every `getUpdates` call.
     pub offsets: Mutex<Vec<Option<i64>>>,
     /// The next message in HTML is refused as Telegram refuses text it cannot parse.
@@ -66,10 +68,12 @@ impl FakeApi {
         Message { message_id: self.ids.fetch_add(1, Ordering::SeqCst), chat: Chat { id: 0, ..Default::default() }, ..Default::default() }
     }
 
-    fn record(&self, sent: Sent) -> Message {
+    fn record(&self, mut sent: Sent) -> Message {
+        let message = self.next();
+        sent.id = sent.edit.unwrap_or(message.message_id);
         self.sent.lock().unwrap().push(sent);
         self.count.send_modify(|n| *n += 1);
-        self.next()
+        message
     }
 
     pub fn sent(&self) -> Vec<Sent> {
@@ -135,7 +139,7 @@ impl TelegramApi for FakeApi {
         if markup == Markup::Html && self.refuse_html_once.swap(false, Ordering::SeqCst) {
             return Err(ApiError::Api { status: 400, description: "Bad Request: can't parse entities: Unsupported start tag".into() });
         }
-        let mut message = self.record(Sent { chat: chat_id, edit: None, text: text.to_string(), markup, keyboard });
+        let mut message = self.record(Sent { id: 0, chat: chat_id, edit: None, text: text.to_string(), markup, keyboard });
         message.chat.id = chat_id;
         Ok(message)
     }
@@ -144,7 +148,7 @@ impl TelegramApi for FakeApi {
         if markup == Markup::Html && self.refuse_html_once.swap(false, Ordering::SeqCst) {
             return Err(ApiError::Api { status: 400, description: "Bad Request: can't parse entities: Unsupported start tag".into() });
         }
-        self.record(Sent { chat: chat_id, edit: Some(message_id), text: text.to_string(), markup, keyboard });
+        self.record(Sent { id: 0, chat: chat_id, edit: Some(message_id), text: text.to_string(), markup, keyboard });
         Ok(Message { message_id, chat: Chat { id: chat_id, ..Default::default() }, ..Default::default() })
     }
 
@@ -161,11 +165,21 @@ impl TelegramApi for FakeApi {
         self.downloads.lock().unwrap().push(path.to_string());
         Ok(self.file.lock().unwrap().1.clone())
     }
+
+    async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError> {
+        self.left.lock().unwrap().push(chat_id);
+        Ok(true)
+    }
+
+    async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {
+        self.commands.lock().unwrap().push((chat_id, commands.iter().map(|(c, _)| c.to_string()).collect()));
+        Ok(true)
+    }
 }
 
-/// Who sends in the fixtures: the owner, through the bot.
-pub fn me() -> User {
-    User { id: 7, is_bot: false, first_name: "Marko".into(), username: Some("marko".into()) }
+/// The account of the private chat `id` (in a private chat the chat's id is the user's id); the owner's is 42.
+pub fn user(id: i64) -> User {
+    User { id, is_bot: false, first_name: "Marko".into(), username: Some(format!("user{id}")) }
 }
 
 /// The bot itself, as `getMe` answers when nothing is scripted.
@@ -177,7 +191,7 @@ pub fn bot() -> User {
 pub fn text(update_id: i64, chat: i64, text: &str) -> Update {
     Update {
         update_id,
-        message: Some(Message { message_id: update_id + 500, from: Some(me()), chat: Chat { id: chat, kind: "private".into(), ..Default::default() }, date: 1700000000, text: Some(text.into()), ..Default::default() }),
+        message: Some(Message { message_id: update_id + 500, from: Some(user(chat)), chat: Chat { id: chat, kind: "private".into(), ..Default::default() }, date: 1700000000, text: Some(text.into()), ..Default::default() }),
         ..Default::default()
     }
 }
@@ -197,12 +211,22 @@ pub fn press(update_id: i64, chat: i64, message: i64, data: &str) -> Update {
         update_id,
         callback_query: Some(CallbackQuery {
             id: format!("cb{update_id}"),
-            from: Some(me()),
+            from: Some(user(chat)),
             message: Some(Message { message_id: message, chat: Chat { id: chat, kind: "private".into(), ..Default::default() }, date: 1700000000, ..Default::default() }),
             data: Some(data.into()),
         }),
         ..Default::default()
     }
+}
+
+/// The `callback_data` of the button labelled `label` in `keyboard`.
+pub fn data(keyboard: &Keyboard, label: &str) -> Option<String> {
+    keyboard.0.iter().flatten().find(|button| button.text == label).map(|button| button.callback_data.clone())
+}
+
+/// The `callback_data` of the button `label` of the last message or edit that has a keyboard.
+pub fn last_data(api: &FakeApi, label: &str) -> Option<String> {
+    api.sent().iter().rev().find_map(|s| s.keyboard.as_ref().and_then(|k| data(k, label)))
 }
 
 /// Wait until `what` holds; false when it does not for 5 s. For what is not a message
@@ -277,121 +301,5 @@ impl Clock for GateClock {
     }
 }
 
-/// The agent as the bot sees it: what it was asked is recorded, and it is scripted.
-#[derive(Default)]
-pub struct FakeAgent {
-    /// Every session it made: (id, title).
-    pub sessions: Mutex<Vec<(String, String)>>,
-    /// Every message of a turn: (session, text).
-    pub sends: Mutex<Vec<(String, String)>>,
-    /// Every message with pictures: (session, text, the size of each picture).
-    pub image_sends: Mutex<Vec<(String, String, Vec<usize>)>>,
-    pub resolved: Mutex<Vec<(String, ApprovalDecision)>>,
-    pub acked: Mutex<Vec<String>>,
-    pub stopped: AtomicUsize,
-    pub status: Mutex<Status>,
-    pub pending: Mutex<Vec<ApprovalRequest>>,
-    pub transcriber: Option<Arc<dyn Transcriber>>,
-    /// What `wait_idle` answers, turn by turn; `None`: the turn completed with that text.
-    pub ends: Mutex<VecDeque<(Option<TurnStatus>, String)>>,
-    /// While set, a turn runs and `wait_idle` does not return.
-    pub running: AtomicBool,
-    pub release: Notify,
-}
-
-impl FakeAgent {
-    /// How the next turn ends.
-    pub fn ends_with(&self, status: TurnStatus, text: &str) {
-        self.ends.lock().unwrap().push_back((Some(status), text.to_string()));
-    }
-
-    pub fn sends(&self) -> Vec<(String, String)> {
-        self.sends.lock().unwrap().clone()
-    }
-
-    pub fn resolved(&self) -> Vec<(String, ApprovalDecision)> {
-        self.resolved.lock().unwrap().clone()
-    }
-}
-
-#[async_trait]
-impl BotAgent for FakeAgent {
-    async fn new_session(&self, title: &str) -> anyhow::Result<String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let id = format!("s{}", sessions.len() + 1);
-        sessions.push((id.clone(), title.to_string()));
-        Ok(id)
-    }
-
-    async fn session_exists(&self, session: &str) -> bool {
-        self.sessions.lock().unwrap().iter().any(|(id, _)| id == session)
-    }
-
-    async fn send(&self, session: &str, text: &str) -> anyhow::Result<()> {
-        self.sends.lock().unwrap().push((session.to_string(), text.to_string()));
-        Ok(())
-    }
-
-    async fn send_images(&self, session: &str, text: &str, photos: Vec<Vec<u8>>) -> anyhow::Result<()> {
-        self.image_sends.lock().unwrap().push((session.to_string(), text.to_string(), photos.iter().map(Vec::len).collect()));
-        Ok(())
-    }
-
-    async fn wait_idle(&self, _session: &str) -> TurnEnd {
-        while self.running.load(Ordering::SeqCst) {
-            if tokio::time::timeout(Duration::from_millis(20), self.release.notified()).await.is_ok() {
-                break;
-            }
-        }
-        let (status, text) = self.ends.lock().unwrap().pop_front().unwrap_or((None, String::new()));
-        match status {
-            None => TurnEnd { status: TurnStatus::Completed, error: None, text },
-            Some(TurnStatus::Failed) => TurnEnd { status: TurnStatus::Failed, error: Some(text), text: String::new() },
-            Some(status) => TurnEnd { status, error: None, text },
-        }
-    }
-
-    async fn stop_all(&self) -> usize {
-        let stopped = self.stopped.load(Ordering::SeqCst);
-        self.running.store(false, Ordering::SeqCst);
-        self.release.notify_waiters();
-        stopped
-    }
-
-    fn resolve(&self, request: &str, decision: ApprovalDecision) -> bool {
-        let mut pending = self.pending.lock().unwrap();
-        if !pending.iter().any(|card| card.request_id == request) {
-            return false;
-        }
-        pending.retain(|card| card.request_id != request);
-        self.resolved.lock().unwrap().push((request.to_string(), decision));
-        true
-    }
-
-    fn pending(&self) -> Vec<ApprovalRequest> {
-        self.pending.lock().unwrap().clone()
-    }
-
-    async fn status(&self) -> Status {
-        self.status.lock().unwrap().clone()
-    }
-
-    fn ack_alert(&self, id: &str) -> bool {
-        self.acked.lock().unwrap().push(id.to_string());
-        true
-    }
-
-    fn transcriber(&self) -> Option<Arc<dyn Transcriber>> {
-        self.transcriber.clone()
-    }
-}
-
-/// A transcriber with a fixed answer.
-pub struct FakeTranscriber(pub &'static str);
-
-#[async_trait]
-impl Transcriber for FakeTranscriber {
-    async fn transcribe(&self, _audio: Vec<u8>) -> anyhow::Result<String> {
-        Ok(self.0.to_string())
-    }
-}
+mod agent;
+pub use agent::*;

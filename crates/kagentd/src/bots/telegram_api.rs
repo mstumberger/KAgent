@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use kagent_core::util::truncate_str;
@@ -18,6 +17,8 @@ mod limits;
 pub use limits::{bounded, check_base, check_token, safe_file_path, Clock, RateLimiter, TokioClock, CALLS_PER_MINUTE};
 #[cfg(test)]
 pub(crate) use limits::FakeClock;
+mod types;
+pub use types::*;
 #[cfg(test)]
 mod tests;
 
@@ -33,118 +34,6 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 pub const RETRY_DELAY: Duration = Duration::from_secs(5);
 /// Telegram gives bots files up to this size.
 pub const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
-
-// ------------------------------------------------------------------ the JSON
-
-/// The types below mirror the Bot API's JSON, so they keep its snake_case names, and a
-/// field the type does not name is simply ignored (or, for `Message`, collected).
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct User {
-    pub id: i64,
-    pub is_bot: bool,
-    pub first_name: String,
-    pub username: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct Chat {
-    pub id: i64,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub username: Option<String>,
-    pub first_name: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct Voice {
-    pub file_id: String,
-    pub duration: i64,
-    pub mime_type: Option<String>,
-    pub file_size: Option<i64>,
-}
-
-/// One size of a photo: Telegram sends the same picture in several, smallest first.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct PhotoSize {
-    pub file_id: String,
-    pub width: i64,
-    pub height: i64,
-    pub file_size: Option<i64>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct Message {
-    pub message_id: i64,
-    pub from: Option<User>,
-    pub chat: Chat,
-    pub date: i64,
-    pub text: Option<String>,
-    pub voice: Option<Voice>,
-    /// A photo (vision.md section 2): its sizes, and the words sent with it.
-    pub photo: Vec<PhotoSize>,
-    pub caption: Option<String>,
-    /// Every other field of the message: a photo, a document, a sticker, ... is here.
-    #[serde(flatten)]
-    pub other: serde_json::Map<String, Value>,
-}
-
-impl Message {
-    /// The biggest size of the photo that Telegram lets a bot download.
-    pub fn best_photo(&self) -> Option<&PhotoSize> {
-        self.photo.iter().filter(|p| p.file_size.is_none_or(|n| n as usize <= MAX_FILE_BYTES)).max_by_key(|p| p.width * p.height)
-    }
-
-    /// A photo, a document, ...: anything but text and a voice note.
-    pub fn is_attachment(&self) -> bool {
-        !self.other.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct CallbackQuery {
-    pub id: String,
-    pub from: Option<User>,
-    /// The message that carries the button.
-    pub message: Option<Message>,
-    pub data: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct Update {
-    pub update_id: i64,
-    pub message: Option<Message>,
-    pub callback_query: Option<CallbackQuery>,
-}
-
-/// What `getFile` answers.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "snake_case")]
-pub struct RemoteFile {
-    pub file_id: String,
-    pub file_path: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct Parameters {
-    #[serde(default)]
-    retry_after: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Answer<T> {
-    ok: bool,
-    result: Option<T>,
-    description: Option<String>,
-    parameters: Option<Parameters>,
-}
 
 // ------------------------------------------------------------------ what the bot sends
 
@@ -224,6 +113,10 @@ pub trait TelegramApi: Send + Sync {
     async fn get_file(&self, file_id: &str) -> Result<RemoteFile, ApiError>;
     /// The bytes of a file at a path that passed `safe_file_path`.
     async fn download(&self, path: &str) -> Result<Vec<u8>, ApiError>;
+    /// The bot leaves a group or channel (bots.md section 10).
+    async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError>;
+    /// The commands of Telegram's "/" menu, for the chat `chat_id` only (`BotCommandScopeChat`).
+    async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError>;
 }
 
 /// `edit`: the body of `editMessageText`, which says its keyboard every time.
@@ -355,7 +248,7 @@ impl TelegramApi for TelegramClient {
     }
 
     async fn get_updates(&self, offset: Option<i64>, timeout_sec: u32) -> Result<Vec<Update>, ApiError> {
-        let mut body = json!({ "timeout": timeout_sec, "allowed_updates": ["message", "callback_query"] });
+        let mut body = json!({ "timeout": timeout_sec, "allowed_updates": ["message", "callback_query", "my_chat_member"] });
         // No offset yet: the updates Telegram still holds, none named.
         if let Some(offset) = offset {
             body["offset"] = json!(offset);
@@ -383,6 +276,15 @@ impl TelegramApi for TelegramClient {
 
     async fn get_file(&self, file_id: &str) -> Result<RemoteFile, ApiError> {
         self.call("getFile", json!({ "file_id": file_id }), CALL_TIMEOUT).await
+    }
+
+    async fn leave_chat(&self, chat_id: i64) -> Result<bool, ApiError> {
+        self.call("leaveChat", json!({ "chat_id": chat_id }), CALL_TIMEOUT).await
+    }
+
+    async fn set_my_commands(&self, chat_id: i64, commands: &[(&str, &str)]) -> Result<bool, ApiError> {
+        let list: Vec<Value> = commands.iter().map(|(command, description)| json!({ "command": command, "description": description })).collect();
+        self.call("setMyCommands", json!({ "commands": list, "scope": { "type": "chat", "chat_id": chat_id } }), CALL_TIMEOUT).await
     }
 
     async fn download(&self, path: &str) -> Result<Vec<u8>, ApiError> {

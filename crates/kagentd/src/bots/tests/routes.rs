@@ -15,10 +15,11 @@ async fn alerts_and_the_telegram_channel_reach_the_paired_chat_only_while_the_bo
     assert_eq!(r.cards(), 1, "only the high alert: info is for the UI, review waits for the quiet hours to end");
     let pushed = r.api.sent().last().cloned().unwrap();
     assert_eq!((pushed.chat, pushed.text.as_str()), (42, "KAgent alert (high): t\n\nc\nSuggested: p"));
-    assert_eq!(forward::button_data(pushed.keyboard.as_ref().unwrap(), "Ack"), Some(format!("ack:{}", high.id)));
+    let ack = super::super::fakes::data(pushed.keyboard.as_ref().unwrap(), "Ack").unwrap();
+    assert!(ack.starts_with("t:") && !ack.contains(&high.id), "a token, not the alert");
 
     // Ack from the phone.
-    r.api.update(press(2, 42, r.api.last_id(), &cards::ack_data(&high.id)));
+    r.api.update(press(2, 42, r.api.last_id(), &ack));
     assert!(eventually(|| r.agent.acked.lock().unwrap().len() == 1).await);
     assert_eq!(*r.agent.acked.lock().unwrap(), [high.id.clone()]);
     assert!(r.api.until(|s| s.text.ends_with("Acknowledged from Telegram.")).await);
@@ -87,17 +88,17 @@ async fn the_state_is_told_on_every_change_and_deleting_the_token_forgets_the_ch
 }
 
 #[tokio::test]
-async fn the_settings_route_takes_the_five_keys_and_nothing_else() {
+async fn the_settings_route_takes_the_six_keys_and_nothing_else() {
     let r = rig().await;
     let mut seen = r.events.subscribe();
     let err = refusal(r.bots.patch(json!({"enabled": true, "other": 1})));
-    assert_eq!((err.0, err.1, err.2.as_str()), (StatusCode::BAD_REQUEST, "invalid_input", "unknown key 'other': one of enabled, notifyAlerts, forwardApprovals, approvalForwardSec, allowPrivileged"));
+    assert_eq!((err.0, err.1, err.2.as_str()), (StatusCode::BAD_REQUEST, "invalid_input", "unknown key 'other': one of enabled, notifyAlerts, forwardApprovals, approvalForwardSec, allowPrivileged, notifyRuns"));
     assert!(r.bots.patch(json!("yes")).is_err(), "the patch must be an object");
     assert_eq!(refusal(r.bots.patch(json!({"approvalForwardSec": 601}))).2, "invalid settings.telegram: approvalForwardSec must be between 5 and 600, not 601");
     assert!(!r.bots.section().enabled, "a refused patch changes nothing");
-    ok(r.bots.patch(json!({"enabled": true, "notifyAlerts": false, "forwardApprovals": true, "approvalForwardSec": 45, "allowPrivileged": true})));
+    ok(r.bots.patch(json!({"enabled": true, "notifyAlerts": false, "forwardApprovals": true, "approvalForwardSec": 45, "allowPrivileged": true, "notifyRuns": false})));
     let section = r.bots.section();
-    assert_eq!((section.enabled, section.notify_alerts, section.forward_approvals, section.approval_forward_sec, section.allow_privileged), (true, false, true, 45, true));
+    assert_eq!((section.enabled, section.notify_alerts, section.forward_approvals, section.approval_forward_sec, section.allow_privileged, section.notify_runs), (true, false, true, 45, true, false));
     // Saved as PUT /api/settings saves, and told to every UI.
     assert_eq!(Settings::load(&r.dir.path().join("settings.json")).unwrap().telegram_config(), section);
     assert!(matches!(seen.try_recv(), Ok(AgentEvent::SettingsChanged { .. })));

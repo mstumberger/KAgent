@@ -12,13 +12,16 @@ use kagent_core::tool::Risk;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
-use super::fakes::{eventually, press, text, FakeAgent, FakeApi, GateClock};
+use super::fakes::{data, eventually, last_data, press, text, FakeAgent, FakeApi, GateClock};
 use super::telegram_api::{ApiError, Clock, TelegramApi};
-use super::{cards, forward, poll, Bots, Pairing, Parts, PollState, Settings, HttpError, TokenStore};
+use super::{poll, Bots, Pairing, Parts, PollState, Settings, HttpError, TokenStore};
 use crate::notify::{Channel, Notification, Notifier, Urgency};
 use crate::watch::{AlertManager, Hit, Severity};
 
+mod menu;
+mod owner;
 mod routes;
+mod runs;
 
 const TOKEN: &str = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const OTHER: &str = "987654321:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -66,6 +69,8 @@ async fn rig() -> Rig {
         config_dir: dir.path().to_path_buf(),
         events: events.clone(),
         quiet: Arc::new(move || *for_bots.lock().unwrap()),
+        audit: Some(Arc::new(kagent_core::audit::AuditLog::open(&dir.path().join("audit.jsonl")).unwrap())),
+        redact: Some(Arc::new(|text: &str| text.replace("hunter2", "<redacted>"))),
     })
     .await;
     let alerts = AlertManager::new(dir.path().join("alerts.json"), events.clone(), None, false);
@@ -179,7 +184,7 @@ async fn nothing_configured_is_off_and_a_token_keeps_the_bot_switched_off() {
     assert_eq!(r.bots.known().status, PollState::Off);
     assert_eq!(
         r.view(),
-        json!({"enabled": false, "configured": false, "status": "off", "botUsername": null, "paired": false, "chatId": null, "pairedAt": null, "lastError": null, "pendingCode": null, "pairingLockedUntil": null}),
+        json!({"enabled": false, "configured": false, "status": "off", "botUsername": null, "paired": false, "chatId": null, "owner": null, "pairedAt": null, "strangers": {"count": 0, "lastAttempt": null}, "lastError": null, "pendingCode": null, "pairingLockedUntil": null}),
         "off; the answer says whether there is a token, never the token"
     );
     assert_eq!(refusal(r.bots.pairing_code()).2, "no bot token: paste the token of your bot first");
@@ -255,8 +260,8 @@ async fn an_approval_card_is_forwarded_after_its_delay_and_a_button_resolves_it(
     let sent = r.api.sent().last().unwrap().clone();
     assert_eq!((sent.chat, sent.text.as_str()), (42, "KAgent needs your approval\n\nTool: shell\nrestart the kagent service\nRisk: medium\nWhy: changes system state"));
     let keyboard = sent.keyboard.clone().unwrap();
-    let data = |label: &str| forward::button_data(&keyboard, label).unwrap();
-    assert_eq!((data("Allow once"), data("Deny")), (format!("a:{request}:allow"), format!("a:{request}:deny")));
+    let data = |label: &str| data(&keyboard, label).unwrap();
+    assert!(data("Allow once").starts_with("t:") && !data("Allow once").contains(request), "a button holds a token, not the request");
 
     // Allow once from the phone: the card is resolved and the message shows it.
     let message = r.api.last_id();
@@ -265,10 +270,10 @@ async fn an_approval_card_is_forwarded_after_its_delay_and_a_button_resolves_it(
     assert_eq!(r.agent.resolved()[0], (request.to_string(), ApprovalDecision::AllowOnce));
     assert!(r.api.until(|s| s.text.ends_with("Allowed once from Telegram.")).await);
     assert!(r.agent.pending.lock().unwrap().is_empty());
-    // Pressed again: the card is gone, and nothing is resolved twice.
+    // Pressed again: the token is used up, and nothing is resolved twice.
     r.api.update(press(3, 42, message, &data("Deny")));
     assert!(eventually(|| r.api.answered.lock().unwrap().len() == 2).await);
-    assert_eq!(r.api.answered.lock().unwrap()[1], ("cb3".to_string(), Some("Already resolved".to_string())));
+    assert_eq!(r.api.answered.lock().unwrap()[1], ("cb3".to_string(), Some("This button has expired.".to_string())));
     assert_eq!(r.agent.resolved().len(), 1);
 
     // A card answered on the desktop is forgotten: a later press is told so, and edits nothing.
@@ -279,7 +284,7 @@ async fn an_approval_card_is_forwarded_after_its_delay_and_a_button_resolves_it(
     r.agent.pending.lock().unwrap().clear();
     r.settle().await;
     let before = r.sent();
-    r.api.update(press(4, 42, r.api.last_id(), "a:second:allow"));
+    r.api.update(press(4, 42, r.api.last_id(), &last_data(&r.api, "Allow once").unwrap()));
     assert!(eventually(|| r.api.answered.lock().unwrap().len() == 3).await);
     assert_eq!((r.api.answered.lock().unwrap()[2].1.as_deref(), r.sent(), r.agent.resolved().len()), (Some("Already resolved"), before, 1));
 }
@@ -319,8 +324,8 @@ async fn a_destructive_or_plan_card_is_never_forwarded_and_one_answered_on_the_d
     assert!(forwarded.text.contains("Tool: shell") && forwarded.text.ends_with("This is a root action."), "{}", forwarded.text);
     let keyboard = forwarded.keyboard.clone().unwrap();
     assert_eq!(keyboard.0.len(), 1, "one row of buttons");
-    assert_eq!((forward::button_data(&keyboard, "Allow once"), forward::button_data(&keyboard, "Deny")), (Some("a:root:allow".to_string()), Some("a:root:deny".to_string())));
-    assert!(forward::button_data(&keyboard, "Always").is_none());
+    assert!(data(&keyboard, "Allow once").is_some() && data(&keyboard, "Deny").is_some());
+    assert!(data(&keyboard, "Always").is_none(), "Always is never offered");
 
     // allowPrivileged off again: a root card is not waited for either.
     ok(r.bots.patch(json!({"allowPrivileged": false})));
@@ -331,4 +336,52 @@ async fn a_destructive_or_plan_card_is_never_forwarded_and_one_answered_on_the_d
     assert!(eventually(|| r.clock.sleeps().len() == 3).await, "only the plain card waited");
     r.clock.release();
     assert!(eventually(|| r.cards() == 2).await, "{:?}", r.api.sent());
+}
+
+/// bots.md sections 4 and 10: a call the owner's own Telegram message caused asks on Telegram, at once, with what will
+/// happen; a destructive one with Confirm. Cards of other sessions follow the old rules.
+#[tokio::test]
+async fn a_call_the_owners_telegram_message_caused_asks_on_telegram_and_nowhere_else_is_asked() {
+    let r = rig().await.paired(json!({})).await;
+    r.clock.hold(true);
+    r.agent.running.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.api.update(text(2, 42, "clean up the logs"));
+    assert!(r.api.until(|s| s.text == "Working on it...").await);
+
+    // Destructive, forwardApprovals off: asked at once, with what will happen, and Confirm / Cancel.
+    let destructive = card("d1", true, false);
+    r.agent.pending.lock().unwrap().push(destructive.clone());
+    r.events.send(AgentEvent::ApprovalRequested(destructive)).unwrap();
+    assert!(r.api.until(|s| s.keyboard.is_some()).await, "{:?}", r.api.sent());
+    let asked = r.api.sent().last().cloned().unwrap();
+    assert!(r.clock.sleeps().is_empty(), "no delay for what the owner is waiting on");
+    assert!(asked.text.starts_with("KAgent needs your confirmation: this can destroy something\n\nTool: shell\nrestart the kagent service"), "{}", asked.text);
+    let keyboard = asked.keyboard.clone().unwrap();
+    assert!(data(&keyboard, "Allow once").is_none() && data(&keyboard, "Always").is_none());
+    r.api.update(press(3, 42, r.api.last_id(), &data(&keyboard, "Confirm").unwrap()));
+    assert!(eventually(|| r.agent.resolved().len() == 1).await);
+    assert_eq!(r.agent.resolved()[0], ("d1".to_string(), ApprovalDecision::AllowOnce));
+
+    // A plain card too (always_ask in full mode): Allow once / Deny.
+    let plain = card("p1", false, false);
+    r.agent.pending.lock().unwrap().push(plain.clone());
+    r.events.send(AgentEvent::ApprovalRequested(plain)).unwrap();
+    assert!(eventually(|| r.cards() == 2).await);
+    assert!(data(r.api.sent().last().unwrap().keyboard.as_ref().unwrap(), "Deny").is_some());
+
+    // A root action while allowPrivileged is off, and a plan: told in one line, with no buttons.
+    for hard in [card("root", false, true), plan_card("plan")] {
+        r.agent.pending.lock().unwrap().push(hard.clone());
+        r.events.send(AgentEvent::ApprovalRequested(hard)).unwrap();
+    }
+    assert!(r.api.until(|s| s.text == "This needs your approval on the desktop: restart the kagent service").await, "{:?}", r.api.sent());
+    assert_eq!(r.cards(), 2, "no card for them");
+
+    // A card of another session (a worker, the desktop's chat) is not the owner's Telegram message: not forwarded.
+    let mut other = card("o1", true, false);
+    other.session_id = "s9".into();
+    r.agent.pending.lock().unwrap().push(other.clone());
+    r.events.send(AgentEvent::ApprovalRequested(other)).unwrap();
+    r.settle().await;
+    assert_eq!(r.cards(), 2);
 }

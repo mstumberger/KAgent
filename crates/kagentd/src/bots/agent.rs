@@ -12,6 +12,8 @@ use kagent_core::protocol::{Role, TurnStatus, Via};
 use kagent_core::session::SessionOrigin;
 use serde_json::Value;
 
+use super::desk::BotDesk;
+use super::runs_api::BotRuns;
 use super::voice::{GeminiTranscriber, Transcriber};
 use crate::settings::Settings;
 use crate::watch::AlertManager;
@@ -31,12 +33,14 @@ pub struct Status {
     pub doctor: Option<u64>,
     pub open_alerts: usize,
     pub running: usize,
+    /// Runs that are planning, waiting for the owner or working.
+    pub runs: usize,
 }
 
 /// The agent as the bot sees it. The daemon's answers come from `Agent` and the alerts;
 /// the tests script a fake.
 #[async_trait]
-pub trait BotAgent: Send + Sync {
+pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     /// A new session of the chat (origin `telegram`).
     async fn new_session(&self, title: &str) -> anyhow::Result<String>;
     async fn session_exists(&self, session: &str) -> bool;
@@ -65,6 +69,8 @@ pub struct DaemonAgent {
     pub alerts: Arc<AlertManager>,
     pub providers: Arc<kagent_providers::ProviderStore>,
     pub settings: Arc<std::sync::RwLock<Settings>>,
+    pub tickets: Arc<crate::tickets::Tickets>,
+    pub runs: Arc<crate::runs::Runs>,
 }
 
 #[async_trait]
@@ -78,7 +84,8 @@ impl BotAgent for DaemonAgent {
     }
 
     async fn send(&self, session: &str, text: &str) -> anyhow::Result<()> {
-        self.agent.send(session, text.to_string(), Via::Telegram).await.map(|_| ())
+        let opts = kagent_core::agent::TurnOpts { system_suffix: Some(crate::prompt::telegram_block().to_string()), ..Default::default() };
+        self.agent.send_with(session, text.to_string(), Via::Telegram, opts).await.map(|_| ())
     }
 
     async fn send_images(&self, session: &str, text: &str, photos: Vec<Vec<u8>>) -> anyhow::Result<()> {
@@ -86,7 +93,7 @@ impl BotAgent for DaemonAgent {
         for bytes in photos {
             images.push(self.agent.store().put_image(session, bytes).await?);
         }
-        let opts = kagent_core::agent::TurnOpts { images, ..Default::default() };
+        let opts = kagent_core::agent::TurnOpts { images, system_suffix: Some(crate::prompt::telegram_block().to_string()), ..Default::default() };
         self.agent.send_with(session, text.to_string(), Via::Telegram, opts).await.map(|_| ())
     }
 
@@ -124,7 +131,7 @@ impl BotAgent for DaemonAgent {
                 }
             }
         }
-        Status { doctor, open_alerts: self.alerts.open_count(), running }
+        Status { doctor, open_alerts: self.alerts.open_count(), running, runs: self.runs.engine.list(None).iter().filter(|r| r.state.is_active()).count() }
     }
 
     fn ack_alert(&self, id: &str) -> bool {

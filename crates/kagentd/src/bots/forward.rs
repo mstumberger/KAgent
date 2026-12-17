@@ -12,7 +12,8 @@ use kagent_core::protocol::AgentEvent;
 use tokio::sync::broadcast;
 
 use super::cards;
-use super::telegram_api::{Button, Keyboard};
+use super::buttons::Action;
+use super::telegram::Follow;
 use super::Bots;
 use crate::notify::{Notification, TelegramSink};
 use crate::watch::{Alert, AlertPush};
@@ -38,8 +39,8 @@ impl AlertPush for ToChat {
         if let Some(chat) = self.bots.alert_goes(alert) {
             let (bots, alert) = (self.bots.clone(), alert.clone());
             tokio::spawn(async move {
-                let keyboard = Keyboard::row([Button { text: "Ack".into(), callback_data: cards::ack_data(&alert.id) }]);
-                if let Err(e) = bots.bot.card(chat, &cards::ack_data(&alert.id), &cards::alert_text(&alert), keyboard).await {
+                let rows = vec![vec![("Ack".to_string(), Action::Ack { alert: alert.id.clone() })]];
+                if let Err(e) = bots.bot.card(chat, &cards::ack_key(&alert.id), &cards::alert_text(&alert), rows).await {
                     tracing::warn!("telegram: an alert was not pushed: {e}");
                 }
             });
@@ -59,6 +60,12 @@ impl ToChat {
                     tokio::spawn(async move { me.approval(card).await });
                 }
                 Ok(AgentEvent::ApprovalResolved { request_id, .. }) => self.bots.bot.card_gone(&request_id),
+                Ok(AgentEvent::RunUpdated { run_id, .. }) => {
+                    if self.bots.served().is_some() {
+                        let (bot, follow) = (self.bots.bot.clone(), Follow::IfSettingSays(self.bots.section().notify_runs));
+                        tokio::spawn(async move { bot.run_changed(&run_id, follow).await });
+                    }
+                }
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,
@@ -66,8 +73,15 @@ impl ToChat {
         }
     }
 
-    /// A card pending for `approvalForwardSec` goes to the chat while it still waits.
+    /// A card goes to the chat: at once when the owner's Telegram message caused the call (bots.md section 4), else after
+    /// `approvalForwardSec` while it still waits.
     async fn approval(&self, card: ApprovalRequest) {
+        if self.bots.served().is_none() {
+            return;
+        }
+        if self.bots.bot.is_working(&card.session_id) {
+            return self.asked_here(card).await;
+        }
         let delay = self.bots.section().approval_forward_sec;
         if !self.goes(&card) {
             return;
@@ -77,13 +91,30 @@ impl ToChat {
         if !self.goes(&card) || !self.bots.agent.pending().iter().any(|pending| pending.request_id == card.request_id) {
             return;
         }
+        self.send_card(&card).await;
+    }
+
+    /// The call was caused by a message of the owner on Telegram: he is asked there, with what will happen. A card that may
+    /// not go to the phone is announced, so the turn does not wait in silence.
+    async fn asked_here(&self, card: ApprovalRequest) {
         let Some(pairing) = self.bots.served() else { return };
-        let keyboard = Keyboard::row([
-            Button { text: "Allow once".into(), callback_data: cards::approval_data(&card.request_id, true) },
-            Button { text: "Deny".into(), callback_data: cards::approval_data(&card.request_id, false) },
-        ]);
+        if let Err(why) = cards::ask_here_rule(&card, self.bots.section().allow_privileged) {
+            tracing::info!(tool = %card.tool, "telegram: {why}");
+            self.bots.bot.say(pairing.chat_id, &format!("This needs your approval on the desktop: {}", card.summary)).await;
+            return;
+        }
+        self.send_card(&card).await;
+    }
+
+    async fn send_card(&self, card: &ApprovalRequest) {
+        let Some(pairing) = self.bots.served() else { return };
+        let (yes, no) = cards::labels(card);
+        let rows = vec![vec![
+            (yes.to_string(), Action::Approval { request: card.request_id.clone(), allow: true }),
+            (no.to_string(), Action::Approval { request: card.request_id.clone(), allow: false }),
+        ]];
         tracing::info!(tool = %card.tool, "telegram: an approval card is forwarded");
-        if let Err(e) = self.bots.bot.card(pairing.chat_id, &card.request_id, &cards::approval_text(&card), keyboard).await {
+        if let Err(e) = self.bots.bot.card(pairing.chat_id, &card.request_id, &cards::approval_text(card), rows).await {
             tracing::warn!("telegram: an approval card was not forwarded: {e}");
         }
     }
@@ -95,10 +126,4 @@ impl ToChat {
         let section = self.bots.section();
         section.forward_approvals && self.bots.served().is_some() && matches!(cards::forward_rule(card, section.allow_privileged), Ok(()))
     }
-}
-
-/// What a card's buttons carry, for a test that presses one.
-#[cfg(test)]
-pub(crate) fn button_data(keyboard: &Keyboard, label: &str) -> Option<String> {
-    keyboard.0.iter().flatten().find(|button| button.text == label).map(|button| button.callback_data.clone())
 }
