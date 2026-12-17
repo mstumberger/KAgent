@@ -10,6 +10,7 @@ import List from "./List";
 import { MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
 import "./tickets.css";
 import Select from "../../settings/Select";
+import { countRender } from "../../perfCount";
 
 interface KnownProject {
   path: string;
@@ -24,6 +25,7 @@ function typing(target: EventTarget | null): boolean {
 
 export default function Tickets() {
   const s = useStore();
+  countRender("Tickets");
   const [data, setData] = useState<Listing>({ projects: [], tickets: [] });
   const [known, setKnown] = useState<KnownProject[]>([]);
   const [loaded, setLoaded] = useState(false);

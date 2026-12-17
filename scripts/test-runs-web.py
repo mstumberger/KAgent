@@ -61,7 +61,7 @@ R2 = run("run_aaaa2", "Split the settings page", "awaiting_approval", P1, [task(
 R3 = run("run_aaaa3", "Rename the sidebar entry", "done", P1, [task("T1", "Rename", "done", rounds=[{"round": 1, "report": "Renamed.", "verdict": "pass", "findings": []}], workers=[worker("implementer", "w9", 1, T0)])], report="Run run_aaaa3: 1 of 1 tasks done.")
 R4 = run("run_aaaa4", "Port the old theme", "failed", P2, [task("T1", "Port", "failed", error="the worker fell over")], reason="1 task(s) failed, 0 blocked")
 FINDINGS = [{"severity": "must", "file": "a.rs", "line": 3, "what": "the loop never ends", "why": "it hangs"}, {"severity": "should", "file": "b.rs", "line": 0, "what": "a nit", "why": ""}]
-R5 = run("run_aaaa5", "Fix the loop", "working", P2, [task("T1", "The loop", "needs_owner", round=3, rounds=[{"round": i, "report": f"r{i}", "verdict": "changes", "findings": FINDINGS} for i in (1, 2, 3)])],
+R5 = run("run_aaaa5", "Fix the loop", "working", P2, [task("T1", "The loop", "needs_owner", round=3, files=["src/focus.rs"], rounds=[{"round": i, "report": f"r{i}", "verdict": "changes", "findings": FINDINGS} for i in (1, 2, 3)])],
          questions=[{"id": "q_1", "task": "T1", "text": "Which license?", "options": ["MIT", "GPL"], "blocking": True, "state": "escalated", "askedAt": T0, "answer": None, "answeredBy": None}])
 R6 = run("run_aaaa6", "Tidy the logs", "paused", P2, [task("T1", "Tidy", "implementing", round=1)], reason="the daemon restarted")
 CHILD = lambda cid, title, status, **kw: {"id": cid, "title": title, "profile": "implementer", "status": status, **({"startedAt": T0} | kw)}
@@ -71,13 +71,97 @@ DIFF = {"project": P1, "from": "HEAD", "files": ["src/focus.rs"], "diff": {"file
         "added": 1, "removed": 1, "truncated": False}}
 DETAILS = {"w3": {"child": CHILD("w3", "Implement T2", "running", lastAction={"tool": "edit_file", "summary": "edit src/overlay.rs", "status": "running", "at": T0}, files=[{"path": "src/overlay.rs", "changed": True}]),
                   "job": "Implement T2: Overlay click", "todo": [], "transcript": [{"role": "assistant", "kind": "text", "text": "Reading the overlay."}]}}
-CFG = dict(runs=[R1, R2, R3, R4, R5, R6], workflows=WORKFLOWS, run_children=CHILDREN, run_diffs={"run_aaaa1/T1": DIFF}, details=DETAILS,
+CFG = dict(runs=[R1, R2, R3, R4, R5, R6], workflows=WORKFLOWS, run_children=CHILDREN, run_diffs={"run_aaaa1/T1": DIFF, "run_aaaa5/T1": DIFF}, details=DETAILS,
            sessions={"s1": {"title": "Chat", "updatedAt": "2026-11-28T09:00:00Z", "project": P1}, "w3": {"title": "Implement T2", "origin": "subagent", "parent": "rs1", "updatedAt": T0}},
            messages={"w3": [{"role": "user", "content": "Implement T2: the overlay click"}, {"role": "assistant", "content": "Reading the overlay."}]},
            projects=[{"path": P1, "name": "kagent", "agentsMd": True}, {"path": P2, "name": "web-ui", "agentsMd": False}], dirs={P1, P2})
 HASH = "&view=runs"
 TXT = lambda sel: f"document.querySelector({json.dumps(sel)}).textContent.trim()"
 ALL = lambda sel, f="e => e.textContent.trim()": f"[...document.querySelectorAll({json.dumps(sel)})].map({f})"
+
+
+async def review_checks(env, results, theme):
+    """Line comments and Approve in the diff view of a task (diff.md section 9)."""
+    page = env.page
+    t = f"{theme} 1200x820"
+    await env.open(theme, hash=HASH, **CFG)
+    await page.until("document.querySelectorAll('.rn-run').length === 6", "the six runs")
+    # A task that is done: the view has the comment buttons, Approve is off with the reason.
+    await page.js("document.querySelector('.rn-run[data-run=run_aaaa1]').click()")
+    await page.until("!!document.querySelector('.rn-state-badge')", "run 1 opens")
+    await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
+    await page.until("!!document.querySelector('.rn-table')", "the plan table")
+    await page.js("[...document.querySelectorAll('.rn-table tr[data-task=T1] button')].find(b => b.textContent === 'Changes').click()")
+    await page.until("!!document.querySelector('.rn-changes .diffview')", "the diff view")
+    ap = lambda: page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Approve')")
+    results[f"{t}: Approve is off for a task that does not wait for the owner, and says why"] = await page.js("(() => { const b = [...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Approve'); return b.disabled && b.title.includes('The task is done') ; })()")
+    # A task that waits for the owner.
+    await page.js("document.querySelector('.rn-run[data-run=run_aaaa5]').click()")
+    await page.until("document.querySelector('.rn-state-badge') && document.querySelector('.rn-run[data-run=run_aaaa5]').getAttribute('aria-current') !== null || true", "run 5")
+    await asyncio.sleep(0.4)
+    await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
+    await page.until("!!document.querySelector('.rn-table')", "the plan table of run 5")
+    await page.js("[...document.querySelectorAll('.rn-table tr[data-task=T1] button')].find(b => b.textContent === 'Changes').click()")
+    await page.until("!!document.querySelector('.rn-changes .diffview')", "the diff view of run 5")
+    results[f"{t}: every line of a hunk has a Comment button; the bar has Send to worker (off) and Approve (on)"] = await page.js("(() => { const bs = [...document.querySelectorAll('.dv-add-comment')]; const send = [...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to worker'); const ok = [...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Approve'); return bs.length >= 2 && bs.every(b => b.getAttribute('aria-label').startsWith('Comment on src/focus.rs line ')) && send.disabled && !ok.disabled; })()")
+    # Comment on the added line (new side 2), save with Enter; the count and the text show.
+    await page.js("document.querySelector('.dv-add-comment[aria-label=\"Comment on src/focus.rs line 2\"]').click()")
+    await page.until("!!document.querySelector('.dv-comment textarea')", "the editor")
+    await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'rename this (please)'); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.key("Enter", "Enter", 13)
+    await page.until("!!document.querySelector('.dv-comment .dv-comment-text')", "the saved comment")
+    results[f"{t}: a saved comment shows under its line, the bar counts it, and Send is on"] = await page.js("document.querySelector('.dv-comment-text').textContent") == "rename this (please)" and "1 comment, not saved until sent" in await page.js("document.querySelector('.dv-review-note').textContent") and await page.js("![...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to worker').disabled")
+    # Edit, then Remove, then comment again on the same line.
+    await page.js("document.querySelector('button[aria-label=\"Edit the comment on src/focus.rs line 2\"]').click()")
+    results[f"{t}: Edit opens the editor with the text; Escape leaves the comment as it was"] = await page.js("document.querySelector('.dv-comment textarea').value") == "rename this (please)"
+    await page.key("Escape", "Escape", 27)
+    results[f"{t}: after Escape the comment is still there"] = await page.js("!!document.querySelector('.dv-comment .dv-comment-text') && !document.querySelector('.dv-comment textarea')")
+    await page.js("document.querySelector('button[aria-label=\"Remove the comment on src/focus.rs line 2\"]').click()")
+    results[f"{t}: Remove takes it away and Send is off again"] = await page.js("!document.querySelector('.dv-comment') && [...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to worker').disabled")
+    # A comment on a removed line goes by its old number; two comments are one body.
+    for label, text in (("line 2", "rename this"), ):
+        await page.js("document.querySelector('.dv-add-comment[aria-label=\"Comment on src/focus.rs line 2\"]').click()")
+        await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, %s); t.dispatchEvent(new Event('input', {bubbles: true})); })()" % json.dumps(text))
+        await page.key("Enter", "Enter", 13)
+    await page.js("[...document.querySelectorAll('.dv-switch button')].find(b => b.textContent === 'Unified').click()")
+    await asyncio.sleep(0.2)
+    await page.js("[...document.querySelectorAll('.dv-row')].filter(r => r.querySelector('.k-del'))[0].querySelector('.dv-add-comment').click()")
+    await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'why removed?'); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.key("Enter", "Enter", 13)
+    await page.shot(f"review-{theme}")
+    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to worker').click()")
+    await page.until("document.querySelector('.dv-review-note').textContent.startsWith('Sent')", "the answer of Send")
+    sent = [c for c in calls() if c.startswith("POST /api/runs/run_aaaa5/tasks/T1/comments ")]
+    body = json.loads(sent[0].split(" ", 2)[2]) if sent else {}
+    got = sorted((c["path"], c["line"], c["side"], c["text"]) for c in body.get("comments", []))
+    results[f"{t}: Send posts one body with the path, line, side and text of each comment, and nothing from the diff"] = len(sent) == 1 and got == [("src/focus.rs", 2, "new", "rename this"), ("src/focus.rs", 2, "old", "why removed?")] and set(body) == {"comments"}
+    results[f"{t}: the page says it went to the worker now, and the comments are gone"] = await page.js("document.querySelector('.dv-review-note').textContent") == "Sent 2 comments to the worker now." and await page.js("!document.querySelector('.dv-comment')")
+    # Approve with a comment waiting asks first; without one it accepts.
+    await page.js("document.querySelector('.dv-add-comment').click()")
+    await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'one more'); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.key("Enter", "Enter", 13)
+    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Approve').click()")
+    results[f"{t}: Approve with a comment waiting asks first and has not posted"] = await page.js("document.querySelector('.dv-confirm').textContent.includes('Approve without sending your 1 comment?')") and not any("/decision" in c for c in calls())
+    await page.js("[...document.querySelectorAll('.dv-confirm button')].find(b => b.textContent === 'Cancel').click()")
+    await page.js("document.querySelector('button[aria-label^=\"Remove the comment\"]').click()")
+    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Approve').click()")
+    await page.until("document.querySelector('.dv-review-note').textContent === 'Approved.' || !!document.querySelector('.dv-review-note').textContent", "the answer of Approve")
+    results[f"{t}: Approve posts the existing decision, accept"] = "POST /api/runs/run_aaaa5/tasks/T1/decision {\"choice\": \"accept\"}" in calls()
+    # The way it went when the worker is not running; and a refusal is shown as it was said.
+    await env.open(theme, hash=HASH, comment_via="mailbox", **CFG)
+    await page.until("document.querySelectorAll('.rn-run').length === 6", "the runs again")
+    await page.js("document.querySelector('.rn-run[data-run=run_aaaa5]').click()")
+    await asyncio.sleep(0.4)
+    await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
+    await page.until("!!document.querySelector('.rn-table')", "the plan table")
+    await page.js("[...document.querySelectorAll('.rn-table tr[data-task=T1] button')].find(b => b.textContent === 'Changes').click()")
+    await page.until("!!document.querySelector('.rn-changes .diffview')", "the diff view")
+    await page.js("document.querySelector('.dv-add-comment').click()")
+    await page.js("(() => { const t = document.querySelector('.dv-comment textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'later'); t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+    await page.key("Enter", "Enter", 13)
+    await page.js("[...document.querySelectorAll('.dv-bar button')].find(b => b.textContent === 'Send to worker').click()")
+    await page.until("document.querySelector('.dv-review-note').textContent.startsWith('Sent')", "the answer of Send")
+    results[f"{t}: a note for a worker that is not running says it waits until the worker runs again"] = await page.js("document.querySelector('.dv-review-note').textContent") == "Sent 1 comment: they wait until the worker runs again."
 
 
 async def emit(page, ev):
@@ -509,6 +593,7 @@ async def main():
             await class_checks(env, results, theme, CFG)
             await merge_checks(env, results, theme, CFG)
             await rule_checks(env, results, theme, CFG)
+            await review_checks(env, results, theme)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e))]
         results["no console errors"] = not errors

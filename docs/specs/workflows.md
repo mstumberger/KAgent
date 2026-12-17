@@ -1820,3 +1820,18 @@ or tick makes the approval pending and a running check `not_approved`; legacy ap
 changes the policy (the `settings` tool, the workflow tools, `/api/agent/*`, MCP, a write to the file). Training's tests unchanged. Web: the
 Sandbox card (state, mode, grants, network ticks, the refusal under the field, the confirm), the card's terms on the run page, how each check
 ran; dark, light, narrow.
+
+## 24. Runs and unanswered cards in the morning report (W-announce, the report part, v0.0.3)
+
+The announcement of a run that ended or needs the owner is on Telegram (`bots.md` section 12) and the desktop. The morning report (`calendar.md` section 6, item 5)
+adds the part of the owner who was away: a block of text, made by code, of the runs that ended since the last report, the runs that wait for him, and the
+approval cards nobody answered.
+
+- **Source.** `Engine::list(None)` for the runs and `broker().pending()` for the cards: read only, nothing changes. `needsOwner` is the rule of `runs/http.rs`
+  (`AwaitingApproval`, `AwaitingChecks`, a task in `NeedsOwner`, an escalated question, a held task); a run `Parked` for a usage limit is not the owner's.
+- **What is never in it.** A run's failure reason, a check command, a card's command, path, tool input, summary or preview, a worker's report. The block names the
+  kind of card (`tool request`, `plan`, `root action`, `request from an outside agent`) and where to answer (the Runs page for a run, the chat window for a card).
+- **The spoken announcement of a run's end** while a voice session is open (and a spoken morning report that names runs by voice) is not built here.
+- **Tests.** Pure text for a finished, a stopped and a failed run, a waiting run per cause, no parked-for-limit run, no reason, a title cut to one line,
+  more than 5 runs, counts of cards by kind with a root card whose command is not in the text, nothing to say gives no block, Slovenian; and the report of the
+  calendar with the block in its place (after the tasks, before the market block) and the time of the last report as the lower bound.

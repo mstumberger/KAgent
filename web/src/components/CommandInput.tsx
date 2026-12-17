@@ -2,6 +2,7 @@
 // word that starts with `/`, the matching skills and built-in commands open above it.
 import { useId, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { imageFiles } from "../images";
+import { pdfFiles } from "../documents";
 import type { SkillView } from "../skillsApi";
 import { matchSlash, slashItems, slashWord, type SlashItem } from "../commands";
 import "./command.css";
@@ -17,9 +18,11 @@ interface Props {
   suspend?: boolean;
   /** Images pasted into the input (Ctrl+V of a picture): the composer attaches them (vision.md section 1). */
   onImages?: (files: File[]) => void;
+  /** PDFs pasted into the input: the composer attaches them (ocr.md section 12.8). */
+  onDocs?: (files: File[]) => void;
 }
 
-export default function CommandInput({ value, skills, onChange, onPick, placeholder, suspend, onImages }: Props) {
+export default function CommandInput({ value, skills, onChange, onPick, placeholder, suspend, onImages, onDocs }: Props) {
   const listId = useId();
   // The highlighted item of the word it was moved in: a new word starts at the top.
   const [cursor, setCursor] = useState<{ word: string; index: number }>({ word: "", index: 0 });
@@ -36,6 +39,12 @@ export default function CommandInput({ value, skills, onChange, onPick, placehol
   };
 
   const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pdfs = pdfFiles(e.clipboardData?.items);
+    if (pdfs.length > 0 && onDocs) {
+      e.preventDefault();
+      onDocs(pdfs);
+      return;
+    }
     const files = imageFiles(e.clipboardData?.items);
     if (files.length === 0 || !onImages) return;
     // A picture is not text: the input keeps what it had.

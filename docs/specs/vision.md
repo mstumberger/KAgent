@@ -131,3 +131,7 @@ section 1 for a picture (PNG, JPEG or WebP in; 8 MB as received; longest side 15
 never an image of a message: a model gets pixels back only when the owner attaches the picture to the next message, and then it is an image of
 that message under section 2. `create_image.from` sends a picture of the conversation (an artifact or an image) to the image model's provider,
 and so asks first.
+
+## 8. A PDF on a message (v0.0.3)
+
+Images are what a message carries as pictures. A PDF is not one: it is a document artifact whose first pages are read into the message as fenced text (`ocr.md` section 12.8).

@@ -153,6 +153,22 @@ The owner can say "just add it" at any point: the model fills the defaults and c
   3. Tomorrow (with `tomorrow`): the first event of tomorrow, when it starts before
      10:00 or is the only one.
   4. Tasks (with `tasks`): KAgent's own reminders and scheduled tasks due today.
+  5. Work (today's report only; v0.0.3, `workflows.md` section 24): a block after the tasks and before market watch's block, built by code from the
+     runs and the cards, with no model. It is left out when there is nothing to say. Text only: the spoken announcement of a run's end, while it happens,
+     is not part of this block (not built).
+     - **Runs that ended since the last report**: every run in `done`, `stopped` or `failed` whose `updatedAt` is later than the time of the last report
+       (the last 24 hours when there was none): `- Run "<title>" finished: 5 of 5 tasks done.` / `was stopped: 3 of 5 tasks done.` / `failed: 3 of 5 tasks done.`
+       The reason of a failure is not in the report (it can hold program output); the line ends with "Reason on the Runs page.". The title is the run's first
+       goal line, one line, 60 characters at most.
+     - **Runs that wait for the owner** (now, whenever they began): the plan waits for approval, check commands wait for approval, a task needs the owner,
+       a worker asked a question the Brain did not answer, a task stopped at a limit and waits for the decision (`runs/http.rs` `needsOwner` and `waiting`).
+       `- Run "<title>" waits for you: the plan needs your approval. Answer it on the Runs page.` A parked run that only waits for a usage limit to reset
+       does not wait for the owner and is not listed. The check commands themselves are never in the report.
+     - **Cards still unanswered**: the approval cards of the broker (`GET /api/state` `pendingApprovals`), counted by kind, one line:
+       `Cards waiting for you: 2 tool requests, 1 plan, 1 root action. Answer them in the conversation that raised them (the chat window); nothing happens until you do.`
+       The kinds are `tool request`, `plan`, `root action` (an update, upgrade or root shell command) and `request from an outside agent`; the line names the kind
+       and the count and never a command, a path, a tool input or a summary.
+     - At most 5 run lines, the rest as `and 3 more runs on the Runs page.` The block is the same in the Slovenian report, in Slovenian.
 - Channels:
   - `telegram`: sent at the report time through the bot's notifier (`bots.md`).
   - `spoken`: the report waits. At the first live voice session that connects after
