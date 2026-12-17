@@ -94,3 +94,13 @@ fn the_caps_are_the_settings_and_only_the_owner_sets_them() {
     assert_eq!(g.caps().per_day, Some(12_000_000), "read at every request");
     assert!(crate::settings_tool::keys::is_protected("spend.perDay") && crate::settings_tool::keys::is_protected("spend"));
 }
+
+#[test]
+fn a_model_with_a_price_in_any_currency_is_paid_and_a_local_or_unpriced_one_is_not() {
+    // compaction.md section 1: `maxContextTokensPaid` for a model whose price in use is greater than zero (spend.md section 1).
+    let (_d, g) = guard();
+    assert!(g.paid("anthropic::claude-fable-5-2"), "the template's price");
+    assert!(g.paid("anthropic::claude-euro"), "priced in EUR: the guard cannot count it, but it costs money");
+    assert!(!g.paid("ollama::qwen"), "a local model");
+    assert!(!g.paid("gemini::flash"), "no price: the usual line");
+}

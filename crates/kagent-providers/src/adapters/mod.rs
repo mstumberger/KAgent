@@ -3,6 +3,7 @@
 
 pub mod anthropic;
 pub mod anthropic_cache;
+pub mod anthropic_thinking;
 pub mod gemini;
 pub mod ollama;
 pub mod openai_chat;

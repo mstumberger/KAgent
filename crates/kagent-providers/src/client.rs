@@ -10,7 +10,7 @@ use futures::StreamExt;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
+use kagent_core::model::{HistoryRules, ModelClient, ModelDelta, ModelRequest, ModelResponse};
 
 use crate::adapters::{anthropic, gemini, ollama, openai_chat, openai_responses};
 
@@ -113,7 +113,7 @@ impl ProvidersClient {
                 (body, Adapter::Chat(openai_chat::Reducer::new()))
             }
             ApiType::AnthropicMessages => {
-                let body = anthropic::build_body(&anthropic::BodyParams {
+                let (body, prefix) = anthropic::build_body_bound(&anthropic::BodyParams {
                     model_id: &resolved.model.id,
                     system: &req.system,
                     messages: &req.messages,
@@ -122,8 +122,9 @@ impl ProvidersClient {
                     config: &resolved.config,
                     caching: resolved.provider.caching(),
                     layout: req.layout,
+                    anthropic_api: resolved.provider.is_anthropic_api(),
                 });
-                (body, Adapter::Anthropic(anthropic::Reducer::new()))
+                (body, Adapter::Anthropic(anthropic::Reducer::bound(prefix)))
             }
             ApiType::OpenaiResponses => {
                 let body = openai_responses::build_body(&openai_responses::BodyParams {
@@ -331,6 +332,14 @@ impl ModelClient for ProvidersClient {
         cancel: CancellationToken,
     ) -> anyhow::Result<ModelResponse> {
         self.complete_inner(request, deltas, cancel).await
+    }
+
+    /// A model of Anthropic's own API that runs the history-editing check takes no edit of earlier messages (context.md section 6.6).
+    /// A reference that does not resolve (a route before its walk) has no rule.
+    fn history_rules(&self, model_ref: &str) -> HistoryRules {
+        let Ok(resolved) = self.store.resolve(model_ref) else { return HistoryRules::default() };
+        let append_only = resolved.api_type() == ApiType::AnthropicMessages && resolved.provider.is_anthropic_api() && crate::adapters::anthropic_thinking::checks_history(&resolved.model.id);
+        HistoryRules { append_only }
     }
 }
 

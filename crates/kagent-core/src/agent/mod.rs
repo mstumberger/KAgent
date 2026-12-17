@@ -37,6 +37,8 @@ pub mod notes;
 pub mod notice;
 mod picker;
 pub mod project;
+pub mod recalled;
+pub mod restore;
 pub mod project_rules;
 mod recording;
 pub mod results;
@@ -122,6 +124,8 @@ pub struct Agent {
     pub(crate) spend: spend::SpendState,
     /// Big results saved to files, the reads that answer "unchanged" and the repeat note (`results.rs`).
     pub(crate) results: results::ResultsState,
+    /// The memories recalled for a turn and their project rule, from the daemon (`recalled.rs`).
+    recall: Mutex<Option<Arc<dyn recalled::Recall>>>,
 }
 
 impl Agent {
@@ -160,6 +164,7 @@ impl Agent {
             checks: Default::default(),
             spend: Default::default(),
             results: Default::default(),
+            recall: Mutex::new(None),
         })
     }
 
@@ -171,6 +176,12 @@ impl Agent {
     pub(crate) fn compaction_config(&self) -> crate::compact::CompactionConfig {
         let source = self.compaction.lock().unwrap().clone();
         source.map_or_else(Default::default, |read| read())
+    }
+
+    /// `compaction_config` for a request to `model_ref`: a model with a price has the paid line (compaction.md section 1).
+    pub(crate) fn compaction_for(&self, model_ref: &str) -> crate::compact::CompactionConfig {
+        let paid = self.spend_source().is_some_and(|s| s.paid(model_ref));
+        self.compaction_config().for_model(paid)
     }
 
     pub fn tools(&self) -> &Arc<ToolRegistry> {
@@ -336,6 +347,8 @@ impl Agent {
             }
             self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
         }
+        // The memories recalled for this message, as a stored note after it (memory.md section 2): not in the system text.
+        self.recall_note(session_id, state).await?;
         let mut iteration = 0usize;
         // A turn that went on from a task file (a restart, a cancel, open items) is given the file at its first request.
         if state.meta.lock().await.task.is_some() {
@@ -419,6 +432,8 @@ impl Agent {
             );
             // Summarized or trimmed first (compaction.md sections 1 and 4), old payloads shortened (context.md section 4.3).
             let (mut messages, head) = self.request_history(session_id, state, &config, budget, cancel).await?;
+            // A note of recalled memories goes only with what this turn's project rule allows (memory.md section 12.3).
+            self.recall_rule(session_id, &mut messages);
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
             // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.

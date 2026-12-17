@@ -67,6 +67,12 @@ impl Spend for FakeSpend {
         self.prices.lock().unwrap().get(model_ref).cloned().unwrap_or_else(|| Priced::Unseen(format!("no price is set for {model_ref}: the spend guard cannot see it")))
     }
 
+    /// Whether a model has a price, for the paid compaction line (compaction.md section 1): from the fixed prices, without taking
+    /// a price of `sequence` (that is the price the guard sees for the next request).
+    fn paid(&self, model_ref: &str) -> bool {
+        matches!(self.prices.lock().unwrap().get(model_ref), Some(Priced::Input(micro)) if *micro > 0)
+    }
+
     fn spent(&self, conversation: &str) -> Spent {
         Spent { conversation: self.spent.lock().unwrap().get(conversation).copied().unwrap_or(0), day: *self.day.lock().unwrap() }
     }

@@ -154,6 +154,11 @@ pub struct CompactionSection {
     pub unchanged_reads: bool,
     /// The third identical read-only call of a turn with the same answer twice is not run (context.md section 4.9).
     pub repeat_note: bool,
+    /// The cap used instead of `maxContextTokens` for a model with a price greater than zero (compaction.md section 1): 0 (no cap)
+    /// or 32768..=4000000.
+    pub max_context_tokens_paid: u64,
+    /// After a summary, the three latest files the open todo items or the task note name are read again (compaction.md section 9).
+    pub restore_files: bool,
 }
 
 impl CompactionSection {
@@ -166,13 +171,25 @@ impl CompactionSection {
         if self.max_context_tokens != 0 && !(32_768..=4_000_000).contains(&self.max_context_tokens) {
             return invalid("maxContextTokens must be 0 (no cap) or between 32768 and 4000000");
         }
+        if self.max_context_tokens_paid != 0 && !(32_768..=4_000_000).contains(&self.max_context_tokens_paid) {
+            return invalid("maxContextTokensPaid must be 0 (no cap) or between 32768 and 4000000");
+        }
         Ok(())
     }
 }
 
 impl Default for CompactionSection {
     fn default() -> Self {
-        Self { enabled: true, threshold_pct: 80, max_context_tokens: kagent_core::compact::DEFAULT_MAX_CONTEXT_TOKENS as u64, big_results_to_file: true, unchanged_reads: true, repeat_note: true }
+        Self {
+            enabled: true,
+            threshold_pct: 80,
+            max_context_tokens: kagent_core::compact::DEFAULT_MAX_CONTEXT_TOKENS as u64,
+            big_results_to_file: true,
+            unchanged_reads: true,
+            repeat_note: true,
+            max_context_tokens_paid: kagent_core::compact::DEFAULT_MAX_CONTEXT_TOKENS_PAID as u64,
+            restore_files: true,
+        }
     }
 }
 
@@ -364,6 +381,22 @@ mod tests {
         assert!(!c.big_results_to_file && !c.unchanged_reads && !c.repeat_note);
         assert_eq!(c.threshold_pct, 80, "the other fields are as they were");
         assert!(s.patch(serde_json::json!({"compaction": {"repeatNotes": true}})).unwrap_err().contains("did you mean \"repeatNote\"?"));
+    }
+
+    #[test]
+    fn the_paid_line_and_the_restore_switch_have_defaults_a_range_and_fail_loudly() {
+        let mut s = Settings::defaults();
+        let c = s.compaction_config();
+        assert_eq!((c.max_context_tokens_paid, c.restore_files), (100_000, true), "compaction.md sections 1 and 9");
+        s.patch(serde_json::json!({"compaction": {"maxContextTokensPaid": 64_000, "restoreFiles": false}})).unwrap();
+        let c = s.compaction_config();
+        assert_eq!((c.max_context_tokens_paid, c.restore_files, c.max_context_tokens), (64_000, false, 200_000), "the other line stays");
+        s.patch(serde_json::json!({"compaction": {"maxContextTokensPaid": 0}})).unwrap();
+        assert_eq!(
+            s.patch(serde_json::json!({"compaction": {"maxContextTokensPaid": 1000}})).unwrap_err().to_string(),
+            "invalid settings.compaction: maxContextTokensPaid must be 0 (no cap) or between 32768 and 4000000"
+        );
+        assert!(s.patch(serde_json::json!({"compaction": {"restoreFile": true}})).unwrap_err().contains("did you mean \"restoreFiles\"?"));
     }
 
     #[test]

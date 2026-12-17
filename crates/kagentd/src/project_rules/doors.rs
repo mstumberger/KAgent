@@ -113,6 +113,7 @@ pub async fn doors(rule: Value) -> Doors {
         on_rules_changed: None,
     });
     tickets.attach(&agent);
+    agent.set_recall(Arc::new(crate::memory::HubRecall(memory.clone())));
     // Runs on disk before the engine reads them: the run of acme is in `doors_runs.rs`.
     let engine = super::doors_runs::engine(&agent, dir.path(), &acme, &beta, &rules);
     waccess.attach(&engine);

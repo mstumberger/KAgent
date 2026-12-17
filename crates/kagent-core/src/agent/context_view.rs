@@ -173,7 +173,7 @@ impl ContextUsage {
 impl Agent {
     /// The view of a request of a turn that is about to go (`head`: the summary messages it starts with).
     pub(super) fn context_of(&self, session_id: &str, request: &ModelRequest, head: usize, window: usize) -> ContextUsage {
-        ContextUsage::of_request(session_id, request, head, window, self.compaction_config().compact_at(window))
+        ContextUsage::of_request(session_id, request, head, window, self.compaction_for(&request.model_ref).compact_at(window))
     }
 
     /// The answer came: the view is completed, the conversation's totals grow (saved with the meta at the end of the turn), the

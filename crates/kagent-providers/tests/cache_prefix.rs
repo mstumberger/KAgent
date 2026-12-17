@@ -4,7 +4,8 @@
 //! last message must be a byte prefix of the next request's. The first turn hints the desktop group; the second hints nothing,
 //! which used to drop that group again (the tool set changed, and with it every byte after it), and makes a tool call whose result
 //! is appended; the third answers. The same conversation on a window under 32,000 tokens keeps the old behaviour and must break
-//! the prefix, so the check is seen to fail when the set changes.
+//! the prefix, so the check is seen to fail when the set changes. Each turn recalls a different memory (memory.md section 2): a
+//! stored note after the owner's message, so the system text stays the same.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,6 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use kagent_core::agent::declare::Declare;
+use kagent_core::agent::recalled::{Recall, RecalledMemory};
 use kagent_core::agent::{Agent, AgentConfig, AgentDeps};
 use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
 use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
@@ -51,6 +53,19 @@ impl Tool for Probe {
     }
     async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         Ok(ToolOutput::ok("Filesystem 87% used"))
+    }
+}
+
+/// The daemon's recall: a different memory for each owner message, every one allowed.
+struct Memories(Mutex<Vec<RecalledMemory>>);
+
+impl Recall for Memories {
+    fn take(&self, _session_id: &str) -> Vec<RecalledMemory> {
+        let mut left = self.0.lock().unwrap();
+        if left.is_empty() { Vec::new() } else { vec![left.remove(0)] }
+    }
+    fn allowed(&self, _session_id: &str, _name: &str) -> bool {
+        true
     }
 }
 
@@ -106,6 +121,8 @@ async fn conversation(window: usize) -> Vec<ModelRequest> {
     access.attach(&agent);
     agent.set_declare_source(Arc::new(|| Declare::Core));
     agent.set_clock_notes(true);
+    let memory = |name: &str, body: &str| RecalledMemory { name: name.into(), body: body.into() };
+    agent.set_recall(Arc::new(Memories(Mutex::new(vec![memory("music", "The owner listens on Spotify."), memory("disk", "/home is on the NVMe disk."), memory("manners", "Short answers.")]))));
     for text in ["pause the music", "how full is the disk", "thanks"] {
         agent.send(&session, text.into(), Via::Text).await.unwrap();
         let done = tokio::time::timeout(Duration::from_secs(30), async {
@@ -126,7 +143,7 @@ async fn conversation(window: usize) -> Vec<ModelRequest> {
 /// The body a provider with `caching: anthropic` gets for this request.
 fn body(r: &ModelRequest) -> Value {
     let (options, config) = (r.options.clone(), ModelConfig::default());
-    build_body(&BodyParams { model_id: "claude-x", system: &r.system, messages: &r.messages, tools: &r.tools, options: &options, config: &config, caching: Caching::Anthropic, layout: r.layout })
+    build_body(&BodyParams { model_id: "claude-x", system: &r.system, messages: &r.messages, tools: &r.tools, options: &options, config: &config, caching: Caching::Anthropic, layout: r.layout, anthropic_api: true })
 }
 
 /// Whether `before`'s tools, system and messages are a byte prefix of `after`'s (markers stripped), up to `before`'s last message.
@@ -164,6 +181,8 @@ async fn each_request_starts_with_the_whole_request_before_it() {
         assert!((2..=MAX_MARKERS).contains(&n), "request {}: {n} markers", i + 1);
         assert!(!r.system.contains("Local time"), "no clock in the system text");
     }
+    assert!(requests.iter().all(|r| r.system == requests[0].system), "a different memory each turn leaves the system text byte-identical");
+    assert!(requests[3].messages.iter().any(|m| m.content.contains("- manners: Short answers.")), "the third turn's memory is in its note");
     let names: Vec<&str> = requests[1].tools.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, vec!["media", "system_info", "tool_search"], "the hinted tool stayed, ordered by name");
 }

@@ -38,7 +38,8 @@ ContextUsage {sessionId, model, window, compactAt, used, measured, parts: [{id, 
 
 - `window`: the context window of the model the request went to (`AgentConfig::context_tokens`); 0 is unknown.
 - `compactAt`: the tokens at which the soft line of compaction summarizes: `min(window, compaction.maxContextTokens) *
-  thresholdPct / 100` when compaction is on and a summary can be made (`compaction.md` section 1); 0 when it never does.
+  thresholdPct / 100` when compaction is on and a summary can be made (`compaction.md` section 1); 0 when it never does. For a
+  model with a price `compaction.maxContextTokensPaid` stands in for `maxContextTokens` (the paid line).
 - `used`: the provider's count of the request's prompt (`Usage.inputTokens`, the cached part included, section 4.1) with
   `measured: true`; before the answer, or from a provider that reports none, the estimate `ceil(chars / 3)` with `measured: false`.
 - `parts[].tokens`: `used` split by the parts' share of the characters (the provider's count sets the total, the characters only
@@ -132,6 +133,7 @@ several requests and a provider's prompt cache keeps working. In an old message:
   600 and ends with `[... 9120 more characters left out]`.
 
 Never shortened: the owner's messages, notes and reports, the assistant's text, reasoning, images, a result of an error.
+Not at all for a model of Anthropic's API that runs the history-editing check (section 6.6): there every old payload goes whole.
 
 ### 4.4 The hint of the declared tools is the owner's
 
@@ -277,8 +279,8 @@ a gateway is never sent a field it did not ask for. Markers are sent only for a 
 - With `auto` and `off`, `system` stays one string and no `cache_control` is sent anywhere.
 
 Thinking blocks: the API binds a replayed thinking block to the `system`, the set of tools and every message before it; adding,
-moving or removing markers keeps them valid (the API reference, "preserved thinking"). The edits KAgent already makes to old
-messages (section 4.3, the images of `vision.md`, compaction) are not changed here.
+moving or removing markers keeps them valid (the API reference, "preserved thinking"). What KAgent does with them and with its
+edits of earlier messages is section 6.6.
 
 ### 6.3 What keeps the prefix the same
 
@@ -293,8 +295,10 @@ messages (section 4.3, the images of `vision.md`, compaction) are not changed he
   window under 32,000 tokens (or unknown) keeps the behaviour of before: a small model cannot afford tools that stay.
 - **Stable JSON.** Tool definitions serialize with their keys in a fixed (sorted) order: `serde_json` without `preserve_order`
   (a test serializes the same tools built in two insertion orders and compares the bytes).
-- Known to still change block 2 between turns: the memory block's related memories are recalled from each owner message
-  (`memory.md` section 2). Within a turn (the tool loop, where most requests are) the prefix is stable.
+- **Recalled memories are a stored note** (v0.0.3, 2026-12-12; `memory.md` section 2): block 2 keeps the core memory files; the
+  memories related to the owner's message are a daemon note stored after it, given once while a copy is in what the next request
+  carries, under the project rule at every request. Block 2 now changes only with the date (at midnight), an edited skill, folder
+  or `AGENTS.md`, a setting, a named skill and plan mode.
 
 ### 6.4 Usage
 
@@ -311,8 +315,69 @@ per provider, usage with cache write tokens (fixtures from documentation, not re
 cache_prefix.rs`): a scripted model runs three owner turns (the first hints a group, the second does not and makes a tool call whose
 result is appended, the third), each request is rendered as the anthropic body, the markers are stripped, and each request's tools,
 system and messages up to the previous request's last message must be a byte prefix of the next request's; the same conversation on a
-window under 32,000 must break it (the old behaviour, so the test can see a break). Core: the declared set grows, is ordered by name and
-is reset by a compaction; the clock note. kagentd: the prompt has no clock and no tools line, block 2 has the date.
+window under 32,000 must break it (the old behaviour, so the test can see a break); each of its turns recalls a different memory and
+the system text stays the same. Core: the declared set grows, is ordered by name and is reset by a compaction; the clock note; two turns
+with different recalled memories have a byte-identical system text and the memories in a stored note, given once, and a note goes
+only with what the project rule allows now (`tests/stable_prefix.rs`). kagentd: the prompt has no clock and no tools line, block 2 has
+the date; the block holds the core files only and the note reaches only the models the rule allows, also after a switch
+(`memory/recalled_tests.rs`). Section 6.6: one test per rule in `anthropic_thinking_tests.rs` (the models, an empty block only to
+Anthropic's API, the reducer keeps every signed block and the digest, an append-only history keeps every block, a changed system or
+tool set drops the earlier blocks, only a leading run, a kept tail after a summary, a model without the check and another provider as
+before), `client/tests.rs` (which models take no edit) and `tests/history_t5.rs` (no shortened payload for such a model).
+
+### 6.6 Replayed reasoning and edits of earlier messages (v0.0.3, 2026-12-12)
+
+Facts: the API reference bundled with Claude Code 2.1.345, `shared/model-migration.md` ("Thinking output on Claude Fable 5.1",
+"Breaking change 3: thinking blocks are preserved only in the conversation that produced them" with its three-step check, its table
+of append-only forms and its compaction shapes, and the sections of Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2),
+`shared/prompt-caching.md` ("Mid-conversation system messages", "Invalidation hierarchy") and `shared/preserved-thinking-migration*`.
+From documentation, not recorded: no request of KAgent was sent to check any line.
+
+**What the documentation says.**
+
+| Rule | Models | Sentence |
+|---|---|---|
+| R1 Pass every thinking block back unchanged, empty ones and `redacted_thinking` included; do not strip them yourself | every model of Anthropic's API that returns them | "pass each thinking block back exactly as received - including blocks whose `thinking` text is empty"; "Don't strip thinking blocks yourself either ... removing them can trigger ordering/signature 400s" |
+| R2 A block is valid only while `system`, the set of tools and every earlier message are unchanged since it was made (the history-editing check) | Fable 5.1 / 5.2, Mythos 5.1 / 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5 | "editing earlier turns invalidates every later thinking block"; on Fable 5.2 and Mythos 5.2 "it is a 400 for every account", on the others it "might or might not get a 400" |
+| R3 What stays valid: an append-only history; removing a leading run of blocks (oldest first), a trailing run, or all; reordering tools; markers | the same | "removing a *leading* run of thinking blocks, oldest first ..., a trailing run, or all of them"; "it costs the reasoning, not the validity of the kept blocks" |
+| R4 Keep-tail compaction: strip the thinking of the kept turns | the same | "strip the thinking blocks from the retained turns (text and tool calls can stay) or set `drop_block`" |
+| R5 The API drops by itself what the model cannot read (another model, another account), unbilled | all | "the API drops it before the model sees it: the request succeeds, the dropped block doesn't count toward `input_tokens`" |
+| R6 Earlier-turn thinking on older models is dropped by the API itself | earlier Opus and Sonnet, Haiku through 4.5 | "that same request strips previously-cached thinking blocks from context" |
+
+No page says that thinking of turns before the latest owner message may be left out to save tokens on any model: R1 says the
+opposite, so KAgent keeps replaying it on Anthropic's API (the 19 percent of the VST session was DeepSeek's reasoning).
+
+**Every edit KAgent makes, and what it does now.** "Check models": the models of R2, on Anthropic's own API (the `anthropic`
+template or the host `api.anthropic.com`, `ProviderEntry::is_anthropic_api`; the owner's `caching` does not change it). A model the
+pages do not name either way counts as a check model (the cautious side).
+
+| Edit | Thinking (check models) | Cache | Now |
+|---|---|---|---|
+| Old tool payloads shortened (4.3) | invalidates every later block (R2) | lost from the edit at each step | **off** for check models: old payloads go whole. Cost: the old payloads are resent (at the cache read price while the cache is warm) and compaction comes sooner |
+| Images older than the last 6 messages turned into their descriptions (`vision.md` section 2) | invalidates (R2: "replaced by a placeholder") | lost from that message | **off** for check models when the model reads images: every image stays pixels. Cost: an image's tokens in every request |
+| Keep-tail compaction, and a trim (`compaction.md`) | the kept turns' blocks fail (R4) | reset anyway | the kept turns go without their thinking (R3, R4), by the guard below |
+| `system` changes (the date at midnight, a skill, the folder's block, a setting, plan mode) and tool set changes (the declared set grows, the last request at the limit and a JSON answer have no tools) | invalidate every block made before (R2) | lost | the blocks made before the change are not sent (a leading run, R3), by the guard below |
+| Thinking blocks with empty text (the default `display: "omitted"`) and `redacted_thinking` were dropped when stored | R1 | - | **kept** and sent back unchanged to Anthropic's API (all its models); other providers as before (DeepSeek's endpoint refused an empty one) |
+| Recalled memories withheld from a stored note when the scope changed (`memory.md` section 2) | an edit (R2) | lost from the note | kept: security first; only when the scope changed |
+| Notes | none: stored once, never changed | kept | unchanged |
+
+**The guard** (`kagent-providers/src/adapters/anthropic_thinking.rs`). For a check model the adapter keeps, with the thinking blocks
+of an answer, the SHA-256 of the prefix the request had (`system`, the tools as a set sorted by name, and every body message with
+its thinking blocks left out), as an element `{"type": "kagent.prefix", "sha256": ...}` of `provider_state` that is never sent.
+Before each request it computes the same digest at each assistant message that carries blocks; every block up to the LAST one whose
+digest differs (or is missing: an older daemon, another provider) is left out, so only a leading run is ever removed (R3) and the
+history the API sees stays valid. Within a conversation that does not change, every block goes back as it came. Cost: the reasoning
+of the blocks left out, and the cache from the first of them, once per change. Not used: `prefix_mismatch_behavior` and the
+`thinking-binding-controls` beta (a beta header the owner's gateways may refuse), mid-conversation `role: "system"` messages.
+
+**Left as before.** DeepSeek's anthropic endpoint and every other provider (OpenAI style, Gemini, Ollama): no spec of this repository
+says otherwise. A block with text is replayed there, an empty one is not, nothing is bound, every edit of section 4 is made.
+
+**Open** (the documentation does not settle them; the behaviour is left): the order of blocks inside one assistant message (KAgent
+sends its thinking blocks first, then one text block, then the tool calls; the API returns progress-update thinking blocks between
+tool calls: "sends each assistant turn back exactly as returned" is the condition, and whether the check sees the order of blocks
+within one message is not stated); a block of another provider replayed to Anthropic's API on a model without the check ("A tampered
+or undecryptable signature is a different failure ... always a 400").
 
 ## 7. Tests
 

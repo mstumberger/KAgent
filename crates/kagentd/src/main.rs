@@ -567,6 +567,8 @@ async fn run() -> anyhow::Result<()> {
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.
     agent.set_spend(Arc::new(spend::Guard { settings: settings_arc.clone(), providers: providers.clone(), usage: usage.clone() }));
+    // The memories recalled for a turn come as a stored note, under the project rule (memory.md sections 2 and 12.3).
+    agent.set_recall(Arc::new(memory::HubRecall(memory.clone())));
     // A turn that was running when the daemon stopped is over: its conversation says so (api.md section 21).
     let cut = agent.mark_interrupted_turns().await;
     if cut > 0 {
@@ -641,6 +643,8 @@ async fn run() -> anyhow::Result<()> {
             big_results_to_file: section.big_results_to_file,
             unchanged_reads: section.unchanged_reads,
             repeat_note: section.repeat_note,
+            max_context_tokens_paid: usize::try_from(section.max_context_tokens_paid).unwrap_or(usize::MAX),
+            restore_files: section.restore_files,
         }
     }));
 

@@ -45,7 +45,8 @@ impl Agent {
         let (stored, old) = history_of(state).await;
         let from = old.as_ref().map_or(0, |(_, upto)| *upto);
         let tail = sanitize_history(&stored[from.min(stored.len())..]);
-        let compaction = self.compaction_config();
+        // A model with a price has its own lower line (compaction.md section 1).
+        let compaction = self.compaction_for(&config.model_ref);
         let message_of = |text: &str, upto: usize| Message::user(summary_message(text, upto, config.context_tokens));
         let plan = should_compact(
             &History { summary: old.as_ref().map(|(text, upto)| message_of(text, *upto)).as_ref(), tail: &tail },
@@ -66,7 +67,10 @@ impl Agent {
         if dropped > 0 {
             tracing::info!(session_id, dropped, "trimmed history to fit the context window");
         }
-        context::shorten::shorten_old_payloads(&mut messages, head);
+        // A provider that binds replayed reasoning to the history gets no shortened payload (context.md section 6.6).
+        if !self.model.history_rules(&config.model_ref).append_only {
+            context::shorten::shorten_old_payloads(&mut messages, head);
+        }
         Ok((messages, head))
     }
 
@@ -79,7 +83,9 @@ impl Agent {
         let summary = message.as_ref().map(|(message, upto)| HistorySummary { message, upto: *upto });
         let head = usize::from(summary.is_some());
         let (mut messages, _) = context::request_history(&stored, summary, usize::MAX);
-        context::shorten::shorten_old_payloads(&mut messages, head);
+        if !self.model.history_rules(&self.config().model_ref).append_only {
+            context::shorten::shorten_old_payloads(&mut messages, head);
+        }
         (messages, head)
     }
 
@@ -144,6 +150,10 @@ impl Agent {
         self.clear_found(session_id);
         self.clear_reads(session_id);
         state.task_note_due.store(true, Ordering::Relaxed);
+        // The files the work still names, read again (compaction.md section 9).
+        if self.compaction_config().restore_files {
+            self.restore_files(session_id, state).await;
+        }
         // The next prompt is not the one the provider last counted, nor the one the context view shows.
         state.last_input_tokens.store(0, Ordering::Relaxed);
         *state.context.lock().unwrap() = None;
