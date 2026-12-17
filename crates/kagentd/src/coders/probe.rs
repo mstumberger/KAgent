@@ -17,8 +17,6 @@ pub enum State {
     Installed,
     NotInstalled,
     NotSupported,
-    /// Codex: its adapter is S36.
-    ComesWithS36,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -36,18 +34,12 @@ pub struct ToolState {
 }
 
 impl ToolState {
-    /// Codex, as the list shows it until S36.
-    pub fn codex() -> Self {
-        Self { tool: "codex".into(), label: "Codex".into(), state: State::ComesWithS36, installed: false, path: None, version: None, install_link: None, reason: Some("its adapter comes with S36".into()) }
-    }
-
     /// The reason a run of this tool cannot start now (`None`: it can).
     pub fn refusal(&self) -> Option<String> {
         match self.state {
             State::Installed => None,
             State::NotInstalled => Some(format!("{} is not installed: install it ({}) and log in as in a terminal; KAgent never installs it", self.label, self.install_link.as_deref().unwrap_or("see its site"))),
             State::NotSupported => Some(format!("{} {}: this version is not supported ({}); update it ({})", self.label, self.version.as_deref().unwrap_or(""), self.reason.as_deref().unwrap_or("its help lacks what KAgent uses"), self.install_link.as_deref().unwrap_or("see its site"))),
-            State::ComesWithS36 => Some(format!("{} comes with a later stage", self.label)),
         }
     }
 }
@@ -158,10 +150,4 @@ mod tests {
         assert!(unsupported.refusal().unwrap().contains("not supported"));
     }
 
-    #[test]
-    fn codex_is_listed_as_coming_later() {
-        let codex = ToolState::codex();
-        assert_eq!(codex.state, State::ComesWithS36);
-        assert!(codex.refusal().is_some());
-    }
 }

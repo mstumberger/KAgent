@@ -81,6 +81,12 @@ pub trait Adapter: Send + Sync {
     fn launch(&self, spec: &RunSpec) -> Launch;
     /// A line of stdout: its events. `None`: the line is not one this tool's stream has (plain text).
     fn parse_line(&self, line: &str) -> Option<Vec<Event>>;
+    /// The command with the fixed flags of an owner's profile added (coders.md section 3.1): after the tool's own, before the
+    /// stdin marker a tool puts last.
+    fn with_flags(&self, mut args: Vec<String>, extra: Vec<String>) -> Vec<String> {
+        args.extend(extra);
+        args
+    }
     /// Whether the stream has a line that says how the run ended (Claude Code's `result`); OpenCode's does not: its last text is
     /// the answer of a run that exited 0.
     fn has_result_line(&self) -> bool {
@@ -125,7 +131,7 @@ pub fn summary(name: &str, input: &Value) -> String {
 /// The file a call names, and whether it changes it (the tool names of Claude Code and OpenCode).
 pub fn touched(name: &str, input: &Value) -> Option<(String, bool)> {
     let changed = match name.to_lowercase().as_str() {
-        "edit" | "write" | "multiedit" | "notebookedit" | "patch" | "apply_patch" | "str_replace_editor" => true,
+        "edit" | "write" | "multiedit" | "notebookedit" | "patch" | "apply_patch" | "str_replace_editor" | "file_change" => true,
         "read" | "view" | "notebookread" => false,
         _ => return None,
     };

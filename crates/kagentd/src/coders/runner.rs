@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use kagent_core::agent::children::{CoderEnd, CoderJob, CoderProfile, ChildStatus};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use super::adapter::RunSpec;
 use super::feed::Feed;
+use super::lines::{BoundedLines, Line};
 use super::{env, Coders, Live};
 
 /// The record of a running run (config.md section 11): what a daemon that starts later needs to find and end it.
@@ -52,7 +53,12 @@ pub fn prepare(coders: &Coders, profile: &CoderProfile, model: Option<&str>, run
     let adapter = coders.adapter(profile.tool).ok_or_else(|| format!("no adapter for {}", profile.tool.label()))?;
     let binary = super::probe::find(cfg.binary(profile.tool), adapter.command()).unwrap_or_else(|| PathBuf::from(adapter.command()));
     let deny = [coders.config.clone(), coders.data.clone()];
-    let launch = adapter.launch(&RunSpec { profile, model, run_id,  deny: &deny });
+    let mut launch = adapter.launch(&RunSpec { profile, model, run_id,  deny: &deny });
+    // A profile of the owner: the flags of the tool's fixed table, and the daemon's own value of each name the table allows.
+    if let Some(own) = coders.owner_profile(&profile.name).filter(|o| o.tool == profile.tool) {
+        launch.args = adapter.with_flags(launch.args, own.argv());
+        launch.env.extend(own.env_pairs(|n| std::env::var(n).ok()));
+    }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let systemd_run = crate::appwin::scope::under_systemd().then(|| kagent_core::tools::xdg::which("systemd-run")).flatten();
     let description = format!("KAgent coder {}", run_id.chars().take(8).collect::<String>());
@@ -161,7 +167,7 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     let stderr = keep_stderr(&mut child);
     let mut feed = Feed::new(agent.clone(), job.id.clone(), coders.redact.clone(), adapter, job.model.clone().unwrap_or_else(|| job.profile.model.clone()));
     feed.job(&job.text).await;
-    let mut lines = BufReader::new(child.stdout.take().expect("stdout is piped")).lines();
+    let mut lines = BoundedLines::new(BufReader::new(child.stdout.take().expect("stdout is piped")));
     let limit = coders.timeout();
     #[cfg(test)]
     let fired = coders.timeout_now.lock().unwrap().clone();
@@ -180,8 +186,10 @@ pub async fn run(coders: Arc<Coders>, job: CoderJob) {
     }
     let stop = loop {
         tokio::select! {
-            line = lines.next_line() => match line {
-                Ok(Some(line)) => feed.line(&line).await,
+            line = lines.next() => match line {
+                Ok(Some(Line::Text(line))) => feed.line(&line).await,
+                // A line over the limit is counted and dropped whole (coders.md section 1.3).
+                Ok(Some(Line::TooLong)) => feed.ignored += 1,
                 _ => break Stop::Eof,
             },
             _ = live.cancel.cancelled() => break Stop::Cancelled,

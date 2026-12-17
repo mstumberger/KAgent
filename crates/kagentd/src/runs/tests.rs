@@ -48,7 +48,7 @@ fn the_catalog_has_the_shipped_workflows_the_valid_files_and_the_reasons_for_the
     assert_eq!(names, [("plan-implement-review", true), ("implement-review", true), ("implement-review-coder", true), ("plan-only", true), ("review-only", true), ("coded-ok", false), ("mine", false)]);
     let why = |f: &str| invalid.iter().find(|i| i.file == f).map(|i| i.reason.clone()).unwrap_or_default();
     assert!(why("plan-only.yaml").contains("a shipped workflow has this name"));
-    assert!(why("coded.yaml").contains("no coding agent profile 'codex-edit'"), "Codex comes with S36: {}", why("coded.yaml"));
+    assert!(why("coded.yaml").contains("no coding agent profile 'codex-edit'"), "the test's known profiles: {}", why("coded.yaml"));
     assert!(why("broken.yaml").starts_with("line 2:") || why("broken.yaml").contains("not closed"), "{}", why("broken.yaml"));
     assert_eq!(invalid.len(), 3, "a file that is not .yaml is not read");
     let none = catalog(&dir.path().join("missing"), &known);

@@ -242,9 +242,15 @@ impl Engine {
     /// Store `text` in the conversation that started the run (it starts a turn when that conversation is idle at the chat).
     pub(super) fn tell_origin(&self, run: &Run, text: &str) {
         if let Some(origin) = run.origin_session.clone() {
+            let (engine, project) = (self.me.upgrade(), run.project.clone());
             let agent = self.agent.clone();
             let text = text.to_string();
             tokio::spawn(async move {
+                // The run's text goes only to a conversation its project's rule allows (routes.md section 12.11).
+                match engine {
+                    Some(engine) if engine.origin_hears(&origin, &project).await => {}
+                    _ => return,
+                }
                 let _ = agent.notify(&origin, &text).await;
             });
         }

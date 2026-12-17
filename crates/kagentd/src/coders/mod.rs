@@ -1,5 +1,5 @@
 //! Coding agents (coders.md): the daemon's side of `coder_run` and of the `coder` steps of a workflow. One runner for every tool
-//! (`runner.rs`: process, limits, records) and one thin adapter per tool (`claude.rs`, `agy.rs`, `opencode.rs`: command, stream,
+//! (`runner.rs`: process, limits, records) and one thin adapter per tool (`claude.rs`, `agy.rs`, `opencode.rs`, `codex.rs`: command, stream,
 //! permission profile). The core never starts a process: it calls the `CoderLauncher` this module implements.
 
 pub mod adapter;
@@ -8,8 +8,12 @@ mod agy;
 mod claude;
 mod opencode;
 pub mod env;
+mod codex;
 mod feed;
 pub mod folder;
+mod lines;
+pub mod owner;
+pub mod owner_http;
 pub mod http;
 pub mod probe;
 mod profiles;
@@ -53,6 +57,8 @@ pub struct Coders {
     me: Weak<Coders>,
     /// One adapter per tool, in the order the page lists them (`adapters.rs`).
     adapters: RwLock<Vec<Arc<dyn adapter::Adapter>>>,
+    /// The owner's profiles (`owner.rs`).
+    pub owner: owner::Store,
     pub(crate) runs: Mutex<HashMap<String, Arc<Live>>>,
     starts: Mutex<VecDeque<Instant>>,
     probes: Mutex<HashMap<(CoderTool, String), (Instant, probe::ToolState)>>,
@@ -64,7 +70,7 @@ pub struct Coders {
 impl Coders {
     pub fn new(settings: Arc<RwLock<Settings>>, config: PathBuf, data: PathBuf, redact: Redact) -> Arc<Self> {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
-        let coders = Arc::new_cyclic(|me| Self { settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), #[cfg(test)] timeout_now: Mutex::new(None) });
+        let coders = Arc::new_cyclic(|me| Self { owner: owner::Store::new(config.join("coders")), settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -82,6 +88,10 @@ impl Coders {
         self.adapters.read().unwrap().iter().find(|a| a.tool() == tool).cloned()
     }
 
+    pub(crate) fn tool_ids(&self) -> Vec<CoderTool> {
+        self.tools()
+    }
+
     fn tools(&self) -> Vec<CoderTool> {
         self.adapters.read().unwrap().iter().map(|a| a.tool()).collect()
     }
@@ -90,6 +100,16 @@ impl Coders {
     pub fn attach(self: &Arc<Self>, agent: &Arc<Agent>) {
         let _ = self.agent.set(Arc::downgrade(agent));
         agent.set_coder_launcher(self.clone());
+    }
+
+    /// The names of the shipped profiles (the owner's cannot take them).
+    pub fn shipped_names(&self) -> Vec<String> {
+        profiles::builtin(&self.tools()).into_iter().map(|p| p.name).collect()
+    }
+
+    /// The owner's profile of this name, as the files say now.
+    pub(crate) fn owner_profile(&self, name: &str) -> Option<owner::OwnerProfile> {
+        self.owner.load(&self.shipped_names()).profiles.iter().find(|p| p.name == name).cloned()
     }
 
     fn self_arc(&self) -> Option<Arc<Coders>> {
@@ -133,11 +153,9 @@ impl Coders {
         state
     }
 
-    /// Every tool of the page, with Codex as what comes later.
+    /// Every tool of the page, in the order the adapters are registered.
     pub fn tool_states(&self, fresh: bool) -> Vec<probe::ToolState> {
-        let mut out: Vec<probe::ToolState> = self.tools().iter().map(|t| self.tool_state(*t, fresh)).collect();
-        out.push(probe::ToolState::codex());
-        out
+        self.tools().iter().map(|t| self.tool_state(*t, fresh)).collect()
     }
 
     /// Daemon exit: every running run gets TERM, then KILL after two seconds.
@@ -170,7 +188,11 @@ fn path_form(wanted: &str) -> bool {
 
 impl CoderLauncher for Coders {
     fn profiles(&self) -> Vec<CoderProfile> {
-        profiles::builtin(&self.tools())
+        let mut all = profiles::builtin(&self.tools());
+        let shipped: Vec<String> = all.iter().map(|p| p.name.clone()).collect();
+        let tools = self.tools();
+        all.extend(self.owner.load(&shipped).profiles.iter().filter(|p| tools.contains(&p.tool)).map(owner::OwnerProfile::as_profile));
+        all
     }
 
     fn default_profile(&self) -> String {
@@ -238,5 +260,7 @@ impl CoderLauncher for Coders {
     }
 }
 
+#[cfg(test)]
+mod owner_tests;
 #[cfg(test)]
 mod tests;

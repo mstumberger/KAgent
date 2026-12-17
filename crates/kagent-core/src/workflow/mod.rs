@@ -21,6 +21,7 @@ mod choose;
 mod drive;
 mod gate;
 mod hold;
+mod visible;
 pub mod stall;
 pub mod engine;
 mod git;

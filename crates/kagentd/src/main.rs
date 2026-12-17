@@ -584,6 +584,8 @@ async fn run() -> anyhow::Result<()> {
         })
     };
     let runs = runs::Runs::start(agent.clone(), workflow_access, subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, settings_arc.read().unwrap().workflows_config().continue_after_limit, project_check);
+    // A run belongs to its project: what the Brain and the conversation that started it receive of it follows the rule (routes.md 12.11).
+    runs.engine.set_content_rules(content_rules.clone());
     // A run's tasks are tickets (workflows.md section 7).
     runs::tickets::TicketSync::new(tickets.clone(), runs.engine.clone()).spawn(events.subscribe());
     // Compaction (compaction.md section 1) reads its settings before every model request.

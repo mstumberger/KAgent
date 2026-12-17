@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Coding agents (coders.md; S35 and W4): Settings -> Coding agents, a coder run's card and its session, and the coder worker on the
+"""Coding agents (coders.md; S35, S36 and W4): Settings -> Coding agents (the tools found, the shipped profiles, the owner's profiles and their editor), a coder run's card and its session, and the coder worker on the
 board, in headless Chrome against the mocked API.
 
 The mock and the page driver are picker_web_lib.py; this suite adds `GET /api/coders` and `POST /api/coders/test` to it (its `ROUTES`
@@ -12,21 +12,37 @@ from picker_web_lib import Env, calls, report
 
 HASH = "&view=settings&section=coders"
 NOW = "2026-11-28T10:00:00Z"
-PROFILES = [{"name": f"{t}-{m}", "description": f"{label}: {what}.", "builtIn": True, "source": "builtin", "tool": t, "mode": m, "model": "", "skipPermissions": False}
-            for t, label in (("claude", "Claude Code"), ("agy", "Antigravity"), ("opencode", "OpenCode"))
+PROFILES = [{"name": f"{t}-{m}", "description": f"{label}: {what}.", "builtIn": True, "source": "builtin", "tool": t, "mode": m, "model": "", "flags": [], "env": [], "skipPermissions": False}
+            for t, label in (("claude", "Claude Code"), ("agy", "Antigravity"), ("opencode", "OpenCode"), ("codex", "Codex"))
             for m, what in (("plan", "reads the project and answers; changes nothing"), ("edit", "edits files in the project folder and runs its tests and builds"))]
+OWNER = [{"name": "codex-careful", "description": "Codex, with a model of mine.", "builtIn": False, "source": "owner", "tool": "codex", "mode": "edit", "model": "gpt-5.1", "flags": [{"flag": "--ephemeral"}], "env": ["RUST_LOG"], "skipPermissions": False},
+         {"name": "codex-used", "description": "Named by a workflow.", "builtIn": False, "source": "owner", "tool": "codex", "mode": "plan", "model": "", "flags": [], "env": [], "skipPermissions": False}]
+EFFORT = ["low", "medium", "high", "xhigh", "max"]
+TABLES = {"claude": {"flags": [{"flag": "--effort", "values": EFFORT}, {"flag": "--strict-mcp-config", "values": []}], "env": []},
+          "agy": {"flags": [{"flag": "--effort", "values": EFFORT}], "env": []},
+          "opencode": {"flags": [], "env": []},
+          "codex": {"flags": [{"flag": "--skip-git-repo-check", "values": []}, {"flag": "--ephemeral", "values": []}], "env": ["CODEX_CA_CERTIFICATE", "RUST_LOG"]}}
+SENTENCE = "I understand this tool can do anything I can"
 TOOLS = [
     {"tool": "claude", "label": "Claude Code", "state": "installed", "installed": True, "path": "/home/me/.local/bin/claude", "version": "2.1.332 (Claude Code)", "installLink": "https://docs.claude.com/en/docs/claude-code/setup", "reason": None},
     {"tool": "agy", "label": "Antigravity", "state": "not_installed", "installed": False, "path": None, "version": None, "installLink": "https://antigravity.google", "reason": None},
     {"tool": "opencode", "label": "OpenCode", "state": "not_supported", "installed": False, "path": "/usr/bin/opencode", "version": "0.1.0", "installLink": "https://opencode.ai", "reason": "its help does not print --format"},
-    {"tool": "codex", "label": "Codex", "state": "comes_with_s36", "installed": False, "path": None, "version": None, "installLink": None, "reason": "its adapter comes with S36"},
+    {"tool": "codex", "label": "Codex", "state": "installed", "installed": True, "path": "/home/me/.local/bin/codex", "version": "codex-cli 0.1.0", "installLink": "https://github.com/openai/codex", "reason": None},
 ]
-STATE = {"puts": [], "test": {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}}
+STATE = {"puts": [], "profile_calls": [], "invalid": [{"file": "typo.json", "reason": "unknown field `flagz`"}], "test": {"tool": "claude", "installed": True, "version": "2.1.332 (Claude Code)", "ok": True, "seconds": 7, "reply": "OK"}}
 
 
 def route(method, path, body):
     if path == "/api/coders" and method == "GET":
-        return 200, {"tools": TOOLS, "profiles": PROFILES, "invalid": [], "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
+        return 200, {"tools": TOOLS, "profiles": PROFILES + OWNER, "invalid": STATE["invalid"], "tables": TABLES, "skipSentence": SENTENCE, "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
+    if path.startswith("/api/coders/") and method in ("PUT", "DELETE") and path != "/api/coders/test":
+        name = path.rsplit("/", 1)[1]
+        STATE["profile_calls"].append((method, name, body))
+        if name == "codex-used":
+            return 409, {"error": {"code": "conflict", "message": f"{name} was not " + ("deleted" if method == "DELETE" else "renamed") + ": it is used by the own workflow mine; change those first"}, "usedBy": [{"kind": "workflow", "where": "the own workflow mine"}]}
+        if method == "DELETE":
+            return 200, {"deleted": name}
+        return 200, {"name": (body or {}).get("rename") or name, "builtIn": False, "source": "owner", **{k: v for k, v in (body or {}).items() if k not in ("rename", "confirmSkip")}}
     if path == "/api/settings" and method == "PUT" and "coders" in (body or {}):
         STATE["puts"].append(body["coders"])
         lib.merge(lib.STUB["settings"], body)
@@ -51,14 +67,14 @@ async def settings_checks(env, results, theme):
     await env.open(theme, hash=HASH)
     await page.until("!!document.querySelector('.cd-tool[data-tool=codex]')", "the tools")
     states = await page.js("[...document.querySelectorAll('.cd-tool')].map(e => e.dataset.tool + ':' + e.dataset.state)")
-    results[f"{t}: each tool is listed with its state, and Codex as coming with S36"] = states == ["claude:installed", "agy:not_installed", "opencode:not_supported", "codex:comes_with_s36"]
+    results[f"{t}: each tool is listed with its state, Codex among them with its version"] = states == ["claude:installed", "agy:not_installed", "opencode:not_supported", "codex:installed"] and await page.js("document.querySelector('.cd-tool[data-tool=codex] [data-fact=version]').textContent") == "codex-cli 0.1.0"
     results[f"{t}: an installed tool shows its version and path"] = await page.js("(() => { const e = document.querySelector('.cd-tool[data-tool=claude]'); return [e.querySelector('[data-fact=version]').textContent, e.querySelector('[data-fact=path]').textContent]; })()") == ["2.1.332 (Claude Code)", "/home/me/.local/bin/claude"]
     link = await page.js("(() => { const a = document.querySelector('.cd-tool[data-tool=agy] [data-fact=link]'); return [a.href, a.rel, a.target]; })()")
     results[f"{t}: a tool that is not installed shows the link to install it, and KAgent never installs it"] = link[0] == "https://antigravity.google/" and "noopener" in link[1] and "never installs" in await page.js("document.querySelector('.cd-tool[data-tool=agy]').textContent")
     results[f"{t}: a version that is not supported says which option is missing"] = "its help does not print --format" in await page.js("document.querySelector('.cd-tool[data-tool=opencode] [data-fact=reason]').textContent")
-    results[f"{t}: only an installed tool has Check and Test"] = await page.js("[...document.querySelectorAll('.cd-tool')].map(e => e.querySelectorAll('.cd-test button').length)") == [2, 0, 0, 0]
+    results[f"{t}: only an installed tool has Check and Test"] = await page.js("[...document.querySelectorAll('.cd-tool')].map(e => e.querySelectorAll('.cd-test button').length)") == [2, 0, 0, 2]
     profiles = await page.js("[...document.querySelectorAll('.cd-profiles tbody tr')].map(r => r.dataset.profile)")
-    results[f"{t}: the shipped profiles are listed (plan and edit of each tool)"] = profiles == [p["name"] for p in PROFILES]
+    results[f"{t}: the shipped profiles are listed (plan and edit of each tool), then the owner's"] = profiles == [p["name"] for p in PROFILES + OWNER]
     text = (await page.js("document.querySelector('main, .settings-page, body').innerText")).lower()
     results[f"{t}: no control on the page skips a tool's permission checks"] = not any(w in text for w in ("dangerously", "skip permission", "bypass"))
     await page.shot(f"settings-{theme}")
@@ -87,8 +103,100 @@ async def settings_checks(env, results, theme):
     await page.js(f"{save}.click()")
     await asyncio.sleep(0.5)
     sent = STATE["puts"][-1] if STATE["puts"] else {}
-    results[f"{t}: Save puts the section (limit, cap, default profile, binaries)"] = sent.get("timeoutMin") == 90 and sent.get("claudeBinary") == "/opt/claude" and sent.get("launchesPerMinute") == 6 and sent.get("defaultProfile") == "claude-edit"
+    results[f"{t}: Save puts the section (limit, cap, default profile, binaries)"] = sent.get("timeoutMin") == 90 and sent.get("claudeBinary") == "/opt/claude" and sent.get("launchesPerMinute") == 6 and sent.get("defaultProfile") == "claude-edit" and sent.get("codexBinary") == ""
     await page.shot(f"settings-saved-{theme}")
+
+
+SET = "(sel, v) => { const i = document.querySelector(sel); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, v); i.dispatchEvent(new Event('input', {bubbles: true})); }"
+
+
+async def fill(page, sel, value):
+    await page.js(f"({SET})({json.dumps(sel)}, {json.dumps(value)})")
+
+
+async def profile_checks(env, results, theme):
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    STATE["profile_calls"].clear()
+    await env.open(theme, hash=HASH)
+    await page.until("!!document.querySelector('.cd-profiles tbody tr')", "the profiles")
+    acts = await page.js("Object.fromEntries([...document.querySelectorAll('.cd-profiles tbody tr')].map(r => [r.dataset.profile, [...r.querySelectorAll('.cd-actions button')].map(b => b.textContent)]))")
+    results[f"{t}: a shipped profile can only be duplicated, the owner's can be edited, duplicated and deleted"] = acts["claude-edit"] == ["Duplicate"] and acts["codex-careful"] == ["Edit", "Duplicate", "Delete"]
+    results[f"{t}: the owner's profiles are marked and a file that is not valid is listed with its reason"] = await page.js("document.querySelector('tr[data-profile=codex-careful] .ui-badge').textContent") == "yours" and "unknown field `flagz`" in await page.js("document.querySelector('[data-invalid=\"typo.json\"]').textContent")
+    # duplicate a shipped profile
+    await page.js("document.querySelector('button[aria-label=\"Duplicate claude-edit\"]').click()")
+    await page.until("!!document.querySelector('form.cd-editor')", "the editor")
+    form = await page.js("(() => { const f = document.querySelector('form.cd-editor'); return [f.querySelector('input[aria-label=\"Profile name\"]').value, f.querySelector('input[name=cd-tool]:checked').value, f.querySelector('input[name=cd-mode]:checked').value, f.querySelector('input[aria-label=\"Profile description\"]').value.startsWith('Claude Code'), !f.querySelector('button.primary').disabled]; })()")
+    results[f"{t}: Duplicate fills the form with the shipped profile under a new name"] = form == ["claude-edit-copy", "claude", "edit", True, True]
+    await page.shot(f"editor-copy-{theme}")
+    await page.js("[...document.querySelectorAll('form.cd-editor button')].find(b => b.textContent === 'Cancel').click()")
+    await page.until("!document.querySelector('form.cd-editor')", "the editor closes")
+    # new profile: only the fixed parts of each tool can be chosen
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click()")
+    await page.until("!!document.querySelector('form.cd-editor')", "the new form")
+    fixed = await page.js("(() => { const f = document.querySelector('form.cd-editor'); return [[...f.querySelectorAll('[data-fixed=flags] input')].map(i => i.dataset.flag + ':' + i.type), [...f.querySelectorAll('[data-fixed=env] input')].map(i => i.dataset.env + ':' + i.type), f.querySelectorAll('[data-fixed] input[type=text]').length]; })()")
+    results[f"{t}: for Codex the flags and the environment names are the fixed table, as checkboxes, with no text box"] = fixed == [["--skip-git-repo-check:checkbox", "--ephemeral:checkbox"], ["CODEX_CA_CERTIFICATE:checkbox", "RUST_LOG:checkbox"], 0]
+    await page.js("document.querySelector('form.cd-editor input[name=cd-tool][value=claude]').click()")
+    claude = await page.js("[...document.querySelectorAll('form.cd-editor [data-fixed=flags] input')].map(i => i.dataset.flag + ':' + i.type + ':' + i.value)")
+    results[f"{t}: for Claude Code the effort is one of five listed values and there is no environment name"] = claude[:2] == ["--effort:radio:", "--effort:radio:low"] and claude[-1] == "--strict-mcp-config:checkbox:on" and "None." in await page.js("document.querySelector('form.cd-editor [data-fixed=env]').textContent")
+    await page.js("document.querySelector('form.cd-editor input[name=cd-tool][value=opencode]').click()")
+    results[f"{t}: OpenCode has no flag a profile may carry"] = "None: this tool has no flag" in await page.js("document.querySelector('form.cd-editor [data-fixed=flags]').textContent")
+    await page.js("document.querySelector('form.cd-editor input[name=cd-tool][value=codex]').click()")
+    # validation and save
+    save = "document.querySelector('form.cd-editor button.primary')"
+    await fill(page, "form.cd-editor input[aria-label='Profile name']", "Bad Name")
+    await fill(page, "form.cd-editor input[aria-label='Profile description']", "Careful Codex")
+    results[f"{t}: a name that is not lower case letters, digits and hyphens keeps Save off and says so"] = await page.js(f"{save}.disabled") and "lower case" in await page.js("document.querySelector('form.cd-editor .ui-inline-bad').textContent")
+    await fill(page, "form.cd-editor input[aria-label='Profile name']", "codex-new")
+    await fill(page, "form.cd-editor input[aria-label='Profile model']", "-c")
+    results[f"{t}: a model that could be read as a flag keeps Save off"] = await page.js(f"{save}.disabled")
+    await fill(page, "form.cd-editor input[aria-label='Profile model']", "gpt-5.1")
+    await page.js("document.querySelector('form.cd-editor input[data-flag=\"--ephemeral\"]').click()")
+    await page.js("document.querySelector('form.cd-editor input[data-env=RUST_LOG]').click()")
+    await page.js("document.querySelector('form.cd-editor input[name=cd-mode][value=plan]').click()")
+    results[f"{t}: skipping the tool's checks is off in plan mode"] = await page.js("document.querySelector('form.cd-editor input[data-skip=on]').disabled")
+    await page.js("document.querySelector('form.cd-editor input[name=cd-mode][value=edit]').click()")
+    await page.shot(f"editor-new-{theme}")
+    await page.js(f"{save}.click()")
+    await page.until("!document.querySelector('form.cd-editor')", "saved")
+    sent = [c for c in STATE["profile_calls"] if c[0] == "PUT"]
+    results[f"{t}: Save puts the profile with the chosen fixed parts and nothing else"] = sent and sent[-1] == ("PUT", "codex-new", {"description": "Careful Codex", "tool": "codex", "mode": "edit", "model": "gpt-5.1", "flags": [{"flag": "--ephemeral"}], "env": ["RUST_LOG"], "skipPermissions": False})
+    # skipping the checks needs the sentence
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click()")
+    await page.until("!!document.querySelector('form.cd-editor')", "the form for skip")
+    await fill(page, "form.cd-editor input[aria-label='Profile name']", "codex-yolo")
+    await fill(page, "form.cd-editor input[aria-label='Profile description']", "No checks")
+    await page.js("document.querySelector('form.cd-editor input[data-skip=on]').click()")
+    results[f"{t}: skipping the checks shows the sentence to type and keeps Save off until it is typed"] = SENTENCE in await page.js("document.querySelector('form.cd-editor .cd-skip').textContent") and await page.js(f"{save}.disabled")
+    await fill(page, "form.cd-editor input[aria-label='Confirmation sentence']", SENTENCE)
+    await page.until(f"!{save}.disabled", "the sentence is typed")
+    await page.js(f"{save}.click()")
+    await page.until("!document.querySelector('form.cd-editor')", "saved with skip")
+    last = [c for c in STATE["profile_calls"] if c[0] == "PUT"][-1]
+    results[f"{t}: the skip profile is put with its confirmation sentence"] = last[1] == "codex-yolo" and last[2]["skipPermissions"] is True and last[2]["confirmSkip"] == SENTENCE
+    # edit and rename; a rename the daemon refuses shows where the profile is used
+    await page.js("document.querySelector('button[aria-label=\"Edit codex-used\"]').click()")
+    await page.until("!!document.querySelector('form.cd-editor')", "the edit form")
+    await fill(page, "form.cd-editor input[aria-label='Profile name']", "codex-renamed")
+    await page.js(f"{save}.click()")
+    await page.until("!!document.querySelector('[data-error=profile]')", "the refusal")
+    results[f"{t}: a rename that is refused says where the profile is used, and the form stays open"] = "used by the own workflow mine" in await page.js("document.querySelector('[data-error=profile]').textContent") and await page.js("!!document.querySelector('form.cd-editor')")
+    await page.shot(f"editor-refused-{theme}")
+    results[f"{t}: the rename was put under the old name with the new one in rename"] = [c for c in STATE["profile_calls"] if c[1] == "codex-used"][-1][2]["rename"] == "codex-renamed"
+    await page.js("[...document.querySelectorAll('form.cd-editor button')].find(b => b.textContent === 'Cancel').click()")
+    # delete: two clicks; one the daemon refuses
+    await page.js("document.querySelector('button[aria-label=\"Delete codex-used\"]').click()")
+    armed = await page.js("document.querySelector('button[aria-label=\"Delete codex-used\"]').textContent")
+    await page.js("document.querySelector('button[aria-label=\"Delete codex-used\"]').click()")
+    await page.until("!!document.querySelector('[data-error=delete]')", "the delete refusal")
+    results[f"{t}: Delete asks twice, and a profile that is used is refused with where"] = armed == "Really delete" and "used by the own workflow mine" in await page.js("document.querySelector('[data-error=delete]').textContent")
+    n = len([c for c in STATE["profile_calls"] if c[0] == "DELETE"])
+    await page.js("document.querySelector('button[aria-label=\"Delete codex-careful\"]').click()")
+    await page.js("document.querySelector('button[aria-label=\"Delete codex-careful\"]').click()")
+    await asyncio.sleep(0.4)
+    results[f"{t}: Delete of a profile nothing names is sent"] = len([c for c in STATE["profile_calls"] if c[0] == "DELETE"]) == n + 1 and STATE["profile_calls"][-1][:2] == ("DELETE", "codex-careful")
+    results[f"{t}: no Delete or Edit exists for a shipped profile"] = await page.js("document.querySelectorAll('tr[data-source=builtin] button[aria-label^=Delete], tr[data-source=builtin] button[aria-label^=Edit]').length") == 0
 
 
 async def narrow_checks(env, results, theme):
@@ -99,6 +207,10 @@ async def narrow_checks(env, results, theme):
     await page.until("!!document.querySelector('.cd-tool[data-tool=codex]')", "the tools at 700x500")
     results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"settings-narrow-{theme}")
+    await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click()")
+    await page.until("!!document.querySelector('form.cd-editor')", "the editor at 700x500")
+    results[f"{t}: the editor does not scroll sideways either"] = await page.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('form.cd-editor').scrollWidth <= document.querySelector('form.cd-editor').clientWidth + 1")
+    await page.shot(f"editor-narrow-{theme}")
 
 
 COMMAND = {"id": "u1", "role": "user", "content": "use Claude Code to add a unit test for the parser"}
@@ -207,11 +319,13 @@ async def main():
     async with Env("kagent-coders", "/tmp/kagent-v003-coders-shots") as env:
         for theme in ("dark", "light"):
             await settings_checks(env, results, theme)
+            await profile_checks(env, results, theme)
             await narrow_checks(env, results, theme)
             await card_checks(env, results, theme)
             await pane_checks(env, results, theme)
             await board_checks(env, results, theme)
-        errors = list(env.page.errors)
+        # The refusals the suite asks for on purpose (a profile that is used: 409) are logged by the browser as failed loads.
+        errors = [e for e in env.page.errors if not ('status of 409' in e and '/api/coders/codex-used' in e)]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

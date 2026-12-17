@@ -122,6 +122,8 @@ pub struct Engine {
     pub(super) compare_store: super::compare::CompareStore,
     /// One launch of candidates at a time.
     pub(super) compare_lock: tokio::sync::Mutex<()>,
+    /// The daemon's decision on what a conversation may receive of a project (`visible.rs`); none: nothing is restricted.
+    pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
 }
 
 impl Engine {
@@ -133,6 +135,7 @@ impl Engine {
             comparisons: Mutex::new(HashMap::new()),
             compare_store: super::compare::CompareStore::new(compare_dir),
             compare_lock: tokio::sync::Mutex::new(()),
+            content: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -169,8 +172,17 @@ impl Engine {
 
     /// The scorecard as the text of `workflow_status` (read only), for a workflow and a window of days.
     pub fn scorecard_text(&self, workflow: Option<String>, days: Option<u32>) -> String {
+        self.scorecard_text_in(None, workflow, days)
+    }
+
+    /// As `scorecard_text`, for the turn of `session`: rows of runs it may not receive are left out (routes.md section 12.11). A row of
+    /// a run that is gone cannot be attributed to a project and stays: it holds counts and names of workers and models only.
+    pub fn scorecard_text_in(&self, session: Option<&str>, workflow: Option<String>, days: Option<u32>) -> String {
         let Some(sc) = self.scorecard() else { return "There is no scorecard on this daemon.\n".into() };
-        let (rows, _) = sc.snapshot();
+        let (mut rows, _) = sc.snapshot();
+        if let Some(session) = session {
+            rows.retain(|r| self.get(&r.run).is_none_or(|run| self.may_receive_run(session, &run.project)));
+        }
         let filter = super::scorecard::Filter { workflow: workflow.filter(|w| !w.trim().is_empty()), days: days.filter(|d| (1..=3650).contains(d)), by_class: true, comparison: super::scorecard::Mix::Exclude };
         super::scorecard::table(&super::scorecard::groups(&rows, &filter, self.now().timestamp()))
     }

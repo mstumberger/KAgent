@@ -36,6 +36,7 @@ pub struct Doors {
     pub skills: Arc<SkillHub>,
     pub tickets: Arc<crate::tickets::Tickets>,
     pub tools: Vec<Arc<dyn Tool>>,
+    pub _engine: Arc<kagent_core::workflow::Engine>,
     pub agent: Arc<Agent>,
     pub local: Fake,
     pub remote: Fake,
@@ -84,6 +85,8 @@ pub async fn doors(rule: Value) -> Doors {
     tools.push(Arc::new(skills.tool()));
     tools.extend(skills.author_tools());
     tools.push(Arc::new(crate::tickets::tool::TicketsTool::new(cell).with_rules(rules.clone())));
+    let waccess = kagent_core::tools::workflow::WorkflowAccess::default();
+    tools.push(Arc::new(kagent_core::tools::workflow::WorkflowStatus::new(waccess.clone())));
     let mut registry = ToolRegistry::new();
     for tool in &tools {
         registry.register(tool.clone());
@@ -110,7 +113,10 @@ pub async fn doors(rule: Value) -> Doors {
         on_rules_changed: None,
     });
     tickets.attach(&agent);
-    Doors { dir, acme, beta, settings, providers, rules, _memory: memory, skills, tickets, tools, agent, local, remote, call }
+    // Runs on disk before the engine reads them: the run of acme is in `doors_runs.rs`.
+    let engine = super::doors_runs::engine(&agent, dir.path(), &acme, &beta, &rules);
+    waccess.attach(&engine);
+    Doors { dir, acme, beta, settings, providers, rules, _memory: memory, skills, tickets, tools, _engine: engine, agent, local, remote, call }
 }
 
 impl Doors {

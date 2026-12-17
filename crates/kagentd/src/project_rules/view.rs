@@ -16,7 +16,6 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
     ("Telegram", "the messages a conversation sends there"),
     ("Media tools (create_image, create_audio, transcribe)", "the prompt or the file, to the media provider"),
     ("The live voice model", "what is said on its socket"),
-    ("A workflow run's status and its workers' questions", "read from a conversation of another project, they reach that conversation's model"),
     ("What is on the screen or in KAgent's page", "screen, ui snapshot and reading the screen's text send what is open, a conversation of this project included"),
     ("Coding agents not allowed below", "they are refused; an allowed one sends the project to its own provider, which KAgent cannot filter"),
 ];
@@ -25,7 +24,7 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
 pub const MEMORIES: &str = "Memories of this project are recalled only into conversations whose models this rule allows.";
 
 /// What else of the project follows the rule when another conversation would get it (routes.md section 12.11).
-pub const FOLLOWS: &str = "Also given to another conversation only where this rule allows its models: this project's conversations (the sessions tool and session_search), the skills the agent wrote in it, its tickets.";
+pub const FOLLOWS: &str = "Also given to another conversation only where this rule allows its models: this project's conversations (the sessions tool and session_search), the skills the agent wrote in it, its tickets, its workflow runs.";
 
 /// `GET /api/project-rules/view?folder=`.
 /// `workflows`: the engine and the definitions to check (the workers that run whatever the plan says).

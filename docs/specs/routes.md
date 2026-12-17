@@ -203,8 +203,7 @@ Does **not** protect against (said on the page, not only here):
   wrote it, its vector is made only by an embedding model the rule allows, and it is recalled only into turns whose models the rule
   allows. A memory saved before that has no project and is not covered.
 - **Content of a project used in another conversation** is covered for its conversations (the `sessions` tool and `session_search`),
-  the skills the agent wrote in its turns and its tickets, as for its memories (12.11). Still not covered: a workflow run's status and
-  its workers' questions read from another conversation, the names in the scorecard and the time tool, the owner's screen and page
+  the skills the agent wrote in its turns, its tickets and its workflow runs, as for its memories (12.11). Still not covered: the names in the time tool, the owner's screen and page
   (`screen`, `ui snapshot`), and KAgent's data folder read with the file tools or the shell (12.11.3).
 - A provider the rule allows that misbehaves (keeps or trains on what it gets): the rule chooses providers, it does not judge them.
 - Content the owner pastes into a conversation that has no project: such a conversation carries none (12.3).
@@ -396,7 +395,11 @@ are not providers a rule names, and they get nothing of a restricting project. T
 | A skill the owner wrote or imported, a bundled skill | nothing | everywhere | not restricted, as before |
 | A ticket | its project (`tickets.md` section 2); the Inbox none | `tickets list` with `all_projects` | left out, and not counted in "(N more)"; the turn's own project and the Inbox always |
 | | | `tickets update`, `close` | already answered "no ticket <key>" for a ticket of another project (unchanged) |
-| A run of a workflow | the run's project | `workflow_status`, the mailbox | **not covered** (12.11.3) |
+| A run of a workflow (its title, its tasks, its questions, its report) | the run's project folder | `workflow_status` (one run by id, or the list of every run when the conversation has no project) | left out; a run by id answers as an id that does not exist ("no run '<id>'", the same branch and words) |
+| | | `workflow_stop`, `workflow_answer` | the same answer as for an id that does not exist; nothing is stopped or answered |
+| | | `workflow_status {scorecard}` | the rows of such runs are left out (a row of a run that is gone cannot be attributed and stays: counts and the names of workers and models only); the labels of a comparison are not in the Brain's text at all (candidates are excluded from it) |
+| | | `workflow_run` | **refused at the start** when the run's project is not the conversation's and its rule does not allow the conversation's models: the run's questions, notices and report come back to the conversation that started it, so a start from there would be a door. The sentence names the rule, not the run |
+| | | a worker's question, the "needs you" and "ended" notices of a run, sent to the conversation that started it | sent only when the same decision allows that conversation (its own project folder, else the scope of its last turn); otherwise the question goes to the owner at once as a card and the notice goes to the owner only. A conversation of the run's own project always gets them |
 
 #### 12.11.2 The doors that were searched for, and their classification
 
@@ -421,10 +424,10 @@ Every tool or prompt source that reads one conversation's text into another turn
 | The importer of other agents' sessions | `kagentd/src/import/` | not a door of its own: the owner's action; the conversations it makes are sessions and follow this section |
 | Exports by the owner (the page) | `kagentd/src/api.rs` | not restricted: no model |
 | The agent API and its MCP server | `kagentd/src/agent_api/allow.rs` (`NEVER`) | not a door: `sessions`, `session_search`, `tickets`, `load_skill`, `skill_save`, `skill_delete` and the memory tools are refused there |
-| `workflow_status` (a run by id, or every run when the conversation has no project) and the questions and reports of a run's workers reaching the session that started it | `kagent-core/src/tools/workflow.rs` (`WorkflowStatus::call`), the workflow engine | **left open**: the workflow engine is out of this work; titles, task titles and questions of a ruled project's run can reach a conversation of another project. To close next with the same decision |
+| `workflow_status` (a run by id, or every run when the conversation has no project) and the questions and reports of a run's workers reaching the session that started it | `kagent-core/src/tools/workflow.rs`, `kagent-core/src/workflow/visible.rs` (`Engine::may_receive_run`, `run_for`, `list_for`, `origin_hears`), `workflow/mailbox.rs` (`ask`), `workflow/drive.rs` (`tell_origin`) | closed here, with the same decision (the engine holds the daemon's `ContentRules`; none installed, as in a rig: nothing is restricted) |
 | The time tool's "By project" and "By ticket" | `kagentd/src/tracker/tool.rs` | **left open**, low: project names, ticket keys and durations, no titles or text |
 | `list_changes` | `kagent-core/src/tools/undo.rs` | **left open**, low: the journal's one-line summaries (a path that was edited) |
-| The scorecard of workflows | `workflow_status {scorecard}` | **left open**, low: names of workers and models |
+| The scorecard of workflows | `workflow_status {scorecard}` | closed here (rows of withheld runs are left out) |
 | `ui snapshot`, `screen`, `read_text {screen}` | `kagentd/src/ui.rs`, the screen tools | **left open**: what the owner has open on the screen or in the page, a ruled conversation included (as `screen` is, 12.1) |
 | `read_file`, `search_files`, `shell` on KAgent's data folder (sessions, tickets, skills, memory files) | the file tools, the shell | **left open**: the agent runs as the owner (`token-guard.md` section 5); the rule is not a sandbox |
 | Telegram's notices, approval cards and run updates | `kagentd/src/bots/` | **left open** (12.1): Telegram is not a provider |
@@ -432,8 +435,7 @@ Every tool or prompt source that reads one conversation's text into another turn
 #### 12.11.3 Not covered, and the page
 
 The rule card's "not covered" list after this work: web search and web fetch; MCP servers at an address; Telegram; the media tools;
-the live voice model; **a workflow run's status and its workers' questions read from another conversation, and what is on the screen
-or in the page**; coding agents not allowed. The row "This project's content used in another conversation" is gone: what of it
+the live voice model; **what is on the screen or in the page**; coding agents not allowed. The row "This project's content used in another conversation" is gone: what of it
 follows the rule is said by the line of 12.8.
 
 #### 12.11.4 Tests

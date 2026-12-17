@@ -19,7 +19,10 @@ use super::Coders;
 pub async fn view(coders: &Arc<Coders>) -> Value {
     let me = coders.clone();
     let tools = tokio::task::spawn_blocking(move || me.tool_states(false)).await.unwrap_or_default();
-    let profiles: Vec<Value> = coders.profiles().iter().map(|p| json!({"name": p.name, "description": p.description, "builtIn": true, "source": "builtin", "tool": p.tool.id(), "mode": p.mode.id(), "model": p.model, "skipPermissions": p.skip_permissions})).collect();
+    let shipped = coders.shipped_names();
+    let mut profiles: Vec<Value> = super::profiles::builtin(&coders.tool_ids()).iter().map(|p| json!({"name": p.name, "description": p.description, "builtIn": true, "source": "builtin", "tool": p.tool.id(), "mode": p.mode.id(), "model": p.model, "flags": [], "env": [], "skipPermissions": p.skip_permissions})).collect();
+    let owned = coders.owner.load(&shipped);
+    profiles.extend(owned.profiles.iter().map(super::owner_http::view_of));
     let mut running = Vec::new();
     if let Some(agent) = coders.agent() {
         for (parent, child) in agent.coder_runs() {
@@ -27,7 +30,7 @@ pub async fn view(coders: &Arc<Coders>) -> Value {
             running.push(json!({"id": child.id, "parent": parent, "title": child.title, "profile": child.profile, "status": child.status, "startedAt": child.started_at, "endedAt": child.ended_at, "project": project, "tool": child.tool}));
         }
     }
-    json!({"tools": tools, "profiles": profiles, "invalid": [], "running": running, "defaultProfile": coders.default_profile(), "timeoutMin": coders.settings().timeout_min})
+    json!({"tools": tools, "profiles": profiles, "invalid": owned.invalid, "tables": super::owner_http::tables(), "skipSentence": super::owner::SKIP_SENTENCE, "running": running, "defaultProfile": coders.default_profile(), "timeoutMin": coders.settings().timeout_min})
 }
 
 pub async fn list(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
@@ -45,6 +48,6 @@ pub struct TestBody {
 /// POST `/api/coders/test`: the version probe, or with `run` one short real job (the owner's subscription).
 pub async fn test(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     let body: TestBody = serde_json::from_value(body).map_err(|e| bad_request(format!("expected {{tool, run?}}: {e}")))?;
-    let tool = CoderTool::parse(&body.tool).ok_or_else(|| bad_request(format!("unknown tool '{}': claude, agy or opencode (Codex comes with S36)", body.tool)))?;
+    let tool = CoderTool::parse(&body.tool).ok_or_else(|| bad_request(format!("unknown tool '{}': claude, agy, opencode or codex", body.tool)))?;
     Ok(Json(st.coders.test(tool, body.run).await).into_response())
 }
