@@ -19,6 +19,12 @@ export interface MemoryView {
   validUntil?: string;
   /** The memory that replaced this one. */
   supersededBy?: string;
+  /** The project folder of the turn that wrote it (memory.md section 12.1): its rule decides where the memory may go. */
+  project?: string;
+  /** Why its vector is not made: the project's rule refuses the embedding model (memory.md section 12.2). */
+  notEmbedded?: string;
+  /** How often its project's rule kept it out of a conversation since the daemon started (memory.md section 12.3). */
+  withheld?: number;
   /** The text of the file; a search does not send it. */
   content?: string;
 }
@@ -31,7 +37,7 @@ export interface EmbeddingView {
   known: boolean;
   candidates: { ref: string; id: string; name: string; providerId: string; providerName: string; local: boolean }[];
   /** Memories with a vector of the model, and those waiting to be made again (a change of the model makes all of them stale). */
-  index: { total: number; indexed: number; stale: number };
+  index: { total: number; indexed: number; stale: number; refused?: number };
 }
 
 /** `GET /api/memory`. */
@@ -42,7 +48,7 @@ export interface MemoryOverview {
   core: MemoryView[];
   /** The topic memories, the forgotten and replaced ones among them. */
   memories: MemoryView[];
-  stats: { files: number; bytes: number; unreviewed: number };
+  stats: { files: number; bytes: number; unreviewed: number; withheld?: number };
 }
 
 export interface MemoryDraft {

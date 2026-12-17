@@ -343,7 +343,16 @@ and repeated actions are OH-3, OH-5 and OH-8 of "Orchestration hardening" and ar
   process starts; the agent cannot move a conversation out from under a rule; Settings -> Project
   rules with what is refused now and what is not covered; the report names the rule.
   Not built: blocking web search, web fetch, MCP, Telegram, media tools or the live voice model
-  under a rule (listed as not covered); the memory store's background vectors; per-file rules.
+  under a rule (listed as not covered); per-file rules.
+  Built (follow-up, `memory.md` section 12): a memory keeps the project of the turn that wrote it
+  (`project:` in its file, canonical); its vector is asked for under that project, so the provider
+  layer's one check refuses a model the rule does not allow (the memory stays saved, is marked
+  "not embedded" and is asked about again after every settings change); a memory of a ruled
+  project is recalled (prompt, `memory_search`, `memory_get`, the live voice context) only into
+  turns whose every model its rule allows, fail closed, with a withheld count on the Memory page.
+  Not built: other content of a ruled project used in another conversation (the `sessions` tool,
+  `session_search`, skills written in its turns, tickets of all projects, titles): listed on the
+  rule's page as not covered.
 - [ ] H9 Sandboxed commands for workers (optional, later): a worker's shell runs with the
   worktree writable, named caches readable, the rest of the home folder absent and the network
   off unless the definition allows it. Decided after H3.

@@ -383,6 +383,8 @@ async fn run() -> anyhow::Result<()> {
             .with_vectors(memory::vectors::VectorIndex::new(Some(paths.data.join("memory-vectors.json")))),
     );
     memory.set_embedder(Arc::new(memory::ProviderEmbedder::new(providers.clone())));
+    // A memory of a ruled project is recalled only into turns its rule allows (memory.md section 12.3).
+    memory.set_gate(Arc::new(memory::ProviderGate(providers.clone())));
     memory.register(&mut registry);
     // (name, group) of every registered tool, for the per-turn prompt.
     let tool_index: Vec<(String, &'static str)> = registry

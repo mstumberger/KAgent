@@ -78,6 +78,11 @@ impl Agent {
         self.children.refusal(session_id, tool, call)
     }
 
+    /// The model of a subagent's job, when it names one.
+    pub(crate) fn job_model(&self, session_id: &str) -> Option<String> {
+        self.children.job(session_id).map(|job| job.model_ref).filter(|m| !m.trim().is_empty())
+    }
+
     /// A subagent's turn runs with the model and the iteration limit of its job, and its
     /// system prompt ends with the subagent block.
     pub(crate) fn apply_job(&self, session_id: &str, config: &mut AgentConfig) {

@@ -10,6 +10,7 @@ mod guard;
 pub(crate) mod http;
 pub mod recall;
 mod semantic;
+mod rule;
 mod session_search;
 mod store;
 mod tools;
@@ -17,6 +18,7 @@ mod types;
 pub mod vectors;
 
 pub use embedder::ProviderEmbedder;
+pub use rule::{ProviderGate, RecallScope};
 pub use semantic::Embedder;
 
 pub use store::MemoryStore;
@@ -36,6 +38,10 @@ use crate::settings::Settings;
 
 #[cfg(test)]
 mod hub_tests;
+#[cfg(test)]
+mod recall_rule_tests;
+#[cfg(test)]
+mod rule_tests;
 #[cfg(test)]
 mod semantic_tests;
 #[cfg(test)]
@@ -117,6 +123,9 @@ pub struct Memory {
     pub valid_until: Option<NaiveDate>,
     /// The memory that replaced this one.
     pub superseded_by: Option<String>,
+    /// The project folder (canonical) of the turn that wrote it (memory.md section 12.1): its rule decides where the memory may go.
+    /// None: written outside a project, by the owner, or before memories kept their project.
+    pub project: Option<String>,
     /// When the file was last written. Among memories updated the same day, the one
     /// written last is the newer (memory.md section 2).
     pub modified: Option<DateTime<Utc>>,
@@ -175,6 +184,7 @@ impl Memory {
             reviewed: true,
             valid_until: None,
             superseded_by: None,
+            project: None,
             modified: None,
             bytes: body.len() as u64,
         }
@@ -207,7 +217,7 @@ pub(super) mod testing {
 
     /// A memory the agent writes.
     pub fn new(name: &str, r#type: MemoryType, body: &str) -> NewMemory {
-        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent }
+        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent, project: None }
     }
 
     /// What a tool answers: whether it is an error, and the text.
@@ -240,6 +250,8 @@ pub struct MemoryHub {
     events: broadcast::Sender<AgentEvent>,
     vectors: Arc<vectors::VectorIndex>,
     embedder: Arc<OnceLock<Arc<dyn Embedder>>>,
+    /// Which memories a project's rule lets into a turn (memory.md section 12.3).
+    recall_rules: Arc<rule::RecallRules>,
 }
 
 impl MemoryHub {
@@ -248,7 +260,7 @@ impl MemoryHub {
         if let Err(e) = store.secure() {
             tracing::warn!("memory folder {}: {e}", store.dir().display());
         }
-        Self { store: Arc::new(store), sessions: sessions.into(), settings, events, vectors: Arc::new(vectors::VectorIndex::new(None)), embedder: Default::default() }
+        Self { store: Arc::new(store), sessions: sessions.into(), settings, events, vectors: Arc::new(vectors::VectorIndex::new(None)), embedder: Default::default(), recall_rules: Default::default() }
     }
 
     pub fn store(&self) -> &Arc<MemoryStore> {
@@ -298,8 +310,13 @@ impl MemoryHub {
     /// The current memories that match `query`, best first (the recall scorer). A search
     /// does not need memory to be on: the owner may look through the files.
     pub fn search(&self, query: &str, limit: usize) -> Vec<Memory> {
+        self.search_for(query, limit, &|_| true)
+    }
+
+    /// `search` over the memories `keep` lets through.
+    pub fn search_for(&self, query: &str, limit: usize, keep: &dyn Fn(&Memory) -> bool) -> Vec<Memory> {
         let all = self.all();
-        recall::rank(&all, query, limit, today()).into_iter().map(|hit| hit.memory.clone()).collect()
+        recall::rank(all.iter().filter(|m| keep(m)), query, limit, today()).into_iter().map(|hit| hit.memory.clone()).collect()
     }
 
     /// Write a memory; with `replaces`, the memory it supersedes is marked and returned.
@@ -336,14 +353,24 @@ impl MemoryHub {
     /// What the prompt of a turn needs (memory.md section 2): the block after the skills
     /// index, and whether the rule about saving memories belongs in the working rules
     /// (memory is on and the model has the memory tools: `memory_tools`).
+    /// Outside a turn's scope (`scope` None) a memory that carries a project is left out: only a turn's scope lets one in
+    /// (memory.md section 12.3).
     pub fn prompt_parts(&self, section: &MemorySection, user_text: &str, context_tokens: usize, memory_tools: bool) -> (String, bool) {
+        self.prompt_parts_in(section, user_text, context_tokens, memory_tools, None)
+    }
+
+    /// `prompt_parts` for a turn of `scope`: the related memories are those the scope allows; the ones withheld are counted.
+    pub fn prompt_parts_in(&self, section: &MemorySection, user_text: &str, context_tokens: usize, memory_tools: bool, scope: Option<&RecallScope>) -> (String, bool) {
         if !section.enabled {
             return (String::new(), false);
         }
         let all = self.all();
         let caps = recall::Caps::new(context_tokens, section.recall_chars);
         let (user, machine) = core_parts(&all, caps.core);
-        let topics = all.iter().filter(|m| !m.is_core());
+        let (topics, held): (Vec<&Memory>, Vec<&Memory>) = all.iter().filter(|m| !m.is_core()).partition(|m| self.recall_allowed(m, scope));
+        if section.recall_count > 0 {
+            self.count_withheld(held, user_text);
+        }
         let ranked = recall::rank(topics, user_text, usize::from(section.recall_count), today());
         (recall::prompt_block(&user, &machine, &recall::fit_related(ranked, caps.related)), memory_tools)
     }

@@ -8,7 +8,7 @@ import { memoryApi, type EmbeddingView, type MemoryDraft, type MemoryOverview, t
 import MemoryDetail from "../memory/MemoryDetail";
 import MemoryEditor from "../memory/MemoryEditor";
 import "../memory/memory.css";
-import { FILTERS, MAX_FILES, TYPE_LABEL, count, inFilter, isCandidate, needsReview, sizeText, sortMemories, state } from "../memory/shared";
+import { FILTERS, MAX_FILES, TYPE_LABEL, count, inFilter, isCandidate, needsReview, projectName, sizeText, sortMemories, state } from "../memory/shared";
 import { ago } from "../skills/shared";
 import type { SectionProps } from "../registry";
 import { Badge, EmptyState, GroupCard, Row, SectionPage, Toggle } from "../ui";
@@ -162,7 +162,8 @@ export default function Memory({ title, description }: SectionProps) {
 
   const stats = overview
     ? `${count(overview.memories.length, "memory", "memories")} in ${count(overview.stats.files, "file", "files")} (${MAX_FILES} at most), ${sizeText(overview.stats.bytes)}. ` +
-      (unreviewed ? `${unreviewed} written by the agent or captured from a page ${unreviewed === 1 ? "is" : "are"} not reviewed.` : "Nothing written by the agent waits for review.")
+      (unreviewed ? `${unreviewed} written by the agent or captured from a page ${unreviewed === 1 ? "is" : "are"} not reviewed.` : "Nothing written by the agent waits for review.") +
+      (overview.stats.withheld ? ` Kept out of a conversation by a project's rule ${count(overview.stats.withheld, "time", "times")} since KAgent started.` : "")
     : "";
 
   return (
@@ -190,7 +191,8 @@ export default function Memory({ title, description }: SectionProps) {
                   ? "This model is gone or switched off: search uses words only. Choose another."
                   : embedding.index.stale > 0
                     ? `${embedding.index.indexed} of ${embedding.index.total} memories indexed; ${embedding.index.stale} are being made again with this model.`
-                    : `${embedding.index.indexed} of ${embedding.index.total} memories indexed. Changing the model makes every vector again; vectors of two models are never mixed.`
+                    : `${embedding.index.indexed} of ${embedding.index.total} memories indexed. Changing the model makes every vector again; vectors of two models are never mixed.` +
+                      (embedding.index.refused ? ` ${embedding.index.refused} not embedded: their project's rule does not allow this model, they are found by words.` : "")
             }
           >
             <Dropdown
@@ -258,6 +260,8 @@ export default function Memory({ title, description }: SectionProps) {
                   {m.source === "capture" && <Badge tone="accent">browser</Badge>}
                   {isCandidate(m) ? <Badge tone="warn">not accepted</Badge> : needsReview(m) && <Badge tone="warn">not reviewed</Badge>}
                   {gone && <Badge tone="neutral">{gone}</Badge>}
+                  {m.project && <Badge tone="neutral">{projectName(m.project)}</Badge>}
+                  {m.notEmbedded && <Badge tone="warn">not embedded</Badge>}
                 </span>
                 <span className="mem-desc">{m.description || "no description"}</span>
                 <span className="mem-meta">updated {updated || m.updatedAt}</span>
