@@ -117,8 +117,9 @@ impl Agent {
     /// nothing to summarize, or a summary that fails: the fallback at once.
     pub(crate) async fn on_capacity_error(&self, session_id: &str, state: &SessionState, config: &mut AgentConfig, error: &anyhow::Error, recompacted: bool, fell_back: bool, cancel: &CancellationToken) -> Step {
         let text = format!("{error:#}");
-        // A provider that cannot be reached at all: compacting would not help, the fallback is the way out.
-        if is_unreachable_error(&text) && !is_capacity_error(&text) {
+        // A provider that cannot be reached at all: compacting would not help, the fallback is the way out. So it is for a free model
+        // that stopped answering (it is locked again, models.md section 15): the same 403 would come back.
+        if (is_unreachable_error(&text) && !is_capacity_error(&text)) || is_relocked_error(&text) {
             if !fell_back && !config.fallback_model_ref.is_empty() && config.fallback_model_ref != config.model_ref {
                 self.switch_to_fallback(session_id, config, error);
                 return Step::Fallback;
@@ -161,10 +162,18 @@ impl Agent {
     }
 }
 
+/// A free model of OpenCode that was refused (HTTP 403): the text `FREE_LOCKED` of the providers' store starts the failure (models.md section 15).
+pub(crate) fn is_relocked_error(text: &str) -> bool {
+    text.starts_with("free only inside OpenCode")
+}
+
 /// What the owner is told when a turn changes models, and why the first one could not
 /// answer (models.md section 5): out of quota when the error says 429 or "quota", a
 /// rejected key as before, busy otherwise.
 pub(crate) fn fallback_notice(model: &str, fallback: &str, error: &str) -> String {
+    if is_relocked_error(error) {
+        return format!("{model} is free only inside OpenCode (locked again; Test it in Settings -> Models) - answering with {fallback}");
+    }
     format!("{model} {} - answering with {fallback}", ErrorClass::of(error).why())
 }
 

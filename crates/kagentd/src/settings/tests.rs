@@ -126,3 +126,81 @@ fn an_old_reasoning_level_stays_in_the_file_and_is_read_by_nothing() {
     s.save(&path).unwrap();
     assert_eq!(Settings::load(&path).unwrap().options, ModelOptionsSerde { reasoning_level: Some("high".into()), max_output_tokens: None, temperature: None }, "kept through a patch and a save");
 }
+
+/// A settings file as the daemon wrote it: `groups` switched on, `known` seen.
+fn file_with(dir: &std::path::Path, groups: &[&str], known: Option<&[&str]>) -> std::path::PathBuf {
+    let path = dir.join("settings.json");
+    let mut v = serde_json::json!({"toolGroups": groups});
+    if let Some(known) = known {
+        v["knownToolGroups"] = serde_json::json!(known);
+    }
+    std::fs::write(&path, v.to_string()).unwrap();
+    path
+}
+
+fn without<'a>(groups: &[&'a str], g: &str) -> Vec<&'a str> {
+    groups.iter().copied().filter(|x| *x != g).collect()
+}
+
+#[test]
+fn a_file_from_before_coders_gets_the_group_once_and_keeps_what_the_owner_switched_off() {
+    let dir = tempfile::tempdir().unwrap();
+    // The defaults as they were before `coders`; the owner had switched `web` off.
+    let before = without(DEFAULT_TOOL_GROUPS, "coders");
+    let path = file_with(dir.path(), &without(&before, "web"), Some(&before));
+    let s = Settings::load(&path).unwrap();
+    assert!(s.tool_groups.iter().any(|g| g == "coders"), "the new group is on: {:?}", s.tool_groups);
+    assert!(!s.tool_groups.iter().any(|g| g == "web"), "the owner's choice stays");
+    assert!(DEFAULT_TOOL_GROUPS.iter().all(|g| s.known_tool_groups.iter().any(|k| k == g)));
+    // It was written: the next load changes nothing, and the owner can switch it off for good.
+    let mut again = Settings::load(&path).unwrap();
+    assert_eq!(again.tool_groups, s.tool_groups);
+    again.tool_groups.retain(|g| g != "coders");
+    again.save(&path).unwrap();
+    assert!(!Settings::load(&path).unwrap().tool_groups.iter().any(|g| g == "coders"), "seen and switched off: stays off");
+    // The tool is advertised to the model when its group is on (the registry's own mapping).
+    assert_eq!(kagent_core::tools::group_of("coder_run"), "coders");
+}
+
+#[test]
+fn a_group_the_owner_had_seen_and_removed_stays_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file_with(dir.path(), &without(DEFAULT_TOOL_GROUPS, "coders"), Some(DEFAULT_TOOL_GROUPS));
+    let s = Settings::load(&path).unwrap();
+    assert!(!s.tool_groups.iter().any(|g| g == "coders"));
+}
+
+#[test]
+fn every_default_group_arrives_in_a_file_that_never_saw_it() {
+    for added in DEFAULT_TOOL_GROUPS {
+        let dir = tempfile::tempdir().unwrap();
+        let old = without(DEFAULT_TOOL_GROUPS, added);
+        let s = Settings::load(&file_with(dir.path(), &old, Some(&old))).unwrap();
+        assert!(s.tool_groups.iter().any(|g| g == added), "{added} arrives");
+        assert_eq!(s.tool_groups.len(), DEFAULT_TOOL_GROUPS.len(), "and nothing else with it");
+    }
+}
+
+#[test]
+fn a_file_with_no_list_of_seen_groups_has_seen_the_original_nine() {
+    let dir = tempfile::tempdir().unwrap();
+    let nine = ["system", "kernel", "services", "files", "shell", "hardware", "skills", "change", "desktop"];
+    // `shell` was switched off in a file from before the field existed: it stays off, the later groups arrive.
+    let path = file_with(dir.path(), &without(&nine, "shell"), None);
+    let s = Settings::load(&path).unwrap();
+    assert!(!s.tool_groups.iter().any(|g| g == "shell"));
+    for g in ["security", "trace", "tasks", "agent", "coders", "memory", "web"] {
+        assert!(s.tool_groups.iter().any(|x| x == g), "{g}");
+    }
+}
+
+#[test]
+fn a_new_file_has_seen_every_group_so_a_choice_before_the_first_migration_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut s = Settings::load(&path).unwrap();
+    assert!(DEFAULT_TOOL_GROUPS.iter().all(|g| s.known_tool_groups.iter().any(|k| k == g)));
+    s.tool_groups.retain(|g| g != "web");
+    s.save(&path).unwrap();
+    assert!(!Settings::load(&path).unwrap().tool_groups.iter().any(|g| g == "web"), "switched off by the owner, not switched on again by the first load");
+}

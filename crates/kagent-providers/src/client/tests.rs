@@ -346,3 +346,25 @@ async fn a_403_on_a_free_model_of_opencode_is_that_reason_and_not_a_bad_key() {
     let err = format!("{:#}", client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap_err());
     assert!(err.starts_with("provider error 403"), "{err}");
 }
+
+/// A free model that a Test unlocked and that later answers 403 is locked again, in a turn as in a test (models.md section 15).
+#[tokio::test]
+async fn an_unlocked_free_model_that_answers_403_is_locked_again_and_another_failure_does_not_lock_it() {
+    let gated = |free_answered| Some(crate::config::ModelDetails { kind: "chat".into(), free: true, gated: true, free_answered: Some(free_answered), ..Default::default() });
+    let status_of = |store: &ProviderStore| store.resolve("ollama::m").unwrap();
+    for (answer, locked_after) in [("403 Forbidden", true), ("400 Bad Request", false)] {
+        let body = r#"{"error":{"message":"no"}}"#;
+        let (base, _) = serve(format!("HTTP/1.1 {answer}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())).await;
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_at(dir.path(), &base);
+        store.update("ollama", |p| p.models[0].details = gated(true)).unwrap();
+        assert_eq!(store.unusable("ollama::m"), None, "unlocked by an earlier test");
+        let client = ProvidersClient::new(store.clone());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let err = format!("{:#}", client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap_err());
+        assert_eq!(err.starts_with("free only inside OpenCode"), locked_after, "{answer}: {err}");
+        assert_eq!(store.unusable("ollama::m"), locked_after.then_some(crate::store::FREE_LOCKED), "{answer}");
+        let d = status_of(&store).model.details.unwrap();
+        assert_eq!(d.free_answered, Some(!locked_after), "{answer}");
+    }
+}
