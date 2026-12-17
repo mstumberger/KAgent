@@ -3,6 +3,7 @@
 // The widget draws the same capsule and, behind it, the sections in a sheet.
 import { useEffect, useId, useMemo, useState } from "react";
 import Icon from "./Icon";
+import { countRender } from "../perfCount";
 import ActivitySection from "./work/ActivitySection";
 import { useActivityCount } from "./toasts";
 import AgentsSection from "./work/AgentsSection";
@@ -90,6 +91,7 @@ export function WorkSections({ sessionId, pane }: { sessionId: string; pane: boo
 
 /** Above the composer of Chat. */
 export default function WorkPanel({ sessionId }: { sessionId: string | null }) {
+  countRender("WorkPanel");
   const counts = useCounts(sessionId);
   const [open, setOpen] = useState(false);
   const id = useId();

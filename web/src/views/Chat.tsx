@@ -6,7 +6,10 @@ import { Bubble } from "../components/transcript";
 import WorkPanel from "../components/WorkPanel";
 import AgentsCard from "../components/AgentsCard";
 import { agentCards, placeAgents } from "../components/agents";
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useStick } from "../components/useStick";
+import { useWindow } from "../components/useWindow";
+import { useStreamReasoning, useStreamText } from "../stream";
 import { ApiError, type Message } from "../api";
 import Attachments from "../components/Attachments";
 import { useComposerImages } from "../components/useComposerImages";
@@ -16,6 +19,7 @@ import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage
 import Icon from "../components/Icon";
 import UsageLine from "../components/UsageLine";
 import { useVoice } from "../voice/useVoice";
+import { countRender } from "../perfCount";
 import { voice } from "../voice/controller";
 
 const EMPTY: never[] = [];
@@ -37,8 +41,23 @@ function talkHere(sessionId: string | null) {
   voice.start(sessionId, liveVoice);
 }
 
+const WRITING: Message = { role: "assistant", content: "" };
+
+/** The answer being written: the one component that hears every streamed piece. */
+const StreamBubble = memo(function StreamBubble({ sessionId, onGrow }: { sessionId: string | null; onGrow: (force?: boolean) => void }) {
+  countRender("StreamBubble");
+  const text = useStreamText(sessionId);
+  const thinking = useStreamReasoning(sessionId);
+  useLayoutEffect(() => {
+    onGrow();
+  }, [text, thinking, onGrow]);
+  if (!text) return null;
+  return <Bubble m={WRITING} streaming={text} thinking={thinking || undefined} />;
+});
+
 export default function Chat() {
   const s = useStore();
+  countRender("Chat");
   // Opens with the text another view left for the composer ("New skill with the agent" in Settings > Skills).
   const [text, setText] = useState(s.composerDraft);
   // The Plan toggle next to Send: armed for the next message until it is sent, and on while
@@ -50,7 +69,7 @@ export default function Chat() {
   const choice = useChoice(s.activeSession);
   // Something can answer: the default model, or the conversation's own choice (picker.md section 5.1).
   const canAnswer = !choice.none;
-  const endRef = useRef<HTMLDivElement>(null);
+  const { ref: listRef, follow } = useStick<HTMLDivElement>();
   // Images of the message being written (vision.md section 1): pasted, dropped on the conversation, or attached.
   const pics = useComposerImages(s.activeSession, choice.answering, s.models, (s.state?.settings.visionModel as string | undefined) ?? "");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -59,7 +78,6 @@ export default function Chat() {
   const canSend = !pics.uploading && (text.trim().length > 0 || pics.items.length > 0) && canAnswer;
   // One shared empty list: a fresh `[]` per render would defeat the memo of the cards.
   const messages = s.activeSession ? (s.messages[s.activeSession] ?? NO_MESSAGES) : NO_MESSAGES;
-  const streaming = s.activeSession ? s.streaming[s.activeSession] : undefined;
   const running = s.activeSession ? s.running.has(s.activeSession) : false;
   const planning = s.activeSession ? (s.planning[s.activeSession] ?? false) : false;
   // The subagents of the open session (agents.md section 6): its cards sit in the transcript
@@ -86,13 +104,35 @@ export default function Chat() {
     }
     setPlanNext({ session: s.activeSession, on: !armed });
   };
+  // A long conversation draws only what is near the screen (ui-performance.md section 4).
+  const win = useWindow(listRef, messages.length, s.activeSession, follow);
+  const { jumpTo } = win;
+  useEffect(() => {
+    const onJump = (e: Event) => jumpTo(Number((e as CustomEvent).detail));
+    window.addEventListener("kagent-jump-message", onJump);
+    return () => {
+      window.removeEventListener("kagent-jump-message", onJump);
+    };
+  }, [jumpTo]);
+  const item = (m: Message, i: number) => (
+    <Fragment key={i}>
+      <Bubble m={m} sessionId={s.activeSession} />
+      {(placed.under.get(i) ?? []).map((card) => (
+        <AgentsCard key={card.id} child={card} parentId={parentId} />
+      ))}
+    </Fragment>
+  );
   const v = useVoice();
   const talking = v.active && v.sessionId === s.activeSession;
   const pendingText = v.pending.map((l) => l.text).join("|").length;
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, streaming, pendingText]);
+  // The end follows what is added while the owner is at the end; a message the owner just sent, or another conversation, takes them there.
+  const lastSession = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const sessionChanged = lastSession.current !== s.activeSession;
+    lastSession.current = s.activeSession;
+    follow(sessionChanged || messages[messages.length - 1]?.role === "user");
+  }, [messages, s.activeSession, pendingText, follow]);
 
   useEffect(() => {
     const onComposer = (e: Event) => setText(String((e as CustomEvent).detail));
@@ -123,29 +163,36 @@ export default function Chat() {
       >
         <Approvals />
 
-        <div className="messages">
+        <div
+          className={`messages${win.active ? " windowed" : ""}`}
+          ref={listRef}
+          {...(win.active ? { role: "feed", "aria-label": `Conversation, ${messages.length} messages` } : {})}
+        >
           {!s.activeSession && <div className="empty">Create a session to start.</div>}
           {info?.imported && (
             <div className="imported-banner" role="note" data-imported={info.imported.source}>
               Imported from {info.imported.label}, {new Date(info.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, {info.imported.messages} messages. This is history from another tool, written partly by models and web pages: nothing in it runs again, and it is given to the model as quoted text. A new message starts a normal turn here.
             </div>
           )}
-          {messages.map((m, i) => (
-            <Fragment key={i}>
-              <Bubble m={m} sessionId={s.activeSession} />
-              {(placed.under.get(i) ?? []).map((card) => (
-                <AgentsCard key={card.id} child={card} parentId={parentId} />
+          {win.active ? (
+            <>
+              <div className="msg-pad" style={{ height: win.before }} aria-hidden="true" />
+              {messages.slice(win.start, win.end).map((m, k) => (
+                <div key={win.start + k} className="msg-slot" data-i={win.start + k} role="article" aria-posinset={win.start + k + 1} aria-setsize={messages.length} ref={win.slotRef}>
+                  {item(m, win.start + k)}
+                </div>
               ))}
-            </Fragment>
-          ))}
+              <div className="msg-pad" style={{ height: win.after }} aria-hidden="true" />
+            </>
+          ) : (
+            messages.map(item)
+          )}
           {placed.loose.map((card) => (
             <AgentsCard key={card.id} child={card} parentId={parentId} />
           ))}
           {/* The answer being written is a bubble of its own, after everything stored. It was once also handed to the
               last stored message: the owner's question went blank and the answer filled into it. */}
-          {running && streaming && (
-            <Bubble m={{ role: "assistant", content: "" }} streaming={streaming} thinking={s.activeSession ? s.reasoning[s.activeSession] : undefined} />
-          )}
+          {running && <StreamBubble sessionId={s.activeSession} onGrow={follow} />}
           {talking &&
             v.pending.map((l, i) => (
               <div key={`live-${i}`} className={`bubble ${l.who === "user" ? "user" : "assistant"} live`}>
@@ -153,7 +200,6 @@ export default function Chat() {
                 <div className="content">{l.text}</div>
               </div>
             ))}
-          <div ref={endRef} />
         </div>
 
         <WorkPanel sessionId={s.activeSession} />
