@@ -30,7 +30,8 @@ fn first_use_creates_the_core_files_and_the_folder_is_private() {
     assert!(block.ends_with("\nAbout me: The owner writes Slovenian or English: answer in that language.\n"), "{block}");
     assert!(rule, "the rule belongs in the prompt while memory is on and the model has the tools");
     assert_eq!(read(&hub, MACHINE), format!("{MACHINE_SEED}\n"));
-    assert_eq!((mode(&folder.join("user.md")), mode(&folder.join("machine.md"))), (0o600, 0o600));
+    // The core files live in `core/` (memory.md section 13.1).
+    assert_eq!((mode(&folder.join("core/user.md")), mode(&folder.join("core/machine.md"))), (0o600, 0o600));
     assert_eq!(hub.core_text(2000), "The owner writes Slovenian or English: answer in that language.", "the comment of machine.md is not sent");
 
     // The persona decides what a new `user.md` says.
@@ -121,6 +122,70 @@ fn memory_md_is_rewritten_from_the_files() {
     hub.remove("router").unwrap();
     assert!(index().contains("- [machine](machine.md) - \n- [nas](nas.md) - the NAS\n"), "{}", index());
     assert_eq!(mode(&hub.store().dir().join(INDEX)), 0o600);
+}
+
+/// memory.md section 13.1, 13.2: files live in folders by type, and the store writes a
+/// folder tree of `INDEX.md` maps the agent cannot write.
+#[test]
+fn files_live_in_folders_and_the_store_writes_the_index_tree() {
+    let (hub, dir, _events) = hub();
+    let root = dir.path().join("memory");
+    hub.save(&new("printer", MemoryType::Machine, "The printer is in the hallway."), None, SaveMode::Overwrite).unwrap();
+    hub.save(&NewMemory { description: "how to answer".into(), ..new("tone", MemoryType::Feedback, "Short answers. See [[printer]] and [[printer]] once.") }, None, SaveMode::Overwrite).unwrap();
+    hub.save(&new("alice", MemoryType::User, "A colleague."), None, SaveMode::Overwrite).unwrap();
+    hub.save(&new("where-nas", MemoryType::Reference, "The NAS is at 192.168.88.10."), None, SaveMode::Overwrite).unwrap();
+
+    // The folder is derived from the type; the core files go to core/.
+    assert!(root.join("machine/printer.md").exists(), "a machine memory is in machine/");
+    assert!(root.join("feedback/tone.md").exists());
+    assert!(root.join("people/alice.md").exists(), "a user memory beyond the core files is in people/");
+    assert!(root.join("core/user.md").exists() && root.join("core/machine.md").exists());
+    assert_eq!(hub.get("printer").map(|m| m.r#type), Some(MemoryType::Machine), "a lookup by name finds it wherever it sits");
+
+    // Each folder has an INDEX.md the model never wrote; the root map lists the non-projects folders.
+    let feedback = std::fs::read_to_string(root.join("feedback/INDEX.md")).unwrap();
+    assert!(feedback.starts_with("# feedback\n"), "{feedback}");
+    assert!(feedback.contains("- tone: how to answer (updated ") && feedback.contains(") - see also: [[printer]]\n"), "the body links are surfaced once: {feedback}");
+    let machine = std::fs::read_to_string(root.join("machine/INDEX.md")).unwrap();
+    assert!(machine.contains("- printer: The printer is in the hallway. (updated "), "{machine}");
+    let map = std::fs::read_to_string(root.join("INDEX.md")).unwrap();
+    assert!(map.contains("## core\n") && map.contains("## people\n") && map.contains("## machine\n"), "the root map groups the non-projects folders: {map}");
+    assert!(map.contains("- alice: A colleague. (updated "), "{map}");
+    assert_eq!(mode(&root.join("INDEX.md")), 0o600);
+
+    // The model (and the API) cannot write a map: the name `index` (like `memory`) is refused.
+    for reserved in ["index", "memory"] {
+        let err = hub.save(&new(reserved, MemoryType::User, "x"), None, SaveMode::Overwrite).unwrap_err().to_string();
+        assert!(err.contains("would overwrite the index"), "{reserved}: {err}");
+    }
+    assert!(super::http::insert(&hub, &json!({"name": "index", "type": "user", "content": "x"})).is_err(), "the API refuses it too");
+    assert!(!root.join("index.md").exists() && std::fs::read_to_string(root.join("INDEX.md")).unwrap().starts_with("# Memory"), "no file named index.md, the map is intact");
+}
+
+/// memory.md section 13.4 (B.1a): a project's INDEX.md leads with pointers to the repository files that exist.
+#[test]
+fn a_projects_index_points_at_the_repository_files_that_exist() {
+    let (hub, dir, _events) = hub();
+    let repo = dir.path().join("acme corp");
+    std::fs::create_dir_all(repo.join("docs/specs")).unwrap();
+    std::fs::write(repo.join("AGENTS.md"), "agents\n").unwrap();
+    std::fs::write(repo.join("README.md"), "readme\n").unwrap();
+    // GLOSSARY.md is absent: it must not be listed.
+    let project = repo.display().to_string();
+    hub.store().save(&NewMemory { project: Some(project.clone()), ..new("acme-build", MemoryType::Project, "acme builds with make release") }, None, SaveMode::Overwrite).unwrap();
+
+    let leaf = dir.path().join("memory/projects/acme corp");
+    assert!(leaf.join("acme-build.md").exists(), "a memory with a project lives under projects/<leaf>/");
+    let index = std::fs::read_to_string(leaf.join("INDEX.md")).unwrap();
+    assert!(index.contains("## Project files\n"), "{index}");
+    assert!(index.contains("- AGENTS.md: instructions for coding agents\n"), "{index}");
+    assert!(index.contains("- README.md: the project overview\n"), "{index}");
+    assert!(index.contains("- docs/specs/: the specifications\n"), "a folder that exists is listed: {index}");
+    assert!(!index.contains("GLOSSARY.md"), "a file that is absent is not listed: {index}");
+    assert!(index.contains("- acme-build: acme builds with make release (updated "), "the memories follow the pointers: {index}");
+    // The project folder is left out of the root map (it has its own INDEX.md).
+    let map = std::fs::read_to_string(dir.path().join("memory/INDEX.md")).unwrap();
+    assert!(!map.contains("acme-build"), "the root map does not carry the project files: {map}");
 }
 
 #[test]

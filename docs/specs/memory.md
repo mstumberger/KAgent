@@ -38,7 +38,8 @@ MikroTik hEX at 192.168.88.1, user kagent-ro. Setup notes are in ~/Documents/rou
   ignores `validUntil` and `supersededBy`.
 - `MEMORY.md`: a generated index, one line per current memory
   (`- [name](name.md) - description`; the core files by name), rewritten on every
-  change. Editing it has no effect.
+  change. Editing it has no effect. (Section 13: the store is a folder tree; each folder
+  also carries its own `INDEX.md`, and `MEMORY.md` stays at the root as a flat map.)
 - Limits: 200 files. Name `^[a-z0-9][a-z0-9-]{0,63}$`.
 - The first prompt, or the first change to the store, creates `user.md` (address and
   language from the persona) and `machine.md` (a comment line saying what belongs
@@ -294,3 +295,89 @@ vocabulary leave it out; an older file without `project:` behaves as before.
 
 Conversations, titles, `session_search`, exports, skills the agent wrote in a project's turn and tickets follow the rule since
 `routes.md` section 12.11; what is still open is listed there (12.11.2). A memory's project changed on the page.
+
+## 13. The store is a folder tree (v0.0.3, 2026-12-14, projects-and-memory Part 4)
+
+`<config>/memory/` is a tree, not a flat folder. A file still is what section 1 says (frontmatter and a body of at
+most 4000 characters, one fact or one small topic); what changes is where the file sits and the generated maps.
+Every guarantee of sections 1-12 holds: names stay unique across the whole tree, so every existing tool call,
+`[[name]]` link and project route keeps resolving a memory by its name wherever the file sits.
+
+### 13.1 The layout, derived from type (and project)
+
+```
+memory/
+  INDEX.md                 the map of the folders below (not projects/), written by the daemon, never by a model
+  MEMORY.md                the flat map of section 1, kept for back-compat
+  core/user.md             the core files of section 1, always in the prompt
+  core/machine.md
+  feedback/<name>.md       type feedback
+  machine/<name>.md        type machine
+  reference/<name>.md      type reference (and the degenerate cases below)
+  people/<name>.md         type user, beyond the core files
+  projects/<project>/INDEX.md
+  projects/<project>/<name>.md   a memory that carries a project (memory.md 12.1), whatever its type
+```
+
+- The folder is DERIVED by the store; the model (and the API) still give only a name and a type, never a path:
+  - the two core files (`user`, `machine`) go to `core/`;
+  - a memory that carries a `project` (12.1) goes to `projects/<leaf>/`, where `<leaf>` is the last component of
+    the canonical project folder (`memory.md` 12.4), whatever its type;
+  - otherwise by type: `people/` (user), `feedback/`, `machine/`, `reference/`.
+  - A `type: project` file with no project key is not produced by `memory_save` (a project turn always records
+    its project, 12.1); a legacy or hand-written one lands in `reference/`.
+- A write goes to the folder its type (and project) imply. A name that already exists in another folder (its type
+  or project changed) is moved: the file is written at the new place and the old one removed, so a name is one
+  file. A lookup, a `[[link]]` and a project route find a memory by name wherever it sits.
+- Names stay unique across the whole tree; the 200-file limit and the name rule of section 1 are unchanged.
+
+### 13.2 `INDEX.md`, written by the store, never by a model
+
+Each folder that holds files gets an `INDEX.md`, rewritten atomically on every change together with `MEMORY.md`:
+
+```
+# <folder>
+- <name>: <description> (updated <YYYY-MM-DD>)
+- <name>: <description> (updated <YYYY-MM-DD>) - see also: [[other]]
+```
+
+- The root `INDEX.md` maps the non-`projects/` folders (it is the map the prompt will carry, section 2 extension
+  in Part 5); each `projects/<project>/INDEX.md` maps that project's files and leads with its "Project files"
+  pointers (13.4). A superseded or candidate memory (section 2, 11) is left out, as it is of recall.
+- `[[name]]` in a body is surfaced as `see also: [[name]], ...` on that file's index line (no graph store, no new
+  dependency: the body is scanned for `[[...]]`). The owner can read the tree with any editor.
+- A model can never write an index: `memory_save` and `POST /api/memory` refuse the name `index` (and still
+  `memory`), case-insensitive, like the core-file and secret guards; the loader skips `INDEX.md` and `MEMORY.md`.
+
+### 13.3 First start migrates the flat store into the tree (idempotent, backed up)
+
+On the daemon's start, if the store is still flat (any `<name>.md` memory file sits directly under `memory/`):
+
+1. FIRST copy the whole `memory/` folder to `memory.bak-<YYYYMMDD>` beside it (the owner's rule: back up before a
+   build that migrates). An existing backup of the day is kept, never overwritten and never deleted.
+2. THEN move each flat file into the folder its type (and project) imply (13.1). A file whose frontmatter `type`
+   is unknown goes to `reference/` and is marked `reviewed: false` ("needs review"); its name is unchanged.
+3. Write the `INDEX.md` maps and `MEMORY.md`.
+
+A second start changes nothing: with no flat file left the store is already a tree, the migration is a no-op, no
+new backup is made and the tree is byte-identical. The migration never deletes the backup.
+
+### 13.4 A project's "Project files" pointers (B.1a)
+
+A `projects/<project>/INDEX.md` leads with a "Project files" section the daemon writes: the files of the
+repository at the project's canonical folder that already hold its knowledge, from the fixed list `AGENTS.md`,
+`CLAUDE.md`, `README.md`, `GLOSSARY.md`, `CONTRIBUTING.md`, `docs/TODO.md`, `docs/IMPLEMENTATION.md`,
+`docs/specs/`, `docs/milestones/`, `plans/`, `.github/copilot-instructions.md`, only those that exist. They are
+pointers, not copies: a model opens one with its file tools under the project's rule and the token guard, so
+memory never goes stale against the repository. The owner-customisable `files: [...]` list (the registry, Part 3)
+is not wired here.
+
+### 13.5 Tests (no root, no network, fabricated tempfile stores only)
+
+- A fabricated flat store of ~30 files of mixed types migrates into the tree; every name still resolves by the
+  by-name lookup and the body `[[links]]` still resolve.
+- `memory.bak-<date>` exists after the migration and equals the pre-migration contents.
+- A second start makes no change (byte-identical tree, no new backup) and keeps the backup.
+- An unknown-type file lands in `reference/` with `reviewed: false`.
+- A model-facing write to `index` (the `INDEX.md` map) is refused.
+- The migration is never run against the owner's real store.
