@@ -72,7 +72,7 @@ async def checks(env, results, theme):
     await page.shot(f"empty-{theme}")
 
     await page.js("(() => { const i = document.querySelector('input[aria-label=\"Token name\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'claude-code'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
-    await page.js("(() => { const s = document.querySelector('select[aria-label=\"Token expiry\"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, '30'); s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+    await lib.dd_set(page, "button[aria-label=\"Token expiry\"]", "30")
     await page.js(f"{button('Make a token')}.click()")
     await page.until("!!document.querySelector('.ag-new')", "the new token")
     results[f"{t}: the token is made with its name and expiry and shown once with the file and the MCP line"] = (

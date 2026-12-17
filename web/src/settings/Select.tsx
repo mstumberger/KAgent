@@ -17,14 +17,15 @@ interface Props {
 
 const text = (node: ReactNode): string => (Array.isArray(node) ? node.map(text).join("") : typeof node === "string" || typeof node === "number" ? String(node) : isValidElement(node) ? text((node.props as { children?: ReactNode }).children) : "");
 
-/** The `<option>`s among `children`, through fragments and arrays. */
-function optionsOf(children: ReactNode): DropdownOption[] {
+/** The `<option>`s among `children`, through fragments, arrays and `<optgroup>`s (the group's label is the option's dim hint). */
+function optionsOf(children: ReactNode, group?: string): DropdownOption[] {
   const out: DropdownOption[] = [];
   for (const child of Children.toArray(children)) {
     if (!isValidElement(child)) continue;
     const props = child.props as { value?: string | number; disabled?: boolean; children?: ReactNode };
-    if (child.type === Fragment) out.push(...optionsOf(props.children));
-    else if (child.type === "option") out.push({ value: String(props.value ?? text(props.children)), label: props.children, disabled: props.disabled });
+    if (child.type === Fragment) out.push(...optionsOf(props.children, group));
+    else if (child.type === "optgroup") out.push(...optionsOf(props.children, (props as { label?: string }).label));
+    else if (child.type === "option") out.push({ value: String(props.value ?? text(props.children)), label: props.children, hint: group, disabled: props.disabled });
   }
   return out;
 }

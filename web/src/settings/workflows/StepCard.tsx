@@ -3,6 +3,7 @@
 import ChooserField from "../../components/chooser/ChooserField";
 import type { PickerModel } from "../../picker";
 import { ROLE_ABOUT, hasWorker, type Step, type Workers } from "./api";
+import Select from "../Select";
 
 interface Props {
   step: Step;
@@ -51,7 +52,7 @@ export default function StepCard({ step, index, count, workers, models, implemen
         {hasWorker(step.role) && (
           <label className="ui-field">
             <span className="ui-field-label">Worker</span>
-            <select value={current} aria-label={`Step ${index + 1} worker`} onChange={(e) => pick(e.target.value)}>
+            <Select value={current} aria-label={`Step ${index + 1} worker`} onChange={(e) => pick(e.target.value)}>
               {!known.includes(current) && <option value={current}>{step.worker ? `${step.worker.profile} (missing)` : "choose a worker"}</option>}
               <optgroup label="Subagent profiles">
                 {workers.subagent.map((p) => (
@@ -69,7 +70,7 @@ export default function StepCard({ step, index, count, workers, models, implemen
                   ))}
                 </optgroup>
               )}
-            </select>
+            </Select>
           </label>
         )}
         {hasWorker(step.role) && (
@@ -106,14 +107,14 @@ export default function StepCard({ step, index, count, workers, models, implemen
           <>
             <label className="ui-field">
               <span className="ui-field-label">Findings go back to</span>
-              <select value={step.on_changes?.back_to ?? ""} aria-label="Findings go back to" onChange={(e) => set({ on_changes: e.target.value ? { back_to: e.target.value, max_rounds: step.on_changes?.max_rounds ?? 3, then: "owner" } : null })}>
+              <Select value={step.on_changes?.back_to ?? ""} aria-label="Findings go back to" onChange={(e) => set({ on_changes: e.target.value ? { back_to: e.target.value, max_rounds: step.on_changes?.max_rounds ?? 3, then: "owner" } : null })}>
                 <option value="">no implementer step</option>
                 {implementers.map((id) => (
                   <option key={id} value={id}>
                     {id}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="ui-field">
               <span className="ui-field-label">Review rounds</span>

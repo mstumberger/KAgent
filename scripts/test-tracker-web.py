@@ -11,6 +11,7 @@ the two port variables."""
 import asyncio, json, sys, time
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report, ticket
+import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
 
 HASH = "&view=settings&section=time-tracker"
 NOW = int(time.time())

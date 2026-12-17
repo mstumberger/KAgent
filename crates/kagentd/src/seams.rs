@@ -1,5 +1,5 @@
 //! The test seams that stand in for the owner's screen (`KAGENT_FAKE_SCREENSHOT`,
-//! `KAGENT_FAKE_LOCKED`, `KAGENT_FAKE_WINDOW`, `KAGENT_FAKE_WINDOW_AT`, `KAGENT_FAKE_DESKTOP`, `KAGENT_FAKE_OCR`). They are honoured only in a debug build: in a
+//! `KAGENT_FAKE_LOCKED`, `KAGENT_FAKE_WINDOW`, `KAGENT_FAKE_WINDOW_AT`, `KAGENT_FAKE_DESKTOP`, `KAGENT_FAKE_OCR`, `KAGENT_FAKE_OLLAMA`). They are honoured only in a debug build: in a
 //! release build the variable is ignored, with one warning, so an environment that leaks one
 //! can never make the daemon show a fake picture or skip the lock check.
 

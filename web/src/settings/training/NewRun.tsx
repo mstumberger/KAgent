@@ -5,6 +5,7 @@ import type { PickerModel } from "../../picker";
 import { Badge, Field, GroupCard, Row } from "../ui";
 import { minutes, trainingApi, type Estimate, type Overview, type RunConfig, type RunView, type TeacherInfo } from "./api";
 import { defaults } from "./presets";
+import Select from "../Select";
 
 const STEPS = ["Area and sources", "Teacher and budget", "Student and name", "When", "Summary"];
 const NAME = /^[a-z0-9][a-z0-9._-]{1,40}$/;
@@ -96,9 +97,9 @@ export default function NewRun({ view, models, preset, onStarted, onCancel }: { 
       {step === 0 && (
         <GroupCard title="Area and sources" description="What the teacher is asked to write, and where the tasks come from.">
           <Field label="Area" hint="One taxonomy is shipped. Another language adds a file and a checker, not a rewrite.">
-            <select aria-label="Area" value={cfg.language} onChange={() => undefined}>
+            <Select aria-label="Area" value={cfg.language} onChange={() => undefined}>
               <option value="rust">Rust</option>
-            </select>
+            </Select>
           </Field>
           <label className="tr-check">
             <input type="checkbox" checked readOnly aria-label="Shipped taxonomy" /> The shipped taxonomy of Rust: {view.taxonomy?.concepts.length ?? 0} concepts x {view.taxonomy?.taskTypes.length ?? 0} task types x {view.taxonomy?.difficulties.length ?? 0} difficulties x {view.taxonomy?.domains ?? 0} domains, drawn so the data is spread out.
