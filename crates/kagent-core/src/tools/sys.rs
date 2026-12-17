@@ -127,11 +127,12 @@ impl ProcessList {
         Self {
             contract: ToolContract::read_only(
                 "process_list",
-                "List running processes with pid, user, CPU% (sampled over 0.5 s), RSS memory and command line. Sort by cpu or mem, optionally filter by a substring of the command.",
+                "List running processes with pid, user, CPU% (sampled over 0.5 s), RSS memory and command line. Sort by cpu or mem, optionally filter by a substring of the command. view=swap answers what is using swap: the programs that hold swap (each process's own VmSwap, grouped by program name) with their memory beside it, and how many processes could not be read.",
                 json!({"type":"object","properties":{
                     "sort":{"type":"string","enum":["cpu","mem","pid"],"description":"default cpu"},
                     "filter":{"type":"string","description":"case-insensitive substring of name/command"},
-                    "limit":{"type":"integer","description":"default 25, max 200"}
+                    "limit":{"type":"integer","description":"default 25, max 200 (for view=swap: programs, default 15)"},
+                    "view":{"type":"string","enum":["processes","swap"],"description":"processes (default): one row per process; swap: swap in use per program, from /proc"}
                 }}),
             ),
         }
@@ -140,6 +141,7 @@ impl ProcessList {
 
 #[derive(Deserialize, Default)]
 struct ProcArgs {
+    view: Option<String>,
     sort: Option<String>,
     filter: Option<String>,
     limit: Option<usize>,
@@ -201,6 +203,10 @@ impl Tool for ProcessList {
     }
     async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let args: ProcArgs = parse(input)?;
+        if args.view.as_deref() == Some("swap") {
+            let use_ = crate::platform::procmem::read_swap(std::path::Path::new("/proc"));
+            return Ok(ToolOutput::ok(super::swap_view::render(&use_, args.limit.unwrap_or(15).clamp(1, 200))));
+        }
         let first = sample_processes().await;
         let interval = Duration::from_millis(500);
         tokio::time::sleep(interval).await;

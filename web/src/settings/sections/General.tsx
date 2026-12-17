@@ -7,6 +7,11 @@ import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
 import Select from "../Select";
 
+/** A word of a shell command that works as written: quoted when it holds a character the shell would read. */
+function shellWord(w: string): string {
+  return /^[A-Za-z0-9_\/.@%+=:,-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`;
+}
+
 const PERSONA = { name: "KAgent", address: "", language: "auto" };
 
 export default function General({ title, description }: SectionProps) {
@@ -81,7 +86,7 @@ export default function General({ title, description }: SectionProps) {
         </Row>
         {!installed && (
           <p className="hint">
-            Run <code>kagentd sudoers</code> in a terminal and paste the printed commands. KAgent never runs sudo itself.
+            Run <code>{shellWord(s.state?.daemonPath || "kagentd")} sudoers</code> in a terminal and paste the printed commands. KAgent never runs sudo itself.
           </p>
         )}
         <Row label="Privilege method" hint="How KAgent runs a root action.">

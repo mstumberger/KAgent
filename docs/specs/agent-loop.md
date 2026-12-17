@@ -14,6 +14,7 @@ Source plan: the first three items of `docs/TODO.md`, "The agent loop".
 - E. Long work lives on disk: a task file the model is given again.
 - F. A fixed template for a worker's brief and its answer.
 - G. Recorded sessions as tests.
+- H. What the owner did not ask: a bare acknowledgement is not a request, a vague question after a failure is about the failure.
 
 Words (GLOSSARY.md): the Brain is the chat model, the owner is the person. A note is
 text from the daemon, never the owner.
@@ -71,6 +72,8 @@ card sentence and the destructive one); their rows say so.
 Row 22 (R1, web.md section 3.1): chat prompt, "never send several web searches at once", a burst of searches, enforced `web::chain::Chain::allow_search` (the table in `prompt/rules.rs` has it; `rules_counts` is now 6 enforced).
 
 Row 23 (bots.md section 8): a turn from Telegram, "only when the owner asked for that file", a file's content sent to Telegram unasked, guidance (what was asked cannot be checked by code; `Outgoing`'s redaction and cut stay enforced); `rules_counts` is now 6, 2, 17.
+
+Rows 24 and 25 (section H, 2026-12-04): chat prompt (and so the `live` and `auto` instructions, which carry it), "a call that follows only it is refused" (a call started by a bare acknowledgement) and "is about that failure" (a status summary as the answer to a vague question after a failure), both new checks (`unasked`, `Agent::execute_asked_calls`, `live::tool_call`); `rules_counts` is now 7, 4, 17.
 
 21 rows: 5 enforced, 2 new checks (the noise check and the `message` check, each in one row or two prompts), 14 guidance. `rules_counts` asserts it.
 
@@ -751,9 +754,90 @@ or the file is not a recording. It reads the file only; no model, no network, no
 `exhausted`), unit tests of the recorder (off writes nothing; the owner's text is withheld; a secret is not in the file),
 the API (`recording` on and off, the export with and without `confirm`).
 
+## H. What the owner did not ask (2026-12-04)
+
+Source: the review of the owner's export folder (`plans/documents-kagent-review.md`, checks C1 and C3 and the claim of success of
+the first voice session of 2026-11-24). The session is private and is never copied: every example below and in the tests is
+INVENTED and has the SHAPE of a failure. Three shapes, and what stood behind each before:
+
+| Shape | Before | Now |
+|---|---|---|
+| 1. The owner answers a statement with a bare "Ok." and the model calls a tool (a status check nobody asked for) | the voice rules only say a question is not a request (row 14) and a fragment in another language is asked first (row 15); nothing about an acknowledgement | **enforced** (H.1) |
+| 2. "So, what happened?" is answered with the health summary, each time, also right after a failed call where the answer is the failure | nothing | **enforced** for two narrow cases (H.2) |
+| 3. Success is announced before the effect was checked ("I will type it and send it", then "I cannot type") | guidance only (rows 3, 12, 17); B made results unambiguous; `message` `send` is enforced (A.3) | **left to the instruction**, with what the loop does guarantee tested (H.3) |
+
+### H.1 A bare acknowledgement is not a request
+
+`kagent_core::unasked`. The owner's words of the turn are an acknowledgement when the WHOLE utterance is one to four words and every
+word is one of a short list of acknowledgements of information: `ok`, `okay`, `alright`, `right`, `fine`, `good`, `great`, `cool`,
+`nice`, `thanks`, `thank you`, `got it`, `I see`, `understood`, `noted`, `aha`, `mhm`, `hmm`, `uh huh`, `yep`, and `hvala`, `v redu`,
+`razumem`, `lepo`, `dobro`. Punctuation and case do not matter. Words of a request are not in the list, so "Ok, do it", "ok restart
+it", "yes" (it answers a proposal), "go ahead" and "Ok. What about swap?" are not acknowledgements.
+
+An acknowledgement tells information from an answer to a proposal by what the assistant said last: the last assistant message that
+has text, before the owner's words. If its last 240 characters hold a question mark, or an offer in words ("say yes", "shall I",
+"want me to", "should I", "would you like", "do you want", "let me know"), the "Ok." is the owner's answer: nothing is refused and
+the proposed call runs (a destructive or root call still asks, as always). If it does not, or there is no assistant message yet (the
+first words of a session), the "Ok." answers nothing: EVERY call of the turn, read-only or not, is refused. A tool-only assistant
+message in between does not hide the question before it.
+
+The refusal is the result of the call (`not_done`, an error for the model): "not executed: the owner only acknowledged what you said;
+that is not a request. Answer in a few words, or ask what they want. If you meant to propose an action, ask it as a question and wait
+for their answer." The model then speaks. Where it costs: a proposal made without a question mark or an offer in words ("I will
+restart it now.") followed by "Ok." is refused once, the model asks "Shall I?" and the owner's next "Ok." runs it.
+
+### H.2 A vague question after a failure is about the failure
+
+A vague question is a whole utterance of at most eight words that is, after fillers in front (`so`, `well`, `and`, `now`, `then`,
+`tell me`...) and behind (`now`, `here`, `again`, `exactly`) are dropped, one of: `what's going on`, `what is going on`, `what's
+happening`, `what happened`, `what's wrong`, `what went wrong`, `what's the problem`, `what's up`, `what now`, `why`, `why not`,
+`so`, `and`, and `kaj se dogaja`, `kaj je narobe`, `kaj se je zgodilo`, `zakaj`, `kaj zdaj`. "What is using swap?" and "why is the
+sidebar empty?" are not vague: they ask something.
+
+Two cases, and only the status summaries are refused (`health` scan, `doctor`, `system_info`; `health explain` and every other tool run):
+
+- **After a failure**: the latest tool result among the last six stored messages is an error. A live voice turn stores its tool calls
+  before the owner's words of that turn, so the position of the owner's message is not the border. Refused with: "not executed: the
+  owner is asking about the failure just before ('<tool>' failed: <first line of its result>). Explain what failed and why, from its
+  result, and say what could be done. Run a machine status check only when the owner asks for one."
+- **A repeat**: no failure, but a status summary result is among the last 14 messages. Refused with: "not executed: the machine
+  summary was given a moment ago and nothing was asked about it since. Ask the owner what they mean, or answer from the summary you
+  have." The FIRST vague question with no failure and no summary before it gets its summary.
+
+### H.3 Success before the effect
+
+A claim is words, and a rule that reads words would guess; so nothing blocks it. What the loop guarantees and a test checks: the failed
+call reaches the model as the last message of its next request, marked as an error, with the tool's own reason, before it can say
+anything; a refused or unexecuted call says "not executed" (B); `message` `send` is enforced (A.3). The sentences of the instruction
+stay guidance (rows 3, 12, 17).
+
+### H.4 Where and tests
+
+- The loop: `Agent::execute_asked_calls` replaces `execute_calls_from` in `run_turn`; it judges the latest owner message of the stored
+  history (`unasked::judge(words, messages_before)`) before each batch of calls, so a turn that is a pipeline voice turn, a chat turn
+  and a Telegram turn are all covered, and an agent's task prompt never matches. A refused call is finished through `Agent::finish`
+  (audit, `ToolCallFinished`, `not_done`); the calls that are not refused run as before, in order.
+- The live voice bridge: `live/tool_call.rs` asks `Agent::unasked_refusal(session, heard, call)` with the owner's words of the turn in
+  progress, before `prime_call`; the answer to the model is `{"status": "not_done", "output": <the refusal>}`. A turn with no
+  transcript is never judged.
+- The prompt says what the code does (A.4): "A bare acknowledgement ('Ok.', 'thanks') of what you said is not a request: a call that
+  follows only it is refused unless it answers your question. A vague question ('what's going on?') right after a failed call is about
+  that failure: explain it; a status summary (`health`, `doctor`, `system_info`) is refused until the owner asks for one."
+- Tests: `unasked.rs` (the words, the proposal against the information, the failure window, the repeat), `tests/unasked.rs` (a replay
+  of an INVENTED conversation with the scripted model: an "Ok." after information starts nothing, an "Ok." after a question runs the
+  proposed call, "Ok, check it again" runs, the first "Ok." of a session starts nothing, a vague question after a failed call is
+  refused with the failure's words, a real question gets its summary, a vague question right after it does not get it again, and a
+  failed call reaches the model as an error before it speaks), the table of `prompt/rules.rs`.
+- **A local check on a real export** (`tests/session_export_check.rs`): `KAGENT_IT_SESSION=<an exported session file>` parses the file
+  read-only (the export format of `tools.md`, with or without a head) and runs its owner turns through `unasked::judge`. It prints
+  counts and shapes only ("a bare acknowledgement followed by a tool call: N"), never a word of the file; it writes nothing and copies
+  nothing. Without the variable it prints one line and passes. An export made before tool lines were written has none, so it can
+  count acknowledgements and vague questions but not what followed them.
+- The folder `~/Documents/KAgent` is export only: no code of the product reads it. Only this local test reads a file the owner names.
+
 ## Documents touched
 
 `tools.md` (result kinds; `tool_search`, the declare setting), `api.md` (statuses, the note message; the task and recording
 routes, `taskUpdated`), `voice.md` (section 13), `compaction.md` (the task file), `agents.md` and `workflows.md` (the brief),
 `config.md` (`tools.declare`, the task and recording files, `SessionMeta`), `IMPLEMENTATION.md` section E, `scenarios.md`
-("S-loop"), `TODO.md` (the agent loop).
+("S-loop"), `TODO.md` (the agent loop); section H: `health.md` section 4.1, `tools.md` (`process_list`, `sessions`), `voice.md` (sections 5, 12, 13), `api.md` (`/api/state`).

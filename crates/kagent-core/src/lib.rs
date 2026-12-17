@@ -22,6 +22,7 @@ pub mod secrets;
 pub mod session;
 pub mod skills;
 pub mod todo;
+pub mod unasked;
 pub mod tool;
 pub mod tools;
 pub mod util;

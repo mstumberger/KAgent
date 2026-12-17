@@ -303,6 +303,7 @@ pub async fn collect(r: &dyn Runner, env: &Env, areas: &[Area]) -> Facts {
         ram: if has(Area::Memory) || has(Area::Own) { collect_ram(env, &holders) } else { skipped() },
         mem: if has(Area::Memory) { collect_mem(env) } else { skipped() },
         procs: if has(Area::Memory) { Probe::ok("largest processes by resident memory", procfs::read_procs(&env.proc_root, 5)) } else { skipped() },
+        swap: if has(Area::Memory) { Probe::ok("VmSwap of /proc/<pid>/status", crate::platform::procmem::read_swap(&env.proc_root)) } else { skipped() },
         session: if has(Area::Crashes) { Probe::ok("autostart and saved-session entries", session::read_session(&env.home)) } else { skipped() },
         own_journals: if has(Area::Own) { collect_own_journals(env) } else { skipped() },
     }

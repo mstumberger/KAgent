@@ -51,6 +51,7 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
         "running": running,
         "chatModelValid": chat_valid,
         "privHelper": st.services.priv_client.status(),
+        "daemonPath": kagent_core::tools::privop::kagentd_path(),
         "platform": {"desktop": kagent_core::platform::desktop().name(), "wayland": kagent_core::platform::wayland(), "packages": kagent_core::platform::package_manager().name()},
         "alertsOpen": st.alerts.open_count(),
         // The median of the last 5 brain turns of a voice session, in ms (null: none yet).
