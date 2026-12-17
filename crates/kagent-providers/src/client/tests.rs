@@ -46,6 +46,7 @@ async fn cancel_before_first_byte_returns_fast() {
                 messages: vec![Message::user("hi")],
                 tools: vec![],
                 options: Default::default(),
+                layout: Default::default(),
             },
             tx,
             cancel,
@@ -70,6 +71,7 @@ async fn unreachable_provider_errors_clearly() {
                 messages: vec![Message::user("hi")],
                 tools: vec![],
                 options: Default::default(),
+                layout: Default::default(),
             },
             tx,
             CancellationToken::new(),
@@ -129,7 +131,7 @@ pub(crate) async fn serve_seen(response: String) -> (String, Arc<std::sync::atom
 }
 
 pub(crate) fn request_for(model_ref: &str) -> ModelRequest {
-    ModelRequest { model_ref: model_ref.into(), system: String::new(), messages: vec![Message::user("hi")], tools: vec![], options: Default::default() }
+    ModelRequest { model_ref: model_ref.into(), system: String::new(), messages: vec![Message::user("hi")], tools: vec![], options: Default::default(), layout: Default::default() }
 }
 
 /// An OpenAI-style streamed answer with a usage chunk.

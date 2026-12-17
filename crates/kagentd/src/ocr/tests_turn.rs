@@ -44,7 +44,8 @@ impl ModelClient for BodyModel {
             };
         }
         let mut seen = self.0.lock().unwrap();
-        seen.bodies.extend([body!(openai_chat), body!(openai_responses), body!(anthropic), body!(gemini), body!(ollama)]);
+        let anthropic = anthropic::build_body(&anthropic::BodyParams { model_id: "m", system: &r.system, messages: &r.messages, tools: &r.tools, options: &options, config: &config, caching: kagent_providers::config::Caching::Auto, layout: r.layout }).to_string();
+        seen.bodies.extend([body!(openai_chat), body!(openai_responses), anthropic, body!(gemini), body!(ollama)]);
         seen.models.push(r.model_ref.clone());
         Ok(ModelResponse { text: "ok".into(), ..Default::default() })
     }
@@ -83,7 +84,7 @@ async fn rig(images: &str, brain_reads: bool, vision: Option<&str>) -> Rig {
     let session = store.create("t").await.unwrap().id;
     let (events, _) = tokio::sync::broadcast::channel(64);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

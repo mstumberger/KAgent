@@ -149,7 +149,7 @@ async fn turns(chat: &str) -> Turns {
         let scope = crate::turn_config::recall_scope(&turn, &s);
         hub.set_scope(&turn.session_id, scope.clone());
         let (block, _) = hub.prompt_parts_in(&MemorySection::default(), &turn.user_text, 0, true, Some(&scope));
-        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: block, max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
+        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: block, session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
     });
     let agent = Agent::new(AgentDeps {
         services: None,

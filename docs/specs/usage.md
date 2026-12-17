@@ -16,8 +16,11 @@ template field is the hook), cloud monitoring of Gemini (P6).
 `<data>/usage.sqlite` (`config.md` section 15). Every response that ends well is counted: one request, its input and output
 tokens (`ModelResponse.usage`, as the four adapters fill it). `input_tokens` is the whole prompt: anthropic-messages counts the
 cached part apart, so the adapter adds `cache_read_input_tokens` and `cache_creation_input_tokens` (context.md section 4.1; a
-cached prompt is a prompt). `Usage` also carries `cacheReadTokens` and `reasoningTokens` for the view of a conversation's context
-(`GET /api/sessions/:id/context`), not for these counters. A failed request is not counted. The count is kept per provider,
+cached prompt is a prompt). `Usage` also carries `cacheReadTokens` (`cache_read_input_tokens`), `cacheWriteTokens`
+(`cache_creation_input_tokens`, since 2026-12-12) and `reasoningTokens` for the view of a conversation's context
+(`GET /api/sessions/:id/context`, `context.md` section 6.4). The counters store the two cache parts too (`cache_read_tokens`,
+`cache_write_tokens` of `usage.sqlite`, `config.md` section 15; the day rows of the report carry them), so a price per part
+(planned, T3 of `plans/token-costs.md`) can be applied; reasoning is not stored. A failed request is not counted. The count is kept per provider,
 model and **source** in three windows: a minute (`YYYY-MM-DDTHH:MM`), a day (`YYYY-MM-DD`) and a month (`YYYY-MM`), in the
 machine's local time. Rows older than 13 months are deleted at start and once a day.
 

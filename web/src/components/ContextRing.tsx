@@ -11,6 +11,17 @@ import "./context.css";
 const R = 6.5;
 const C = 2 * Math.PI * R;
 
+/** The prompt's parts (context.md section 6.4): read from the provider's cache, written to it, uncached; empty when the provider
+ *  reported no cache use. A part that is 0 is left out; the uncached part only when one of the other two is there. */
+function cacheParts(input: number, read: number, written: number): string {
+  const parts: string[] = [];
+  if (read > 0) parts.push(`${tokenText(read)} read from cache`);
+  if (written > 0) parts.push(`${tokenText(written)} written to cache`);
+  const uncached = Math.max(0, input - read - written);
+  if (parts.length > 0 && uncached > 0) parts.push(`${tokenText(uncached)} uncached`);
+  return parts.join(", ");
+}
+
 /** The plan's row: the tightest limit of the provider that answered. */
 function PlanRow({ model }: { model: string }) {
   const provider = usageOf(useUsage(), providerOfRef(model));
@@ -53,9 +64,9 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
       <div className="cx-row" data-row="tokens">
         <span className="cx-key">Tokens</span>
         <span className="cx-val cx-tokens">
-          <span title="Prompt tokens sent in this conversation">
+          <span title="Prompt tokens sent in this conversation: read from the provider's cache, written to it, and uncached">
             ↑ <b>{tokenText(t.input)}</b>
-            {t.cached > 0 && <span className="cx-dim"> ({tokenText(t.cached)} cached)</span>}
+            {cacheParts(t.input, t.cached, t.written ?? 0) && <span className="cx-dim"> ({cacheParts(t.input, t.cached, t.written ?? 0)})</span>}
           </span>
           <span title="Tokens the model wrote in this conversation">
             ↓ <b>{tokenText(t.output)}</b>

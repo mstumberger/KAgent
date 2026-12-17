@@ -178,7 +178,78 @@ answers as before.
   agent_wait, or stop it with agent_stop, before you read or change that file again." It informs; it never refuses.
   (`PluginProcessor.cpp` of the session above was written five times by three writers, and the earlier versions were lost.)
 
-## 6. Tests
+## 6. Prompt caching and the stable prefix (v0.0.3, 2026-12-12)
+
+Why: one conversation cost about 64 USD in a day: 26 requests to `claude-fable-5-2` each resent 236 to 272 thousand tokens at the
+full input price, because no request carried a cache marker, and the start of each request changed anyway (a clock line per minute,
+a tools line and a tool set that changed with the hint). Facts: `plans/facts-anthropic-caching.md` (from the API's documentation,
+not recorded). The cache is a prefix match over `tools`, then `system`, then `messages`: one changed byte early in a request makes
+everything after it a miss.
+
+### 6.1 The provider's `caching`
+
+A provider has `caching` (`config.md` section 4): `anthropic` (KAgent sends `cache_control` markers), `auto` (KAgent sends nothing;
+the provider caches by itself, as DeepSeek and the OpenAI style providers do) or `off` (nothing is sent either; the owner says the
+provider must not be relied on for it). Absent: `anthropic` for a provider made from the `anthropic` template or whose base URL's
+host is `api.anthropic.com`, `auto` for every other one, also those that speak the anthropic-messages shape (DeepSeek, gateways):
+a gateway is never sent a field it did not ask for. Markers are sent only for a model whose API type is anthropic-messages.
+
+### 6.2 The body with `caching: anthropic`
+
+- `system` is an ARRAY of text blocks: block 1 the static prompt (the same for every request of every conversation while the
+  settings, the model and the enabled tools stay), block 2 the session's part (`AgentConfig.session_prompt`: the date, the skills
+  index, the memory block; then the folder's block and its `AGENTS.md`, a subagent's job block, a skill named with `/name`, the plan
+  blocks). An empty block is left out. The marker `cache_control: {"type": "ephemeral"}` stands on the last system block (it
+  caches the tools and the system together).
+- One marker on the last content block of the last message (it moves with the conversation; the previous request's marker is the
+  entry this one reads).
+- The previous request's last message is known to the loop (`ModelRequest.layout.previous_end`, the index of that message in this
+  request, when the history before it is the same: not after a compaction or a trim). When the messages appended since it are more
+  than 15 positions (a run of consecutive `tool_use` blocks is one position, a run of `tool_result` blocks is one, every other
+  block is one), one more marker stands about every 15 positions after it, at most 2. An intermediate marker stands only on a
+  block of a user message (text or `tool_result`), never on an assistant message (its thinking blocks are left as they were).
+- A marker never stands on a `thinking` or `redacted_thinking` block. Never more than 4 markers in a request.
+- With `auto` and `off`, `system` stays one string and no `cache_control` is sent anywhere.
+
+Thinking blocks: the API binds a replayed thinking block to the `system`, the set of tools and every message before it; adding,
+moving or removing markers keeps them valid (the API reference, "preserved thinking"). The edits KAgent already makes to old
+messages (section 4.3, the images of `vision.md`, compaction) are not changed here.
+
+### 6.3 What keeps the prefix the same
+
+- **No clock in the system prompt.** The date (day resolution, with the zone and its UTC offset) is in block 2: "Today: Saturday
+  2026-12-12 (Europe/Ljubljana, UTC+01:00)." The time of day is a daemon note (`agent-loop.md` C.2, kind `clock`): "Local time
+  now: 14:32 (UTC+01:00)." at the first request of each turn and again when 15 minutes passed since the last one of the session. It
+  is stored like every note, so the history stays append-only (a reminder that is sent once and then left out of the next request
+  would change the history and invalidate later thinking blocks).
+- **No tools line.** The system prompt no longer lists the declared tools (they are in `tools`). In `core` it keeps the sentence
+  that names the topics of the other tools and how to find them (`agent-loop.md` D.5).
+- **The declared set only grows** within a conversation until the next compaction, ordered by name (`agent-loop.md` D.1). A
+  window under 32,000 tokens (or unknown) keeps the behaviour of before: a small model cannot afford tools that stay.
+- **Stable JSON.** Tool definitions serialize with their keys in a fixed (sorted) order: `serde_json` without `preserve_order`
+  (a test serializes the same tools built in two insertion orders and compares the bytes).
+- Known to still change block 2 between turns: the memory block's related memories are recalled from each owner message
+  (`memory.md` section 2). Within a turn (the tool loop, where most requests are) the prefix is stable.
+
+### 6.4 Usage
+
+`Usage.cacheWriteTokens` is `cache_creation_input_tokens` (anthropic-messages); `cacheReadTokens` stays `cache_read_input_tokens`;
+`inputTokens` stays the whole prompt (section 4.1). The view's `last` and `total` gain `written`; the card's tokens row says the
+prompt's three parts: "↑ 84.9K (80.0K read from cache, 4.1K written to cache, 800 uncached)", each part shown only when not 0
+(the uncached part only when one of the other two is). `usage.sqlite` stores both (`config.md` section 15, `usage.md` section 2).
+
+### 6.5 Tests
+
+Adapter: the body with `anthropic` (system array, the marker places, an intermediate marker after more than 15 positions, never more
+than 4 over several shapes, never on a thinking block), no `cache_control` anywhere with `auto` and `off`, the default of `caching`
+per provider, usage with cache write tokens (fixtures from documentation, not recorded). The guard (`kagent-providers/tests/
+cache_prefix.rs`): a scripted model runs three owner turns (the first hints a group, the second does not and makes a tool call whose
+result is appended, the third), each request is rendered as the anthropic body, the markers are stripped, and each request's tools,
+system and messages up to the previous request's last message must be a byte prefix of the next request's; the same conversation on a
+window under 32,000 must break it (the old behaviour, so the test can see a break). Core: the declared set grows, is ordered by name and
+is reset by a compaction; the clock note. kagentd: the prompt has no clock and no tools line, block 2 has the date.
+
+## 7. Tests
 
 Rust: `Usage` from each adapter's fixtures (anthropic with `cache_read_input_tokens` in `message_start` and in `message_delta`, OpenAI
 with `cached_tokens` and `reasoning_tokens`, DeepSeek's `prompt_cache_hit_tokens`, Responses, Gemini); `message_chars` counts

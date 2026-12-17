@@ -2,6 +2,7 @@
 //! against SSE fixtures) and a small streaming entry used by `client.rs`.
 
 pub mod anthropic;
+pub mod anthropic_cache;
 pub mod gemini;
 pub mod ollama;
 pub mod openai_chat;

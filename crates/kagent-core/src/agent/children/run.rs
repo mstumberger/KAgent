@@ -107,7 +107,7 @@ impl Agent {
             config.options.max_output_tokens = Some(config.options.max_output_tokens.map_or(cap, |n| n.min(cap)));
         }
         config.max_iterations = job.max_iterations.max(1);
-        config.system_prompt.push_str(&job.block);
+        config.session_prompt.push_str(&job.block);
     }
 
     /// Start a subagent of `req.parent` for one job: a child session (origin `subagent`,

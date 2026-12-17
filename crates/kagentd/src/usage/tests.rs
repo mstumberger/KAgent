@@ -238,3 +238,36 @@ fn a_named_credential_is_counted_and_limited_apart_and_listed_after_its_provider
     assert_eq!((used(0), used(1)), (Some(1), Some(2)));
     assert_eq!(v["providers"].as_array().unwrap().len(), 4, "the idle credential has a row once it has a limit");
 }
+
+/// context.md section 6.4: the cache parts of a prompt are stored with it; a file of before gets the columns and keeps its rows.
+#[test]
+fn the_cache_parts_of_a_prompt_are_stored_and_a_file_of_before_gets_the_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE usage(win TEXT NOT NULL, start TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, source TEXT NOT NULL,
+               requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cost_micro INTEGER NOT NULL DEFAULT 0,
+               costed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(win, start, provider, model, source)) WITHOUT ROWID;
+             INSERT INTO usage VALUES('day','2026-12-12','anthropic','claude-x','chat',2,500,20,0,0);",
+        )
+        .unwrap();
+    }
+    let c = Counters::open(&path).unwrap();
+    let old = c.days("2026-12-12", "2026-12-12");
+    assert_eq!((old[0].input_tokens, old[0].cache), (500, super::store::Cache::default()), "an old row keeps its tokens and has no cache parts");
+    c.record_cached(at(2026, 12, 12, 9, 30), "anthropic", "claude-x", "chat", (84_920, 40), super::store::Cache { read: 84_000, write: 800 }, None).unwrap();
+    let row = &Counters::open(&path).unwrap().days("2026-12-12", "2026-12-12")[0];
+    assert_eq!((row.requests, row.input_tokens, row.cache.read, row.cache.write), (3, 85_420, 84_000, 800), "opened again: added once, the columns stay");
+}
+
+#[test]
+fn a_counted_answer_stores_what_it_read_from_and_wrote_to_the_cache() {
+    let (_d, hub, _rx) = hub();
+    let t = at(2026, 12, 12, 9, 30);
+    let said = Usage { input_tokens: 10_000, cache_read_tokens: 9_000, cache_write_tokens: 700, output_tokens: 5, ..Default::default() };
+    hub.count_at(t, "gemini", "m", CallSource::Chat, &said);
+    let row = &hub.counters.days("2026-12-12", "2026-12-12")[0];
+    assert_eq!((row.input_tokens, row.cache.read, row.cache.write), (10_000, 9_000, 700));
+}

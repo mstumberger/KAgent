@@ -390,6 +390,7 @@ impl ProviderStore {
             models,
             models_fetched_at: None,
             last_error: String::new(),
+            caching: None,
         };
         file.order.push(id.clone());
         file.providers.insert(id, entry.clone());

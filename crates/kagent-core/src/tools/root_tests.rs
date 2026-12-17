@@ -222,6 +222,7 @@ pub(crate) fn agent_with(dir: &Path, mode: PermissionMode, tools: Vec<Arc<dyn To
     let cfg = AgentConfig {
         model_ref: String::new(),
         system_prompt: String::new(),
+        session_prompt: String::new(),
         max_iterations: 4,
         options: Default::default(),
         privilege: PrivilegeMethod::None,

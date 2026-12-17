@@ -11,6 +11,9 @@ pub struct TokenTotals {
     /// Prompt tokens, their cached part included.
     pub input: u64,
     pub cached: u64,
+    /// The part of `input` written to the provider's prompt cache (context.md section 6.4); a meta of before has none.
+    #[serde(default)]
+    pub written: u64,
     pub output: u64,
     pub reasoning: u64,
     /// The sum of the costs the answers reported (USD); `None` while none did (usage.md section 9: never an estimate).
@@ -24,6 +27,7 @@ impl TokenTotals {
         self.requests += 1;
         self.input += usage.input_tokens;
         self.cached += usage.cache_read_tokens;
+        self.written += usage.cache_write_tokens;
         self.output += usage.output_tokens;
         self.reasoning += usage.reasoning_tokens;
         if let Some(cost) = usage.cost.filter(|c| c.is_finite() && *c >= 0.0) {

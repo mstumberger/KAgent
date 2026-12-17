@@ -16,7 +16,8 @@ fn bodies(config: &ModelConfig, schema: Option<Value>) -> [Value; 5] {
             $m::build_body(&$m::BodyParams { model_id: "m", system: "s", messages: &msgs, tools: &[], options: &options, config })
         };
     }
-    [body!(ollama), body!(openai_chat), body!(openai_responses), body!(anthropic), body!(gemini)]
+    let anthropic = anthropic::build_body(&anthropic::BodyParams { model_id: "m", system: "s", messages: &msgs, tools: &[], options: &options, config, caching: crate::config::Caching::Auto, layout: Default::default() });
+    [body!(ollama), body!(openai_chat), body!(openai_responses), anthropic, body!(gemini)]
 }
 
 #[test]
