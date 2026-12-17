@@ -1,0 +1,116 @@
+//! Health check and cleanup (docs/specs/health.md): find (read-only collectors and pure parsers),
+//! explain (findings grouped by cause), act (fixes that need no root, after approval, each with a
+//! backup and a journal entry). Nothing here runs root.
+
+pub mod collect;
+pub mod fix;
+pub mod fix_exec;
+pub mod group;
+pub mod group_disk;
+pub mod guard;
+pub mod model;
+pub mod parse;
+pub mod procfs;
+pub mod render;
+pub mod rootcmds;
+pub mod session;
+pub mod trash;
+pub mod walk;
+
+#[cfg(test)]
+mod samples;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_group;
+#[cfg(test)]
+mod tests_fix;
+#[cfg(test)]
+mod tests_never;
+
+use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub use model::*;
+
+use crate::tool::ToolContext;
+
+/// This machine, as the fixes and the grouping see it.
+pub fn real_env(ctx: &ToolContext) -> Env {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let uid = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
+    Env {
+        trash: home.join(".local/share/Trash"),
+        home,
+        uid,
+        now: chrono::Utc::now().timestamp(),
+        pm: crate::platform::package_manager(),
+        desktop: crate::platform::desktop(),
+        proc_root: "/proc".into(),
+        ram_roots: ram_roots(uid),
+        crash_dir: "/var/crash".into(),
+        own_journal_dir: ctx.services.as_ref().map(|s| s.journal.dir().to_path_buf()),
+    }
+}
+
+/// `/tmp`, `/dev/shm` and the runtime folder, those of them that are really RAM (a `/tmp` on disk is not
+/// scanned: a leftover there is a disk folder, and the trash is the only way out of it).
+pub fn ram_roots(uid: u32) -> Vec<PathBuf> {
+    let mounts = parse::parse_ram_mounts(&std::fs::read_to_string("/proc/self/mounts").unwrap_or_default());
+    ["/tmp".to_string(), "/dev/shm".to_string(), format!("/run/user/{uid}")].into_iter().map(PathBuf::from).filter(|p| mounts.contains(p)).collect()
+}
+
+/// The areas a cause's id belongs to: a fix re-checks only these.
+pub fn areas_for(id: &str) -> Vec<collect::Area> {
+    use collect::Area::*;
+    match id.split(':').next().unwrap_or("") {
+        "crash" => vec![Crashes],
+        "units" => vec![Units],
+        "disk" => vec![Disk, Crashes],
+        "ram" | "mem" => vec![Memory],
+        "kagent" => vec![Memory, Own],
+        _ => collect::ALL_AREAS.to_vec(),
+    }
+}
+
+pub async fn scan_with(r: &dyn collect::Runner, env: &Env, areas: &[collect::Area]) -> (Report, Facts) {
+    let started = std::time::Instant::now();
+    let facts = collect::collect(r, env, areas).await;
+    let report = Report {
+        scanned_at: chrono::Utc::now().to_rfc3339(),
+        took_ms: started.elapsed().as_millis() as u64,
+        causes: group::group_causes(&facts, env),
+        unavailable: group::unavailable(&facts),
+    };
+    (report, facts)
+}
+
+static LAST: Mutex<Option<Report>> = Mutex::new(None);
+
+/// The last full scan of this daemon run (in memory).
+pub fn last_report() -> Option<Report> {
+    LAST.lock().unwrap().clone()
+}
+
+/// After a fix: the causes of the re-checked areas replace those of the last scan (the rest is kept).
+pub fn merge_recheck(id: &str, fresh: &Report) {
+    let family = id.split(':').next().unwrap_or("");
+    let mut last = LAST.lock().unwrap();
+    let Some(r) = last.as_mut() else { return };
+    r.causes.retain(|c| c.id.split(':').next() != Some(family));
+    r.causes.extend(fresh.causes.iter().filter(|c| c.id.split(':').next() == Some(family)).cloned());
+    r.causes.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(b.count.cmp(&a.count)).then(a.id.cmp(&b.id)));
+}
+
+pub fn remember(r: &Report) {
+    *LAST.lock().unwrap() = Some(r.clone());
+}
+
+/// A full scan on this machine; remembered as the last one.
+pub async fn scan(ctx: &ToolContext) -> Report {
+    let env = real_env(ctx);
+    let (report, _) = scan_with(&collect::ExecRunner::new(ctx), &env, collect::ALL_AREAS).await;
+    remember(&report);
+    report
+}

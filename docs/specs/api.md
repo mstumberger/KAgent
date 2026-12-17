@@ -623,3 +623,16 @@ No answer carries a key, not even masked. Changes to earlier answers (additions 
 - `PUT /api/sessions/:id/recording {on}`: the meta; `GET /api/sessions/:id/recording[?confirm=owner-text]`: the redacted recording
   (`kagent-recording`, version 1); without `confirm` the owner's own words read `[owner text withheld]`; 404 while nothing was recorded.
 - `kagentd replay <file>` prints what the loop does with a recording.
+## 15. Health check (v0.0.3)
+
+Spec: `health.md`. The Health check tab of System.
+
+| Method and path | What |
+|---|---|
+| `GET /api/health` | `{report, scanning}`: the last report of this daemon run (`null` before the first scan) and whether a scan is running |
+| `POST /api/health/scan` | scans (one at a time; a second request waits and gets the report of the first) and returns `{report}` |
+
+`report`: `{scannedAt, tookMs, causes: [{id, title, area, count, bytes, confidence, summary, evidence: [{command, count, note}], items, actions}], unavailable: [{area, command, reason}]}`;
+an action is `{kind: "no_root", what, reversible}`, `{kind: "owner_command", commands: [{text, root, why}]}` or `{kind: "not_fixable", reason}`.
+A fix is not a route: the window calls the tool through `POST /api/ui/tools/health/call` with `{input: {action: "fix", id}}`, so it asks like any call.
+
