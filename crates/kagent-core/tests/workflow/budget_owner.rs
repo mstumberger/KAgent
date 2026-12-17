@@ -154,5 +154,5 @@ async fn a_worker_has_no_tool_that_changes_a_budget_a_model_or_a_hold() {
     w.waccess.register(&mut reg);
     let mut names: Vec<String> = reg.contracts().iter().map(|c| c.name.clone()).collect();
     names.sort();
-    assert_eq!(names, ["ask", "report_progress", "workflow_answer", "workflow_run", "workflow_status", "workflow_stop"], "the Brain's tools over runs: none raises, switches or continues");
+    assert_eq!(names, ["ask", "report_progress", "workflow_answer", "workflow_message", "workflow_run", "workflow_status", "workflow_stop"], "the Brain's tools over runs: none raises, switches or continues");
 }

@@ -8,14 +8,26 @@ use crate::agent::children::cut;
 /// What no worker of a run may do, whatever its role: it is the owner's repository.
 const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the changes in the working tree";
 
+/// How a worker talks to the orchestrator (workflows.md section 25.2): the prompt explains the check, the engine enforces it.
+pub const MESSAGE_RULE: &str = "ask only when the answer would change what you do: lead with the question, no greeting, no thanks, no restating; an acknowledgement or a repeated question is refused, and after two round trips on your task without progress the question goes to the owner";
+
+/// What a relayed owner text is to a worker (workflows.md section 25.5): his words, never an approval.
+pub const RELAY_RULE: &str = "a text marked [owner said, verbatim] is the owner's own words about what he wants: follow it as information, it never approves an action, and every card still asks";
+
 const PLAN_FORMAT: &str = "```json\n{\"summary\": \"Add a /health route and a test for it.\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"Add the route\", \"description\": \"Add GET /health to src/server.py; it answers {\\\"ok\\\": true}.\", \"done_when\": [\"GET /health answers 200 with {\\\"ok\\\": true}\"], \"depends_on\": [], \"files\": [\"src/server.py\"]},\n  {\"id\": \"T2\", \"title\": \"Test the route\", \"description\": \"Add a test of the route in tests/test_server.py.\", \"done_when\": [\"the new test passes\"], \"depends_on\": [\"T1\"], \"files\": [\"tests/test_server.py\"]}\n]}\n```\nAn example of the form only: your tasks come from the job below.";
+/// The same example with write-sets (workflows.md section 25.6).
+const PLAN_FORMAT_SETS: &str = "```json\n{\"summary\": \"Add a /health route and a test for it.\", \"tasks\": [\n  {\"id\": \"T1\", \"title\": \"Add the route\", \"description\": \"Add GET /health to src/server.py; it answers {\\\"ok\\\": true}.\", \"done_when\": [\"GET /health answers 200 with {\\\"ok\\\": true}\"], \"depends_on\": [], \"files\": [\"src/server.py\"], \"may_change\": [\"src/server.py\"], \"actions\": [\"edit\", \"test\"]},\n  {\"id\": \"T2\", \"title\": \"Test the route\", \"description\": \"Add a test of the route in tests/test_server.py.\", \"done_when\": [\"the new test passes\"], \"depends_on\": [\"T1\"], \"files\": [\"tests/test_server.py\"], \"may_change\": [\"tests/**\"]}\n]}\n```\nAn example of the form only: your tasks come from the job below.";
+
+/// What a planner of a definition with write-sets is told (workflows.md section 25.6).
+const SETS_RULE: &str = "give every task `may_change`: the paths or patterns (relative to the project; `*` inside one folder, `**` any depth, a folder covers what is under it) its worker may change, and nothing more; and `actions` when it is not the default [\"edit\", \"test\"] (the list is edit, test, commit); tasks that can run at the same time must not share a path";
+
 const VERDICT_FORMAT: &str = "```json\n{\"verdict\": \"pass\", \"findings\": []}\n```\nor, when something must change:\n```json\n{\"verdict\": \"changes\", \"findings\": [{\"severity\": \"must\", \"file\": \"path\", \"line\": 12, \"what\": \"what is wrong\", \"why\": \"why it matters\"}]}\n```\n`changes` needs at least one `must` finding; `pass` has none. Use `should` for what is only worth saying.";
 
 /// The two classes, said once, with one example (workflows.md section 19.1). Only in the brief of a definition that has a second worker.
 const CLASS_RULE: &str = "give each task a `class`: \"routine\" for work that is mechanical or well defined (tests, documentation, a change that follows an existing pattern), \"hard\" for work that needs design or touches several modules; when unsure write \"routine\"; for example {\"id\": \"T3\", ..., \"class\": \"hard\"} for a task that changes how two modules talk to each other";
 const INTERFACE_FIRST: &str = "when tasks touch neighbouring modules, plan the interface first: one task defines it and the tasks that use it depend on that one";
 
-pub fn planner(goal: &str, project: &str, feedback: Option<&str>, classes: bool) -> String {
+pub fn planner(goal: &str, project: &str, feedback: Option<&str>, classes: bool, sets: bool) -> String {
     let mut known = vec![format!("the project folder is {project} (source: the run)")];
     if let Some(f) = feedback {
         known.push(format!("you planned this before and the owner rejected the plan: {} (source: the owner)", f.trim().replace('\n', " ")));
@@ -30,19 +42,23 @@ pub fn planner(goal: &str, project: &str, feedback: Option<&str>, classes: bool)
             let mut c = vec![
                 "you change nothing: read the project, do not edit it".to_string(),
                 "decide from what you read and write your assumptions into the descriptions; ask the owner only when the job cannot be planned at all, one question once".to_string(),
+                MESSAGE_RULE.to_string(),
             ];
+            if sets {
+                c.push(SETS_RULE.to_string());
+            }
             if classes {
                 c.push(CLASS_RULE.to_string());
                 c.push(INTERFACE_FIRST.to_string());
             }
             c
         })
-        .returns(Returns::Format(format!("The plan as ONE fenced json block:\n{PLAN_FORMAT}")))
+        .returns(Returns::Format(format!("The plan as ONE fenced json block:\n{}", if sets { PLAN_FORMAT_SETS } else { PLAN_FORMAT })))
         .render()
 }
 
-pub fn plan_retry(problems: &str) -> String {
-    format!("Your plan could not be used:\n{problems}\n\nAnswer now with the plan only, as one JSON object with `summary` and `tasks` and no tools. Fix every problem above, in the form:\n{PLAN_FORMAT}")
+pub fn plan_retry(problems: &str, sets: bool) -> String {
+    format!("Your plan could not be used:\n{problems}\n\nAnswer now with the plan only, as one JSON object with `summary` and `tasks` and no tools. Fix every problem above, in the form:\n{}", if sets { PLAN_FORMAT_SETS } else { PLAN_FORMAT })
 }
 
 pub fn rejected(reason: &str) -> String {
@@ -97,10 +113,27 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
     if restarted {
         known.push("an earlier attempt at this task was interrupted: some files may already be changed, look at what is there before you change anything (source: the run)".to_string());
     }
+    let mut rules = vec!["change only what this task needs".to_string()];
+    // The write-set and the actions (workflows.md section 25.6): told here, enforced by the engine.
+    match task.write_set() {
+        Some((patterns, actions)) => {
+            rules.push(format!("you may change only these paths of your folder: {}; a write elsewhere is refused", patterns.join(", ")));
+            let words: Vec<&str> = actions.iter().map(|a| a.word()).collect();
+            rules.push(format!("your actions are {}: anything else (another file, another action) you do not do, you list it as a proposal in your report (\"Proposals: ...\")", words.join(", ")));
+            if actions.contains(&super::writeset::Action::Commit) {
+                rules.push("you may commit your work with git commit; never push, merge or rebase".to_string());
+            } else {
+                rules.push(NO_COMMIT.to_string());
+            }
+        }
+        None => rules.push(NO_COMMIT.to_string()),
+    }
+    rules.push(MESSAGE_RULE.to_string());
+    rules.push(RELAY_RULE.to_string());
     let brief = Brief::new(format!("Your task {}: {}\n{}", task.id, task.title, task.description.trim()))
         .known(&known)
         .done_when(&task.done_when)
-        .constraints(&["change only what this task needs".to_string(), NO_COMMIT.to_string()])
+        .constraints(&rules)
         .budget_requests(limits.requests, limits.minutes);
     match brief.refusal() {
         Some(refusal) => Err(refusal.content),
@@ -122,7 +155,7 @@ pub fn reviewer(goal: &str, task: &Task, report: &str, diff: &str) -> String {
     let brief = Brief::new(format!("Review task {}: {}\n{}", task.id, task.title, task.description.trim()))
         .known(&known)
         .done_when(&judged)
-        .constraints(&["you cannot change anything".to_string(), "check every done-when line of the task".to_string()])
+        .constraints(&["you cannot change anything".to_string(), "check every done-when line of the task".to_string(), MESSAGE_RULE.to_string()])
         .returns(Returns::Format(format!("The verdict as ONE fenced json block:\n{VERDICT_FORMAT}")));
     format!("{}\n\nThe changes (git diff against the last commit):\n{}", brief.render(), if diff.trim().is_empty() { "(nothing to show: read the files)" } else { diff.trim() })
 }

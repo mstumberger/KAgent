@@ -1,5 +1,5 @@
 //! The tools over workflow runs (tools.md section 31, workflows.md section 5): for the Brain `workflow_run`,
-//! `workflow_status`, `workflow_stop` and `workflow_answer`; for a worker of a run `report_progress` and `ask`. The worker tools
+//! `workflow_status`, `workflow_stop`, `workflow_answer` and `workflow_message` (its own file); for a worker of a run `report_progress` and `ask`. The worker tools
 //! are offered only to a worker and refused at execution to every other session (`agent::children`); the tools here refuse
 //! again, so a registry without that filter is still safe.
 
@@ -40,16 +40,17 @@ impl WorkflowAccess {
         registry.register(Arc::new(WorkflowStatus::new(self.clone())));
         registry.register(Arc::new(WorkflowStop::new(self.clone())));
         registry.register(Arc::new(WorkflowAnswer::new(self.clone())));
+        registry.register(Arc::new(super::workflow_message::WorkflowMessage::new(self.clone())));
         registry.register(Arc::new(ReportProgress::new(self.clone())));
         registry.register(Arc::new(Ask::new(self.clone())));
     }
 
-    fn engine(&self) -> Result<Arc<Engine>, ToolOutput> {
+    pub(super) fn engine(&self) -> Result<Arc<Engine>, ToolOutput> {
         self.engine.get().and_then(Weak::upgrade).ok_or_else(|| ToolOutput::error("workflows are not available: the engine is not attached"))
     }
 }
 
-fn refused(e: EngineError, what: &str) -> ToolOutput {
+pub(super) fn refused(e: EngineError, what: &str) -> ToolOutput {
     match e {
         EngineError::NotFound(m) => ToolOutput::not_done(&m, "call workflow_status to see the runs"),
         EngineError::Invalid(m) | EngineError::Conflict(m) => ToolOutput::not_done(&format!("{what}: {m}"), "fix that and call again"),
@@ -57,7 +58,7 @@ fn refused(e: EngineError, what: &str) -> ToolOutput {
     }
 }
 
-fn args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ToolOutput> {
+pub(super) fn args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ToolOutput> {
     let input = if input.is_null() { json!({}) } else { input };
     serde_json::from_value::<T>(input).map_err(|e| ToolOutput::error(format!("the input is not valid: {e}")))
 }
@@ -288,12 +289,13 @@ impl WorkflowAnswer {
     pub fn new(access: WorkflowAccess) -> Self {
         let contract = unasking(
             "workflow_answer",
-            "Answer a question a worker of a workflow run asked (it arrived as a message that starts with [question from ...]), with `text`; or pass it to the owner with `ask_owner: true` when you do not know or it is the owner's decision. Your answer is not the owner's approval of anything.",
+            "Answer a question a worker of a workflow run asked (it arrived as a message that starts with [question from ...]), with `text`; or pass it to the owner with `ask_owner: true` when you do not know or it is the owner's decision. When the owner answered it here, give `owner_ref` (his words copied exactly) so the worker gets them verbatim. Your answer is not the owner's approval of anything.",
             json!({"type":"object","required":["run","question"],"properties":{
                 "run":{"type":"string"},
                 "question":{"type":"string","description":"the question id, like q_1a2b3c"},
                 "text":{"type":"string","description":"the answer"},
-                "ask_owner":{"type":"boolean","description":"true: show the question to the owner as a card"}
+                "ask_owner":{"type":"boolean","description":"true: show the question to the owner as a card"},
+                "owner_ref":{"type":"string","description":"when the owner answered it in this conversation: 12 or more characters copied exactly from his message; the worker gets his whole message verbatim, marked as his"}
             }}),
         );
         Self { contract, access }
@@ -309,6 +311,8 @@ struct AnswerArgs {
     text: Option<String>,
     #[serde(default)]
     ask_owner: bool,
+    #[serde(default)]
+    owner_ref: Option<String>,
 }
 
 #[async_trait]
@@ -336,10 +340,24 @@ impl Tool for WorkflowAnswer {
                 Err(e) => refused(e, "the question was not passed on"),
             });
         }
-        let Some(text) = a.text.as_deref().filter(|t| !t.trim().is_empty()) else {
-            return Ok(ToolOutput::not_done("an answer needs text", "pass text, or ask_owner: true"));
+        // The owner's words, looked up in this conversation only and relayed whole (workflows.md section 25.5).
+        let owner = match a.owner_ref.as_deref().filter(|r| !r.trim().is_empty()) {
+            Some(excerpt) => {
+                let Some(found) = engine.get(run) else { return Ok(refused(EngineError::NotFound(format!("no run '{run}'")), "the question was not answered")) };
+                let task = found.questions.iter().find(|q| q.id == question).map(|q| q.task.clone()).unwrap_or_default();
+                match engine.owner_text(&ctx.session_id, &found, &task, excerpt).await {
+                    Ok(text) => Some(text),
+                    Err(EngineError::Conflict(why)) => return Ok(ToolOutput::not_done(&why, "nothing was sent")),
+                    Err(e) => return Ok(refused(e, "the question was not answered")),
+                }
+            }
+            None => None,
         };
-        Ok(match engine.answer_question(run, question, text, Answerer::Brain) {
+        let text = a.text.as_deref().unwrap_or_default();
+        if text.trim().is_empty() && owner.is_none() {
+            return Ok(ToolOutput::not_done("an answer needs text", "pass text, or ask_owner: true"));
+        }
+        Ok(match engine.answer_with(run, question, text, Answerer::Brain, owner) {
             Ok(()) => ToolOutput::ok(format!("Answered {question}; the worker gets it.")),
             Err(e) => refused(e, "the question was not answered"),
         })

@@ -807,12 +807,13 @@ Registered by the daemon like `usage` (a cell the tracker fills) and listed in `
 | `workflow_run` | MUT, risk medium, `always_ask` (the summary names the workflow, the project and the workers) | `{workflow, goal, project?, ticket?}` | starts a run (`workflows.md`), the calling session answers its workers' questions; "Started run run_1a2b3c4d \"title\" (plan-only): planning." |
 | `workflow_status` | RO | `{run?}` | one run with its tasks and open questions, or the runs of the calling session's project |
 | `workflow_stop` | MUT, risk low, `always_ask` | `{run}` | stops a run |
-| `workflow_answer` | MUT, no approval (it answers a worker, it approves nothing) | `{run, question, text?, ask_owner?}` | the answer reaches the worker; a text that starts like the owner's or a coworker's message is refused; `ask_owner` turns the question into a card |
+| `workflow_answer` | MUT, no approval (it answers a worker, it approves nothing) | `{run, question, text?, ask_owner?, owner_ref?}` | the answer reaches the worker; a text that starts like the owner's or a coworker's message is refused; `ask_owner` turns the question into a card; `owner_ref` relays the owner's message verbatim (`workflows.md` 25.5) |
+| `workflow_message` | MUT, no approval (it informs a worker, it approves nothing) | `{run, task, text, owner_ref?}` | a message of the orchestrator to the worker of a task (`workflows.md` 25.4): an acknowledgement, a repeat or a third round trip without a change is refused; `owner_ref` (an exact excerpt of one owner message of this conversation) puts the whole message before the text as `[owner said, verbatim] ...` |
 | `report_progress` | no approval | `{steps: [{title, status}]}` | a worker's own steps, shown under its task |
 | `ask` | no approval | `{question, options?, blocking?}` | a worker's question (`blocking` default true: the answer is the result, up to 30 minutes) |
 
 `report_progress` and `ask` are offered only to a worker of a run and refused at execution to every other session ("... is for a worker
-of a workflow run"); a read-only worker (planner, reviewer) may call them. A subagent has none of the four `workflow_*` tools (the depth
+of a workflow run"); a read-only worker (planner, reviewer) may call them. A subagent has none of the five `workflow_*` tools (the depth
 rule). Registered by the daemon through `WorkflowAccess` (a handle the engine fills) and listed in `group_of` with `settings`.
 
 ## 32. MCP tools (group `mcp__<server>`, one per server; v0.0.3)

@@ -27,7 +27,7 @@ fn classed(tasks: &[(&str, Value)]) -> Step {
     let items: Vec<Value> = tasks
         .iter()
         .map(|(id, class)| {
-            let mut t = json!({"id": id, "title": format!("Title {id}"), "description": format!("do {id}"), "done_when": [format!("{id} works")], "depends_on": [], "files": []});
+            let mut t = json!({"id": id, "title": format!("Title {id}"), "description": format!("do {id}"), "done_when": [format!("{id} works")], "depends_on": [], "files": [], "may_change": ["**"]});
             if !class.is_null() {
                 t["class"] = class.clone();
             }

@@ -37,7 +37,7 @@ mod mcp_tests {
 
     #[test]
     fn a_subagent_has_the_tools_of_an_mcp_server_only_when_its_groups_name_the_server() {
-        let free = Restriction { groups: None, read_only: false, child: true, worker: false, planner: false, answer_schema: None };
+        let free = Restriction { groups: None, read_only: false, child: true, worker: false, planner: false, answer_schema: None, write_guard: None };
         assert!(free.allows("system_info") && !free.allows("mcp__files__read"), "no group list: every enabled built-in group, no server");
         let named = Restriction { groups: Some(vec!["mcp__files".into()]), ..free };
         assert!(named.allows("mcp__files__read") && !named.allows("mcp__other__read") && !named.allows("system_info"));
@@ -45,7 +45,7 @@ mod mcp_tests {
 
     #[test]
     fn the_code_graph_is_in_a_profile_without_groups_and_in_one_that_names_it() {
-        let free = Restriction { groups: None, read_only: true, child: true, worker: false, planner: false, answer_schema: None };
+        let free = Restriction { groups: None, read_only: true, child: true, worker: false, planner: false, answer_schema: None, write_guard: None };
         assert!(free.allows("mcp__code-graph__query_graph"), "explore and general have it (the session's project decides the rest)");
         assert!(!free.allows("mcp__code-graphs__query_graph") && !free.allows("mcp__code-graph"), "only the group itself");
         let named = Restriction { groups: Some(vec!["files".into()]), ..free.clone() };

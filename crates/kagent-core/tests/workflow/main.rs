@@ -27,6 +27,9 @@ mod rule;
 mod scorecard;
 mod worktree;
 mod tools;
+mod talk;
+mod relay;
+mod writeset;
 mod usage;
 
 use std::sync::Arc;
@@ -352,7 +355,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
 #[tokio::test]
 async fn workers_of_a_run_never_exceed_the_parallel_limit_and_overlapping_files_wait() {
     let w = wf().await;
-    let yaml = include_str!("../../../../workflows/plan-implement-review.yaml").replace("name: plan-implement-review", "name: wide").replace("parallel: 1", "parallel: 2").replace("    gate: owner\n", "");
+    let yaml = include_str!("../../../../workflows/plan-implement-review.yaml").replace("name: plan-implement-review", "name: wide").replace("parallel: 1", "parallel: 2").replace("    gate: owner\n", "").replace("    write_set: required\n", "");
     w.defs.lock().unwrap().insert("wide".into(), yaml);
     let release = Arc::new(Notify::new());
     for t in ["T1", "T2", "T3", "T4"] {

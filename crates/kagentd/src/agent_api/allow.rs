@@ -21,7 +21,7 @@ pub const NEVER: &[&str] = &[
     "settings", "tickets", "time", "market", "local_models", "usage", "shell", "terminal", "input", "browser", "ui", "message", "sessions",
     "process_signal", "system_power", "power", "load_skill", "skill_save", "skill_delete", "session_search", "memory_save", "memory_search",
     "memory_get", "memory_forget", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "tasks",
-    "todo_write", "todo_read", "plan_enter", "plan_exit", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "report_progress",
+    "todo_write", "todo_read", "plan_enter", "plan_exit", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "report_progress",
     "ask", "coder_run", "trace", "screen", "screen_watch", "widget_show", "clipboard", "windows", "open", "open_in_editor", "notify", "projects",
     "focus_context",
 ];

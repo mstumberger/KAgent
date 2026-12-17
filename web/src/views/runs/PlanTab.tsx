@@ -218,6 +218,19 @@ function Retry({ run, task, onError, onChanged }: { run: Run; task: Task; onErro
   );
 }
 
+/** The write-set of a task and its actions, with how many writes were refused (workflows.md section 25.6). */
+function WriteSet({ task }: { task: Task }) {
+  if (!task.mayChange || task.mayChange.length === 0) return null;
+  const actions = task.actions && task.actions.length > 0 ? task.actions : ["edit", "test"];
+  const refused = task.writeRefusals?.length ?? 0;
+  return (
+    <div className="rn-none" data-write-set={task.id}>
+      May change: {task.mayChange.map((p, i) => <span key={p}>{i > 0 ? ", " : ""}<code>{p}</code></span>)}; actions: {actions.join(", ")}
+      {refused > 0 ? <span data-write-refused={task.id}>; {refused} {refused === 1 ? "write" : "writes"} refused</span> : null}
+    </div>
+  );
+}
+
 export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, onError }: Props) {
   // The class column shows when the definition has two workers, or a task is hard or has a class value that could not be read.
   const showClass = !!run.hasClasses || run.tasks.some((t) => t.class === "hard" || t.classNote);
@@ -240,7 +253,7 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
               const worker = workerOfTask(t);
               return (
                 <tr key={t.id} data-task={t.id}>
-                  <td><span className="rn-id">{t.id}</span> {t.title}</td>
+                  <td><span className="rn-id">{t.id}</span> {t.title}<WriteSet task={t} /></td>
                   <td><StatusDot dot={taskDot(t.state)} label="" /> {taskWord(t.state)}{t.error ? <div className="rn-none">{t.error}</div> : null}{noUsage(t.usage) ? null : <div className="rn-used" data-task-usage={t.id}>{usageLine(t.usage!)}</div>}{t.state === "parked" && t.park?.hold ? <HoldCard run={run} task={t} onError={onError} onChanged={onChanged} /> : t.state === "parked" ? <Parked run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<TaskBudget run={run} task={t} />{t.models && Object.keys(t.models).length > 0 ? <div className="rn-none" data-models={t.id}>Model picked by you: {Object.entries(t.models).map(([r, m]) => `${r} ${m}`).join(", ")}</div> : null}{t.state === "failed" ? <Retry run={run} task={t} onError={onError} onChanged={onChanged} /> : null}<Attempts task={t} /><CheckResults task={t} /></td>
                   <td>{t.round > 0 ? t.round : ""}</td>
                   {showClass && <td><ClassCell run={run} task={t} /></td>}

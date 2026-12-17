@@ -72,11 +72,12 @@ pub fn fail(why: &str) -> Step {
     Step::Fail(why.into())
 }
 
-/// A plan block. `tasks`: (id, depends_on, files).
+/// A plan block. `tasks`: (id, depends_on, files). Each task's write-set is its files, or the whole folder (`**`) without them: a
+/// definition without `write_set: required` ignores it (workflows.md section 25.6).
 pub fn plan(tasks: &[(&str, &[&str], &[&str])]) -> Step {
     let items: Vec<Value> = tasks
         .iter()
-        .map(|(id, deps, files)| json!({"id": id, "title": format!("Title {id}"), "description": format!("do {id}"), "done_when": [format!("{id} works")], "depends_on": deps, "files": files}))
+        .map(|(id, deps, files)| json!({"id": id, "title": format!("Title {id}"), "description": format!("do {id}"), "done_when": [format!("{id} works")], "depends_on": deps, "files": files, "may_change": if files.is_empty() { vec!["**"] } else { files.to_vec() }}))
         .collect();
     say(&format!("Here is the plan.\n```json\n{}\n```", json!({"summary": "the summary", "tasks": items})))
 }
@@ -221,6 +222,9 @@ pub async fn wf() -> Wf {
     let mut tools = ToolRegistry::new();
     tools.register(Arc::new(ProbeTool::ro("probe_a", &spans)));
     tools.register(Arc::new(ProbeTool::mut_("probe_c", &spans)));
+    // Stand-ins of the file tool and the shell, for the write-set's guard (workflows.md section 25.6): they record, they write nothing.
+    tools.register(Arc::new(ProbeTool::mut_("write_file", &spans)));
+    tools.register(Arc::new(ProbeTool::mut_("shell", &spans)));
     access.register(&mut tools);
     let waccess = WorkflowAccess::default();
     waccess.register(&mut tools);

@@ -12,6 +12,7 @@ steps:
     worker: {kind: subagent, profile: implementer}
     parallel: 1
     isolation: none
+    write_set: required
   - id: review
     role: reviewer
     for_each: task

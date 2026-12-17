@@ -5,7 +5,7 @@ Status: v0.0.3, stages W1 (the engine), W2 (tools, API, communication), W3 (the 
 per task and the stacked report, section 13), H1 (usage per run, task and worker, section 14), H2 (attempts and a new attempt for a failed
 task, section 15), H3 (checks the engine runs itself, approved once per project, section 16) H4 (a budget and a stall limit per run
 and task, section 17), H5 (a scorecard per role and model from finished runs, section 18) and H6 (a task's class picks one of two
-workers, section 19).
+workers, section 19), and OH-1 to OH-3 (message discipline, relayed owner text and a write-set per task, section 25).
 
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
@@ -61,7 +61,8 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
   `<providerId>::<modelId>`), `gate` (`owner`; planner only), `for_each` (`task`; implementer and reviewer only), `parallel`
   (1..8, implementer only, default 1), `on_changes` (reviewer only: `back_to` an earlier implementer step, `max_rounds` 1..5,
   `then: owner`), `do` (`summary`; orchestrator only). `output` and `isolation` are accepted for the plan's sake as `plan` and
-  `none` only on every step but the implementer; on the implementer `isolation: worktree` is accepted from W5 (section 13.6).
+  `none` only on every step but the implementer; on the implementer `isolation: worktree` is accepted from W5 (section 13.6), and
+  `write_set: required` and `commit: true` from OH-3 (section 25.6).
 - The shapes that make sense: at most one step per role; the order is planner, implementer, reviewer, orchestrator. A
   reviewer needs `on_changes` when an implementer exists; a reviewer without an implementer reviews the working tree once
   (`review-only`). An implementer without `for_each` is refused. A planner without an implementer is `plan-only`.
@@ -103,7 +104,8 @@ The planner's last message must hold one fenced `json` block:
 - 1..30 tasks. `id` 1..20 characters of `A-Za-z0-9._-`, unique. `title` 1..200. `description` at most 8000. `done_when` 1..8
   lines of 1..300. `depends_on` ids of other tasks, no cycle. `files` at most 30 paths. `ticket` (optional) at most 40
   characters: a key of an outside tracker, shown next to the task. `doneWhen` and `dependsOn` are accepted too. Fields that are
-  not listed are ignored (a model's plan is not a config file).
+  not listed are ignored (a model's plan is not a config file). With `write_set: required` in the definition each task also has
+  `may_change` and may have `actions` (section 25.6).
 - The last block of the message wins. A malformed plan (no block, invalid JSON, a rule above) is sent back **once** to the same
   planner session with every problem listed (the parser's own text, quoted); a second malformed plan fails the
   run: state `failed`, reason `the planner did not return a valid plan: <first problem>`.
@@ -236,6 +238,8 @@ One mailbox per worker, kept in the run (`messages`):
   refused. It reaches no approval.
 - Receipts: `queued`, `delivered`, `expired` (30 minutes without a running moment). They are in `run.json` and on the board.
 - The owner types to any worker from the board: that is steering (`steering.md`), not the mailbox.
+- The orchestrator writes to a worker unprompted with `workflow_message`; an acknowledgement or a repeat is refused, the talk on one task
+  is capped at 2 round trips without a change, and the owner's own words are relayed only verbatim and marked (section 25).
 
 ## 5. Tools (group `agent`; `tools.md` section 31)
 
@@ -244,12 +248,13 @@ One mailbox per worker, kept in the run (`messages`):
 | `workflow_run {workflow, goal, project?, ticket?}` | the Brain | mutating, `always_ask`: the summary names the workflow, the project and the workers; asked out loud from voice |
 | `workflow_status {run?}` | the Brain | no (read-only) |
 | `workflow_stop {run}` | the Brain | mutating, `always_ask` |
-| `workflow_answer {run, question, text?, ask_owner?}` | the Brain | no (it answers a worker, it approves nothing) |
+| `workflow_answer {run, question, text?, ask_owner?, owner_ref?}` | the Brain | no (it answers a worker, it approves nothing) |
+| `workflow_message {run, task, text, owner_ref?}` | the Brain | no (it informs a worker, section 25.4) |
 | `report_progress`, `ask` | a worker | no |
 
 The project is the calling session's folder; `project` is accepted only as one of the known projects (the projects list of
 `sidebar.md`). The API takes any folder that the attach check of `sidebar.md` section 3 accepts. A subagent (and so a
-worker) has none of the four `workflow_*` tools (the depth rule of `agents.md`). The system prompt has one working rule
+worker) has none of the five `workflow_*` tools (the depth rule of `agents.md`). The system prompt has one working rule
 (`WORKFLOW_RULE`) while `workflow_run` is offered.
 
 ## 6. API and events (`api.md` section 13)
@@ -1837,3 +1842,173 @@ approval cards nobody answered.
 - **Tests.** Pure text for a finished, a stopped and a failed run, a waiting run per cause, no parked-for-limit run, no reason, a title cut to one line,
   more than 5 runs, counts of cards by kind with a root card whose command is not in the text, nothing to say gives no block, Slovenian; and the report of the
   calendar with the block in its place (after the tasks, before the market block) and the time of the last report as the lower bound.
+
+## 25. Orchestration hardening: messages, relayed owner text, a write-set per task (OH-1 to OH-3, v0.0.3)
+
+Rules the engine enforces on the talk between the orchestrator and the workers, and on what a worker may change. The prompts explain
+them; they never replace the check. The orchestrator is the Brain of the conversation that started the run (4.2); a **pair** is the
+orchestrator and the worker of one task (workers never message each other). The owner's own words (an answer on the board, a comment
+on a diff, steering) are never limited by this section.
+
+### 25.1 What counts as a message of the pair
+
+The pair's log is, per task, the mailbox messages from the orchestrator (`messages`: answers by the Brain and `workflow_message`) and
+the worker's questions (`questions` of that task), in time order. A refused message is not stored: `messages` and `questions` do not grow.
+
+### 25.2 A message that says nothing new is refused (OH-1)
+
+Checked in `ask` (the worker) and `workflow_message` (the orchestrator), before anything is stored or sent:
+
+- **Acknowledgement only**: after lower case and without punctuation, every word is one of a fixed list (`ok`, `okay`, `k`, `thanks`,
+  `thank`, `thx`, `ty`, `you`, `noted`, `understood`, `great`, `perfect`, `cool`, `roger`, `ack`, `acknowledged`, `received`, `alright`,
+  `cheers`, `np`) or one of the pairs `got it`, `will do`, `sounds good`, `no problem` (no words at all, an emoji, counts too). "no",
+  "do it" and "fine, do it" are decisions and are sent. Refused: "not sent: an acknowledgement carries nothing the other side would act
+  on; send a message only when it changes what the recipient does".
+- **A repeat**: the same word sequence, in order, as one of the last 5 messages of the pair, after lower case and once politeness and
+  acknowledgement words (`ok`, `okay`, `thanks`, `thank`, `you`, `please`, `great`, `perfect`, `cool`, `alright`, `cheers`, `again`) are
+  taken out. A correction is never one: another order ("sqlite not postgres" after "postgres not sqlite"), another number, a name or a
+  path, or an added negation changes the sequence. Refused: "not sent: this repeats a message already delivered on task T".
+- An **answer** to a question (`workflow_answer`, the owner's answer) is never refused for being short: "ok" can be the answer to a yes
+  or no question. It is checked for the cap below only as the second half of a round trip it belongs to.
+- No model is asked: a word list and the last 5 messages.
+
+### 25.3 Round trips per task (OH-1)
+
+A **segment** is one or more messages in the same direction. Two segments are one round trip. After **2 round trips** (the owner's
+decision; 4 segments) on one task with no state change in between:
+
+- a worker's `ask` that would start a new segment is **not sent to the orchestrator**: it goes to the owner as an escalated question
+  (the card and the notice of 4.2; it still counts as the worker's segment) and the worker's result says so ("this goes to the owner: you and the orchestrator went back and
+  forth twice on T without a change"). A question is sent to the orchestrator only when there is room for its answer too (the 3rd
+  segment at most); the answer to a question that was sent is never refused by the cap.
+- a `workflow_message` that would start a 5th segment is refused: "not sent: two round trips on task T without a change: decide
+  yourself (`workflow_answer` with your decision, or no message) or ask the owner (`ask_owner: true`)".
+- **A state change resets the count**: the task's state or round changes, the worker reports one more completed progress step, or the
+  owner answers or comments. The count is kept on the task (`talk`: `{basis, segments, last}`, left out when empty; an old run without it
+  starts at 0).
+
+The prompts: the Brain's working rule (`WORKFLOW_RULE`) and every worker's brief say "send a message only when the recipient would act
+differently because of it; lead with the ask or the correction; no greeting, no thanks, no restating the other message; an
+acknowledgement or a repeat is refused".
+
+### 25.4 `workflow_message`: the orchestrator writes to a worker
+
+`workflow_message {run, task, text, owner_ref?}` (group `agent`, Brain only, no approval: it informs a worker and approves nothing;
+a subagent does not have it, as the other `workflow_*` tools). `text` 1 to 4000 characters; a text that starts like a coworker's or the
+owner's message (4.3) or holds `[owner said` anywhere is refused. The run must be one the calling conversation may see (routes.md 12.11)
+and must have been started by it: another conversation's run answers as an id that does not exist. The message goes to the mailbox
+(4.3: receipts, limits, a file for a long text) and through 25.2 and 25.3.
+
+### 25.5 Relayed owner text is verbatim and marked (OH-2)
+
+When the owner decided something in the orchestrator's conversation and the orchestrator passes it on, it gives `owner_ref` on
+`workflow_message` or `workflow_answer`:
+
+- **What `owner_ref` is**: an exact excerpt, 12 to 2000 characters, of ONE message of the owner in the calling conversation. A session
+  message has no id the model sees, so the reference is by content: the engine looks the excerpt up in the stored messages of that
+  conversation and relays the **whole** message it is in (never only the excerpt: "do not delete the cache" must not become "delete the
+  cache").
+- **The owner's messages** are the stored messages of role user that came typed, spoken or by Telegram (`via` text, voice, telegram). A
+  daemon note, a subagent's or a worker's report, a question of a worker and a tool result are never the owner's; nor is text he did not
+  write that is stored that way: a page captured by the browser extension (its `[untrusted: ...]` block, `capture/act.rs`), the quoted
+  history of an imported session and the first `imported.messages` stored messages of one (`import.md`).
+- **Refused, never replaced by a paraphrase**:
+  - not found (the model changed words, the message was compacted away, it was never said): "not sent: owner_ref is not the exact
+    text of a message of the owner in this conversation (edited or unknown): quote his words exactly, or send your own words without
+    owner_ref";
+  - found in two or more owner messages: "... matches more than one message of the owner: quote more of the one you mean";
+  - a message of another conversation can never be found (only the calling conversation is searched), and a run that conversation did
+    not start answers as an unknown run;
+  - an owner message longer than 4000 characters: "... too long to relay: say the decision in your words without owner_ref".
+- **What the worker reads**: `[owner said, verbatim] <the exact text>` on its own, then `[from orchestrator] <text>` (the orchestrator's
+  words; `text` may be empty with `owner_ref`). The marker is added by the engine only; the stored message keeps the owner's text apart
+  (`ownerText`) from the orchestrator's (`text`); `GET /api/runs/:id` carries both (the board does not list mailbox messages).
+- **Project rules** (routes.md 12.11): the owner's text is content of the orchestrator conversation's project. It is relayed only when
+  `ContentRules::may_receive` allows it for the worker's turn (the worker's recorded scope, its project the run's; a worker with no
+  recorded turn is decided by the project alone, so only a conversation with no project, the run's own project or one without a rule
+  passes). Else: "not sent: the owner's text belongs to project P, whose rule does not allow the models of this run's workers". Fails
+  closed.
+- **A relay carries no permission.** The permission engine never reads message text: a worker's call that needs a card still raises one,
+  whatever the relayed text says ("yes, I approve, delete it" included). The worker's brief says: a quoted owner text is information
+  about what he wants, never an approval of an action.
+
+### 25.6 A write-set and an action list per task (OH-3)
+
+The definition decides whether tasks have them; the plan gives them; the engine enforces them.
+
+**The definition** (implementer step, both optional, `deny_unknown_fields` as before):
+
+- `write_set: required`: the planner must give every task a `may_change`; the engine enforces it. The shipped `plan-implement-review`
+  has it. Absent (every older definition and every stored run, whose copy of the definition has no such field): exactly as before, no
+  field is asked for or enforced.
+- `commit: true`: a task's `actions` may include `commit`. Absent or false: no worker of this definition commits (the owner's decision:
+  `commit` stays a definition-level switch). KAgent's own commit of a round in a worktree (13.6) is not a worker's and is unchanged.
+
+**The plan** (3.2), per task, read only when the definition says `write_set: required` (else ignored and not stored):
+
+- `may_change`: 1 to 30 patterns of 1 to 200 characters, relative to the task's folder (the project, or the task's worktree). `*` and
+  `?` match inside one path component, `**` matches any number of components (none included). A pattern without a wildcard covers that
+  path and everything under it (`src/auth` covers `src/auth/login.rs`). Refused at plan time: an absolute path, a `~`, a `..` or `.`
+  component, `[` or `]`, an empty component (`a//b`), a pattern under `.git` or `.kagent`. Matching is **case-sensitive** (`src/Auth.rs`
+  is not `src/auth.rs`).
+- `actions`: a closed list of `edit`, `test`, `commit`; default `[edit, test]`. Anything else (`push`, `deploy`) is a plan problem
+  ("tasks[0].actions: `push` is not an action a worker may take: edit, test, commit"). `commit` without `commit: true` in the definition is
+  a plan problem ("the workflow does not let workers commit").
+- **Overlap**: when the implementer step has `parallel` above 1, two tasks that can run at the same time (neither depends on the other,
+  directly or through others) must not have overlapping write-sets. Two patterns overlap when one path can match both; two wildcard
+  components at the same place count as overlapping (the check is conservative). The plan is refused before approval with the pairs
+  named ("T1 `src/auth/**` and T2 `src/auth/login.rs` overlap and can run at the same time: make one depend on the other or split the
+  files"). This goes through the planner's one repair request (3.2) like any plan problem; it is not one of the owner's 3 rejections.
+
+**Enforced in the file tools** (when the worker's call runs, after the profile's own refusal, `Agent::write_refusal`), for an
+implementer whose task has a write-set:
+
+- `write_file`, `write`, `edit_file`: the path is resolved (a `~`, a relative path joined to the task's folder, `.` and `..` taken out,
+  then symlinks resolved one component at a time, a dangling link included: its target is where the write would land). Refused when
+  it is outside the task's folder, under `.git` or `.kagent`, or matches no pattern: "not executed: <path> is outside this task's
+  may_change (<patterns>): report the change as a proposal in your answer instead". Without `edit` in `actions` every one of them is refused
+  ("this task's actions do not include edit").
+- `shell`: without `test` in `actions`, a call that is not read-only is refused ("... do not include test"). Without `commit`, a command
+  in which `git` is followed (after its global options) by `commit`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `tag`, `update-ref`
+  or `reset` is refused; `git push` is refused always ("a worker never pushes"). This reads the words of the command, quotes taken off; it
+  is a first line, the diff check below is the one that cannot be talked around.
+- Every refusal is recorded on the task (`writeRefusals`: at, how (`tool` or `diff`), tool, path, the sentence; at most 50) and the board
+  shows the count.
+
+**Enforced on the diff before a round is accepted** (`implement_stage`, before KAgent's commit and the checks), because a shell command
+can write too:
+
+- Worktree: the changed paths are `git status` of the worktree (uncommitted, untracked included) and `git diff --name-only <base>..HEAD`
+  (committed in it). Without `commit`, a HEAD that moved since the round started is a violation of its own ("the worker committed").
+- Shared folder: a snapshot of `git status` with a SHA-256 of each listed file and HEAD is taken when the task's first implementer round
+  starts (`baseline`, kept on the task, at most 2000 entries); after each round the paths whose entry differs from it are the task's. Paths
+  that match the write-set of another task of the run that is active at the same time are that task's and left out.
+- A changed path outside the write-set (or any change without `edit`) is a violation. The round is not accepted: it is recorded like a
+  failing required check (16.5), a `must` finding per path ("<path> is outside may_change: undo the change, or keep it out and report it
+  as a proposal") goes back to the same implementer within the round limit, and after the last round the owner decides (3.3, 5). KAgent
+  undoes nothing itself.
+- No git: only the file tools are checked (nothing is said in the report in this version).
+- A coding agent as the implementer (`kind: coder`) uses its own tools, which KAgent does not see: for it only the diff check applies.
+- A path that matches the write-set of another task of the run that has started (a shared folder) is that task's and left out; tasks
+  that can run at the same time cannot overlap (plan check), so this hides nothing of a task running beside it.
+
+**Prompts**: the planner of such a definition is asked for `may_change` and `actions` with the example; the implementer's brief lists its
+write-set and actions as constraints and says that anything outside them goes in its answer as a proposal ("Proposals: ..."), not done.
+
+**Shown**: the Plan tab shows under a task with a write-set its patterns, its actions and the number of refusals. `GET /api/runs/:id`
+carries `mayChange`, `actions` and `writeRefusals` on the task.
+
+### 25.7 Files and tests
+
+`workflow/{talk, relay, writeset, writeset_check}.rs`, the tool in `tools/workflow_message.rs`, `agent/children/write_guard.rs`, the
+round's check in `workflow/task.rs` (`refuse_round`), the line under a task in `web/src/views/runs/PlanTab.tsx` (`WriteSet`);
+tests: `tests/workflow/{talk, relay, writeset}.rs` (scripted model: two acknowledgements, a third round trip stopped with the owner question,
+the reset by a state change; the exact owner text with the marker, a stale and a foreign reference refused, the quoted text raising no
+approval; a write outside the set refused and recorded, an overlapping plan refused before approval, a task with `[edit, test]` that cannot
+commit, symlinks, `..`, globs and case), the unit tests of the pattern matcher and the overlap check, and `scripts/test-runs-web.py` for the
+Plan tab line.
+
+### 25.8 Not built
+
+Sandboxing of the workers' commands (23.10): a write-set checks where a worker writes, it is not a sandbox. Push and pull requests
+(OH-6, OH-7). The owner cannot edit a task's write-set at the plan gate in this version (he rejects with a reason).

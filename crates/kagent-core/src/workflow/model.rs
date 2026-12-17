@@ -398,6 +398,21 @@ pub struct Task {
     /// Times the task parked for a usage limit, at a budget and stalled, by the role that was working: never reset (workflows.md section 18.4).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parked: std::collections::BTreeMap<String, super::scorecard::ParkCount>,
+    /// The round trips of the orchestrator and this task's worker since its last change (workflows.md section 25.3).
+    #[serde(default, skip_serializing_if = "super::talk::Talk::is_empty")]
+    pub talk: super::talk::Talk,
+    /// The paths the task may change, relative to its folder (workflows.md section 25.6); `None`: not limited (as before OH-3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_change: Option<Vec<String>>,
+    /// What its worker may do; `None` with a write-set: `[edit, test]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<super::writeset::Action>>,
+    /// Writes outside the write-set or the actions that were refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub write_refusals: Vec<super::writeset::WriteRefusal>,
+    /// The shared folder when the task's first round started, for the diff check (section 25.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<super::writeset_check::Baseline>,
 }
 
 impl Task {
@@ -436,7 +451,17 @@ impl Task {
             class_by: Default::default(),
             class_fixed: false,
             parked: Default::default(),
+            talk: Default::default(),
+            may_change: None,
+            actions: None,
+            write_refusals: Vec::new(),
+            baseline: None,
         }
+    }
+
+    /// The write-set and the actions of a task that has one (workflows.md section 25.6).
+    pub fn write_set(&self) -> Option<(&[String], Vec<super::writeset::Action>)> {
+        self.may_change.as_deref().map(|p| (p, self.actions.clone().unwrap_or_else(super::writeset::default_actions)))
     }
 
     /// The `should` findings of every round: they are listed in the run's report.
@@ -482,6 +507,9 @@ pub struct Message {
     /// The file of a long text, relative to the run's folder.
     #[serde(default)]
     pub file: Option<String>,
+    /// The owner's exact words the orchestrator relayed with this message (workflows.md section 25.5), kept apart from its own `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -510,6 +538,9 @@ pub struct Question {
     /// `brain` or `owner`.
     #[serde(default)]
     pub answered_by: Option<String>,
+    /// The owner's exact words the orchestrator relayed with its answer (workflows.md section 25.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

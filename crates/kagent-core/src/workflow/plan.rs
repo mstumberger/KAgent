@@ -37,6 +37,11 @@ struct RawTask {
     /// `routine` or `hard`; read as a value only (workflows.md section 19.1).
     #[serde(default)]
     class: Option<Value>,
+    /// The write-set (workflows.md section 25.6): kept only when the definition asks for one.
+    #[serde(default, alias = "mayChange")]
+    may_change: Option<Vec<String>>,
+    #[serde(default)]
+    actions: Option<Vec<String>>,
 }
 
 /// The text of the JSON the message holds, read tolerantly (workflows.md section 3.2): the last fenced block marked `json` (any case), else the last
@@ -102,6 +107,20 @@ fn last_object(text: &str) -> Option<String> {
         }
     }
     last
+}
+
+/// The schema of a plan whose tasks have write-sets (workflows.md section 25.6): `may_change` required, `actions` a closed list.
+pub fn schema_for(write_sets: bool) -> Value {
+    let mut s = schema();
+    if write_sets {
+        let items = &mut s["properties"]["tasks"]["items"];
+        items["properties"]["may_change"] = serde_json::json!({"type": "array", "minItems": 1, "maxItems": super::writeset::MAX_PATTERNS, "items": {"type": "string", "maxLength": super::writeset::MAX_PATTERN}});
+        items["properties"]["actions"] = serde_json::json!({"type": "array", "items": {"type": "string", "enum": ["edit", "test", "commit"]}});
+        if let Some(req) = items["required"].as_array_mut() {
+            req.push(serde_json::json!("may_change"));
+        }
+    }
+    s
 }
 
 /// The JSON schema of the plan, for a provider that holds the answer to one (the repair pass). The rules it cannot say (unique ids,
@@ -170,6 +189,15 @@ pub fn parse(text: &str) -> Result<PlanDoc, String> {
         if t.ticket.as_deref().is_some_and(|k| k.chars().count() > 40) {
             problems.push(format!("{at}.ticket: at most 40 characters"));
         }
+        if let Some(p) = &t.may_change {
+            if p.is_empty() || p.len() > super::writeset::MAX_PATTERNS {
+                problems.push(format!("{at}.may_change: 1 to {} paths or patterns", super::writeset::MAX_PATTERNS));
+            }
+            problems.extend(p.iter().filter_map(|x| super::writeset::pattern_problem(x)).map(|why| format!("{at}.may_change: {why}")));
+        }
+        if let Some(Err(why)) = t.actions.as_deref().map(super::writeset::parse_actions) {
+            problems.push(format!("{at}.actions: {why}"));
+        }
     }
     for (i, t) in raw.tasks.iter().enumerate() {
         for d in &t.depends_on {
@@ -200,6 +228,8 @@ pub fn parse(text: &str) -> Result<PlanDoc, String> {
             task.files = t.files;
             task.ticket = t.ticket.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
             (task.class, task.class_note) = super::class::read_class(t.class.as_ref());
+            task.may_change = t.may_change.map(|p| p.iter().map(|x| x.trim().trim_end_matches('/').to_string()).collect());
+            task.actions = t.actions.as_deref().and_then(|a| super::writeset::parse_actions(a).ok());
             task
         })
         .collect();

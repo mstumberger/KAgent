@@ -27,6 +27,7 @@ mod registry;
 mod run;
 mod silent;
 mod steer;
+pub mod write_guard;
 
 pub(crate) use registry::{Children, Restriction};
 /// The most one model answer of a worker may hold (tokens): a planner or reviewer writes a plan or a verdict, an implementer a report.

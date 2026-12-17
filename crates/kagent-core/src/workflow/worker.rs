@@ -90,7 +90,11 @@ impl Engine {
         // The worker is registered before its first turn can ask for a request, so the budget is checked from the first one.
         let created = {
             let (this, run_id, task, slot) = (self.clone(), run_id.to_string(), task.to_string(), live.slot.clone());
-            Box::new(move |id: &str| this.register_worker(&run_id, &task, role, id, coder, &slot)) as Box<dyn FnOnce(&str) + Send>
+            Box::new(move |id: &str| {
+                this.register_worker(&run_id, &task, role, id, coder, &slot);
+                // Before its first call: the task's write-set (workflows.md section 25.6).
+                this.guard_worker(&run_id, &task, role, id);
+            }) as Box<dyn FnOnce(&str) + Send>
         };
         let session = match (resumed, profile) {
             (Some(s), _) => s,
@@ -104,6 +108,10 @@ impl Engine {
             }
         };
         self.workers.lock().unwrap().insert(session.clone(), (run_id.to_string(), task.to_string()));
+        // A worker that goes on in its session (after a restart too) keeps the write-set of its task.
+        if !coder {
+            self.guard_worker(run_id, task, role, &session);
+        }
         let attempt = run.task(task).and_then(|t| t.attempts.last()).map_or(0, |a| a.n);
         let record_start = Utc::now();
         let record = WorkerRecord { role: role.word().into(), session: session.clone(), round, started_at: record_start, ended_at: None, usage: Default::default(), attempt, model: None };
