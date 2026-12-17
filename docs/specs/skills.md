@@ -67,6 +67,9 @@ project-scoped skills.
   one line: `Also available (names only): a, b, c`.
 - The tool list line of the prompt ("Available tools: ...") is unchanged.
 - `load_skill` counts a use in `<data>/skill-usage.json` (`uses`, `lastUsed`).
+- The bundled skill `whats-new` is the list of what is new in KAgent (`whats-new.md`): its description is its index line (the version, the
+  trigger words in English and Slovenian, the areas), its body is the whole list, and the prompt has one working rule that sends the
+  question there. The shipped skills together stay under the default budget with no name left over.
 
 ## 5. Writing skills
 

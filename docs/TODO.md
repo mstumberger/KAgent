@@ -525,3 +525,7 @@ From a spoken wish to finished work, as a line: intake, desk, build, return, lea
 - [x] Machine research by Claude Code (`coders.md` section 14; plan `plans/claude-code-machine-research.md` parts 1 to 4): the profile `claude-research`, a run token read-only and dead with its run, the desk researches a `machine` ticket.
   Built: on `v003/275-claude-research` (`coders/research.rs`, `agent_api/{run_tokens,research}.rs`, `AgentCaller.no_card`, `tickets/desk/plan.rs`, Settings -> Coding agents -> Machine research, the ticket's Research block). Not verified: part 5, the real `claude` on a harmless question (the subscription's login under `--restricted`, the real limit line); a real chat model picking the profile.
 - [ ] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
+
+
+- [x] 9 `WHATS-NEW`: a generated guide of what changed, answered from the file.
+  Built: on `v003/276-whats-new` (`whats-new.md`; `scripts/whats-new.py` makes `docs/WHATS-NEW.md` and the bundled skill `whats-new` from the commit subjects and the Built lines, with `docs/whats-new-corrections.json`; one working rule in the prompt; the user guide `docs/GUIDE.md` linked from the README and Settings -> About). Not verified: a real model choosing the skill for "what is new" in English and Slovenian (a scripted model only; the gated Ollama scenario was not run), a real voice session asking it, the wording for a reader who does not program (read by the builder only). Nothing runs at a merge: the owner runs the command in `AGENTS.md`.

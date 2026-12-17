@@ -3,11 +3,13 @@
 Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b, 5, 7 and 8 are built**: a ticket
 
 Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b, 5 and 6 are built**: a ticket
+
+Status: v0.0.3, built in parts (plan `plans/factory-flow.md`, local; owner's answers of 2026-12-06). **Parts 1, 2, 3, 4, 4b, 5, 7, 8 and 9 are built**: a ticket
 that is ready, checked by code (section 3), the interview in chat and in the Tickets view (section 8), the live model that hands work off instead of starting it (section 4), the desk: a plan by
 Claude Code on the ticket and the owner's go that starts the build (section 5), and the return: the owner hears what changed and talks on,
 with a spoken go (section 6), the team that builds a ticket (part 4b: section 7), and the session review: findings of KAgent's own
 sessions the owner decides (part 7: section 9), and the self queue: plans on the weekend, built only on the owner's word, behind the bar for
-KAgent changing KAgent (part 8: section 10). Everything else on this page is the line it belongs to and is NOT built; each part gets its
+KAgent changing KAgent (part 8: section 10), and the list of what is new that KAgent answers from (part 9: `whats-new.md`). Everything else on this page is the line it belongs to and is NOT built; each part gets its
 own section here when it is built.
 
 ## 1. The line
@@ -40,6 +42,8 @@ the subscription (`coders.md`), never the `anthropic` provider. Merging, pushing
 
 | 6 | `scripts/gate.sh` and the engine running it | **built** (section 11, `workflows.md` section 16.9) |
 | 9 | `WHATS-NEW` | planned |
+
+| 9 | `WHATS-NEW` | **built** (`whats-new.md`) |
 
 ## 3. Part 1: a ticket that is ready
 

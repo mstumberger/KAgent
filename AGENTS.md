@@ -68,6 +68,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/training.md` | training: distill a skill into a local model, teacher and budget, sandboxed validator, trainer, evaluation and the offer (D1 to D4) |
 | `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1) |
 | `docs/specs/factory.md` | the factory flow: a wish to finished work, intake (a ticket that is ready, checked by code), desk, build, return, learn; built in parts (part 1: tickets with `kind`, `ready`, context and the owner's answers) |
+| `docs/specs/whats-new.md` | what is new: `docs/WHATS-NEW.md` made from the history by `scripts/whats-new.py`, the corrections file, the skill `whats-new` that answers from it, the user guide `docs/GUIDE.md` (part 9) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/fork.md` | fork a conversation at a message, edit a sent message, the name dialog, forks under the original (v0.0.3) |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
@@ -117,6 +118,16 @@ Passing the stage's scenarios is necessary, not sufficient. Before ticking a sta
 - **Test with the real local model** (Ollama) after touching tools, prompt or loop: the
   ~50-tool prompt once overflowed Ollama's silent 4k window and the model looped. Unit
   tests did not catch it.
+
+## After a merge (the owner's one command)
+
+KAgent answers "what is new" from `docs/WHATS-NEW.md` (docs/specs/whats-new.md). Nothing runs at a merge by itself; after one, the owner
+runs, on the new head, with the ref of the last released version as `--base`:
+
+    python3 scripts/whats-new.py --base <last released ref> --strict && python3 scripts/test-whats-new.py
+
+It rewrites `docs/WHATS-NEW.md` and `skills/whats-new/SKILL.md`. It fails and names the entry when `docs/whats-new-corrections.json` names a
+subject that is gone; fix or remove that line and run it again.
 
 ## Hard rules
 
