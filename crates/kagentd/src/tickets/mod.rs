@@ -3,12 +3,18 @@
 //! `tool.rs` the tool of the agent.
 
 pub mod http;
+mod align;
 mod ops;
+pub mod related;
 mod store;
 pub mod tool;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_align;
+#[cfg(test)]
+mod tests_related;
 #[cfg(test)]
 mod tests_tool;
 
@@ -35,6 +41,7 @@ pub const MAX_LINK_VALUE: usize = 500;
 pub const MAX_NOTES: usize = 200;
 pub const MAX_NOTE: usize = 2_000;
 pub const MAX_HISTORY: usize = 200;
+pub const MAX_MARKS: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,6 +99,8 @@ pub enum LinkKind {
     Commit,
     Range,
     Url,
+    /// The key of a ticket of the same project that this one blocks (tickets.md section 12).
+    Blocks,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,8 +164,41 @@ pub struct Ticket {
     pub notes: Vec<Note>,
     #[serde(default)]
     pub history: Vec<Entry>,
+    /// Marks of changes in linked tickets that the owner has not aligned yet (section 12); left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub out_of_line: Vec<Mark>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkKind {
+    State,
+    Scope,
+    Blocking,
+}
+
+impl MarkKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::State => "state",
+            Self::Scope => "scope",
+            Self::Blocking => "blocking",
+        }
+    }
+}
+
+/// "A ticket this one is linked to changed" (tickets.md section 12). Made by the daemon on a change, resolved only by the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Mark {
+    /// `<source key>:<kind>`.
+    pub id: String,
+    pub source: String,
+    pub kind: MarkKind,
+    pub what: String,
+    pub at: DateTime<Utc>,
 }
 
 /// One project in `GET /api/tickets`.

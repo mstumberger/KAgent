@@ -123,7 +123,7 @@ first three are done first.
   run creates); side-by-side diffs per ticket with comments that go back to the
   worker; seeing, correcting and interrupting a running worker; a change to a ticket
   proposes starting a worker or telling the one already on it.
-  Built: tickets per project, the side-by-side diff view (journal changes and git ranges) and steering of today's subagents (see, tell, interrupt) (v0.0.3, `specs/tickets.md`, `diff.md`, `steering.md`); line comments and Approve on a worker's task in the Runs view (`diff.md` section 9: the comments go to the worker as one note, by steering or the mailbox); related work, align on change, comments in the journal's and the ticket's diff views and the Jira mirror are not built.
+  Built: tickets per project, the side-by-side diff view (journal changes and git ranges) and steering of today's subagents (see, tell, interrupt) (v0.0.3, `specs/tickets.md`, `diff.md`, `steering.md`); line comments and Approve on a worker's task in the Runs view (`diff.md` section 9: the comments go to the worker as one note, by steering or the mailbox); related work for a ticket and "out of line" marks the owner aligns (I5 and I6, `specs/tickets.md` sections 11 and 12; the "went off" signals, reprioritise and `issues.onChange` are not built); comments in the journal's and the ticket's diff views and the Jira mirror are not built.
 - [ ] Models of every kind: each model declares what it takes and makes (text, image,
   audio, video, embedding); image, speech, listening, music and video are jobs with
   routes; four tools make media; every result is an artifact shown in chat; speech

@@ -105,6 +105,9 @@ export default function Tickets() {
   const change = async (key: string, body: Change) => {
     apply(await ticketsApi.change(key, body));
   };
+  const align = async (key: string, mark: string, action: "accept" | "dismiss") => {
+    apply(await ticketsApi.align(key, mark, action));
+  };
   const move = (key: string, state: TState) => {
     void ticketsApi.change(key, { state }).then(
       (t) => {
@@ -197,7 +200,7 @@ export default function Tickets() {
         )}
         <div className="tk-live" role="status" aria-live="polite">{announce}</div>
       </div>
-      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} onChange={change} onDelete={remove} onClose={() => setSelected(null)} />}
+      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

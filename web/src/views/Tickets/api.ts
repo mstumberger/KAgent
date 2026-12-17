@@ -3,12 +3,21 @@ import { api, ApiError } from "../../api";
 
 export type TState = "backlog" | "todo" | "in_progress" | "in_review" | "done" | "dropped";
 export type Priority = "none" | "low" | "medium" | "high" | "urgent";
-export type LinkKind = "conversation" | "commit" | "range" | "url";
+export type LinkKind = "conversation" | "commit" | "range" | "url" | "blocks";
 
 export interface Link {
   kind: LinkKind;
   value: string;
   label: string;
+}
+
+/** A linked ticket changed and the owner has not aligned yet (tickets.md section 12). */
+export interface Mark {
+  id: string;
+  source: string;
+  kind: "state" | "scope" | "blocking";
+  what: string;
+  at: string;
 }
 
 export interface Ticket {
@@ -26,6 +35,8 @@ export interface Ticket {
   doneWhen: string[];
   notes: { at: string; by: "owner" | "agent"; text: string }[];
   history: { at: string; by: "owner" | "agent"; what: string }[];
+  /** Left out by the daemon while there is none. */
+  outOfLine?: Mark[];
   createdAt: string;
   updatedAt: string;
 }
@@ -36,6 +47,21 @@ export interface TProject {
   name: string;
   prefix: string;
   count: number;
+}
+
+export interface RelatedItem {
+  kind: "ticket" | "run" | "conversation" | "change";
+  id: string;
+  title: string;
+  state?: string;
+  why: string[];
+  score: number;
+}
+
+export interface RelatedWork {
+  key: string;
+  related: RelatedItem[];
+  truncated: boolean;
 }
 
 export interface Listing {
@@ -66,6 +92,8 @@ export const ticketsApi = {
   list: () => api.get<Listing>("/api/tickets"),
   create: (body: NewTicket) => api.post<Ticket>("/api/tickets", body),
   change: (key: string, body: Change) => api.put<Ticket>(`/api/tickets/${encodeURIComponent(key)}`, body),
+  align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),
+  related: (key: string) => api.get<RelatedWork>(`/api/tickets/${encodeURIComponent(key)}/related`),
   remove: (key: string) => api.del<void>(`/api/tickets/${encodeURIComponent(key)}`),
 };
 

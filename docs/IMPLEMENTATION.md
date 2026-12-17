@@ -5375,3 +5375,16 @@ Three items, one commit each (the first two with their spec first).
   subagent implementer, else to the task's mailbox. Approve is the existing `decision {accept}`, on only for a `needs_owner` task, with a question first when comments wait. The run page tests
   (`scripts/test-runs-web.py`) went 287 -> 309. Not built: comments in the journal's and the ticket's views; comments that survive a reload.
 
+
+### Tickets: related work and aligning on change (2026-12-05)
+
+- **I5, related work** (`tickets.md` section 11). `GET /api/tickets/:key/related` matches the ticket's text and keys against the project's tickets, its
+  runs, the newest 200 sessions and 300 journal changes, with a reason per item; no model, no network, 250 ms budget, 8 per kind, 20 in all. Decisions: only
+  the ticket's own text is matched (not notes or history), 3 shared words are needed, another project's work is not shown. The "went off" signals and
+  reprioritise (the rest of plan stage I5) are not built.
+- **I6, align on change** (`tickets.md` section 12). A change of state, title, description, doneWhen or a `blocks` link (a new link kind) puts an `outOfLine`
+  mark on the open children and the tickets it blocks (the field is absent from files while empty, so old files read unchanged). Only the owner resolves a
+  mark: `POST /api/tickets/:key/align` (the door refuses agent tokens), the tool has only `out_of_line` to read. Decisions: Accept writes a note that quotes the
+  change and changes nothing else; runs are marked through their tickets; closed tickets are not marked; the `issues.onChange` setting and its `do` mode (a
+  worker started by a change) are not built, that is the owner's decision.
+- Counts: `scripts/test-tickets-web.py` 89 -> 109; kagentd 2161 passed.

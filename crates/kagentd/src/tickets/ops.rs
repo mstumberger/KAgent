@@ -127,6 +127,7 @@ fn clean_links(links: &[Link]) -> Result<Vec<Link>, TicketError> {
             LinkKind::Commit => (7..=40).contains(&value.len()) && value.chars().all(|c| c.is_ascii_hexdigit()),
             LinkKind::Range => crate::gitref::check_range(&value).is_ok(),
             LinkKind::Url => value.starts_with("http://") || value.starts_with("https://"),
+            LinkKind::Blocks => number_of(&value).is_some(),
         };
         if !ok {
             let want = match l.kind {
@@ -134,6 +135,7 @@ fn clean_links(links: &[Link]) -> Result<Vec<Link>, TicketError> {
                 LinkKind::Commit => "a commit id of 7 to 40 hex characters".into(),
                 LinkKind::Range => crate::gitref::check_range(&value).err().map_or("a git range".into(), |e| format!("a git range ({e})")),
                 LinkKind::Url => "an http or https URL".into(),
+                LinkKind::Blocks => "a ticket key like KA-12".into(),
             };
             return Err(invalid(format!("links: {value:?} is not {want}")));
         }
@@ -176,18 +178,31 @@ fn check_parent(file: &ProjectFile, own_key: Option<&str>, parent: &str) -> Resu
     Ok(())
 }
 
+/// A `blocks` link names another ticket of the same project (tickets.md section 12).
+fn check_blocks(file: &ProjectFile, own_key: Option<&str>, links: &[Link]) -> Result<(), TicketError> {
+    for l in links.iter().filter(|l| l.kind == LinkKind::Blocks) {
+        if own_key == Some(l.value.as_str()) {
+            return Err(invalid("links: a ticket cannot block itself"));
+        }
+        if !file.tickets.iter().any(|t| t.key == l.value) {
+            return Err(invalid(format!("links: no ticket {} in this project to block", l.value)));
+        }
+    }
+    Ok(())
+}
+
 fn entry(by: By, what: impl Into<String>) -> Entry {
     Entry { at: Utc::now(), by, what: what.into() }
 }
 
-fn cap_history(t: &mut Ticket) {
+pub(super) fn cap_history(t: &mut Ticket) {
     if t.history.len() > MAX_HISTORY {
         let extra = t.history.len() - MAX_HISTORY;
         t.history.drain(..extra);
     }
 }
 
-fn number_of(key: &str) -> Option<(&str, u64)> {
+pub(super) fn number_of(key: &str) -> Option<(&str, u64)> {
     let (prefix, n) = key.rsplit_once('-')?;
     Some((prefix, n.parse().ok()?))
 }
@@ -216,6 +231,7 @@ impl Tickets {
         if let Some(parent) = input.parent.as_deref().filter(|p| !p.is_empty()) {
             check_parent(&file, None, parent)?;
         }
+        check_blocks(&file, None, &links)?;
         let key = format!("{}-{}", file.prefix, file.next);
         file.next += 1;
         let now = Utc::now();
@@ -233,6 +249,7 @@ impl Tickets {
             done_when,
             notes: Vec::new(),
             history: vec![entry(by, "created")],
+            out_of_line: Vec::new(),
             created_at: now,
             updated_at: now,
         };
@@ -243,7 +260,7 @@ impl Tickets {
     }
 
     /// Find the file that holds `key`.
-    fn locate(&self, key: &str) -> Result<ProjectFile, TicketError> {
+    pub(super) fn locate(&self, key: &str) -> Result<ProjectFile, TicketError> {
         let not_found = || TicketError::NotFound(format!("no ticket {key}"));
         let (prefix, _) = number_of(key).ok_or_else(not_found)?;
         let (files, _) = self.load_all();
@@ -264,7 +281,8 @@ impl Tickets {
         }
         let mut file = self.locate(key)?;
         let idx = file.tickets.iter().position(|t| t.key == key).expect("located");
-        let mut t = file.tickets[idx].clone();
+        let old = file.tickets[idx].clone();
+        let mut t = old.clone();
         let mut said: Vec<String> = Vec::new();
         if let Some(title) = &input.title {
             let title = clean_title(title)?;
@@ -308,6 +326,7 @@ impl Tickets {
         }
         if let Some(l) = &input.links {
             let l = clean_links(l)?;
+            check_blocks(&file, Some(key), &l)?;
             if l != t.links {
                 said.push("links".into());
                 t.links = l;
@@ -347,8 +366,12 @@ impl Tickets {
         t.history.extend(said.iter().map(|w| entry(by, w.clone())));
         cap_history(&mut t);
         file.tickets[idx] = t.clone();
+        let marked = align::mark_changes(&mut file, &old, &t);
         self.save(&file)?;
         self.announce(key, t.project.as_deref(), false);
+        for m in marked {
+            self.announce(&m, t.project.as_deref(), false);
+        }
         Ok((t, said))
     }
 
