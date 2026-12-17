@@ -46,6 +46,10 @@ pub struct ProviderPatch {
     pub model_order: Option<Vec<String>>,
 }
 
+fn key_option_type<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<ApiType>>, D::Error> {
+    Ok(Some(Option::<ApiType>::deserialize(d)?))
+}
+
 fn key_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
     Ok(Some(Option::<String>::deserialize(d)?))
 }
@@ -66,6 +70,9 @@ pub struct ModelChange {
     pub roles: Option<Vec<String>>,
     pub smart: Option<bool>,
     pub config: Option<ModelConfigPatch>,
+    /// A format sets the model's own API, `null` goes back to the provider's (models.md section 11).
+    #[serde(default, deserialize_with = "key_option_type")]
+    pub api_type: Option<Option<ApiType>>,
 }
 
 /// The fields a manual model holds in `config` (models.md section 2).
@@ -141,7 +148,7 @@ fn add_models(out: &mut ProviderEntry, adds: &[ModelAdd]) -> Result<(), Refused>
             return Err(Refused::Invalid(format!("addModels: model '{id}' already exists{twin}")));
         }
         let roles = roles_from_id(id);
-        out.models.push(ModelEntry { id: id.clone(), name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default() });
+        out.models.push(ModelEntry { id: id.clone(), name: String::new(), enabled: false, roles, smart: true, config: ModelConfigPatch::default(), api_type: None, details: None });
     }
     Ok(())
 }
@@ -160,6 +167,9 @@ fn change_model(catalog: &BuiltinCatalog, provider: &mut ProviderEntry, change: 
     if let Some(s) = change.smart {
         after.smart = s;
     }
+    if let Some(t) = change.api_type {
+        after.api_type = t;
+    }
     // The patch the row ends with: the one of the request, else the stored one.
     let config = change.config.as_ref().unwrap_or(&before.config);
     let field = |what: &str| format!("config.{what} of '{}'", change.id);
@@ -177,9 +187,9 @@ fn change_model(catalog: &BuiltinCatalog, provider: &mut ProviderEntry, change: 
             return Err(Refused::Invalid(format!("{}: '{repeated}' is a repeat", field("reasoningLevels"))));
         }
     }
-    if change.config.is_some() || change.smart.is_some() {
+    if change.config.is_some() || change.smart.is_some() || change.api_type.is_some() {
         if let Some(patches) = &config.reasoning_patches {
-            let effective = resolve(catalog, &after.id, provider.api.api_type.as_str(), &provider.api.base_url, &provider.template_id, config, after.smart);
+            let effective = resolve(catalog, &after.id, after.api_type.unwrap_or(provider.api.api_type).as_str(), &provider.api.base_url, &provider.template_id, config, after.smart);
             if let Some(key) = patches.keys().find(|k| !effective.reasoning_levels.contains(k)) {
                 let levels = effective.reasoning_levels.join(", ");
                 return Err(Refused::Invalid(format!("{}: '{key}' is not one of the reasoning levels ({levels})", field("reasoningPatches"))));
