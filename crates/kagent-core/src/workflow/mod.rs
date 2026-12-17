@@ -29,6 +29,7 @@ mod gitrun;
 mod isolate;
 pub mod limit;
 mod park;
+mod park_planner;
 pub mod stack;
 pub mod mailbox;
 pub mod model;

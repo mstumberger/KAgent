@@ -85,7 +85,7 @@ impl Engine {
         }
     }
 
-    fn parked_notice(&self, run_id: &str, level: &str, text: &str) {
+    pub(super) fn parked_notice(&self, run_id: &str, level: &str, text: &str) {
         let Some(run) = self.get(run_id) else { return };
         let text = format!("Run \"{}\": {text}", run.title);
         self.agent.emit(AgentEvent::keyed_notice(level, text.clone(), format!("run:{run_id}:parked")));
@@ -183,6 +183,16 @@ impl Engine {
         let run = cell.run.lock().unwrap().clone();
         if !matches!(run.state, RunState::Working | RunState::Parked) {
             return Err(EngineError::Conflict(format!("the run is {}: continue it first", run.state.word())));
+        }
+        // A run parked for its planner plans again (workflows.md section 13.13).
+        if run.planner_park.is_some() {
+            if only.is_some() {
+                return Err(EngineError::Conflict("the run waits for its planner, not for a task".into()));
+            }
+            self.resume_planner(id, None, "continued by the owner");
+            self.spawn_driver(id);
+            cell.wake.notify_one();
+            return Ok(self.get(id).expect("the run exists"));
         }
         // A task that waits at a budget is not continued: raising it, another model or stopping are the owner's choices (section 17.6).
         let at_budget = |t: &super::model::Task| t.park.as_ref().and_then(|p| p.hold.as_ref()).is_some_and(|h| h.kind == super::budget::HoldKind::Budget);

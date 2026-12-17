@@ -237,6 +237,21 @@ pub struct Park {
     pub hold: Option<super::budget::Hold>,
 }
 
+/// Why a run waits while its planner is parked (workflows.md section 13.13).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannerPark {
+    /// What the provider or the tool said.
+    pub reason: String,
+    /// The reset, when it is known.
+    #[serde(default)]
+    pub until: Option<DateTime<Utc>>,
+    pub since: DateTime<Utc>,
+    /// The run goes on by itself at the reset (`workflows.continueAfterLimit` when it parked).
+    #[serde(default)]
+    pub auto: bool,
+}
+
 /// The worktree and branch of a task (workflows.md section 13.6). Names are made from the run id and `n` only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -550,6 +565,12 @@ pub struct Run {
     /// The earliest reset of the parked tasks that wake by themselves (kept by the engine, workflows.md section 13.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parked_until: Option<DateTime<Utc>>,
+    /// Set while the run is `parked` because its planner ended on a usage limit (workflows.md section 13.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner_park: Option<PlannerPark>,
+    /// How often the planner parked in this run.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub planner_parks: u32,
     /// The commit the first worktree was made from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<RunBase>,
@@ -595,6 +616,9 @@ impl Run {
 
     /// The earliest reset among the parked tasks.
     pub fn earliest_park(&self) -> Option<DateTime<Utc>> {
+        if let Some(p) = &self.planner_park {
+            return p.until;
+        }
         self.tasks.iter().filter(|t| t.state == TaskState::Parked).filter_map(|t| t.park.as_ref().and_then(|p| p.until)).min()
     }
 
@@ -608,4 +632,8 @@ impl Run {
 pub fn title_of(goal: &str) -> String {
     let line = goal.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("run");
     crate::agent::children::cut(line, 80).to_string()
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }

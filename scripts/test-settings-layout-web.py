@@ -209,12 +209,51 @@ def window_calls(method, path, body):
 lib.ROUTES.append(window_calls)
 
 
+def footprint_calls(method, path, body):
+    # Records a save of the footprint card and lets the mock answer it as it does every other PUT.
+    if path == "/api/settings" and method == "PUT" and "footprint" in (body or {}):
+        lib.CALLS.append(f"PUT footprint {json.dumps(body['footprint'])}")
+    return None
+
+
+lib.ROUTES.append(footprint_calls)
+
+SET_NUM = """((label, value) => { const i = document.querySelector(`input[aria-label="${label}"]`); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, value); i.dispatchEvent(new Event('input', {bubbles: true})); })"""
+
+
+async def footprint_card(env, results, theme):
+    """The card of ui-settings.md 14b: the same ranges as the daemon, Save off while one is wrong, one patch with the changed keys."""
+    page = env.page
+    await env.size(360, 640)
+    await open_(env, theme, hash="&view=settings&section=desktop")
+    await page.until("!!document.querySelector('input[aria-label=\"Logs may take (MB)\"]')", "the footprint card")
+    save = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Footprint and window').querySelector('button.primary')"
+    results[f"{theme}: footprint card: Save is off until something changes"] = await page.js(f"{save}.disabled")
+    await page.js(f"{SET_NUM}('Logs may take (MB)', '4')")
+    await asyncio.sleep(0.2)
+    results[f"{theme}: footprint card: a value out of range keeps Save off and says why"] = await page.js(f"{save}.disabled && document.body.innerText.includes('must be between 5 and 2000')")
+    # The mock keeps what the first theme saved, so the second theme saves another number.
+    value = "80" if theme == "dark" else "90"
+    await page.js(f"{SET_NUM}('Logs may take (MB)', '{value}')")
+    await asyncio.sleep(0.2)
+    results[f"{theme}: footprint card: a valid value turns Save on"] = await page.js(f"!{save}.disabled")
+    lib.CALLS.clear()
+    await page.js(f"{save}.click()")
+    await asyncio.sleep(0.5)
+    results[f"{theme}: footprint card: Save sends the changed key only"] = f'PUT footprint {{"logsMaxMb": {value}}}' in lib.CALLS
+    lib.CALLS.clear()
+    await page.js("document.querySelector('input[aria-label=\"Keep a hidden window warm\"]').click()")
+    await asyncio.sleep(0.5)
+    want = "true" if theme == "dark" else "false"
+    results[f"{theme}: footprint card: a switch saves at once"] = f'PUT footprint {{"windowKeepWarm": {want}}}' in lib.CALLS
+
+
 async def main():
     results = {}
     only = [p for p in os.environ.get("KAGENT_LAYOUT_PARTS", "").split(",") if p]
     async with Env("kagent-slayout", SHOTS) as env:
         for theme in ("dark", "light"):
-            for part in (swap, warnings, bars, close_button, sweep):
+            for part in (swap, warnings, bars, close_button, footprint_card, sweep):
                 # KAGENT_LAYOUT_PARTS=warnings,bars runs some parts only (to show a check fails on an older build).
                 if only and part.__name__ not in only:
                     continue

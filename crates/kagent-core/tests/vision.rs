@@ -175,3 +175,18 @@ async fn compaction_turns_the_images_of_what_it_summarizes_into_descriptions() {
     let user = summary_request.iter().find(|m| m.role == Role::User && m.content.starts_with("look")).unwrap();
     assert!(user.content.contains("[image 1, read by eye: Terminal: error 13]"), "{}", user.content);
 }
+
+#[tokio::test]
+async fn the_description_request_is_told_to_the_usage_tap() {
+    let described = ModelResponse { text: "Dialog: Disk full.".into(), usage: kagent_core::protocol::Usage { input_tokens: 90, output_tokens: 12, ..Default::default() }, ..Default::default() };
+    let r = rig_of(vec![Ok(described), answer("it says the disk is full")]).await;
+    r.agent.set_vision_source(plan(false, Some("vis::eye-1")));
+    let told: Arc<Mutex<Vec<(String, kagent_core::workflow::usage::Reported)>>> = Arc::default();
+    let sink = told.clone();
+    r.agent.set_usage_tap(Arc::new(move |session, reported| sink.lock().unwrap().push((session.to_string(), reported))));
+    let image = r.store.put_image(&r.session, png()).await.unwrap();
+    send(&r, "what is this", vec![image]).await.unwrap();
+    let all = told.lock().unwrap().clone();
+    assert_eq!(all.len(), 2, "the description and the Brain's answer");
+    assert_eq!((all[0].1.model.as_deref(), all[0].1.requests, all[0].1.input_tokens, all[0].1.output_tokens), (Some("vis::eye-1"), Some(1), Some(90), Some(12)));
+}

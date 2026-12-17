@@ -1671,3 +1671,13 @@ The owner's:
 1. Switch the weekly check on, put it in quiet hours with a finding, restart the daemon: when the hours end the notice comes once. The Health tab shows the last weekly scan after the restart.
 2. Settings -> Workflows -> Scorecard after the update: rows of older runs are there, and the table says "n of m rows were made later" where parks and retries are not counted for them.
 3. Press Reset, restart the daemon: the old rows do not come back.
+
+## S-small3 The footprint form, the parked planner, a worker's own requests (2026-12-05)
+
+Automated: `scripts/test-settings-layout-web.py` (107 checks: the card's Save, the range message, the changed key only, a switch), `cargo test -p kagent-core --test workflow park`
+(the planner parks, wakes at the reset, Continue, Stop, the fourth limit, a restart, a late wake), `--test workflow usage` (requests outside the loop count),
+`--test compaction`, `--test titles`, `--test vision` (the tap hears the summary, the title and the description).
+The owner's:
+1. Settings -> Desktop and apps -> Footprint and window: change "Close a hidden window after" to 30 and Save; hide the window: it closes after 30 seconds. Put 5000 in "Logs may take": the card refuses it.
+2. Start a workflow run while the model's usage limit is reached: the board shows the run parked with the reset time; after the reset (or Continue) it plans and goes on.
+3. After a long worker session that compacted its history, the run's request count on the board includes the summary request.

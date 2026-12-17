@@ -171,3 +171,32 @@ async fn a_session_a_worker_started_counts_toward_the_workers_task() {
     let imp = t.workers.iter().find(|x| x.role == "implementer").unwrap();
     assert_eq!((imp.usage.requests, imp.usage.input_tokens), (Some(2), Some(107)), "the helper counts toward its worker");
 }
+
+#[tokio::test]
+async fn a_request_a_worker_makes_outside_its_loop_counts_toward_its_run_task_and_worker() {
+    let w = wf().await;
+    let release = Arc::new(Notify::new());
+    w.model.script(PLAN, vec![plan(&[("T1", &[], &[])])]);
+    w.model.script("Implement T1: Title T1", vec![with_usage(gate(&release, "changed a.rs"), 100, 20, None)]);
+    w.model.script("Review T1: Title T1", vec![with_usage(pass(), 50, 10, None)]);
+    let id = w.start("plan-implement-review", "build the thing").await.id;
+    w.until_state(&id, RunState::AwaitingApproval).await;
+    w.engine.approve_plan(&id, None).unwrap();
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
+    until(10, "the implementer's record", || !w.run(&id).tasks[0].workers.is_empty()).await;
+    let worker = w.session_of(&id, "T1", "implementer");
+    // What compaction, a title and an image description tell the tap of a worker's session (H1 remainder).
+    w.agent.tap_usage(&worker, Reported::answer("fake::summarizer", 300, 40, Some(0.004)));
+    w.agent.tap_usage(&worker, Reported::answer("fake::vision", 70, 9, None));
+    let run = w.run(&id);
+    let t = run.task("T1").unwrap();
+    assert_eq!((t.usage.requests, t.usage.input_tokens, t.usage.output_tokens, t.usage.cost), (Some(2), Some(370), Some(49), Some(0.004)));
+    assert_eq!((run.usage.requests, run.usage.input_tokens), (Some(3), Some(370)), "the planner's request and the two outside the loop");
+    release.notify_one();
+    let run = w.until_state(&id, RunState::Done).await;
+    let t = run.task("T1").unwrap();
+    let imp = t.workers.iter().find(|x| x.role == "implementer").unwrap();
+    assert_eq!((run.usage.requests, run.usage.input_tokens), (Some(5), Some(520)), "the answers of the loop and the two outside it");
+    assert_eq!((imp.usage.requests, imp.usage.input_tokens), (Some(3), Some(470)));
+    assert!(run.report.contains("Usage: 5 requests"), "{}", run.report);
+}
