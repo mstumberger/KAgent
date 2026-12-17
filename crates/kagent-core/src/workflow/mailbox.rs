@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
 use super::engine::{Engine, EngineError};
@@ -100,7 +99,7 @@ impl Engine {
         let role = if task.is_empty() { "planner".to_string() } else { run.definition.step(super::Role::Implementer).filter(|_| run.task(&task).is_some_and(|t| t.state != super::TaskState::InReview)).map_or("reviewer", |_| "implementer").to_string() };
         let qid = format!("q_{}", &uuid::Uuid::new_v4().simple().to_string()[..6]);
         let state = if run.origin_session.is_some() { QuestionState::Open } else { QuestionState::Escalated };
-        let q = Question { id: qid.clone(), task: task.clone(), text: text.to_string(), options: options.clone(), blocking, state, asked_at: Utc::now(), answer: None, answered_by: None };
+        let q = Question { id: qid.clone(), task: task.clone(), text: text.to_string(), options: options.clone(), blocking, state, asked_at: self.now(), answer: None, answered_by: None };
         self.modify(&run_id, |r| r.questions.push(q)).map_err(|e| e.to_string())?;
         match &run.origin_session {
             Some(origin) => {
@@ -218,7 +217,7 @@ impl Engine {
         } else {
             (text.to_string(), None)
         };
-        let message = Message { id, task: task.to_string(), text: body, state: Delivery::Queued, at: Utc::now(), delivered_at: None, file };
+        let message = Message { id, task: task.to_string(), text: body, state: Delivery::Queued, at: self.now(), delivered_at: None, file };
         let out = message.clone();
         self.modify(run_id, |r| {
             r.messages.push(message);
@@ -234,7 +233,7 @@ impl Engine {
     pub(super) fn flush_messages(&self, run_id: &str, task: &str) {
         let Some(run) = self.get(run_id) else { return };
         let expiry = chrono::Duration::from_std(self.config().ask_wait).unwrap_or_else(|_| chrono::Duration::minutes(30));
-        let now = Utc::now();
+        let now = self.now();
         let running = self.workers.lock().unwrap().iter().filter(|(_, (r, t))| r == run_id && t == task).map(|(s, _)| s.clone()).find(|s| self.agent.child_of(&run.run_session, s).is_some_and(|(v, _, _)| v.status == crate::agent::children::ChildStatus::Running && v.tool.is_none()));
         let mut delivered: Vec<String> = Vec::new();
         let mut expired: Vec<String> = Vec::new();

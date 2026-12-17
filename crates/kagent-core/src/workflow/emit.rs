@@ -13,6 +13,30 @@ pub fn to_yaml(def: &Definition) -> Result<String, String> {
     for (i, s) in def.steps.iter().enumerate() {
         out.push_str(&step(s, i)?);
     }
+    if !def.checks.is_empty() {
+        out.push_str("checks:\n");
+        for (i, c) in def.checks.iter().enumerate() {
+            out.push_str(&check(c, i)?);
+        }
+    }
+    Ok(out)
+}
+
+/// One check of section 16.2, every text double quoted.
+fn check(c: &super::checks::CheckCommand, i: usize) -> Result<String, String> {
+    let at = |f: &str| format!("checks[{i}].{f}");
+    let list = |f: &str, items: &[String]| -> Result<String, String> { Ok(items.iter().map(|a| quote(&at(f), a)).collect::<Result<Vec<_>, _>>()?.join(", ")) };
+    let mut out = format!("  - name: {}\n    argv: [{}]\n", quote(&at("name"), &c.name)?, list("argv", &c.argv)?);
+    if let Some(cwd) = &c.cwd {
+        out.push_str(&format!("    cwd: {}\n", quote(&at("cwd"), cwd)?));
+    }
+    out.push_str(&format!("    timeout: {}\n", c.timeout));
+    if !c.required {
+        out.push_str("    required: false\n");
+    }
+    if !c.env.is_empty() {
+        out.push_str(&format!("    env: [{}]\n", list("env", &c.env)?));
+    }
     Ok(out)
 }
 
@@ -20,8 +44,8 @@ pub fn to_yaml(def: &Definition) -> Result<String, String> {
 pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<Definition, String> {
     let object = value.as_object().ok_or("the definition must be an object {name, description, steps}")?;
     for key in object.keys() {
-        if !matches!(key.as_str(), "name" | "description" | "steps") {
-            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`"));
+        if !matches!(key.as_str(), "name" | "description" | "steps" | "checks") {
+            return Err(format!("unknown field `{key}`, expected one of `name`, `description`, `steps`, `checks`"));
         }
     }
     let text = |key: &str| object.get(key).and_then(|v| v.as_str()).map(str::to_string).ok_or_else(|| format!("{key}: a text is needed"));
@@ -30,7 +54,11 @@ pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -
     for (i, step) in raw.iter().enumerate() {
         steps.push(serde_json::from_value::<Step>(step.clone()).map_err(|e| format!("steps[{i}]: {e}"))?);
     }
-    let def = Definition { name: text("name")?, description: text("description")?, steps };
+    let checks = match object.get("checks") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(v) => super::definition::parse_checks(v.as_array().cloned().ok_or("checks: a list of checks is needed")?)?,
+    };
+    let def = Definition { name: text("name")?, description: text("description")?, steps, checks };
     def.check(known_profile)?;
     Ok(def)
 }

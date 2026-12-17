@@ -46,6 +46,7 @@ impl Engine {
                 verified: crate::agent::children::cut(returned.verified.trim(), 600).to_string(),
                 not_verified: crate::agent::children::cut(returned.not_verified.trim(), 600).to_string(),
                 also_depends: tree.also_depends.clone(),
+                engine_checks: super::checks::step::engine_checks(t),
             });
         }
         out
@@ -71,7 +72,15 @@ pub fn text(run: &Run, stack: &[StackEntry]) -> String {
         }
         out.push_str(&format!("   push: git push -u origin {}\n   pull request: gh pr create --base {} --head {}\n", e.branch, e.base_branch, e.branch));
         // Words of the worker and of its commits: data. The page shows them as text, and a model reads the whole report fenced.
-        out.push_str(&format!("   | task: {}\n   | checks as reported by the worker (KAgent did not run them): {}\n   | not verified: {}\n", e.title, e.verified.replace('\n', " "), e.not_verified.replace('\n', " ")));
+        // The engine's facts first, on a line of their own: not the worker's words (workflows.md section 16.5).
+        match &e.engine_checks {
+            Some(c) => {
+                let lines: Vec<String> = c.lines.iter().map(|l| format!("{} {}{}", l.name, l.outcome.word(), if l.required { "" } else { " (informational)" })).collect();
+                out.push_str(&format!("   checks run by KAgent on {}: {} of {} passed ({})\n", c.commit.chars().take(8).collect::<String>(), c.passed, c.run, lines.join(", ")));
+            }
+            None => out.push_str("   checks run by KAgent: none\n"),
+        }
+        out.push_str(&format!("   | task: {}\n   | checks as reported by the worker: {}\n   | not verified: {}\n", e.title, e.verified.replace('\n', " "), e.not_verified.replace('\n', " ")));
         for c in &e.commits {
             out.push_str(&format!("   | commit {}: {}\n", c.sha.chars().take(8).collect::<String>(), c.subject));
         }

@@ -47,6 +47,18 @@ pub struct Attempt {
     pub reason: String,
     #[serde(default)]
     pub usage: Totals,
+    /// The checks KAgent ran in this attempt (workflows.md section 16.5), at most 40.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<AttemptCheck>,
+}
+
+/// One check run of an attempt: which round, which check, how it ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttemptCheck {
+    pub round: u32,
+    pub name: String,
+    pub outcome: super::checks::CheckOutcome,
 }
 
 /// Text from a worker or a tool as one short line of data: control characters gone, cut to 300 characters.
@@ -75,7 +87,7 @@ impl Task {
 
     pub fn open_attempt(&mut self, worker: String, model: Option<String>, auto: bool, now: DateTime<Utc>) {
         let n = self.attempt_n() + 1;
-        self.attempts.push(Attempt { n, started_at: now, ended_at: None, worker, model, auto, outcome: None, transient: false, reason: String::new(), usage: Totals::default() });
+        self.attempts.push(Attempt { n, started_at: now, ended_at: None, worker, model, auto, outcome: None, transient: false, reason: String::new(), usage: Totals::default(), checks: Vec::new() });
     }
 
     /// End the open attempt, if there is one.
@@ -278,7 +290,7 @@ mod tests {
     fn a_failed_task_goes_back_to_the_stage_it_failed_in() {
         let mut t = Task::new("a", "a");
         assert_eq!((t.retry_stage(true), t.retry_stage(false)), (TaskState::Implementing, TaskState::InReview));
-        t.rounds.push(super::super::model::Round { round: 1, report: "r".into(), verdict: None, findings: vec![] });
+        t.rounds.push(super::super::model::Round { round: 1, report: "r".into(), verdict: None, findings: vec![], checks: vec![] });
         assert_eq!(t.retry_stage(true), TaskState::InReview);
         t.rounds[0].verdict = Some(super::super::model::Verdict::Changes);
         assert_eq!(t.retry_stage(true), TaskState::Changes);

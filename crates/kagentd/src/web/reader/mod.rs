@@ -129,12 +129,13 @@ impl Reader {
             if reader.generation.load(Ordering::SeqCst) != generation {
                 return;
             }
-            // A read in progress holds the lock: the browser is not idle.
-            let running = match reader.state.try_lock() {
-                Ok(mut state) if reader.generation.load(Ordering::SeqCst) == generation => state.take(),
-                _ => None,
-            };
-            if let Some(running) = running {
+            // A read in progress holds the lock: the browser is not idle. The lock is kept while the browser closes: a read that
+            // comes meanwhile waits for it, so a second browser never starts on the profile of one that is still ending.
+            let Ok(mut state) = reader.state.try_lock() else { return };
+            if reader.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if let Some(running) = state.take() {
                 running.close().await;
             }
         });

@@ -103,6 +103,8 @@ pub struct Agent {
     callers: outside::Callers,
     /// The workflow engine's ear on the answers of every session (`tap.rs`).
     pub(crate) tap: tap::TapSlot,
+    /// The project checks a workflow run of this agent is running: its Stop all cancels them (workflows.md section 16.4).
+    pub(crate) checks: Arc<crate::workflow::checks::run::LiveChecks>,
 }
 
 impl Agent {
@@ -136,6 +138,7 @@ impl Agent {
             described: Mutex::new(std::collections::HashMap::new()),
             callers: Default::default(),
             tap: Default::default(),
+            checks: Default::default(),
         })
     }
 

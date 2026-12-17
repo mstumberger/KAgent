@@ -75,12 +75,15 @@ async fn the_browser_is_closed_after_the_idle_time() {
     let Some(reader) = reader(&fake, data.path(), IDLE) else { return };
     reader.render(&fake.url("/js")).await.unwrap();
     assert!(reader.running().await, "right after a read it runs");
+    let pid = reader.state.lock().await.as_ref().and_then(|r| r.child.id()).expect("the browser has a process");
     reader.fire_idle();
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     while reader.running().await && tokio::time::Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(!reader.running().await, "the idle timer closed it");
+    // "Not running" is said only when the process is gone too: the next read must not start on a profile that is still closing.
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists(), "the browser process {pid} is gone when the reader says it is closed");
     // And the next read starts it again.
     assert!(reader.render(&fake.url("/js")).await.is_ok());
     reader.shutdown().await;

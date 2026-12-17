@@ -1332,3 +1332,25 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 6. The owner (not verified by the agent: no real coding agent, provider outage or repository): run a workflow with Claude Code or OpenCode and see the numbers its tool reports; unplug the network during
    a worker's turn and see attempt 2 start once; press Retry on a failed task and see its dependents go on.
 
+## HH3 Checks the engine runs itself, approved once per project (workflows.md section 16)
+
+1. **[auto]** `workflow::checks::tests`: a definition's `checks` round-trip through the file and the form's JSON; every rule names its field; `sudo`, `doas`, `pkexec`, `run0`, a
+   nested `sh -c "sudo ..."`, `rm`, a redirect into a file and `git clean` are refused; a secret or `KAGENT_` variable is refused; the hash changes with one byte of argv, folder,
+   time limit or variables and not with the name; named files stay inside the project; approvals per project, revoke, an unreadable file is no approval, mode 0600; the
+   scrubbed environment; a folder that leads out is refused. `hooks/protect` tests: the approvals file is protected in every written form.
+2. **[auto]** `tests/workflow/checks.rs` (scripted model, scripts the test writes): a run with an unapproved command waits with the command verbatim and nothing runs; only
+   the exact set approves; approved once, the next run starts at once; a one-byte change asks again; an approval planted in the project is ignored; an unattended start and an
+   engine without a store are refused; a required failure goes back to the implementer twice and the round cap ends the loop with `needs_owner`, no reviewer spent; the output
+   reaches the reviewer fenced (a fence inside it cannot close it) and never the report; an informational failure is only recorded; a revoked approval does not run and fails
+   the task; a changed check script and a changed test file are facts for the reviewer; the worktree's commit is recorded and the stack has `engineChecks`; the Brain's tool cannot
+   bring a check, a chat conversation waits, a task's is refused.
+3. **[auto]** `tests/workflow/checks_run.rs`: the time limit, a cancel, Stop and Stop all kill the whole process group (a child left behind too); a flood of 3 MB keeps head and
+   tail; a program that cannot start is no pass; the token, provider keys and `KAGENT_*` variables set in the test process are absent in a check, `SSH_AUTH_SOCK` only when listed.
+4. **[auto]** daemon: `runs/checks_tests.rs` (the approve, list and revoke routes, Telegram refused, root and destructive definitions refused), `schedule_tests.rs` (a scheduled run
+   with an unapproved command does not start), `agent_api/tests_workflows.rs` (no `/api/agent` route, no owner route with an agent token, no MCP tool, the file refused to a
+   proposal), `settings_tool/tests_checks.rs` (no setting names a check or an approval).
+5. **[auto]** `scripts/test-runs-web.py` (the card verbatim, Approve and start posts the shown hashes, the results collapsed with outcome, exit, changed script, output as text, the
+   stack's engine line apart from the worker's words) and `scripts/test-workflows-web.py` (the checks table, the form's Checks card, the daemon's sentence under the check, the
+   approvals with Revoke and its confirm), dark, light, 700 px.
+6. The owner (not verified by the agent: no real project's checks, no real toolchain): add `cargo test` as a check of an own workflow, start a run on a real repository, approve
+   the card once, see the results after each round; change the command by one byte and see the card again; revoke it on Settings -> Workflows.

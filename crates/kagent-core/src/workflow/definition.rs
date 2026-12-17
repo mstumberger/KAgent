@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::checks::CheckCommand;
+
 pub const MAX_STEPS: usize = 8;
 pub const MAX_PARALLEL: u32 = 8;
 pub const DEFAULT_MAX_ROUNDS: u32 = 3;
@@ -106,6 +108,9 @@ pub struct Definition {
     pub name: String,
     pub description: String,
     pub steps: Vec<Step>,
+    /// The project's check commands the engine runs after each implementer round (workflows.md section 16). Owner-only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckCommand>,
 }
 
 #[derive(Deserialize)]
@@ -114,6 +119,8 @@ struct Raw {
     name: String,
     description: String,
     steps: Vec<Value>,
+    #[serde(default)]
+    checks: Option<Vec<Value>>,
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,63}$`
@@ -136,7 +143,8 @@ impl Definition {
         for (i, step) in raw.steps.into_iter().enumerate() {
             steps.push(serde_json::from_value::<Step>(step).map_err(|e| format!("steps[{i}]: {e}"))?);
         }
-        let def = Self { name: raw.name, description: raw.description, steps };
+        let checks = parse_checks(raw.checks.unwrap_or_default())?;
+        let def = Self { name: raw.name, description: raw.description, steps, checks };
         if def.name != stem {
             return Err(format!("name: `{}` must equal the file name `{stem}`", def.name));
         }
@@ -184,7 +192,7 @@ impl Definition {
                 return Err(format!("steps[{}].on_changes: a reviewer after an implementer says where findings go back to", self.index(&r.id)));
             }
         }
-        Ok(())
+        super::checks::check_all(&self.checks)
     }
 
     fn index(&self, id: &str) -> usize {
@@ -290,6 +298,11 @@ impl Definition {
     pub fn gated(&self) -> bool {
         self.step(Role::Planner).is_some_and(|s| s.gate == Some(Gate::Owner))
     }
+}
+
+/// The `checks` of a file or of the form's JSON, each with its index in a serde error (`checks[1]: unknown field ...`).
+pub(super) fn parse_checks(raw: Vec<Value>) -> Result<Vec<CheckCommand>, String> {
+    raw.into_iter().enumerate().map(|(i, c)| serde_json::from_value::<CheckCommand>(c).map_err(|e| format!("checks[{i}]: {e}"))).collect()
 }
 
 fn rank(role: Role) -> u8 {

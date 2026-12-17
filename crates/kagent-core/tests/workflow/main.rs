@@ -4,6 +4,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod attempts;
+mod checks;
+mod checks_run;
 mod coder;
 mod mailbox;
 mod park;
@@ -316,7 +318,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     w.start("plan-only", "two").await;
     let err = w
         .engine
-        .start_run(kagent_core::workflow::StartRequest { workflow: "plan-only".into(), project: w.project.to_string_lossy().to_string(), goal: "three".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None })
+        .start_run(kagent_core::workflow::StartRequest { workflow: "plan-only".into(), project: w.project.to_string_lossy().to_string(), goal: "three".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true })
         .await
         .unwrap_err();
     assert!(err.to_string().contains("2 runs are active already"), "{err}");
@@ -327,7 +329,7 @@ async fn at_most_the_limit_of_runs_is_active_and_a_coder_is_refused() {
     w.defs.lock().unwrap().insert("coded".into(), yaml.into());
     let err = w
         .engine
-        .start_run(kagent_core::workflow::StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None })
+        .start_run(kagent_core::workflow::StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true })
         .await
         .unwrap_err();
     assert!(err.to_string().contains("no coding agent profile 'codex-edit'"), "{err}");
@@ -389,7 +391,7 @@ async fn stop_in_each_state_ends_the_run_and_leaves_its_tasks_stopped() {
     w.model.script("Implement T1: Title T1", vec![Step::Hold]);
     let id = planned(&w, &[("T1", &[], &[]), ("T2", &["T1"], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
     let before = w.model.requests();
     let run = w.engine.stop_run(&id).await.unwrap();
     assert!(run.tasks.iter().all(|t| t.state == TaskState::Stopped));
@@ -424,7 +426,7 @@ async fn pause_and_continue_start_the_interrupted_stage_again_with_a_new_worker(
     w.model.script("Review T1: Title T1", vec![pass()]);
     let id = planned(&w, &[("T1", &[], &[])]).await;
     w.engine.approve_plan(&id, None).unwrap();
-    until(10, "the implementer runs", || w.running_workers(&id) == 1).await;
+    w.until_asked(&id, "Implement T1: Title T1", 1, 1).await;
     let run = w.engine.pause_run(&id).await.unwrap();
     assert_eq!((run.state, run.tasks[0].state), (RunState::Paused, TaskState::Implementing), "the task keeps its state");
     until(10, "the worker is cancelled", || w.running_workers(&id) == 0).await;

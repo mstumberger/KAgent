@@ -144,7 +144,7 @@ export default function Runs() {
   // What an action of the owner answered is shown at once; the event that follows reads it again.
   const changed = (r: Run) => {
     if (selectedRef.current === r.id) setRun(r);
-    const needsOwner = r.state === "awaiting_approval" || r.tasks.some((t) => t.state === "needs_owner") || r.questions.some((q) => q.state === "escalated");
+    const needsOwner = r.state === "awaiting_approval" || r.state === "awaiting_checks" || r.tasks.some((t) => t.state === "needs_owner") || r.questions.some((q) => q.state === "escalated");
     setRows((x) => x.map((y) => (y.id === r.id ? { ...y, state: r.state, reason: r.reason, done: r.tasks.filter((t) => t.state === "done").length, total: r.tasks.length, needsOwner, updatedAt: r.updatedAt } : y)));
   };
 

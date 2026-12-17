@@ -135,6 +135,8 @@ impl RoleModel {
 impl ModelClient for RoleModel {
     async fn complete(&self, request: ModelRequest, deltas: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
         let tag = tag_of(&request);
+        // The step is taken before the request is recorded: a request that was seen has taken its step.
+        let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
         self.seen.lock().unwrap().push(Seen {
             tag: tag.clone(),
             system: request.system.clone(),
@@ -143,7 +145,6 @@ impl ModelClient for RoleModel {
             tools: request.tools.iter().map(|t| t.name.clone()).collect(),
             schema: request.options.response_schema.clone(),
         });
-        let step = self.queue.lock().unwrap().get_mut(&tag).and_then(|s| s.pop_front());
         let _ = deltas.send(ModelDelta::Text(format!("request of {tag}")));
         match step {
             Some(Step::Say(r)) => Ok(r),
@@ -266,7 +267,7 @@ impl Wf {
 
     pub async fn start_with(&self, workflow: &str, goal: &str, origin: Option<&str>) -> Run {
         self.engine
-            .start_run(StartRequest { workflow: workflow.into(), project: self.project.to_string_lossy().to_string(), goal: goal.into(), origin_session: origin.map(str::to_string), ticket: None, models: HashMap::new(), schedule: None })
+            .start_run(StartRequest { workflow: workflow.into(), project: self.project.to_string_lossy().to_string(), goal: goal.into(), origin_session: origin.map(str::to_string), ticket: None, models: HashMap::new(), schedule: None, attended: true })
             .await
             .unwrap()
     }
@@ -280,12 +281,17 @@ impl Wf {
     }
 
     pub async fn until_state(&self, id: &str, state: RunState) -> Run {
-        until(10, &format!("run {id} is {state:?} (now {:?}: {})", self.run(id).state, self.run(id).reason), || self.run(id).state == state).await;
+        let now = || {
+            let r = self.run(id);
+            format!("run {id} is {state:?} (at the deadline {:?}: {}; tasks {:?})", r.state, r.reason, r.tasks.iter().map(|t| (t.id.as_str(), t.state, t.error.as_str())).collect::<Vec<_>>())
+        };
+        until_said(10, now, || self.run(id).state == state).await;
         self.run(id)
     }
 
     pub async fn until_task(&self, id: &str, task: &str, state: TaskState) -> Task {
-        until(10, &format!("task {task} is {state:?} (now {:?})", self.run(id).task(task).map(|t| t.state)), || self.run(id).task(task).is_some_and(|t| t.state == state)).await;
+        let now = || format!("task {task} is {state:?} (at the deadline {:?})", self.run(id).task(task).map(|t| (t.state, t.error.clone())));
+        until_said(10, now, || self.run(id).task(task).is_some_and(|t| t.state == state)).await;
         self.task(id, task)
     }
 
@@ -294,8 +300,16 @@ impl Wf {
         self.agent.children_of(&self.run(id).run_session)
     }
 
+    /// Workers said running. A worker is running from the moment it is admitted, before its turn asks the model: on a loaded
+    /// machine a test that stops it at once stops one that never asked (see `until_asked`).
     pub fn running_workers(&self, id: &str) -> usize {
         self.workers(id).iter().filter(|c| c.status == ChildStatus::Running).count()
+    }
+
+    /// `n` requests of `tag` were made and `running` workers of the run are running. A test that stops a worker and then counts
+    /// the requests, or relies on the step the worker took (a `Hold` the next worker must not get), waits for this.
+    pub async fn until_asked(&self, id: &str, tag: &str, n: usize, running: usize) {
+        until(10, &format!("{n} request(s) of {tag} with {running} worker(s) running"), || self.model.of(tag).len() == n && self.running_workers(id) == running).await;
     }
 
     pub fn session_of(&self, id: &str, task: &str, role: &str) -> String {
@@ -311,10 +325,15 @@ impl Wf {
     }
 }
 
-pub async fn until(secs: u64, what: &str, mut pred: impl FnMut() -> bool) {
+pub async fn until(secs: u64, what: &str, pred: impl FnMut() -> bool) {
+    until_said(secs, || what.to_string(), pred).await;
+}
+
+/// `until`, with the message made at the deadline: it names what the test found then, not what it was before the wait.
+pub async fn until_said(secs: u64, what: impl Fn() -> String, mut pred: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(secs);
     while !pred() {
-        assert!(Instant::now() < end, "deadline: {what}");
+        assert!(Instant::now() < end, "deadline: {}", what());
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
 }

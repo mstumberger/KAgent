@@ -9,6 +9,7 @@ go to /tmp/kagent-v003-runs-shots/. Run from the repo root with KAGENT_DIST set 
 import asyncio, datetime, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_values, report, set_run
+from runs_checks_web import engine_checks
 
 P1, P2 = "/home/me/code/kagent", "/home/me/code/web-ui"
 T0 = "2026-11-28T09:00:00Z"
@@ -402,7 +403,7 @@ async def stack_checks(env, results, theme):
         title: document.querySelectorAll('.rn-stack-title')[1].textContent, commits: document.querySelectorAll('.rn-stack-item')[1].querySelector('.rn-stack-commits').textContent,
         scripts: document.querySelectorAll('.rn-stack script').length, bold: document.querySelectorAll('.rn-stack-title b').length, also: document.querySelectorAll('.rn-stack-item')[1].textContent.includes('Also depends on T9')})""")
     results[f"{t}: the stack lists the branches in order with their base, commits and the commands"] = st["order"] == ["T1", "T2"] and st["lines"][0].startswith("kagent/run_bbbb8/t1 on master at 01234567, 1 commit") and st["lines"][1].startswith("kagent/run_bbbb8/t2 on kagent/run_bbbb8/t1 at 01234567, 2 commits") and st["cmds"][1] == "git push -u origin kagent/run_bbbb8/t2\ngh pr create --base kagent/run_bbbb8/t1 --head kagent/run_bbbb8/t2"
-    results[f"{t}: the checks are the worker's words, labelled as such, and `not stated` is shown"] = st["checks"] == ["cargo test passes, 12 tests", "Verified: not stated"] and "KAgent did not run them" in await page.js(TXT(".rn-stack-checks")) and "uncommitted changes" in st["base"]
+    results[f"{t}: the checks are the worker's words, labelled as such, and `not stated` is shown"] = st["checks"] == ["cargo test passes, 12 tests", "Verified: not stated"] and "as the worker reported them" in await page.js(TXT(".rn-stack-checks")) and "Checks run by KAgent: none" in await page.js(TXT(".rn-stack-engine")) and "uncommitted changes" in st["base"]
     results[f"{t}: a worker's title and commit subjects are text, never markup"] = st["title"] == "<b>Second</b> branch" and st["bold"] == 0 and st["scripts"] == 0 and "<script>window.__pwned=1</script>" in st["commits"] and await page.js("window.__pwned === undefined")
     results[f"{t}: a dependency that is not in the branch is said"] = st["also"]
     await page.shot(f"stack-{theme}")
@@ -498,6 +499,7 @@ async def main():
             await park_checks(env, results, theme)
             await stack_checks(env, results, theme)
             await usage_checks(env, results, theme)
+            await engine_checks(env, results, theme, CFG)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e))]
         results["no console errors"] = not errors

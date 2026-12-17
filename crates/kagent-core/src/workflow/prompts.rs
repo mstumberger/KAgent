@@ -80,7 +80,7 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
         }
     }
     if !findings.is_empty() {
-        known.push(format!("a reviewer found these problems in an earlier attempt, fix every MUST one: {} (source: the reviewer)", findings_text(findings).replace('\n', " ")));
+        known.push(format!("a reviewer, or the checks KAgent ran, found these problems in an earlier attempt, fix every MUST one: {} (source: the reviewer or KAgent's checks)", findings_text(findings).replace('\n', " ")));
     }
     if restarted {
         known.push("an earlier attempt at this task was interrupted: some files may already be changed, look at what is there before you change anything (source: the run)".to_string());
@@ -96,7 +96,7 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
 }
 
 pub fn findings_back(round: u32, findings: &[&Finding]) -> String {
-    format!("A reviewer checked your work (round {}) and found these problems; fix every MUST one, then end with a report again (what changed, how you checked it, what is left):\n{}", round.saturating_sub(1), findings_text(findings))
+    format!("Your work was checked (round {}, by a reviewer or by the checks KAgent ran) and these problems were found; fix every MUST one, then end with a report again (what changed, how you checked it, what is left):\n{}", round.saturating_sub(1), findings_text(findings))
 }
 
 pub fn reviewer(goal: &str, task: &Task, report: &str, diff: &str) -> String {

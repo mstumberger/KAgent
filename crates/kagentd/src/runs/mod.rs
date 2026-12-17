@@ -1,12 +1,15 @@
 //! Workflow runs in the daemon (workflows.md): the definitions of `<config>/workflows` with the shipped ones, the engine of
 //! `kagent_core::workflow` wired to the agent, the profiles and the settings, and the routes (`http.rs`).
 
+pub mod checks;
 pub mod defs;
 pub mod http;
 pub mod schedule;
 pub mod settings;
 pub mod tickets;
 
+#[cfg(test)]
+mod checks_tests;
 #[cfg(test)]
 mod gated;
 #[cfg(test)]
@@ -85,6 +88,11 @@ pub fn catalog(dir: &Path, known: &dyn Fn(Kind, &str) -> bool) -> (Vec<(Definiti
     (out, invalid)
 }
 
+/// `<config>/check-approvals.json`, beside `<config>/workflows`.
+pub fn approvals_path(workflows_dir: &Path) -> PathBuf {
+    workflows_dir.parent().unwrap_or(workflows_dir).join("check-approvals.json")
+}
+
 impl Runs {
     /// Once the agent exists: the engine over `<data>/runs`, the runs on disk read back, the tools attached.
     pub fn start(agent: Arc<Agent>, access: WorkflowAccess, profiles: Arc<ProfileHub>, coders: Arc<crate::coders::Coders>, data_runs: PathBuf, dir: PathBuf, max_runs: u32, continue_after_limit: bool, project_check: kagent_core::tools::workflow::ProjectCheck) -> Arc<Self> {
@@ -101,6 +109,8 @@ impl Runs {
         );
         engine.set_config(EngineConfig { max_runs: max_runs as usize, ..Default::default() });
         engine.set_config(EngineConfig { continue_after_limit: continue_after_limit, ..engine.config() });
+        // The owner's approvals of check commands live in the config folder, never in a project (workflows.md section 16.3).
+        engine.set_approvals(Arc::new(kagent_core::workflow::checks::ApprovalStore::new(approvals_path(&dir))));
         let n = engine.recover();
         if n > 0 {
             tracing::info!("{n} workflow run(s) read back");

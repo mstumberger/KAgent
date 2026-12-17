@@ -27,8 +27,18 @@ function Entry({ e }: { e: StackEntry }) {
           ))}
         </ul>
       )}
+      <div className="rn-stack-engine" data-engine-checks={e.task}>
+        {e.engineChecks ? (
+          <>
+            <span className="rn-none">Checks run by KAgent on <code>{short(e.engineChecks.commit)}</code>:</span> {e.engineChecks.passed} of {e.engineChecks.run} passed
+            {e.engineChecks.lines.filter((l) => l.outcome !== "passed").length > 0 && <span> (not passed: {e.engineChecks.lines.filter((l) => l.outcome !== "passed").map((l) => `${l.name}${l.required ? "" : ", informational"}`).join("; ")})</span>}
+          </>
+        ) : (
+          <span className="rn-none">Checks run by KAgent: none</span>
+        )}
+      </div>
       <div className="rn-stack-checks">
-        <span className="rn-none">Checks, as the worker reported them (KAgent did not run them):</span> <span className="rn-stack-verified">{e.verified || "not stated"}</span>
+        <span className="rn-none">Checks, as the worker reported them:</span> <span className="rn-stack-verified">{e.verified || "not stated"}</span>
         {e.notVerified && <div className="rn-none">Not verified: <span className="rn-stack-notverified">{e.notVerified}</span></div>}
       </div>
       <pre className="rn-stack-cmds" aria-label={`Commands for ${e.task}`}>{commands(e)}</pre>
