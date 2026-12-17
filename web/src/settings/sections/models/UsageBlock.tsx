@@ -2,8 +2,8 @@
 // per model, when a limit was last seen, and the limits the owner types (counted by KAgent, never prefilled).
 import { useEffect, useState } from "react";
 import type { ProviderView } from "../../../api";
-import { LimitBar } from "../../../components/UsageCard";
-import { count, resetText, usageOf, useUsage, type KnownLimit, type Totals } from "../../../usage";
+import { LimitBar, Spent } from "../../../components/UsageCard";
+import { count, dollars, resetText, usageOf, useUsage, type KnownLimit, type Totals } from "../../../usage";
 import { readUsage } from "../../../usageLine";
 import { useSettingPatch } from "../../useSettingPatch";
 import Select from "../../Select";
@@ -91,6 +91,7 @@ export default function UsageBlock({ p }: { p: ProviderView }) {
         <span className="ub-count" data-count="month">
           This month: {usage.month.requests} requests, {tokens(usage.month)}
         </span>
+        <Spent provider={usage} />
         <span className="hint">Live voice is not counted.</span>
       </div>
       {usage.models.length > 0 && (
@@ -108,9 +109,11 @@ export default function UsageBlock({ p }: { p: ProviderView }) {
                 <td>{m.model}</td>
                 <td>
                   {m.today.requests} requests, {tokens(m.today)}
+                  {m.today.costUsd != null && <span className="ub-cost"> · {dollars(m.today.costUsd)}</span>}
                 </td>
                 <td>
                   {m.month.requests} requests, {tokens(m.month)}
+                  {m.month.costUsd != null && <span className="ub-cost"> · {dollars(m.month.costUsd)}</span>}
                 </td>
               </tr>
             ))}

@@ -81,6 +81,7 @@ impl UsageHub {
                     "month": self.counters.totals(&p.id, Window::Month, at),
                     "models": self.counters.per_model(&p.id, at),
                     "knownLimits": known.get(&p.id).cloned().unwrap_or_default(),
+                    "billedFrom": self.billed.lock().unwrap().get(&p.id),
                     "checkedAt": self.limits.checked(&p.id).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
                 })
             })

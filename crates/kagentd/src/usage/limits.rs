@@ -63,13 +63,13 @@ impl LimitStore {
         before != state.levels(seen)
     }
 
-    /// The credit of a key at `seen` (`None`: the key has no cap now). It stays until the next answer of the credit endpoint, whatever
-    /// the answers of the chat requests say. `true` when its level changed.
-    pub fn set_credit(&self, provider: &str, limit: Option<Limit>, seen: DateTime<Utc>) -> bool {
+    /// A limit that stays until it is replaced: the credit of a key (`id` `credit`, asked for on its own schedule) or the allowance of a
+    /// plan (`allowance`, said by each answer). `None`: it is gone now. `true` when the set of levels changed.
+    pub fn set_sticky(&self, provider: &str, id: &str, limit: Option<Limit>, seen: DateTime<Utc>) -> bool {
         let mut all = self.inner.lock().unwrap();
         let state = all.entry(provider.to_string()).or_default();
         let before = state.levels(seen);
-        state.entries.remove("credit");
+        state.entries.remove(id);
         if let Some(limit) = limit {
             state.entries.insert(limit.id.clone(), Entry { limit, seen, sticky: true });
         }

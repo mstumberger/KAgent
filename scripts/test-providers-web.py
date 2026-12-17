@@ -203,6 +203,36 @@ async def credit_checks(env, results, theme):
     await page.shot(f"credit-{theme}")
 
 
+async def cost_checks(env, results, theme):
+    """What the provider's answers said they cost: spent today and this month on the card and the block; a provider that said none shows none."""
+    page = env.page
+    t = theme
+    limit = {"id": "allowance", "name": "Allowance", "used": 250, "total": 1000, "unit": "usd", "resetsAt": None, "source": "provider", "level": "fine"}
+    spent = usage_of("gemini", "Google Gemini", [limit], billedFrom="allowance")
+    spent["today"] = {**TOTALS, "costUsd": 0.4213}
+    spent["month"] = {"requests": 340, "inputTokens": 900000, "outputTokens": 120000, "costUsd": 7.8}
+    spent["models"] = [{"model": "gemini-3.8-flash", "today": {**TOTALS, "costUsd": 0.4213}, "month": {**spent["month"]}},
+                       {"model": "gemini-3.8-pro", "today": {**TOTALS, "costUsd": 0.001}, "month": {**spent["month"], "costUsd": 0.0}}]
+    quiet = usage_of("anthropic", "Anthropic", [])
+    await env.open(theme, ready=".mm-trigger", usage={"providers": [spent, quiet]})
+    await page.until("!!document.querySelector('.mm-trigger .ur')", "the ring")
+    x, y = await page.center(".mm-trigger .ur")
+    await page.mouse("mouseMoved", x, y)
+    await page.until("!!document.querySelector('.ur-card')", "the card on hover")
+    results[f"{t}: the card says what was spent today and this month, in dollars, and where it was billed"] = await page.js("document.querySelector('.ur-card .uc-spent').textContent") == "Spent today $0.42, this month $7.80 · billed from allowance"
+    results[f"{t}: the allowance is a bar in dollars"] = await page.js("document.querySelector('.ur-card [data-limit=allowance] .uc-amount').textContent") == "$2.50 / $10.00"
+    await page.shot(f"cost-card-{theme}")
+    await open_models(env, theme, [provider("gemini", "Google Gemini", [row("gemini-3.8-flash"), row("gemini-3.8-pro")]), provider("anthropic", "Anthropic", [row("claude")])], usage={"providers": [spent, quiet]})
+    await page.until("!!document.querySelector('.ub .uc-spent')", "the Usage block with its spent line")
+    results[f"{t}: the Usage block has the same line"] = await page.js("document.querySelector('.ub .uc-spent').textContent") == "Spent today $0.42, this month $7.80 · billed from allowance"
+    models = await page.js("[...document.querySelectorAll('.ub-models tbody tr')].map(r => [...r.querySelectorAll('td')].map(c => c.textContent).slice(1).join('|'))")
+    results[f"{t}: per model the cost follows the counts: $0.42 / <$0.01 today, none shown where none"] = "$0.42" in models[0] and "<$0.01" in models[1] and "$0.00" in models[1]
+    await page.shot(f"cost-block-{theme}")
+    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Anthropic')).click()")
+    await page.until("!!document.querySelector('.ub') && document.querySelector('.ub').textContent.includes('No limit known')", "the block of the provider that reports no cost")
+    results[f"{t}: a provider that reported no cost shows no spent line and no dollar sign"] = await page.js("!document.querySelector('.ub .uc-spent') && !document.querySelector('.ub').textContent.includes('$')")
+
+
 async def memory_checks(env, results, theme):
     page = env.page
     t = theme
@@ -231,6 +261,7 @@ async def main():
             await opencode_checks(env, results, theme)
             await chooser_checks(env, results, theme)
             await credit_checks(env, results, theme)
+            await cost_checks(env, results, theme)
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

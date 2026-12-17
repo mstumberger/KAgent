@@ -273,6 +273,35 @@ async fn a_gemini_model_is_called_on_its_path_with_the_key_the_provider_says() {
     }
 }
 
+/// FIXTURE: from documentation, not recorded: OpenCode's and OpenRouter's usage chunk with `cost` and `opencode.billing_source`.
+fn costed_answer() -> String {
+    let body = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5,\"cost\":0.00042,\"opencode\":{\"billing_source\":\"balance\"}}}\n\ndata: [DONE]\n\n";
+    format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+}
+
+#[derive(Default)]
+struct Costs(std::sync::Mutex<Vec<kagent_core::protocol::Usage>>);
+impl UsageSink for Costs {
+    fn counted(&self, _p: &str, _m: &str, _s: kagent_core::model::CallSource, usage: &kagent_core::protocol::Usage) {
+        self.0.lock().unwrap().push(usage.clone());
+    }
+    fn observed(&self, _p: &str, _o: crate::usage::Observation) {}
+}
+
+#[tokio::test]
+async fn the_cost_an_answer_reports_reaches_the_counters_and_none_is_made_up() {
+    for (answer, cost, billed) in [(costed_answer(), Some(0.00042), Some("balance")), (sse_answer(""), None, None)] {
+        let (base, _) = serve(answer).await;
+        let dir = tempfile::tempdir().unwrap();
+        let sink = Arc::new(Costs::default());
+        let client = ProvidersClient::new(store_at(dir.path(), &base)).with_usage(sink.clone());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        client.complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap();
+        let u = sink.0.lock().unwrap()[0].clone();
+        assert_eq!((u.input_tokens, u.cost, u.billing_source.as_deref()), (12, cost, billed));
+    }
+}
+
 #[test]
 fn the_default_auth_follows_the_api_and_the_address() {
     let api = |t, url: &str, auth| (crate::config::ApiConfig { api_type: t, base_url: url.into(), headers: Default::default(), auth, routing: None }, t);

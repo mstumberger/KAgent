@@ -53,6 +53,24 @@ fn money(cents: u64) -> String {
     format!("${}.{:02}", cents / 100, cents % 100)
 }
 
+/// US dollars as the provider reported them: `$0.42`, `<$0.01` below a cent, `$0.00` for a cost of nothing.
+fn dollars(n: f64) -> String {
+    if n == 0.0 {
+        "$0.00".into()
+    } else if n < 0.005 {
+        "<$0.01".into()
+    } else {
+        format!("${n:.2}")
+    }
+}
+
+/// "Spent today $0.42, this month $7.80 (as the provider reports it)." Only what the provider reported: none when it reported no cost.
+fn spent(p: &Value) -> Option<String> {
+    let part = |when: &str, key: &str| p[key]["costUsd"].as_f64().map(|n| format!("{when} {}", dollars(n)));
+    let parts: Vec<String> = [part("today", "today"), part("this month", "month")].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| format!("  Spent {} (as the provider reports it).", parts.join(", ")))
+}
+
 fn level_words(level: &str) -> &'static str {
     match level {
         "fine" => "fine",
@@ -96,6 +114,10 @@ fn one(p: &Value, now: DateTime<Local>) -> String {
     }
     out.extend(limits.iter().map(|l| format!("  {}", limit_line(l, now))));
     out.push(format!("  Through KAgent today: {}; this month: {}.", totals(&p["today"]), totals(&p["month"])));
+    out.extend(spent(p));
+    if let Some(source) = p["billedFrom"].as_str() {
+        out.push(format!("  Billed from: {source} (as the provider says)."));
+    }
     for m in p["models"].as_array().into_iter().flatten().take(8) {
         out.push(format!("    {}: today {}, this month {}", m["model"].as_str().unwrap_or("?"), totals(&m["today"]), totals(&m["month"])));
     }

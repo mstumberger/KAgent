@@ -1,6 +1,6 @@
 // The card of a provider's limits (usage.md section 7): each limit as a bar with its percentage or used / total,
 // when it resets and where the number comes from.
-import { amount, fraction, percent, resetText, sourceText, type Limit, type UsageProvider } from "../usage";
+import { amount, fraction, percent, resetText, sourceText, spentText, type Limit, type UsageProvider } from "../usage";
 import "./usage.css";
 
 /** One limit as a bar. */
@@ -24,11 +24,24 @@ export function LimitBar({ limit }: { limit: Limit }) {
   );
 }
 
+/** What the provider's answers said they cost, today and this month; nothing when none did. */
+export function Spent({ provider }: { provider: UsageProvider }) {
+  const text = spentText(provider.today, provider.month);
+  if (!text) return null;
+  return (
+    <span className="uc-spent" data-spent title="As the provider reports it on its answers: not an estimate, and other apps using the same key are not included">
+      {text}
+      {provider.billedFrom ? ` · billed from ${provider.billedFrom}` : ""}
+    </span>
+  );
+}
+
 export default function UsageCard({ provider }: { provider: UsageProvider }) {
   return (
     <span className="uc" role="group" aria-label={`${provider.name} limits`}>
       <span className="uc-title">{provider.name}</span>
       {provider.limits.length === 0 ? <span className="uc-none">{provider.local ? "Local: no limits." : "No limit known."}</span> : provider.limits.map((l) => <LimitBar key={l.id} limit={l} />)}
+      <Spent provider={provider} />
     </span>
   );
 }

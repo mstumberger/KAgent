@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use chrono::{DateTime, Local, Utc};
 use kagent_core::model::CallSource;
 use kagent_core::protocol::{AgentEvent, Usage};
-use kagent_providers::usage::{Observation, UsageSink};
+use kagent_providers::usage::{Limit, Observation, Source, Unit, UsageSink};
 use kagent_providers::ProviderStore;
 use tokio::sync::broadcast;
 
@@ -44,6 +44,8 @@ pub struct UsageHub {
     last_emit: Mutex<HashMap<String, DateTime<Utc>>>,
     /// When each provider's credit was last asked for (`credit.rs`).
     last_credit: Mutex<HashMap<String, DateTime<Utc>>>,
+    /// Where the latest answer of each provider that said so was billed (`usage.opencode.billing_source`).
+    billed: Mutex<HashMap<String, String>>,
     http: reqwest::Client,
     me: std::sync::Weak<UsageHub>,
 }
@@ -57,7 +59,7 @@ impl UsageHub {
     /// `new` with the client that asks for the credit of a key (a test points it at a server of its own).
     pub fn with_http(counters: Counters, providers: Arc<ProviderStore>, settings: Arc<RwLock<Settings>>, events: broadcast::Sender<AgentEvent>, http: reqwest::Client) -> Arc<Self> {
         counters.prune(Local::now());
-        Arc::new_cyclic(|me| Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), http, me: me.clone() })
+        Arc::new_cyclic(|me| Self { counters, limits: LimitStore::default(), settings, providers, events, last_emit: Mutex::new(HashMap::new()), last_credit: Mutex::new(HashMap::new()), billed: Mutex::new(HashMap::new()), http, me: me.clone() })
     }
 
     /// The counters in `<data>/usage.sqlite`; in memory (and a warning) when the file cannot be opened.
@@ -71,11 +73,27 @@ impl UsageHub {
 
     /// An answer that ended well: counted, and `usageChanged` when it is time.
     pub fn count_at(&self, at: DateTime<Local>, provider: &str, model: &str, source: CallSource, usage: &Usage) {
-        if let Err(e) = self.counters.record(at, provider, model, source.as_str(), usage.input_tokens, usage.output_tokens) {
+        if let Err(e) = self.counters.record(at, provider, model, source.as_str(), usage.input_tokens, usage.output_tokens, usage.cost) {
             tracing::warn!("usage not counted: {e:#}");
             return;
         }
+        self.keep_billing(provider, usage, at.with_timezone(&Utc));
         self.notify(provider, false, at.with_timezone(&Utc));
+    }
+
+    /// What an answer said of its billing: where it was billed (kept for the card) and, when it gave a total with what is left, the
+    /// allowance of the plan as a limit in dollars (usage.md section 9).
+    fn keep_billing(&self, provider: &str, usage: &Usage, now: DateTime<Utc>) {
+        if let Some(source) = &usage.billing_source {
+            self.billed.lock().unwrap().insert(provider.to_string(), source.clone());
+        }
+        if let Some(a) = usage.allowance {
+            let cents = |d: f64| (d * 100.0).round() as u64;
+            let limit = Limit::new("allowance", "Allowance", Some(cents(a.total) - cents(a.left).min(cents(a.total))), Some(cents(a.total)), Unit::Usd, None, Source::Provider);
+            if self.limits.set_sticky(provider, "allowance", Some(limit), now) {
+                self.notify(provider, true, now);
+            }
+        }
     }
 
     /// What one response said. A local provider has no limits (usage.md section 3); the others keep them, and a change of
