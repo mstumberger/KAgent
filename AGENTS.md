@@ -23,6 +23,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 |---|---|
 | `docs/IMPLEMENTATION.md` | stages, rules, progress, decisions log |
 | `docs/specs/tools.md` | every tool: name, input schema, assessment, output |
+| `docs/specs/brand.md` | the System Interface skin and the brand: the mark, colours, type, the token blocks, where the logo stands |
 | `docs/specs/api.md` | HTTP + WebSocket API |
 | `docs/specs/config.md` | paths, settings, provider files, audit/change/alert formats |
 | `docs/specs/priv-ops.md` | root helper (security-critical) |

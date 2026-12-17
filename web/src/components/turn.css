@@ -14,7 +14,7 @@
 .waiting-line { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .waiting-secs { font-variant-numeric: tabular-nums; }
 .waiting-status { flex-basis: 100%; }
-.turn-end.failed { border-color: color-mix(in srgb, var(--danger, #d55) 50%, var(--border)); }
+.turn-end.failed { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
 .turn-end-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .turn-end-model { opacity: 0.8; }
 .turn-end-actions { display: flex; gap: 14px; }

@@ -38,5 +38,5 @@
 .wk-last { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .wk-result { overflow-wrap: anywhere; }
 .wk-trend ul { margin: 0; padding-left: 18px; }
-.wk-trend-item.wk-worse b { color: var(--danger, #c0392b); }
-.wk-trend-item.wk-better b, .wk-trend-item.wk-gone b { color: var(--ok, #2e8b57); }
+.wk-trend-item.wk-worse b { color: var(--danger); }
+.wk-trend-item.wk-better b, .wk-trend-item.wk-gone b { color: var(--ok); }

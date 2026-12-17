@@ -102,7 +102,7 @@
 }
 
 .al-error {
-  color: var(--bad, #e5484d);
+  color: var(--bad);
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -126,7 +126,7 @@
 }
 
 .al-match {
-  color: var(--ok, #30a46c);
+  color: var(--ok);
 }
 
 .al-not-carried {

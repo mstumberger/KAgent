@@ -31,11 +31,11 @@
 }
 
 .cal-bad {
-  color: var(--bad, #d33);
+  color: var(--bad);
 }
 
 .cal-warn {
-  color: var(--warn, #b7791f);
+  color: var(--warn-soft);
 }
 
 .cal-fold {

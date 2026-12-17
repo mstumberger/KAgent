@@ -16,7 +16,7 @@
 }
 
 .sp-provider.picked {
-  border-color: var(--accent, #6b9fff);
+  border-color: var(--accent);
 }
 
 .sp-head {
@@ -57,5 +57,5 @@
 }
 
 .sp-bad {
-  color: var(--bad, #d33);
+  color: var(--bad);
 }
