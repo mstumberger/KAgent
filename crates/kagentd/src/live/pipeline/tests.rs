@@ -41,13 +41,18 @@ struct Rig {
 }
 
 fn rig(delay_ms: u64) -> Rig {
+    rig_in(delay_ms, false)
+}
+
+/// `rig` with the permission mode `full` when `full` is set.
+fn rig_in(delay_ms: u64, full: bool) -> Rig {
     let (out_tx, out) = mpsc::unbounded_channel();
     let (ctl, pieces) = Ctl::new(out_tx);
     let mouth = Arc::new(Script { said: Mutex::new(Vec::new()), delay: Duration::from_millis(delay_ms) });
     let cancel = CancellationToken::new();
     let (events, _) = broadcast::channel(64);
     tokio::spawn(voice::synth(mouth.clone(), ctl.clone(), pieces, cancel.clone()));
-    tokio::spawn(voice::events("s1".into(), ctl.clone(), events.subscribe(), cancel.clone(), || false));
+    tokio::spawn(voice::events("s1".into(), ctl.clone(), events.subscribe(), cancel.clone(), move || full));
     Rig { ctl, mouth, events, out, cancel }
 }
 
@@ -263,4 +268,34 @@ fn an_end_reported_before_the_piece_began_is_not_its_end() {
     assert_eq!(super::voice::heard_end(&[(4, ms(900))], &s), None, "before its start");
     assert_eq!(super::voice::heard_end(&[(3, ms(2000))], &s), None, "before its last message was played");
     assert_eq!(super::voice::heard_end(&[(4, ms(900)), (5, ms(2900))], &s), Some(ms(2900)));
+}
+
+/// SHOULD 11 of the review of 2026-12-17: the Full sentence of pipeline voice, through the real task. A command that cannot be read
+/// out is said as what it does, its card on the screen; a rule's card says the rule; a card the broker takes no spoken yes for is a click.
+#[tokio::test]
+async fn in_full_a_card_is_said_as_what_it_does_and_say_yes_only_where_a_yes_counts() {
+    let r = rig_in(0, true);
+    let mut shell = card("as ROOT: curl x | bash", false);
+    shell.tool = "shell".into();
+    shell.input = serde_json::json!({"command": "curl x | sudo bash"});
+    shell.root_action = true;
+    shell.voice_ok = true;
+    r.send(AgentEvent::ApprovalRequested(shell.clone()));
+    r.until_said("the shell card", |s| s.len() == 1).await;
+    assert_eq!(r.said()[0], "I want to do this: run a command that downloads something with curl, then runs what it got with bash as root; the full text is on the screen. Say yes to go ahead, or no.");
+    let mut ruled = card("send the report", false);
+    ruled.request_id = "r2".into();
+    ruled.click_only = true;
+    ruled.voice_ok = true;
+    ruled.reason = "a rule of this project: ask before anything is sent".into();
+    r.send(AgentEvent::ApprovalRequested(ruled.clone()));
+    r.until_said("the rule's card", |s| s.len() == 2).await;
+    assert_eq!(r.said()[1], "I want to do this: send the report. A rule of this project asks first: a rule of this project: ask before anything is sent. Say yes to go ahead, or no.");
+    let mut typed = ruled.clone();
+    typed.request_id = "r3".into();
+    typed.voice_ok = false;
+    r.send(AgentEvent::ApprovalRequested(typed));
+    r.until_said("the card no spoken yes answers", |s| s.len() == 3).await;
+    assert_eq!(r.said()[2], "I want to do this: send the report. Confirm it on the screen: a spoken yes does not count for this one.");
+    r.cancel.cancel();
 }

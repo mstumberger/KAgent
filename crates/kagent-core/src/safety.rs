@@ -4,8 +4,11 @@
 //! each rebooted the PC without asking. The daemon enforces this; the model cannot skip it.
 
 mod lex;
+mod programs;
 mod root;
 mod scan;
+
+pub use programs::{programs, Program};
 
 /// A shell command line that can lose data or the session: deletes, overwrites, kills,
 /// power actions, disk/partition tools, destructive git.
