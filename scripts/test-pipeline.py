@@ -279,6 +279,20 @@ async def main():
         checks["a yes releases the held fragment"] = True
         await until(lambda: page.count("turnComplete") >= 1, "the answer", 15)
 
+        # 6b. A hum is no request and the window says so; one word of another language is asked about; a short real command is not.
+        settle_state(); page.got.clear()
+        await page.say("Hmm.")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "noise" and g.get("text") == "Hmm." for g in page.got), "the hum ignored as noise")
+        checks["a hum is ignored as noise and shown, and starts no turn"] = chat_texts() == []
+        await page.say("Danke.")
+        await until(lambda: any(t.startswith("I heard something that may not be you") and "Danke." in t for t in S["tts"]), "the question about the lone foreign word", 10)
+        checks["one word of another language is asked about first"] = chat_texts() == []
+        await page.say("no")
+        await until(lambda: any(g.get("type") == "ignored" and g.get("why") == "dropped" for g in page.got), "the held word dropped by a no")
+        await page.say("stop")
+        await asyncio.sleep(0.5)
+        checks["after a no nothing was sent to the Brain, and a short command is never held"] = "Danke." not in chat_texts() and not any(t.startswith("I heard something") and "stop" in t for t in S["tts"])
+
         # 7. The same words twice are one turn.
         settle_state(); page.got.clear()
         await page.say("what time is it")

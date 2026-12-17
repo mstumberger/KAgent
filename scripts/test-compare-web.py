@@ -95,6 +95,15 @@ def route(method, path, body):
         c = comparison("cmp_22222222", "running", cands, title=body["goal"].splitlines()[0], budget=body["budget"])
         cmps[c["id"]] = c
         return 201, c
+    if path == "/api/compare/estimate" and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body)}")
+        part = lambda role, cost, **kw: {"role": role, "model": "", "runs": 0, "few": True, "inputTokens": None, "outputTokens": None, "cost": cost, **kw}
+        unknown = lambda why: {"state": "unknown", "reason": why}
+        cands = [
+            {"worker": body["workers"][0], "parts": [part("implementer", {"state": "known", "micro": 3500000, "currency": "USD"}, runs=2, inputTokens=1000, outputTokens=200), part("reviewer", {"state": "free"}, runs=7, few=False, inputTokens=5, outputTokens=5)], "total": {"state": "known", "micro": 3500000, "currency": "USD"}},
+            {"worker": body["workers"][1], "parts": [part("implementer", unknown("no price is set for ownprov::kimi-k2"))], "total": unknown("no price is set for ownprov::kimi-k2")},
+        ]
+        return 200, {"workflow": body["workflow"], "candidates": cands, "total": unknown("no price is set for ownprov::kimi-k2"), "basis": "The mean tokens of recorded runs. Not a promise or a limit."}
     import re
     m = re.fullmatch(r"/api/compare/([^/]+)(?:/(stop|continue|keep|cleanup|checks/approve))?", path)
     if not m:
@@ -165,6 +174,17 @@ async def form_checks(env, results, theme):
     results[f"{t}: with a task but no limit Start stays off"] = await page.js(f"{submit}.disabled")
     await page.js(f"({fill})('input[aria-label=\"Requests for each candidate\"]', '40')")
     await page.js(f"({fill})('input[aria-label=\"Minutes for each candidate\"]', '30')")
+    await page.js("[...document.querySelectorAll('form[aria-label=Compare] button')].find(b => b.textContent === 'Estimate the cost').click()")
+    await page.until("!!document.querySelector('[data-estimate]')", "the estimate")
+    results[f"{t}: Estimate posts the workflow and the workers only"] = 'POST /api/compare/estimate {"workflow": "implement-review", "workers": [{"kind": "subagent", "profile": "implementer", "model": "acme::alpha-9"}, {"kind": "subagent", "profile": "implementer", "model": "ownprov::kimi-k2"}]}' in calls()
+    results[f"{t}: a known cost is 'about', a missing price is 'unknown' with its reason and the sum is unknown, never a number"] = (await page.js(TXT("[data-est-total='0']"))) == "about 3.50 USD" and (await page.js(TXT("[data-est-total='1']"))).startswith("unknown: no price is set") and (await page.js(TXT("[data-est-sum]"))).startswith("All together: unknown") and "free (a model on this machine)" in await page.js(TXT("[data-est-part='0-reviewer']"))
+    results[f"{t}: the estimate says how many recorded runs it comes from and that it is not a promise"] = "from 2 recorded runs (few)" in await page.js(TXT("[data-est-part='0-implementer']")) and "Not a promise" in await page.js(TXT("[data-estimate]"))
+    await page.shot(f"compare-form-estimate-{theme}")
+    await env.size(360, 740)
+    results[f"{t.split()[0]} 360x740: the form and the estimate do not overflow sideways"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('form[aria-label=Compare]').scrollWidth <= window.innerWidth + 1")
+    await env.size(1200, 820)
+    await page.js(f"({fill})('input[aria-label=\"Model of worker 2\"]', 'ownprov::kimi-k2 ')")
+    results[f"{t}: a change of the workers drops the old estimate"] = not await page.js("!!document.querySelector('[data-estimate]')")
     await page.shot(f"compare-form-{theme}")
     unnamed = await page.js("[...document.querySelectorAll('form[aria-label=Compare] button, form[aria-label=Compare] input, form[aria-label=Compare] textarea')].filter(b => b.type !== 'submit' && !(b.textContent.trim() || b.getAttribute('aria-label') || (b.closest('label') || {textContent: ''}).textContent.trim())).length")
     results[f"{t}: every control of the form has a name"] = unnamed == 0

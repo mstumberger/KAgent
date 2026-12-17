@@ -1586,8 +1586,22 @@ git, `diff --numstat <base> refs/heads/<branch>` through `Git::run`'s existing `
 for the owner, and the id of its run (the page reads the diff from `GET /api/runs/:run/tasks/T1/diff`, the existing diff view). The mapping `worker` of each
 candidate is in the answer only with `?reveal=1`, and the page asks for it only when "Show which model" is on (off by default, so the owner can judge blind too).
 
-Not computed: a winner, a score, a rank, a price, and any conflict between candidates (they are alternatives, not a stack: section 20 is not run between
+Not computed: a winner, a score, a rank, a price of what the candidates did, and any conflict between candidates (they are alternatives, not a stack: section 20 is not run between
 them and nothing merges). Nothing is compared automatically; the table is the facts, side by side.
+
+### 22.5a The cost estimate before it starts (A-cost)
+
+`POST /api/compare/estimate {workflow, workers}` (owner only, nothing is made or recorded) answers what the comparison is expected to cost: per candidate an
+implementer part and a reviewer part, each the **mean tokens of the recorded rows** of that role, that worker (`kind:profile`) and that model (a row with no model
+counts for a worker that names none; the scorecard's own rows, so backfilled rows that cannot know their tokens and rows with null tokens are not used), at the
+**price** of the model as the Models page says it (the owner's, the list's, the template's: `ProviderStore::token_price`). Input and output are priced apart; the
+cache is not discounted, so the number is a ceiling for the part and says so. The answer gives, for each part, `runs` (how many rows the mean comes from), `few`
+(fewer than the scorecard's `MIN_SAMPLES`) and the cost as one of three states: `known {micro, currency}`, `free` (a model on this machine with no price of the
+owner's) and `unknown {reason}`. **Unknown** is the answer, never a number, when the model has no price ("no price is set for ..."), when no recorded run of that
+worker used that exact model (a row with no model, or of another model than the one priced now, never counts), when the amount does not fit a number, when a step names no worker (a part of unknown cost, never left out of the total), when a profile names no model (it follows the chat model, which can change), and for a coding agent (billed outside KAgent). A total is
+known only when every part of it is known or free and they share one currency (no conversion): one unknown part makes the candidate's total and the sum unknown,
+with that reason; a partial sum is not shown. The page shows it in the form on a button ("Estimate the cost"), drops it when the workflow or the workers change,
+and says how many runs it comes from and that it is a mean of past runs, not a promise or a limit (the limit of the form is).
 
 ### 22.6 Keep and clean up
 
@@ -1626,7 +1640,7 @@ filters them (default: all). They are the fairest rows it has: the same task, th
 
 ### 22.9 What is never done
 
-No winner, score or ranking; no price; no automatic "best of N"; no merge, push, rebase, reset or branch deletion; no start by any agent surface or schedule;
+No winner, score or ranking; no price of the candidates' results (22.5a estimates the cost before, from recorded runs, and says unknown without a price); no automatic "best of N"; no merge, push, rebase, reset or branch deletion; no start by any agent surface or schedule;
 no comparison of plans or of multi-task runs; no switch of a candidate's model; no widening of the git guard's list (section 13.8); no mapping to a model. The
 candidates' checks run under the project's sandbox setting like any run's (section 23).
 
@@ -1641,7 +1655,7 @@ surfaces. Web: the form, the labels, the table, the switch, Keep and cleanup, da
 
 ### 22.11 Not built
 
-A cost estimate before starting; comparing more than one task; a reviewer that is itself compared; a blind review by
+Comparing more than one task; a reviewer that is itself compared; a blind review by
 the owner of the diffs alone (the page can hide the mapping, not the style of a diff).
 
 ## 23. The engine's checks run in a sandbox (H9, v0.0.3, security work)

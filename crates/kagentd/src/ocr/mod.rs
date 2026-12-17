@@ -7,6 +7,9 @@ pub mod lang;
 pub mod http;
 pub mod install;
 pub mod lit;
+pub mod office;
+pub mod office_xml;
+pub mod office_zip;
 pub mod locations;
 pub mod pdf;
 pub mod pdf_render;
@@ -22,6 +25,8 @@ pub mod unpack;
 mod tests;
 #[cfg(test)]
 mod tests_install;
+#[cfg(test)]
+mod tests_office;
 #[cfg(test)]
 mod tests_tool;
 #[cfg(test)]

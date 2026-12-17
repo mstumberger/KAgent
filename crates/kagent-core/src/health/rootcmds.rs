@@ -67,6 +67,24 @@ pub fn snap_cmds(rows: &[Leftover]) -> Vec<OwnerCmd> {
         .collect()
 }
 
+/// One removal per old kernel, by the package manager's own command (apt, dnf) or, for pacman, the leftover modules folder of a kernel no
+/// package owns any more. Shown, never run: the running and the newest kernel are never in `rows`. A name that is not plain is not
+/// put into a command.
+pub fn kernel_cmds(pm: PackageManager, rows: &[Leftover]) -> Vec<OwnerCmd> {
+    let plain = |s: &str| !s.is_empty() && s.split(' ').all(|p| p.chars().all(|c| c.is_ascii_alphanumeric() || "._+~-:".contains(c)) && !p.starts_with('-'));
+    rows.iter()
+        .filter(|r| plain(&r.name) && (r.detail.is_empty() || plain(&r.detail)))
+        .take(10)
+        .filter_map(|r| match pm {
+            PackageManager::Apt => Some(cmd(&format!("sudo apt-get remove --purge {}", r.detail), true, "removes this kernel and its modules; the running and the newest kernel stay (apt autoremove may then take what only they needed)")),
+            PackageManager::Dnf => Some(cmd(&format!("sudo dnf remove {}", r.detail), true, "removes this kernel and its modules; the running and the newest kernel stay")),
+            PackageManager::Pacman => Some(cmd(&format!("sudo rm -r -- /usr/lib/modules/{}", r.name), true, "removes the modules folder that no package owns any more (the kernel itself is already gone)")),
+            PackageManager::Unknown => None,
+        })
+        .filter(|c| !c.text.ends_with("remove --purge ") && !c.text.ends_with("dnf remove "))
+        .collect()
+}
+
 pub fn trash_cmd() -> Vec<OwnerCmd> {
     vec![cmd("gio trash --empty", false, "empties the trash for good")]
 }

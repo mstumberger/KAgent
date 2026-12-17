@@ -6132,3 +6132,32 @@ Security work: a second agent, on its own provider, reads this machine.
   `test-live.py`'s clock-bound `return` scenario beside the other suites, which passed 77/77 run alone right after.
 - Not verified: a real browser window of the owner reconnecting after the update (an old page in his running window was not opened); the
   real Plasma widget; a real outside agent hitting the lock; `pnpm dev`'s Origin rewrite (no dev server was started).
+
+### The fourth batch of small items (2026-12-16; A-tg-pin, A-cost, A-stt, A-kernels, A-ocr-docs; section C of `plans/open-items-2026-12-15.md`)
+
+- **A-tg-pin** (`bots.md` section 12): the live message of a run is pinned when it is sent (`pinChatMessage`, `disable_notification`) and unpinned by its id at the run's end or when `/runs` -> Open
+  moves it; `telegram.pinRunMessage`, default on, in `PUT /api/telegram` and Settings -> Telegram. Only the id the bot pinned is unpinned (never the newest pin, never all); a refusal is
+  logged and the run goes on. The service message a pin makes (`pinned_message`) is dropped in the owner's private chat before the owner check, so it is no stranger and no attachment.
+- **A-cost** (`workflows.md` 22.5a): `POST /api/compare/estimate`, mean tokens of recorded scorecard rows (implementer and reviewer) at the model's price; `unknown {reason}` for a missing
+  price, no recorded run, a profile with no model, a coder, or two currencies; never a partial sum. A button in the Compare form.
+- **A-stt** (`voice.md` section 13): fillers are dropped as `ignored: noise` (pipeline) or asked about before a changing call (live); a lone word of the foreign list is held like a fragment; `SAFE`
+  commands and the owner's project names and address always get through. `live/confirm.rs` and `live/hand_off/` untouched. The speech provider is still not told to prefer Slovenian and English
+  (no provider parameter was added), so the milestone line is ticked for the code check only.
+- **A-kernels** (`health.md` 4): `disk:kernels`, per backend; apt sample recorded on this machine, dnf and pacman from documentation (Docker had no fedora or archlinux image, none pulled).
+- **A-ocr-docs** (`ocr.md` 12.9): docx and odt in the daemon with a small zip reader over `flate2` (now a direct dependency of `kagentd`, no new package in the lock) instead of the `zip` crate, which is not in
+  the offline registry; limits and no external entity as listed there.
+- **Section C**: ticked S35, S36, the native `<select>` and `TokenStore` lines of the milestone, and the TODO lines for the request counter and JSON schema switch, T2, R5 battery, the
+  Flatpak and snap group, the morning-report line and the media budget per conversation, each after its evidence was looked at again (commits and files). **Not changed:** `ocr.md` lines about the Slovenian
+  second read: `ocr/mod.rs:222` is the second read of an IMAGE (already documented as built in section 10.2); a per-page second read of a PDF does not exist (`ocr/pdf.rs` has no Tesseract path), so
+  the lines are right.
+- **Review of the fourth batch** (2026-12-16; six findings, each with a test that asserts the intended behaviour):
+  - **A-ocr-docs**: `office_xml::decode` looked for the `;` of an entity in the whole rest of the text for every `&`, so 30 MB of `&amp` without a `;` took hours. It looks at the next 11 bytes
+    only (the `;` is one byte, so a window never splits a character). No other quadratic step in the reader (each search runs once over the rest and ends the part or moves on).
+  - **A-kernels**: the list is "not available" with the reason when the running release is unreadable or is none of the installed kernels (it could be in the list); the newest is kept per
+    flavour (`generic`, `lowlatency`, `lts`, ...); a pacman folder is a leftover only when `pacman -Qo` exits 1 with "No package owns", any other failure is "not available". The match on the
+    English words means another locale of pacman is "not available" rather than a finding (safe side; `LC_ALL=C` cannot be set through the runner).
+  - **A-stt**: the owner's names are read at most once in 30 seconds, and only when a question can follow (`noise::names_for`); a lone word that is also an ordinary English or Slovenian word
+    ("tag", "mit", "es", "des", "von", ...) is not held, "danke" is; "dovolj" joins `SAFE`; "da", "dovolj", "nehaj", "stop", "ja", "ne", "potrdi" and "confirm" are tested to get through.
+  - **A-tg-pin**: the bot's pins are in `telegram-pins.json` beside its other state; a poll sweeps pins of runs that are over or gone (so a restart unpins too); a failed unpin is tried 5 times in all.
+  - **A-cost**: only rows of exactly the model priced now count (a row with no model never does); an overflow is unknown (checked arithmetic, no clamp); a reviewer step with no worker is a part of
+    unknown cost. **Not verified:** a real Telegram chat after a restart; a real Fedora, Arch or Ubuntu with several flavours.

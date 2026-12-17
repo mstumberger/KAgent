@@ -2278,3 +2278,23 @@ whether it names the version and keeps to the list; read `docs/GUIDE.md` against
 The owner's (not run by the builder): after the update, a window that was open before shows "reload" and works after Ctrl+R; the widget and
 voice reconnect after `systemctl --user restart kagentd` without a click; an outside agent with a token that loops is locked and the notice's
 Unlock frees it.
+
+## A-tg-pin, A-cost, A-stt, A-kernels, A-ocr-docs: the fourth batch of small items (bots.md 12, workflows.md 22.5a, voice.md 13, health.md 4, ocr.md 12.9)
+
+1. **[auto]** `bots::tests::pins`: the live message is pinned once when sent and unpinned by its id at the end (not twice); a finished run is not pinned; the setting off pins nothing; a refused pin
+   does not stop the run and nothing is unpinned; Open moves the pin; the pin's service message is no stranger and gets no answer.
+2. **[auto]** `workflow::compare::estimate::tests` and `runs::compare_tests`: the mean of recorded rows at the owner's price, free for a local model, unknown with the reason for a missing price, no
+   recorded run, no model, a coder and two currencies; the route's body is checked.
+3. **[auto]** `live::noise`, `live::pipeline::gate`: hums dropped, lone foreign words asked, "stop", "ja", "ne", "go", "confirm" and project names pass; `scripts/test-pipeline.py` (a hum is `ignored: noise`,
+   "Danke." is asked, a no drops it); `scripts/test-live.py` unchanged.
+4. **[auto]** `health::tests_kernels`: the recorded apt listing (rc and un rows hold no space), dnf from documentation, pacman folders no package owns, the running and the newest never listed, commands shown per
+   backend and none for an odd name.
+5. **[auto]** `ocr::tests_office`: a docx and an odt from LibreOffice give the same text, tables as cells; bombs (ratio, size, a lying header, 10,001 entries), a DTD with an external entity, depth, a cut, a
+   name twice, encryption, zip64; the tool's fence and `pages` refusal.
+6. **[auto]** `scripts/test-telegram-web.py` (the pin switch) and `scripts/test-compare-web.py` (Estimate the cost, 360 px), dark and light.
+
+7. **[auto]** review of the batch: `ocr::tests_office` (30 MB of `&amp` in under 5 s), `health::tests_kernels` (an unknown running kernel, the newest per flavour, a pacman failure that is not "no owner"),
+   `live::noise` (an ordinary word alone, the names read once, the eight short answers) and `live::pipeline::gate`, `bots::telegram::pinned_tests` (a pin over a restart, a run gone, five tries, only the
+   bot's own), `workflow::compare::estimate::tests` (no model, another model, an overflow, a step without a worker).
+
+The owner's (not run by the builder): a real Telegram chat pins and unpins and shows the service line; a real Word document and a password-protected one; a Fedora and an Arch machine for the kernel list.

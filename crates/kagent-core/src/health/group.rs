@@ -324,6 +324,7 @@ pub fn unavailable(f: &Facts) -> Vec<Unavailable> {
     add("containers", &f.containers.command, &f.containers.unavailable);
     add("flatpak", &f.flatpak.command, &f.flatpak.unavailable);
     add("snap", &f.snap.command, &f.snap.unavailable);
+    add("old kernels", &f.kernels.command, &f.kernels.unavailable);
     add("memory", &f.mem.command, &f.mem.unavailable);
     add("change journal", &f.own_journals.command, &f.own_journals.unavailable);
     out

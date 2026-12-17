@@ -299,6 +299,7 @@ pub async fn collect(r: &dyn Runner, env: &Env, areas: &[Area]) -> Facts {
         containers: if has(Area::Disk) { collect_containers(r).await } else { skipped() },
         flatpak: if has(Area::Disk) { super::leftovers::collect_flatpak(r).await } else { skipped() },
         snap: if has(Area::Disk) { super::leftovers::collect_snap(r, Path::new(super::leftovers::SNAP_DIR)).await } else { skipped() },
+        kernels: if has(Area::Disk) { super::kernels::collect_kernels(r, env.pm, std::fs::read_to_string(env.proc_root.join("sys/kernel/osrelease")).unwrap_or_default().trim(), Path::new(super::kernels::MODULES_DIR)).await } else { skipped() },
         trash: if has(Area::Disk) { collect_trash(env) } else { skipped() },
         caches: if has(Area::Disk) { collect_caches(env) } else { skipped() },
         home_big: if has(Area::Disk) { collect_home_big(env) } else { skipped() },

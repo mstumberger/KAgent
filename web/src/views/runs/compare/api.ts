@@ -75,11 +75,32 @@ export interface StartBody {
   workers: WorkerSpec[];
 }
 
+/** One amount of an estimate: known, free (a model on this machine) or unknown with its reason. Never a guess shown as a number. */
+export type Amount = { state: "known"; micro: number; currency: string } | { state: "free" } | { state: "unknown"; reason: string };
+
+export interface EstimatePart {
+  role: string;
+  model: string;
+  runs: number;
+  few: boolean;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cost: Amount;
+}
+
+export interface Estimate {
+  workflow: string;
+  candidates: { worker: WorkerSpec; parts: EstimatePart[]; total: Amount }[];
+  total: Amount;
+  basis: string;
+}
+
 const enc = encodeURIComponent;
 
 export const compareApi = {
   list: () => api.get<{ comparisons: ComparisonRow[] }>("/api/compare"),
   get: (id: string, reveal: boolean) => api.get<Comparison>(`/api/compare/${enc(id)}${reveal ? "?reveal=1" : ""}`),
+  estimate: (body: { workflow: string; workers: WorkerSpec[] }) => api.post<Estimate>("/api/compare/estimate", body),
   start: (body: StartBody) => api.post<Comparison>("/api/compare", body),
   stop: (id: string) => api.post<Comparison>(`/api/compare/${enc(id)}/stop`, {}),
   resume: (id: string) => api.post<Comparison>(`/api/compare/${enc(id)}/continue`, {}),
@@ -100,4 +121,11 @@ export function usageCells(u: Totals): { requests: string; tokens: string; minut
     tokens: u.inputTokens === null && u.outputTokens === null ? "not reported" : `${u.inputTokens ?? 0} in / ${u.outputTokens ?? 0} out`,
     minutes: u.seconds > 0 ? `${(u.seconds / 60).toFixed(1)} min` : "0 min",
   };
+}
+
+/** An amount as the page says it: "about 3.00 USD" for a known one, "free (runs on this machine)", or "unknown" and why. */
+export function amountText(a: Amount): string {
+  if (a.state === "free") return "free (a model on this machine)";
+  if (a.state === "unknown") return `unknown: ${a.reason}`;
+  return `about ${(a.micro / 1_000_000).toFixed(2)} ${a.currency}`;
 }

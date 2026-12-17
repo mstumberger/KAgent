@@ -24,14 +24,14 @@ fn lit_json(text: &str, confidence: f64) -> String {
         {"text": text, "x": 1.0, "y": 2.0, "width": 30.0, "height": 8.0, "font_name": "OCR", "font_size": 8.0, "confidence": confidence}]}]}).to_string()
 }
 
-struct Rig {
-    dir: tempfile::TempDir,
+pub(super) struct Rig {
+    pub(super) dir: tempfile::TempDir,
     cell: ReadTextCell,
     sessions: kagent_core::session::SessionStore,
     session: String,
 }
 
-async fn rig(lit_output: Option<&str>) -> Rig {
+pub(super) async fn rig(lit_output: Option<&str>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let tools = dir.path().join("tools");
     std::fs::create_dir_all(&tools).unwrap();
@@ -56,7 +56,7 @@ fn ctx(r: &Rig) -> ToolContext {
     c
 }
 
-async fn run(r: &Rig, input: Value) -> ToolOutput {
+pub(super) async fn run(r: &Rig, input: Value) -> ToolOutput {
     ReadText::new(r.cell.clone()).call(input, ctx(r)).await.unwrap()
 }
 

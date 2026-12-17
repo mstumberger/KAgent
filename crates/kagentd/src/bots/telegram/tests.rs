@@ -34,7 +34,7 @@ pub(super) struct Rig {
     pub(super) api: Arc<FakeApi>,
     pub(super) agent: Arc<FakeAgent>,
     _clock: Arc<GateClock>,
-    dir: tempfile::TempDir,
+    pub(super) dir: tempfile::TempDir,
 }
 
 pub(super) fn with(agent: FakeAgent) -> Rig {

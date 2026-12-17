@@ -37,6 +37,8 @@ pub struct FakeAgent {
     /// The speech providers (bots.md section 3.1); `None`: none is set.
     pub voice_io: Option<Arc<dyn VoiceIo>>,
     pub voice_replies: Mutex<VoiceReplies>,
+    /// `telegram.pinRunMessage` is off (it is on by default).
+    pub no_pin: AtomicBool,
     /// What `wait_idle` answers, turn by turn; `None`: the turn completed with that text.
     pub ends: Mutex<VecDeque<(Option<TurnStatus>, String)>>,
     /// While set, a turn runs and `wait_idle` does not return.
@@ -235,6 +237,10 @@ impl BotAgent for FakeAgent {
 
     fn voice_replies(&self) -> VoiceReplies {
         *self.voice_replies.lock().unwrap()
+    }
+
+    fn pin_run_message(&self) -> bool {
+        !self.no_pin.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
