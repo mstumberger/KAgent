@@ -544,11 +544,12 @@ locked. The command is `worktree remove` **without** `--force`. Each refusal is 
 ### 13.8 Git safety (security work)
 
 - Every git call of the engine goes through one function (`workflow/gitrun.rs::Git::run`): a **fixed list of subcommands**
-  (`rev-parse`, `status`, `worktree`, `add`, `commit`, `diff`, `log`, `rev-list`, `merge-base`, `config`, `check-ignore`) and arguments
-  as separate argv entries, never a shell. The function refuses, before it starts anything: any subcommand not in the list (`push`,
-  `merge`, `rebase`, `reset`, `clean`, `checkout`, `branch`, `fetch`, `pull`, `stash`, `tag` are not), `worktree` with anything but `add`,
-  `list`, `remove`, `remove` with `--force` or `-f`, and the flags `--hard`, `-D`, `--force`, `-f`, `--delete` in any call. A test
-  asserts each refusal and that the source has no other `Command::new("git")` in the workflow folder.
+  (`rev-parse`, `status`, `worktree`, `add`, `commit`, `diff`, `log`, `rev-list`, `merge-base`, `config`, `check-ignore`, `merge-tree`) and
+  arguments as separate argv entries, never a shell. The function refuses, before it starts anything: any subcommand not in the list (`push`,
+  `merge`, `rebase`, `reset`, `clean`, `checkout`, `branch`, `fetch`, `pull`, `stash`, `tag`, `gc`, `prune` are not), `worktree` with anything but `add`,
+  `list`, `remove`, `remove` with `--force` or `-f`, `config` with anything but `--get <key>` or `--get-regexp` with the one fixed pattern of
+  section 20.2, `merge-tree` in any form but the one of section 20.1 (H7), and the flags `--hard`, `-D`, `--force`, `-f`, `--delete` in any
+  call. A test asserts each refusal and that the source has no other `Command::new("git")` in the workflow folder.
 - Names are generated from ids (13.6); a path or branch from a task is never an argument. A task title with `..`, spaces, `;`, a leading
   `-` and a newline is tested: the folder, the branch and the commit are the same as for any title.
 - **Hooks of the project's repository are not run** by KAgent's own calls: `-c core.hooksPath=/dev/null`, `--no-verify` on commit, and
@@ -1274,3 +1275,120 @@ read-only or not), the owner's change at the gate and its `classBy`, the class f
 Retry and the automatic retry keep the class and worker, "Continue with another model" overrides the model and keeps the class, a coder as the hard
 worker, a definition with one worker ignores the class and says so; the planner's brief with and without the second worker; the report and
 `workflow_status` lines; restart keeps the class. Web: the class column, the selector, the note, dark, light, 700 px.
+
+## 20. A conflict check between a run's branches, without a merge (H7, v0.0.3, security work)
+
+Parallel tasks end as sibling branches that nobody combined. Before the owner merges the stack, KAgent says which branches **would not merge
+cleanly** and in which files. It computes this with `git merge-tree`, which merges in memory: **nothing is merged, rebased, resolved, reordered or
+blocked because of it**. The results are facts for the owner and the reviewer; the owner decides. Git 2.38 or newer is needed for the form below
+(the machine this was built on has 2.53.0).
+
+### 20.1 The one new command shape
+
+The git guard (13.8) allows exactly one `merge-tree` form, its arguments in this order and nothing else:
+
+```
+merge-tree --write-tree --name-only -z --no-messages [--merge-base=<id>] <id> <id>
+```
+
+- `<id>` is a **full commit id**: 40 or 64 lowercase hex characters. Branch names are first resolved to ids with the read commands that were already
+  allowed (`rev-parse --verify refs/heads/<branch>^{commit}`, `rev-parse --verify HEAD^{commit}`); the ids, never names, reach `merge-tree`, so no
+  text a model wrote is on its command line. KAgent does not use `--merge-base` today (git finds the base itself); the guard allows it with an id only.
+- Refused before anything starts: `--trivial-merge` and the old three-argument form, `--stdin`, `-X`/`--strategy-option`,
+  `--allow-unrelated-histories`, `--messages`, `--quiet`, a missing or extra flag, flags in another order, a branch name, an abbreviated id, `HEAD`,
+  anything after the two ids.
+- `-z` separates the conflicted paths with NUL; `--no-messages` leaves out git's informational messages, so the output is the tree id and then the
+  conflicted paths, each ended by NUL. A path holds no NUL, so a file name with a newline, a quote, a leading `-` or `..` is one entry and can
+  never forge a second one or a message. Exit 0 is a clean merge, 1 is a merge with conflicts; anything else is "not checked" (20.4).
+- **What it writes**: `merge-tree --write-tree` writes the merged blobs and the result tree into the repository's **object store** as loose
+  objects. It changes **no ref, not the index, no file of any working tree**, and no `HEAD` (tested: `git status --porcelain`, every ref and the
+  hash of the index file are byte-identical before and after). The loose objects are referenced by nothing; git's own garbage collection removes
+  them in time. **KAgent never runs `gc` or `prune`** (neither is in the list).
+
+### 20.2 What it could run, and how that is prevented or refused
+
+A merge can start programs that the repository configures. Every call keeps the `-c` settings of 13.8 (`core.hooksPath=/dev/null`,
+`core.fsmonitor=false`, `core.quotepath=false`, `commit.gpgsign=false`, `core.editor=true`, `--no-pager`, `--no-optional-locks`, the cleaned
+environment). For `merge-tree` the call adds:
+
+- **`-c merge.renormalize=false`**: with renormalize on, a merge passes the content through the repository's `filter.<name>.clean` programs
+  (an attribute decides). Off on the command line, it wins over any configuration, so no filter program runs (tested: a clean filter that would
+  write a marker file, with `merge.renormalize=true` in the repository's config, writes nothing).
+- **`GIT_NO_LAZY_FETCH=1`**: in a partial clone a missing object is not fetched from a remote (no network, no `ssh`).
+- **Custom merge drivers cannot be switched off by a flag.** A driver is a program named by `merge.<name>.driver` in the configuration, chosen by a
+  `merge=<name>` attribute (from the tree's `.gitattributes`, `info/attributes` or the user's attributes file) or by `merge.default`; the driver's
+  name is the repository's choice, so it cannot be overridden generically. Git runs it during `merge-tree --write-tree` (seen on 2.53.0, and
+  tested). So before any `merge-tree`, KAgent reads `config --get-regexp ^merge\..*\.driver$` (the one fixed pattern the guard allows for
+  `--get-regexp`; read only, all scopes and includes, as the merge itself would see them): **any match refuses the whole check** with "not checked:
+  this repository configures a merge driver, which is a program KAgent will not run". A failure to read the configuration refuses it as well
+  ("not checked: the repository's configuration could not be read"). The test proves the driver did not run: it is a script that would create a
+  marker file, and the marker is absent. The built-in drivers (`text`, `binary`, `union`) are not programs and need no configuration.
+- Not avoidable and said: the configuration is read just before the call; a worker that can write the repository's common `.git/config` between
+  the read and the merge (milliseconds) is outside what this check can prevent, as it is for every other git call of 13.8.
+- Hooks do not run on `merge-tree` (no hook is defined for it, and `core.hooksPath=/dev/null` stays). `textconv` and external diff programs are
+  not used by a merge.
+
+### 20.3 Which pairs, and when
+
+- **Pairs of tasks**: every two tasks of the run that have a branch (13.6), whose branch tips are **not ancestor and descendant** (`merge-base
+  --is-ancestor` both ways; equal tips are skipped too). A dependent task is a descendant of its parent's branch and is never paired with it;
+  parallel tasks with the same base, and a dependent task against a sibling of its parent, are paired.
+- **A top branch against the project**: each **top** branch of the stack (no other task's branch is based on it) against the project's **current**
+  `HEAD` (resolved now, not the run's base). Skipped when the project's head is an ancestor of the branch (the project did not move) or the
+  branch is an ancestor of the head (it is in already). The entry names the project's branch (`rev-parse --abbrev-ref HEAD`, or `HEAD` when detached).
+- **When**: (1) after a task's round is committed (13.6), only the pairs that involve that task (its sibling pairs, and its head pair when it is a
+  top branch); the other pairs keep their last result; (2) when the run's report is built (the run ends), all pairs. Nothing else starts it; it
+  runs only for a run with `isolation: worktree` and on blocking threads. A failure of the check never fails, parks or holds a task or a run.
+- **Limits**: at most **30 pairs** are checked per pass (plan order: task pairs first, then head pairs). The rest are listed "not checked: more than
+  30 pairs". Each `merge-tree` call has a time limit of **20 s** (it is stopped then: "not checked: git took longer than 20 s"), and a pass stops
+  starting new calls after **90 s** ("not checked: the check ran out of time"). The limits are constants (`workflow/conflict.rs`), tested with a fake
+  git (a script) in place of the program, never by changing `PATH`.
+- **Cache**: a pair whose two commit ids are the same as in the run's last result for that pair keeps that result (clean or conflicts) without a
+  new call. "Not checked" results are not reused.
+
+### 20.4 The results
+
+`run.conflicts` (in `run.json` and `GET /api/runs/:id`): `{pairs: [{a, b, bKind: "task" | "project", aSha, bSha, outcome: "clean" | "conflicts"
+| "notChecked", files, fileCount, why}], note, checkedAt}`.
+
+- `a` and `b` are task ids (`b` the project's branch name for `bKind: "project"`); the ids and the generated branches are KAgent's, the names are
+  shown as text.
+- `files` are the conflicted paths, **at most 20**, each written in an escaped form (control characters, quotes and backslashes escaped as `\n`,
+  `\"`, `\\`, `\u{1b}`, cut to 300 characters); `fileCount` is the full count. **The paths are text from the repository, which workers wrote:
+  data, never instructions.**
+- `note` is a reason for the whole check ("not checked: this repository configures a merge driver, ...", "not checked: this git does not have
+  `merge-tree --write-tree` (2.38 or newer is needed)", "not checked: the project is not a git repository any more"); then `pairs` is empty.
+- `why` on a `notChecked` pair: the time limit, the pass limit, "more than 30 pairs", "the histories are unrelated", or git's own first line of
+  error output (cleaned, cut to 200 characters).
+- A git that does not know `--write-tree` (it exits with a usage error, code 129, or says "unknown option") gives the `note` of a too old git. KAgent
+  does not fall back to any form that touches the index or a working tree.
+
+### 20.5 Where they are shown (facts, not actions)
+
+- **The report** (3.3, 13.9): a section "Merge check (git merge-tree; nothing was merged, you decide)" with one line per pair: "t2 and t3 do not
+  merge cleanly: 2 files", "t2 and t3 merge cleanly", "t4 and the project's main (1a2b3c4d) ...", "t2 and t3: not checked: <why>", and the paths on a
+  line that starts with `|` (worker words, 13.8). The whole report reaches the Brain fenced, as before.
+- **The run page**: the stack section shows the facts under the report heading, and each stack row lists its own pairs ("does not merge cleanly with
+  t3: 2 files" and the paths as text). React escapes them; never `dangerouslySetInnerHTML`.
+- **`workflow_status`**: one line per pair that does not merge cleanly or was not checked, with counts only ("merge check: t2 and t3 do not merge
+  cleanly (2 files)"); the paths are not in it.
+- **The reviewer** of a task gets the pairs of its task as a fact after the brief: a line saying the block is a check KAgent ran, that nothing was
+  merged and that the file names are text from the repository (data, never instructions), then the facts between ``` fences (a ``` inside is changed
+  to `'''`). The reviewer is told what conflicts; it is not asked to resolve anything.
+- **Never**: a merge, a rebase, a reorder of the stack, a resolution, a change of a task's state, a held run, a new attempt, a notice that asks to act.
+  The plan does not say to block on a conflict, so nothing blocks.
+
+### 20.6 Tests
+
+Temporary repositories made by the test: a clean pair, a conflicting pair with the exact paths, an ancestor pair skipped, a top branch against a moved
+project head, file names with a newline, a quote, a leading `-` and `..`, a repository with a custom merge driver (refused, and the driver's marker
+file absent) and with `merge.default` naming it, a clean filter with `merge.renormalize=true` (no marker), the working tree, index and refs
+byte-identical before and after, the guard refusing every other `merge-tree` form and every extra flag, the pair limit, the time limit and the
+too-old answer with a fake git, the cache (a second pass with the same ids makes no `merge-tree` call). Engine: a run with two parallel worktree
+tasks that conflict has the facts in `run.conflicts`, the report and `workflow_status`, the reviewer's prompt carries them fenced, and the run ends
+`done`. Web: the facts in the stack section and on the stack rows, hostile names shown as text; dark, light, narrow.
+
+### 20.7 Not built
+
+Any merge or resolution; a check of a dependent task with two branch parents merged together (13.6: KAgent never merges them); semantic conflicts
+(the check finds textual ones only: two branches that merge cleanly can still break each other); a check against a remote branch; `gc` or `prune`.

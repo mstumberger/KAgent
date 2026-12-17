@@ -188,6 +188,25 @@ export interface StackEntry {
   engineChecks?: { run: number; passed: number; failed: number; commit: string; lines: { name: string; required: boolean; outcome: CheckOutcome }[] } | null;
 }
 
+/** One pair of the merge check (workflows.md section 20): facts, nothing was merged. `files` are escaped paths from the repository: text only. */
+export interface ConflictPair {
+  a: string;
+  b: string;
+  bKind: "task" | "project";
+  aSha: string;
+  bSha: string;
+  outcome: "clean" | "conflicts" | "notChecked";
+  files: string[];
+  fileCount: number;
+  why: string;
+}
+
+export interface Conflicts {
+  pairs: ConflictPair[];
+  note: string;
+  checkedAt: string | null;
+}
+
 export type TaskClass = "routine" | "hard";
 
 /** The worker a task gets (`kind:profile`) and whether its class picked it (the definition has two workers). */
@@ -282,6 +301,8 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   parkedUntil?: string | null;
   base?: { branch: string; sha: string; dirty: boolean } | null;
   stack?: StackEntry[];
+  /** Which task branches would not merge cleanly (workflows.md section 20). */
+  conflicts?: Conflicts | null;
   usage?: Totals;
   plannerUsage?: Totals;
   pendingChecks?: PendingCheck[];

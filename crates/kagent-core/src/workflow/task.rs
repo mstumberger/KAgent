@@ -139,6 +139,8 @@ impl Engine {
         let round = task.round;
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
         self.commit_round(run, task, round).await?;
+        // Which branches its work would not merge cleanly with: facts for the reviewer and the owner (workflows.md section 20).
+        self.check_conflicts(&run.id, Some(task.id.clone()), Some(cancel)).await;
         // The project's checks, run by the engine itself, before any reviewer (workflows.md section 16).
         let checks = if run.definition.checks.is_empty() { Vec::new() } else { self.run_checks(run, task, round, cancel).await? };
         let limit = run.definition.max_rounds() + task.extra_rounds;
@@ -164,7 +166,9 @@ impl Engine {
     async fn review_stage(self: &Arc<Self>, run: &Run, task: &Task, cancel: &CancellationToken) -> Result<(), Stop> {
         let diff = self.task_diff(run, task).await;
         // The checks KAgent ran are facts for the reviewer, their output fenced as data (workflows.md section 16.5).
-        let fresh = format!("{}{}", prompts::reviewer(&run.goal, task, task.last_report(), &diff), self.checks_for_reviewer(run, task).await);
+        // The merge check of its branch is a fact too, fenced, its paths data (workflows.md section 20.5).
+        let merge = self.get(&run.id).map(|r| super::conflict_text::for_reviewer(&r.conflicts, &task.id)).unwrap_or_default();
+        let fresh = format!("{}{}{merge}", prompts::reviewer(&run.goal, task, task.last_report(), &diff), self.checks_for_reviewer(run, task).await);
         let what = format!("Review {}: {}", task.id, task.title);
         let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None }, task.round, cancel).await?;
         let (verdict, findings) = match super::verdict::parse(&first.text) {

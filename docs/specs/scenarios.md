@@ -1423,3 +1423,19 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 5. A definition with one worker: a hard task is shown "not used" and the planner is not told about classes.
 6. A hard task can go to a coding agent; the report names the worker per task and says "this routine task needed 4 rounds" without promoting it.
 7. The owner (not verified: no real model): run the gated planner test (`KAGENT_IT=1`) to see whether a small model writes valid plans with the class field.
+
+## HH7 A conflict check between a run's branches, without a merge (workflows.md section 20)
+
+1. Two parallel worktree tasks change the same line: `run.conflicts` has the pair `conflicts` with the file, the report's "Merge check" section says "T1 and T2: do not
+   merge cleanly: 1 file" with the path on a `|` line, both tasks are `done`, the project's HEAD, status and branches are as they were.
+2. A clean pair says "merge cleanly"; a dependent task is never paired with its parent; a top branch is checked against the project's head only when the head moved.
+3. A file name with a newline, a quote, a leading `-`, `..` or a fence is one entry, escaped; the reviewer gets it inside the fence, `workflow_status` gives counts only.
+4. A repository whose configuration names a merge driver (`merge.<x>.driver`, by an attribute or `merge.default`): "not checked: this repository configures a merge
+   driver, which is a program KAgent will not run", and the driver's marker file is not made. A clean filter with `merge.renormalize=true` does not run.
+5. The guard refuses `merge-tree` with a branch name, an abbreviated id, `--stdin`, `-X`, `--trivial-merge`, any extra or reordered flag, and `config --get-regexp`
+   with any other pattern; nothing starts.
+6. More than 30 pairs: the rest "not checked: more than 30 pairs"; a call over 20 s is stopped ("git took longer than 20 s"); a git without `--write-tree` gives
+   "not checked: this git does not have merge-tree --write-tree" and no other form is tried; the same commit ids are answered from the last result.
+7. The run page: the stack shows the "Merge check" block and each row its own pairs, hostile names as text; dark, light, 700 px.
+8. The owner (not verified by the agent: no real run with real workers): run a workflow with `isolation: worktree` whose two tasks touch the same file and read the
+   stack before merging.
