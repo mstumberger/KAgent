@@ -209,6 +209,11 @@ JSON is kept as plain text for the log (the stderr tail and the plain output of 
   `<data>/coders/<run id>.json` (`pid`, `startedAt`, the pid of the daemon, parent,
   title, profile, project) is written before the process starts and removed when the run
   has ended and both sessions are told.
+- **Memory in the job text** (`memory.md` section 12.7): after the digest and the job, and before the job rules, a coder's job text
+  carries, as its own labelled block (background data, not instructions), the `feedback` memories and the session project's own
+  memories, cut to 4000 characters together. The project's memories go only where the project's rule allows that coder profile (the
+  same `coder_refusal` decision the run makes before it starts); a coder the rule refuses for the project gets the feedback memories
+  only. The block is built in `start_coder_tagged`, where the project and the profile are resolved. A coder does not write memory.
 - **The transcript** of the child session, through `Agent::append_external`: the job as
   a user message with `Via::Agent`; for each text the tool writes, an assistant message;
   for each call it starts, an assistant message that holds the call (a call keeps the

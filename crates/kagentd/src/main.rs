@@ -596,6 +596,8 @@ async fn run() -> anyhow::Result<()> {
     agent.set_spend(Arc::new(spend::Guard { settings: settings_arc.clone(), providers: providers.clone(), usage: usage.clone() }));
     // The memories recalled for a turn come as a stored note, under the project rule (memory.md sections 2 and 12.3).
     agent.set_recall(Arc::new(memory::HubRecall(memory.clone())));
+    // The owner's memory a subagent or a coder starts with, under the project rule (memory.md section 12.7).
+    agent.set_child_memory(Arc::new(memory::ChildMemorySource { memory: memory.clone(), settings: settings_arc.clone(), providers: providers.clone() }));
     // A turn that was running when the daemon stopped is over: its conversation says so (api.md section 21).
     let cut = agent.mark_interrupted_turns().await;
     if cut > 0 {

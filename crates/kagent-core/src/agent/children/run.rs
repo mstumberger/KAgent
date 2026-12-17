@@ -110,6 +110,15 @@ impl Agent {
         config.session_prompt.push_str(&job.block);
     }
 
+    /// Where the owner's memory for a child's brief is built (memory.md section 12.7), from the daemon. Unset: no memory in a brief.
+    pub fn set_child_memory(&self, source: Arc<dyn ChildMemory>) {
+        *self.child_memory.lock().unwrap() = Some(source);
+    }
+
+    pub(crate) fn child_memory(&self) -> Option<Arc<dyn ChildMemory>> {
+        self.child_memory.lock().unwrap().clone()
+    }
+
     /// Start a subagent of `req.parent` for one job: a child session (origin `subagent`,
     /// the parent in its meta, the description as its title) whose turn runs now or waits
     /// for a free slot. A subagent cannot start subagents.
@@ -179,12 +188,17 @@ impl Agent {
         let restriction = Restriction { groups: (!req.profile.tool_groups.is_empty()).then(|| req.profile.tool_groups.clone()), read_only: req.profile.read_only, child: true, worker: req.worker, planner: req.worker && req.profile.name == crate::workflow::roles::PLANNER, answer_schema: None };
         self.children.restrict(&id, restriction);
         let view = ChildView::new(id.clone(), description.into(), req.profile.name.clone(), ChildStatus::Queued);
+        // The owner's memory for the brief (memory.md section 12.7): the core files and the project's map, gated by the child's
+        // model (its window decides the caps). The daemon gates it by the project rule, so a model the rule refuses gets no project
+        // memory; empty when memory is off or there is no daemon source.
+        let context_tokens = self.children.model_window().and_then(|read| read(model)).map_or(0, |info| info.context_tokens);
+        let memory = self.child_memory().map(|m| m.subagent_block(meta.project.as_deref(), model, context_tokens)).unwrap_or_default();
         let job = Job {
             model_ref: model.to_string(),
             max_iterations: req.profile.max_iterations,
             // The owner's paragraph for a job that changes things (agent-loop.md F.4a): a subagent's, not a workflow worker's.
             block: subagent_block(description, &req.profile, !req.worker && req.profile.builds()),
-            text: Some(job_text(&digest, prompt)),
+            text: Some(job_text(&digest, prompt, &memory)),
             fixed_return: super::brief::wants_report(prompt),
             decisions: super::brief::wants_decisions(prompt),
             watched: !req.worker,

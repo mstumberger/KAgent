@@ -225,3 +225,9 @@ constraints, what to return, budget; `agent-loop.md` F). `done_when` is needed: 
 building profile's job also needs `checks` (section 2a). The subagent ends with Result, Verified, Not verified, Decisions taken and Open
 questions; the parent reads them as the parts of `End.returned` (`not stated` where a part is missing), and the raw text stays in
 `End.output`.
+
+The brief also carries, as its own labelled block (background data, not instructions), the owner's memory the subagent starts from:
+the core files and the session project's map, under the project rule (`memory.md` section 12.7). A subagent whose model a project's
+rule refuses gets no line of that project's map. The subagent is offered the read-only memory tools `memory_search` and `memory_get`
+(and `session_search`); the write tools `memory_save` and `memory_forget` are refused to any child, so a subagent never changes the
+store: what it learned comes back in its answer and the parent decides.
