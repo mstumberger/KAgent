@@ -90,7 +90,11 @@ async def checks(env, results, theme):
     results[f"{t}: switching run progress off saves notifyRuns false"] = 'PUT /api/telegram {"notifyRuns": false}' in calls()
     # T2 (bots.md section 3.1): when an answer is also a voice note.
     voice = "[aria-label=\"Voice replies\"]"
-    results[f"{t}: voice replies are 'When I speak' by default and the row says which speech providers are set"] = await page.js(f"document.querySelector('{voice}').textContent.includes('When I speak') && document.body.textContent.includes('Speech to text: not set. Text to speech: not set.')")
+    results[f"{t}: voice replies are 'When I speak' by default"] = await page.js(f"document.querySelector('{voice}').textContent.includes('When I speak')")
+    # The Voice card (bots.md section 7): the providers, a link to the Speech card, the limits and the privacy line.
+    results[f"{t}: the Voice card says no speech-to-text provider is set, and no text-to-speech one"] = await page.js("document.querySelector('[data-fact=stt]').textContent === 'No speech-to-text provider set: voice notes are not read.' && document.querySelector('[data-fact=tts]').textContent === 'No text-to-speech provider set: answers stay text.'")
+    results[f"{t}: the Voice card links to the Speech card"] = await page.js("document.querySelector('[data-fact=voice-providers] a').getAttribute('href') === '#view=settings&section=voice'")
+    results[f"{t}: the Voice card names the limits and where the audio goes"] = await page.js("document.querySelector('[data-fact=voice-limits]').textContent === '20 MB, 5 minutes' && document.querySelector('[data-fact=voice-privacy]').textContent.includes('The audio of a voice note goes to the speech-to-text provider you set')")
     await lib.dd_set(page, f"{voice}.dd-trigger", "always")
     await asyncio.sleep(0.4)
     results[f"{t}: choosing Always saves voiceReplies"] = 'PUT /api/telegram {"voiceReplies": "always"}' in calls()

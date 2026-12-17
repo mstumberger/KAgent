@@ -300,7 +300,7 @@ async fn attachments_and_updates_of_other_kinds_get_nothing_from_the_agent() {
     let r = paired();
     let document: Update = serde_json::from_value(json!({"update_id": 5, "message": {"message_id": 9, "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}, "document": {"file_id": "d"}, "caption": "what is this?"}})).unwrap();
     r.bot.handle(&document, now(0)).await;
-    assert_eq!(r.api.texts(), ["I cannot read attachments here yet. Photos and voice notes work."]);
+    assert_eq!(r.api.texts(), ["I cannot read attachments here yet. Photos, voice notes and audio files work."]);
     let edited: Update = serde_json::from_value(json!({"update_id": 6, "edited_message": {"message_id": 9, "from": {"id": CHAT}, "chat": {"id": CHAT, "type": "private"}, "text": "typo"}})).unwrap();
     r.bot.handle(&edited, now(0)).await;
     r.bot.handled(&edited);

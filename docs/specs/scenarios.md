@@ -1129,3 +1129,12 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 2. **[auto]** The same tests: root at a command position (`sudo swapoff -a && sudo swapon -a`, `ls; doas x`, `A=1 sudo x`, `env -i sudo x`, `nohup nice -n 5 sudo x`, `xargs -I {} sudo rm {}`, `echo $(sudo cat /etc/shadow)`, `` `pkexec x` ``, `bash -c "sudo x"`, `su -c x`, `su root`, `run0 x`, `/usr/bin/sudo x`, `if true; then sudo x; fi`, `{ sudo x; }`, `find . -exec sudo rm {} \;`); not root: `grep sudo /var/log/auth.log`, `echo "use sudo"`, `man sudo`, `which sudo`.
 3. **[auto]** `tools/shell.rs` and `permission/tests.rs`: a shell call whose text runs sudo is privileged, always asks and cannot be remembered, asks in `full` with the reason "the command runs a program as root (sudo): needs your confirmation"; `du -sh /var/* 2>/dev/null` in `full` runs without a card.
 4. The owner (not verified here): in `full`, ask for the disk usage of `/var` and see no card; ask to restart swap and see one card with the root reason.
+
+## S-tg-voice Telegram voice notes and audio files (bots.md section 3.1, T2)
+1. **[auto]** `bots/telegram/voice_tests.rs`: a voice note, an audio file and an audio document are heard by the provider under their own type, echoed as `heard: ...` and handled as the owner's text; a note
+   or file over 20 MB or 300 s is refused before any download; AAC and AMR are refused by name with no download; a file never goes to the Gemini fallback; a stranger's clip causes no `getFile`, download or provider call.
+2. **[auto]** The answer comes back as a voice note after a clip (and after `always`), never instead of the text, never for `never` or a typed message under `whenSpoken`; only the answer is spoken, not the echo or the bot's own lines.
+3. **[auto]** `bots/tests/voice.rs`: the bot token in a provider's sentence is `[redacted]` in every message; nothing of a clip is written under the bot's folder. `bots/voice_io.rs`: the format table.
+4. **[auto]** `scripts/test-telegram-web.py`: the Voice card: the two "not set" lines, the link to the Speech card, the limits and the privacy line, `voiceReplies` saved.
+5. The owner (not verified here: no real Telegram, provider or audio): set a speech-to-text and a text-to-speech provider in Settings -> Voice, send the bot a voice note, then an MP3 from the phone's player: the transcript
+   `heard: ...` comes first, then the answer, then a playable voice note; send an `.aac` file and read the sentence that names it.

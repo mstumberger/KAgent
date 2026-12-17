@@ -7,9 +7,9 @@ import { events } from "../../events";
 import { applySettings, useStore } from "../../store";
 import type { SectionProps } from "../registry";
 import { Badge, Field, GroupCard, Row, SectionPage, Toggle, type BadgeTone } from "../ui";
-import Select from "../Select";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
+import VoiceCard from "../telegram/VoiceCard";
 import { telegramApi, type TelegramSettings, type TelegramStatus } from "../telegram/api";
 import "../telegram/telegram.css";
 
@@ -56,8 +56,6 @@ export default function TelegramSection({ title, description }: SectionProps) {
   const [token, setToken] = useState("");
   const [working, setWorking] = useState(false);
   const telegram = settings?.telegram ?? {};
-  // Which speech providers are set (Settings -> Voice): voice notes need the first, voice replies the second.
-  const speech = `Speech to text: ${settings?.voice?.sttProvider || "not set"}. Text to speech: ${settings?.voice?.ttsProvider || "not set"}.`;
   const [delay, setDelay, delayDirty] = useDraft(telegram.approvalForwardSec ?? DEFAULT_DELAY);
   const delayOk = Number.isInteger(delay) && delay >= 5 && delay <= 600;
   const state = stateOf(status);
@@ -217,16 +215,10 @@ export default function TelegramSection({ title, description }: SectionProps) {
           </div>
         </form>
       </GroupCard>
+      <VoiceCard settings={settings} onReplies={(voiceReplies) => void save({ voiceReplies })} />
       <GroupCard title="What goes to the chat" description="Run progress, alerts, the morning report, approvals and the results of automations, each while the bot is on and a chat is paired.">
         <Row label="Run progress" hint="A run you start in the chat is always followed there. Turn this on to follow runs started on the board or by the Brain too.">
           <Toggle title="Run progress" checked={telegram.notifyRuns !== false} disabled={!settings} onChange={(checked) => void save({ notifyRuns: checked })} />
-        </Row>
-        <Row label="Voice replies" hint={`When an answer also comes back as a voice note (the text is always sent). A voice note you send is read by the speech-to-text provider of Settings -> Voice; the reply is made by its text-to-speech provider. ${speech}`}>
-          <Select aria-label="Voice replies" value={telegram.voiceReplies ?? "whenSpoken"} disabled={!settings} onChange={(e) => void save({ voiceReplies: e.target.value as "whenSpoken" | "always" | "never" })}>
-            <option value="whenSpoken">When I speak</option>
-            <option value="always">Always</option>
-            <option value="never">Never</option>
-          </Select>
         </Row>
         <Row label="Push alerts" hint="New alerts of severity review and high. Review waits for the quiet hours to end; high always goes.">
           <Toggle title="Push alerts" checked={telegram.notifyAlerts !== false} disabled={!settings} onChange={(checked) => void save({ notifyAlerts: checked })} />
