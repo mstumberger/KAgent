@@ -7,6 +7,7 @@
 mod embedder;
 mod file;
 mod guard;
+pub mod map;
 pub(crate) mod http;
 pub mod recall;
 mod recalled;
@@ -41,6 +42,8 @@ use crate::settings::Settings;
 
 #[cfg(test)]
 mod hub_tests;
+#[cfg(test)]
+mod map_gated;
 #[cfg(test)]
 mod live_rule_tests;
 #[cfg(test)]

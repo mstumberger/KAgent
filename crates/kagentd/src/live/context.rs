@@ -17,8 +17,8 @@ use crate::AppState;
 
 /// The context message (voice.md section 4): this many characters on a first
 /// connection, and this many after a roll.
-pub const FIRST_CAP: usize = 2500;
-pub const ROLL_CAP: usize = 1200;
+pub const FIRST_CAP: usize = 3000;
+pub const ROLL_CAP: usize = 1500;
 /// How much of the core files are read, and of the summary.
 const CORE_CHARS: usize = 8000;
 /// The last user messages say what the conversation is about, for the related memories.
@@ -40,6 +40,8 @@ pub struct Context {
     pub summary: String,
     /// The two core memory files.
     pub memory_core: String,
+    /// The memory map (memory.md section 2): one line per memory, built again at every connect.
+    pub memory_map: String,
     /// `(name, body)` of the memories related to the conversation, best first.
     pub related: Vec<(String, String)>,
     /// `(done, total)` while the session has a todo list.
@@ -52,8 +54,8 @@ impl Context {
     /// Collected for a session. Memory that is off gives nothing, as in the prompt.
     pub async fn gather(st: &AppState, session: &str) -> Self {
         let memory = st.memory.section();
-        let (memory_core, related) = if !memory.enabled {
-            (String::new(), Vec::new())
+        let (memory_core, related, memory_map) = if !memory.enabled {
+            (String::new(), Vec::new(), String::new())
         } else {
             let query = about(&st.agent.messages(session).await.unwrap_or_default());
             let related = if query.is_empty() {
@@ -62,17 +64,19 @@ impl Context {
                 // The live model is checked by no project's rule: only memories free of one (memory.md section 12.3).
                 st.memory.search_unruled(&query, usize::from(memory.recall_count)).into_iter().map(|m| (m.name, m.body)).collect()
             };
-            (st.memory.core_text(CORE_CHARS), related)
+            // The map is built now, so a memory saved since the last connect is in it; the session's project adds its own lines.
+            let project = st.agent.store().meta(session).await.ok().and_then(|m| m.project);
+            (st.memory.core_text(CORE_CHARS), related, st.memory.live_map(project.as_deref()))
         };
         let todo = st.agent.todo(session).await.ok().filter(|t| !t.is_empty()).map(|t| (t.iter().filter(|i| i.status == TodoStatus::Completed).count(), t.len()));
         let open = st.alerts.list(true, MAX_ALERTS);
         let alerts = (!open.is_empty()).then(|| (open.len(), open.iter().filter(|a| a.severity == Severity::High).count()));
-        Self { summary: st.agent.store().digest(session, ROLL_CAP / 2).await.unwrap_or_default(), memory_core, related, todo, alerts }
+        Self { summary: st.agent.store().digest(session, ROLL_CAP / 2).await.unwrap_or_default(), memory_core, memory_map, related, todo, alerts }
     }
 }
 
 /// The context message within `cap` characters (voice.md section 4). After a roll
-/// (`roll`) it is the summary and the memory core only. Empty when there is nothing
+/// (`roll`) it is the summary, the memory core and the map only. Empty when there is nothing
 /// to say.
 pub fn message(c: &Context, cap: usize, roll: bool) -> String {
     // The head and the last lines are kept whole; the rest shares what is left.
@@ -89,18 +93,22 @@ pub fn message(c: &Context, cap: usize, roll: bool) -> String {
         }
     }
     let mut left = cap.saturating_sub(HEAD.chars().count() + foot.chars().count() + 66);
+    // The map takes at most a quarter of the room, whole lines only, before the summary and the core share the rest.
+    let map = whole_lines(c.memory_map.trim(), left / 4);
+    left -= map.chars().count() + usize::from(!map.is_empty());
     let summary = cut(c.summary.trim(), left * 2 / 5);
     left -= summary.chars().count();
-    let core = cut(c.memory_core.trim(), if roll { left } else { left.min(cap * 11 / 25) });
+    let core = cut(c.memory_core.trim(), if roll { left } else { left.min(cap.saturating_sub(map.chars().count()) * 11 / 25) });
     left -= core.chars().count();
     let related = if roll { String::new() } else { related(&c.related, left) };
-    if summary.is_empty() && core.is_empty() && related.is_empty() && foot.is_empty() {
+    if summary.is_empty() && core.is_empty() && map.is_empty() && related.is_empty() && foot.is_empty() {
         return String::new();
     }
     let mut out = String::from(HEAD);
     for block in [
         summary.clone(),
         if core.is_empty() { String::new() } else { format!("{CORE_HEAD}\n{core}") },
+        map,
         related,
         foot,
     ] {
@@ -130,6 +138,22 @@ fn related(list: &[(String, String)], left: usize) -> String {
     } else {
         format!("{RELATED_HEAD}\n{}", lines.join("\n"))
     }
+}
+
+/// The first lines of `text` that fit whole in `max_chars` characters.
+fn whole_lines(text: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let size = line.chars().count() + usize::from(!out.is_empty());
+        if out.chars().count() + size > max_chars {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 fn cut(text: &str, max_chars: usize) -> String {
@@ -279,6 +303,7 @@ mod tests {
         Context {
             summary: "s".repeat(5000),
             memory_core: "c".repeat(5000),
+            memory_map: format!("{}\n{}", crate::memory::map::MAP_HEADING, (0..40).map(|i| format!("- note-{i:02}: a line of the map (updated 2026-12-01)")).collect::<Vec<_>>().join("\n")),
             related: (0..10).map(|i| (format!("memory-{i}"), format!("body{i} ").repeat(60))).collect(),
             todo: Some((2, 5)),
             alerts: Some((3, 1)),
@@ -290,11 +315,14 @@ mod tests {
     fn the_context_message_respects_both_caps() {
         let first = message(&full(), FIRST_CAP, false);
         assert!(first.starts_with(HEAD) && first.chars().count() <= FIRST_CAP, "{} chars", first.chars().count());
-        for expected in [CORE_HEAD, "Related memories:\n- memory-0: ", "Todo: 2 of 5 done", "Open alerts: 3, high: 1"] {
+        for expected in [CORE_HEAD, crate::memory::map::MAP_HEADING, "Related memories:\n- memory-0: ", "Todo: 2 of 5 done", "Open alerts: 3, high: 1"] {
             assert!(first.contains(expected), "the first connection names {expected:?}:\n{}", &first[..200]);
         }
         let roll = message(&full(), ROLL_CAP, true);
-        assert!(roll.starts_with(HEAD) && roll.chars().count() <= ROLL_CAP && roll.contains(CORE_HEAD), "{} chars", roll.chars().count());
+        assert!(roll.starts_with(HEAD) && roll.chars().count() <= ROLL_CAP && roll.contains(CORE_HEAD) && roll.contains(crate::memory::map::MAP_HEADING), "{} chars", roll.chars().count());
+        // The map is whole lines only, at most a quarter of the room.
+        let map: Vec<&str> = first.lines().skip_while(|l| *l != crate::memory::map::MAP_HEADING).take_while(|l| !l.starts_with("Related")).collect();
+        assert!(map.len() > 2 && map.iter().skip(1).all(|l| l.ends_with("(updated 2026-12-01)")) && map.join("\n").chars().count() <= FIRST_CAP / 4, "{map:?}");
         for absent in ["Related memories", "Todo:", "Open alerts"] {
             assert!(!roll.contains(absent), "after a roll the message is the summary and the memory core only: found {absent}");
         }
