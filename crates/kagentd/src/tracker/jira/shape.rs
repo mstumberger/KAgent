@@ -1,0 +1,123 @@
+//! The answers of Jira as data (time-tracker.md section 12.2): `Cloud` is the shape of `/rest/api/3` (account ids, comments as an Atlassian
+//! document), `Server` that of `/rest/api/2` (user names, plain comments). The MCP and acli backends hand over the Cloud shape. A field that
+//! is not there is `Malformed`, never a guess.
+
+use serde_json::{json, Value};
+
+use super::{time, Issue, JiraError, Me, NewWorklog, Raw, COMMENT_MAX};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Cloud,
+    Server,
+}
+
+fn bad(what: &str) -> JiraError {
+    JiraError::Malformed(what.to_string())
+}
+
+fn text(v: &Value, what: &str) -> Result<String, JiraError> {
+    v.as_str().map(str::to_string).ok_or_else(|| bad(what))
+}
+
+fn cut(s: String, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+pub fn me(kind: Kind, v: &Value) -> Result<Me, JiraError> {
+    let id = match kind {
+        Kind::Cloud => text(&v["accountId"], "no accountId")?,
+        Kind::Server => text(&v["name"], "no name").or_else(|_| text(&v["key"], "no name"))?,
+    };
+    Ok(Me { id, name: v["displayName"].as_str().unwrap_or("").to_string(), email: v["emailAddress"].as_str().unwrap_or("").to_string() })
+}
+
+pub fn issue(v: &Value) -> Result<Issue, JiraError> {
+    Ok(Issue { key: text(&v["key"], "no issue key")?, title: cut(text(&v["fields"]["summary"], "no summary")?, 300), status: v["fields"]["status"]["name"].as_str().unwrap_or("").to_string() })
+}
+
+pub fn issues(list: &Value) -> Result<Vec<Issue>, JiraError> {
+    list.as_array().ok_or_else(|| bad("no issues list"))?.iter().map(issue).collect()
+}
+
+/// Plain text of an Atlassian document (paragraphs on their own lines), or the text itself.
+pub fn comment_text(v: &Value) -> String {
+    fn walk(v: &Value, out: &mut String) {
+        match v["type"].as_str() {
+            Some("text") => out.push_str(v["text"].as_str().unwrap_or("")),
+            Some("hardBreak") => out.push('\n'),
+            _ => {
+                for c in v["content"].as_array().into_iter().flatten() {
+                    walk(c, out);
+                }
+                match v["type"].as_str() {
+                    Some("paragraph") => out.push('\n'),
+                    Some("heading" | "listItem") if !out.ends_with('\n') => out.push('\n'),
+                    _ => {}
+                }
+            }
+        }
+    }
+    match v {
+        Value::String(s) => cut(s.clone(), COMMENT_MAX),
+        Value::Object(_) => {
+            let mut out = String::new();
+            walk(v, &mut out);
+            cut(out.trim_end().to_string(), COMMENT_MAX)
+        }
+        _ => String::new(),
+    }
+}
+
+pub fn adf(text: &str) -> Value {
+    let paragraphs: Vec<Value> = text.lines().map(|l| if l.is_empty() { json!({"type": "paragraph"}) } else { json!({"type": "paragraph", "content": [{"type": "text", "text": l}]}) }).collect();
+    json!({"type": "doc", "version": 1, "content": paragraphs})
+}
+
+pub fn raw(kind: Kind, v: &Value) -> Result<Raw, JiraError> {
+    let author = match kind {
+        Kind::Cloud => text(&v["author"]["accountId"], "no worklog author")?,
+        Kind::Server => text(&v["author"]["name"], "no worklog author").or_else(|_| text(&v["author"]["key"], "no worklog author"))?,
+    };
+    let id = match &v["id"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return Err(bad("no worklog id")),
+    };
+    let start = time::parse_started(&text(&v["started"], "no started")?).ok_or_else(|| bad("started is not a time"))?;
+    let seconds = v["timeSpentSeconds"].as_i64().ok_or_else(|| bad("no timeSpentSeconds"))?;
+    Ok(Raw { id, author, start, seconds, comment: comment_text(&v["comment"]) })
+}
+
+/// The body of an add or an update.
+pub fn write_body(kind: Kind, zone: &dyn time::Zone, w: &NewWorklog) -> Value {
+    let mut body = json!({"started": time::format_started(zone, w.start), "timeSpentSeconds": w.seconds});
+    if !w.comment.is_empty() {
+        body["comment"] = match kind {
+            Kind::Cloud => adf(&w.comment),
+            Kind::Server => Value::String(w.comment.clone()),
+        };
+    }
+    body
+}
+
+/// The error a program's or a server's words say (acli's stderr, an MCP tool's error text): by the HTTP status or the phrase in it.
+/// Never more than a short first line is kept.
+pub fn classify(text: &str) -> JiraError {
+    let low = text.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    if has(&["401", "unauthorized", "not logged in", "not authenticated", "authentication required", "credentials"]) {
+        JiraError::Refused
+    } else if has(&["403", "forbidden", "permission"]) {
+        JiraError::Forbidden
+    } else if has(&["404", "not found", "does not exist"]) {
+        JiraError::NotFound
+    } else if has(&["429", "rate limit", "too many requests"]) {
+        let after = low.split("retry after ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse().ok()).unwrap_or(5);
+        JiraError::RateLimited { retry_after: after }
+    } else if let Some(code) = ["500", "502", "503", "504"].iter().find(|c| low.contains(*c)) {
+        JiraError::Server(code.parse().unwrap_or(500))
+    } else {
+        JiraError::Unavailable(text.lines().next().unwrap_or("").chars().take(120).collect())
+    }
+}

@@ -1,0 +1,29 @@
+/* The Time view (time-tracker.md section 12.5). */
+.time-page { display: flex; flex-direction: column; gap: 8px; }
+.time-modes { display: inline-flex; gap: 4px; }
+.time-modes button.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.time-nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.time-nav strong { min-width: 150px; text-align: center; }
+.time-totals { display: flex; gap: 16px; flex-wrap: wrap; align-items: baseline; margin: 4px 0 8px; }
+.time-day h3 { margin: 14px 0 6px; font-size: 14px; }
+.time-blocks, .time-items { list-style: none; margin: 0; padding: 0; }
+.time-block { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; margin: 0 0 6px; }
+.time-block.outside, .time-block.excluded { opacity: 0.7; }
+.time-block-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.time-when { font-variant-numeric: tabular-nums; }
+.time-ticket { font-weight: 600; }
+.time-kind, .time-src { color: var(--dim); font-size: 12px; }
+.time-items li { padding: 2px 0; overflow-wrap: anywhere; }
+.time-rows { width: 100%; border-collapse: collapse; }
+.time-rows th { text-align: left; font-weight: 500; color: var(--dim); font-size: 12px; padding: 4px 6px; }
+.time-rows td { padding: 3px 6px; border-top: 1px solid var(--rim); vertical-align: middle; }
+.time-rows input.bad { border-color: var(--danger, #c33); }
+.time-rows tr.logged td { color: var(--dim); }
+.time-month tbody tr { cursor: pointer; }
+.time-month tbody tr:hover, .time-month tbody tr:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.time-month tr.off td { color: var(--dim); }
+.time-month tr.missing td:first-child { text-decoration: underline dotted; }
+.time-error { color: var(--danger, #c33); }
+@media (max-width: 720px) {
+  .time-rows { display: block; overflow-x: auto; }
+}

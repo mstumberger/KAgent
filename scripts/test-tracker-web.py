@@ -54,6 +54,8 @@ def evidence_day():
 
 
 def route(method, path, body):
+    if path == "/api/time/jira" and method == "GET":
+        return 200, {"backend": {"chosen": None, "why": "none is available", "available": {"mcp": False, "acli": False, "rest": False}, "setting": "auto"}, "kind": "cloud", "address": "", "email": "", "mcpServer": "", "hasCredential": False, "state": "notConfigured", "lastTest": None}
     if path == "/api/time/evidence" and method == "GET":
         return 200, evidence_day()
     if path == "/api/time/evidence/collect" and method == "POST":

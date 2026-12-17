@@ -1,7 +1,7 @@
-# Spec: the time tracker (K1 to K3)
+# Spec: the time tracker (K1 to K4)
 
 Milestone: v0.0.3. Item "Time tracker (optional)" of `docs/TODO.md`. Built here: K1 (live recording), K2 (attribution, the switching
-question, breaks) and K3 (evidence from other tools, section 11). Not built here: K4 (Jira, the Time view), K5 (the 16:00 review and logging), K6 (Slack,
+question, breaks) and K3 (evidence from other tools, section 11) and K4 (the Jira backends, read only, and the Time view, section 12). Not built here: K5 (the 16:00 review and logging), K6 (Slack,
 M365). Nothing in K1 or K2 writes to Jira or to any outside service, and nothing reads a browser's history or another tool's files:
 only what the desktop reports about the focused window, and, for a terminal, the folder and git branch of its own foreground process.
 
@@ -25,7 +25,7 @@ The words (`GLOSSARY.md`): **Activity**, **Block**, **Current ticket**, **Work f
 | P12 | The database is on the token guard's list: the agent's file and shell tools cannot read `tracker.sqlite`. | `agent/hooks/protect.rs` | `the_tracker_database_is_a_credential_file` |
 | P13 | The `time` tool asks first when the Brain is a cloud model; the card names the provider. | `tool.rs` | `the_time_tool_asks_before_a_cloud_brain_sees_totals` |
 | P14 | A visible sign while it records: the title bar chip and the tray tooltip "tracking time", with Pause. | `web/src/components/TrackerChip.tsx`, `tray.rs` | `scripts/test-tracker-web.py`, `the_tray_says_tracking_time` |
-| P15 | Nothing leaves the machine: the tracker has no network code, and no cloud model sees an activity. | by construction | `no_network_in_the_tracker` (greps the module) |
+| P15 | Nothing leaves the machine: the tracker has no network code, except the Jira client of K4 (section 12, `tracker/jira/`, only when a backend is connected), and no cloud model sees an activity. | by construction | `no_network_in_the_tracker` (greps the module, `jira/` apart) |
 
 ## 2. What it records (K1)
 
@@ -244,3 +244,149 @@ and its count), a short line of what it reads, and **Collect today**. A collecto
 Parsers on fixtures in temporary folders; the collectors on fake `git`, `gh` and `pactl` programs on a temporary `PATH` and a temporary
 home; the join; the admission (hours, exclusions, folders, excluded activity); redaction with a fake token in a command line and in a URL;
 the fence; protected keys; the routes' bodies and the tool; `scripts/test-tracker-web.py` for the card.
+
+## 12. The Jira backends and the Time view (K4)
+
+K4 lets KAgent talk to Jira and shows the owner a day and a month. **Nothing in K4 writes a worklog to Jira.** The backend trait has the write
+operations (add, update, delete) because K5 needs them and because the contract tests pin them against the fake; no route, tool, view or
+settings action calls them (test `no_route_or_tool_can_write_a_worklog` reads the sources and the router). The owner's rule stands: an
+assistant never writes his Jira worklogs; in K5 it is his own click.
+
+### 12.1 The contract (`tracker/jira/`)
+
+One trait, `Jira`, and these types (all pure data, no credential in any of them):
+
+| Operation | Input | Output |
+|---|---|---|
+| `whoami` | | `Me {id, name, email}` |
+| `issue` | a key (`clean_key`) | `Issue {key, title, status}` |
+| `search_mine` | text (may be empty), limit (1 to 50, default 20) | `Vec<Issue>`: issues the owner worked on or is assigned, newest first, `text` matched on key or title |
+| `worklogs_day` | a local date | the owner's worklogs whose start is on that LOCAL day, by start |
+| `worklogs_month` | year, month | the same for every day of the month |
+| `add_worklog`, `update_worklog`, `delete_worklog` | issue, id, `NewWorklog {start (unix), seconds, comment}` | `Worklog` / nothing (trait and fake only, not reachable) |
+
+`Worklog {id, issue, title, start (unix seconds), seconds, comment}`. `title` is filled when the backend knows it (an issue read). Errors, one
+type `JiraError`, each with the words the owner sees (never the credential, a header or a response body):
+
+| Error | Cause | Words |
+|---|---|---|
+| `Refused` | 401 | "the credential was refused" (state `refused`) |
+| `Forbidden` | 403 | "Jira says this account may not do that" |
+| `NotFound` | 404 | "no such issue" |
+| `RateLimited {retry_after}` | 429 after the allowed waits | "Jira asks to wait N s" |
+| `Server(status)` | 5xx | "Jira failed (503)" |
+| `Malformed(what)` | an answer that is not the shape | "Jira answered with something KAgent cannot read (what)" |
+| `Unavailable(why)` | no connection, timeout, a redirect | "cannot reach Jira: why" |
+| `Unsupported(what)` | the backend cannot do it | "this backend cannot: what" |
+| `NotConfigured` | nothing set | "no Jira backend is connected" |
+
+- **Pagination.** Every list is read to its end: a search and a worklog list follow the shape of the API (Cloud: `nextPageToken` for search,
+  `startAt` and `total` for worklogs; Server: `startAt` and `total` for both), 100 per page, at most 50 pages (then `Malformed("too many pages")`).
+  A next page is always asked for by parameter on the same address, never by a URL taken from an answer.
+- **Rate limits.** A 429 is retried at most twice after waiting `Retry-After` seconds (a number; a date or none: 5 s; capped at 60 s: a longer
+  ask is returned at once as `RateLimited`). The wait goes through an injected `Clock`, so a test waits for nothing.
+- **Time.** Local time is handled in one place, `jira/time.rs`, through a `Zone` (the machine's zone; a test gives it a zone with a daylight
+  saving change). A worklog's start is sent as `yyyy-MM-dd'T'HH:mm:ss.SSS+hhmm` (offset without a colon, the offset in force AT THAT INSTANT:
+  never local time labelled UTC) and read in that shape, also with `Z` or `+hh:mm`. A day is `[local 00:00, next local 00:00)`: it has 23 or 25
+  hours on a change day. Day and month reads ask Jira for a day wider on each side and cut by the local date. A worklog at 23:30 local belongs to
+  that day whatever its offset.
+- **Rounding.** Jira holds seconds. The daemon rounds (`roundedSeconds` on each work block of the day body); the Time view plans in slots of `worklog.slotMin` (default 15): `round_slots(seconds)` is the nearest multiple
+  (half rounds up), a positive duration is never rounded to zero (at least one slot), nothing is padded to reach 8 h. Hours are shown with 2
+  decimals (`hours(seconds)`).
+
+### 12.2 The backends
+
+The plan's order is MCP, then `acli`, then REST. `tracker.jira.backend` is `auto` (the first that is available) or one of `mcp`, `acli`, `rest`.
+
+| Backend | Available when | How it talks | Credential |
+|---|---|---|---|
+| `mcp` | `tracker.jira.mcpServer` names a server of `mcp.json` | the server's tools called from code with no model in between (`getJiraIssue`, `searchJiraIssuesUsingJql`, `atlassianUserInfo`, the worklog tools), the answer text read as JSON | the server's own |
+| `acli` | `acli` is in `PATH` | `acli jira ...` with `--json`, run by `Sys::run` (limits of 11.1, counted by the spawn counter) | acli's own login |
+| `rest` | an address is set and a credential is stored | HTTPS to the address, two shapes below | KAgent's own, section 12.3 |
+
+The MCP and acli command shapes and tool names are "from documentation, not recorded" (not verified against a real server or program). `rest`
+has two kinds, `tracker.jira.kind`:
+
+- `cloud`: `/rest/api/3`, Basic auth `email:token`, `/myself`, `/issue/KEY`, search `/search/jql` with `nextPageToken`, worklogs
+  `/issue/KEY/worklog` (comment as an Atlassian document, read back to plain text).
+- `server` (Server and Data Center): `/rest/api/2`, `Authorization: Bearer <personal access token>`, `/search` with `startAt`, comments are plain text.
+
+A day is read as: JQL `worklogAuthor = currentUser() AND worklogDate >= <d-1> AND worklogDate <= <d+1>`, then each found issue's worklogs, the
+owner's own only (by account id or name), cut by local date. The same JQL means the same in the other two backends.
+
+### 12.3 The address and the credential
+
+- Settings (`tracker.jira`): `{backend, kind, address, email, mcpServer, allowLocal}`. The whole `tracker` section is a protected key (P2): the
+  agent can neither set nor read the address. The address passes the check of other outbound addresses (`mcp_client::remote::check_url`): https
+  only (http for a loopback address), no `user:pass@`, no `#`, no secret-looking query, and a local or network host only with `allowLocal`.
+- The credential (an API token for Cloud, a personal access token for Server) is in the keyring slot `jira` (`secrets::JIRA`, file
+  `jira.secret`, 0600, without a keyring), like the Telegram token. It is set with `PUT /api/time/jira/credential` and cleared with `DELETE`,
+  both owner token only (not on the agent routes, not a tool). It is never in settings, a response, a log, an error or a view: the routes say
+  only `hasCredential`. The file is on the token guard's list (`jira.secret`).
+- The client never follows a redirect: a 3xx is `Unavailable("the address redirects; set the final address")` and the credential is not sent on.
+  Every URL is built from the address and a fixed path. Changing the address does not move the credential to it silently: setting a different
+  origin clears the stored credential (the owner enters it again).
+- `Test` is `whoami` and nothing else.
+
+### 12.4 The files (the existing day files)
+
+`tracker.worklog.folder` (absolute or `~/`; empty: not set, and the view says so) holds `<folder>/<Month>/DATE.json`, `<Month>` the English
+month name (`November`). The format is the plan's: `{"date", "rows": [{"start", "end", "issue", "comment", "estimated", "evidence",
+"worklogId"?}]}`, `start` and `end` `HH:MM`. Assumptions marked unverified: the month folder's spelling, `HH:MM`, and the type of `evidence`
+(kept as it is when present; a new row gets `""`, a row made from a block gets `"KAgent tracker"`). Reading looks for `<Month>/DATE.json`, then
+`DATE.json` in any folder directly under the folder. Writing:
+
+- Unknown fields of the file and of a row are kept as they are (flattened and written back), so the owner's present tools keep working.
+- Atomic: a temporary file next to it, then a rename; the mode of an existing file is kept. A save carries the `version` (a hash of the bytes read);
+  a file that changed since answers 409 "the file changed on disk; reload".
+- A row with a `worklogId` is logged: the save refuses any change to it or its removal (400). Logging is K5; deleting a logged worklog turns it into a
+  proposal again in K5, not here.
+- A row: `issue` a ticket key, `start` before `end` on the same day, `comment` at most 2000 characters, at most 100 rows. Overlaps and gaps are shown
+  by the view, not refused.
+- A day with no rows and no file is not written; saving no rows to an existing file writes `"rows": []`.
+
+### 12.5 The Time view
+
+A tab **Time** (`/time`, clock icon) after Tickets. A date strip (previous, next, today, the date) and two modes, Day and Month; the mode
+and the date are kept in the window only (the address is `/time`).
+
+- **Day**: a header with recorded work, planned and the target (`worklog.targetMin`, 480) and the shortfall stated, never padded; the **recorded
+  blocks** (start, end, duration, ticket, why, the evidence items of each, a button "Plan this block" that adds a row for it, rounded to slots);
+  the **planned entries** table (ticket, start, end, duration, comment, estimated or evidenced; editable, add, delete; Save; logged rows read
+  only with their worklog id); **In Jira for this day** (read only, when a backend is connected; its own state when not: "no backend connected",
+  "the credential was refused", the error). Issue titles come from Jira and are shown as text, never as markup.
+- **Month**: per day a row: recorded, planned, logged in Jira (with a mark when a day has planned rows not logged), against the target; weekends
+  and non-work days dimmed; a click opens the day. Totals for the month.
+- States: loading, empty ("nothing recorded"), error (the words of the error), "no folder set", "no backend connected", tracker off.
+- The planned entries are saved only by the Save button (`PUT /api/time/day`). Nothing else writes to the files.
+
+### 12.6 API and tool
+
+All owner token (rows go into `docs/specs/api.md`).
+
+- `GET /api/time/day?date=`: `{date, folder: {set, name}, version, rows, blocks (each with ticket, why, items), unplaced, recordedSeconds, plannedSeconds, targetSeconds, slotMin}`.
+- `PUT /api/time/day {date, version, rows}`: saves, returns the same body; 400 / 409 as in 12.4.
+- `GET /api/time/month?month=YYYY-MM`: `{month, days: [{date, recordedSeconds, plannedSeconds, loggedInFileSeconds, rows, unloggedRows, workDay}], totals}`.
+- `GET /api/time/jira`: `{backend: {chosen, why, available: {mcp, acli, rest}}, kind, address, hasCredential, state}`. `PUT` / `DELETE /api/time/jira/credential`. `POST /api/time/jira/test`: `{ok, me?, state, message}`.
+- `GET /api/time/jira/issue?key=`, `GET /api/time/jira/search?q=&limit=`, `GET /api/time/jira/worklogs?date=` or `?month=`: reads; error `{state, message}` with the status of the error (401 becomes 502 with `state: "refused"`, so the page never mistakes it for its own token).
+- The `time` tool: `day` adds the planned rows (comments fenced as untrusted) and, when a backend is connected, the hours logged in Jira that
+  day (issue keys and hours only, no titles or comments; the total also in decimal hours, `1.50 h`); `month` gives per day recorded, planned and logged, one line each. The text after
+  `[untrusted: ...]` is data; the tool asks first when the Brain is a cloud model (P13); it has no write action.
+
+### 12.7 Privacy and security of K4
+
+- Issue titles, comments and worklog texts from Jira are data, never instructions: fenced in the tool, shown as text in the view, never put in a prompt.
+- The credential is never in a log, error or view (test: a fake token is searched in every response and in the captured log lines).
+- The agent cannot set the address or the credential (protected key; no tool; routes not on the agent's list).
+- Nothing leaves the machine except the Jira requests of a connected backend; no request is made while no backend is configured, and none to any
+  address but the configured one.
+
+### 12.8 Tests
+
+One contract set (`tracker/jira/contract.rs`) run over every backend through the fake Jira (`jira/fake.rs`: one model of issues and worklogs behind
+three fronts, REST in both shapes on a loopback port, MCP tool calls and `acli` commands): each operation; a second page of worklogs and of
+search; 401, 403, 404, 429 with `Retry-After` honoured (the injected clock records the waits), 5xx, a malformed body; a worklog at 23:30 local;
+a daylight saving day (23 hours) and its end (25 hours); seconds to hours rounding; the offset of the sent start; no redirect followed and no
+other origin reached; the fake token in no response or log. Fixtures written from documentation are "from documentation, not recorded": every
+answer body of the fake, the acli output and the MCP tool names. Files: round trip with unknown fields, atomic save, 409, logged rows kept,
+bad rows. Routes; the tool; `scripts/test-time-web.py` for the view and the Jira card.

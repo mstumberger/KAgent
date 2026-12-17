@@ -27,7 +27,7 @@ The daemon already serves `index.html` for a path that is not a file; `/api/...`
 |---|---|
 | `/` , `/chat` | the chat, the open conversation (a plain `/chat` is filled in to `/chat/<id>` once one is open) |
 | `/chat/<session>` | that conversation |
-| `/voice`, `/tasks`, `/alerts`, `/changes`, `/security`, `/system` | the view |
+| `/voice`, `/tasks`, `/time`, `/alerts`, `/changes`, `/security`, `/system` | the view |
 | `/tickets`, `/tickets/<KEY>` | the tickets view, with the ticket open in its pane |
 | `/runs`, `/runs/<run>`, `/runs/<run>/<task>` | the runs view; a run; a task of it with its worker's tab shown |
 | `/settings`, `/settings/<section>`, `/settings/<section>/<item>` | the settings page (a plain `/settings` is filled in with the page used last); `<item>` is a provider, a skill... opened in the page |

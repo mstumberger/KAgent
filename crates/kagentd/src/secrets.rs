@@ -157,6 +157,9 @@ pub const HF_TOKEN: Slot = Slot { kind: "hub", id: "huggingface", label: "KAgent
 /// The calendar's OAuth record (calendar.md section 1): client secret and refresh token, one JSON text.
 pub const CALENDAR: Slot = Slot { kind: "calendar", id: "oauth", label: "KAgent Google Calendar", file: "calendar.json" };
 
+/// The Jira API token or personal access token of the time tracker (time-tracker.md section 12.3), kept with the origin it was entered for.
+pub const JIRA: Slot = Slot { kind: "jira", id: "time-tracker", label: "KAgent Jira", file: "jira.secret" };
+
 /// Where a secret is kept (bots.md section 1, calendar.md section 1, config.md section 11).
 pub enum TokenStore {
     /// The Secret Service, as `app=kagent, kind=<kind>, id=<id>`; the slot's file when none answers.
