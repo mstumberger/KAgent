@@ -7,4 +7,6 @@ use super::Coders;
 
 pub fn register_all(coders: &Coders) {
     coders.register(Arc::new(super::claude::Claude));
+    coders.register(Arc::new(super::agy::Agy));
+    coders.register(Arc::new(super::opencode::OpenCode));
 }
