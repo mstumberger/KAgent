@@ -618,3 +618,19 @@ and no render; it is kept in this browser; a pane takes at most half the window.
   width is kept; never under 240 px or over half the window; the double click). Not tested: a drag with the pointer, the
   side pane's and the work column's handles, the column itself (seen in `docs/images/chat.png`).
 - Not built: "a knob like in the status bar in ReelGen" (the owner's words; what it switches is not known yet).
+
+## Forks (v0.0.3, 2026-12-13; `fork.md`)
+
+A conversation made by "Fork from here" or by an edit has `forkedFrom: {session, title, messageIndex}` in its meta.
+
+- **Projects view.** A fork whose original is listed in the same section is drawn under it, indented by 16 px (its row 28 px
+  from the left edge of the section), newest first among the forks of that original. A fork of a fork goes under the root original
+  that is listed in the section, so the list is one level deep. A fork in another section (it was pinned, or moved to another
+  folder) is an ordinary row.
+- **Recent view.** No indent: the rows stand by date as before.
+- **The row** of a fork has a second line in `--dim`, 11 px: "forked from <title>" (the original's current title, else the
+  stored one); the row is then 44 px high. The line is also under the title of the transcript (`fork.md` section 4).
+- **The row menu** is unchanged. A fork is deleted, archived and renamed like any conversation; deleting the original does not
+  delete its forks, which become ordinary rows (the line stays).
+- `sections.ts`: `nestForks(list)` puts each fork right after its root original and returns the ids drawn one level in;
+  `projectSections` uses it for every section and keeps them in `Section.nested` (so the order the Shift range uses is the order drawn).

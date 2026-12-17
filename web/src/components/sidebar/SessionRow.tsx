@@ -11,6 +11,8 @@ import RecordDialog from "./RecordDialog";
 import { archiveSession, deleteWithUndo, moveSession, renameSession } from "./convo";
 import { folderName, knownProjects } from "./sections";
 import { clear, rangeTo, toggle, useSelection } from "./selection";
+import { originalOf } from "../fork/ForkedLine";
+import "../fork/fork.css";
 import { openFromSidebar, refreshProjects, setPinned, setProject } from "./store";
 
 type Anchor = { left: number; top: number; right: number; bottom: number };
@@ -25,9 +27,11 @@ interface Props {
   running: boolean;
   /** The row says its folder first (the Recent view and the search). */
   showFolder: boolean;
+  /** A fork drawn under its original (sidebar.md "Forks"). */
+  nested?: boolean;
 }
 
-export default function SessionRow({ session, active, running, showFolder }: Props) {
+export default function SessionRow({ session, active, running, showFolder, nested = false }: Props) {
   const s = useStore();
   const main = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -45,6 +49,7 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
   const selected = picked.includes(session.id);
   const has = !!session.project;
   const archived = !!session.archived;
+  const forkedFrom = session.forkedFrom ? originalOf(session.forkedFrom, s.sessions).title : null;
 
   const items: MenuItem[] = [
     { id: "rename", label: "Rename", icon: "pencil", hint: "F2" },
@@ -108,7 +113,7 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
 
   return (
     <div
-      className={`sb-item${active ? " active" : ""}${selected ? " selected" : ""}${running ? " running" : ""}${archived ? " archived" : ""}`}
+      className={`sb-item${active ? " active" : ""}${selected ? " selected" : ""}${running ? " running" : ""}${archived ? " archived" : ""}${nested ? " nested" : ""}${forkedFrom ? " forked" : ""}`}
       draggable={!editing}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, session.id);
@@ -165,7 +170,14 @@ export default function SessionRow({ session, active, running, showFolder }: Pro
             </span>
           )}
           {showFolder && session.project && <span className="sb-folder-word">{folderName(session.project)}</span>}
-          <span className="sb-title">{session.title || "New session"}</span>
+          {forkedFrom ? (
+            <span className="sb-text">
+              <span className="sb-title">{session.title || "New session"}</span>
+              <span className="sb-fork-line" data-testid="row-forked-from">forked from {forkedFrom}</span>
+            </span>
+          ) : (
+            <span className="sb-title">{session.title || "New session"}</span>
+          )}
           {session.agents ? <span className="sb-count">{session.agents} agent{session.agents === 1 ? "" : "s"}</span> : null}
           {running && <span className="sb-run" role="img" aria-label="running" />}
         </button>

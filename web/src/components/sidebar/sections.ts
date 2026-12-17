@@ -12,6 +12,8 @@ export interface Section {
   /** Every session of the section, newest first, also when it is closed. */
   sessions: SessionRow[];
   closed: boolean;
+  /** The ids of the sessions drawn one level in: forks whose original is in this section too (fork.md, sidebar.md "Forks"). */
+  nested?: Set<string>;
 }
 
 const stamp = (s: SessionRow) => Date.parse(s.updatedAt) || 0;
@@ -28,6 +30,40 @@ export function archivedOf(sessions: SessionRow[]): SessionRow[] {
   return newestFirst(sessions.filter((s) => s.archived));
 }
 
+/**
+ * The sessions of one section with each fork right after its original, indented: `rows` in the order drawn and `nested`, the
+ * ids that stand one level in. A fork goes under the root original that is in the list (a fork of a fork too, so the list is one
+ * level deep); a fork whose original is not in the list is an ordinary row. The forks of an original keep the order they had.
+ */
+export function nestForks(list: SessionRow[]): { rows: SessionRow[]; nested: Set<string> } {
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const rootOf = (s: SessionRow): SessionRow => {
+    let cur = s;
+    for (let hops = 0; hops < list.length; hops++) {
+      const up = cur.forkedFrom ? byId.get(cur.forkedFrom.session) : undefined;
+      if (!up || up.id === s.id) break;
+      cur = up;
+    }
+    return cur;
+  };
+  const under = new Map<string, SessionRow[]>();
+  const nested = new Set<string>();
+  for (const s of list) {
+    const root = rootOf(s);
+    if (root.id === s.id) continue;
+    nested.add(s.id);
+    under.set(root.id, [...(under.get(root.id) ?? []), s]);
+  }
+  const rows: SessionRow[] = [];
+  for (const s of list) if (!nested.has(s.id)) rows.push(s, ...(under.get(s.id) ?? []));
+  return { rows, nested };
+}
+
+const nest = (list: SessionRow[]) => {
+  const { rows, nested } = nestForks(list);
+  return { sessions: rows, nested };
+};
+
 /** Pinned, then a section per folder (in the order of the newest session of each), then this machine. Archived sessions are not in them. */
 export function projectSections(sessions: SessionRow[], closed: string[]): Section[] {
   const all = newestFirst(sessions.filter((s) => !s.archived));
@@ -39,9 +75,9 @@ export function projectSections(sessions: SessionRow[], closed: string[]): Secti
     if (s.pinned || !s.project) continue;
     folders.set(s.project, [...(folders.get(s.project) ?? []), s]);
   }
-  for (const [path, list] of folders) out.push({ key: path, kind: "folder", title: folderName(path), path, sessions: list, closed: closed.includes(path) });
+  for (const [path, list] of folders) out.push({ key: path, kind: "folder", title: folderName(path), path, ...nest(list), closed: closed.includes(path) });
   const machine = all.filter((s) => !s.pinned && !s.project);
-  if (machine.length) out.push({ key: "machine", kind: "machine", title: "This machine", sessions: machine, closed: false });
+  if (machine.length) out.push({ key: "machine", kind: "machine", title: "This machine", ...nest(machine), closed: false });
   return out;
 }
 

@@ -169,6 +169,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/pin", put(crate::project_api::put_pin))
         .route("/sessions/{id}/title", put(crate::project_api::put_title))
         .route("/sessions/{id}/archive", put(crate::project_api::put_archive))
+        .route("/sessions/{id}/fork", post(crate::fork_api::post_fork))
         .route("/sessions/{id}/images-notice", put(crate::project_api::put_images_notice))
         .route("/projects", get(crate::project_api::get_projects))
         .route("/project-rules/view", get(crate::project_rules::http::view))

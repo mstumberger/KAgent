@@ -61,6 +61,7 @@ is planned next is in `docs/TODO.md` and the current milestone is `docs/mileston
 | `docs/specs/training.md` | training: distill a skill into a local model, teacher and budget, sandboxed validator, trainer, evaluation and the offer (D1 to D4) |
 | `docs/specs/tickets.md` | tickets per project: store, API, the `tickets` tool, list, board, detail pane (I1) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
+| `docs/specs/fork.md` | fork a conversation at a message, edit a sent message, the name dialog, forks under the original (v0.0.3) |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
 | `docs/specs/extension.md` | the browser extension (Brave/Chrome) and the capture API: pairing, capture keys, a page's text as a ticket, a conversation or a memory to review (X1-X3) |
 | `docs/specs/agent-integration.md` | other agents use KAgent: agent tokens, `/api/agent/*`, the `kagent` command, proposals only the owner approves, the MCP server on the same routes (A1-A3) |

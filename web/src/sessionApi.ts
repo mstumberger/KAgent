@@ -50,6 +50,8 @@ export interface SessionMeta {
   lastTurn?: LastTurn | null;
   /** The conversation was imported from another tool (import.md section 3): its first `messages` stored messages are the import. */
   imported?: { source: string; sourceId: string; label: string; messages: number; importedAt: string } | null;
+  /** The conversation this one was forked from (fork.md section 2): its id, its title then, and the message index of the fork. */
+  forkedFrom?: { session: string; title: string; messageIndex: number } | null;
 }
 
 /** One item of a session's todo list (api.md section 6). */
@@ -124,4 +126,9 @@ export interface ProjectView {
 
 export function getProjects(): Promise<{ roots: string[]; projects: ProjectView[] }> {
   return api.get("/api/projects");
+}
+
+/** Fork a conversation at a message, or fork it for an edit (fork.md section 3). A refusal is an `ApiError` with the daemon's message. */
+export function postFork(id: string, messageIndex: number, name: string, edit: boolean): Promise<{ session: SessionMeta; original: SessionMeta }> {
+  return api.post(`/api/sessions/${id}/fork`, edit ? { messageIndex, name, edit: true } : { messageIndex, name });
 }
