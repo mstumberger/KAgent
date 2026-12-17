@@ -133,3 +133,34 @@
 
 /* The size of a picture is known before it is loaded: the placeholder and the picture are the same size, so nothing below moves. */
 .msg-image img, .msg-image-wait { max-height: 320px; }
+
+/* An image whose text was read on this machine (MessageImages.tsx). */
+.msg-image-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+.msg-image-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--rim);
+  border-radius: 999px;
+  background: var(--glass-2);
+  color: var(--ink-2, var(--ink));
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.msg-image-text {
+  max-width: 320px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}

@@ -133,6 +133,8 @@ pub fn full_view(s: &Settings) -> Value {
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
         ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
         ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
+        ("ocr", section::<crate::ocr::settings::OcrSection>(s, "ocr")),
+        ("vision", section::<crate::ocr::settings::VisionSection>(s, "vision")),
         ("workflows", section::<crate::runs::WorkflowsSection>(s, "workflows")),
     ];
     for (key, v) in sections {

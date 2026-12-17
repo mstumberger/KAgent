@@ -11,27 +11,43 @@ use async_trait::async_trait;
 
 use crate::web::{Egress, EgressRefusal};
 
-/// Whether `host` is the Hub or one of its file hosts.
-pub fn host_allowed(host: &str) -> bool {
+/// The domains of the Hub, and of GitHub's release files (the OCR helper and the language data of ocr.md section 10.3).
+pub const HUB_DOMAINS: &[&str] = &["huggingface.co", "hf.co"];
+pub const GITHUB_DOMAINS: &[&str] = &["github.com", "githubusercontent.com"];
+
+/// Whether `host` is one of `domains` or a subdomain of one.
+pub fn host_in(host: &str, domains: &[&str]) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
-    ["huggingface.co", "hf.co"].iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    domains.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
+
+/// Whether `host` is the Hub or one of its file hosts.
+#[cfg(test)]
+pub fn host_allowed(host: &str) -> bool {
+    host_in(host, HUB_DOMAINS)
 }
 
 /// The egress of the library: the allow-list first, then `inner` (the web guard).
 pub struct HubEgress {
     inner: Arc<dyn Egress>,
+    domains: &'static [&'static str],
     /// A test: plain http to 127.0.0.1 is allowed too (the fake Hub).
     loopback: bool,
 }
 
 impl HubEgress {
     pub fn new(inner: Arc<dyn Egress>) -> Self {
-        Self { inner, loopback: false }
+        Self { inner, domains: HUB_DOMAINS, loopback: false }
+    }
+
+    /// The same rule for the release files of GitHub.
+    pub fn github(inner: Arc<dyn Egress>) -> Self {
+        Self { inner, domains: GITHUB_DOMAINS, loopback: false }
     }
 
     #[cfg(test)]
     pub fn loopback(inner: Arc<dyn Egress>) -> Self {
-        Self { inner, loopback: true }
+        Self { inner, domains: HUB_DOMAINS, loopback: true }
     }
 }
 
@@ -42,11 +58,13 @@ impl Egress for HubEgress {
         let host = parsed.host_str().unwrap_or_default().to_string();
         let local = self.loopback && host == "127.0.0.1" && parsed.scheme() == "http";
         if !local {
-            if !host_allowed(&host) {
-                return Err(EgressRefusal::NotAllowed(format!("\"{host}\" is not a Hugging Face host: the model library reaches huggingface.co and hf.co (and their subdomains) only")));
+            if !host_in(&host, self.domains) {
+                let reach = if self.domains == GITHUB_DOMAINS { "OCR files come from github.com and githubusercontent.com (and their subdomains) only" } else { "the model library reaches huggingface.co and hf.co (and their subdomains) only" };
+                let kind = if self.domains == GITHUB_DOMAINS { "a GitHub" } else { "a Hugging Face" };
+                return Err(EgressRefusal::NotAllowed(format!("\"{host}\" is not {kind} host: {reach}")));
             }
             if parsed.scheme() != "https" {
-                return Err(EgressRefusal::NotAllowed(format!("the model library uses https only, not {}", parsed.scheme())));
+                return Err(EgressRefusal::NotAllowed(format!("downloads use https only, not {}", parsed.scheme())));
             }
         }
         self.inner.admit(url).await

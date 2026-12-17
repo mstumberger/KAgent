@@ -79,6 +79,12 @@ impl Hub {
         Self { api, files, base, token }
     }
 
+    /// The client of the release files of GitHub (ocr.md section 10.3): no token is ever sent, the egress allows GitHub's hosts only.
+    pub fn github(config_dir: &Path) -> Self {
+        let egress: Arc<dyn Egress> = Arc::new(HubEgress::github(Arc::new(Guard::new(Arc::new(SystemResolver)))));
+        Self::with(egress, "https://github.com".into(), TokenStore::File(config_dir.join("no-such-token")))
+    }
+
     /// A Hub on a loopback fake (tests): plain http to 127.0.0.1 is let through, nothing else on this machine.
     #[cfg(test)]
     pub fn for_test(base: String, token_file: std::path::PathBuf) -> Self {
@@ -180,7 +186,17 @@ impl Hub {
         super::repo::parse_repo(&v.value).map_err(HubError::Parse)
     }
 
-    /// The bytes of `<repo>/resolve/main/<file>` from `from` on, as they arrive.
+    /// The bytes at `url` from `from` on (a file host this client's egress allows), as they arrive.
+    pub async fn open_url(&self, url: &str, from: u64) -> Result<Answer, HubError> {
+        let answer = self.fetch(&self.files, url, from).await?;
+        match answer.status {
+            200 | 206 => Ok(answer),
+            404 => Err(HubError::NotFound),
+            c => Err(HubError::Status(c)),
+        }
+    }
+
+    /// The Hub's bytes of `<repo>/resolve/main/<file>` from `from` on, as they arrive.
     pub async fn open_file(&self, repo: &str, file: &str, from: u64) -> Result<Answer, HubError> {
         let path: Vec<String> = file.split('/').map(urlencode).collect();
         let url = format!("{}/{repo}/resolve/main/{}", self.base, path.join("/"));

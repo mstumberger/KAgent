@@ -710,6 +710,11 @@ class Mock(BaseHTTPRequestHandler):
             if out:
                 # A route may name its own content type as a third element (a file: bytes).
                 return self.send(out[0], out[1], out[2] if len(out) > 2 else "application/json")
+        if path == "/api/ocr" and method == "GET":
+            # The OCR card of the Local models page (ocr.md section 10.4): by default nothing is installed, Tesseract is not either.
+            return self.send(200, {"engine": "auto", "images": "picture", "canRead": False,
+                                   "ocria": {"state": "notInstalled", "installed": False, "step": None, "progress": None, "error": None, "sizeMb": None, "licence": None, "licenceSummary": "OCRia-nano-1 has its own licence.", "licenceUrl": "https://huggingface.co/llamaindex/OCRia-nano-1", "name": "ocria-nano"},
+                                   "tesseract": {"installed": False, "version": None, "slv": False, "slvInSystem": False, "tessdata": {"state": "notInstalled", "progress": None, "error": None, "installed": False, "sizeMb": 21}}})
         if path == "/__settingputs":
             return self.send(200, {"puts": SETTING_PUTS})
         if path == "/api/settings" and method == "PUT" and any(k in (body or {}) for k in ("chatModel", "fallbackModel", "fastModel", "visionModel", "imageModel", "usage", "routing")):

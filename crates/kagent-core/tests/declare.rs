@@ -100,3 +100,14 @@ async fn a_hinted_group_is_declared_and_a_search_for_nothing_says_so() {
     assert!(messages.iter().any(|m| m.content.starts_with("No tool matches \"zzzz\"")), "{messages:?}");
     assert!(messages.iter().any(|m| m.content.starts_with("Tool groups: ")));
 }
+
+#[tokio::test]
+async fn read_text_is_refused_when_the_media_group_is_off() {
+    let r = core_rig(vec![]).await;
+    r.agent.set_tool_groups(Some(vec!["web".into()]));
+    assert!(!r.agent.tool_enabled("read_text"), "the loop checks this before it runs any tool (calls.rs): a tool of an off group is refused");
+    r.agent.set_tool_groups(Some(vec!["media".into()]));
+    assert!(r.agent.tool_enabled("read_text"));
+    r.agent.set_tool_groups(None);
+    assert!(r.agent.tool_enabled("read_text"), "no restriction: every group is on");
+}

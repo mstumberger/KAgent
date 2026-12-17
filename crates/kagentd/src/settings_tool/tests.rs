@@ -156,6 +156,10 @@ const FREE_KEYS: &[&str] = &[
     "usage.knownLimits",
     // usage.md section 12: how much of each limit unattended work leaves to the owner; raising it only keeps more for him.
     "usage.reservePct",
+    // ocr.md section 10.2: which local program reads text from images; it only picks between two programs on this machine.
+    "ocr.engine",
+    // ocr.md section 10.6: how images reach a model. Setting it to textOnly is free (more private); changing it AWAY from textOnly is refused in `check_changes`.
+    "vision.images",
 ];
 
 #[tokio::test]
@@ -334,4 +338,29 @@ async fn the_agent_cannot_choose_the_folder_models_are_written_to() {
     let group = run(&t, json!({"action": "set", "changes": {"models": {"dir": "/tmp/elsewhere"}}})).await;
     assert!(group.is_error, "{}", group.content);
     assert_eq!(h.settings().models_config().dir, "", "it stayed the default");
+}
+
+#[tokio::test]
+async fn vision_images_can_be_set_to_text_only_but_only_the_screen_changes_it_back() {
+    let h = host();
+    let t = tool(&h);
+    // More private: free.
+    let out = run(&t, json!({"action": "set", "changes": {"vision.images": "textOnly"}})).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(h.settings().vision_config().images, crate::ocr::settings::Images::TextOnly);
+    // Away from it: refused, whatever the value, and nothing changed.
+    for to in ["picture", "textFirst", "x"] {
+        let out = run(&t, json!({"action": "set", "changes": {"vision.images": to}})).await;
+        assert!(out.is_error && out.content.contains("changed on the screen only"), "{to}: {}", out.content);
+    }
+    let a = t.assess(&json!({"action": "set", "changes": {"vision.images": "picture"}}));
+    assert!(a.read_only && !a.needs_approval && !a.always_ask, "a refused call asks no question");
+    assert_eq!(h.settings().vision_config().images, crate::ocr::settings::Images::TextOnly);
+    // Setting it to textOnly again is allowed (no change), and the screen (the settings route) still changes it.
+    assert!(!run(&t, json!({"action": "set", "changes": {"vision.images": "textOnly"}})).await.is_error);
+    h.settings.write().unwrap().patch(json!({"vision": {"images": "picture"}})).unwrap();
+    assert_eq!(h.settings().vision_config().images, crate::ocr::settings::Images::Picture);
+    // From picture to textFirst is free (nothing to protect yet).
+    assert!(!run(&t, json!({"action": "set", "changes": {"vision.images": "textFirst"}})).await.is_error);
+    assert!(!keys::is_protected("vision.images"), "the key is free; only the direction is a rule");
 }

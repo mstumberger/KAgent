@@ -650,3 +650,10 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   Modelfiles written for Ollama).
 - `config/model-picks.seed.json` (shipped, read-only, `deny_unknown_fields`): the entries of the owner's first list that were found
   on the Hub on 2026-11-29, offered by a button on an empty list. `config/local-models.json` stays the neutral shipped list.
+
+## 23. settings.ocr, settings.vision and `<data>/ocr/` (v0.0.3, `ocr.md` section 10)
+
+- `ocr.engine`: `auto` (default), `ocria` or `tesseract`; free for the `settings` tool.
+- `vision.images`: `picture` (default), `textFirst` or `textOnly`; the `settings` tool may set `textOnly` and may not change it away from it.
+- `<data>/ocr/lit/` (the helper), `<data>/ocr/models/ocria-nano/` (the model package), `<data>/ocr/tessdata/` (`eng` and `slv`), `<data>/ocr/tmp/` (an image while it is read, removed after). Sums and sizes are pinned in `ocr/pins.rs`.
+
