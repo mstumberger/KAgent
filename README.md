@@ -120,6 +120,17 @@ What is not verified: parts of it were tested only against fakes. The Google Cal
 - `GLOSSARY.md`: the words the project uses.
 - `AGENTS.md`: the rules for coding agents working in this repository.
 
+## Using KAgent from another agent
+
+An agent outside KAgent (Claude Code, Codex, Cursor) can ask KAgent to diagnose this machine and to propose a change; only you approve a change, in KAgent (the window, by voice or on Telegram), never through the agent. In Settings -> Agents make a token for it (shown once; KAgent keeps a hash) and save it for the agent:
+
+    install -d -m 700 ~/.config/kagent-agent
+    install -m 600 /dev/stdin ~/.config/kagent-agent/token     # paste the token, then Ctrl-D
+    kagent status                                              # the command is built with the daemon: target/debug/kagent
+    claude mcp add kagent -e KAGENT_AGENT_TOKEN_FILE=$HOME/.config/kagent-agent/token -- kagentd mcp
+
+The token reaches only `/api/agent/*`, not the rest of KAgent's API. `kagentd mcp` starts only with an agent token. The skill text for an agent is `integrations/kagent-for-agents/SKILL.md`; it is a file in this repository and is not published anywhere. See `docs/specs/agent-integration.md`.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).

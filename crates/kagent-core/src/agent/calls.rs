@@ -253,6 +253,15 @@ impl Agent {
         hook_ask: Option<String>,
         origin: Origin,
     ) -> Result<(), String> {
+        // A call the owner approved as a proposal (agent-integration.md section 5): the engine can still refuse it, but he
+        // is not asked a second time, unless a hook of his own asks.
+        let caller = self.callers.get(&call.id);
+        if caller.as_ref().is_some_and(|c| c.preapproved) && hook_ask.is_none() {
+            return match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
+                Decision::Deny { reason } => Err(reason),
+                _ => Ok(()),
+            };
+        }
         // A hook's `ask` gets its card where the engine would allow the call (hooks.md
         // section 3). The other way round a hook relaxes nothing: a denial stays one.
         let reason = match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
@@ -274,7 +283,11 @@ impl Agent {
             kind: ApprovalKind::Tool,
             input: call.input.clone(),
             // An outside agent's call says so on its card (permission.md: origin `agent`).
-            summary: if origin == Origin::Agent { format!("{}{}", crate::permission::AGENT_SUMMARY_PREFIX, assessment.summary) } else { assessment.summary.clone() },
+            summary: match (&caller, origin == Origin::Agent) {
+                (Some(c), _) => format!("Agent {} asks: {}", c.name, assessment.summary),
+                (None, true) => format!("{}{}", crate::permission::AGENT_SUMMARY_PREFIX, assessment.summary),
+                (None, false) => assessment.summary.clone(),
+            },
             reason,
             risk: assessment.risk,
             privileged: assessment.privileged,
@@ -283,6 +296,7 @@ impl Agent {
             can_remember: !assessment.always_ask && !assessment.privileged && !assessment.destructive && hook_ask.is_none() && origin != Origin::Agent && origin != Origin::Telegram,
             rule_key: assessment.rule_key.clone(),
             preview,
+            agent: caller.as_ref().map(|c| crate::permission::AgentAsk { name: c.name.clone(), reason: c.reason.clone(), token_id: String::new(), proposal_id: String::new() }),
         };
         let can_remember = request.can_remember;
         let (request_id, request_summary) = (request.request_id.clone(), request.summary.clone());
@@ -347,7 +361,7 @@ impl Agent {
                 h.update(content.as_bytes());
                 h.finalize().iter().map(|b| format!("{b:02x}")).collect()
             };
-            let data = serde_json::json!({
+            let mut data = serde_json::json!({
                 "callId": call.id,
                 "turnId": turn_id,
                 "origin": origin.label(),
@@ -358,6 +372,10 @@ impl Agent {
                 "durationMs": started.elapsed().as_millis() as u64,
                 "outputSha256": output_sha256,
             });
+            // The name of the token of an outside agent (agent-integration.md section 4).
+            if let Some(caller) = self.callers.get(&call.id) {
+                data["originDetail"] = serde_json::json!(caller.name);
+            }
             if let Err(e) = audit.append(crate::audit::AuditKind::ToolCall, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

@@ -59,7 +59,7 @@ impl Fake {
             destructive: false,
             can_remember: true,
             rule_key: tool.into(),
-            preview: None,
+            preview: None, agent: None,
         });
     }
 

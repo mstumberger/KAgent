@@ -273,7 +273,7 @@ impl Tool for PlanExit {
             can_remember: false,
             rule_key: PLAN_TOOL.into(),
             kind: ApprovalKind::Plan,
-            preview: Some(plan.to_string()),
+            preview: Some(plan.to_string()), agent: None,
         };
         let request_id = request.request_id.clone();
         let (decision, via) = agent.broker().request_via(request, &ctx.cancel).await;

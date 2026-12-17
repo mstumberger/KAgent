@@ -88,6 +88,11 @@ pub fn sentence(summary: &str, strong: bool, destructive: bool) -> String {
     format!("I want to do this: {what}.{warning} {how}")
 }
 
+/// The sentence for the card of an outside agent: it says who asks and needs the strong word (agent-integration.md section 5).
+pub fn sentence_agent(summary: &str) -> String {
+    format!("{}. This is a request of an outside agent. Say confirm to allow it, or no.", summary.trim().trim_end_matches('.'))
+}
+
 impl VoiceConfirm {
     /// The step for a call the engine would ask about, at `now` (the tests' short form of `step_saying`).
     #[cfg(test)]

@@ -1,6 +1,10 @@
 //! kagentd: the daemon. `kagentd serve` (default) starts the API; the other
 //! subcommands arrive with their stages (S6 audit, S8 sudoers, S12 mcp).
 
+mod agent_api;
+// The client of the agent routes, shared with the `kagent` binary (used here by `kagentd mcp`).
+#[allow(dead_code)]
+mod agent_cli;
 mod api;
 mod cli;
 mod bots;
@@ -134,6 +138,8 @@ pub struct AppState {
     pub tickets: Arc<tickets::Tickets>,
     /// The browser extension's capture keys and routes (extension.md).
     pub capture: Arc<capture::Capture>,
+    /// What outside agents may ask (agent-integration.md): their tokens, the routes of `/api/agent/*`, the proposals.
+    pub agent_api: Arc<agent_api::AgentApi>,
     /// The screen watch (screen-watch.md): the one watch, its tool and its routes.
     pub screen_watch: Arc<screen_watch::ScreenWatch>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
@@ -491,6 +497,7 @@ async fn run() -> anyhow::Result<()> {
             agent: agent.clone(),
         },
     );
+    let agent_api = agent_api::AgentApi::new(agent_api::Deps { agent: agent.clone(), settings: settings_arc.clone(), events: events.clone(), version: VERSION, tokens_path: paths.config.join("agent-tokens.json") });
     plan_access.attach(&agent);
     // Subagents (agents.md): the profiles, the model windows, the background tasks and the limit.
     let subagents = subagents::Subagents::start(
@@ -646,6 +653,7 @@ async fn run() -> anyhow::Result<()> {
         routes: route_book,
         speech,
         capture,
+        agent_api,
         tickets,
         runs,
         screen_watch,
