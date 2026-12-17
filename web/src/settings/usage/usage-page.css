@@ -102,3 +102,9 @@
   margin: 0 0 4px;
   font-size: 13px;
 }
+
+/* The spend guard (spend.md section 6). */
+.up-caps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 10px; }
+.up-cap { display: flex; flex-direction: column; gap: 4px; }
+.up-cap input { width: 8em; }
+.up-cap-label { font-weight: 600; }

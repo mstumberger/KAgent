@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::{DateTime, Local, Months};
+use kagent_core::agent::spend::Charge;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
@@ -42,15 +43,39 @@ pub struct Totals {
     pub requests: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
-    /// The sum of the costs the answers of the window reported, in US dollars; none when no answer of the window reported one
-    /// (never an estimate, usage.md section 9).
+    /// The sum of the costs of the window in US dollars: what an answer reported, else the estimate from the model's price (usage.md
+    /// section 9); none when no request of the window has a cost in dollars.
     pub cost_usd: Option<f64>,
+    /// Requests whose cost is not known (the model has no price): never counted as 0.
+    pub unpriced: u64,
+    /// Requests whose cost is an estimate from a price, not the provider's report.
+    pub estimated: u64,
 }
 
-/// The dollars of `micro` millionths when `costed` answers reported a cost, else none.
+/// The dollars of `micro` millionths when `costed` requests had a cost, else none.
 fn dollars(micro: i64, costed: i64) -> Option<f64> {
     (costed > 0).then(|| micro as f64 / 1_000_000.0)
 }
+
+/// A request's cost as the columns keep it: `(cost_micro, costed, currency, estimated, unpriced)`. A local model's is 0 with no currency.
+fn columns(charge: &Charge) -> (i64, i64, &str, i64, i64) {
+    match charge.micro.filter(|m| *m >= 0) {
+        Some(m) => (m, 1, charge.currency.as_str(), i64::from(charge.estimated), 0),
+        None => (0, 0, "", 0, 1),
+    }
+}
+
+/// The cost an answer reported in US dollars, as a charge; none reported is unknown.
+pub fn reported(cost: Option<f64>) -> Charge {
+    match cost.filter(|c| c.is_finite() && *c >= 0.0) {
+        Some(c) => Charge { micro: Some((c * 1_000_000.0).round() as i64), currency: "USD".into(), estimated: false },
+        None => Charge { micro: None, currency: String::new(), estimated: false },
+    }
+}
+
+/// The dollars of a window's rows (a local model's free requests have no currency and add 0).
+const USD_MICRO: &str = "COALESCE(SUM(CASE WHEN currency IN ('USD','') THEN cost_micro END),0)";
+const USD_COSTED: &str = "COALESCE(SUM(CASE WHEN currency IN ('USD','') THEN costed END),0)";
 
 /// What one model used today and this month.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -81,6 +106,11 @@ pub struct DayRow {
     pub cost_usd: Option<f64>,
     /// The part of `input_tokens` read from and written to the provider's cache.
     pub cache: Cache,
+    /// The cost in `currency` (none: no request of the row had one), how many of the requests are estimates and how many unknown.
+    pub cost: Option<f64>,
+    pub currency: String,
+    pub estimated: u64,
+    pub unpriced: u64,
 }
 
 pub struct Counters {
@@ -114,28 +144,45 @@ impl Counters {
         if !has("cache_read_tokens")? {
             conn.execute_batch("ALTER TABLE usage ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0; ALTER TABLE usage ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;")?;
         }
+        // The currency of `cost_micro`, and the requests whose cost is an estimate or unknown (spend.md section 2). Old rows: reported
+        // costs only, in dollars.
+        if !has("currency")? {
+            conn.execute_batch(
+                "ALTER TABLE usage ADD COLUMN currency TEXT NOT NULL DEFAULT ''; ALTER TABLE usage ADD COLUMN estimated INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE usage ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0; UPDATE usage SET currency='USD' WHERE costed>0;",
+            )?;
+        }
         super::media_spend::init(&conn)?;
+        super::spend_ledger::init(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
     /// One answered request: added to the minute, the day and the month of `at`.
-    /// `cost`: what the answer said it cost in US dollars, if it said (kept in millionths of a dollar); `None` adds nothing.
+    /// `cost`: what the answer said it cost in US dollars, if it said (kept in millionths of a dollar); `None` is unknown.
     pub fn record(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, input: u64, output: u64, cost: Option<f64>) -> anyhow::Result<()> {
-        self.record_cached(at, provider, model, source, (input, output), Cache::default(), cost)
+        self.record_cached(at, provider, model, source, (input, output), Cache::default(), &reported(cost))
     }
 
-    /// `record` with the parts of `input` the provider read from and wrote to its prompt cache.
-    pub fn record_cached(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, (input, output): (u64, u64), cache: Cache, cost: Option<f64>) -> anyhow::Result<()> {
+    /// `record` with the parts of `input` the provider read from and wrote to its prompt cache, and the request's cost (spend.md
+    /// section 2). A row keeps one currency: a cost in another (the owner changed the model's currency within the window) is counted
+    /// as unknown, never added to a sum of another currency.
+    pub fn record_cached(&self, at: DateTime<Local>, provider: &str, model: &str, source: &str, (input, output): (u64, u64), cache: Cache, charge: &Charge) -> anyhow::Result<()> {
         let mut c = self.conn.lock().unwrap();
         let tx = c.transaction()?;
-        let (micro, costed) = cost.filter(|c| c.is_finite() && *c >= 0.0).map_or((0i64, 0i64), |c| ((c * 1_000_000.0).round() as i64, 1));
+        let (micro, costed, currency, estimated, unpriced) = columns(charge);
+        const SAME: &str = "(excluded.currency='' OR usage.currency='' OR usage.currency=excluded.currency)";
         for w in [Window::Minute, Window::Day, Window::Month] {
             tx.execute(
-                "INSERT INTO usage(win,start,provider,model,source,requests,input_tokens,output_tokens,cost_micro,costed,cache_read_tokens,cache_write_tokens) VALUES(?1,?2,?3,?4,?5,1,?6,?7,?8,?9,?10,?11)
-                 ON CONFLICT(win,start,provider,model,source) DO UPDATE SET requests=requests+1, input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens,
-                   cost_micro=cost_micro+excluded.cost_micro, costed=costed+excluded.costed,
-                   cache_read_tokens=cache_read_tokens+excluded.cache_read_tokens, cache_write_tokens=cache_write_tokens+excluded.cache_write_tokens",
-                params![w.name(), w.key(at), provider, model, source, input as i64, output as i64, micro, costed, cache.read as i64, cache.write as i64],
+                &format!(
+                    "INSERT INTO usage(win,start,provider,model,source,requests,input_tokens,output_tokens,cost_micro,costed,cache_read_tokens,cache_write_tokens,currency,estimated,unpriced)
+                     VALUES(?1,?2,?3,?4,?5,1,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+                     ON CONFLICT(win,start,provider,model,source) DO UPDATE SET requests=requests+1, input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens,
+                       cost_micro=cost_micro+CASE WHEN {SAME} THEN excluded.cost_micro ELSE 0 END, costed=costed+CASE WHEN {SAME} THEN excluded.costed ELSE 0 END,
+                       estimated=estimated+CASE WHEN {SAME} THEN excluded.estimated ELSE 0 END, unpriced=unpriced+excluded.unpriced+CASE WHEN {SAME} THEN 0 ELSE excluded.costed END,
+                       currency=CASE WHEN usage.currency='' THEN excluded.currency ELSE usage.currency END,
+                       cache_read_tokens=cache_read_tokens+excluded.cache_read_tokens, cache_write_tokens=cache_write_tokens+excluded.cache_write_tokens"
+                ),
+                params![w.name(), w.key(at), provider, model, source, input as i64, output as i64, micro, costed, cache.read as i64, cache.write as i64, currency, estimated, unpriced],
             )?;
         }
         tx.commit()?;
@@ -146,9 +193,18 @@ impl Counters {
     pub fn totals(&self, provider: &str, window: Window, at: DateTime<Local>) -> Totals {
         let c = self.conn.lock().unwrap();
         c.query_row(
-            "SELECT COALESCE(SUM(requests),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_micro),0), COALESCE(SUM(costed),0) FROM usage WHERE win=?1 AND start=?2 AND provider=?3",
+            &format!("SELECT COALESCE(SUM(requests),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), {USD_MICRO}, {USD_COSTED}, COALESCE(SUM(unpriced),0), COALESCE(SUM(estimated),0) FROM usage WHERE win=?1 AND start=?2 AND provider=?3"),
             params![window.name(), window.key(at), provider],
-            |r| Ok(Totals { requests: r.get::<_, i64>(0)? as u64, input_tokens: r.get::<_, i64>(1)? as u64, output_tokens: r.get::<_, i64>(2)? as u64, cost_usd: dollars(r.get(3)?, r.get(4)?) }),
+            |r| {
+                Ok(Totals {
+                    requests: r.get::<_, i64>(0)? as u64,
+                    input_tokens: r.get::<_, i64>(1)? as u64,
+                    output_tokens: r.get::<_, i64>(2)? as u64,
+                    cost_usd: dollars(r.get(3)?, r.get(4)?),
+                    unpriced: r.get::<_, i64>(5)? as u64,
+                    estimated: r.get::<_, i64>(6)? as u64,
+                })
+            },
         )
         .unwrap_or_default()
     }
@@ -161,8 +217,10 @@ impl Counters {
             "SELECT model,
                COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN requests END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN input_tokens END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN output_tokens END),0),
                COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN requests END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN input_tokens END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN output_tokens END),0),
-               COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN cost_micro END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN costed END),0),
-               COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN cost_micro END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN costed END),0)
+               COALESCE(SUM(CASE WHEN win='day' AND start=?2 AND currency IN ('USD','') THEN cost_micro END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 AND currency IN ('USD','') THEN costed END),0),
+               COALESCE(SUM(CASE WHEN win='month' AND start=?3 AND currency IN ('USD','') THEN cost_micro END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 AND currency IN ('USD','') THEN costed END),0),
+               COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN unpriced END),0), COALESCE(SUM(CASE WHEN win='day' AND start=?2 THEN estimated END),0),
+               COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN unpriced END),0), COALESCE(SUM(CASE WHEN win='month' AND start=?3 THEN estimated END),0)
              FROM usage WHERE provider=?1 AND ((win='day' AND start=?2) OR (win='month' AND start=?3)) GROUP BY model",
         ) {
             Ok(st) => st,
@@ -172,8 +230,8 @@ impl Counters {
         let rows = st.query_map(params![provider, day, month], |r| {
             Ok(ModelTotals {
                 model: r.get(0)?,
-                today: Totals { requests: n(r, 1)?, input_tokens: n(r, 2)?, output_tokens: n(r, 3)?, cost_usd: dollars(r.get(7)?, r.get(8)?) },
-                month: Totals { requests: n(r, 4)?, input_tokens: n(r, 5)?, output_tokens: n(r, 6)?, cost_usd: dollars(r.get(9)?, r.get(10)?) },
+                today: Totals { requests: n(r, 1)?, input_tokens: n(r, 2)?, output_tokens: n(r, 3)?, cost_usd: dollars(r.get(7)?, r.get(8)?), unpriced: n(r, 11)?, estimated: n(r, 12)? },
+                month: Totals { requests: n(r, 4)?, input_tokens: n(r, 5)?, output_tokens: n(r, 6)?, cost_usd: dollars(r.get(9)?, r.get(10)?), unpriced: n(r, 13)?, estimated: n(r, 14)? },
             })
         });
         let mut out: Vec<ModelTotals> = rows.map(|rows| rows.flatten().collect()).unwrap_or_default();
@@ -186,12 +244,14 @@ impl Counters {
     pub fn days(&self, from: &str, to: &str) -> Vec<DayRow> {
         let c = self.conn.lock().unwrap();
         let Ok(mut st) = c.prepare(
-            "SELECT start, provider, model, source, requests, input_tokens, output_tokens, cost_micro, costed, cache_read_tokens, cache_write_tokens FROM usage
+            "SELECT start, provider, model, source, requests, input_tokens, output_tokens, cost_micro, costed, cache_read_tokens, cache_write_tokens, currency, estimated, unpriced FROM usage
              WHERE win='day' AND start>=?1 AND start<=?2 AND provider NOT LIKE 'voice:%' ORDER BY start, provider, model, source",
         ) else {
             return Vec::new();
         };
         let rows = st.query_map(params![from, to], |r| {
+            let currency: String = r.get(11)?;
+            let cost = dollars(r.get(7)?, r.get(8)?);
             Ok(DayRow {
                 day: r.get(0)?,
                 provider: r.get(1)?,
@@ -200,8 +260,12 @@ impl Counters {
                 requests: r.get::<_, i64>(4)? as u64,
                 input_tokens: r.get::<_, i64>(5)? as u64,
                 output_tokens: r.get::<_, i64>(6)? as u64,
-                cost_usd: dollars(r.get(7)?, r.get(8)?),
+                cost_usd: cost.filter(|_| currency == "USD" || currency.is_empty()),
                 cache: Cache { read: r.get::<_, i64>(9)? as u64, write: r.get::<_, i64>(10)? as u64 },
+                cost,
+                currency,
+                estimated: r.get::<_, i64>(12)? as u64,
+                unpriced: r.get::<_, i64>(13)? as u64,
             })
         });
         rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
@@ -214,6 +278,7 @@ impl Counters {
         // The media ledger (media.md section 8.3) goes with them.
         let _ = c.execute("DELETE FROM media_spend WHERE day<?1", params![Window::Day.key(cutoff)]);
         let _ = c.execute("DELETE FROM media_made WHERE day<?1", params![Window::Day.key(cutoff)]);
+        Self::prune_ledger(&c, &Window::Day.key(cutoff));
         [Window::Minute, Window::Day, Window::Month]
             .iter()
             .map(|w| c.execute("DELETE FROM usage WHERE win=?1 AND start<?2", params![w.name(), w.key(cutoff)]).unwrap_or(0))

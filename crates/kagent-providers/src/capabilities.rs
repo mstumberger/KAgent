@@ -56,6 +56,9 @@ pub struct CapabilitiesPatch {
     /// about the model and is saved with the rest of the dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<crate::price::Price>,
+    /// What the model's tokens cost, as the owner typed it (spend.md section 1): the first source of a chat model's price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_price: Option<crate::price::TokenPrice>,
 }
 
 impl CapabilitiesPatch {

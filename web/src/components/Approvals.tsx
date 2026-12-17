@@ -1,9 +1,11 @@
 // Approval cards: summary, risk, why it asks, the dry-run preview (apt simulation,
 // old -> new value, diff) and the decision buttons. Shared by Chat and Voice. A plan to
 // approve (plan mode) has its own card, PlanCard; a question to the owner (ask_owner,
-// tools.md section 19b) has QuestionCard with its options as buttons.
+// tools.md section 19b) has QuestionCard with its options as buttons; an expensive model request (spend.md section 3.1) has
+// SpendCard with Send, Summarize first and Cancel.
 import { useState } from "react";
 import PlanCard from "./PlanCard";
+import SpendCard from "./SpendCard";
 import type { ApprovalRequest } from "../api";
 import { answerApproval, decideApproval, useStore } from "../store";
 import "./root.css";
@@ -13,7 +15,9 @@ export default function Approvals() {
   if (s.approvals.length === 0) return null;
   return (
     <div className="approvals">
-      {s.approvals.map((a) => (a.kind === "plan" ? <PlanCard key={a.requestId} request={a} /> : a.kind === "question" ? <QuestionCard key={a.requestId} a={a} /> : <ToolCard key={a.requestId} a={a} />))}
+      {s.approvals.map((a) =>
+        a.kind === "plan" ? <PlanCard key={a.requestId} request={a} /> : a.kind === "question" ? <QuestionCard key={a.requestId} a={a} /> : a.kind === "spend" ? <SpendCard key={a.requestId} request={a} /> : <ToolCard key={a.requestId} a={a} />,
+      )}
     </div>
   );
 }

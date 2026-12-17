@@ -9,6 +9,7 @@ pub mod limits;
 pub mod quota;
 pub mod schedule;
 pub mod settings;
+pub mod spend_ledger;
 pub mod store;
 pub mod tool;
 mod tool_quota;
@@ -107,7 +108,8 @@ impl UsageHub {
 
     /// An answer that ended well: counted, and `usageChanged` when it is time.
     pub fn count_at(&self, at: DateTime<Local>, provider: &str, model: &str, source: CallSource, usage: &Usage) {
-        if let Err(e) = self.counters.record_cached(at, provider, model, source.as_str(), (usage.input_tokens, usage.output_tokens), store::Cache { read: usage.cache_read_tokens, write: usage.cache_write_tokens }, usage.cost) {
+        let charge = self.charge_of(provider, model, usage);
+        if let Err(e) = self.counters.record_cached(at, provider, model, source.as_str(), (usage.input_tokens, usage.output_tokens), store::Cache { read: usage.cache_read_tokens, write: usage.cache_write_tokens }, &charge) {
             tracing::warn!("usage not counted: {e:#}");
             return;
         }
@@ -116,6 +118,25 @@ impl UsageHub {
         self.notify(provider, false, at.with_timezone(&Utc));
         if let Some(f) = self.answered.get() {
             f(provider, model);
+        }
+    }
+
+    /// What a request of `account` (`<provider>` or `<provider>#<credential>`) to `model` cost (spend.md section 2): what the answer
+    /// reported (US dollars), else its usage at the model's price, else unknown. A local model's request costs nothing.
+    pub fn charge_of(&self, account: &str, model: &str, usage: &Usage) -> kagent_core::agent::spend::Charge {
+        use kagent_providers::price::TokenCount;
+        use kagent_providers::store::price::ModelPrice;
+        if usage.cost.is_some_and(|c| c.is_finite() && c >= 0.0) {
+            return store::reported(usage.cost);
+        }
+        let provider = kagent_providers::split_account(account).0;
+        match self.providers.token_price(&format!("{provider}::{model}")) {
+            ModelPrice::Local => kagent_core::agent::spend::Charge { micro: Some(0), currency: String::new(), estimated: false },
+            ModelPrice::Priced { price, .. } => {
+                let tokens = TokenCount { input: usage.input_tokens, cache_read: usage.cache_read_tokens, cache_write: usage.cache_write_tokens, output: usage.output_tokens };
+                kagent_core::agent::spend::Charge { micro: Some(price.cost(&tokens)), currency: price.currency, estimated: true }
+            }
+            ModelPrice::Unpriced => store::reported(None),
         }
     }
 

@@ -1,5 +1,10 @@
 //! Prices of media calls (media.md section 8.1): money as whole micro-units, a price as a unit and a decimal amount in one currency, and the
-//! estimate arithmetic. Nothing here knows a real price: an amount is what the owner typed or what a provider's list said.
+//! estimate arithmetic. Nothing here knows a real price: an amount is what the owner typed or what a provider's list said. The price of a
+//! chat model's tokens is `tokens.rs` (spend.md section 1), on the same money arithmetic.
+
+#[path = "price/tokens.rs"]
+pub mod tokens;
+pub use tokens::{TokenCount, TokenPrice};
 
 use serde::{Deserialize, Serialize};
 

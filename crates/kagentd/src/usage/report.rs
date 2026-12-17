@@ -37,7 +37,8 @@ impl UsageHub {
             .into_iter()
             .map(|r| {
                 json!({"day": r.day, "provider": r.provider, "providerName": self.account_name(&r.provider), "model": r.model, "source": r.source,
-                       "requests": r.requests, "inputTokens": r.input_tokens, "outputTokens": r.output_tokens, "costUsd": r.cost_usd})
+                       "requests": r.requests, "inputTokens": r.input_tokens, "outputTokens": r.output_tokens, "costUsd": r.cost_usd,
+                       "cost": r.cost, "currency": r.currency, "estimated": r.estimated, "unpriced": r.unpriced})
             })
             .collect();
         json!({"from": from.format("%Y-%m-%d").to_string(), "to": to.format("%Y-%m-%d").to_string(), "rows": rows})
@@ -83,6 +84,7 @@ mod tests {
         let task = &rows[1];
         assert_eq!((task["costUsd"].as_f64(), task["inputTokens"].as_u64(), task["outputTokens"].as_u64()), (Some(0.25), Some(10), Some(1)));
         assert!(rows[0]["costUsd"].is_null(), "a row with no reported cost has none, not zero");
+        assert_eq!((rows[0]["unpriced"].as_u64(), task["unpriced"].as_u64(), task["currency"].as_str(), task["estimated"].as_u64()), (Some(1), Some(0), Some("USD"), Some(0)), "gemini has no price: unknown, counted apart");
         assert_eq!((rows[0]["providerName"].as_str(), rows[2]["providerName"].as_str()), (Some("Google Gemini"), Some("Google Gemini (work)")));
         let text = v.to_string();
         assert!(!text.contains("ZZZZ") && !text.contains("apiKey"), "{text}");

@@ -453,6 +453,26 @@ async fn the_media_budgets_and_prices_are_changed_on_the_screen_only() {
     assert!(keys::is_protected("media.budgets.USD.month") && keys::is_protected("media"));
 }
 
+#[tokio::test]
+async fn the_spend_guard_s_caps_are_changed_on_the_screen_only() {
+    // Security (spend.md section 5): the agent can never raise its own caps or its ask line, nor change the currency they count in.
+    let h = host();
+    let t = tool(&h);
+    let before = h.settings();
+    for (key, value) in [
+        ("spend.perDay", json!("999")),
+        ("spend.perConversationPerDay", json!("999")),
+        ("spend.askPerRequest", json!("999")),
+        ("spend.currency", json!("JPY")),
+        ("spend", json!({"perDay": "999"})),
+    ] {
+        let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
+        assert!(out.is_error && (out.content.contains("changed on the screen only") || out.content.contains("is a group of settings")), "{key}: {}", out.content);
+    }
+    assert_eq!(h.settings(), before, "and nothing changed");
+    assert_eq!(h.settings().spend_config().caps().per_day, Some(5_000_000));
+}
+
 #[path = "tests_checks.rs"]
 mod checks;
 

@@ -117,6 +117,9 @@ pub struct Template {
     /// What a call of a media model costs, by model id (media.md section 8.1). A field of the template; no shipped template has a value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub media_prices: BTreeMap<String, crate::price::Price>,
+    /// What a chat model's tokens cost, by model id (spend.md section 1): from the provider's documentation, marked so where it is filled.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub token_prices: BTreeMap<String, crate::price::TokenPrice>,
 }
 
 /// A user-added provider (providers.json).
@@ -451,5 +454,11 @@ mod tests {
         }
         assert!(cat.templates.iter().any(|t| t.api.api_type == ApiType::AnthropicMessages));
         assert!(!cat.model_rules.is_empty());
+        // The Claude prices (spend.md section 1; from documentation, not recorded) and no price in any other template.
+        let anthropic = cat.templates.iter().find(|t| t.id == "anthropic").unwrap();
+        let fable = &anthropic.token_prices["claude-fable-5-2"];
+        assert_eq!((fable.input, fable.output, fable.cache_read, fable.cache_write, fable.currency.as_str()), (8_000_000, 40_000_000, Some(200_000), Some(10_000_000), "USD"));
+        assert_eq!(anthropic.token_prices.len(), 4);
+        assert!(cat.templates.iter().filter(|t| t.id != "anthropic").all(|t| t.token_prices.is_empty()));
     }
 }

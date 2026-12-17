@@ -1,11 +1,11 @@
 // The draft of the model dialog (models.md section 7.5): what its fields hold, how the
 // Smart switch fills and empties them, the checks of the server in its order (section
 // 4), and the one request of Save. A .ts file, so the component files export components only.
-import type { Capabilities, CapabilitiesPatch, MediaPrice, Medium, ModelConfigPatch, ModelRow, ResolvedModelConfig } from "../../../api";
+import type { Capabilities, CapabilitiesPatch, MediaPrice, Medium, ModelConfigPatch, ModelRow, ResolvedModelConfig, TokenPrice } from "../../../api";
 import { MEDIA } from "../../../api";
 import { bareId } from "./present";
 
-export type Field = "id" | "contextWindow" | "maxOutputTokens" | "reasoningLevels" | "reasoningPatches" | "price";
+export type Field = "id" | "contextWindow" | "maxOutputTokens" | "reasoningLevels" | "reasoningPatches" | "price" | "tokenPrice";
 
 export interface DraftError {
   field: Field;
@@ -36,6 +36,8 @@ export interface ModelDraft {
   held: Held[];
   /** What a picture costs (media.md section 8.1): an empty amount is no price. */
   price: { unit: "image" | "megapixel"; amount: string; currency: string };
+  /** What the model's tokens cost per million (spend.md section 1): empty input and output is no price of the owner's. */
+  tokenPrice: { input: string; output: string; cacheRead: string; cacheWrite: string; currency: string };
 }
 
 /** What `PUT /api/providers/:id` carries for the model. */
@@ -78,9 +80,19 @@ const priceDraft = (p: MediaPrice | undefined): ModelDraft["price"] => ({ unit: 
 /** The owner's price of the draft: none while the amount is empty. */
 const priceOf = (draft: ModelDraft): MediaPrice | undefined => (draft.price.amount.trim() === "" ? undefined : { unit: draft.price.unit, amount: draft.price.amount.trim(), currency: draft.price.currency.trim() });
 
+const tokenDraft = (p: TokenPrice | undefined): ModelDraft["tokenPrice"] => ({ input: p?.inputPerMTok ?? "", output: p?.outputPerMTok ?? "", cacheRead: p?.cacheReadPerMTok ?? "", cacheWrite: p?.cacheWritePerMTok ?? "", currency: p?.currency ?? "USD" });
+
+/** The owner's token price of the draft: none while input and output are empty; an empty cache field has no price of its own. */
+export const tokenPriceOf = (draft: ModelDraft): TokenPrice | undefined => {
+  const t = draft.tokenPrice;
+  if (t.input.trim() === "" && t.output.trim() === "") return undefined;
+  const cache = (key: "cacheReadPerMTok" | "cacheWritePerMTok", text: string) => (text.trim() === "" ? {} : { [key]: text.trim() });
+  return { inputPerMTok: t.input.trim(), outputPerMTok: t.output.trim(), ...cache("cacheReadPerMTok", t.cacheRead), ...cache("cacheWritePerMTok", t.cacheWrite), currency: t.currency.trim() };
+};
+
 /** The empty form of "Add model". */
 export function emptyDraft(id = ""): ModelDraft {
-  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, supportsJsonSchema: false, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [], price: { unit: "image", amount: "", currency: "USD" } };
+  return { id, smart: true, contextWindow: "", maxOutputTokens: "", supportsImage: DEFAULTS.supportsImage, supportsToolCall: DEFAULTS.supportsToolCall, supportsJsonSchema: false, roles: [], apiType: "", levels: [], capInput: ["text"], capOutput: ["text"], mapping: "", held: [], price: { unit: "image", amount: "", currency: "USD" }, tokenPrice: tokenDraft(undefined) };
 }
 
 /** The stored values. Smart: the fields hold what the patch holds, the rest shows what is effective. */
@@ -103,6 +115,7 @@ export function draftOf(model: ModelRow): ModelDraft {
     mapping: p.reasoningPatches ? JSON.stringify(p.reasoningPatches, null, 2) : "",
     held: HELD.filter((field) => manual || p[field] !== undefined),
     price: priceDraft(model.capabilities?.price),
+    tokenPrice: tokenDraft(model.capabilities?.tokenPrice),
   };
 }
 
@@ -165,7 +178,8 @@ export function capsPatch(draft: ModelDraft, base: Capabilities | null): Capabil
   const baseIn = base?.input ?? ["text"];
   const baseOut = base?.output ?? ["text"];
   const price = priceOf(draft);
-  return { ...(same(input, baseIn) ? {} : { input }), ...(same(output, baseOut) ? {} : { output }), ...(price ? { price } : {}) };
+  const tokenPrice = tokenPriceOf(draft);
+  return { ...(same(input, baseIn) ? {} : { input }), ...(same(output, baseOut) ? {} : { output }), ...(price ? { price } : {}), ...(tokenPrice ? { tokenPrice } : {}) };
 }
 
 const whole = (text: string): number | null => (/^\d+$/.test(text.trim()) && Number.isSafeInteger(Number(text)) && Number(text) > 0 ? Number(text) : null);
@@ -192,6 +206,11 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
   const price = priceOf(draft);
   if (price && !/^\d{1,7}(\.\d{1,6})?$/.test(price.amount)) return fail("price", "An amount like 0.04: digits with up to 6 decimals.");
   if (price && !/^[A-Z]{3}$/.test(price.currency)) return fail("price", "A currency of three capital letters, like USD or EUR.");
+  const tokenPrice = tokenPriceOf(draft);
+  const amount = /^\d{1,7}(\.\d{1,6})?$/;
+  if (tokenPrice && (!amount.test(tokenPrice.inputPerMTok) || !amount.test(tokenPrice.outputPerMTok))) return fail("tokenPrice", "Input and output both: amounts like 2.50, digits with up to 6 decimals.");
+  if (tokenPrice && [tokenPrice.cacheReadPerMTok, tokenPrice.cacheWritePerMTok].some((a) => a !== undefined && !amount.test(a))) return fail("tokenPrice", "A cache price is an amount like 0.25, or empty.");
+  if (tokenPrice && !/^[A-Z]{3}$/.test(tokenPrice.currency)) return fail("tokenPrice", "A currency of three capital letters, like USD or EUR.");
   const levels = draft.levels.map((l) => l.trim());
   if (levels.some((l) => l === "")) return fail("reasoningLevels", "No blank level.");
   if (new Set(levels).size !== levels.length) return fail("reasoningLevels", "No repeated level.");
@@ -236,7 +255,9 @@ export function planSave(draft: ModelDraft, opts: { model?: ModelRow; ids: strin
   // The capabilities likewise: only when a kind was switched, and as the difference from what the list and the id say.
   const capsChanged =
     (replace && Object.keys(opts.model?.capabilities ?? {}).length > 0) ||
-    (!opts.initial ? !same(draft.capOutput, ["text"]) || !same(draft.capInput, ["text"]) || !!price : !same(draft.capInput, opts.initial.capInput) || !same(draft.capOutput, opts.initial.capOutput) || draft.supportsImage !== opts.initial.supportsImage || !same(draft.price, opts.initial.price));
+    (!opts.initial
+      ? !same(draft.capOutput, ["text"]) || !same(draft.capInput, ["text"]) || !!price || !!tokenPrice
+      : !same(draft.capInput, opts.initial.capInput) || !same(draft.capOutput, opts.initial.capOutput) || draft.supportsImage !== opts.initial.supportsImage || !same(draft.price, opts.initial.price) || !same(draft.tokenPrice, opts.initial.tokenPrice));
   const capabilities = capsChanged ? capsPatch(draft, opts.model?.inheritedCapabilities ?? null) : undefined;
   return {
     body: {

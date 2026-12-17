@@ -23,6 +23,9 @@ export interface ReportRow {
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
+  /** Requests whose cost is an estimate from a price, and requests with no price (spend.md section 2.2); absent from a daemon of before. */
+  estimated?: number;
+  unpriced?: number;
 }
 
 export type RangeKind = "today" | "7d" | "30d" | "month";
@@ -81,6 +84,9 @@ export interface TableRow {
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
+  /** Requests whose cost is an estimate, and requests whose cost is unknown. */
+  estimated: number;
+  unpriced: number;
   /** Requests by who used it. */
   by: Record<Source, number>;
 }
@@ -93,7 +99,9 @@ export function tableOf(rows: ReportRow[]): TableRow[] {
   for (const r of rows) {
     const key = `${r.providerName}\u0000${r.model}`;
     let t = by.get(key);
-    if (!t) by.set(key, (t = { provider: r.providerName, model: r.model, requests: 0, inputTokens: 0, outputTokens: 0, costUsd: null, by: zero() }));
+    if (!t) by.set(key, (t = { provider: r.providerName, model: r.model, requests: 0, inputTokens: 0, outputTokens: 0, costUsd: null, estimated: 0, unpriced: 0, by: zero() }));
+    t.estimated += r.estimated ?? 0;
+    t.unpriced += r.unpriced ?? 0;
     t.requests += r.requests;
     t.inputTokens += r.inputTokens;
     t.outputTokens += r.outputTokens;
@@ -104,8 +112,10 @@ export function tableOf(rows: ReportRow[]): TableRow[] {
 }
 
 export function totalsOf(table: TableRow[]): TableRow {
-  const sum: TableRow = { provider: "Total", model: "", requests: 0, inputTokens: 0, outputTokens: 0, costUsd: null, by: zero() };
+  const sum: TableRow = { provider: "Total", model: "", requests: 0, inputTokens: 0, outputTokens: 0, costUsd: null, estimated: 0, unpriced: 0, by: zero() };
   for (const t of table) {
+    sum.estimated += t.estimated;
+    sum.unpriced += t.unpriced;
     sum.requests += t.requests;
     sum.inputTokens += t.inputTokens;
     sum.outputTokens += t.outputTokens;
