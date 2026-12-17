@@ -57,13 +57,14 @@ pub struct Coders {
     starts: Mutex<VecDeque<Instant>>,
     probes: Mutex<HashMap<(CoderTool, String), (Instant, probe::ToolState)>>,
     #[cfg(test)]
-    pub(crate) timeout_override: Mutex<Option<Duration>>,
+    /// A test fires a run's timeout itself (no clock): the run waits on this instead of its deadline.
+    pub(crate) timeout_now: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl Coders {
     pub fn new(settings: Arc<RwLock<Settings>>, config: PathBuf, data: PathBuf, redact: Redact) -> Arc<Self> {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
-        let coders = Arc::new_cyclic(|me| Self { settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), #[cfg(test)] timeout_override: Mutex::new(None) });
+        let coders = Arc::new_cyclic(|me| Self { settings, config, data, home, redact, agent: OnceLock::new(), me: me.clone(), adapters: RwLock::new(Vec::new()), runs: Mutex::new(HashMap::new()), starts: Mutex::new(VecDeque::new()), probes: Mutex::new(HashMap::new()), #[cfg(test)] timeout_now: Mutex::new(None) });
         adapters::register_all(&coders);
         coders
     }
@@ -105,10 +106,6 @@ impl Coders {
 
     /// How long a run may go on (`coders.timeoutMin`).
     pub(crate) fn timeout(&self) -> Duration {
-        #[cfg(test)]
-        if let Some(d) = *self.timeout_override.lock().unwrap() {
-            return d;
-        }
         Duration::from_secs(u64::from(self.settings().timeout_min) * 60)
     }
 
