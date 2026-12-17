@@ -65,6 +65,7 @@ mod model_api;
 mod plan_api;
 mod fork_api;
 mod project_api;
+mod projects;
 mod project_rules;
 mod prompt;
 mod seams;
@@ -198,6 +199,8 @@ pub struct AppState {
     pub import_jobs: import::http::Jobs,
     /// The allow list of commands of the shell tool (allow-list.md): behind `/api/allow-list`, the owner's only.
     pub allow_list: Arc<allow_list::AllowStore>,
+    /// The projects the owner added (sidebar.md section 12): behind `/api/projects`.
+    pub projects: Arc<projects::Registry>,
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -604,6 +607,9 @@ async fn run() -> anyhow::Result<()> {
     todo_access.attach(&agent);
     sessions_access.attach(&agent);
     tickets.attach(&agent);
+    // The first start with the registry (no projects.json): the folders that already have a session or tickets are added.
+    let project_registry = Arc::new(projects::Registry::open(&paths.config));
+    projects::adopt_existing(&project_registry, &agent, &tickets).await;
     let capture = capture::Capture::new(
         paths.config.join("capture-keys.json"),
         paths.data.join("capture-items.json"),
@@ -802,6 +808,7 @@ async fn run() -> anyhow::Result<()> {
     markets.start();
     let state = Arc::new(AppState {
         allow_list: allow_store,
+        projects: project_registry,
         markets,
         net,
         ui: ui_hub,

@@ -281,3 +281,20 @@ fn the_owners_coder_profiles_are_protected_and_codex_login_file_is_a_credential(
     assert!(is_credential(&auth.display().to_string()), "Codex's login file is never read by the agent");
     assert!(!is_credential(&auth.with_file_name("config.toml").display().to_string()));
 }
+
+#[test]
+fn the_projects_registry_is_protected_and_unreadable_for_the_agent() {
+    // Security (sidebar.md section 12): a project the agent adds or removes would change what the owner sees and what a coder is given.
+    let f = files();
+    let file = format!("{}/projects.json", f.config);
+    assert!(is_protected(&file), "the file tools refuse to write it");
+    assert!(is_credential(&file), "and to read it");
+    for cmd in [format!("echo '{{}}' > {file}"), format!("rm {file}"), format!("sed -i 's/a/b/' {file}"), format!("cp /tmp/x {file}")] {
+        assert!(protected_command(&cmd, None), "{cmd}");
+    }
+    for cmd in [format!("cat {file}"), format!("grep path {file}")] {
+        assert!(credential_command(&cmd, None), "{cmd}");
+    }
+    assert!(!is_protected("/tmp/project/projects.json"), "a file of that name elsewhere is nothing");
+    assert!(!is_credential(&format!("{}/projects.json.bak", f.config)));
+}

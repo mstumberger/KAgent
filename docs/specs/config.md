@@ -843,3 +843,24 @@ unknown key, `null`, 0 or a malformed amount is refused. `askPerRequest`: a requ
 stops); `perConversationPerDay`: what one conversation (its subagents included) may spend in a local day; `perDay`: what all model requests may
 spend in a local day. A model priced in another currency is not converted (the guard cannot see it).
 
+
+## 30. projects.json (v0.0.3, `sidebar.md` section 12)
+
+`<config>/projects.json` (0600, written atomically): the projects the owner added. A typed file (`rename_all = "camelCase"`,
+`deny_unknown_fields`); an unknown key makes the whole file unreadable, and an unreadable file is never overwritten.
+
+```json
+{"projects": [{"path": "/home/me/code/kagent", "name": "KAgent", "addedAt": "2026-12-06T09:00:00Z", "hidden": false, "coderProfile": "", "note": ""}]}
+```
+
+- `path`: the canonical folder; unique. `name`: 1 to 60 characters, no control characters, unique ignoring case (it is what `coder_run`,
+  `tickets` and the voice interview say). `addedAt`: UTC, RFC 3339. `hidden`, `coderProfile` (empty: the global default profile) and `note`
+  are kept for the side menu, the Settings page and the coder (later parts); this part only stores them.
+- PROTECTED like `providers.json`: only the owner's routes (`api.md`, `/api/projects`) write it. The `settings` tool has no key for it (it is
+  not in `settings.json`), the file tools and the shell refuse to write it (`protect.rs`, the `files` list) and the file tools refuse to read
+  it (the `credentials` list), in every mode.
+- Absent file = the first start with this build: the daemon then adds every folder that already has a session or tickets (and still exists)
+  and writes the file, so nothing leaves the owner's view. With the file present nothing is added by itself: a project the owner removed
+  stays removed although its sessions remain.
+- Removing a project deletes its entry only. Sessions (`SessionMeta.project`), tickets (`tickets/<id>.json`) and memories keep their folder
+  path and still resolve by it.
